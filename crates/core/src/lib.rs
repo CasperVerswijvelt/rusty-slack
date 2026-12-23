@@ -128,8 +128,8 @@ pub use richtext::{
     markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlKind, ControlOption, ControlPress,
-    ControlRow, ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
+    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
+    FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::SavedItem;
 pub use schedule::{

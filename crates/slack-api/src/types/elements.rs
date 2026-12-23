@@ -207,7 +207,9 @@ impl Element {
 }
 
 fn raw(v: &Value) -> Option<ElementValue> {
-    v.get("url").is_none().then(|| ElementValue(v.to_string()))
+    str_at(v, "url")
+        .is_none()
+        .then(|| ElementValue(v.to_string()))
 }
 
 /// `None` for a type not handled here, or one without what it needs.
@@ -433,6 +435,18 @@ fn rich_words(v: &Value, out: &mut String) {
     } else if let Some(url) = str_at(v, "url") {
         // A label is stored as it is: the query can hold a file token.
         out.push_str(url.split('?').next().unwrap_or_default());
+    } else {
+        // Who is meant is not known here.
+        match v.get("type").and_then(Value::as_str) {
+            Some("user") => out.push_str("@user"),
+            Some("usergroup") => out.push_str("@group"),
+            Some("channel") => out.push_str("#channel"),
+            Some("broadcast") => {
+                let range = str_at(v, "range");
+                out.push_str(&format!("@{}", range.as_deref().unwrap_or("channel")));
+            }
+            _ => {}
+        }
     }
 }
 

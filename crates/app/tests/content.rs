@@ -7,9 +7,9 @@ use rusty_slack::ui::State;
 use slack_core::interact::OptionKey;
 use slack_core::interact::control::{Control, Kind, OptionGroup, OptionRow};
 use slack_core::{
-    AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
-    ControlStyle, EmojiRef, EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey,
-    Picture, Span, TextStyle,
+    AttachmentKind, AttachmentRow, BlockRow, Command, ControlRow, ControlStyle, EmojiRef,
+    EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey, Picture, Span,
+    TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle, wait};
@@ -367,7 +367,6 @@ fn the_senders_link_preview_that_is_only_a_picture_has_the_remove_x_on_it() {
     );
 }
 
-/// What the older look does not draw.
 fn full(kind: Kind) -> Box<Control> {
     Box::new(Control {
         id: None,
@@ -376,6 +375,7 @@ fn full(kind: Kind) -> Box<Control> {
         style: ControlStyle::Default,
         label: String::new(),
         selected: None,
+        unsent: false,
         groups: vec![],
         confirm: None,
         link: None,
@@ -390,10 +390,6 @@ fn button(label: &str, link: Option<&str>) -> ControlRow {
     control.link = link.map(str::to_string);
     control.enabled = link.is_some();
     ControlRow {
-        label: label.into(),
-        kind: ControlKind::Button,
-        style: ControlStyle::Default,
-        link: link.map(str::to_string),
         press: None,
         control,
     }
@@ -439,13 +435,6 @@ fn overflow() -> BlockRow {
         }],
     }];
     BlockRow::Actions(vec![ControlRow {
-        label: "More".into(),
-        kind: ControlKind::Overflow(vec![ControlOption {
-            label: "Runbook".into(),
-            link: Some("https://example.com/runbook".into()),
-        }]),
-        style: ControlStyle::Default,
-        link: None,
         press: None,
         control: more,
     }])

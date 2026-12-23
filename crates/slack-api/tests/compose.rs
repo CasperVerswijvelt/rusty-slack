@@ -710,3 +710,18 @@ async fn usergroups_list_parses_handles_and_users() {
     assert_eq!(field(&sent[0], "include_users").as_deref(), Some("true"));
     assert_eq!(field(&sent[1], "include_users").as_deref(), Some("false"));
 }
+
+/// A resend could run the app's command twice, and its client token would be too old by then.
+#[tokio::test]
+async fn a_rate_limited_command_is_not_sent_again() {
+    let server = MockServer::start().await;
+    let limited = ResponseTemplate::new(429).insert_header("Retry-After", "0");
+    mount(&server, "chat.command", limited).await;
+    let c = client(&server).with_max_retry_wait(std::time::Duration::from_secs(5));
+    let e = c
+        .chat_command("C1", "/deploy", "/deploy", None, None, "web-1")
+        .await
+        .unwrap_err();
+    assert!(matches!(e, slack_api::Error::RateLimited { .. }), "{e:?}");
+    assert_eq!(requests(&server, "chat.command").await.len(), 1);
+}

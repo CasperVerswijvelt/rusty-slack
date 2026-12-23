@@ -1,5 +1,6 @@
 //! A control of an app's message or dialog, ready to draw.
 
+use super::uses::same_choice;
 use super::{Choice, ControlId, Field, Held, OptionKey, Stamp, option, time};
 use crate::mrkdwn::{NameLookup, Span};
 use crate::rows::content::{ControlStyle, label, link_target, text_spans};
@@ -8,6 +9,10 @@ use slack_store::{
     ConfirmRecord, ElementOptionRecord, ElementRecord, OptionGroupRecord, PickerKindRecord,
     SelectSourceRecord,
 };
+
+/// Shown for a chosen id without a name.
+pub(super) const UNKNOWN_USER: &str = "Unknown user";
+pub(super) const UNKNOWN_CONVERSATION: &str = "Unknown conversation";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -79,6 +84,8 @@ pub struct Control {
     /// A button's text, else what stands there without a choice.
     pub label: String,
     pub selected: Option<Selected>,
+    /// The app did not get `selected`: the call failed.
+    pub unsent: bool,
     pub groups: Vec<OptionGroup>,
     pub confirm: Option<Confirm>,
     /// The URL a button opens instead of telling the app.
@@ -94,17 +101,29 @@ impl Control {
         matches!(&self.selected, Some(Selected { choice: Choice::Options(l), .. }) if l.contains(&key))
     }
 
-    /// The choice a press on option `key` of checkboxes or radios makes: the box flips, the
-    /// radio takes over. `None` for the chosen radio.
-    pub fn pressed(&self, key: OptionKey) -> Option<Choice> {
-        if self.kind == Kind::Radios {
-            return (!self.is_chosen(key)).then(|| Choice::Options(vec![key]));
+    /// What stands on it: its choice on one line, else its label.
+    pub fn shown(&self) -> String {
+        match &self.selected {
+            Some(s) => s.texts.join(", "),
+            None => self.label.clone(),
         }
+    }
+
+    /// Whether `choice` goes to the app: the one it has already changes nothing.
+    pub fn sends(&self, choice: &Choice) -> bool {
+        matches!(self.kind, Kind::Button | Kind::Overflow)
+            || self.unsent
+            || !same_choice(self.selected.as_ref().map(|s| &s.choice), Some(choice))
+    }
+
+    /// The choice a press on option `key` of checkboxes or radios makes: the box flips, the
+    /// radio takes over.
+    pub fn pressed(&self, key: OptionKey) -> Choice {
         let mut list = match &self.selected {
             Some(Selected {
                 choice: Choice::Options(l),
                 ..
-            }) => l.clone(),
+            }) if self.kind != Kind::Radios => l.clone(),
             _ => Vec::new(),
         };
         match list.iter().position(|k| *k == key) {
@@ -113,7 +132,7 @@ impl Control {
             }
             None => list.push(key),
         }
-        Some(Choice::Options(list))
+        Choice::Options(list)
     }
 }
 
@@ -176,6 +195,10 @@ pub(crate) fn control(
     let enabled = !busy
         && match kind {
             Kind::Overflow => groups.iter().flat_map(|g| &g.options).any(|o| o.enabled),
+            // One without options has nothing to open.
+            Kind::Menu { search: None, .. } => {
+                usable && groups.iter().any(|g| !g.options.is_empty())
+            }
             _ => usable || link.is_some(),
         };
     Control {
@@ -185,6 +208,7 @@ pub(crate) fn control(
         style,
         label: text,
         selected: selected(e, held, names, tz),
+        unsent: held.is_some_and(|h| h.unsent),
         groups,
         confirm: e
             .info()
@@ -282,13 +306,10 @@ fn selected(
         .clone()
         .or_else(|| Field::Element(e).initial())?;
     // The menu's label where the name is not known, as of a channel you are not in.
-    let named = |ids: &[String], name: &dyn Fn(&str) -> Option<String>| -> Vec<String> {
+    let named = |ids: &[String], name: &dyn Fn(&str) -> Option<String>, unknown: &str| {
+        let one = |id: &String| name(id).or_else(|| held.labels.get(id).cloned());
         ids.iter()
-            .map(|id| {
-                name(id)
-                    .or_else(|| held.labels.get(id).cloned())
-                    .unwrap_or_else(|| id.clone())
-            })
+            .map(|id| one(id).unwrap_or_else(|| unknown.into()))
             .collect()
     };
     let texts: Vec<String> = match &choice {
@@ -296,11 +317,11 @@ fn selected(
             .iter()
             .filter_map(|k| Some(label(&option(e, *k, &held.found)?.text, names)))
             .collect(),
-        Choice::Users(ids) => named(ids, &|id| names.user(id)),
+        Choice::Users(ids) => named(ids, &|id| names.user(id), UNKNOWN_USER),
         Choice::Conversations(ids) | Choice::Channels(ids) => {
-            named(ids, &|id| names.conversation(id))
+            named(ids, &|id| names.conversation(id), UNKNOWN_CONVERSATION)
         }
-        Choice::Date(d) => vec![time::date_text(*d)],
+        Choice::Date(d) => vec![time::date_text(*d, tz)],
         Choice::Time(t) => vec![time::time_text(*t)],
         Choice::DateTime(t) => vec![time::date_time_text(*t, tz)],
         Choice::Press | Choice::Text(_) | Choice::Cleared => return None,

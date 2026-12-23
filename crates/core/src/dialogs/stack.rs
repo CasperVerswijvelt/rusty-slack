@@ -7,7 +7,7 @@ use super::view_data::{self, DialogApp, DialogView, Phase};
 use crate::interact::action::action_json;
 use crate::interact::options::{Menu, Target};
 use crate::interact::uses::same_choice;
-use crate::interact::{Choice, ControlId, Field, Found, Held, Stamp};
+use crate::interact::{Choice, ControlId, Field, Found, Held, Stamp, initial_users};
 use crate::mrkdwn::NameLookup;
 use chrono_tz::Tz;
 use slack_api::{
@@ -18,7 +18,7 @@ use slack_store::ElementRecord;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
-/// Slack's own limit (`push_limit_reached`).
+/// Slack's own limit for the dialogs of one stack (`push_limit_reached`).
 const MAX_DEPTH: usize = 3;
 const UNREADABLE: &str = "This form could not be read.";
 const TOO_DEEP: &str = "The app opened too many dialogs.";
@@ -48,7 +48,7 @@ pub(super) struct Dialog {
     fetching: Option<u64>,
     /// The last submit.
     submit: u64,
-    /// The app changed the view since that submit.
+    /// The view was replaced since that submit.
     changed: bool,
     /// Buttons that wait for the app, by the number of their press.
     pub busy: HashMap<FieldKey, u64>,
@@ -126,9 +126,9 @@ impl Dialogs {
         let Some(d) = self.find(&e.view_id) else {
             return Change::Ignored;
         };
-        d.changed = true;
         match &e.view {
             Some(view) => {
+                d.changed = true;
                 d.adopt(Body::new(view.clone()));
                 Change::Shown
             }
@@ -154,6 +154,7 @@ impl Dialogs {
         let Some(d) = self.fetched(number) else {
             return false;
         };
+        d.changed = true;
         d.adopt(Body::new(view));
         true
     }
@@ -202,6 +203,7 @@ impl Dialogs {
                 .held
                 .get(&key)
                 .map_or_else(Default::default, |h| h.labels.clone()),
+            unsent: false,
         };
         if let Some(menu) = menu {
             menu.hand_over(&mut held);
@@ -233,9 +235,10 @@ impl Dialogs {
         let field = Field::Element(element);
         let presses = !field.stateful();
         if !presses {
-            let held = d.held.get(&key).and_then(|h| h.choice.clone());
-            let now = held.or_else(|| field.initial());
-            if same_choice(now.as_ref(), Some(choice)) {
+            let held = d.held.get(&key);
+            let now = held.and_then(|h| h.choice.clone());
+            let now = now.or_else(|| field.initial());
+            if !held.is_some_and(|h| h.unsent) && same_choice(now.as_ref(), Some(choice)) {
                 return None;
             }
             let menu = menu.filter(|m| (&m.id, m.stamp) == (id, stamp));
@@ -254,6 +257,16 @@ impl Dialogs {
             d.busy.insert(key, number);
         }
         Some(Use { call, press })
+    }
+
+    /// The call for `choice` of control `id` failed: the same choice may go again.
+    pub(crate) fn not_sent(&mut self, id: &ControlId, choice: &Choice) {
+        if let Some((view, key)) = split(id)
+            && let Some(held) = self.find(view).and_then(|d| d.held.get_mut(&key))
+            && held.choice.as_ref() == Some(choice)
+        {
+            held.unsent = true;
+        }
     }
 
     /// The wait after press `number` is over. Whether it still was on.
@@ -446,8 +459,11 @@ impl Dialogs {
             // An event since the submit has a newer view than this answer.
             SubmitReply::Update(_) if d.changed => {}
             SubmitReply::Update(view) => {
+                // A view on its way is newer than this answer.
+                let fetching = d.fetching.filter(|_| d.id == view.id);
                 d.id = view.id.clone();
                 d.adopt(Body::new(*view));
+                d.fetching = fetching;
             }
             SubmitReply::Push(view) => {
                 if !self.push(view.id.clone(), root, Body::new(*view), true) {
@@ -499,6 +515,18 @@ impl Dialogs {
         (!self.apps.contains_key(bot)).then_some(bot)
     }
 
+    /// The people the app preselected in the top dialog.
+    pub(crate) fn initial_users(&self) -> Vec<String> {
+        let top = self.stack.last();
+        let fields = top.into_iter().flat_map(|d| d.body.fields());
+        fields
+            .flat_map(|(_, f, _)| match f {
+                Field::Element(e) => initial_users(e),
+                Field::Text(_) => Vec::new(),
+            })
+            .collect()
+    }
+
     pub(crate) fn app_known(&mut self, bot_id: &str, bot: &Bot) {
         self.apps.insert(bot_id.into(), DialogApp::new(bot));
     }
@@ -529,7 +557,7 @@ impl Dialogs {
             }
             return true;
         }
-        if self.stack.len() >= MAX_DEPTH {
+        if self.stack.iter().filter(|d| d.root == root).count() >= MAX_DEPTH {
             return false;
         }
         self.last += 1;

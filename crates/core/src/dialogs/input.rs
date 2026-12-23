@@ -2,7 +2,7 @@
 
 use crate::interact::action::state_values;
 use crate::interact::carry::carried;
-use crate::interact::{Choice, ControlId, ControlKey, Field, Held, Place, TextInput};
+use crate::interact::{Choice, ControlId, ControlKey, Field, Held, Place, TextInput, elements};
 use crate::richtext::Doc;
 use slack_api::{
     Block, BlockText, DispatchOn, Element, ElementValue, InputBlock, InputElement, Message,
@@ -86,6 +86,8 @@ impl Body {
             close: label(&e.close),
             app_id: e.app_id.clone(),
             app_team_id: e.app_team_id.clone(),
+            // Not known yet: a dialog that never loads still says when it closes.
+            notify_on_close: true,
             ..Self::default()
         }
     }
@@ -205,15 +207,6 @@ pub(super) fn control_id(view: &str, (block, action): FieldKey) -> ControlId {
         place: Place::View(view.to_string()),
         attachment: None,
         key: ControlKey::Block { block, action },
-    }
-}
-
-/// The controls of a content block.
-pub(super) fn elements(b: &BlockRecord) -> &[ElementRecord] {
-    match b {
-        BlockRecord::Actions { elements } => elements,
-        BlockRecord::Section { accessory, .. } => accessory.as_slice(),
-        _ => &[],
     }
 }
 

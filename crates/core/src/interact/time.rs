@@ -5,7 +5,7 @@ use super::Choice;
 use super::control::Kind;
 use crate::schedule::{self, BAD_DATE, BAD_TIME, clock};
 use crate::search_state::day_label;
-use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Timelike, Utc};
 use chrono_tz::Tz;
 
 const BAD_CLOCK: &str = "Enter a time such as 9:30 or 14:00.";
@@ -107,16 +107,14 @@ pub fn step_time(typed: &str, later: bool) -> (usize, String) {
     (i as usize, clock(i / 4, (i % 4) * 15))
 }
 
-/// "Dec 24th", with the year when it is not this one.
-pub fn date_text(date: NaiveDate) -> String {
-    day(&date.and_time(NaiveTime::MIN).and_utc())
+/// "Dec 24th", with the year when it is not this one in `tz`.
+pub fn date_text(date: NaiveDate, tz: Tz) -> String {
+    date_text_at(date, tz, Utc::now())
 }
 
-fn day<T: TimeZone>(t: &DateTime<T>) -> String
-where
-    T::Offset: std::fmt::Display,
-{
-    day_label(t, Some(Utc::now().year()))
+pub(super) fn date_text_at(date: NaiveDate, tz: Tz, now: DateTime<Utc>) -> String {
+    let year = now.with_timezone(&tz).year();
+    day_label(&date.and_time(NaiveTime::MIN).and_utc(), Some(year))
 }
 
 /// "9:30".
@@ -127,7 +125,11 @@ pub fn time_text(time: NaiveTime) -> String {
 /// "Dec 24th at 9:30" of unix seconds, in `tz`.
 pub fn date_time_text(t: i64, tz: Tz) -> String {
     let t = schedule::local(t, tz);
-    format!("{} at {}", day(&t), time_text(t.time()))
+    format!(
+        "{} at {}",
+        date_text(t.date_naive(), tz),
+        time_text(t.time())
+    )
 }
 
 pub(super) fn wire_date(date: NaiveDate) -> String {

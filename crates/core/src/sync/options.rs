@@ -13,7 +13,7 @@ use crate::interact::menu::MenuQuery;
 use crate::interact::options::{Fetch, Menu};
 use crate::model::{Model, takes_public};
 use crate::source::SlackSource;
-use slack_api::{AttachmentSuggestions, BlockSuggestions, ElementValue};
+use slack_api::{AttachmentSuggestions, BlockSuggestions, ElementValue, Error};
 use slack_store::SelectSourceRecord;
 use std::sync::Arc;
 use tokio::time::Duration;
@@ -180,6 +180,9 @@ async fn answer<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ask: Ask, seq: u64) 
         Ask::Legacy(s) => ctx.source.attachment_suggestions(&s).await,
         _ => return people(&ctx, &query, seq).await,
     };
+    if let Err(e @ Error::InvalidAuth) = options {
+        return ctx.write_failed(e, None);
+    }
     if let Some(menu) = &mut ctx.model.lock().unwrap().uses.menu
         && menu.open
         && menu.seq == seq
@@ -194,11 +197,13 @@ async fn answer<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ask: Ask, seq: u64) 
 async fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: &str, seq: u64) {
     let scope = ctx.model.lock().unwrap().edge_scope.clone();
     let found = match scope {
-        Some(scope) => ctx
-            .source
-            .edge_users_search(&scope, query, PEOPLE, None)
-            .await
-            .ok(),
+        Some(scope) => {
+            let search = ctx.source.edge_users_search(&scope, query, PEOPLE, None);
+            match search.await {
+                Err(e @ Error::InvalidAuth) => return ctx.write_failed(e, None),
+                r => r.ok(),
+            }
+        }
         None => None,
     };
     let found: Option<Vec<_>> = found.map(|l| l.into_iter().map(user_record).collect());

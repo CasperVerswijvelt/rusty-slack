@@ -64,7 +64,6 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
             id: row.id,
             rev: row.rev,
             button,
-            busy: false,
         })
     };
     let shown: Vec<_> = controls(&row.message).iter().map(|c| c.press).collect();
@@ -96,7 +95,12 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
     );
     // Slack took it: the buttons wait for the app, then free themselves.
     let waiting = r.core.view().ephemerals[0].clone();
-    assert!(waiting.busy && controls(&waiting.message).iter().all(|c| !c.enabled()));
+    assert!(
+        waiting.busy
+            && controls(&waiting.message)
+                .iter()
+                .all(|c| !c.control.enabled)
+    );
     r.until(|v| !v.ephemerals[0].busy).await;
 
     // While Slack has a press, the app's edit does not free the buttons.
@@ -291,7 +295,7 @@ async fn message_without_a_bot_has_only_disabled_buttons() {
     });
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let shown = controls(&v.ephemerals[0].message);
-    assert!(shown.len() == 2 && shown.iter().all(|c| !c.enabled()));
+    assert!(shown.len() == 2 && shown.iter().all(|c| !c.control.enabled));
     press_now(&r, 0);
     r.settle().await;
     assert!(r.s.presses.lock().unwrap().is_empty());
@@ -324,7 +328,7 @@ async fn controls_we_cannot_press_are_shown_disabled() {
     let shown = controls(&row.message);
     let shown: Vec<_> = shown
         .iter()
-        .map(|c| (c.label.as_str(), c.enabled()))
+        .map(|c| (c.control.label.as_str(), c.control.enabled))
         .collect();
     assert_eq!(
         shown,
@@ -370,9 +374,9 @@ async fn press_sends_the_button_that_shows_it() {
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let live: Vec<_> = controls(&v.ephemerals[0].message)
         .into_iter()
-        .filter(|c| c.enabled())
+        .filter(|c| c.control.enabled)
         .collect();
-    let labels: Vec<_> = live.iter().map(|c| c.label.as_str()).collect();
+    let labels: Vec<_> = live.iter().map(|c| c.control.label.as_str()).collect();
     assert_eq!(labels, ["One", "Two"]);
     press_now(&r, live[1].press.unwrap().button);
     r.settle().await;
@@ -420,7 +424,11 @@ async fn button_of_a_normal_message_cannot_be_pressed_and_is_cached_whole() {
         .await;
     let shown = controls(v.messages.last().unwrap());
     assert_eq!(shown.len(), 2);
-    assert!(shown.iter().all(|c| c.press.is_none() && !c.enabled()));
+    assert!(
+        shown
+            .iter()
+            .all(|c| c.press.is_none() && !c.control.enabled)
+    );
     r.settle().await;
     assert!(r.s.presses.lock().unwrap().is_empty());
     let cached = slack_store::Store::open(&path)
@@ -481,7 +489,7 @@ async fn plain_text_with_emoji_off_keeps_its_codes() {
     };
     assert_eq!(words(context), ":fire: context");
     assert_eq!(words(title.as_ref().unwrap()), ":fire: image");
-    let labels = [&c[0].label, &c[1].label, &c[3].label];
+    let labels = [0, 1, 3].map(|i| c[i].control.label.as_str());
     assert_eq!(labels, [":fire: button", ":fire: select", ":fire: date"]);
-    assert!(matches!(&c[2].kind, ControlKind::Overflow(o) if o[0].label == ":fire: option"));
+    assert_eq!(c[2].control.groups[0].options[0].name, ":fire: option");
 }

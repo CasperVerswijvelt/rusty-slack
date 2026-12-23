@@ -249,3 +249,66 @@ fn an_update_during_a_submit_wins_over_the_answers_view() {
     assert_eq!((v.title.as_str(), v.phase), ("Done", Phase::Ready));
     assert_eq!(d.updated(&updated(plain_view("V7"))), Change::Ignored);
 }
+
+/// The update comes without its view, and that cannot be loaded: the answer is all there is.
+#[test]
+fn an_update_that_never_loads_leaves_the_answers_view() {
+    let titled = |t: &str| View {
+        title: Some(t.into()),
+        ..plain_view("V1")
+    };
+    let bare = || ViewUpdated {
+        view: None,
+        ..updated(plain_view("V1"))
+    };
+    let number = |c: Change| match c {
+        Change::Fetch(_, number) => number,
+        _ => panic!("nothing to fetch"),
+    };
+    let answer = || SubmitReply::Update(Box::new(titled("Answer")));
+
+    let mut d = stack(1);
+    let s = send(&mut d);
+    let n = number(d.updated(&bare()));
+    assert!(d.load_failed(n, "No"));
+    assert!(d.submitted(s.number, answer()));
+    assert_eq!(drawn(&d).title, "Answer");
+
+    // Loaded before the answer, or after it: the newer view stays.
+    for early in [true, false] {
+        let mut d = stack(1);
+        let s = send(&mut d);
+        let n = number(d.updated(&bare()));
+        if early {
+            assert!(d.loaded(n, titled("Newer")));
+        }
+        assert!(d.submitted(s.number, answer()));
+        if !early {
+            assert!(d.loaded(n, titled("Newer")));
+        }
+        assert_eq!(drawn(&d).title, "Newer", "{early}");
+    }
+}
+
+#[test]
+fn closing_a_dialog_that_never_loaded_tells_the_app() {
+    let mut d = Dialogs::default();
+    let mut tokens = Tokens::default();
+    tokens.record(token("t"), 0);
+    let e = ViewOpened {
+        view: None,
+        ..opened("t", None, view("V1", vec![]))
+    };
+    assert!(matches!(d.opened(&e, &mut tokens, 0), Change::Fetch(..)));
+    assert_eq!(d.close(false, token("c")).unwrap().view_id, "V1");
+}
+
+#[test]
+fn another_apps_dialogs_do_not_count_towards_the_depth() {
+    let mut d = stack(2);
+    assert_eq!(open(&mut d, None, plain_view("W1")), Change::Shown);
+    assert_eq!(open(&mut d, Some("W1"), plain_view("W2")), Change::Shown);
+    assert_eq!(open(&mut d, Some("W2"), plain_view("W3")), Change::Shown);
+    let fourth = open(&mut d, Some("W3"), plain_view("W4"));
+    assert_eq!(fourth, Change::Ignored);
+}

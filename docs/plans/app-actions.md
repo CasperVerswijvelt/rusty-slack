@@ -205,3 +205,12 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T5b: `picker.rs` is on the own-modal list of `motion_rules.rs`: a popover with no scrim.
 - T5b: the older-look fields of `ControlRow` (`label`, `kind`, `style`) stay. The T4b line saying T5 drops them is left to a later task.
 - T5b: a picker opened by a dialog (owner `None`) is not closed by the message check; T8 closes it with its dialog.
+- Fix wave: `chat.command` is sent once, never again on a 429: an app must not run twice, and a token that waited is too old for its dialog. The command then fails and the draft comes back.
+- Fix wave: a legacy link button is live with the switch off, on purpose: it only opens its link and calls nothing at Slack (decision 4).
+- Fix wave: `ControlRow` is only `press` and `control`. Replaces the T4b, T5a1 and T5b lines on the older-look fields and the T4b line on an ephemeral's disabled `control`.
+- Fix wave: a choice whose call failed may be sent again, though the dialog keeps showing it. Adds to the T7 line on failed actions.
+- Fix wave: a chosen person or conversation that is not known shows as "Unknown user" or "Unknown conversation". People are looked up by id, conversations are not.
+- Fix wave: a mention in an option label reads "@user", "@group", "#channel" or "@here".
+- Fix wave: a menu of its own options without any is disabled.
+- Fix wave: the depth of 3 dialogs counts one app's stack, not dialogs of other apps under it.
+- Fix wave: a dialog that never loaded counts as `notify_on_close`, so closing it sends `views.close`.

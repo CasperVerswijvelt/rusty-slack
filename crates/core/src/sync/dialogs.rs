@@ -9,6 +9,7 @@ use super::slash::bot;
 use crate::dialogs::stack::{Change, Dialogs, Submission};
 use crate::interact::uses::now_ms;
 use crate::interact::{Choice, ControlId, Stamp};
+use crate::realtime_messages::fetch_authors;
 use crate::source::SlackSource;
 use slack_api::{BlockAction, ClientToken, Error, Result, ViewOpened, ViewUpdated};
 use std::sync::Arc;
@@ -57,7 +58,7 @@ fn changed<S: SlackSource + 'static>(
             tokio::spawn(fetch(ctx.clone(), id, number));
         }
     }
-    name_app(ctx);
+    look_up(ctx);
     true
 }
 
@@ -75,20 +76,22 @@ async fn fetch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, number: u
     };
     if changed {
         ctx.publish();
-        name_app(&ctx);
+        look_up(&ctx);
     }
 }
 
-/// Looks up the name and icon of the app behind the top dialog, when they are not known yet.
-fn name_app<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let unknown = ctx
-        .model
-        .lock()
-        .unwrap()
-        .dialogs
-        .unknown_app()
-        .map(String::from);
-    let Some(id) = unknown else { return };
+/// Looks up the app behind the top dialog and the people preselected in it, when they are not
+/// known yet.
+fn look_up<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let (app, mut people) = {
+        let d = &ctx.model.lock().unwrap().dialogs;
+        (d.unknown_app().map(String::from), d.initial_users())
+    };
+    people.retain(|id| !ctx.model.lock().unwrap().users.contains_key(id));
+    if !people.is_empty() {
+        tokio::spawn(fetch_authors(ctx.clone(), people));
+    }
+    let Some(id) = app else { return };
     let ctx = ctx.clone();
     tokio::spawn(async move {
         if let Some(bot) = bot(&ctx, &id).await {
@@ -123,10 +126,11 @@ pub(super) fn use_control<S: SlackSource + 'static>(
     tokio::spawn(async move {
         let r = send(&ctx, &used.call).await;
         let free = |number| ctx.model.lock().unwrap().dialogs.free(number);
-        if let Some(number) = used.press.filter(|_| r.is_err()) {
-            free(number);
-        }
         let ok = r.is_ok();
+        if !ok {
+            ctx.model.lock().unwrap().dialogs.not_sent(&id, &choice);
+            used.press.map(free);
+        }
         report(&ctx, r);
         if let Some(number) = used.press.filter(|_| ok) {
             tokio::time::sleep(ANSWER_WAIT).await;
@@ -209,7 +213,7 @@ pub(crate) fn submit<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: u64) {
         };
         if changed {
             ctx.publish();
-            name_app(&ctx);
+            look_up(&ctx);
         }
     });
 }
@@ -224,7 +228,7 @@ fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: u64, all: bool) {
         m.dialogs.close(all, token)
     };
     ctx.publish();
-    name_app(ctx);
+    look_up(ctx);
     let Some(call) = call else { return };
     let ctx = ctx.clone();
     tokio::spawn(async move {

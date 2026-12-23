@@ -12,7 +12,7 @@ use crate::view::{ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
 use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
-    ElementOptionRecord, ElementRecord, MessageRecord, PicksRecord,
+    ElementRecord, MessageRecord,
 };
 
 /// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
@@ -136,35 +136,11 @@ pub enum ControlStyle {
     Danger,
 }
 
-/// An entry of an overflow menu; disabled without a `link`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ControlOption {
-    pub label: String,
-    pub link: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ControlKind {
-    Button,
-    Select,
-    Overflow(Vec<ControlOption>),
-    /// Drawn as a disabled button.
-    Unsupported,
-}
-
 /// A button or menu of an app message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ControlRow {
-    /// A select's current choice, else its placeholder. For an overflow, which draws an icon,
-    /// its accessibility label.
-    pub label: String,
-    pub kind: ControlKind,
-    pub style: ControlStyle,
-    /// The `https`, `http` or `mailto` URL a press opens.
-    pub link: Option<String>,
     /// Set only on a button of an ephemeral message: a press goes to the app.
     pub press: Option<ControlPress>,
-    /// The control in full, with its choice and state. The fields above are its older look.
     pub control: Box<Control>,
 }
 
@@ -177,18 +153,6 @@ pub struct ControlPress {
     pub rev: u64,
     /// Its place among the controls of the message's attachments.
     pub button: usize,
-    /// A press is on its way: the button waits.
-    pub busy: bool,
-}
-
-impl ControlRow {
-    /// Whether a press does something in the older look: it goes to the app, or opens a link or a menu that has
-    /// one.
-    pub fn enabled(&self) -> bool {
-        self.link.is_some()
-            || self.press.is_some_and(|p| !p.busy)
-            || matches!(&self.kind, ControlKind::Overflow(o) if o.iter().any(|o| o.link.is_some()))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -346,66 +310,6 @@ pub(crate) fn link_target(url: &str) -> Option<String> {
         .then(|| parsed.into())
 }
 
-fn control(e: &ElementRecord, names: &impl NameLookup, control: Box<Control>) -> ControlRow {
-    let link = |url: &Option<String>| url.as_deref().and_then(link_target);
-    let row = move |text: &BlockTextRecord, kind| ControlRow {
-        label: label(text, names),
-        kind,
-        style: ControlStyle::Default,
-        link: None,
-        press: None,
-        control: control.clone(),
-    };
-    // A control that is only shown, under its placeholder or its type.
-    let shown = |placeholder: Option<&BlockTextRecord>, kind: &str| {
-        let words = kind.replace('_', " ");
-        let name = words[..1].to_uppercase() + &words[1..];
-        row(
-            placeholder.unwrap_or(&name.into()),
-            ControlKind::Unsupported,
-        )
-    };
-    match e {
-        // Legacy actions are drawn as disabled buttons.
-        ElementRecord::Button(b) if b.info.legacy.is_some() => {
-            row(&b.text, ControlKind::Unsupported)
-        }
-        ElementRecord::Button(b) => ControlRow {
-            style: match b.style.as_deref() {
-                Some("primary") => ControlStyle::Primary,
-                Some("danger") => ControlStyle::Danger,
-                _ => ControlStyle::Default,
-            },
-            link: link(&b.url),
-            ..row(&b.text, ControlKind::Button)
-        },
-        ElementRecord::Select(s) => match (s.wire_type(), &s.initial) {
-            ("static_select", PicksRecord::Options(initial)) => row(
-                initial
-                    .first()
-                    .map(|o| &o.text)
-                    .or(s.placeholder.as_ref())
-                    .unwrap_or(&"Choose an option".into()),
-                ControlKind::Select,
-            ),
-            (kind, _) => shown(s.placeholder.as_ref(), kind),
-        },
-        ElementRecord::Picker(p) => shown(p.placeholder.as_ref(), p.kind.wire_type()),
-        ElementRecord::Choices(c) => shown(None, c.wire_type()),
-        ElementRecord::Overflow(o) => {
-            let item = |o: &ElementOptionRecord| ControlOption {
-                label: label(&o.text, names),
-                link: link(&o.url),
-            };
-            row(
-                &"More actions".into(),
-                ControlKind::Overflow(o.options.iter().map(item).collect()),
-            )
-        }
-        ElementRecord::Unsupported { label: text } => row(text, ControlKind::Unsupported),
-    }
-}
-
 /// The rows of a message's `blocks`, or of those of its attachment `attachment`.
 pub(crate) fn block_rows(
     blocks: &[BlockRecord],
@@ -413,12 +317,9 @@ pub(crate) fn block_rows(
     controls: &Controls,
     attachment: Option<i64>,
 ) -> Vec<BlockRow> {
-    let control = |(i, e): (usize, &ElementRecord)| {
-        control(
-            e,
-            names,
-            Box::new(controls.control(attachment, i, e, names)),
-        )
+    let control = |(i, e): (usize, &ElementRecord)| ControlRow {
+        press: None,
+        control: Box::new(controls.control(attachment, i, e, names)),
     };
     blocks
         .iter()

@@ -628,3 +628,67 @@ async fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The app never got the choice, so the same one can be sent again.
+#[tokio::test(start_paused = true)]
+async fn a_choice_that_did_not_go_out_can_be_made_again() {
+    let r = start_dialog(vec![lone("who", "users_select")]).await;
+    let before = presses(&r);
+    let ann = || Choice::Users(vec!["U1".into()]);
+    *r.s.press_error.lock().unwrap() = Some("post_error");
+    uses(&r, 0, ann()).await;
+    assert_eq!(presses(&r), before + 1);
+    let c = control_at(&top(&r), 0);
+    assert_eq!(c.selected.as_ref().unwrap().texts, ["Ann"]);
+    assert!(c.sends(&ann()));
+
+    *r.s.press_error.lock().unwrap() = None;
+    uses(&r, 0, ann()).await;
+    assert_eq!(presses(&r), before + 2);
+    assert!(!control_at(&top(&r), 0).sends(&ann()));
+    uses(&r, 0, ann()).await;
+    assert_eq!(presses(&r), before + 2, "the app has it now");
+}
+
+/// The same for the picks of a multi menu, which go when it closes.
+#[tokio::test(start_paused = true)]
+async fn picks_that_did_not_go_out_can_be_made_again() {
+    let r = start_dialog(vec![lone("who", "multi_users_select")]).await;
+    let before = presses(&r);
+    let toggle = async |times: usize| {
+        search(&r, 0, "Ann").await;
+        for _ in 0..times {
+            let id = control_at(&top(&r), 0).id.unwrap();
+            let key = row(&r, 0).key;
+            r.send(Command::ToggleControlOption { id, key });
+            r.settle().await;
+        }
+        let (send, confirmed) = (true, false);
+        r.send(Command::CloseControlMenu { send, confirmed });
+        r.settle().await;
+    };
+    *r.s.press_error.lock().unwrap() = Some("post_error");
+    toggle(1).await;
+    assert_eq!(presses(&r), before + 1);
+    toggle(0).await;
+    assert_eq!(presses(&r), before + 1, "only looked at");
+    toggle(2).await;
+    assert_eq!(presses(&r), before + 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_preselected_person_is_looked_up() {
+    let r = start_app(true).await;
+    let token = press(&r).await;
+    let who = json!({"type": "users_select", "action_id": "a", "initial_user": "U77"});
+    let block = json!({"type": "actions", "block_id": "who", "elements": [who]});
+    let m: Message = serde_json::from_value(json!({"ts": "1.1", "blocks": [block]})).unwrap();
+    let blocks = vec![ViewBlock::Block(m.blocks.unwrap().remove(0))];
+    r.event(Event::ViewOpened(Box::new(opened(
+        &token,
+        dialog("V1", blocks),
+    ))));
+    r.settle().await;
+    let named = control_at(&top(&r), 0).selected.unwrap().texts;
+    assert_eq!(named, ["u77"]);
+}

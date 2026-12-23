@@ -26,7 +26,7 @@ use super::{
 use rune::{Color, El, TextStyle, Tx, icon, row, text};
 use slack_core::interact::Choice;
 use slack_core::interact::control::{Control, Kind};
-use slack_core::{Command, ControlKind, ControlPress, ControlRow, ControlStyle};
+use slack_core::{Command, ControlPress, ControlRow, ControlStyle};
 
 /// The tooltip of a control that does nothing yet.
 const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
@@ -50,7 +50,7 @@ enum Drawn {
     Picker,
     /// Checkboxes or radios.
     Choices,
-    /// Not usable here. It keeps the look of [`ControlRow::kind`].
+    /// Not usable here: a disabled button.
     Unsupported,
 }
 
@@ -86,29 +86,8 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         let owner = Some((owner.pane, owner.ts.to_string()));
         return choices::group(s, ctl, key, owner, t);
     }
-    let live = match drawn {
-        _ if c.press.is_some() => c.enabled(),
-        Drawn::Unsupported => false,
-        Drawn::Select => ctl.enabled && ctl.groups.iter().any(|g| !g.options.is_empty()),
-        _ => ctl.enabled,
-    };
-    let label = match drawn {
-        Drawn::Unsupported => c.label.clone(),
-        Drawn::Select => ctl
-            .selected
-            .as_ref()
-            .and_then(|s| s.texts.first())
-            .unwrap_or(&ctl.label)
-            .clone(),
-        // The picks on one line, cut to the button's width.
-        Drawn::Popover | Drawn::Picker => match &ctl.selected {
-            Some(s) if !s.texts.is_empty() => s.texts.join(", "),
-            _ => ctl.label.clone(),
-        },
-        _ => ctl.label.clone(),
-    };
-    let (b, hover) = look(c, drawn, label, key.clone(), t);
-    if !live {
+    let (b, hover) = look(ctl, drawn, key.clone(), t);
+    if !ctl.enabled {
         let b = clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY);
         return if c.press.is_some() || ctl.busy {
             b
@@ -116,10 +95,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
             tip(b, NOT_YET, "")
         };
     }
-    if let Some(ControlPress {
-        id, rev, button, ..
-    }) = c.press
-    {
+    if let Some(ControlPress { id, rev, button }) = c.press {
         return clickable(
             b,
             hover,
@@ -179,12 +155,8 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
 }
 
 /// The element of `c` without what a press does, and its hover fill.
-fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> (El, Color) {
-    let style = if drawn == Drawn::Unsupported {
-        c.style
-    } else {
-        c.control.style
-    };
+fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
+    let (style, label) = (c.style, c.shown());
     let (fill, color, hover) = match style {
         ControlStyle::Default => (t.pane_bg, t.text_strong, t.hover_pane),
         ControlStyle::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
@@ -199,8 +171,7 @@ fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> 
             .min_w(0.0)
             .shrink()
     };
-    let select = matches!(drawn, Drawn::Select | Drawn::Popover | Drawn::Picker)
-        || (drawn == Drawn::Unsupported && matches!(c.kind, ControlKind::Select));
+    let select = matches!(drawn, Drawn::Select | Drawn::Popover | Drawn::Picker);
     let b = if drawn == Drawn::Overflow {
         base.label(label.clone())
             .size(SMALL.h, SMALL.h)
@@ -248,7 +219,8 @@ fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> 
 }
 
 impl State {
-    /// Sends `choice` of `control`, after its confirm when it has one.
+    /// Sends `choice` of `control`, after its confirm when it has one. The choice it has already
+    /// asks and sends nothing.
     fn use_control(
         &mut self,
         owner: Option<(super::Pane, String)>,
@@ -258,6 +230,9 @@ impl State {
         let (Some(id), Some(stamp)) = (control.id.clone(), control.stamp) else {
             return;
         };
+        if !control.sends(&choice) {
+            return;
+        }
         let command = Command::UseControl { id, stamp, choice };
         match &control.confirm {
             Some(c) => {

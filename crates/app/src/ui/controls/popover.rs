@@ -160,10 +160,7 @@ impl State {
             self.command(Command::ToggleControlOption { id, key });
         } else if let Some(p) = self.control_popover.take() {
             self.command(close(false, false));
-            // Picking what is chosen changes nothing.
-            if !row.selected {
-                self.use_control(p.owner, &p.control, row.choice.clone());
-            }
+            self.use_control(p.owner, &p.control, row.choice.clone());
         }
     }
 

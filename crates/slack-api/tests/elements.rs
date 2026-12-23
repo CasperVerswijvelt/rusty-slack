@@ -267,3 +267,43 @@ fn a_message_names_its_bots_team_and_workflow_step() {
     assert_eq!(m.bot_team_id.as_deref(), Some("T0FORMS"));
     assert_eq!(m.function_execution_id.as_deref(), Some("Fx0STEP"));
 }
+
+/// An empty or null `url` is no link: the button still tells the app.
+#[test]
+fn a_button_without_a_real_url_can_be_pressed() {
+    for url in [Value::Null, "".into()] {
+        let v = serde_json::json!({"type": "button", "action_id": "a", "text": "Go", "url": url});
+        let Element::Button(b) = Element::from_value(&v, Some("b".into())) else {
+            panic!("{v}")
+        };
+        assert!(b.url.is_none() && b.info.raw.is_some(), "{v}");
+    }
+}
+
+#[test]
+fn an_option_named_by_a_mention_survives() {
+    let label = |node: Value| {
+        let section = serde_json::json!({"type": "rich_text_section", "elements": [node]});
+        let text = serde_json::json!({"type": "rich_text", "elements": [section]});
+        let v = serde_json::json!({"type": "checkboxes", "action_id": "a",
+            "options": [{"text": text, "value": "v"}]});
+        match Element::from_value(&v, Some("b".into())) {
+            Element::Choices(c) => c.options[0].text.text.clone(),
+            e => panic!("{e:?}"),
+        }
+    };
+    let json = |v: &str| serde_json::from_str(v).unwrap();
+    assert_eq!(label(json(r#"{"type":"user","user_id":"U1"}"#)), "@user");
+    assert_eq!(
+        label(json(r#"{"type":"channel","channel_id":"C1"}"#)),
+        "#channel"
+    );
+    assert_eq!(
+        label(json(r#"{"type":"usergroup","usergroup_id":"S1"}"#)),
+        "@group"
+    );
+    assert_eq!(
+        label(json(r#"{"type":"broadcast","range":"here"}"#)),
+        "@here"
+    );
+}

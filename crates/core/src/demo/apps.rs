@@ -460,7 +460,7 @@ impl DemoSource {
             let date = text.and_then(|t| NaiveDate::parse_from_str(t, "%Y-%m-%d").ok());
             let at = text.and_then(|t| NaiveTime::parse_from_str(t, "%H:%M").ok());
             label(v)
-                .or_else(|| Some(format!("*{}*", time::date_text(date?))))
+                .or_else(|| Some(format!("*{}*", time::date_text(date?, self.tz))))
                 .or_else(|| Some(format!("*{}*", time::time_text(at?))))
                 .or_else(|| Some(format!("*{}*", time::date_time_text(v.as_i64()?, self.tz))))
                 .or_else(|| name(v))

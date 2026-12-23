@@ -33,10 +33,9 @@ impl State {
                 items.push(Item::header(heading.clone()));
             }
             for o in &group.options {
-                let checked = chosen == Some(o.key);
                 let item = Item::new(format!("{key}-option-{i}"), "")
                     .rich(o.text.clone(), o.description.clone())
-                    .checked(checked);
+                    .checked(chosen == Some(o.key));
                 i += 1;
                 let item = match o.link.clone() {
                     Some(url) => item.on(move |_, tx| {
@@ -46,10 +45,7 @@ impl State {
                         let (control, ts) = (control.clone(), ts.to_string());
                         let choice = Choice::Options(vec![o.key]);
                         item.on(move |s, _| {
-                            // Picking what is chosen changes nothing, so nothing is asked.
-                            if !checked || overflow {
-                                s.use_control(Some((pane, ts.clone())), &control, choice.clone());
-                            }
+                            s.use_control(Some((pane, ts.clone())), &control, choice.clone());
                         })
                     }
                     None => item.tip(NOT_YET),

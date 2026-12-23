@@ -2,7 +2,7 @@
 
 use super::action::{action_json, legacy_payload, message_state, state_values};
 use super::control::{Control, Kind, control};
-use super::time::{date_time_text, typed_date, typed_time, unix_at};
+use super::time::{date_text_at, date_time_text, typed_date, typed_time, unix_at};
 use super::*;
 use crate::mrkdwn::NameLookup;
 use chrono_tz::Tz;
@@ -508,7 +508,10 @@ fn a_control_shows_the_held_choice_else_the_initial_one() {
         ..Held::default()
     };
     let users = element("multi_users_select", json!({"initial_users": ["U1", "U7"]}));
-    assert_eq!(shown(drawn(&users, None, false)), texts(&["Ana", "U7"]));
+    assert_eq!(
+        shown(drawn(&users, None, false)),
+        texts(&["Ana", "Unknown user"])
+    );
     let cleared = hold(Choice::Cleared);
     assert_eq!(shown(drawn(&users, Some(&cleared), false)), None);
 
@@ -554,18 +557,6 @@ fn a_control_is_enabled_when_it_can_be_used() {
     let on: Vec<_> = c.groups[0].options.iter().map(|o| o.enabled).collect();
     assert_eq!((c.enabled, on), (true, vec![true, false]));
     assert_eq!(c.kind, Kind::Overflow);
-}
-
-#[test]
-fn a_confirm_without_labels_gets_slacks() {
-    let c = drawn(
-        &element("button", json!({"text": plain("Go")})),
-        None,
-        false,
-    );
-    let confirm = c.confirm.unwrap();
-    assert_eq!(confirm.title.as_deref(), Some("Sure?"));
-    assert_eq!((&*confirm.confirm, &*confirm.deny), ("Okay", "Cancel"));
 }
 
 #[test]
@@ -659,7 +650,8 @@ fn a_press_flips_a_checkbox_and_moves_a_radio() {
         }
         let e = self::element(kind, element);
         let c = drawn(&e, None, false);
-        c.pressed(OptionKey::Own(at))
+        let choice = c.pressed(OptionKey::Own(at));
+        c.sends(&choice).then_some(choice)
     };
     let list = |l: &[usize]| {
         Some(Choice::Options(
@@ -670,4 +662,51 @@ fn a_press_flips_a_checkbox_and_moves_a_radio() {
     assert_eq!(pressed("checkboxes", &["a"], 0), list(&[]));
     assert_eq!(pressed("radio_buttons", &["a"], 1), list(&[1]));
     assert_eq!(pressed("radio_buttons", &["a"], 0), None);
+}
+
+#[test]
+fn a_date_leaves_out_the_year_it_is_for_you() {
+    let now = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+    let eve = now("2026-12-31T23:30:00Z");
+    assert_eq!(date_text_at(day(2027, 1, 2), TZ, eve), "Jan 2nd");
+    assert_eq!(date_text_at(day(2026, 12, 30), TZ, eve), "Dec 30th, 2026");
+    let (west, first) = (Tz::America__New_York, now("2027-01-01T02:00:00Z"));
+    assert_eq!(date_text_at(day(2026, 12, 30), west, first), "Dec 30th");
+}
+
+#[test]
+fn a_control_says_what_it_shows_and_sends() {
+    let options = json!([opt("a"), opt("b")]);
+    let multi = |initial: Value| {
+        let v =
+            json!({"options": options, "initial_options": initial, "placeholder": plain("Pick")});
+        element("multi_static_select", v)
+    };
+    assert_eq!(drawn(&multi(json!([])), None, false).shown(), "Pick");
+    let e = multi(options.clone());
+    let c = drawn(&e, None, false);
+    assert_eq!(c.shown(), "A, B");
+    // The order does not count.
+    assert!(!c.sends(&own(&[1, 0])) && c.sends(&own(&[0])) && c.sends(&Choice::Cleared));
+    let mut held = Held {
+        choice: Some(own(&[0])),
+        ..Held::default()
+    };
+    assert!(!drawn(&e, Some(&held), false).sends(&own(&[0])));
+    held.unsent = true;
+    assert!(drawn(&e, Some(&held), false).sends(&own(&[0])));
+
+    // These only act, so the same one goes each time.
+    let button = element("button", json!({"text": plain("Go")}));
+    assert!(drawn(&button, None, false).sends(&Choice::Press));
+    let more = element("overflow", json!({"options": options}));
+    assert!(drawn(&more, None, false).sends(&own(&[0])));
+}
+
+#[test]
+fn a_menu_without_options_is_off() {
+    let empty = element("static_select", json!({"options": []}));
+    assert!(!drawn(&empty, None, false).enabled);
+    let searched = element("external_select", json!({}));
+    assert!(drawn(&searched, None, false).enabled);
 }

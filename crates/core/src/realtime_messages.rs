@@ -331,10 +331,15 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         updated = Some(r.clone());
     });
     let updated = updated.map(|r| m.pending_edits.cached(r));
+    let mut people = authors(updated.as_slice());
+    people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
         return Ok(false);
     };
+    if !people.is_empty() {
+        tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));
+    }
     ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
     Ok(true)
 }

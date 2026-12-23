@@ -315,7 +315,7 @@ async fn edit_replaces_or_removes_controls() {
         let blocks = v.messages[0].blocks.iter();
         blocks
             .flat_map(|b| match b {
-                BlockRow::Actions(c) => c.iter().map(|c| c.label.clone()).collect(),
+                BlockRow::Actions(c) => c.iter().map(|c| c.control.label.clone()).collect(),
                 _ => Vec::new(),
             })
             .collect()

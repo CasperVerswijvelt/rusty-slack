@@ -596,6 +596,7 @@ impl SlackSource for Fake {
             query.into(),
             channel.map(Into::into),
         ));
+        self.pressed().await?;
         self.s
             .edge_users
             .lock()
@@ -769,6 +770,7 @@ impl Fake {
         {
             return Err(refused());
         }
+        self.pressed().await?;
         Ok(suggested(query))
     }
 

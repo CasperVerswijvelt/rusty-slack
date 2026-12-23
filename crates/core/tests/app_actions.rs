@@ -139,7 +139,6 @@ fn read(v: &str) -> Value {
 
 #[tokio::test(start_paused = true)]
 async fn switch_off_disables_the_controls_and_sends_nothing() {
-    const { assert!(!APP_ACTIONS_AVAILABLE) };
     let on = start_app(true).await;
     let r = start_app(false).await;
     let list = now(&r);
@@ -487,4 +486,30 @@ async fn sign_out_while_a_use_is_on_its_way_sends_no_more() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(calls(&r), 1);
     assert_eq!(r.core.view().status, Status::SignedOut { by_user: true });
+}
+
+/// The person an app preselected may be nobody seen so far, also in an edit.
+#[tokio::test(start_paused = true)]
+async fn a_preselected_person_is_looked_up() {
+    let asks = |user: &str| -> Message {
+        let who = json!({"type": "users_select", "action_id": "who", "initial_user": user});
+        let old = json!({"name": "old", "type": "select", "data_source": "users",
+            "selected_options": [{"value": format!("{user}1")}]});
+        serde_json::from_value(json!({
+            "type": "message", "subtype": "bot_message", "text": "Ask", "ts": T4, "bot_id": "B1",
+            "blocks": [{"type": "actions", "block_id": "b", "elements": [who]}],
+            "attachments": [{"id": 1, "callback_id": "cb", "fallback": "f", "actions": [old]}],
+        }))
+        .unwrap()
+    };
+    let s = Shared::plain();
+    s.history.lock().unwrap()[3] = asks("U7");
+    let r = start(s).await;
+    r.open("C1").await;
+    r.settle().await;
+    let names = |r: &Run| [0, 1].map(|at| chosen(&now(r), at).join(", "));
+    assert_eq!(names(&r), ["u7", "u71"]);
+    edit(&r, asks("U8"));
+    r.settle().await;
+    assert_eq!(names(&r), ["u8", "u81"]);
 }

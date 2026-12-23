@@ -110,11 +110,7 @@ impl State {
         match typed_choice(p.control.kind, &p.date.text, &p.time.text, today, tz) {
             Err(why) => p.error = Some(why),
             Ok(choice) => {
-                let Some(p) = self.app_picker.open.take() else {
-                    return;
-                };
-                // What is chosen already changes nothing, so nothing is asked.
-                if p.control.selected.as_ref().map(|s| &s.choice) != Some(&choice) {
+                if let Some(p) = self.app_picker.open.take() {
                     self.use_control(p.owner, &p.control, choice);
                 }
             }

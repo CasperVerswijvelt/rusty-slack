@@ -219,18 +219,18 @@ mod tests {
         assert_eq!(info.block_id.as_deref(), Some("b"));
     }
 
-    /// Every control but links, overflows with links and a single static select draws as a
-    /// disabled button, under its placeholder or its type.
+    /// With the switch off every control keeps its look and its words, and only links work.
     #[test]
-    fn unused_controls_draw_disabled_under_the_same_labels() {
-        use crate::{BlockRow, ControlKind, ControlRow};
+    fn unused_controls_draw_disabled_under_their_labels() {
+        use crate::interact::control::Kind;
+        use crate::{BlockRow, ControlRow};
         let options = json!([{"text": plain("A"), "value": "a"}]);
         let with = |kind: &str| json!({"type": kind, "options": options});
         let blocks = json!([{"type": "actions", "elements": [
             with("static_select"), with("multi_static_select"), {"type": "external_select"},
             {"type": "users_select", "initial_user": "U1"},
             {"type": "conversations_select", "placeholder": plain("Where")},
-            {"type": "multi_channels_select"}, {"type": "datepicker", "initial_date": "2026-12-24"},
+            {"type": "multi_channels_select"}, {"type": "datepicker", "initial_date": "2031-12-24"},
             {"type": "timepicker"}, {"type": "datetimepicker"}, with("checkboxes"),
             with("radio_buttons"),
         ]}]);
@@ -254,28 +254,42 @@ mod tests {
         };
         let own = drawn(&rec.blocks);
         let legacy = drawn(&rec.attachments[0].blocks);
-        let labels =
-            |list: &[ControlRow]| -> Vec<String> { list.iter().map(|c| c.label.clone()).collect() };
+        let shown = |list: &[ControlRow]| -> Vec<(String, Kind, bool)> {
+            let one = |c: &ControlRow| (c.control.shown(), c.control.kind, c.control.enabled);
+            list.iter().map(one).collect()
+        };
+        let menu = |multi, search| {
+            let max = None;
+            Kind::Menu { multi, max, search }
+        };
+        let off = |list: &[(&str, Kind)]| -> Vec<_> {
+            list.iter()
+                .map(|(t, k)| (t.to_string(), *k, false))
+                .collect()
+        };
         assert_eq!(
-            labels(&own),
-            [
-                "Choose an option",
-                "Multi static select",
-                "External select",
-                "Users select",
-                "Where",
-                "Multi channels select",
-                "Datepicker",
-                "Timepicker",
-                "Datetimepicker",
-                "Checkboxes",
-                "Radio buttons"
-            ]
+            shown(&own),
+            off(&[
+                ("Choose an option", menu(false, None)),
+                ("Choose options", menu(true, None)),
+                ("Choose an option", menu(false, Some(3))),
+                ("Unknown user", menu(false, Some(0))),
+                ("Where", menu(false, Some(0))),
+                ("Choose options", menu(true, Some(0))),
+                ("Dec 24th, 2031", Kind::Date),
+                ("Choose a time", Kind::Time),
+                ("Choose a date and time", Kind::DateTime),
+                ("", Kind::Checkboxes),
+                ("", Kind::Radios),
+            ])
         );
-        assert_eq!(labels(&legacy), ["Close", "Open", "Select", "Size"]);
-        assert_eq!(own[0].kind, ControlKind::Select);
-        let mut shown = own[1..].iter().chain(&legacy);
-        assert!(shown.all(|c| c.kind == ControlKind::Unsupported));
-        assert!(own.iter().chain(&legacy).all(|c| !c.enabled()));
+        let mut want = off(&[
+            ("Close", Kind::Button),
+            ("Open", Kind::Button),
+            ("Choose an option", menu(false, Some(0))),
+            ("S", menu(false, None)),
+        ]);
+        want[1].2 = true;
+        assert_eq!(shown(&legacy), want);
     }
 }

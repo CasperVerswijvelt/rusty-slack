@@ -1,6 +1,7 @@
 //! The open menu as core keeps it: its search, the options found and the picks not sent yet.
 //! Nothing here depends on where the control is, so a dialog's menu works the same.
 
+use super::control::{UNKNOWN_CONVERSATION, UNKNOWN_USER};
 use super::menu::{MenuGroup, MenuKey, MenuQuery, MenuRow, MenuState, OpenMenu, Picked, RowLead};
 use super::uses::same_choice;
 use super::{Choice, ControlId, Field, Found, Held, OptionKey, Stamp, option};
@@ -59,6 +60,10 @@ pub(crate) struct Menu {
     pub open: bool,
     /// The control's choice when the menu opened.
     base: Option<Choice>,
+    /// The call with `base` failed ([`Held::unsent`]).
+    unsent: bool,
+    /// A pick was made or taken away.
+    touched: bool,
     picks: Vec<MenuKey>,
     pub query: MenuQuery,
     /// The number of the last search: an answer to another one is late.
@@ -116,6 +121,8 @@ impl Menu {
             id,
             stamp: t.stamp,
             open: true,
+            unsent: t.held.unsent,
+            touched: false,
             picks: keys(base.as_ref()),
             base,
             element: t.element,
@@ -139,8 +146,13 @@ impl Menu {
         }
         let choice = self.choice(&self.picks);
         let asks = self.element.info().is_some_and(|i| i.confirm.is_some());
-        let changed = !same_choice(self.base.as_ref(), Some(&choice));
-        (changed && (confirmed || !asks)).then(|| (self.id.clone(), self.stamp, choice))
+        (self.changed(&choice) && (confirmed || !asks))
+            .then(|| (self.id.clone(), self.stamp, choice))
+    }
+
+    /// Whether `choice`, made of the picks, is one to send.
+    fn changed(&self, choice: &Choice) -> bool {
+        self.unsent && self.touched || !same_choice(self.base.as_ref(), Some(choice))
     }
 
     pub fn select(&self) -> &SelectRecord {
@@ -226,6 +238,7 @@ impl Menu {
             }
             self.picks.push(key);
         }
+        self.touched = true;
         self.rev += 1;
     }
 
@@ -308,7 +321,7 @@ impl Menu {
                     label: self.pick_label(key, names),
                 })
                 .collect(),
-            changed: s.multi && !same_choice(self.base.as_ref(), Some(&choice)),
+            changed: s.multi && self.changed(&choice),
             choice,
         }
     }
@@ -317,15 +330,14 @@ impl Menu {
         match key {
             MenuKey::Option(k) => option(&self.element, *k, &self.found)
                 .map_or_else(String::new, |o| label(&o.text, names)),
-            MenuKey::Id(id) => self
-                .labels
-                .get(id)
-                .cloned()
-                .or_else(|| match self.select().source {
-                    SelectSourceRecord::Users => names.user(id),
-                    _ => names.conversation(id),
-                })
-                .unwrap_or_else(|| id.clone()),
+            MenuKey::Id(id) => {
+                let (name, unknown) = match self.select().source {
+                    SelectSourceRecord::Users => (names.user(id), UNKNOWN_USER),
+                    _ => (names.conversation(id), UNKNOWN_CONVERSATION),
+                };
+                let label = self.labels.get(id).cloned().or(name);
+                label.unwrap_or_else(|| unknown.into())
+            }
         }
     }
 

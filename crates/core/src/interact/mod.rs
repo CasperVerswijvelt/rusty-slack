@@ -184,6 +184,8 @@ pub(crate) struct Held {
     pub found: Found,
     /// What chosen people, channels and conversations are called, by id, as the menu listed them.
     pub labels: BTreeMap<String, String>,
+    /// The call with `choice` failed: the same one may go again.
+    pub unsent: bool,
 }
 
 /// A text input of a dialog.
@@ -309,6 +311,23 @@ fn app_attachments(m: &MessageRecord) -> impl Iterator<Item = (i64, &AttachmentR
         .map(|(i, a)| (a.id.unwrap_or(i as i64 + 1), a))
 }
 
+/// The controls of a block.
+pub(crate) fn elements(b: &BlockRecord) -> &[ElementRecord] {
+    match b {
+        BlockRecord::Actions { elements } => elements,
+        BlockRecord::Section { accessory, .. } => accessory.as_slice(),
+        _ => &[],
+    }
+}
+
+/// The people an app preselected in `e`.
+pub(crate) fn initial_users(e: &ElementRecord) -> Vec<String> {
+    match initial(e) {
+        Some(Choice::Users(ids)) => ids,
+        _ => Vec::new(),
+    }
+}
+
 /// Every control of `m` that can be named, in order.
 pub(crate) fn message_controls(m: &MessageRecord) -> Vec<(ControlId, &ElementRecord)> {
     let place = Place::Message {
@@ -320,12 +339,7 @@ pub(crate) fn message_controls(m: &MessageRecord) -> Vec<(ControlId, &ElementRec
         app_attachments(m).flat_map(|(id, a)| a.blocks.iter().map(move |b| (Some(id), b)));
     own.chain(attached)
         .flat_map(|(attachment, b)| {
-            let elements: &[ElementRecord] = match b {
-                BlockRecord::Actions { elements } => elements,
-                BlockRecord::Section { accessory, .. } => accessory.as_slice(),
-                _ => &[],
-            };
-            elements
+            elements(b)
                 .iter()
                 .enumerate()
                 .map(move |(i, e)| (attachment, i, e))

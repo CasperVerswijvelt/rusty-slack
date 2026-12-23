@@ -1,11 +1,11 @@
 //! The top dialog, ready to draw.
 
-use super::input::{Input, InputKind, Part, control_id, elements};
+use super::input::{Input, InputKind, Part, control_id};
 use super::stack::Dialog;
 use super::validate::{BLOCKED, UNSUPPORTED, blocked, filled};
 use crate::interact::control::{Control, control};
 use crate::interact::uses::Controls;
-use crate::interact::{Choice, ControlId, Place};
+use crate::interact::{Choice, ControlId, Place, elements};
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
 use crate::rows::content::{BlockRow, block_rows, label, media_key};

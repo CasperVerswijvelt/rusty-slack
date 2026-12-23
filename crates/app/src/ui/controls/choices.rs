@@ -94,14 +94,12 @@ fn option(
         return clickable(line, Color::TRANSPARENT, DISABLED);
     }
     let (control, choice) = (control.clone(), control.pressed(o.key));
-    // The box is the control: no hover fill. The chosen radio stays as it is.
+    // The box is the control: no hover fill.
     clickable(
         line,
         Color::TRANSPARENT,
         Some(move |s: &mut State| {
-            if let Some(choice) = choice.clone() {
-                s.use_control(owner.clone(), &control, choice);
-            }
+            s.use_control(owner.clone(), &control, choice.clone());
         }),
     )
     .press_on_return()

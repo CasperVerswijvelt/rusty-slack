@@ -443,3 +443,27 @@ fn debug_shows_no_input() {
     );
     assert!(!seen.to_lowercase().contains(secret), "{seen}");
 }
+
+/// An external menu never lists its options: those the app preselected are only among its
+/// initial ones.
+#[test]
+fn an_update_keeps_the_preselected_options_of_a_searched_menu() {
+    let menu = |initial: Value| {
+        let mut extra = json!({"min_query_length": 1});
+        if !initial.is_null() {
+            extra["initial_options"] = initial;
+        }
+        view("V1", vec![chosen("m", "multi_external_select", extra)])
+    };
+    let mut d = with(menu(options(&["a", "b", "c"])));
+    let kept = Choice::Options(vec![OptionKey::Initial(0), OptionKey::Initial(2)]);
+    assert!(d.input(&id("V1", "m"), kept));
+    for initial in [Value::Null, options(&["x"]), options(&["c"]), Value::Null] {
+        d.updated(&updated(menu(initial)));
+        assert_eq!(picked(&d, 0), ["A", "C"]);
+    }
+    let sent = values(&send(&mut d));
+    let sent = sent["m"]["a"]["selected_options"].as_array().unwrap();
+    let sent: Vec<_> = sent.iter().map(|o| &o["value"]).collect();
+    assert_eq!(sent, ["a", "c"]);
+}

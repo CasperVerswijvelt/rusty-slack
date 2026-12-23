@@ -102,7 +102,8 @@ impl Client {
 
     /// `chat.command` (web-only): runs `command` (the matched name) as typed (`disp`). The
     /// arguments go as `blocks`; blank arguments send none. `client_token` lets a modal the
-    /// command opens be matched to this call. A Slack error keeps its code.
+    /// command opens be matched to this call. Never repeated: an app must not run twice, and the
+    /// token would be too old. A Slack error keeps its code.
     pub async fn chat_command(
         &self,
         channel: &str,
@@ -128,7 +129,7 @@ impl Client {
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
         }
-        let body: Value = self.call("chat.command", &params).await?;
+        let body: Value = self.send_once("chat.command", &params).await?.read()?;
         Ok(CommandReply {
             response: str_at(&body, "response"),
         })

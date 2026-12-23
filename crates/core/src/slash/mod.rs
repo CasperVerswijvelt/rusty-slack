@@ -314,12 +314,14 @@ impl Ephemeral {
             return;
         }
         for (button, (c, (_, raw))) in controls.into_iter().zip(&self.presses).enumerate() {
-            c.press = raw.as_ref().map(|_| ControlPress {
-                id: self.id,
-                rev: self.rev,
-                button,
-                busy: self.busy,
-            });
+            if raw.is_some() {
+                (c.control.enabled, c.control.busy) = (!self.busy, self.busy);
+                c.press = Some(ControlPress {
+                    id: self.id,
+                    rev: self.rev,
+                    button,
+                });
+            }
         }
     }
 }

@@ -410,3 +410,18 @@ async fn switched_off_opens_and_asks_nothing() {
     }
     assert!(asked(&r).is_empty() && r.s.edge_calls.lock().unwrap().is_empty());
 }
+
+/// A search is the first call to tell when the session ended.
+#[tokio::test(start_paused = true)]
+async fn a_search_with_an_ended_session_signs_out() {
+    for (at, query) in [(PROJECT, "al"), (WHO, "ann")] {
+        let r = start_app(true, Shared::plain()).await;
+        *r.s.press_error.lock().unwrap() = Some("invalid_auth");
+        r.send(Command::SearchControlOptions {
+            id: id(&r, at),
+            query: query.into(),
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(r.core.view().status, Status::SignedOut { by_user: false });
+    }
+}
