@@ -143,6 +143,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         let joined = if !jumped && current(&m) && m.shows_latest(&id) {
             let arrived = m.arrivals(fetch, &recs);
+            m.caught_up(&id, &recs);
             let joined = m.merge_latest(recs, page.has_more, cached_older, arrived);
             m.pending_edits.cached_all(joined)
         } else {

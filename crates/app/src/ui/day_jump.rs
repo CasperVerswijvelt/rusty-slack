@@ -72,10 +72,12 @@ impl State {
             Some((Some(ts), row)) => {
                 // A list that sticks to its end would take the row back down.
                 tx.release_stick_bottom(LIST_KEY);
+                // The unread bar lies over the top of the list.
+                let cover = self.unread_bar_cover_at(&ts);
                 if row {
-                    tx.scroll_key_to(ts, day_chip::CLEAR_OF_CHIP);
+                    tx.scroll_key_to(ts, day_chip::CLEAR_OF_CHIP + cover);
                 } else {
-                    tx.scroll_key_to(day_chip::key(Pane::Channel, &ts), 0.0);
+                    tx.scroll_key_to(day_chip::key(Pane::Channel, &ts), cover);
                 }
             }
             Some((None, _)) => tx.scroll_to_bottom_instant(LIST_KEY),

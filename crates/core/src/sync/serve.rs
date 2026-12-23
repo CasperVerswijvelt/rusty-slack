@@ -532,7 +532,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     }
                     // Esc ends a mark unread's hold.
                     m.reads.held.remove(&channel);
-                    m.latest(&channel).filter(|ts| m.needs_mark(&channel, ts))
+                    m.read_target(&channel, None)
                 };
                 match ts {
                     Some(ts) => mark(&ctx, channel, ts),

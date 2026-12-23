@@ -159,6 +159,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.workspace_icon = icon;
         keep_last_read(&mut convs, &m, since);
         m.apply_raises(&convs);
+        for c in &convs {
+            m.read_elsewhere(&c.id, c.last_read.as_deref());
+        }
         let rewrite: Vec<_> = convs
             .iter()
             .filter(|c| m.reads.touched_since(&c.id, kept_at))

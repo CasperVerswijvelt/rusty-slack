@@ -77,6 +77,9 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         let at_latest = m.at_latest(channel);
         let mut to_store = vec![rec.clone()];
         if in_channel && m.shows_latest(channel) {
+            if !own && !m.messages.iter().any(|r| r.ts == rec.ts) {
+                m.restart_unread(channel, &rec.ts);
+            }
             insert_sorted(&mut m.messages, rec.clone());
         }
         if let Some(root) = &root {

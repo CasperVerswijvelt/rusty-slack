@@ -282,11 +282,7 @@ fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
             m.pending_mark = None;
         }
         m.reads.held.remove(&channel);
-        let ts = [shown, m.latest(&channel)]
-            .into_iter()
-            .flatten()
-            .max_by_key(|ts| ts_num(ts));
-        let ts = ts.filter(|ts| m.needs_mark(&channel, ts));
+        let ts = m.read_target(&channel, shown);
         if ts.is_none() {
             m.views.unreads.retain(|g| g.channel != channel);
             m.views.touch();

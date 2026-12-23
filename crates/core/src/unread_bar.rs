@@ -3,9 +3,10 @@
 
 use crate::day_chip::{day_chip_label, day_in};
 use crate::model::Model;
+use crate::read_state::ts_before;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
-use crate::view::{clock_label, ts_num};
+use crate::view::{clock_label, ts_num, unread_of};
 use chrono::{DateTime, NaiveDate};
 use slack_store::MessageRecord;
 use std::sync::Arc;
@@ -55,6 +56,11 @@ impl UnreadBar {
         format!("{}{plus} new {noun} since {since}", self.count)
     }
 
+    /// Whether the first unread stays above the view with message `ts` at the top of the list.
+    pub fn stays_above(&self, ts: &str) -> bool {
+        self.first.as_deref().is_none_or(|f| ts_num(f) < ts_num(ts))
+    }
+
     /// `shown`: the ts of the rows on screen; `loaded`: whether a ts is a row of this list (a
     /// report of the list before it is not).
     pub fn sight(&self, shown: &[String], loaded: impl Fn(&str) -> bool) -> BarSight {
@@ -92,14 +98,11 @@ pub(crate) fn unread_bar(
     newer: bool,
 ) -> Option<UnreadBar> {
     let read = ts_num(cursor);
-    let from = msgs.partition_point(|m| ts_num(&m.ts) <= read);
-    let mut unread = msgs[from..]
-        .iter()
-        .filter(|m| me.is_none() || m.user.as_deref() != me);
+    let mut unread = unread_of(msgs, cursor, me);
     let first = unread.next()?;
     let count = 1 + unread.count();
     // Every loaded row is unread and more lie before them.
-    let unloaded = from == 0 && older;
+    let unloaded = older && msgs.first().is_some_and(|m| ts_num(&m.ts) > read);
     let since = match unloaded {
         // A never-read conversation has no cursor time.
         true if read.0 > 0 => cursor.to_string(),
@@ -128,13 +131,68 @@ impl Model {
         )
     }
 
-    /// The bar of `channel` leaves until it is opened again. Returns whether it was there.
+    /// The bar of `channel` leaves, until it is opened again or a new stretch starts
+    /// ([`Model::restart_unread`]). Returns whether it was there.
     pub(crate) fn dismiss_bar(&mut self, channel: &str) -> bool {
         if self.selected.as_deref() != Some(channel) || self.bar_done {
             return false;
         }
         self.bar_done = true;
         true
+    }
+
+    /// Slack is about to set the read cursor of `channel` to `ts`. Past ours and past the
+    /// first unread of the open conversation, it was read on another device: the bar leaves.
+    /// Call before the cursor moves, on every path that takes Slack's.
+    pub(crate) fn read_elsewhere(&mut self, channel: &str, ts: Option<&str>) {
+        let Some(ts) = ts.map(ts_num) else {
+            return;
+        };
+        let ours = self.convs.iter().find(|c| c.id == channel);
+        let ours = ours.and_then(|c| c.last_read.as_deref());
+        if ours.is_none_or(|r| ts <= ts_num(r)) {
+            return;
+        }
+        let first = self.unread_bar().and_then(|b| b.first);
+        if first.is_none_or(|f| ts >= ts_num(&f)) {
+            self.dismiss_bar(channel);
+        }
+    }
+
+    /// Message `ts` of someone else reaches the open `channel` while the window is not
+    /// focused: unless an unread stretch still shows (or you marked one), the bar and the
+    /// "New" line start at it. Call before the message joins the rows.
+    pub(crate) fn restart_unread(&mut self, channel: &str, ts: &str) {
+        if !self.unfocused || !self.shows_latest(channel) || self.auto_read_held(channel) {
+            return;
+        }
+        if self.unread_bar().is_none() {
+            self.divider_cursor = Some(ts_before(ts));
+            self.bar_done = false;
+        }
+    }
+
+    /// [`Model::restart_unread`] for a fetched latest `page` (oldest first), before it is
+    /// merged: at the first message of others that is newer than the rows and unread.
+    pub(crate) fn caught_up(&mut self, channel: &str, page: &[MessageRecord]) {
+        if !self.shows_latest(channel) {
+            return;
+        }
+        let Some(last) = self.messages.last().map(|m| m.ts.clone()) else {
+            return;
+        };
+        let conv = self.convs.iter().find(|c| c.id == channel);
+        let read = conv.and_then(|c| c.last_read.clone());
+        let after = match read {
+            Some(r) if ts_num(&r) > ts_num(&last) => r,
+            _ => last,
+        };
+        let first = unread_of(page, &after, self.self_id.as_deref())
+            .next()
+            .map(|m| m.ts.clone());
+        if let Some(ts) = first {
+            self.restart_unread(channel, &ts);
+        }
     }
 }
 

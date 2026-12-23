@@ -23,17 +23,32 @@ impl State {
         }
     }
 
-    /// The channel list shows the rows `shown` now. True when the bar comes or goes.
-    pub(super) fn channel_rows_shown(&mut self, shown: Vec<String>) -> bool {
-        let before = self.bar_sight();
-        self.shown_rows = shown;
-        let now = self.bar_sight();
-        if now == Some(BarSight::Seen)
+    /// The room the bar takes once message `ts` is scrolled to the top of the list: the list has
+    /// not reported its rows there yet.
+    pub(super) fn unread_bar_cover_at(&self, ts: &str) -> f32 {
+        let bar = self.view_state().unread_bar.as_ref();
+        match bar.is_some_and(|b| b.stays_above(ts)) {
+            true => BAR_H,
+            false => 0.0,
+        }
+    }
+
+    /// The first unread message is on screen in a focused window: the bar has done its work.
+    pub(super) fn see_unread(&mut self) {
+        if self.bar_sight() == Some(BarSight::Seen)
             && self.window_focused
             && let Some(channel) = self.view.selected.clone()
         {
             self.command(Command::UnreadSeen { channel });
         }
+    }
+
+    /// The channel list shows the rows `shown` now. True when the bar comes or goes.
+    pub(super) fn channel_rows_shown(&mut self, shown: Vec<String>) -> bool {
+        let before = self.bar_sight();
+        self.shown_rows = shown;
+        let now = self.bar_sight();
+        self.see_unread();
         (before == Some(BarSight::Above)) != (now == Some(BarSight::Above))
     }
 }
@@ -57,7 +72,8 @@ pub(super) fn bar(s: &State, t: &Theme) -> Option<El> {
                 .child(
                     text(label)
                         .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                        .color(ink),
+                        .color(ink)
+                        .truncate(),
                 ),
             t.hover_accent,
             Some(move |s: &mut State| s.command(cmd.clone())),
@@ -71,7 +87,8 @@ pub(super) fn bar(s: &State, t: &Theme) -> Option<El> {
         .w_full()
         .h(BAR_H)
         .fill(t.accent_blue)
-        .child(part("unread-bar-jump", label, jump).grow(1.0))
+        // The label gives way; "Mark as read" stays whole.
+        .child(part("unread-bar-jump", label, jump).grow(1.0).min_w(0.0))
         .child(part(
             "unread-bar-mark",
             "Mark as read".into(),

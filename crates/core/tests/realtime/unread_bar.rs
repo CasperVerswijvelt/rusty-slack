@@ -92,3 +92,142 @@ async fn reading_elsewhere_takes_it() {
     });
     gone(&r).await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn mark_as_read_in_a_jumped_window_reads_to_slacks_latest() {
+    let (mut f, gw) = fake();
+    *f.counts.lock().unwrap() = counts(&[("C1", true, 0, D, A)]);
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        page(&[(C, ME, "mine"), (D, "U2", "four")], true),
+    );
+    f.older
+        .insert(("C1".into(), A.into()), page(&[(A, "U1", "one")], false));
+    f.older.insert(
+        ("C1".into(), String::new()),
+        page(&[(B, "U1", "two")], true),
+    );
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::JumpToUnread {
+        channel: "C1".into(),
+    });
+    r.until(|v| v.has_newer).await;
+    r.send(Command::MarkRead {
+        channel: "C1".into(),
+    });
+    gone(&r).await;
+    r.settle().await;
+    let v = r.core.view();
+    assert!(!row(&v, "C1").unread);
+    let calls = calls.lock().unwrap();
+    assert!(calls.contains(&format!("mark C1 {D}")), "{calls:?}");
+}
+
+/// Read on the phone while asleep: `counts` says so.
+async fn read_on_the_phone(by: fn(&Run)) {
+    let (f, gw) = fake();
+    let server = f.counts.clone();
+    *server.lock().unwrap() = counts(&[("C1", true, 0, D, A)]);
+    f.history
+        .lock()
+        .unwrap()
+        .insert("C1".into(), page(&ALL, false));
+    let r = start(f, gw).await;
+    r.open("C1", ALL.len()).await;
+    assert!(r.core.view().unread_bar.is_some());
+    *server.lock().unwrap() = counts(&[("C1", false, 0, D, D)]);
+    by(&r);
+    gone(&r).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_elsewhere_found_after_a_reconnect_takes_it() {
+    read_on_the_phone(|r| {
+        r.gateway(GatewayEvent::Disconnected {
+            retry_in: Duration::from_secs(1),
+        });
+        r.gateway(GatewayEvent::Connected);
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_elsewhere_found_by_a_full_sync_takes_it() {
+    read_on_the_phone(|r| r.send(Command::Refresh)).await;
+}
+
+/// The bar's first unread and the row under the "New" line.
+fn starts(r: &Run) -> (Option<String>, Option<String>) {
+    let v = r.core.view();
+    let first = v.unread_bar.as_ref().and_then(|b| b.first.clone());
+    let line = v.messages.iter().find(|m| m.new_divider);
+    (first, line.map(|m| m.ts.clone()))
+}
+
+fn at(ts: &str) -> (Option<String>, Option<String>) {
+    (Some(ts.to_string()), Some(ts.to_string()))
+}
+
+async fn arrives(r: &Run, ts: &str) {
+    r.event(new_message("C1", msg(ts, "U2", "later")));
+    r.until(|v| v.messages.iter().any(|m| m.ts == ts)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_starts_again_at_the_first_message_that_arrived_while_away() {
+    let r = unread(&ALL, false, false).await;
+    r.send(Command::UnreadSeen {
+        channel: "C1".into(),
+    });
+    gone(&r).await;
+    r.send(Command::WindowFocus(false));
+    arrives(&r, E).await;
+    assert_eq!(starts(&r), at(E));
+    arrives(&r, "1700000600.000100").await;
+    assert_eq!(starts(&r), at(E), "the first one while away");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stretch_still_showing_keeps_its_start() {
+    let r = unread(&ALL, false, false).await;
+    r.send(Command::WindowFocus(false));
+    arrives(&r, E).await;
+    assert_eq!(starts(&r), at(B));
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_starts_again_while_you_watch() {
+    let r = unread(&ALL, false, false).await;
+    r.send(Command::UnreadSeen {
+        channel: "C1".into(),
+    });
+    gone(&r).await;
+    arrives(&r, E).await;
+    assert_eq!(starts(&r), (None, Some(B.to_string())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn messages_caught_up_while_away_start_it_again() {
+    let (f, gw) = fake();
+    let history = f.history.clone();
+    let server = f.counts.clone();
+    *server.lock().unwrap() = counts(&[("C1", false, 0, A, A)]);
+    history
+        .lock()
+        .unwrap()
+        .insert("C1".into(), page(&[(A, "U1", "one")], false));
+    let r = start(f, gw).await;
+    r.open("C1", 1).await;
+    r.send(Command::WindowFocus(false));
+    *server.lock().unwrap() = counts(&[("C1", true, 0, B, A)]);
+    let caught = page(&[(A, "U1", "one"), (B, "U1", "two")], false);
+    history.lock().unwrap().insert("C1".into(), caught);
+    r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    r.gateway(GatewayEvent::Connected);
+    r.until(|v| v.unread_bar.is_some()).await;
+    assert_eq!(starts(&r), at(B));
+}

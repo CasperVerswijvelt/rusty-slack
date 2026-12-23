@@ -2,8 +2,8 @@
 //! unread and "Mark as read" reads the channel. The bar leaves either way. Headless, on demo data.
 
 mod support;
-use rune::Runtime;
-use rusty_slack::ui::State;
+use rune::{Mods, PhysicalInput, Runtime};
+use rusty_slack::ui::{State, theme};
 use slack_core::Command;
 use std::time::{Duration, Instant};
 use support::{count, demo_runtime, has_key, info, settle, step, wait};
@@ -80,4 +80,102 @@ fn mark_as_read_reads_the_channel_and_takes_the_bar() {
     assert_eq!(count(&rt, read), 1);
     assert!(!has_key(&rt, "unread-bar"));
     assert_eq!(info(&rt, "message-list").unwrap().rect, list);
+}
+
+/// Both parts of the bar lie inside the list, which is drawn.
+fn assert_bar_fits(rt: &mut Runtime<State>, size: (f32, f32)) {
+    rt.set_viewport(size, 1.0);
+    settle(rt);
+    let list = info(rt, "message-list").unwrap().rect;
+    assert!(list[2] > 0.0, "no list at {size:?}");
+    for key in ["unread-bar-jump", "unread-bar-mark"] {
+        let part = info(rt, key).expect(key).rect;
+        assert!(
+            part[2] > 0.0 && part[0] >= list[0] && part[0] + part[2] <= list[0] + list[2] + 0.5,
+            "{key} {part:?} in {list:?} at {size:?}"
+        );
+    }
+}
+
+#[test]
+fn the_bar_fits_the_smallest_window_and_beside_a_thread() {
+    let mut rt = opened(CHANNEL);
+    assert_bar_fits(&mut rt, theme::MIN_WINDOW);
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    rt.state.notification_clicked(CHANNEL, Some(&ts));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    // Narrower than this, the thread takes the channel's place.
+    assert_bar_fits(&mut rt, (1200.0, 800.0));
+}
+
+/// Jumps to the day `days` after the last chip's with its calendar.
+fn jump_days(rt: &mut Runtime<State>, days: i64) {
+    let (chip, _) = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| Some((e.key.clone()?, e.rect)))
+        .rfind(|(k, _)| k.starts_with("jump-day-"))
+        .expect("a day chip");
+    click(rt, &chip);
+    settle(rt);
+    click(rt, "day-jump-date");
+    settle(rt);
+    // The calendar opens on the chip's day.
+    let secs = chip.rsplit('-').next().unwrap().split('.').next().unwrap();
+    let secs: i64 = secs.parse().unwrap();
+    let day = chrono::DateTime::from_timestamp(secs + days * 86_400, 0).unwrap();
+    let seq = rt.state.view_state().day_scroll.as_ref().map(|d| d.seq);
+    click(rt, &format!("day-calendar-day-{}", day.format("%Y-%m-%d")));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while rt.state.view_state().day_scroll.as_ref().map(|d| d.seq) == seq {
+        assert!(Instant::now() < deadline, "no day scroll");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.update(|s, tx| s.wake_refresh(tx, false));
+    }
+    rt.invalidate();
+    settle(rt);
+}
+
+#[test]
+fn a_day_jump_lands_below_the_bar() {
+    let mut rt = opened(CHANNEL);
+    // All 300 unread are of the newest day: mark one of the day before unread.
+    jump_days(&mut rt, -1);
+    let list = info(&rt, "message-list").unwrap().rect;
+    let [x, y, w, h] = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .filter_map(|m| info(&rt, &m.ts))
+        .find(|e| e.rect[1] > list[1] + 100.0)
+        .expect("a row in view")
+        .rect;
+    rt.physical_input(PhysicalInput::Modifiers(Mods::ALT));
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    rt.pointer_down(x + w / 2.0, y + h / 2.0);
+    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    wait(&mut rt, "marked", |s| {
+        let messages = &s.view_state().messages;
+        messages
+            .iter()
+            .any(|m| m.new_divider && m.ts < messages.last().unwrap().ts)
+    });
+    jump_days(&mut rt, 1);
+    let to = rt
+        .state
+        .view_state()
+        .day_scroll
+        .clone()
+        .unwrap()
+        .to
+        .unwrap();
+    let bar = info(&rt, "unread-bar").expect("still unread above").rect;
+    let row = info(&rt, &to).expect("the day's first message").rect;
+    // The day's chip is whole below the bar and the message starts below the chip.
+    let chip = info(&rt, &format!("jump-day-{to}")).expect("its chip").rect;
+    assert!(chip[1] >= bar[1] + bar[3], "{chip:?} under {bar:?}");
+    assert!(row[1] >= chip[1] + chip[3], "{chip:?} on {row:?}");
 }
