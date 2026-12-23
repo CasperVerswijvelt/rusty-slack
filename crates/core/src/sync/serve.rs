@@ -415,6 +415,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }
             | Command::RemovePending { .. }
+            | Command::DiscardPending { .. }
             | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
             Command::BrowseChannels { .. }
             | Command::CloseBrowser
@@ -662,6 +663,23 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
+    let draft = ctx
+        .drafts
+        .lock()
+        .unwrap()
+        .generation(&composer_key(&channel, thread_ts.as_deref()));
+    send_local(ctx, channel, thread_ts, out, broadcast, Some(draft))
+}
+
+/// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
+pub(super) fn send_local<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    thread_ts: Option<String>,
+    out: Outgoing,
+    broadcast: bool,
+    draft: Option<u64>,
+) {
     let Some(text) = out.wire_text() else {
         return;
     };
@@ -669,11 +687,6 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
         blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
         client_msg_id: new_client_msg_id(),
     });
-    let draft = ctx
-        .drafts
-        .lock()
-        .unwrap()
-        .generation(&composer_key(&channel, thread_ts.as_deref()));
     let id = ctx.model.lock().unwrap().add_local(
         channel,
         thread_ts,

@@ -135,6 +135,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-add-channels-menu", channels::add_channels_menu),
     ("new-message", new_message::new_message),
     ("new-message-chips", new_message::new_message_chips),
+    ("new-message-files", new_message::new_message_files),
     ("profile", profile::profile),
     ("status-modal", profile::status),
     ("names-status", profile::names),
