@@ -2,6 +2,7 @@
 //! what to draw ([`control`]) and what to send ([`action`]). Pure: no I/O.
 
 pub(crate) mod action;
+pub(crate) mod carry;
 pub mod control;
 pub mod time;
 
