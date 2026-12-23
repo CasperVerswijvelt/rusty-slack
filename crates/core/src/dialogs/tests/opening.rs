@@ -316,7 +316,7 @@ fn an_older_fetch_that_loads_last_leaves_the_answers_view() {
     assert_eq!(drawn(&d).title, "Answer");
 }
 
-/// Loading it would clear the errors of the answer.
+/// It may be the only copy of an app update, so it shows, with the errors of the answer.
 #[test]
 fn an_older_fetch_that_loads_last_leaves_the_errors() {
     let mut d = stack(1);
@@ -324,7 +324,8 @@ fn an_older_fetch_that_loads_last_leaves_the_errors() {
     let s = send(&mut d);
     let errors = SubmitReply::Errors([("q".to_string(), "Taken".to_string())].into());
     assert!(d.submitted(s.number, errors));
-    assert!(!d.loaded(n, titled("Older")));
+    assert!(d.loaded(n, titled("Older")));
+    assert_eq!(drawn(&d).title, "Older");
     assert_eq!(input(&d, 0).error.as_deref(), Some("Taken"));
 }
 
@@ -334,8 +335,10 @@ fn an_older_fetch_that_loads_last_leaves_the_failure() {
     let n = fetch_started(&mut d);
     let s = send(&mut d);
     assert!(d.failed(s.number, "No"));
-    assert!(!d.loaded(n, titled("Older")));
-    assert_eq!(drawn(&d).phase, Phase::Failed("No".into()));
+    assert!(d.loaded(n, titled("Older")));
+    let v = drawn(&d);
+    assert_eq!(v.title, "Older");
+    assert_eq!(v.phase, Phase::Failed("No".into()));
 }
 
 #[test]
