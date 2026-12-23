@@ -245,6 +245,37 @@ async fn leave_not_in_channel_is_ok() {
 }
 
 #[tokio::test]
+async fn conversations_close_sends_channel_and_takes_already_closed() {
+    let server = MockServer::start().await;
+    // As documented for a conversation that was closed before.
+    let already = r#"{"ok":true,"no_op":true,"already_closed":true}"#;
+    mount(&server, "conversations.close", ok_body(already)).await;
+    let c = client(&server);
+    c.conversations_close("D0BOB").await.unwrap();
+    let sent = requests(&server, "conversations.close").await;
+    assert_eq!(field(&sent[0], "channel").as_deref(), Some("D0BOB"));
+
+    server.reset().await;
+    mount(
+        &server,
+        "conversations.close",
+        slack_error("already_closed"),
+    )
+    .await;
+    c.conversations_close("D0BOB").await.unwrap();
+
+    server.reset().await;
+    mount(
+        &server,
+        "conversations.close",
+        slack_error("channel_not_found"),
+    )
+    .await;
+    let err = c.conversations_close("D0BOB").await.unwrap_err();
+    assert!(matches!(err, Error::Slack { code } if code == "channel_not_found"));
+}
+
+#[tokio::test]
 async fn create_channel_sends_name_and_private() {
     let server = MockServer::start().await;
     mount(

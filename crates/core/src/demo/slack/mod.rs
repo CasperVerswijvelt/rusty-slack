@@ -170,6 +170,9 @@ impl SlackSource for DemoSource {
     async fn leave(&self, channel: &str) -> slack_api::Result<()> {
         self.channels.leave(&self.store.lock().unwrap(), channel)
     }
+    async fn conversations_close(&self, channel: &str) -> slack_api::Result<()> {
+        self.channels.close(&self.store.lock().unwrap(), channel)
+    }
     async fn create_channel(
         &self,
         name: &str,

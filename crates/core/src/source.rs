@@ -282,6 +282,10 @@ pub trait SlackSource: Send + Sync {
     fn leave(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `conversations.close` of a DM or group DM; already closed is no error.
+    fn conversations_close(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// `conversations.create`; the new channel.
     fn create_channel(
         &self,

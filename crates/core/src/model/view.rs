@@ -39,7 +39,8 @@ impl Model {
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
-        let mut sections = sidebar(&self.convs, &self.layout, selected, &self.hidden, &names);
+        let closed = self.closed.ids();
+        let mut sections = sidebar(&self.convs, &self.layout, selected, &closed, &names);
         let peers: HashMap<&str, &str> = self
             .convs
             .iter()

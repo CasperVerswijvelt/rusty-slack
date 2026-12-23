@@ -173,6 +173,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             m.thread_seq,
         )
     };
+    crate::sync::opening_dm(ctx, &channel);
     ctx.publish();
     tokio::spawn(load_window(
         ctx.clone(),

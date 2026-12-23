@@ -222,6 +222,9 @@ impl SlackSource for SessionClient {
     async fn leave(&self, channel: &str) -> Result<()> {
         self.client().leave(channel).await
     }
+    async fn conversations_close(&self, channel: &str) -> Result<()> {
+        self.client().conversations_close(channel).await
+    }
     async fn create_channel(&self, name: &str, private: bool) -> Result<ChannelInfo> {
         self.client().create_channel(name, private).await
     }

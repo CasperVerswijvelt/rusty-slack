@@ -126,11 +126,9 @@ pub(crate) struct Model {
     pub muted: BTreeMap<String, HashSet<String>>,
     /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
     pub mute_gen: u64,
-    /// DMs and group DMs closed with `im_close` or `mpim_close`, hidden from the sidebar
-    /// until a sync lists them open, `im_open`, or a new message.
-    pub hidden: HashSet<String>,
-    /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
-    pub hidden_gen: u64,
+    /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer
+    /// message, or until they are opened.
+    pub closed: crate::sync::ClosedDms,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
     /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.

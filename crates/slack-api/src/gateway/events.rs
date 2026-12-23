@@ -91,6 +91,11 @@ pub enum Event {
         channel: String,
         user: Option<String>,
     },
+    /// A closed group DM was opened again (not in Slack's documented events, as
+    /// [`Event::MpimClose`]).
+    MpimOpen {
+        channel: String,
+    },
     /// A group DM was closed in the sidebar (not in Slack's documented events; sent by the
     /// web client's socket).
     MpimClose {
@@ -334,6 +339,9 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
         "im_open" => Event::ImOpen {
             channel: channel_id(v)?,
             user: str_at(v, "user"),
+        },
+        "mpim_open" => Event::MpimOpen {
+            channel: channel_id(v)?,
         },
         "mpim_close" => Event::MpimClose {
             channel: channel_id(v)?,

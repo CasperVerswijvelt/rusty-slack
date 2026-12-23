@@ -386,6 +386,11 @@ pub enum Command {
     Leave {
         channel: String,
     },
+    /// Closes DM or group DM `channel` at once, as [`Command::Leave`] does a channel. It stays
+    /// unread, and comes back with a newer message or when it is opened. Ignored for a channel.
+    CloseConversation {
+        channel: String,
+    },
     /// Opens the details of `conversation` on `tab` ([`ViewState::details`]): its facts and
     /// Slack's permissions load once per open, the people and apps with their tabs. Closes
     /// any other open details.

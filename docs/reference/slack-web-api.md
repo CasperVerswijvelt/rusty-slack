@@ -91,6 +91,7 @@ Mark all read: no single web method confirmed. Clients loop `conversations.mark`
 - `conversations.leave`: `channel`. Response `{ok}`; `not_in_channel` is not an error to show; `cant_leave_general`.
 - `conversations.create`: `name` (lowercase letters, digits, `-`, `_`, max 80), `is_private`. Response `{channel}`. Errors `name_taken`, `invalid_name*`, `restricted_action`.
 - `conversations.open`: `users` (csv, 1 to 8 ids), `return_im=true`. Response `{channel{id}}`.
+- `conversations.close`: `channel` (a DM or group DM). Response `{ok}`, with `no_op` and `already_closed` when it was closed before (not an error). Tier 2, 20+ per minute. Unverified with a web session: that `im_close` or `mpim_close` comes back over the gateway, and that a new message opens it again.
 - `conversations.mark`: `channel`, `ts`. Marking unread sends the ts just before the chosen message (inferred, not documented). Advised spacing between calls.
 - `files.list`: `count`, `page`, optional `user`, `types`. Response `{files[], paging}`.
 

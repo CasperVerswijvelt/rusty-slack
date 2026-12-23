@@ -65,21 +65,17 @@ impl DemoSource {
             enterprise_id: None,
             notify_prefs: self.notify.prefs(),
         };
-        for c in self
-            .convs()?
-            .into_iter()
-            .map(|c| api_conv(c, self.p.self_id()))
-        {
+        for c in self.convs()? {
+            let open = self.channels.is_open(&c);
+            let mut c = api_conv(c, self.p.self_id());
+            if c.kind != slack_api::ConversationKind::Channel {
+                c.is_open = Some(open);
+                boot.is_open.extend(open.then(|| c.id.clone()));
+            }
             match c.kind {
                 slack_api::ConversationKind::Channel => boot.channels.push(c),
-                slack_api::ConversationKind::Im => {
-                    boot.is_open.push(c.id.clone());
-                    boot.ims.push(c)
-                }
-                slack_api::ConversationKind::Mpim => {
-                    boot.is_open.push(c.id.clone());
-                    boot.mpims.push(c)
-                }
+                slack_api::ConversationKind::Im => boot.ims.push(c),
+                slack_api::ConversationKind::Mpim => boot.mpims.push(c),
             }
         }
         Ok(boot)

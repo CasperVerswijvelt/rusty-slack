@@ -471,7 +471,7 @@ fn start_previews<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         let mut dms: Vec<_> = m
             .convs
             .iter()
-            .filter(|c| c.kind != ConversationKind::Channel && !m.hidden.contains(&c.id))
+            .filter(|c| c.kind != ConversationKind::Channel && !m.closed.contains(&c.id))
             .collect();
         dms.sort_by_key(|c| std::cmp::Reverse(c.latest_ts.as_deref().map(ts_num)));
         dms.into_iter().map(|c| c.id.clone()).collect()

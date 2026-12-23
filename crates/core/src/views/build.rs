@@ -116,9 +116,9 @@ impl Model {
         self.views.message_arrived(rec, dm);
     }
 
-    /// Unread for the sidebar: unread and not muted, or mentioned.
+    /// Unread for the sidebar: unread and not muted, or mentioned. A closed DM never is.
     fn draws_unread(&self, c: &slack_store::ConversationRecord) -> bool {
-        (c.unread && !self.is_muted(&c.id)) || c.mentions > 0
+        ((c.unread && !self.is_muted(&c.id)) || c.mentions > 0) && !self.closed_away(&c.id)
     }
 
     /// The sidebar's top group.
@@ -172,7 +172,8 @@ impl Model {
             self.self_id.as_deref(),
         );
         let selected = self.selected.as_deref();
-        let order: Vec<String> = sidebar(&self.convs, &self.layout, selected, &self.hidden, &names)
+        let closed = self.closed.ids();
+        let order: Vec<String> = sidebar(&self.convs, &self.layout, selected, &closed, &names)
             .into_iter()
             .flat_map(|s| s.rows)
             .map(|r| r.id)
@@ -259,7 +260,7 @@ impl Model {
         let mut dms: Vec<_> = self
             .convs
             .iter()
-            .filter(|c| c.kind != ConversationKind::Channel && !self.hidden.contains(&c.id))
+            .filter(|c| c.kind != ConversationKind::Channel && !self.closed.contains(&c.id))
             .collect();
         dms.sort_by_key(|c| std::cmp::Reverse(c.latest_ts.as_deref().map(ts_num)));
         dms

@@ -6,9 +6,9 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
-    link_open, notify, options, outgoing, pins, profile, read_marks, recording, reread, scheduled,
-    sections, share, slash, status, unfurl, uploads, views,
+    ac, activity, back, bookmarks, channels, closed_dms, details, dialogs, dnd, files, gifs,
+    interact, later, link_open, notify, options, outgoing, pins, profile, read_marks, recording,
+    reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -466,6 +466,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::OpenDm { .. }
             | Command::OpenDmAndSend { .. }
             | Command::OpenDmAndSendDoc { .. } => channels::handle(&ctx, cmd),
+            Command::CloseConversation { channel } => closed_dms::close(&ctx, channel),
             // A sync already running runs once more, refetching then (#25).
             Command::Refresh => {
                 ctx.refetch_again.store(true, Ordering::SeqCst);
@@ -700,6 +701,7 @@ pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
         ctx.publish();
     }
     drafts::opened(ctx, id);
+    closed_dms::opening(ctx, id);
 }
 
 /// Asks the source for live events once the team is known, unless signed out.

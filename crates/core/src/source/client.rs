@@ -242,6 +242,9 @@ impl SlackSource for Client {
     fn leave(&self, channel: &str) -> impl Future<Output = Result<()>> + Send {
         Client::leave(self, channel)
     }
+    fn conversations_close(&self, channel: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::conversations_close(self, channel)
+    }
     fn create_channel(
         &self,
         name: &str,

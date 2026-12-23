@@ -6,7 +6,9 @@ use super::sections::SORT_PREF;
 use super::serve::serve;
 use super::serve::{Ctx, run};
 use super::users::{authors, peers};
-use super::{Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState};
+use super::{
+    ClosedDms, Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState,
+};
 use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
@@ -600,6 +602,7 @@ fn load_cache(store: &Store) -> Model {
     if let Ok(Some(sort)) = store.pref(SORT_PREF) {
         m.layout.sort = Sort::from_pref(&sort);
     }
+    m.closed = ClosedDms::load(store);
     m.layout.collapsed = store.collapsed().unwrap_or_default().into_iter().collect();
     m
 }
