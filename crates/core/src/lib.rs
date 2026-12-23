@@ -168,7 +168,7 @@ pub use search_tabs::{
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
-pub use settings::{Appearance, Rgb, Settings, ThemeId, ZOOM_STEPS};
+pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,

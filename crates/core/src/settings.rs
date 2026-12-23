@@ -1,5 +1,5 @@
-//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names,
-//! the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names, the
+//! Enter key, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
 use crate::display::{Display, HourClock, NameForm};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,15 @@ impl Appearance {
     }
 }
 
+/// What plain Enter does in a message box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnterKey {
+    #[default]
+    Sends,
+    NewLine,
+}
+
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -69,6 +78,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub clock: HourClock,
     pub names: NameForm,
+    pub enter: EnterKey,
 }
 
 impl Default for Settings {
@@ -82,6 +92,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             clock: HourClock::default(),
             names: NameForm::default(),
+            enter: EnterKey::default(),
         }
     }
 }
@@ -119,6 +130,9 @@ impl Settings {
             names: field("names")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.names),
+            enter: field("enter")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.enter),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -232,6 +246,7 @@ mod tests {
             appearance: Appearance::Dark,
             clock: HourClock::Twelve,
             names: NameForm::Full,
+            enter: EnterKey::NewLine,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -359,6 +374,16 @@ mod tests {
         assert_eq!((s.names, s.clock), (NameForm::Display, HourClock::Twelve));
         std::fs::write(d.join(FILE), r#"{"names":"full"}"#).unwrap();
         assert_eq!(Settings::load(&d).display().names, NameForm::Full);
+    }
+
+    #[test]
+    fn an_unknown_enter_key_keeps_the_other_fields() {
+        let d = dir("bad-enter");
+        std::fs::write(d.join(FILE), r#"{"enter":"never","names":"full"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.enter, s.names), (EnterKey::Sends, NameForm::Full));
+        std::fs::write(d.join(FILE), r#"{"enter":"new_line"}"#).unwrap();
+        assert_eq!(Settings::load(&d).enter, EnterKey::NewLine);
     }
 
     #[test]

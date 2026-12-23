@@ -6,7 +6,14 @@ use super::{
 };
 use crate::ui::{State, theme::*};
 use rune::El;
-use slack_core::{Command, HourClock, NameForm, Settings};
+use slack_core::{Command, EnterKey, HourClock, NameForm, Settings};
+
+/// The newline choice, naming the send chord as this platform does.
+const NEW_LINE_LABEL: &str = if cfg!(target_os = "macos") {
+    "Start a new line (use \u{2318}\u{21b5} to send)"
+} else {
+    "Start a new line (use Ctrl+Enter to send)"
+};
 
 pub(super) const SECTION: Section = Section {
     label: "Messages",
@@ -37,6 +44,10 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
     } else {
         HourClock::TwentyFour
     };
+    let enter = |key, label, mode: EnterKey| {
+        let pick = move |s: &mut State| s.change_settings(|set| set.enter = mode);
+        radio_row(key, label, s.settings.enter == mode, pick, t)
+    };
     page(12.0)
         .child(heading(t, "Names"))
         .child(name("prefs-names-full", "Full names", NameForm::Full))
@@ -52,5 +63,16 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             on,
             move |s: &mut State| s.set_display(|set| set.clock = other),
             t,
+        ))
+        .child(heading(t, "When writing a message, press Enter to..."))
+        .child(enter(
+            "prefs-enter-send",
+            "Send the message",
+            EnterKey::Sends,
+        ))
+        .child(enter(
+            "prefs-enter-newline",
+            NEW_LINE_LABEL,
+            EnterKey::NewLine,
         ))
 }

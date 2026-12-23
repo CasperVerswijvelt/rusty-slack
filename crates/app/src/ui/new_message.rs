@@ -334,11 +334,21 @@ impl State {
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
         let doc = richtext_edit::doc_from_edit(&n.text);
+        // As the Send button: without files it takes text.
+        if files.is_none() && doc.is_empty() {
+            return;
+        }
         n.sent = Some(doc.clone());
         let focused = n.text.focused;
         n.text = richtext_edit::empty_edit();
         n.text.focused = focused;
         self.command(Command::OpenDmAndSendDoc { users, doc });
+    }
+
+    /// The text in the New message composer, `None` while the pane is closed.
+    #[cfg(feature = "test-support")]
+    pub fn new_message_text(&self) -> Option<&str> {
+        self.new_msg.as_ref().map(|n| n.text.text.as_str())
     }
 
     /// The people chipped, for tests.

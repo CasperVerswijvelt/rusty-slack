@@ -26,6 +26,7 @@ mod details;
 mod edit_flow;
 mod emoji_picker;
 mod empty;
+mod enter_key;
 mod ephemeral;
 mod files;
 mod fit;
