@@ -284,3 +284,75 @@ fn expanding_while_a_kept_row_leaves_opens_without_a_jump() {
         );
     }
 }
+
+/// A hidden row that starts being kept while its section is still folding (#122): its run does
+/// not split until the section is at rest, so what follows never jumps.
+#[test]
+fn a_row_kept_while_its_section_folds_jumps_nothing() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    for opening in [true, false] {
+        let mut rt = ready();
+        let id = hidden_channels(&rt)[1].clone();
+        let open = rect(&rt, AFTER_CHANNELS)[1];
+        // `id` is where Cmd+[ goes.
+        select(&mut rt, &id);
+        select(&mut rt, HIDDEN);
+        if opening {
+            click_section(&mut rt, CHANNELS);
+            settle(&mut rt);
+        }
+        let start = rect(&rt, AFTER_CHANNELS)[1];
+        click_section(&mut rt, CHANNELS);
+        let next = |rt: &mut Runtime<State>| {
+            step(rt, FRAME);
+            rect(rt, AFTER_CHANNELS)[1]
+        };
+        let mut f: Vec<f32> = (0..5).map(|_| next(&mut rt)).collect();
+        let mid = f[4];
+        assert!((mid - start).abs() > 1.0, "not moving yet: {start} {f:?}");
+        assert!(mid > start || !opening, "{f:?}");
+        back(&mut rt, &id);
+        f.push(rect(&rt, AFTER_CHANNELS)[1]);
+        f.extend((0..60).map(|_| next(&mut rt)));
+        let end = f[f.len() - 1];
+        assert!(info(&rt, &id).is_some(), "opening {opening}: kept");
+        if opening {
+            assert!((end - open).abs() < 0.5, "{open} {f:?}");
+            assert!(f.windows(2).all(|w| w[1] >= w[0] - 0.5), "back: {f:?}");
+        } else {
+            // It shuts around the row, which then eases in.
+            assert!(row_height(&rt, &id) > 27.0, "{f:?}");
+        }
+        let travel = (open - end).abs().max((end - start).abs());
+        assert!(
+            biggest(start, &f) < travel * 0.35,
+            "opening {opening}: a jump of {}: {start} {f:?}",
+            biggest(start, &f)
+        );
+    }
+}
+
+/// Data that is only loading lands at once, also when the row waited for its section to rest.
+#[test]
+fn a_row_kept_meanwhile_lands_at_once_while_loading() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    let id = hidden_channels(&rt)[1].clone();
+    select(&mut rt, &id);
+    select(&mut rt, HIDDEN);
+    click_section(&mut rt, CHANNELS);
+    for _ in 0..5 {
+        step(&mut rt, FRAME);
+    }
+    back(&mut rt, &id);
+    rt.state.edit_view(|v| v.status = Status::Loading);
+    let f: Vec<f32> = (0..60)
+        .map(|_| {
+            step(&mut rt, FRAME);
+            row_height(&rt, &id)
+        })
+        .collect();
+    assert!(f[59] > 27.0, "kept: {f:?}");
+    let eased = f.iter().any(|h| *h > 0.5 && *h < 27.0);
+    assert!(!eased, "it eases in: {f:?}");
+}

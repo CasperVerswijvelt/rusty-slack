@@ -101,6 +101,8 @@ pub struct WsUi {
     pub(super) shown_replies: Vec<String>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
+    /// The rows with a fold of their own in each sidebar section on the move, as it turned.
+    pub(super) kept_apart: HashMap<String, HashSet<String>>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
     /// covers, so the pane shows (and takes the focus) in this very frame.
     pub(super) thread_dismissed: bool,
@@ -249,6 +251,7 @@ impl WsUi {
             shown_rows: Vec::new(),
             shown_replies: Vec::new(),
             folding: HashMap::new(),
+            kept_apart: HashMap::new(),
             thread_dismissed: false,
             thread_input_focus: false,
             layout_full: false,
