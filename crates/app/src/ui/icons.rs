@@ -159,16 +159,6 @@ strip_icon!(
     "rs-code-block",
     r#"<path d="M9 7V4.5h6V7"/><rect x="4.5" y="7" width="15" height="12.5" rx="2"/><path d="m9.5 10.5-2 2.5 2 2.5M12.8 10l-1.6 6M14.5 10.5l2 2.5-2 2.5"/>"#
 );
-strip_icon!(
-    PARAGRAPH,
-    "rs-paragraph",
-    r#"<path d="M13 4v16M17 4v16M17 4H9.5a4.5 4.5 0 0 0 0 9H13"/>"#
-);
-strip_icon!(
-    DIVIDER,
-    "rs-divider",
-    r#"<path d="M4 12h16M8 6h8M8 18h8"/>"#
-);
 line_icon!(
     ARROW_LEFT,
     "rs-arrow-left",

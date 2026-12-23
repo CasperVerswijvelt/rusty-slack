@@ -80,7 +80,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         .label(label);
     let (paste, typed, keys, within_field) = (f.clone(), f.clone(), f.clone(), f.clone());
     let message = f == Field::Edit;
-    let field = super::format_strip::rich_look(field, t)
+    let field = super::spelling::checked(super::format_strip::rich_look(field, t), edit)
         .on_edit_opt(edit_access_opt(access))
         // A search menu opened by a click on the bar comes back to the message edit.
         .on_focus_change(move |s: &mut State, focused: bool, _: &mut Tx| {

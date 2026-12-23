@@ -54,27 +54,43 @@ pub fn pasted_url(text: &str) -> Option<String> {
         .flatten()
 }
 
-/// The first `http` or `https` address in `text` that starts a word. Punctuation after it is
-/// the sentence's, as is a closing bracket it did not open. A `,` before another address ends it.
+/// The characters no address runs over.
+pub(crate) fn ends_address(c: char) -> bool {
+    c.is_whitespace() || "<>\"|“”‘’„«»…、。，；：！？（）「」".contains(c)
+}
+
+/// The first `http`, `https` or `www.` address in `text` that starts a word; a `www.` one needs
+/// a whole domain. Punctuation after it is the sentence's, as is a closing bracket it did not
+/// open. A `,` ends it before `http(s)://`, and in its host before `www.`; a `www.` address
+/// ends at any `,` in its host.
 pub(crate) fn find_url(text: &str) -> Option<Range<usize>> {
     let lower = text.to_ascii_lowercase();
-    lower.match_indices("http").find_map(|(start, _)| {
-        let scheme = ["https://", "http://"]
+    lower.char_indices().find_map(|(start, _)| {
+        let scheme = ["https://", "http://", "www."]
             .into_iter()
             .find(|p| lower[start..].starts_with(p))?;
-        let host = text[start + scheme.len()..].chars().next()?;
-        if text[..start].ends_with(|c: char| c.is_ascii_alphanumeric()) || !host.is_alphanumeric() {
+        let bare = scheme == "www.";
+        let body = start + scheme.len();
+        let host = text[body..].chars().next()?;
+        let in_word = text[..start]
+            .ends_with(|c: char| c.is_ascii_alphanumeric() || (bare && "._-/@:".contains(c)));
+        // Asked before the end is looked for: a refused address costs no more than its host.
+        if in_word || !host.is_alphanumeric() || (bare && !is_domain(&text[start..])) {
             return None;
         }
         let rest = &text[start..];
         // Offsets agree: lowercasing ASCII keeps byte positions.
-        let end = lower[start..]
-            .find(|c: char| c.is_whitespace() || "<>\"|“”‘’„«»…、。，；：！？（）「」".contains(c))
-            .into_iter()
-            .chain(lower[start..].find(",http://"))
-            .chain(lower[start..].find(",https://"))
-            .min();
-        let mut url = &rest[..end.unwrap_or(rest.len())];
+        let mut in_host = true;
+        let end = lower[body..].char_indices().find(|&(i, c)| {
+            in_host &= !"/?#".contains(c);
+            let next = &lower[body + i + c.len_utf8()..];
+            ends_address(c)
+                || c == ','
+                    && (next.starts_with("http://")
+                        || next.starts_with("https://")
+                        || in_host && (bare || next.starts_with("www.")))
+        });
+        let mut url = &rest[..end.map_or(rest.len(), |(i, _)| body + i - start)];
         // Per bracket kind: how many it opened and how many it closed, counted once.
         let mut open_close = ['(', '[', '{'].map(|o| {
             let c = match o {
@@ -110,28 +126,60 @@ pub(crate) fn find_url(text: &str) -> Option<Range<usize>> {
     })
 }
 
+/// Whether the `www.` address at the start of `rest` names a host: three or more labels, the
+/// last of letters, and after it only what may follow one.
+fn is_domain(rest: &str) -> bool {
+    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '.'));
+    let (host, tail) = rest.split_at(end.unwrap_or(rest.len()));
+    let after = tail.trim_start_matches(|c| ".;:!?'*~`)]}".contains(c));
+    let mut labels = host.trim_end_matches('.').rsplit('.');
+    let top = labels.next().unwrap_or_default();
+    (tail.starts_with(['/', '?', '#', ':'])
+        || after
+            .chars()
+            .next()
+            .is_none_or(|c| c == ',' || ends_address(c)))
+        && top.chars().count() >= 2
+        && top.chars().all(char::is_alphabetic)
+        && labels.clone().count() >= 2
+        && labels.all(|l| !l.is_empty())
+}
+
 impl Doc {
     /// The document as an edit field starts with it: a bare address that sending links anyway is
     /// plain text, because typing in or after a link changes its label and not where it goes.
     pub fn for_editing(mut self) -> Doc {
         let open = |line: &mut Vec<Inline>| {
             let original = normalize(line.drain(..));
-            let converted = normalize(original.iter().cloned().map(|i| match i {
-                Inline::Link {
-                    url,
-                    text: None,
-                    style,
-                } if find_url(&url) == Some(0..url.len()) => Inline::Text { text: url, style },
-                i => i,
-            }));
-            // Sending must read the converted line back as the original: next to other text or
-            // in code, an address is no longer found whole, so the link stays.
-            let sent = normalize(converted.iter().flat_map(typed_links));
-            *line = if sent == original {
-                converted
-            } else {
-                original
+            // Sending must make the same of the converted line as of the original: next to other
+            // text or in code, an address is no longer found whole, so the link stays.
+            let convert = |www: bool| {
+                let converted = normalize(original.iter().cloned().map(|i| match i {
+                    Inline::Link {
+                        url,
+                        text: None,
+                        style,
+                    } if find_url(&url) == Some(0..url.len()) => Inline::Text { text: url, style },
+                    // A typed `www.` address, as Slack links it.
+                    Inline::Link {
+                        url,
+                        text: Some(t),
+                        style,
+                    } if www
+                        && url.strip_prefix("http://") == Some(t.as_str())
+                        && find_url(&t) == Some(0..t.len()) =>
+                    {
+                        Inline::Text { text: t, style }
+                    }
+                    i => i,
+                }));
+                (normalize(converted.iter().flat_map(typed_links))
+                    == normalize(original.iter().flat_map(typed_links)))
+                .then_some(converted)
             };
+            // A `www.` link that would not be found again keeps no other address from opening.
+            let read = convert(true).or_else(|| convert(false));
+            *line = read.unwrap_or(original);
         };
         for b in &mut self.blocks {
             match b {

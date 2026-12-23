@@ -18,6 +18,7 @@ mod history;
 mod interact;
 mod later;
 mod launch;
+mod link_open;
 mod mute;
 mod new_message;
 mod notify;
@@ -57,7 +58,7 @@ pub(crate) use channels::load_channel_list;
 pub use command::Command;
 pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
 pub(crate) use full::{sync, sync_fresh, sync_or_limit};
-pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread};
+pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
 pub use interact::APP_ACTIONS_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use launch::team_media_dir;
@@ -155,6 +156,8 @@ pub struct ViewState {
     /// The sidebar's row order (`channel_sort`).
     pub sort: crate::view_sidebar::Sort,
     pub selected: Option<String>,
+    /// The open channel and the open thread's, by id, as a mention of everyone sees them.
+    pub audiences: HashMap<String, crate::send_check::Audience>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier

@@ -77,7 +77,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                 ),
         )
         .children(attachments::spans(s, &m.spans, t))
-        .children(attachments::rich(s, m, t, pane))
+        .children(attachments::rich(s, m, t, pane, false))
         .child(dismiss);
     col()
         .key(format!("{pre}ephemeral-{id}"))

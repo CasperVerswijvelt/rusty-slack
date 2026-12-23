@@ -7,8 +7,8 @@ use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
     ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
-    notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections, share,
-    slash, status, unfurl, uploads, views,
+    link_open, notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections,
+    share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -362,7 +362,15 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
+        if link_open::navigates(&cmd) {
+            ctx.model.lock().unwrap().nav_seq += 1;
+        }
         match cmd {
+            Command::OpenLinked {
+                channel,
+                ts,
+                thread_ts,
+            } => link_open::open(&ctx, channel, ts, thread_ts),
             Command::OpenChannel(id) => {
                 if !demo::open_dialog(&ctx, &id) {
                     open_recorded(&ctx, id);

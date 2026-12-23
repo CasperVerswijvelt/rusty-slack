@@ -8,16 +8,26 @@ Source of the colour data in `crates/core/src/theme.rs` (ruling 13). Values are 
 |---|---|---|---|
 | `frame` | `frame` (rail, title bar) | yes | no |
 | `frame_dark` | `frame` | no | yes |
-| `sidebar_bg` | `sidebar_bg`, split background | yes | no (keeps `#211325`) |
+| `sidebar_bg` | `sidebar_bg`, split background | yes | no |
+| `sidebar_bg_dark` | the same | no | yes |
 | `sidebar_text` | `sidebar_text` | yes | no |
+| `sidebar_text_dark` | `sidebar_text` | no | yes |
 | `sidebar_text_strong` | `sidebar_text_unread` | yes | no |
 | `hover` | `hover_sidebar` | yes | no |
+| `hover_dark` | `hover_sidebar` | no | yes |
 | `selected_bg` | `sidebar_selected_bg` (selected row fill) | yes | yes |
 | `selected_text` | `sidebar_selected_text` (also rail glyphs and labels) | yes | no |
 | `rail_selected_tile` | `rail_selected_tile` | yes | no |
 | `rail_hover` | `hover_rail` | yes | no |
+| `underline`, `underline_dark` | `tab_underline` | first | second |
+| `badge_bg`, `badge_bg_dark` | `badge_bg` (counts, pills, letter avatars, loading shapes) | first | second |
+| `badge_text`, `badge_text_dark` | `badge_text` | first | second |
 
-Dark mode follows the system and keeps Slack's dark sidebar: a theme changes only the frame and the selected row there.
+Dark mode (the system's, or the choice in Preferences) also takes the theme's hue on the frame, the sidebar and the rail. Unread and selected text and the rail overlays are the same for every theme. The pane, links and buttons never change.
+
+## Turned to a theme's hue
+
+Aubergine keeps the app's own tokens. For the other themes, `sidebar_bg_dark`, `sidebar_text_dark`, `hover_dark`, `underline_dark` and the badge values are Aubergine's value in the theme's hue (the frame's for a preset, the chosen colour's for a custom one): the HSL saturation stays, and lightness is set so the relative luminance equals Aubergine's, so nothing gets brighter and contrast holds. A source whose channels spread by 5% or less (Gray, white, black, greys) gives a neutral grey, and the hue comes in fully at 15%. The light `underline` is the frame. A custom colour whose light `badge_bg` would be under 3:1 on its sidebar takes the closest lightness of the same hue that gives 3:1 there and 2:1 on the white pane, with black or white `badge_text` if the derived one no longer reads. Tests check 4.5 for the text roles and 3 for the underline on the pane.
 
 ## Aubergine (default): sourced
 

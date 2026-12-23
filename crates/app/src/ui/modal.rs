@@ -226,6 +226,16 @@ pub(super) fn dialog(
     cancel: impl Fn(&mut State) + Copy + 'static,
     ok: impl Fn(&mut State) + 'static,
 ) -> El {
+    dialog_with(d, t, cancel, move |s: &mut State, _: &mut Tx| ok(s))
+}
+
+/// As [`dialog`], for an action that needs the transaction.
+pub(super) fn dialog_with(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
@@ -244,14 +254,7 @@ pub(super) fn dialog(
             t,
             move |s: &mut State, _| cancel(s),
         ))
-        .child(button(
-            d.ok_key,
-            &d.ok_label,
-            d.ok_kind,
-            MEDIUM,
-            t,
-            move |s: &mut State, _| ok(s),
-        ));
+        .child(button(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
     scrim(
         Frame {
             key: format!("{}-confirm", d.prefix),

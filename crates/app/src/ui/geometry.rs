@@ -197,8 +197,6 @@ pub const COMPOSER_CODE_PAD_Y: f32 = z(4.0);
 /// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (11.5 x 1.25 = 14.4 px). The
 /// strip icons draw 14 of 24 units tall plus the stroke, so the box is 17 (21.25 px).
 pub const COMPOSER_STRIP_ICON: f32 = z(17.0);
-/// The chevron after the paragraph icon.
-pub const COMPOSER_STRIP_CHEVRON: f32 = z(8.0);
 /// Formatting strip glyph pitch: 25, so the gap is the pitch less the glyph.
 pub const COMPOSER_STRIP_GAP: f32 = z(25.0) - COMPOSER_STRIP_ICON;
 /// Group separator in the strip: 1 wide, a little shorter than the strip (derived).
@@ -311,6 +309,8 @@ pub const TOAST_GAP_ABOVE: f32 = 12.0;
 pub const TOAST_MAX_FRAC: f32 = 0.9;
 /// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
+/// The toast's distance from the window's bottom while a dialog is open.
+pub const TOAST_OVER_DIALOG_BOTTOM: f32 = z(24.0);
 
 // Reaction pills ("Reaction pill").
 /// Pill height 19.5, padding 6.5, emoji 12, count 9.6, gap emoji to count 3.2, gap between pills 3.2.

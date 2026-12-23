@@ -10,13 +10,15 @@ const SHRUG: &str = "\u{af}\\_(\u{30c4})_/\u{af}";
 /// The action for a built-in command, or `None` when it is not one (or, for `/dnd`, when its
 /// arguments are a form Slack's server reads).
 pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
+    if let Some(doc) = posted(input) {
+        return Some(SlashAction::PostDoc(doc));
+    }
     let args = &input.args_doc;
     let text = plain(args);
     let usage = || SlashAction::Error(usage_line(input));
     Some(match input.command.as_str() {
         "me" if text.is_empty() => usage(),
         "me" => SlashAction::Me(text),
-        "shrug" => SlashAction::PostDoc(shrug(args)),
         "status" => status(&text),
         "collapse" => SlashAction::FoldAll(true),
         "expand" => SlashAction::FoldAll(false),
@@ -53,6 +55,11 @@ pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
         },
         _ => return None,
     })
+}
+
+/// The message a command posts as an ordinary one.
+pub(super) fn posted(input: &SlashInput) -> Option<Doc> {
+    (input.command == "shrug").then(|| shrug(&input.args_doc))
 }
 
 fn usage_line(input: &SlashInput) -> String {

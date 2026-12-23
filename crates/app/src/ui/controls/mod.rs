@@ -73,12 +73,7 @@ fn drawn(c: &ControlRow) -> Drawn {
     }
 }
 
-/// Opens the link of an app's button or option: the one place one is opened.
-fn open_app_link(url: &str, tx: &mut Tx) {
-    let _ = tx.open_url(url);
-}
-
-/// One control of message `owner`, `None` for one of a dialog. A link opens through the opener,
+/// One control of message `owner`, `None` for one of a dialog. A link is followed as in a message,
 /// a use goes to the app; the rest are dimmed. A control that waits for its app is dimmed too,
 /// without the tooltip.
 pub(super) fn control(
@@ -119,7 +114,7 @@ pub(super) fn control(
             return clickable(
                 b,
                 hover,
-                Some(move |_: &mut State, tx: &mut Tx| open_app_link(&link, tx)),
+                Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&link, tx)),
             )
             .press_on_return();
         }

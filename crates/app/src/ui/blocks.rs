@@ -8,7 +8,7 @@ use super::{
     controls::control,
     theme::*,
 };
-use rune::{El, TextStyle, col, el, row};
+use rune::{El, TextStyle, Tx, col, el, row};
 use slack_core::interact::control::Kind;
 use slack_core::{BlockRow, ContextItem, ControlRow, MessageRow, Picture, Span};
 use std::collections::HashMap;
@@ -24,6 +24,46 @@ const CONTEXT_ICON: f32 = z(12.8);
 pub(super) struct Owner<'a> {
     pub pane: Pane,
     pub ts: &'a str,
+    /// The row has a message menu, so its links have one of their own.
+    pub menu: bool,
+}
+
+impl Owner<'_> {
+    /// For a text of the app's own, which has no link.
+    pub(super) fn unmenued(pane: Pane) -> Self {
+        Owner {
+            pane,
+            ts: "",
+            menu: false,
+        }
+    }
+
+    /// The text element `e` of the message: a right-click on a link of it opens the link's menu.
+    pub(super) fn text(self, e: El) -> El {
+        match self.menu {
+            true => super::messages::link_menus(e, self.pane, self.ts),
+            false => e,
+        }
+    }
+
+    /// `list` as text of the message.
+    pub(super) fn spans(self, s: &State, list: &[Span], t: &Theme) -> Vec<El> {
+        spans(s, list, t)
+            .into_iter()
+            .map(|e| self.text(e))
+            .collect()
+    }
+
+    /// The button `e` that opens `url`, with the link's menu on a right-click.
+    pub(super) fn link(self, e: El, url: &str) -> El {
+        if !self.menu {
+            return e;
+        }
+        let (pane, ts, url) = (self.pane, self.ts.to_string(), url.to_string());
+        e.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+            s.open_link_menu(pane, &ts, &url, (p.x, p.y), tx)
+        })
+    }
 }
 
 /// The scope of a message's own blocks.
@@ -80,10 +120,10 @@ pub(super) fn blocks(
                     };
                     *n += 1;
                     match message {
-                        Some(m) => super::picture::picture(s, m, owner.pane, &id, &p, None, t),
+                        Some(m) => super::picture::picture(s, m, owner, &id, &p, None, t),
                         None => {
                             let fold = format!("{}|{scope}-{id}", owner.ts);
-                            card_image(s, &p, key, &fold, owner.pane, t)
+                            card_image(s, &p, key, &fold, owner, t)
                         }
                     }
                 }
@@ -124,7 +164,7 @@ pub(super) fn control_at<'a>(m: &'a MessageRow, pane: Pane, key: &str) -> Option
 }
 
 /// Two columns: pairs of `cells` side by side.
-fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
+fn grid(s: &State, cells: &[Vec<Span>], owner: Owner, t: &Theme) -> Vec<El> {
     cells
         .chunks(2)
         .map(|pair| {
@@ -134,7 +174,7 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .children(spans(s, c, t))
+                    .children(owner.spans(s, c, t))
             };
             let r = row().w_full().gap(z(9.6)).child(cell(&pair[0]));
             match pair.get(1) {
@@ -146,8 +186,8 @@ fn grid(s: &State, cells: &[Vec<Span>], t: &Theme) -> Vec<El> {
 }
 
 /// A header or a title: `list` in `font` and the strong text colour.
-fn bold(s: &State, list: &[Span], font: TextStyle, t: &Theme) -> Vec<El> {
-    let lines = spans(s, list, t).into_iter();
+fn bold(s: &State, list: &[Span], font: TextStyle, owner: Owner, t: &Theme) -> Vec<El> {
+    let lines = owner.spans(s, list, t).into_iter();
     lines.map(|e| e.font(font).color(t.text_strong)).collect()
 }
 
@@ -162,11 +202,15 @@ fn aligned(row: El, list: &[ControlRow]) -> El {
 }
 
 /// The image `p` of a card: its title with the caret that folds it, over the image.
-fn card_image(s: &State, p: &Picture, key: String, fold: &str, pane: Pane, t: &Theme) -> El {
+fn card_image(s: &State, p: &Picture, key: String, fold: &str, owner: Owner, t: &Theme) -> El {
+    let pane = owner.pane;
     let line = match p.title.as_deref().zip(p.title_text()) {
         Some((title, plain)) => {
             let font = TextStyle::new(BODY_FONT, 700.0);
-            let title = col().shrink().min_w(0.0).children(bold(s, title, font, t));
+            let title = col()
+                .shrink()
+                .min_w(0.0)
+                .children(bold(s, title, font, owner, t));
             super::picture::with_caret(s, pane, fold, &key, (title, &plain), t)
         }
         None => super::picture::untitled(s, pane, fold, &key, p.alt.as_deref(), t),
@@ -193,6 +237,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             s,
             h,
             TextStyle::new(HEADER_FONT, 700.0).lh(z(18.0)),
+            owner,
             t,
         )),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
@@ -204,11 +249,13 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
                     ContextItem::Image { key: k, .. } => {
                         r.child(image_box(s, k, CONTEXT_ICON, CONTEXT_ICON, z(2.4), t))
                     }
-                    ContextItem::Text(sp) => r.children(spans(s, sp, t).into_iter().map(|e| {
-                        e.font(TextStyle::new(SECONDARY_FONT, 400.0))
-                            .color(t.text_tertiary)
-                            .shrink()
-                    })),
+                    ContextItem::Text(sp) => {
+                        r.children(owner.spans(s, sp, t).into_iter().map(|e| {
+                            e.font(TextStyle::new(SECONDARY_FONT, 400.0))
+                                .color(t.text_tertiary)
+                                .shrink()
+                        }))
+                    }
                 };
             }
             r
@@ -224,8 +271,8 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
                 .shrink()
                 .min_w(0.0)
                 .gap(z(3.2))
-                .children(spans(s, sp, t))
-                .children(grid(s, fields, t));
+                .children(owner.spans(s, sp, t))
+                .children(grid(s, fields, owner, t));
             let r = row().key(key.clone()).w_full().gap(z(9.6));
             match accessory {
                 Some(c) => {

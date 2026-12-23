@@ -1,6 +1,6 @@
 //! The menu of an app's overflow or single select, in the shared popover menu.
 
-use super::{BLOCK_MENU, NOT_YET, open_app_link};
+use super::{BLOCK_MENU, NOT_YET};
 use crate::ui::{
     Pane, State,
     menu::{Anchor, Item, Menu},
@@ -37,7 +37,7 @@ impl State {
                     .checked(chosen == Some(o.key));
                 i += 1;
                 let item = match o.link.clone() {
-                    Some(url) => item.on(move |_, tx| open_app_link(&url, tx)),
+                    Some(url) => item.on(move |s: &mut State, tx| s.follow_link(&url, tx)),
                     None if o.enabled => {
                         let control = control.clone();
                         let owner = owner.map(|(pane, ts)| (pane, ts.to_string()));

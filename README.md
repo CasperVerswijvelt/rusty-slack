@@ -31,7 +31,7 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 ### Messages and threads
 
-Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete and slash commands, and keeps a draft per channel and thread. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Hovering a reaction says who reacted.
+Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted.
 
 ### Search
 
@@ -65,7 +65,7 @@ Sign in to Slack in a separate window and stay signed in to several workspaces a
 
 ### Keyboard and appearance
 
-The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. There are light and dark themes, color presets and zoom, and VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home and More are Ctrl+1 and Ctrl+0 on macOS, and Alt+1 and Alt+0 on Windows and Linux.
+The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. Preferences (Cmd+, or the workspace menu, the tray menu and, on macOS, Settings in the app menu) has light, dark or follow the system, color presets and a custom sidebar color (in dark too), zoom, notifications and the tray icon. There are VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home and More are Ctrl+1 and Ctrl+0 on macOS, and Alt+1 and Alt+0 on Windows and Linux.
 
 ## What is missing
 

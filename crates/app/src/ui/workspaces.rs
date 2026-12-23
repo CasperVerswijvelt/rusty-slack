@@ -164,6 +164,11 @@ impl State {
         self.rail_policy().show_signin
     }
 
+    /// A workspace with a session: what the tray and the app menu offer depends on it.
+    pub fn signed_in(&self) -> bool {
+        self.has_workspace() && !self.shows_signin()
+    }
+
     /// Starts a workspace for a session saved in `sessions`, replacing one of the same team, and
     /// makes it the active one. It starts through `Core::launch_team`, so signing out later
     /// deletes its cache and session.

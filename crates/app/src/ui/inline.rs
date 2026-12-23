@@ -1,6 +1,6 @@
 //! Inline message content: spans to `rich()` text, with search highlights.
 
-use super::{State, reactions, theme::*};
+use super::{State, reactions, right_click::Words, theme::*};
 use rune::{
     Color, El, InlineImage, Link, LinkPaint, Pixels, Span as Run, TextStyle, col, rich, text,
 };
@@ -15,6 +15,8 @@ struct Inline {
     links: Vec<Link>,
     /// Custom emoji drawn over their `:name:` bytes (pixels once loaded; none reserves the space).
     images: Vec<(std::ops::Range<usize>, String, Option<Pixels>)>,
+    /// A preview of a message: its links and mentions are drawn but do nothing.
+    quoted: bool,
 }
 
 impl Inline {
@@ -30,20 +32,23 @@ impl Inline {
         if self.text.is_empty() {
             return;
         }
+        let quoted = self.quoted;
         let this = std::mem::take(self);
+        self.quoted = quoted;
+        let words = Words(this.text.clone());
         let mut e = rich(this.text, this.runs)
             .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
             .color(t.text_body)
             .wrap_anywhere()
-            .selectable(true);
-        if !this.links.is_empty() {
+            .selectable(true)
+            .selection_color(t.text_selection)
+            .data(words);
+        if !quoted && !this.links.is_empty() {
             for l in this.links {
                 e = e.link(l);
             }
-            // The link id is the address.
-            e = e.on_link(|_: &mut State, url, tx| {
-                let _ = tx.open_url(url);
-            });
+            // The link id is the address, or a mention's (`slack_core::route_link`).
+            e = e.on_link(State::follow_link);
         }
         for (range, name, px) in this.images {
             // The bytes stay for selection, copy and search; the label names it for readers.
@@ -116,8 +121,30 @@ pub(super) fn content<'a>(
     flash: bool,
     t: &Theme,
 ) -> Vec<El> {
+    let cur = Inline::default();
+    build(s, cur, spans, edited, in_search, flash, t)
+}
+
+/// Spans as [`content`] draws them, in a preview: nothing in it can be pressed.
+pub(super) fn quoted(s: &State, spans: &[Span], t: &Theme) -> Vec<El> {
+    let cur = Inline {
+        quoted: true,
+        ..Inline::default()
+    };
+    let spans = spans.iter().map(|sp| (sp, NO_HITS));
+    build(s, cur, spans, false, false, false, t)
+}
+
+fn build<'a>(
+    s: &State,
+    mut cur: Inline,
+    spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
+    edited: bool,
+    in_search: bool,
+    flash: bool,
+    t: &Theme,
+) -> Vec<El> {
     let mut out = Vec::new();
-    let mut cur = Inline::default();
     for (span, hits) in spans {
         match span {
             Span::Text { text, style } => {
@@ -151,10 +178,13 @@ pub(super) fn content<'a>(
                         .border(1.0, t.divider)
                         .child(
                             // A long line scrolls sideways instead of widening the column.
-                            col()
-                                .w_full()
-                                .scroll_x()
-                                .child(body.font(font).color(t.text_body).selectable(true)),
+                            col().w_full().scroll_x().child(
+                                body.font(font)
+                                    .color(t.text_body)
+                                    .selectable(true)
+                                    .selection_color(t.text_selection)
+                                    .data(Words(code.to_string())),
+                            ),
                         ),
                 );
             }
@@ -173,6 +203,7 @@ pub(super) fn content<'a>(
             }
             // Yours keeps the yellow highlight; anyone else's gets the link tint.
             Span::UserMention {
+                id,
                 name,
                 is_self,
                 style,
@@ -185,7 +216,9 @@ pub(super) fn content<'a>(
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("@{name}"), *style, bg, t)
+                let start = cur.text.len();
+                mention(&mut cur, format!("@{name}"), *style, bg, t);
+                press(&mut cur, start, slack_core::user_link(id), t);
             }
             Span::Broadcast { name, style } => {
                 let bg = if flash {
@@ -197,13 +230,15 @@ pub(super) fn content<'a>(
                 };
                 mention(&mut cur, format!("@{name}"), *style, bg, t)
             }
-            Span::ChannelMention { name, style, .. } => {
+            Span::ChannelMention { id, name, style } => {
                 let bg = if flash {
                     t.mention_flash
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("#{name}"), *style, bg, t)
+                let start = cur.text.len();
+                mention(&mut cur, format!("#{name}"), *style, bg, t);
+                press(&mut cur, start, slack_core::channel_link(id), t);
             }
             Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
                 Some(px) => {
@@ -241,6 +276,13 @@ fn styled(mut r: Run, style: slack_core::TextStyle, t: &Theme) -> Run {
         r = r.color(t.text_tertiary);
     }
     r
+}
+
+/// Makes the text from `start` to the end a link with id `id`, underlined on hover.
+fn press(cur: &mut Inline, start: usize, id: String, t: &Theme) {
+    let link = Link::new(start..cur.text.len(), id);
+    cur.links
+        .push(link.hover(LinkPaint::new().underline(t.link)));
 }
 
 fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {

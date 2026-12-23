@@ -241,9 +241,18 @@ pub(super) fn typed_links(inline: &Inline) -> Vec<Inline> {
         if at.start > 0 {
             out.push(run(&rest[..at.start]));
         }
+        let typed = &rest[at.clone()];
+        // Slack links a `www.` address with `http://` in front and shows what was typed.
+        let bare = typed
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("www."));
         out.push(Inline::Link {
-            url: rest[at.clone()].into(),
-            text: None,
+            url: if bare {
+                format!("http://{typed}")
+            } else {
+                typed.into()
+            },
+            text: bare.then(|| typed.into()),
             style: *style,
         });
         rest = &rest[at.end..];

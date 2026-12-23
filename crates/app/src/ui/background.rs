@@ -43,7 +43,7 @@ pub fn on_reopen(s: &mut State, _has_visible_window: bool, _: &mut Tx) -> bool {
 impl State {
     /// What closing does now. The sign-in screen has nothing to keep running.
     pub fn close_requested(&self, can_reopen: bool) -> CloseAction {
-        close_action(self.has_workspace() && !self.shows_signin(), can_reopen)
+        close_action(self.signed_in(), can_reopen)
     }
 
     /// Deletes the temporary folder the demo plays clips from.

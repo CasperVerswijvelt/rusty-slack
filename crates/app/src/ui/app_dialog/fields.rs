@@ -87,6 +87,7 @@ fn block(s: &State, b: &BlockRow, i: usize, t: &Theme) -> Vec<El> {
     let owner = Owner {
         pane: Pane::Channel,
         ts: "dialog",
+        menu: false,
     };
     let list = std::slice::from_ref(b);
     blocks::blocks(s, list, &format!("dialog-{i}"), owner, None, t)

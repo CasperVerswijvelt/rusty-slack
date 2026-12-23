@@ -84,6 +84,9 @@ pub struct WsUi {
     pub(super) confirm_scheduled: Option<(String, String)>,
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
+    pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
+    /// The document the broadcast confirm is sending right now.
+    pub(super) broadcast_ok: Option<slack_core::Doc>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
@@ -240,6 +243,8 @@ impl WsUi {
             confirm_section: None,
             confirm_scheduled: None,
             confirm_use: None,
+            confirm_broadcast: None,
+            broadcast_ok: None,
             app_picker: Default::default(),
             control_popover: None,
             app_dialog: Default::default(),
@@ -365,6 +370,9 @@ pub struct State {
     /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
     pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
     pub(super) tray_ready: bool,
+    /// Whether the app menu's "Settings…" is enabled, as `main` installs it.
+    #[cfg(target_os = "macos")]
+    pub(super) app_menu_enabled: bool,
     pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
@@ -373,6 +381,8 @@ pub struct State {
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
+    /// The Preferences section shown last in this run.
+    pub(super) prefs_last: Option<prefs::Section>,
     /// Zoom and theme: defaults until `launch` loads the file.
     pub(super) settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
@@ -446,11 +456,12 @@ impl State {
     }
 
     /// "Show more" / "Show less" of an attachment's long text.
-    pub(super) fn toggle_show_more(&mut self, ts: &str, id: i64) {
+    pub(super) fn toggle_show_more(&mut self, ts: &str, id: i64, pane: Pane, tx: &mut Tx) {
         let k = (ts.to_string(), id);
         if !self.shown_more.remove(&k) {
             self.shown_more.insert(k);
         }
+        self.glide_row(ts, pane, tx);
     }
 
     /// Whether the picture `key` (`ts|id`) of `pane` is folded away: as `/collapse` left its
@@ -527,9 +538,7 @@ impl State {
         self.thread_bottoms.get(root).copied()
     }
 
-    /// Folds the picture `key` away, or brings it back. The row eases its height. The title row
-    /// stays under the pointer (the rows below move), except in a list at its bottom, where the
-    /// bottom stays: the row below holds, and with none the list's end does.
+    /// Folds the picture `key` away, or brings it back ([`State::glide_row`]).
     pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
         let own = fold_key(self.fold_channel(pane), key);
         if !self.folded.remove(&own) {
@@ -538,7 +547,13 @@ impl State {
         if self.is_folded(key, pane) {
             self.pause_folded_clip(key);
         }
-        let ts = key.split('|').next().unwrap_or_default();
+        self.glide_row(key.split('|').next().unwrap_or_default(), pane, tx);
+    }
+
+    /// The row of message `ts` in `pane` changes its height in this commit, and eases it. Its
+    /// top stays under the pointer (the rows below move), except in a list at its bottom, where
+    /// the bottom stays: the row below holds, and with none the list's end does.
+    fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
         self.saved_glide = HashSet::from([ts.to_string()]);
         let (pinned, own) = match pane {
@@ -612,11 +627,14 @@ impl State {
             badge_shown: None,
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
+            #[cfg(target_os = "macos")]
+            app_menu_enabled: true,
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
             taking_hidden: false,
             prefs: None,
+            prefs_last: None,
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),
@@ -667,6 +685,7 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
+        s.apply_color_scheme();
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());

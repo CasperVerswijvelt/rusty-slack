@@ -62,6 +62,8 @@ fn main() {
         badge::window_created(w);
     })
     .on_window_released(badge::window_released);
+    #[cfg(target_os = "macos")]
+    let app = app.menu_item(ui::settings_menu_item(true));
     let handle = Some(app.handle());
     // A status item is made on the main thread once AppKit runs: here, not in `init`.
     let ready = app.handle();
