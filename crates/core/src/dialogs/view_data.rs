@@ -4,6 +4,7 @@ use super::input::{Input, InputKind, Part, control_id, elements};
 use super::stack::Dialog;
 use super::validate::{BLOCKED, UNSUPPORTED, blocked, filled};
 use crate::interact::control::{Control, control};
+use crate::interact::uses::Controls;
 use crate::interact::{Choice, ControlId, Place};
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
@@ -163,7 +164,9 @@ pub(super) fn view(
 }
 
 fn row(d: &Dialog, part: &Part, names: &impl NameLookup, tz: Tz) -> Option<DialogRow> {
-    let content = |b: &BlockRecord| block_rows(std::slice::from_ref(b), names).pop();
+    let content = |b: &BlockRecord| {
+        block_rows(std::slice::from_ref(b), names, &Controls::shown(tz), None).pop()
+    };
     match part {
         Part::RichText(t) => Some(DialogRow::Text(parse_mrkdwn(t, names))),
         Part::Input(i) => Some(DialogRow::Input(Box::new(input_row(d, i, names, tz)))),

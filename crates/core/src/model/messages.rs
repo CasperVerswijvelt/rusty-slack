@@ -201,8 +201,33 @@ impl Model {
         found
     }
 
+    /// Builds the loaded rows of message `ts` again.
+    pub fn redraw(&mut self, channel: &str, ts: &str) {
+        if self.selected.as_deref() == Some(channel) {
+            self.messages.redraw(ts);
+        }
+        if let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel) {
+            t.messages.redraw(ts);
+        }
+    }
+
+    /// Takes over what a refetch changed in the messages whose controls were used.
+    pub(super) fn settle_uses(&mut self) {
+        let mut uses = std::mem::take(&mut self.uses);
+        let changed = uses.settle(|channel, ts| self.copies(channel, ts).collect());
+        self.uses = uses;
+        for (channel, ts) in changed {
+            self.redraw(&channel, &ts);
+        }
+    }
+
     /// A loaded copy of message `ts`.
     pub fn find(&self, channel: &str, ts: &str) -> Option<&MessageRecord> {
+        self.copies(channel, ts).next()
+    }
+
+    /// The loaded copies of message `ts`: the channel's, then the open thread's.
+    pub fn copies(&self, channel: &str, ts: &str) -> impl Iterator<Item = &MessageRecord> {
         let channel_rows = (self.selected.as_deref() == Some(channel)).then_some(&self.messages);
         let thread_rows = self
             .thread
@@ -212,8 +237,7 @@ impl Model {
         channel_rows
             .into_iter()
             .chain(thread_rows)
-            .flat_map(|rows| rows.iter())
-            .find(|m| m.ts == ts)
+            .filter_map(move |rows| rows.iter().find(|m| m.ts == ts))
     }
 
     /// [`Model::find`], as the cache may keep it.
@@ -225,6 +249,7 @@ impl Model {
     /// Removes every loaded copy of message `ts`; returns it and whether it was in the
     /// channel rows and in the thread, to put back with [`Model::restore`].
     pub fn remove(&mut self, channel: &str, ts: &str) -> Option<(MessageRecord, bool, bool)> {
+        self.uses.remove(channel, ts);
         for f in &mut self.fetches {
             f.arrived.retain(|r| r.channel != channel || r.ts != ts);
         }

@@ -572,6 +572,10 @@ pub trait SlackSource: Send + Sync {
     fn bot_info(&self, _bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// Whether the controls of app messages can be used.
+    fn app_actions(&self) -> bool {
+        crate::sync::APP_ACTIONS_AVAILABLE
+    }
     /// `blocks.actions` (web-only): a use of a control, sent once.
     fn block_action(&self, _action: &BlockAction) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }

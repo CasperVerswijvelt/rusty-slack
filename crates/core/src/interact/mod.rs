@@ -5,6 +5,7 @@ pub(crate) mod action;
 pub(crate) mod carry;
 pub mod control;
 pub mod time;
+pub(crate) mod uses;
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,21 @@ use slack_store::{
 };
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
+pub use uses::Uses;
+
+/// Tells the element a control was drawn from: a use of one that changed since sends nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp(u64);
+
+impl Stamp {
+    /// `None` for an element that sends nothing.
+    pub(crate) fn of(e: &ElementRecord) -> Option<Self> {
+        let mut h = DefaultHasher::new();
+        e.info()?.raw.as_ref()?.0.hash(&mut h);
+        Some(Self(h.finish()))
+    }
+}
 
 /// What a control is in.
 #[derive(Clone, PartialEq, Eq, Hash)]

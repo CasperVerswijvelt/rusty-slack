@@ -18,6 +18,10 @@ impl SlackSource for DemoSource {
         self.realtime_stream()
     }
 
+    fn app_actions(&self) -> bool {
+        true
+    }
+
     fn demo_live(&self) -> bool {
         self.live
     }

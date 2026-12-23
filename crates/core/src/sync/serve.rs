@@ -6,8 +6,8 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, back, bookmarks, channels, details, dnd, files, later, notify, pins, profile,
-    read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
+    ac, activity, back, bookmarks, channels, details, dnd, files, interact, later, notify, pins,
+    profile, read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::demo;
@@ -164,13 +164,17 @@ impl<S> Ctx<S> {
 
     pub(super) fn new(
         store: Store,
-        model: Model,
+        mut model: Model,
         source: S,
         shared: Arc<Shared>,
         tz: Tz,
-    ) -> Arc<Self> {
+    ) -> Arc<Self>
+    where
+        S: SlackSource,
+    {
         // `None` in memory (demo, a cache file that could not be opened).
         shared.unsaved.set_path(store.path());
+        model.uses.on = source.app_actions();
         Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),
@@ -377,6 +381,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::RunSlash { .. }
             | Command::DismissEphemeral(_)
             | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
+            Command::UseControl { id, stamp, choice } => {
+                interact::use_control(&ctx, id, stamp, choice)
+            }
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
