@@ -1,0 +1,121 @@
+# App actions and dialogs (#103)
+
+User goal: use the buttons, menus and pickers an app puts under its message, and fill in the dialog it opens.
+
+Branch `app-actions`, cut from `after-beta3`. The feature session lands it, not the agents. This file is deleted at close.
+Request shapes: `docs/reference/slack-web-api.md`, "App actions and dialogs" (assumptions L1 to L17). That section wins over this plan on field names.
+
+## Scope
+
+In: every interactive element on ordinary messages in the channel list and the thread pane, in the message's own blocks, in attachment blocks and in the older attachment `actions`; the `views.*` calls and events; the dialog's view data and logic in `slack-core`; a mockup of the dialog; the live check steps.
+
+Out: drawing the dialog on this branch (waits for Casper's approval of the mockup); old `dialog.*`; `workflow_button`, `feedback_buttons`, `icon_button`, `file_input` and `rich_text_input` (drawn disabled as today, a dialog that needs one says so); controls in Later, Activity, search results and forwarded quotes (disabled as today); App Home; slack-live changes (a rebuild costs a Keychain prompt).
+
+## Rules for every task
+
+- One switch: `pub const APP_ACTIONS_AVAILABLE: bool = false` in `slack-core`. `Source` gets `fn app_actions(&self) -> bool { APP_ACTIONS_AVAILABLE }`; the demo source returns true. Nothing else reads the constant. Off: every control that is disabled today stays disabled, no new call is sent, `view_*` events are ignored. The ephemeral button press that works today keeps working either way.
+- Never repeated automatically: every action, submit and close call goes out once, also after a rate limit (as slack-live does: no retry wait). Suggestion lookups and `views.get` are reads and may use the normal client.
+- Not stored: view ids, `client_token`, trigger ids, dialog state, picks not yet sent. None in a log or an error text either; log only method name and Slack's error code.
+- Option objects and elements are echoed exactly as received (raw JSON), with only the documented selection key added.
+- No logic in `crates/app`. Files under 800 lines. Fixtures use invented names and ids.
+
+## Decisions taken (defaults)
+
+1. While one action of a message is in flight, all controls of that message are disabled. Cost to change: one condition.
+2. States: `Busy` from press until the reply; `Done` on ok (a menu or picker keeps the new choice, a button is usable again, a message edit replaces everything); `Failed` puts the earlier choice back and toasts. Texts: "The app didn't respond" on an error reply, "No answer yet. The app may still have run this" on a timeout or lost connection. The app offers no retry button.
+3. `confirm`: the existing confirm dialog, before the call, with the app's title, text and button labels, danger style when asked. Cancel sends nothing and restores the choice.
+4. A link button only opens its link, as today (L17).
+5. Multi selects and checkboxes: a checkbox sends at each toggle; a multi select sends once when its popover closes with a changed choice, not at each pick (Slack documents one per pick; fewer app runs). Alt: per pick.
+6. `state` holds every stateful element of the same message (L4), current choices included. Buttons and overflow have no entry.
+7. No `thread_ts` in the container (L2). `app_id` is sent when known (L14).
+8. `service_id` is the attachment's own `bot_id`, else the message's. `service_team_id` is `bot_profile.team_id`, else the signed-in team. Neither bot id: disabled.
+9. The press carries the element it was drawn from. If the message changed since and that element is gone or different, nothing is sent and the row redraws.
+10. Users, conversations and channels menus search what the app already has (local cache plus the existing remote search). `filter` (include, exclude bots and external) is honoured where the data is known.
+11. A dialog opens only for a `client_token` this client sent in the last 10 s, or the event's own `timeout_range`. Stack on `previous_view_id`, at most 3 deep.
+12. Dates and times show in the app's own format; the wire format is `YYYY-MM-DD`, `HH:mm` and unix seconds, in the user's local zone.
+
+## Tasks
+
+Order: T1, T2, T3, then T4 and T6 in parallel (own worktrees), T5a, T5b, T7, T8. One review of the whole branch in separate areas, then T9.
+
+### T1 Protocol reference. Model: opus
+- [x] The section in `slack-web-api.md`.
+
+### T2 Parse and keep every element. Model: opus
+Files: `crates/slack-api/src/types/{blocks,attachments}.rs`, `crates/store/src/{content,records,schema}.rs`, `crates/core/src/sync/content_records.rs`, `crates/core/src/rows/content.rs` (compile fixes only).
+Interface: `Element` covers button, the five single selects, the five multi selects, overflow, datepicker, timepicker, datetimepicker, checkboxes, radio_buttons. Each keeps `action_id`, `block_id` of its block (sections with an accessory too), initial choice, options and option groups with descriptions, `placeholder`, `confirm`, `min_query_length`, `max_selected_items`, `filter`, and `raw` (the JSON as received). Legacy attachment `actions` parse to the same view of a control with `callback_id`, `attachment_id`, `name`, `type`, `value`, `data_source`, `confirm`, raw kept. Records keep what is needed after a restart: raw element, attachment `bot_id`, `app_id`, `callback_id`, and the message's bot team id. Cache version raised, old cache refetched the way the repo does it.
+Tests: each element type parses from a fixture with its initial choice; option groups keep their order and headings; a rich_text option label survives; an unknown element stays `Unsupported` with its label; a record round-trips raw unchanged; a legacy select with `data_source` parses; the old cache is dropped, not misread.
+
+### T3 Calls and events. Model: opus
+Files: new `crates/slack-api/src/methods/apps.rs`, new `crates/slack-api/src/types/{apps,views}.rs`, `crates/slack-api/src/gateway/events.rs`, tests in new `crates/slack-api/tests/apps.rs`, fixtures. `press_button` and `ButtonPress` are replaced by the general call, ephemeral callers moved over with an unchanged request.
+Interface: `block_action(&BlockAction)`, `block_suggestions(..) -> Vec<OptionGroup>`, `attachment_action(..)`, `attachment_suggestions(..)`, `view_get(id) -> View`, `view_submit(..) -> SubmitReply { Close, Clear, Update(View), Push(View), Errors(map) }`, `view_close(..)`; `Container::{Message, Attachment, View}`; `View` with blocks, input blocks and input elements (plain text, number, email, url and every T2 element), limits and flags; `Event::{ViewOpened, ViewUpdated}`.
+Tests (mock server): each request's exact form for each container and call; a 429 with `Retry-After: 1` gives one request only, for action, submit and close; `Debug` and error text carry no token, client token or state; each submit reply; both events; an event with a missing view falls back to its id.
+
+### T4 Message actions in core and demo. Model: opus
+Files: new `crates/core/src/interact/{mod,control,action,options}.rs`, new `crates/core/src/sync/interact.rs`, `rows.rs`, `rows/content.rs`, `source.rs`, `sync/command.rs`, `sync/slash.rs` (share code), new `crates/core/src/demo/apps.rs`, `demo/slack/mod.rs`.
+Interface: `ControlId` (conversation, ts, attachment, block, action), `Choice { Press, Option, Options, User(s), Conversation(s), Channel(s), Date, Time, DateTime, Text }`, view data `Control { id, kind, label, selected, options, confirm, state: Idle|Busy|Failed, enabled }`; `Command::{UseControl { id, rev, choice }, SearchControlOptions { id, query }}`; option rows ready to draw. Pure builders `action_json(element, choice)` and `state_values(elements, choices)` used by messages and dialogs alike. A `RowKey` part so a busy row redraws, only that row.
+Demo: a channel with one message per control family, block and legacy, and one that fails, one that never answers, one with confirm. A press edits the message to say what was chosen.
+Tests: action JSON for every element and choice; cleared choices; state values; switch off keeps controls disabled and sends nothing; one call per press, also after an error; double press sends one; failed restores the earlier choice; timeout text; a changed message drops the press; ephemeral press unchanged; option search: groups, filter, `min_query_length`, a late answer for an old query is dropped.
+
+### T5a Menus, buttons, overflow, confirm in the app
+Files: `crates/app/src/ui/blocks.rs` (split: new `ui/controls/` module), menu and popover code. Reuse `menu.rs`, `add_people.rs` and `forward.rs` list looks, `modal::dialog`, `modal::button`.
+What the user sees: buttons in the approved look, live; a select opens a list under it, with a search field for external, user, conversation and channel menus, loading, empty and failed lines; a multi select shows its picks and closes on Escape or a click outside; overflow items act; confirm asks first. Keyboard: Tab, Space or Return, arrows, Escape.
+
+### T5b Pickers, checkboxes, radios in the app
+Files: `crates/app/src/ui/controls/`. Reuse the schedule dialog's date and time menus and the drawn checkbox (made shared, not copied). Radio: rune-kit or drawn like the checkbox.
+Motion for both: only existing tokens and patterns of `docs/motion.md`. States: idle, hover, focus, open, busy, disabled, long labels, narrow thread pane.
+Tests: only the multi-step path (open, pick, confirm, one command sent; cancel sends none).
+
+### T6 Dialog logic in core. Model: opus
+Files: new `crates/core/src/dialogs/{mod,view_data,input,validate,stack}.rs`. Worktree `app-dialogs`, branch `app-dialogs` from T3.
+Interface: pure state `Dialogs` with `opened`, `updated`, `input(block, action, Choice)`, `submit() -> Result<Submission, FieldErrors>`, `submitted(SubmitReply)`, `failed`, `close(all: bool)`; view data `DialogView { title, submit, close, app name and icon, rows, errors, phase: Loading|Ready|Submitting|Failed(text), depth }`. An update keeps what the user typed where block id and action id still match (as Slack documents), else takes the new initial value.
+Tests: view to rows; required, optional, min and max length, number, email, url checks with texts; errors from the app land on their field, one for an unknown block shows on top; push, update, clear, close at each depth; 4th push refused; an unknown token opens nothing; an expired one opens nothing; a second submit while submitting is ignored; an app that fails to answer keeps the input; unsupported required input blocks submit and says so; nothing in `Debug` output shows typed text.
+
+### T7 Dialog wiring in core and demo. Model: opus
+Files: `crates/core/src/sync/dialogs.rs`, `realtime.rs`, `source.rs`, `sync/command.rs`, demo. Commands for input, submit, close, in-dialog actions (container `view`) and suggestions; client tokens recorded at each press and slash command; events and replies fed to `Dialogs`; the demo opens each mockup state. Merged into `app-actions`. `slack-core` publishes the view data; the app does not draw it yet.
+Tests: press, `view_opened`, submit, errors, submit again, closed; switch off ignores events; nothing written to the store.
+
+### T8 Dialog mockup, not landed
+Branch `app-dialogs-mockup` from `app-actions`. The dialog drawn on the real UI with the existing modal shell, form controls, T5 controls and tokens, demo only. Shots at 2x, light and dark: form (text, long text, select, date, checkboxes), field errors, submitting, loading, app failed to answer. Page in the scratchpad's `dialogs/`.
+
+### T9 Close
+Live check steps in `docs/live-testing.md` Part A, one per assumption L1 to L17; `docs/decisions.md` line replaced; `docs/review-later.md` lines for the defaults above; README says nothing new works until the switch is on; plan deleted.
+
+## Before the switch goes on
+
+The live check passes, and the dialog screen is approved and landed: with actions on and no dialog screen, a press that opens a dialog would show nothing.
+
+## Open for Casper
+
+- The dialog's look (T8).
+- The live check, he picks and presses.
+
+## Preflight rulings (these win over the text above)
+
+General
+- R1 `Choice::Option(s)` carries keys of options held in core (plus the query revision), never raw JSON or an app's value.
+- R2 Element JSON is built from the reference's table: the listed fields only, plus the selection key. Option objects are the one thing echoed verbatim.
+- R3 Stored messages have no `rev`: core compares the element's raw JSON at send time, after any confirm.
+- R4 A held choice lives in memory by conversation and ts, dropped when that message's blocks change, not on a refetch with equal blocks.
+- R5 `ControlId` of a legacy action: attachment id plus the action's `id`, else its position.
+- R6 Controls act only in the channel list and thread pane, through a row context flag. Unreads, Threads, Later, Activity, search: disabled.
+- R7 "May have run": timeout, lost connection after sending, 5xx, undecodable reply. "The app didn't respond": Slack error codes, 429, connect failure. `InvalidAuth` keeps `write_failed`.
+- R8 `function_execution_id` is parsed and sent when present. `input` blocks in messages are not drawn, as today.
+- R9 After ok, a button, overflow item or button-like legacy action stays busy until the message edit or 5 s, as ephemerals do. Checkboxes, radios, selects and pickers are free on ok. No `Failed` state: the choice goes back and a toast shows.
+- R10 Clear is offered only on optional dialog fields. Pickers accept any date, past too, and typed times: own helpers, not the schedule limits.
+- R11 Debug of `Choice::Text`, search queries and dialog input is redacted, also inside `Command`.
+- R12 No raw is stored for a link button, and the `t` parameter is stripped from every option and control URL before storing (as `content_records.rs` does).
+- R13 Client tokens: `web-<unix ms>`, unique, per workspace, single use, recorded right before the request leaves. Valid for the event's `timeout_range`, capped at 10 s. Checked before any `views.get`. `view_updated` only for a view already in the stack.
+- R14 The live check runs in a local build with the constant flipped, not committed, and prefers an app we own. It is split: messages now (L1 to L8, L14, L17), dialogs once the screen has landed (L9 to L13, L15, L16).
+- R15 The demo leaves out the button that opens a dialog on this branch. It comes with the dialog screen.
+
+Code
+- T2: split `api/types.rs` (793 lines) first. Also `sync/users.rs`, `store/src/lib.rs`, `realtime_messages.rs` (`on_changed` copies fields), `demo/links.rs`, `demo/slack/convert.rs`.
+- T3: `client.rs` needs one no-retry call that keeps the body on `ok:false` (submit errors are in it). `View` keeps `rich_text` blocks in order (`parse_blocks` skips them). The trait is `SlackSource`; `press_button` also sits in `source/{client,session}.rs`, the demo and `tests/pins_support/mod.rs`. Ephemeral presses lose the 429 retry too.
+- T4: invalidate the row by ts as `Messages::update` does, no `RowKey` part. Also `model/view.rs`, `sync/serve.rs` (781 lines, mind the limit).
+- T5: generalise `modal::dialog` (labels, keys and callbacks are fixed) for an app's confirm. `menu.rs` has no search and closes on each pick: a new popover for searchable and multi menus.
+
+Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b (views, replies, events), T4a (pure `interact` types and builders), then T4b (sending, state, switch) and T6 (dialogs, own worktree) in parallel, T4c (option search, demo), T5a1 (module split, buttons, overflow, static select, confirm), T5a2 (searchable and multi popover), T5b, T7, T8. Review, T9.
+
+## Rulings and log
+
