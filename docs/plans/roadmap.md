@@ -18,6 +18,14 @@ restart, a compaction or a new session: read this file first, then go on. It rep
 
 Also his: "Let's not let landers PR's wait too long." and "Please avoid rm code that gets Claude stuck on a safety prompt".
 
+Added the same day, verbatim:
+
+> Maybe something to add to your and the persisted instructions: don't let the issues stack up, they're only to keep track of them, not to postpone indefinitely. They must be handled too. Try to keep the list minimal and work om them too.
+
+In practice: feature work and issues alternate. After every landed feature, one batch of issues. A small leftover is fixed
+in the same branch, not filed. An issue is filed only for real work that cannot be done now, and closed as soon as it is
+fixed, outdated or a duplicate. Issues that need the live account wait in one place (#69), not in ten.
+
 ## What this changes
 
 - Decisions, looks and motion no longer wait for him: build the default, note it under "Defaults taken",
@@ -60,12 +68,184 @@ Also his: "Let's not let landers PR's wait too long." and "Please avoid rm code 
 
 ## Order
 
-To be filled from the comparison with Slack's client. First: settings page and themes.
+Compared 2026-12-23 with Slack's desktop client (public help pages plus knowledge of the client; Preferences options not on a
+help page are from knowledge and need a check when built). Frequency is an estimate for a typical user: D daily, W weekly,
+M monthly, R rarely. Size: S under half a day of one agent, M, L. Live: `-` none, `C` confirm on his account, `B` needs a
+live probe first. Paths: A = `crates/app/src/ui`, C = `crates/core/src`, API = `crates/slack-api/src`. The line shows where
+the feature is missing. In progress elsewhere and not repeated: clips (A/composer.rs:659), app buttons and dialogs (#103).
+
+| Gap: what a user cannot do | F | Size | Live | Missing at | Piece |
+|---|---|---|---|---|---|
+| Named by Casper: find settings (3 panes; list below) | D | M | C | A/prefs.rs:48 | 1 |
+| Named: choose Light, Dark or follow system (always follows) | M | S | - | A/window.rs:110 | 1 |
+| Named: Slack's custom colours, share strings, per workspace theme | M | M | B | C/settings.rs:38 | 5 |
+| See misspelled words (Rune has `.spellcheck`, never turned on) | D | S | - | A/composer.rs:100 | 2 |
+| Click an @mention or #channel in a message | D | S | - | A/inline.rs:246 | 3 |
+| Open a Slack message link in the app (opens the browser) | D | M | - | A/inline.rs:44 | 3 |
+| Right-click a message for its menu | D | S | - | only A/sidebar.rs:557 | 3 |
+| Mute, set notifications, copy link from the sidebar row menu | W | S | - | A/section_menus.rs:57 | 4 |
+| Close a DM or group DM | W | S | C | A/section_menus.rs:57 | 4 |
+| Show only unread or mention conversations; hide muted or inactive | D | M | C | A/section_menus.rs:141 | 4 |
+| Follow or unfollow a thread, mute its replies | D | S | B | A/message_actions.rs:204 | 6 |
+| See "N new messages since..." with Mark as read above a channel | D | S | - | A/message_parts.rs:227 (line only) | 6 |
+| Choose where a channel opens and when it counts as read | D | M | C | A/prefs.rs:48 | 6 |
+| Sort search results by newest (relevance only) | D | S | - | API/client.rs:349 | 7 |
+| Filter search results with controls (from, in, date, type) | W | M | - | A/search_results.rs:158 | 7 |
+| Find a DM, or show unread only, in the DMs list | D | S | - | A/views/dms.rs:12 | 8 |
+| Later: In progress, Archived, Completed tabs | W | M | B | A/views/later.rs:25 | 8 |
+| Activity: unread only, DMs, reminders, choose what shows | D | M | B | C/views/data.rs:10 | 8 |
+| Files: filter by type or person, search within | W | M | C | A/views/files.rs:16 | 14 |
+| Set yourself away or active from a menu (only `/away`) | W | S | C | C/sync/slash.rs:340 | 9 |
+| Pause notifications with a status; schedule a status | W | M | B | A/status_modal.rs:309 | 9 |
+| Workspace's suggested statuses | W | S | B | C/status.rs:61 | 9 |
+| Notifications: thread replies toggle, hide preview text, pick sounds | W | M | B | A/prefs/notifications.rs:76 | 10 |
+| Warning before @channel, or mentioning someone not in the channel | W | M | C | A/commands.rs:137 | 2 |
+| Paragraph styles and divider (drawn disabled) | R | S | - | A/format_strip.rs:104 | 2 |
+| Choose Enter sends or new line; emoticons to emoji | W | S | - | A/commands.rs:137 | 11 |
+| See the shortcut list (Cmd+/); Cmd+Shift+\ to react, Cmd+Shift+E | W | S | - | A/keys.rs:125 | 11 |
+| 12 hour clock | D | S | - | C/schedule.rs:2 | 12 |
+| Compact message layout; full or display names | D | M | - | C/settings.rs:38 | 12 |
+| Set link preview, image, GIF motion, jumbo emoji, skin tone choices | M | M | C | C/settings.rs:38 | 12 |
+| Open a profile from the member list or a DM header | W | S | - | A/details/members.rs:244 | 13 |
+| Full profile (email, phone, fields); edit your own | W | M | C | C/profile.rs:11 | 13 |
+| People and user group directory; click a group mention | W | L | B | A/rail.rs:203 | 13 |
+| Channel's "Files and links" tab (drawn disabled) | W | M | C | A/channel_header.rs:481 | 14 |
+| Preview snippets, text and PDF files in the app | W | L | - | C/files.rs:14 | 14 |
+| Create a snippet (Cmd+Shift+Enter) | M | M | B | API (no call) | 14 |
+| Drafts & sent page | W | M | - | C/views/data.rs:19 | 15 |
+| Drafts synced with other clients (#104) | D | L | B | C/drafts.rs:239 | 15 |
+| Schedule a message (#70, off behind a constant) | W | M | B | A/composer.rs:626 | 15 |
+| Drag conversations and sections to reorder or move | W | L | B | A/sidebar.rs:396 | 16 |
+| Section emoji, per section sort and filter, bulk move, priority sort | M | M | B | C/view_sidebar.rs:21 | 16 |
+| Choose and reorder rail tabs; reorder workspaces | R | M | - | A/rail.rs:115 | 16 |
+| Unarchive, make private or public, posting permissions | M | M | B | API (no call) | 17 |
+| Edit, remove or reorder bookmarks | M | S | B | API (add, list only) | 17 |
+| Browse channels with sort and type filters | M | S | - | A/channel_browser.rs:292 | 17 |
+| Add an app to a channel (drawn disabled) | R | L | B | A/details/integrations.rs:3 | 17 |
+| VIP people: section, and notifications that pass a pause | W | M | B | A/prefs.rs:48 | 18 |
+| Add a custom emoji | M | M | B | API (emoji.list only) | 18 |
+| Start at login; choose download folder | R | S | - | A/prefs/general.rs:59 | 19 |
+| Open a conversation in its own window | W | L | - | one window, A/window.rs:110 | 20 |
+| Accessibility: underline links, reduce motion switch, announce messages | R | M | - | C/settings.rs:38 | 19 |
+| Language of the app (English only) | R | L | - | C/settings.rs:38 | not planned |
+| Slack Connect: invite, accept, manage external people | R | L | B | API (no call) | 21 |
+| Hide a person | R | M | B | API (no call) | 21 |
+
+Unranked, out unless he asks: huddles (A/channel_header.rs:359, with its audio and video settings), canvases, lists,
+Slack AI, workflow builder, auto-update (#59).
+
+### Preferences: what Slack has and we lack (piece 1 builds the frame, later pieces fill it)
+
+Have: themes (presets, one sidebar colour), global notification level, keywords, schedule, mute all sounds, tray icon.
+
+| Pane | Options that make sense here | Skip |
+|---|---|---|
+| Notifications | thread replies, preview text, sound per kind, what Activity shows, notify while active | email, mobile, huddle |
+| VIP | VIP list | |
+| Navigation | rail tabs shown and order | |
+| Home | top items shown, show all / unread / mentions, sort, hide muted, external section | |
+| Appearance | color mode, themes, custom theme, app zoom (keys work already) | font choice until asked |
+| Messages & media | compact layout, names, clock, show typing, jumbo emoji, emoticons, skin tone, one-click reactions, images, previews, GIF motion | |
+| Language & region | spell check switch, time zone | app language |
+| Accessibility | underline links, reduce motion, screen reader announcements, Up arrow behaviour | |
+| Mark as read | where to open a channel, when to mark, confirm Mark all read | |
+| Audio & video | clip playback speed | devices, huddles |
+| Privacy & visibility | hidden people, Slack Connect invites | |
+| Advanced | Enter behaviour, markup instead of rich text, Cmd+F behaviour, download folder, start at login | surveys |
+
+Themes beyond ours: color mode, custom theme of four colours (from knowledge: navigation, selected item, presence, badge),
+copy and paste of a theme string with "Apply" in a message, import of the old eight colour string, window gradient, darker
+sidebars, colour vision themes, one theme per workspace, synced with the account. Our preset colours are our own guesses
+(docs/reference/slack-themes.md); real values need reading from his client.
+
+### Pieces, in landing order
+
+Each is one branch and one agent run. All add to C/lib.rs or the command list in C/sync/serve.rs now and then: expect small
+rebases there. Issue batches (see below for contents) go between.
+
+1. **settings-frame.** Goal: a real settings page. User sees: left nav with Slack's pane names (only panes with a working
+   control), Appearance with Light, Dark, System. One file per pane so later pieces do not collide. Files: A/prefs.rs,
+   A/prefs/*, C/settings.rs, A/window.rs, A/theme.rs. Live: none.
+2. **composer-checks.** Red spelling marks, a warning before @channel and for people outside the channel, paragraph styles
+   and divider. Files: A/composer.rs, A/commands.rs, A/format_strip.rs, C/compose.rs, C/richtext. Live: confirm the warning.
+3. **message-links.** Mentions and channel names are clickable, Slack links open in the app, right-click opens the message
+   menu. Files: A/inline.rs, A/messages.rs, A/message_actions.rs, C/permalink.rs, C/jump.rs. Live: none.
+4. **sidebar-filters.** Row menu gets mute, notifications, copy link, close DM; sidebar can show unread or mentions only and
+   hide muted. Files: A/section_menus.rs, A/sidebar.rs, C/view_sidebar.rs, API/methods/channels.rs. Live: `sidebar_behavior`
+   and `users.prefs.set` are in slack-web-api.md, names unverified; `conversations.close` is documented.
+
+- **Issue batch 1** (list jumps)
+
+5. **themes.** After 1. Custom four colour theme, share string, per workspace. Files: C/theme.rs, C/settings.rs, A/prefs
+   appearance pane, A/theme.rs. Live: account sync pref names are not in our references; local first.
+6. **thread-and-read.** Follow toggle, unread banner, Mark as read pane. Files: A/thread.rs, A/messages.rs, C/read_state.rs,
+   new prefs pane. Live: `subscriptions.thread.add`/`remove` are not in our references (probe). After 3.
+
+- **Issue batch 2** (text)
+
+7. **search-controls.** Sort and filter chips. Files: A/search_results.rs, C/search*.rs, API/client.rs. Live: none
+   (`search.messages` sort values are documented).
+8. **side-lists.** DMs find and unread, Later tabs, Activity toggle. Files: A/views/dms.rs, later.rs, activity.rs, C/views,
+   C/activity.rs, C/saved.rs. Live: probe `saved.list` filters other than `saved` and more `activity.feed` types.
+
+- **Issue batch 3** (live tool; installing needs him)
+
+9. **availability.** Away toggle, pause with status, scheduled and suggested statuses. Files: A/workspace_menu.rs,
+   A/status_modal.rs, C/status.rs. Live: scheduled status and team suggestions are unknown calls.
+10. **notification-options.** Files: A/prefs/notifications.rs, A/notify_menu.rs, C/notify*. Live: pref names listed in
+    slack-web-api.md, values unconfirmed; writes must be confirmed by him. After 1.
+
+- **Issue batch 4**
+
+11. **keys-and-input.** Shortcut list, react shortcut, Enter behaviour, emoticons. Files: A/keys.rs, A/composer.rs (after 2),
+    Advanced pane. Live: none.
+12. **messages-and-media.** Clock, compact layout, names, emoji and preview choices. Files: A/messages.rs (after 3 and 6),
+    C/rows.rs, C/settings.rs, new pane. Live: confirm which of these follow account prefs.
+
+- **Issue batch 5**
+
+13. **people.** Profiles from everywhere, full profile and edit, directory and user groups. Files: A/profile.rs,
+    A/details/members.rs, new A/views/people.rs, C/profile.rs. Live: `users.profile.get` and `set` are documented; directory
+    search needs a probe (`users.list` is never called, see API/lib.rs:10).
+14. **files.** Channel files tab, Files view filters, previews, snippets. Files: A/channel_header.rs, A/views/files.rs,
+    C/files.rs. Live: `files.list` filters documented; snippet upload needs a probe.
+
+- **Issue batch 6**
+
+15. **drafts-and-schedule.** Needs the sitting: `drafts.*` shapes are not in our references. Files: C/drafts.rs, C/scheduled.rs,
+    new view. The local Drafts & sent page can land without it.
+16. **sidebar-arrange.** After 4. Drag and drop, section emoji and sort, rail tabs. Files: A/sidebar.rs, A/rail.rs,
+    C/view_sidebar.rs. Live: no section reorder call is known; keep order local if none is found.
+
+- **Issue batch 7**
+
+17. **channel-admin.** Unarchive, convert, permissions, bookmarks, browser filters. Files: A/details/*, A/bookmarks.rs,
+    A/channel_browser.rs, API. Live: `conversations.unarchive` and `permissions.info` are noted; convert is unknown.
+18. **vip-and-emoji.** Files: new prefs pane, C/notify.rs, A/emoji_picker.rs. Live: `vip_users` pref is noted; emoji add unknown.
+
+- **Issue batch 8**
+
+19. **system-options.** Start at login, download folder, accessibility pane. Files: A/prefs, crates/app/src. Live: none.
+20. **multi-window.** Large and structural; take a short design note first.
+21. **external-people.** Slack Connect and hidden people: probe first, sends to other organisations, so nothing is sent
+    without him.
+
+Parallel now: 1, 2, 3, 4 (no shared app files). Then 5, 6, 7, 9 together, then 8, 10, 11, 13. 12 waits for 3 and 6, 16 for 4.
 
 ## Defaults taken
 
 | Date | Question | Default | How to change it |
 |---|---|---|---|
+| 12-23 | Open search panel: lower always, or only in a narrow window | Always, 40 pt from the top | git history has `narrow` (c6114ef) |
+
+## Issue batches (sorted 2026-12-23)
+
+1. List jumps: #124, #125, #122 (branch issues-1, running).
+2. Text: #100, #126 (closed on GitHub, both cases still to fix), #115 (after emoji-names and app-actions).
+3. Live tool: #110, #72 (before the sitting; installing needs him). #61 changes agent settings: ask him first.
+Done 12-23: 32 open cut to 15. #69 = sitting with his account, #127 = waiting on Rune, #128 = Linux/Windows desktop checks.
+Stale links to fix with the beta 4 docs: README line 73 (#70, #104 -> #69), docs/live-testing.md line 807 (#12, #29, #70, #104 -> #69), docs/platforms.md (#79, #85, #86 -> #128).
+The smart-section write in #69 is outside his self-DM: needs his OK first.
 
 ## To judge live
 
