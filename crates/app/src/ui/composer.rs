@@ -80,8 +80,11 @@ fn build(
         Some(n) => n.can_send(v),
         None => s.files_gate(&id).unwrap_or(has_text),
     };
+    let can_send = s.record_can_send(&id, can_send);
     // Scheduling is text only (D22): not with files pending, not before there is a place to send.
-    let can_schedule = !new && !files && has_text;
+    let can_schedule = s.record_can_schedule(&id, !new && !files && has_text);
+    // A recording counts as a file.
+    let with_files = files || !s.record_can_schedule(&id, true);
     let pre = pane.prefix();
     let (placeholder, label) = match pane {
         Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
@@ -215,7 +218,7 @@ fn build(
             !s.strip_hidden,
             can_send,
             can_schedule,
-            files,
+            with_files,
             edit.text.is_empty(),
             (pane, &key_of_strip, new),
         ));
@@ -440,7 +443,7 @@ pub(super) fn separator(t: &Theme) -> El {
 /// A clip button of the bottom row around `content`; `None` renders it disabled.
 fn clip_button<M>(
     key: String,
-    label: &'static str,
+    (label, help): (&'static str, &'static str),
     content: El,
     action: Option<impl rune::IntoPressHandler<M>>,
     t: &Theme,
@@ -450,7 +453,7 @@ fn clip_button<M>(
             .key(key)
             .role("button")
             .label(label)
-            .help(label)
+            .help(help)
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
             .center()
@@ -461,14 +464,14 @@ fn clip_button<M>(
 }
 
 /// The microphone button: records into composer `id`.
-fn mic_button(s: &State, (pane, id, new): (Pane, &str, bool), content: El, t: &Theme) -> El {
-    // The New message pane records nothing: it has no conversation yet.
-    let action = (!new && s.can_record(id)).then(|| {
-        let id = id.to_string();
-        move |s: &mut State, tx: &mut Tx| s.start_recording(&id, tx)
-    });
+fn mic_button(s: &State, (pane, id): (Pane, &str), content: El, t: &Theme) -> El {
     let key = format!("{}composer-mic", pane.prefix());
-    clip_button(key, RECORD_AUDIO_LABEL, content, action, t)
+    let action = s.can_record(id).then(|| {
+        let (id, key) = (id.to_string(), key.clone());
+        move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, &key, tx)
+    });
+    let names = (RECORD_AUDIO_LABEL, s.record_help(RECORD_AUDIO_LABEL));
+    clip_button(key, names, content, action, t).press_on_return()
 }
 
 /// The `@` and `/` buttons: put the character at the caret and open its list. Disabled while
@@ -677,12 +680,12 @@ fn bottom_row(
             .child(separator(t))
             .child(clip_button(
                 format!("{pre}composer-video"),
-                RECORD_VIDEO_LABEL,
+                (RECORD_VIDEO_LABEL, s.record_help(RECORD_VIDEO_LABEL)),
                 glyph(&icons::VIDEO),
                 DISABLED,
                 t,
             ))
-            .child(mic_button(s, (pane, id, new), glyph(&icons::MIC), t)),
+            .child(mic_button(s, (pane, id), glyph(&icons::MIC), t)),
         group().child(separator(t)).child(insert_button(
             "slash",
             "Shortcuts",

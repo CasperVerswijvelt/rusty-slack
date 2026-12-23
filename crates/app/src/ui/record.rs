@@ -1,22 +1,32 @@
 //! The recorder inside the message box: what `slack_core::record` says a composer's recording
-//! is, drawn. A refusal shows its title and the bin; its buttons come with a later task.
+//! is, drawn.
 
 use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
-    clips, icons,
+    clips,
+    files::card_button,
+    icons,
     motion::Motion,
     switcher,
     theme::*,
 };
 use rune::{Color, El, Icon, TextStyle, col, el, icon, row, text};
-use slack_core::record::{self, PLAY_LABEL, RecordEvent, RecordPhase, RecordView, STOP_LABEL};
+use slack_core::record::{
+    self, CardButton, DISMISS_LABEL, Fault, PLAY_LABEL, RecordEvent, RecordKind, RecordPhase,
+    RecordView, STOP_LABEL,
+};
 
 const PANEL_PAD: f32 = 12.0;
 const DOT: f32 = z(8.0);
 const CARD_PAD_Y: f32 = z(8.0);
 const CARD_GAP: f32 = z(8.0);
 const GLYPH: f32 = z(16.0);
+const REFUSED_GLYPH: f32 = z(18.0);
+const REFUSED_GAP: f32 = z(6.0);
+const CLOSE: f32 = z(20.0);
+const CLOSE_GLYPH: f32 = z(12.0);
+const CLOSE_RADIUS: f32 = z(4.0);
 
 /// The block between the composer's text and what is attached: empty without a recording. It
 /// stays in the tree, so it grows and shrinks.
@@ -29,7 +39,7 @@ pub(super) fn panel(s: &State, t: &Theme, pane: Pane, composer: &str) -> El {
     let Some(view) = s.recording_view(composer) else {
         return slot;
     };
-    let (state, card) = card(t, pre, &view);
+    let (state, card) = card(s, t, (pre, composer), &view);
     let body = col()
         .w_full()
         .items_start()
@@ -53,7 +63,12 @@ pub(super) fn panel(s: &State, t: &Theme, pane: Pane, composer: &str) -> El {
 }
 
 /// The card of `view`, with the name of its state: a change of name fades through.
-fn card(t: &Theme, pre: &str, view: &RecordView) -> (&'static str, El) {
+fn card(
+    s: &State,
+    t: &Theme,
+    (pre, composer): (&str, &str),
+    view: &RecordView,
+) -> (&'static str, El) {
     use RecordPhase as P;
     let shell = row()
         .role("group")
@@ -66,7 +81,7 @@ fn card(t: &Theme, pre: &str, view: &RecordView) -> (&'static str, El) {
         .center_y()
         .radius(clips::CARD_RADIUS)
         .border(HAIRLINE, t.divider);
-    let bin = discard(t, pre, view);
+    let bin = discard(t, (pre, composer), view);
     match view.phase {
         P::Asking => (
             "asking",
@@ -92,7 +107,7 @@ fn card(t: &Theme, pre: &str, view: &RecordView) -> (&'static str, El) {
                 .child(time(&view.time, t.text_secondary))
                 .child(clips::bars(&view.live_bars, view.live_bars.len() as f32, t))
                 .child(bin)
-                .child(stop(t, pre, view)),
+                .child(stop(t, (pre, composer), view)),
         ),
         P::Preview | P::Sending | P::Failed(_) => {
             // A recording without levels (restored after a crash) shows a flat line.
@@ -105,6 +120,9 @@ fn card(t: &Theme, pre: &str, view: &RecordView) -> (&'static str, El) {
             (
                 "preview",
                 shell
+                    // Takes the focus from Stop.
+                    .key(format!("{pre}record-card"))
+                    .focusable(true)
                     .child(play(t, pre))
                     .child(clips::bars(heights, 0.0, t))
                     .child(time(&view.time, t.text_tertiary))
@@ -113,19 +131,87 @@ fn card(t: &Theme, pre: &str, view: &RecordView) -> (&'static str, El) {
         }
         P::Refused(fault) => (
             "refused",
-            shell
-                .child(
-                    text(record::card(fault).title)
-                        .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                        .color(t.text_secondary)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .wrap(),
-                )
-                .child(bin),
+            refused(s, t, shell, (pre, composer), view, fault),
         ),
     }
+}
+
+/// The card of a refusal: why, what to do about it and Dismiss.
+fn refused(
+    s: &State,
+    t: &Theme,
+    shell: El,
+    (pre, composer): (&str, &str),
+    view: &RecordView,
+    fault: Fault,
+) -> El {
+    let card = record::card(fault);
+    let kind = view.kind;
+    let glyph = match kind {
+        RecordKind::Voice => &icons::MIC,
+        RecordKind::Video => &icons::VIDEO,
+    };
+    let actions = card.buttons.iter().filter_map(|button| {
+        let label = button.label();
+        let el = match button {
+            CardButton::OpenSettings => card_button(
+                format!("{pre}record-settings"),
+                label,
+                t,
+                Some(move |s: &mut State| s.open_record_settings(kind)),
+            ),
+            CardButton::Retry => {
+                let free = s.can_record(composer);
+                let (composer, id) = (composer.to_string(), view.id.clone());
+                let retry =
+                    move |s: &mut State, tx: &mut rune::Tx| s.retry_recording(&composer, &id, tx);
+                // Another composer may hold the microphone.
+                let action = free.then_some(retry);
+                card_button(format!("{pre}record-retry"), label, t, action)
+            }
+            // The cross.
+            CardButton::Dismiss => return None,
+        };
+        Some(el.label(label).press_on_return())
+    });
+    let body = col()
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(REFUSED_GAP)
+        .child(
+            text(card.title)
+                .font(TextStyle::new(BODY_FONT, 700.0))
+                .color(t.text_strong)
+                .w_full()
+                .wrap(),
+        )
+        .children(card.detail.map(|detail| {
+            text(detail)
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_secondary)
+                .w_full()
+                .wrap()
+        }))
+        .child(row().w_full().gap(CARD_GAP).children(actions));
+    let close = row()
+        .key(format!("{pre}record-dismiss"))
+        .role("button")
+        .label(DISMISS_LABEL)
+        .help(DISMISS_LABEL)
+        .size(CLOSE, CLOSE)
+        .shrink_by(0.0)
+        .radius(CLOSE_RADIUS)
+        .press_on_return()
+        .center()
+        .child(icon(&icons::CLOSE, CLOSE_GLYPH).color(t.text_secondary));
+    let dismiss = send(composer, &view.id, RecordEvent::Dismiss);
+    shell
+        .py(clips::CARD_INSET)
+        .items_start()
+        .child(icon(glyph, REFUSED_GLYPH).color(t.danger))
+        .child(body)
+        .child(clickable(close, t.hover_pane, Some(dismiss)))
 }
 
 fn time(time: &str, color: Color) -> El {
@@ -145,27 +231,36 @@ fn button(key: String, label: &'static str, glyph: &'static Icon, color: Color) 
         .size(clips::PLAY, clips::PLAY)
         .shrink_by(0.0)
         .radius(clips::PLAY / 2.0)
+        .press_on_return()
         .center()
         .child(icon(glyph, GLYPH).color(color))
 }
 
-/// A press that feeds `event` to recording `id`.
-fn send(id: &str, event: RecordEvent) -> impl Fn(&mut State, &mut rune::Tx) + 'static {
-    let id = id.to_string();
-    move |s: &mut State, tx: &mut rune::Tx| s.record_event(&id, event.clone(), tx)
+/// A press that feeds `event` to recording `id` of `composer`.
+fn send(
+    composer: &str,
+    id: &str,
+    event: RecordEvent,
+) -> impl Fn(&mut State, &mut rune::Tx) + 'static {
+    let (composer, id) = (composer.to_string(), id.to_string());
+    move |s: &mut State, tx: &mut rune::Tx| s.record_press(&composer, &id, event.clone(), tx)
 }
 
-fn discard(t: &Theme, pre: &str, view: &RecordView) -> El {
+fn discard(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
     let b = button(
         format!("{pre}record-discard"),
         view.remove_label,
         &icons::TRASH,
         t.text_secondary,
     );
-    clickable(b, t.hover_pane, Some(send(&view.id, RecordEvent::Discard)))
+    clickable(
+        b,
+        t.hover_pane,
+        Some(send(composer, &view.id, RecordEvent::Discard)),
+    )
 }
 
-fn stop(t: &Theme, pre: &str, view: &RecordView) -> El {
+fn stop(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
     let b = button(
         format!("{pre}record-stop"),
         STOP_LABEL,
@@ -173,7 +268,8 @@ fn stop(t: &Theme, pre: &str, view: &RecordView) -> El {
         Color::WHITE,
     )
     .fill(t.accent_blue);
-    let action = (view.phase == RecordPhase::Recording).then(|| send(&view.id, RecordEvent::Stop));
+    let action =
+        (view.phase == RecordPhase::Recording).then(|| send(composer, &view.id, RecordEvent::Stop));
     clickable(b, t.hover_accent, action)
 }
 

@@ -1,14 +1,15 @@
 //! Recording: the devices behind it, the capture that runs and the poll that feeds core's state
 //! machine (`slack_core::record`), which decides. Only fake devices exist so far.
 
-use super::{State, motion::Motion};
+use super::{Pane, State, motion::Motion};
 use rune::{
-    FakeMicrophone, LiveRegion, MicPermission, Recorder, RecorderState, Recording, Tx, WakeKey,
-    Waker,
+    FakeMicrophone, Key, KeyEvent, LiveRegion, MicPermission, Mods, Recorder, RecorderState,
+    Recording, Tx, WakeKey, Waker,
 };
+use slack_core::NEW_MESSAGE_KEY;
 use slack_core::record::{
     CaptureState, Fault, RecordEffect, RecordEvent, RecordKind, RecordPhase, RecordTarget,
-    RecordView, RecordingStore, Records, capture_event, new_id,
+    RecordView, RecordingStore, Records, UNSUPPORTED_HELP, capture_event, new_id,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -123,6 +124,10 @@ pub(super) struct Recordings {
     records: Records,
     /// `None` while recording is off.
     kit: Option<Kit>,
+    /// This system cannot record.
+    unsupported: bool,
+    /// The recording whose Stop takes the focus from the control that started it.
+    follow: Option<String>,
     /// The one capture that runs.
     capture: Option<Capture>,
     /// Permission answers not yet taken.
@@ -144,6 +149,14 @@ fn capture_state(state: RecorderState) -> CaptureState {
     }
 }
 
+fn pane_of(target: &RecordTarget) -> Pane {
+    if target.composer.contains(':') {
+        Pane::Thread
+    } else {
+        Pane::Channel
+    }
+}
+
 impl State {
     /// Turns recording on, on `devices`, keeping files in `dir`.
     pub fn set_recording(&mut self, devices: Box<dyn Devices>, dir: PathBuf) {
@@ -153,6 +166,19 @@ impl State {
             dir,
             store,
         });
+    }
+
+    pub fn set_recording_supported(&mut self, supported: bool) {
+        self.recordings.unsupported = !supported;
+    }
+
+    /// The help of a record button: its name, or why it is off.
+    pub(super) fn record_help(&self, label: &'static str) -> &'static str {
+        if self.recordings.unsupported {
+            UNSUPPORTED_HELP
+        } else {
+            label
+        }
     }
 
     fn record_target(&self, composer: &str) -> RecordTarget {
@@ -168,21 +194,53 @@ impl State {
 
     pub(super) fn can_record(&self, composer: &str) -> bool {
         let r = &self.recordings;
-        r.records
-            .can_record(&self.record_target(composer), r.kit.is_some(), true)
+        let supported = r.kit.is_some() && !r.unsupported;
+        // The New message pane records nothing: it has no conversation yet.
+        composer != NEW_MESSAGE_KEY
+            && r.records
+                .can_record(&self.record_target(composer), supported, true)
     }
 
-    /// The record button of `composer`: asks first, and starts only on a yes.
-    pub(super) fn start_recording(&mut self, composer: &str, tx: &mut Tx) {
+    /// Send and Enter of composer `id` go, where the composer alone says `composer_can`.
+    pub(super) fn record_can_send(&self, composer: &str, composer_can: bool) -> bool {
+        // A finished recording is not sent yet, so on its own it turns nothing on.
+        composer_can
+            && self
+                .recordings
+                .records
+                .can_send(&self.record_target(composer), composer_can)
+    }
+
+    pub(super) fn record_can_schedule(&self, composer: &str, composer_can: bool) -> bool {
+        self.recordings
+            .records
+            .can_schedule(&self.record_target(composer), composer_can)
+    }
+
+    /// A record button or menu item of `composer`; `opener` is its element key.
+    pub(super) fn record_pressed(&mut self, composer: &str, opener: &str, tx: &mut Tx) {
+        // Only a keyboard user's focus moves on to Stop.
+        let follow = tx.by_keys() || tx.focus_within(opener);
+        let id = self.start_recording(composer, tx);
+        self.recordings.follow = id.filter(|_| follow);
+    }
+
+    /// Asks first, and starts only on a yes. The new recording's id.
+    fn start_recording(&mut self, composer: &str, tx: &mut Tx) -> Option<String> {
         if !self.can_record(composer) {
-            return;
+            return None;
         }
         let target = self.record_target(composer);
         let id = new_id();
         let records = &mut self.recordings.records;
         if !records.begin(&target, RecordKind::Voice, id.clone()) {
-            return;
+            return None;
         }
+        self.ask_permission(id.clone(), target, tx);
+        Some(id)
+    }
+
+    fn ask_permission(&mut self, id: String, target: RecordTarget, tx: &mut Tx) {
         let Some(kit) = &self.recordings.kit else {
             return;
         };
@@ -198,6 +256,111 @@ impl State {
                 kit.devices.request(RecordKind::Voice, Box::new(done));
             }
             answer => self.permission_answered(&id, &target, answer, tx),
+        }
+    }
+
+    /// A control of `composer`'s card feeds `event` to recording `id`.
+    pub(super) fn record_press(
+        &mut self,
+        composer: &str,
+        id: &str,
+        event: RecordEvent,
+        tx: &mut Tx,
+    ) {
+        let target = self.record_target(composer);
+        self.record_step(&target, id, event, tx);
+    }
+
+    fn record_step(&mut self, target: &RecordTarget, id: &str, event: RecordEvent, tx: &mut Tx) {
+        let held = self.card_focused(target, tx);
+        let before = self.phase_of(target);
+        self.record_event(id, event, tx);
+        self.follow_focus(target, before, held, tx);
+    }
+
+    /// "Try again": core begins under a new id, which asks as the button did.
+    pub(super) fn retry_recording(&mut self, composer: &str, id: &str, tx: &mut Tx) {
+        let target = self.record_target(composer);
+        let held = self.card_focused(&target, tx);
+        self.record_event(id, RecordEvent::Retry, tx);
+        let view = self.recordings.records.view(&target);
+        if let Some(view) = view.filter(|v| v.phase == RecordPhase::Asking) {
+            self.recordings.follow = held.then(|| view.id.clone());
+            self.ask_permission(view.id, target, tx);
+        }
+    }
+
+    pub(super) fn open_record_settings(&self, kind: RecordKind) {
+        if let Some(kit) = &self.recordings.kit {
+            kit.devices.open_settings(kind);
+        }
+    }
+
+    /// Esc stops the recording that runs, unless something open takes the key first. It never
+    /// discards: a prompt still waiting is left alone.
+    pub(super) fn esc_stops_recording(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if ev.key != Key::Escape
+            || ev.mods != Mods::NONE
+            || self.overlay_open()
+            || self.ac_showing().is_some()
+            || self.search_menu_open()
+        {
+            return false;
+        }
+        let Some((id, target)) = self.recordings.records.active() else {
+            return false;
+        };
+        let (id, target) = (id.to_string(), target.clone());
+        if self.phase_of(&target) != Some(RecordPhase::Recording) {
+            return false;
+        }
+        self.record_step(&target, &id, RecordEvent::Stop, tx);
+        true
+    }
+
+    fn phase_of(&self, target: &RecordTarget) -> Option<RecordPhase> {
+        self.recordings.records.view(target).map(|v| v.phase)
+    }
+
+    fn card_focused(&self, target: &RecordTarget, tx: &Tx) -> bool {
+        tx.focus_within(&format!("{}record-panel", pane_of(target).prefix()))
+    }
+
+    /// The card's controls replace each other: the focus they held moves on. `before` is the
+    /// phase before the change, `held` whether the card had the focus then.
+    fn follow_focus(
+        &mut self,
+        target: &RecordTarget,
+        before: Option<RecordPhase>,
+        held: bool,
+        tx: &mut Tx,
+    ) {
+        use RecordPhase as P;
+        let after = self.recordings.records.view(target);
+        let pane = pane_of(target);
+        let pre = pane.prefix();
+        let ring = tx.focus_visible();
+        match after.as_ref().map(|v| (&v.phase, &v.id)) {
+            Some((P::Recording, id)) if self.recordings.follow.as_ref() == Some(id) => {
+                self.recordings.follow = None;
+                // A user who moved on while the prompt was up stays there.
+                let openers = ["composer-mic", "composer-plus", "record-panel"];
+                if tx.focused_path().is_none()
+                    || openers
+                        .iter()
+                        .any(|k| tx.focus_within(&format!("{pre}{k}")))
+                {
+                    tx.focus_when_shown(format!("{pre}record-stop"), ring);
+                }
+            }
+            // The card, not its bin: a second Enter on Stop must not discard.
+            Some((P::Preview, _))
+                if held && matches!(before, Some(P::Recording | P::Finishing)) =>
+            {
+                tx.focus_when_shown(format!("{pre}record-card"), ring);
+            }
+            None if held && before.is_some() => self.focus_composer(pane),
+            _ => {}
         }
     }
 
@@ -307,7 +470,8 @@ impl State {
             let (id, target) = (c.id.clone(), c.target.clone());
             let (state, elapsed) = (capture_state(c.mic.state()), c.mic.elapsed());
             let level = c.mic.level();
-            let before = self.recordings.records.view(&target).map(|v| v.phase);
+            let held = self.card_focused(&target, tx);
+            let before = self.phase_of(&target);
             if let Some(event) = capture_event(&state, RecordKind::Voice, elapsed) {
                 let done = matches!(event, RecordEvent::Finished { .. });
                 self.record_event(&id, event, tx);
@@ -316,7 +480,7 @@ impl State {
                     self.save_recording(&id, tx);
                 }
             }
-            let after = self.recordings.records.view(&target).map(|v| v.phase);
+            let after = self.phase_of(&target);
             swapped |= before != after;
             let due = self.recordings.tick;
             if after == Some(RecordPhase::Recording) && due.is_some_and(|due| clock >= due - 1e-6) {
@@ -325,6 +489,7 @@ impl State {
                 ticked = true;
                 swapped |= self.recordings.capture.is_none();
             }
+            self.follow_focus(&target, before, held, tx);
         }
 
         if self.recordings.capture.is_some() {

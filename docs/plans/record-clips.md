@@ -192,7 +192,7 @@ The fake is `Recorder::to_file(path).fake(FakeMicrophone)`; it writes `.wav`. St
 Tests: `record_then_stop_shows_a_preview_with_its_length`; `discard_deletes_the_file`; `record_again_after_discard`; `asking_shows_only_the_bin`; `the_cap_stops_on_the_virtual_clock` (`FakeMicrophone::samples(8000, ..)` keeps the file small); `an_unplugged_microphone_keeps_the_recording` (`unplug_after`); `no_wake_is_armed_when_not_recording`.
 Acceptance: demo snaps of recording and preview match mockup 2 and 3 in both themes.
 
-### [ ] A3a2. Cards, keyboard, menu and gates (30 min)
+### [x] A3a2. Cards, keyboard, menu and gates (30 min)
 Files: `ui/record.rs`, `ui/composer.rs` (`can_send`, `can_schedule` in `build`), `ui/commands.rs` (`submit`), `ui/schedule_modal.rs` (`schedule_target`), `ui/pending_files.rs` (`open_upload_menu`), `ui/window.rs` (Esc), `tests/record.rs`, `tests/a11y.rs`.
 Tests: `a_denied_microphone_shows_the_card_and_opens_settings`; `enter_does_not_send_while_recording`; `scheduling_is_off_while_a_recording_is_open`; `the_plus_menu_records_in_a_narrow_thread`; `esc_stops_and_never_discards`; `every_record_control_has_a_name`; `state_changes_are_announced_once`; `focus_moves_from_record_to_stop`; `video_controls_stay_disabled`; `without_recording_support_the_controls_are_disabled` (flag injected).
 Acceptance: demo snap of refused matches mockup 5.

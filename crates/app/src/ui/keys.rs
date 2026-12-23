@@ -228,7 +228,7 @@ fn open_view_key(s: &mut State, kind: ViewKind) -> bool {
 /// right sidebar") closes the thread pane.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let m = ev.mods;
-    if s.view_key(ev, tx) || s.message_key(ev, tx) {
+    if s.esc_stops_recording(ev, tx) || s.view_key(ev, tx) || s.message_key(ev, tx) {
         return true;
     }
     if ev.key == Key::Escape && m == Mods::NONE {

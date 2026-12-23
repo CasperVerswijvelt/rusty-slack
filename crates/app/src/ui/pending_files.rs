@@ -19,6 +19,7 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingStrip, ViewState,
     merge_restore_doc,
@@ -103,7 +104,7 @@ impl State {
         true
     }
 
-    /// The "+" button: a menu with the one item.
+    /// The "+" button: upload, and the two clips a narrow composer has no buttons for.
     pub(super) fn open_upload_menu(&mut self, pane: Pane) {
         let anchor = Anchor::Element {
             key: format!("{}composer-plus", pane.prefix()),
@@ -115,7 +116,17 @@ impl State {
             .on(move |s: &mut State, tx: &mut Tx| {
                 s.open_upload_dialog(pane, tx);
             });
-        self.open_menu(Menu::new("upload-menu", anchor, vec![item]));
+        let video = Item::new("record-video", RECORD_VIDEO_LABEL)
+            .icon(&icons::VIDEO)
+            .tip(self.record_help(RECORD_VIDEO_LABEL));
+        let mut audio = Item::new("record-audio", RECORD_AUDIO_LABEL)
+            .icon(&icons::MIC)
+            .tip(self.record_help(RECORD_AUDIO_LABEL));
+        if let Some(id) = self.upload_key(pane).filter(|id| self.can_record(id)) {
+            let opener = format!("{}composer-plus", pane.prefix());
+            audio = audio.on(move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, &opener, tx));
+        }
+        self.open_menu(Menu::new("upload-menu", anchor, vec![item, video, audio]));
     }
 
     fn attach_paths(&mut self, key: String, paths: Vec<PathBuf>) {

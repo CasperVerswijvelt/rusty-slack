@@ -249,9 +249,13 @@ fn main_window(
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
+        // Whatever has focus, Cmd+. closes the thread pane and the global keys work. A running
+        // recording takes Esc before what Esc does otherwise.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            hide_right_sidebar(s, ev) || s.view_key(ev, tx) || global_keys(s, ev, tx)
+            s.esc_stops_recording(ev, tx)
+                || hide_right_sidebar(s, ev)
+                || s.view_key(ev, tx)
+                || global_keys(s, ev, tx)
         })
         .child(
             row()

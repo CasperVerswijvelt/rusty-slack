@@ -148,11 +148,11 @@ impl State {
         let gate = self.files_gate(&id);
         let edit = self.composer_mut(&id);
         let doc = doc_from_edit(edit);
-        match gate {
-            Some(false) => return,
-            None if doc.is_empty() => return,
-            _ => {}
+        // Enter and the button both come here.
+        if !self.record_can_send(&id, gate.unwrap_or(!doc.is_empty())) {
+            return;
         }
+        let edit = self.composer_mut(&id);
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
