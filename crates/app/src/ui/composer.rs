@@ -20,7 +20,7 @@ use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
     auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
-use slack_core::{ViewKind, composer_key};
+use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 use std::time::Duration;
 
 /// The composer of the open conversation, `None` while none is open.
@@ -34,9 +34,6 @@ pub(super) fn new_message_view(s: &State, t: &Theme) -> Option<El> {
     s.new_msg.as_ref()?;
     Some(build(s, t, Pane::Channel, NEW_KEY.into(), None, true))
 }
-
-/// Stands in for a conversation id: the new message composer's element keys and swap.
-const NEW_KEY: &str = "new-message";
 
 /// The reply composer of the thread pane: the same box with the "Also send" row, `None` while no
 /// thread was opened.
@@ -76,11 +73,11 @@ fn build(
         }
     };
     // With files pending the files decide (failed or sending ones block it); text may go along.
-    let files = !new && pending_files::has_files(v, &id);
+    let files = pending_files::has_files(v, &id);
     let has_text = !doc_from_edit(edit).is_empty();
-    let can_send = match s.files_gate(&id).filter(|_| !new) {
-        Some(gate) => gate,
-        None => has_text && (!new || s.new_msg.as_ref().is_some_and(|n| n.has_people())),
+    let can_send = match s.new_msg.as_ref().filter(|_| new) {
+        Some(n) => n.can_send(v),
+        None => s.files_gate(&id).unwrap_or(has_text),
     };
     // Scheduling is text only (D22): not with files pending, not before there is a place to send.
     let can_schedule = !new && !files && has_text;
@@ -117,7 +114,7 @@ fn build(
                 }
             })
             .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
-                s.paste_rich(&Field::New, c)
+                s.paste_files(Pane::Channel, c) || s.paste_rich(&Field::New, c)
             })
             .on_input_change(|s: &mut State, tx: &mut Tx| {
                 s.typed_markdown(&Field::New, tx);
@@ -128,7 +125,7 @@ fn build(
                     return true;
                 }
                 if ev.key == Key::Escape && ev.mods == Mods::NONE {
-                    s.close_new_message();
+                    s.dismiss_new_message();
                     return true;
                 }
                 s.formatting_key(&Field::New, ev, tx)
@@ -458,7 +455,7 @@ fn insert_button(
 }
 
 /// The "+" button: the one tile with a fill (slack-ui.md "Thread reply composer", bottom row).
-fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
+fn plus_button(pane: Pane, content: El, t: &Theme) -> El {
     let pre = pane.prefix();
     clickable(
         row()
@@ -473,8 +470,7 @@ fn plus_button(pane: Pane, new: bool, content: El, t: &Theme) -> El {
             .center()
             .child(content),
         t.hover_pane,
-        // The New message pane has no files to attach to yet.
-        (!new).then_some(move |s: &mut State| s.open_upload_menu(pane)),
+        Some(move |s: &mut State| s.open_upload_menu(pane)),
     )
 }
 
@@ -609,7 +605,7 @@ fn bottom_row(
     let group = || row().gap(COMPOSER_BUTTON_GAP).center_y();
     let groups = [
         group()
-            .child(plus_button(pane, new, glyph(&icons::PLUS), t))
+            .child(plus_button(pane, glyph(&icons::PLUS), t))
             .child(aa_button(
                 format!("{pre}composer-aa"),
                 pane,

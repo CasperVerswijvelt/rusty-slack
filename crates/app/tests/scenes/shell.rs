@@ -151,7 +151,7 @@ pub fn upload_strip(rt: &mut Runtime<State>) {
     let pdf = dir.join("Q3 planning.pdf");
     std::fs::write(&pdf, vec![0u8; 12 * 1024]).unwrap();
     let image =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images/thread-light.png");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/images/main-light.png");
     let at = center(rt, "channel-header");
     rt.drop_files(vec![image, pdf], Some(at));
     rt.frame(1.0 / 60.0);
@@ -603,14 +603,19 @@ pub fn side_later(rt: &mut Runtime<State>) {
     });
 }
 
-/// More menu: Ctrl+0 or a press on the rail item.
+/// More menu: Ctrl+0 (Alt+0 off macOS) or a press on the rail item.
 pub fn rail_more_menu(rt: &mut Runtime<State>) {
-    rt.key(KeyEvent {
-        key: Key::Text("0".into()),
-        mods: Mods {
+    let mods = if cfg!(target_os = "macos") {
+        Mods {
             ctrl: true,
             ..Mods::NONE
-        },
+        }
+    } else {
+        Mods::ALT
+    };
+    rt.key(KeyEvent {
+        key: Key::Text("0".into()),
+        mods,
     });
     rt.frame(1.0 / 60.0);
 }

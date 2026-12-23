@@ -3,6 +3,7 @@
 //! events that follow change nothing more.
 
 use super::full::sync_fresh;
+use super::new_message;
 use super::outgoing::send_outgoing;
 use super::serve::{open_recorded, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
@@ -66,9 +67,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 })
                 .collect();
         }),
-        Command::OpenDm { users } => open_dm(ctx, users, None),
-        Command::OpenDmAndSend { users, text } => open_dm(ctx, users, Some(Outgoing::Text(text))),
-        Command::OpenDmAndSendDoc { users, doc } => open_dm(ctx, users, Some(Outgoing::Doc(doc))),
+        Command::OpenDm { users } => open_dm(ctx, users, Then::Open),
+        Command::OpenDmAndSend { users, text } => {
+            open_dm(ctx, users, Then::Send(Outgoing::Text(text)))
+        }
+        Command::OpenDmAndSendDoc { users, doc } if new_message::start_opening(ctx) => {
+            open_dm(ctx, users, Then::Pane(Outgoing::Doc(doc)))
+        }
         _ => {}
     }
 }
@@ -418,19 +423,44 @@ fn people<S: SlackSource + 'static>(
     ctx.publish();
 }
 
+/// What follows the open.
+enum Then {
+    Open,
+    Send(Outgoing),
+    /// The New message pane's Send, with its files.
+    Pane(Outgoing),
+}
+
+/// Opens the conversation, then does `then` with it.
+fn opened<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, then: Then) {
+    match then {
+        Then::Open => {
+            open_recorded(ctx, id);
+        }
+        Then::Send(out) => {
+            open_recorded(ctx, id.clone());
+            send_outgoing(ctx, id, None, out, false);
+        }
+        Then::Pane(out) => new_message::deliver(ctx, id, out),
+    }
+}
+
 /// Opens the DM with one person, or the group DM with 2 to [`MPIM_MAX`]: a DM the sidebar
-/// shows opens at once; others go through `conversations.open` and are added when new. With
-/// `text`, it is sent to the opened conversation.
-fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, out: Option<Outgoing>) {
+/// shows opens at once; others go through `conversations.open` and are added when new.
+fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then: Then) {
     let mut seen = BTreeSet::new();
     let users: Vec<String> = users
         .into_iter()
         .filter(|u| seen.insert(u.clone()))
         .collect();
-    if users.is_empty() {
-        return;
-    }
-    if users.len() > MPIM_MAX {
+    let pane = matches!(then, Then::Pane(_));
+    if users.is_empty() || users.len() > MPIM_MAX {
+        if pane {
+            new_message::open_failed(ctx);
+        }
+        if users.is_empty() {
+            return;
+        }
         return ctx.toast(
             format!("A group DM can have up to {MPIM_MAX} other people."),
             None,
@@ -466,11 +496,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, out:
             .map(|c| c.id.clone())
     };
     if let Some(id) = shown {
-        open_recorded(ctx, id.clone());
-        if let Some(out) = out {
-            send_outgoing(ctx, id, None, out, false);
-        }
-        return;
+        return opened(ctx, id, then);
     }
     ctx.publish();
     let ctx = ctx.clone();
@@ -478,6 +504,9 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, out:
         let id = match ctx.source.open_conversation(&users).await {
             Ok(id) => id,
             Err(e) => {
+                if pane {
+                    new_message::open_failed(&ctx);
+                }
                 return ctx.write_failed(e, Some("Couldn't open the conversation. Try again."));
             }
         };
@@ -494,10 +523,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, out:
         if added {
             insert_dm(&ctx, &id, &users);
         }
-        open_recorded(&ctx, id.clone());
-        if let Some(out) = out {
-            send_outgoing(&ctx, id, None, out, false);
-        }
+        opened(&ctx, id, then);
         if added {
             load_users(&ctx, users).await;
         }

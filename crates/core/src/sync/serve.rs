@@ -432,6 +432,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }
             | Command::RemovePending { .. }
+            | Command::DiscardPending { .. }
             | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
             Command::BrowseChannels { .. }
             | Command::CloseBrowser

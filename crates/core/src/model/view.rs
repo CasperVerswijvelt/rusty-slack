@@ -299,6 +299,7 @@ impl Model {
             add_people,
             pending_files: self.uploads.view(),
             composer_restores: self.uploads.restores.list(),
+            new_message: self.uploads.outcome.clone(),
             failed_edits: self.failed_edits.list(),
             unconfirmed_edits: self.pending_edits.list(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {

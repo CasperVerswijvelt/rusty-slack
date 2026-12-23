@@ -18,6 +18,7 @@ mod interact;
 mod later;
 mod launch;
 mod mute;
+mod new_message;
 mod notify;
 mod options;
 mod outgoing;
@@ -246,6 +247,8 @@ pub struct ViewState {
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
+    /// How the New message pane's last Send ended ([`Command::OpenDmAndSendDoc`]).
+    pub new_message: Option<crate::uploads::NewMessageOutcome>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
     /// (channel, ts) of the messages with an edit Slack has not answered: their rows may

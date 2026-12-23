@@ -2,18 +2,23 @@
 //! area. A "To:" field takes people as chips, a dropdown lists the people `slack-core` found
 //! (`Command::PeopleSearch`, known users only: D13), and the normal composer sits below. Sending
 //! hands core the people and the text (`OpenDmAndSend`): it opens the DM or group DM, then
-//! sends. The pane closes on send, on Esc, and when anything else opens.
+//! sends. The pane closes once core has the conversation, on Esc, and when anything else opens.
+//! Files wait under `NEW_MESSAGE_KEY`; they go when the pane closes, as its text does, unless
+//! its Send waits or was refused.
 
 use super::{
-    State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
-    switcher::appear_now, theme::*,
+    Pane, State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
+    pending_files, richtext_edit, switcher::appear_now, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
     text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, MPIM_MAX, MediaKey, PersonRow, initial};
+use slack_core::{
+    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PersonRow, ViewState, initial,
+    merge_restore_doc, new_message_can_send,
+};
 
 /// Key of the To field's text input: focused on open.
 pub(super) const TO_KEY: &str = "new-message-to";
@@ -47,8 +52,12 @@ pub(super) struct NewMessage {
     chips: Vec<Chip>,
     /// The highlighted row of the dropdown.
     selected: usize,
-    /// The composer's text: dropped when the pane closes.
+    /// The composer's text: dropped when the pane closes. Empty from a Send on.
     pub(super) text: TextEdit,
+    /// The document a Send waits with, until core has the conversation or gives up.
+    sent: Option<Doc>,
+    /// A Send was refused: leaving the pane keeps it, Esc does not.
+    held: bool,
     /// The To field's width in window points, as laid out: the dropdown is as wide.
     field_w: f32,
 }
@@ -72,9 +81,19 @@ impl NewMessage {
         self.text.focused = false;
     }
 
-    /// Whether Send works: someone to send to.
-    pub(super) fn has_people(&self) -> bool {
-        !self.chips.is_empty()
+    /// A Send waits for its conversation.
+    pub(super) fn sending(&self) -> bool {
+        self.sent.is_some()
+    }
+
+    /// Whether the Send button works.
+    pub(super) fn can_send(&self, v: &ViewState) -> bool {
+        self.sent.is_none()
+            && new_message_can_send(
+                !self.chips.is_empty(),
+                !richtext_edit::doc_from_edit(&self.text).is_empty(),
+                v.pending_files.get(NEW_MESSAGE_KEY),
+            )
     }
 }
 
@@ -112,13 +131,17 @@ impl State {
             if let Some(e) = &mut self.editing {
                 e.edit.focused = false;
             }
-            self.new_msg = Some(NewMessage {
+            // A pane closed while its Send waited comes back as it was.
+            let stashed = self.new_msg_stash.take();
+            self.new_msg = Some(stashed.unwrap_or_else(|| NewMessage {
                 to: TextEdit::default(),
                 chips: Vec::new(),
                 selected: 0,
-                text: super::richtext_edit::empty_edit(),
+                text: richtext_edit::empty_edit(),
+                sent: None,
+                held: false,
                 field_w: 0.0,
-            });
+            }));
         }
         tx.focus(TO_KEY, true);
     }
@@ -132,11 +155,82 @@ impl State {
             .filter(|_| v.view.is_none() && self.new_msg.is_none())
     }
 
+    /// Esc: the user gives the pane up, a refused one too.
+    pub(super) fn dismiss_new_message(&mut self) {
+        if let Some(n) = &mut self.new_msg {
+            n.held = false;
+        }
+        self.close_new_message();
+    }
+
     /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
     pub(super) fn close_new_message(&mut self) {
-        if self.new_msg.take().is_some() {
-            self.focus_composer(super::Pane::Channel);
+        if self.drop_new_message() {
+            self.focus_composer(Pane::Channel);
         }
+    }
+
+    /// Takes the pane away, its files with it. One whose Send waits (it may still fail) or
+    /// was refused is set aside instead. True when there was a pane.
+    pub(super) fn drop_new_message(&mut self) -> bool {
+        let Some(mut n) = self.new_msg.take() else {
+            return false;
+        };
+        n.to.focused = false;
+        n.text.focused = false;
+        if n.sent.is_some() || n.held {
+            self.new_msg_stash = Some(n);
+        } else {
+            self.command(Command::DiscardPending {
+                key: NEW_MESSAGE_KEY.into(),
+            });
+        }
+        true
+    }
+
+    /// Core ended the pane's Send. Sent: the pane goes; returns the conversation and what was
+    /// typed since, for its composer ([`State::append_typed`]). Not sent: the pane stays, what
+    /// was sent back before what was typed since.
+    pub(super) fn new_message_taken(&mut self, view: &ViewState) -> Option<(String, Doc)> {
+        let o = view.new_message.as_ref()?;
+        if o.seq <= self.new_msg_seq {
+            return None;
+        }
+        self.new_msg_seq = o.seq;
+        let Some(id) = &o.opened else {
+            let ws = &mut **self;
+            for n in ws.new_msg.iter_mut().chain(&mut ws.new_msg_stash) {
+                if let Some(sent) = n.sent.take() {
+                    n.held |= o.refused;
+                    let typed = richtext_edit::doc_from_edit(&n.text);
+                    let all = merge_restore_doc(&sent, &typed);
+                    let focused = n.text.focused;
+                    n.text = richtext_edit::edit_from_doc(&all, &view.pill_names);
+                    n.text.focused = focused;
+                }
+            }
+            return None;
+        };
+        let open = self.new_msg.take_if(|n| n.sent.is_some());
+        let was_open = open.is_some();
+        let n = open.or_else(|| self.new_msg_stash.take())?;
+        // A conversation that was open already gets the focus back here.
+        if was_open && view.selected == self.view.selected {
+            self.composer_with(id, view).focused = true;
+        }
+        let typed = richtext_edit::doc_from_edit(&n.text);
+        (!typed.is_empty()).then(|| (id.clone(), typed))
+    }
+
+    /// What was typed in the pane while its Send waited goes after what composer `id` holds,
+    /// what core handed back to it included.
+    pub(super) fn append_typed(&mut self, id: &str, typed: &Doc, view: &ViewState) {
+        let e = self.composer_with(id, view);
+        let all = merge_restore_doc(&richtext_edit::doc_from_edit(e), typed);
+        let focused = e.focused;
+        *e = richtext_edit::edit_from_doc(&all, &view.pill_names);
+        e.focused = focused;
+        self.draft_edited(id);
     }
 
     /// The people the dropdown lists: core's matches for the typed query, minus the chips.
@@ -225,23 +319,24 @@ impl State {
         }
     }
 
-    /// Send, or Enter on the chips alone: core opens the DM (a group DM for several people) and
-    /// sends the text there. The pane closes at once.
+    /// Send, or Enter on the chips alone: core opens the DM (a group DM for several people)
+    /// and sends the text and files there. The field empties at once, as any composer's; the
+    /// pane stays until core has the conversation.
     pub(super) fn new_message_send(&mut self, _tx: &mut Tx) {
-        let Some(n) = &self.new_msg else {
+        let files = self.files_gate(NEW_MESSAGE_KEY);
+        let Some(n) = &mut self.new_msg else {
             return;
         };
-        if n.chips.is_empty() {
+        if n.chips.is_empty() || n.sent.is_some() || files == Some(false) {
             return;
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
-        let doc = super::richtext_edit::doc_from_edit(&n.text);
-        self.close_new_message();
-        if !doc.is_empty() {
-            self.command(Command::OpenDmAndSendDoc { users, doc });
-        } else {
-            self.command(Command::OpenDm { users });
-        }
+        let doc = richtext_edit::doc_from_edit(&n.text);
+        n.sent = Some(doc.clone());
+        let focused = n.text.focused;
+        n.text = richtext_edit::empty_edit();
+        n.text.focused = focused;
+        self.command(Command::OpenDmAndSendDoc { users, doc });
     }
 
     /// The people chipped, for tests.
@@ -298,7 +393,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             match ev.key {
                 Key::Down => s.field_move(true),
                 Key::Up => s.field_move(false),
-                Key::Escape => s.close_new_message(),
+                Key::Escape => s.dismiss_new_message(),
                 Key::Backspace if s.new_msg.as_ref().is_some_and(|n| n.to.text.is_empty()) => {
                     let last = s.new_msg.as_ref().and_then(|n| n.chips.last());
                     let id = last.map(|c| c.id.clone());
@@ -357,27 +452,26 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 t.text_secondary,
             ))
     });
-    Some(
-        col()
-            .key("pane")
-            .w_full()
-            .h_full()
-            .fill(t.pane_bg)
-            .child(header)
-            .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
-            .child(to)
-            .child(el().w_full().h(1.0).fill(t.divider))
-            .child(
-                col()
-                    .key("new-message-body")
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .children(hint),
-            )
-            .children(composer::new_message_view(s, t))
-            .child(super::toast::slot(s, t, Some("composer"))),
-    )
+    let body = col()
+        .key("pane")
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .child(header)
+        .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
+        .child(to)
+        .child(el().w_full().h(1.0).fill(t.divider))
+        .child(
+            col()
+                .key("new-message-body")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .children(hint),
+        )
+        .children(composer::new_message_view(s, t))
+        .child(super::toast::slot(s, t, Some("composer")));
+    Some(pending_files::drop_target(s, t, Pane::Channel, body))
 }
 
 /// A picked person: name and a remove button.

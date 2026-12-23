@@ -198,7 +198,7 @@ fn fixed(e: El) -> El {
 }
 
 impl State {
-    /// The More menu beside the rail's More item (Ctrl+0): the views that have no item of their
+    /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the views that have no item of their
     /// own (every rail tab is shown, so nothing else is hidden).
     pub(super) fn open_more_menu(&mut self) {
         let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);

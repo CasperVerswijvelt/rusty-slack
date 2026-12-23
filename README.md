@@ -1,108 +1,110 @@
 <p align="center">
-  <img src="crates/app/assets/icon.svg" width="96" height="96" alt="Rusty Slack icon">
+  <img src="crates/app/assets/icon.svg" width="96" height="96" alt="">
 </p>
 
 <h1 align="center">Rusty Slack</h1>
 
-<p align="center">A native Slack client in Rust that looks and behaves like Slack, without the browser engine.</p>
+<p align="center">An unofficial Slack desktop client written in Rust, without a browser engine.</p>
 
-## Why it exists
+<p align="center">
+  <a href="https://github.com/CasperVerswijvelt/rusty-slack/releases"><img src="https://img.shields.io/github/v/release/CasperVerswijvelt/rusty-slack?include_prereleases&label=release" alt="Latest release"></a>
+</p>
 
-The official Slack desktop app is a heavy Electron web page. Rusty Slack is a native client that looks and behaves like Slack but starts fast and uses little memory. Inspired by [rusty-teams](https://github.com/danieldaeschle/rusty-teams).
-
-## Showcase
-
-Demo data, no real account.
-
-| Dark | Light |
-|---|---|
-| ![Channel, dark](docs/images/channel-dark.png) | ![Channel, light](docs/images/channel-light.png) |
-| ![Thread, dark](docs/images/thread-dark.png) | ![Thread, light](docs/images/thread-light.png) |
-
-## Features
-
-- **Messaging:** channels and DMs, history that loads as you scroll, a sticky date chip you can open to jump to a day, live updates, send, edit and delete (Up in an empty composer edits your last message), threads, reactions with an emoji picker, mrkdwn formatting, drafts per channel and thread
-- **Navigation:** a rail with Home, DMs, Activity (live badge) and Later, Unreads and Threads views, Starred, custom and Apps sidebar sections, a Create new menu on the rail, your own avatar with presence, Cmd+K search menu (jump to a conversation, complete filters, recent searches), back and forward buttons (Cmd+[ and Cmd+], or the mouse buttons) with a Recent list, search with Messages, Files, Channels and People tabs, modifiers for messages and files, and jumping to a result in context
-- **Read state:** unread and mention badges, the "New" divider, mark read and unread, mark all read, shortcuts for each, steady across refreshes and reconnects
-- **Media:** images, files, avatars and animated custom emoji; app messages show the bot's avatar and an APP badge
-- **App message controls:** links work; apart from buttons on app messages only you can see, the other controls are drawn disabled
-- **Image viewer:** click an inline image and it flies into a viewer panel; click, scroll, pinch or the slider zooms, drag pans, rotate, download and a menu (view thread, open, copy link); Esc closes and it flies back
-- **Downloads:** save a file from its card, then Open it with the default app or show it in Finder; the downloaded state survives a restart
-- **Awareness:** presence dots, typing indicators, system notifications
-- **Workspaces:** sign in with your browser session, several workspaces at once
-- **Look:** dark and light, theme presets in Preferences (Cmd+,), zoom
-- **Files and links:** file upload with Cmd+O, drag and drop and paste, link previews you can hide, long URLs wrap and code blocks scroll sideways
-- **People:** profiles and status with clear-after, status emoji next to names
-- **Pins and bookmarks:** pin and unpin, the pinned list, the channel bookmarks bar with a More menu
-- **Channel header:** star, topic, member faces and count (opens Members), bell, search in the channel, a menu, and Messages, Files and links, Pins and + tabs; the same for DMs
-- **Sharing:** forward, copy link, quick reactions
-- **Later:** Remind me; saved items and stars are reread to pick up changes from other Slack clients
-- **Composing:** a rich text composer with a formatting toolbar (bold, italic, underline, strike, code, links, lists, quotes, code blocks), autocomplete for @ people and groups, # channels and : emoji, slash commands (built-ins, and any workspace command through Slack, with the app's preview and buttons when it answers with one, like /giphy), typed web addresses become links
-- **Conversation details:** About, Members, Integrations and Settings tabs, with edits for name, topic, description and members
-- **Notifications:** global and per-channel levels from a bell in the channel header, keywords highlighted, Pause notifications, a notification schedule, all synced with Slack's other clients
-- **Accessibility:** VoiceOver labels and roles, F6 and Shift+F6 between sections, visible focus rings, Increase Contrast
-- **In the background:** closing the window keeps the app running, with notifications, an unread count on the Dock icon and a tray icon (menu bar on macOS) that shows unread and mentions and pauses notifications; the Dock icon, the tray or a notification brings the window back, Quit quits; Preferences has a switch for the tray icon
-- **Updates:** a notice when a newer release is published (install is manual)
-- **Speed:** a local cache for an instant start
-- **Platforms:** macOS. Windows (zip) and Linux (tar.gz and AppImage, with a tray icon) build and test on CI and were run by hand in a VM, demo data only (see [docs/platforms.md](docs/platforms.md)); neither has had a real Slack session.
-
-## Coming
-
-- Stars and saved items that follow other clients in real time: the live events are not confirmed yet (#29)
-- Pressing buttons and menus on app messages in channels (pressing buttons works only for app messages only you can see)
-- Scheduling (#70)
-- Auto-update (#59)
-- Huddles
-- Canvases and lists
-- Windows and Linux with a real Slack session, on real hardware
-
-## Tech stack
-
-| | Rusty Slack | Slack desktop |
-|---|---|---|
-| UI | Rust with [Rune](https://github.com/anomalyco/rune), GPU drawn in a native window | Web app in Electron |
-| Runtime | One native binary | Bundled Chromium plus Node.js |
-| Storage | SQLite cache, session in the Keychain | Browser storage |
-| App size on disk | 46 MB app (both binaries, release bundle) | 312 MB (`Slack.app`) |
-| Memory | 180 MB peak at start, 181 MB after 20 channel opens (demo data, headless) | 674 MB across 7 processes, normal use |
-| Startup | 112 ms to first frame (headless demo, no cache) | Loads the web app |
-
-Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memory is the summed RSS of its running processes (`ps -axo rss,comm`). Ours is the peak RSS (`/usr/bin/time -l`) of a headless demo snapshot run, so it covers startup and one drawn frame, not a long session. Our numbers are from a release build on an Apple M3 with 24 GB, demo data, headless, median of 3: peak RSS at start with one frame (179.7 MB with `--settle`, against 148 MB measured earlier by the same method) and after 20 channel opens (181.0 MB), and time to first frame with no cache (111.5 ms). Start from a real cache is not measured. The two memory numbers are not like for like.
-
-## Status
-
-An early MVP, macOS first. Phases 0 to 10 are done. It signs in with Slack's web client session, which is unofficial, can break, and may trigger security alerts in your workspace. The token stays in the macOS Keychain. Not affiliated with Slack.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/main-dark.png">
+    <img src="docs/images/main-light.png" width="900" alt="A channel with a thread open beside it (demo data)">
+  </picture>
+</p>
 
 ## Install
 
-Download the DMG from a release (none published yet), or build it with `scripts/package` (about 23 MB DMG, 46 MB app). Unsigned builds need the Gatekeeper step on the first open, see [docs/release.md](docs/release.md). The Windows and Linux archives were started in a VM (details in [docs/platforms.md](docs/platforms.md)). Each release also carries `RustySlack-<version>-linux-x86_64.AppImage` next to the Linux tar.gz; it needs the host's WebKitGTK 4.1 for sign-in, see [docs/release.md](docs/release.md).
+Downloads are on the [releases page](https://github.com/CasperVerswijvelt/rusty-slack/releases). The builds are betas and are not signed.
 
-## Build and run
+- **macOS (Apple silicon):** open the DMG and drag Rusty Slack to Applications. Gatekeeper blocks the first start: open the app once, then choose Open Anyway under System Settings, Privacy & Security. On macOS 14 and earlier, right-click the app and choose Open.
+- **Windows (x86_64):** unzip and run `rusty-slack.exe`. SmartScreen may warn. It needs the WebView2 runtime, which current Windows includes.
+- **Linux (x86_64):** unpack the tar.gz and run `rusty-slack`, or make the AppImage executable and run it. Both need [some system libraries](docs/release.md#linux-host-needs).
 
-The Rust toolchain is pinned in `rust-toolchain.toml`.
+More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](docs/platforms.md).
+
+## Features
+
+### Messages and threads
+
+Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete and slash commands, and keeps a draft per channel and thread. You can edit, delete, forward, pin and save messages, or ask to be reminded of one.
+
+### Search
+
+Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/search-dark.png">
+    <img src="docs/images/search-light.png" width="600" alt="The search menu with recent conversations and filters">
+  </picture>
+</p>
+
+### Pictures, GIFs and files
+
+Images and GIFs show in the conversation, can be folded away, and open in a viewer with zoom and rotate. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/picture-dark.png">
+    <img src="docs/images/picture-light.png" width="600" alt="An image in a channel">
+  </picture>
+</p>
+
+### Notifications and tray
+
+System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
+
+### Workspaces
+
+Sign in to Slack in a separate window and stay signed in to several workspaces at once. Switch between them on the left rail or with Cmd+1 to Cmd+9.
+
+### Keyboard and appearance
+
+The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. There are light and dark themes, color presets and zoom, and VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home and More are Ctrl+1 and Ctrl+0 on macOS, and Alt+1 and Alt+0 on Windows and Linux.
+
+## What is missing
+
+- Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
+- Scheduled messages ([#70](https://github.com/CasperVerswijvelt/rusty-slack/issues/70)) and drafts synced with other Slack clients ([#104](https://github.com/CasperVerswijvelt/rusty-slack/issues/104))
+- Playing video and voice clips ([#105](https://github.com/CasperVerswijvelt/rusty-slack/issues/105)) and recording them ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
+- Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
+
+Huddles, canvases and lists are not planned for now. Windows and Linux have only run with demo data.
+
+## Status
+
+This is an early version, developed on macOS. It signs in with the session of Slack's web client. That is not a supported way in: it can stop working, and your workspace may raise a security alert. The session token is kept in the macOS Keychain or the system's keyring. Not affiliated with Slack.
+
+| Measured on one Mac | Rusty Slack | Slack desktop |
+|---|---|---|
+| App size on disk | 51 MB | 312 MB |
+| Memory | 180 MB (demo data, headless) | 674 MB (normal use) |
+| Time to first frame | 112 ms (demo data, no cache) | not measured |
+
+The memory figures are not like for like. See [how these were measured](docs/measurements.md).
+
+## Build from source
+
+The toolchain is pinned in `rust-toolchain.toml`. On Linux, install the [system packages](docs/platforms.md#build-from-source-on-linux) first.
 
 ```sh
 scripts/run          # build and start with your account
 scripts/run --demo   # generated data, no account
 ```
 
-On Linux (tested on Ubuntu 26.04), install these system packages first (same as in `.github/workflows/ci.yml`):
-
-```sh
-sudo apt install pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev \
-  libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
-```
-
-To run it you also need `libxkbcommon-x11-0` (an X11 session fails to start without it), a Secret Service keyring such as GNOME Keyring, and an emoji font (`fonts-noto-color-emoji`; without one emoji draw as boxes). Shortcuts use Ctrl where macOS uses Cmd.
-
-## Layout
-
-- `crates/slack-api`: typed Slack web API client and realtime socket
-- `crates/store`: SQLite cache
-- `crates/core`: sync, state, mrkdwn, view data and commands
-- `crates/auth`: Keychain session storage and the sign-in helper
-- `crates/app`: the Rune UI
+| Folder | Contents |
+|---|---|
+| `crates/slack-api` | Slack web API client and realtime socket |
+| `crates/store` | SQLite cache |
+| `crates/core` | sync, state, message parsing and commands |
+| `crates/auth` | session storage and the sign-in helper |
+| `crates/app` | the UI, built with [Rune](https://github.com/anomalyco/rune) |
 
 ## License
 
-MIT
+[MIT](LICENSE). Inspired by [rusty-teams](https://github.com/danieldaeschle/rusty-teams).
