@@ -14,6 +14,8 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         subtype: m.subtype,
         bot_id: m.bot_id,
         app_id: m.app_id,
+        bot_team_id: m.bot.as_ref().and_then(|b| b.team_id.clone()),
+        function_execution_id: m.bot.as_ref().and_then(|b| b.function_execution_id.clone()),
         icons: m
             .bot
             .map_or_else(Default::default, |b| slack_api::MessageIcons {

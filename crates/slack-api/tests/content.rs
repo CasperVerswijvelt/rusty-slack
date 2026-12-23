@@ -161,7 +161,7 @@ fn message_parses_block_kit_sections() {
         panic!("section")
     };
     assert!(accessory_image.is_none());
-    assert!(matches!(accessory, Some(Element::Button { text, .. }) if text.text == "Open"));
+    assert!(matches!(accessory, Some(Element::Button(b)) if b.text.text == "Open"));
     let Block::Context { elements } = &blocks[3] else {
         panic!("context")
     };
@@ -200,67 +200,50 @@ fn message_parses_interactive_elements() {
     let m = message("1700000070");
     assert_eq!(m.app_id.as_deref(), Some("A0ALERT"));
     let blocks = m.blocks.unwrap();
-    let Block::Actions { block_id, elements } = &blocks[0] else {
+    let Block::Actions { elements } = &blocks[0] else {
         panic!("actions")
     };
-    assert_eq!(block_id.as_deref(), Some("act"));
-    let Element::Button {
-        action_id,
-        value,
-        style,
-        confirm,
-        url,
-        ..
-    } = &elements[0]
-    else {
+    let Element::Button(b) = &elements[0] else {
         panic!("button")
     };
-    assert_eq!(action_id.as_deref(), Some("ack"));
-    assert_eq!(value.as_ref().unwrap().0, "s3cret-button");
-    assert_eq!(style.as_deref(), Some("primary"));
-    assert_eq!(*url, None);
-    let confirm = confirm.as_ref().unwrap();
+    assert_eq!(b.info.block_id.as_deref(), Some("act"));
+    assert_eq!(b.info.action_id.as_deref(), Some("ack"));
+    assert_eq!(b.value.as_ref().unwrap().0, "s3cret-button");
+    assert_eq!(b.style.as_deref(), Some("primary"));
+    assert_eq!(b.url, None);
+    let confirm = b.info.confirm.as_ref().unwrap();
     assert_eq!(confirm.title.as_deref(), Some("Sure?"));
     assert_eq!(confirm.text.as_ref().unwrap().text, "Pages *stop*.");
     assert_eq!(confirm.deny.as_deref(), Some("No"));
     // A link button works without an action id.
-    assert!(
-        matches!(&elements[1], Element::Button { action_id: None, url: Some(u), .. }
-        if u == "https://example.com/runbook")
-    );
-    let Element::StaticSelect {
-        options, initial, ..
-    } = &elements[2]
-    else {
+    assert!(matches!(&elements[1], Element::Button(b)
+        if b.info.action_id.is_none() && b.url.as_deref() == Some("https://example.com/runbook")));
+    let Element::Select(select) = &elements[2] else {
         panic!("select")
     };
-    // Groups are flattened, an unreadable option is skipped.
-    let texts: Vec<&str> = options.iter().map(|o| o.text.text.as_str()).collect();
+    // An unreadable option is skipped.
+    let options = select.groups.iter().flat_map(|g| &g.options);
+    let texts: Vec<&str> = options.map(|o| o.text.text.as_str()).collect();
     assert_eq!(texts, ["High", "Low"]);
-    assert_eq!(initial.as_ref().unwrap().text.text, "High");
-    assert!(matches!(&elements[3], Element::Overflow { options, .. }
-        if options[0].url.as_deref() == Some("https://example.com/d")));
+    assert!(matches!(&elements[3], Element::Overflow(o)
+        if o.options[0].url.as_deref() == Some("https://example.com/d")));
 }
 
 #[test]
 fn unknown_element_keeps_a_label() {
-    let m = message("1700000070");
-    let blocks = m.blocks.unwrap();
-    assert_eq!(
-        unsupported(&blocks[1]),
-        [
-            "Pick a date",
-            "Users select",
-            "Start",
-            "Button",
-            "Team",
-            "Control"
-        ]
-    );
+    let blocks = message("1700000070").blocks.unwrap();
+    let Block::Actions { elements } = &blocks[1] else {
+        panic!("actions")
+    };
+    let labels: Vec<&str> = elements
+        .iter()
+        .filter_map(|e| match e {
+            Element::Unsupported { label } => Some(label.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, ["Start", "Button", "Team", "Control"]);
     assert_eq!(blocks[2], Block::Other);
-    // Legacy attachment actions come after the attachment's blocks.
-    let a = &m.attachments.unwrap()[0];
-    assert_eq!(unsupported(&a.blocks[0]), ["Approve", "Select"]);
 }
 
 #[test]

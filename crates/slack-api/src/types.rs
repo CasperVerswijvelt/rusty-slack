@@ -15,6 +15,7 @@ mod channels;
 mod commands;
 mod details;
 mod dnd;
+mod elements;
 mod message;
 mod pins;
 mod prefs;
@@ -28,9 +29,7 @@ mod value;
 mod views;
 
 pub use attachments::{Attachment, AttachmentField};
-pub use blocks::{
-    Block, BlockImage, BlockText, Confirm, ContextElement, Element, ElementOption, ElementValue,
-};
+pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub(crate) use boot::conversation_from_event;
 pub use boot::{AuthTest, Conversation, ConversationKind, Team, UserBoot};
 pub use bots::{Bot, ButtonPress, MessageIcons};
@@ -38,6 +37,11 @@ pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
 pub use dnd::{DndInfo, NotifyTarget};
+pub use elements::{
+    ButtonElement, ChoicesElement, Confirm, ControlInfo, ConversationFilter, Element,
+    ElementOption, ElementValue, LegacyIds, OptionGroup, OverflowElement, PickerElement,
+    PickerKind, Picks, SelectElement, SelectSource,
+};
 pub use message::{File, HistoryPage, Message, Reaction};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};

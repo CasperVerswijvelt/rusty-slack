@@ -6,14 +6,14 @@
 
 use crate::demo::{Data, MAIN, conv, place};
 use chrono::TimeZone;
+use serde_json::json;
 use slack_api::{
-    Attachment, AttachmentField, Block, BlockImage, BlockText, Confirm, ContextElement, Element,
-    ElementOption,
+    Attachment, AttachmentField, Block, BlockImage, BlockText, ButtonElement, ContextElement,
+    ControlInfo, Element,
 };
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ConfirmRecord, ContextElementRecord, ConversationKind, ElementOptionRecord, ElementRecord,
-    ElementValue, MessageRecord,
+    ContextElementRecord, ConversationKind, ElementRecord, MessageRecord,
 };
 
 pub(crate) const LINKS: &str = "CDEMOLNK";
@@ -155,7 +155,7 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     m.bot_id = some("BDEMO1");
     m.bot = Some(slack_store::BotRecord {
         emoji: some(":rocket:"),
-        image: None,
+        ..Default::default()
     });
     m.blocks = vec![
         BlockRecord::Header {
@@ -270,86 +270,47 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     out
 }
 
-/// An alert as a monitoring app posts it: links that work, controls that do not.
+/// An alert as a monitoring app posts it: links that work, controls that do not. Its blocks are
+/// Slack's own JSON, so its controls are read like real ones.
 fn alert(end: i64) -> MessageRecord {
-    let button = |label: &str, url: Option<&str>, style: Option<&str>| ElementRecord::Button {
-        action_id: Some(label.to_lowercase()),
-        text: label.into(),
-        value: Some(ElementValue("demo".into())),
-        url: url.map(str::to_string),
-        style: style.map(str::to_string),
-        confirm: None,
-    };
-    let option = |label: &str, url: Option<&str>| ElementOptionRecord {
-        text: label.into(),
-        value: Some(ElementValue(label.to_lowercase())),
-        url: url.map(str::to_string),
-    };
-    let mut m = message(5, BOT, "Firing: api-gateway p95 latency above 800 ms", end);
-    m.bot = Some(slack_store::BotRecord::default());
-    m.bot_id = some("BDEMO16");
-    m.app_id = some("ADEMO16");
-    m.blocks = vec![
-        BlockRecord::Header {
-            text: "Firing: api-gateway latency".into(),
-        },
-        BlockRecord::Section {
-            text: Some(text(
-                "p95 is *1.2 s* in eu-west, above 800 ms for 10 minutes.",
-            )),
-            fields: vec![text("*Severity*\nhigh"), text("*On call*\n<@UDEMO2>")],
-            accessory_image: None,
-            accessory: Some(button(
-                "View graph",
-                Some("https://grafana.example.com/d/latency"),
-                None,
-            )),
-        },
-        BlockRecord::Actions {
-            block_id: some("alert"),
-            elements: vec![
-                button(
-                    "Open runbook",
-                    Some("https://runbooks.example.com/latency"),
-                    Some("primary"),
-                ),
-                button("Acknowledge", None, None),
-                ElementRecord::Button {
-                    action_id: some("silence"),
-                    text: "Silence".into(),
-                    value: Some(ElementValue("demo".into())),
-                    url: None,
-                    style: some("danger"),
-                    confirm: Some(Box::new(ConfirmRecord {
-                        title: some("Silence this alert?"),
-                        text: Some(text("Nobody is paged for *1 hour*.")),
-                        confirm: some("Silence"),
-                        deny: some("Cancel"),
-                        style: some("danger"),
-                    })),
-                },
-                ElementRecord::StaticSelect {
-                    action_id: some("assign"),
-                    placeholder: Some("Assign to".into()),
-                    options: vec![option("Platform", None), option("Payments", None)],
-                    initial: None,
-                    confirm: None,
-                },
-                ElementRecord::Unsupported {
-                    label: "Pick a date".into(),
-                },
-                ElementRecord::Overflow {
-                    action_id: some("more"),
-                    options: vec![
-                        option("Alert rule", Some("https://grafana.example.com/alerting/7")),
-                        option("Mute channel", None),
-                    ],
-                    confirm: None,
-                },
-            ],
-        },
-    ];
-    m
+    let plain = |t: &str| json!({"type": "plain_text", "text": t});
+    let mrkdwn = |t: &str| json!({"type": "mrkdwn", "text": t});
+    let m = message(5, BOT, "Firing: api-gateway p95 latency above 800 ms", end);
+    let sent = json!({
+        "ts": m.ts, "user": m.user, "text": m.text, "bot_id": "BDEMO16", "app_id": "ADEMO16",
+        "blocks": [
+            {"type": "header", "text": plain("Firing: api-gateway latency")},
+            {"type": "section", "block_id": "summary",
+                "text": mrkdwn("p95 is *1.2 s* in eu-west, above 800 ms for 10 minutes."),
+                "fields": [mrkdwn("*Severity*\nhigh"), mrkdwn("*On call*\n<@UDEMO2>")],
+                "accessory": {"type": "button", "action_id": "graph", "text": plain("View graph"),
+                    "url": "https://grafana.example.com/d/latency"}},
+            {"type": "actions", "block_id": "alert", "elements": [
+                {"type": "button", "action_id": "runbook", "text": plain("Open runbook"),
+                    "style": "primary", "url": "https://runbooks.example.com/latency"},
+                {"type": "button", "action_id": "ack", "text": plain("Acknowledge"), "value": "demo"},
+                {"type": "button", "action_id": "silence", "text": plain("Silence"),
+                    "value": "demo", "style": "danger", "confirm": {
+                        "title": plain("Silence this alert?"),
+                        "text": mrkdwn("Nobody is paged for *1 hour*."),
+                        "confirm": plain("Silence"), "deny": plain("Cancel"), "style": "danger"}},
+                {"type": "static_select", "action_id": "assign", "placeholder": plain("Assign to"),
+                    "options": [{"text": plain("Platform"), "value": "platform"},
+                        {"text": plain("Payments"), "value": "payments"}]},
+                {"type": "datepicker", "action_id": "until", "placeholder": plain("Pick a date")},
+                {"type": "overflow", "action_id": "more", "options": [
+                    {"text": plain("Alert rule"), "value": "rule",
+                        "url": "https://grafana.example.com/alerting/7"},
+                    {"text": plain("Mute channel"), "value": "mute"}]},
+            ]},
+        ],
+    });
+    let sent = serde_json::from_value(sent).expect("the demo alert reads as a message");
+    let mut rec = crate::sync::records(LINKS, vec![sent])
+        .pop()
+        .expect("one record");
+    rec.author_name = None;
+    rec
 }
 
 /// A message of long unbreakable runs: wraps anywhere, never widens the column (`wrap_overflow`).
@@ -418,6 +379,9 @@ pub(crate) fn api_attachments(list: Vec<AttachmentRecord>) -> Vec<Attachment> {
             channel_id: a.channel_id,
             channel_name: a.channel_name,
             message_blocks: api_blocks(a.message_blocks),
+            bot_id: a.bot_id,
+            app_id: a.app_id,
+            callback_id: a.callback_id,
             blocks: api_blocks(a.blocks),
             ..Attachment::default()
         })
@@ -432,67 +396,33 @@ fn api_text(t: BlockTextRecord) -> BlockText {
     }
 }
 
-fn api_option(o: ElementOptionRecord) -> ElementOption {
-    ElementOption {
-        text: api_text(o.text),
-        value: o.value.map(|v| slack_api::ElementValue(v.0)),
-        url: o.url,
-    }
-}
-
-fn api_confirm(c: ConfirmRecord) -> Confirm {
-    Confirm {
-        title: c.title,
-        text: c.text.map(api_text),
-        confirm: c.confirm,
-        deny: c.deny,
-        style: c.style,
-    }
-}
-
+/// A control is read again from its raw JSON. A link button has none and gets back what it
+/// shows.
 fn api_element(e: ElementRecord) -> Element {
+    let info = e.info().cloned().unwrap_or_default();
+    if let Some(raw) = &info.raw {
+        let v = serde_json::from_str(&raw.0).expect("a stored element is JSON");
+        return match info.legacy {
+            Some(l) => Element::from_legacy(&v, l.callback_id, l.attachment_id),
+            None => Element::from_value(&v, info.block_id),
+        };
+    }
     match e {
-        ElementRecord::Button {
-            action_id,
-            text,
-            value,
-            url,
-            style,
-            confirm,
-        } => Element::Button {
-            action_id,
-            text: api_text(text),
-            value: value.map(|v| slack_api::ElementValue(v.0)),
-            url,
-            style,
-            confirm: confirm.map(|c| Box::new(api_confirm(*c))),
-            raw: None,
-        },
-        ElementRecord::StaticSelect {
-            action_id,
-            placeholder,
-            options,
-            initial,
-            confirm,
-        } => Element::StaticSelect {
-            action_id,
-            placeholder: placeholder.map(api_text),
-            options: options.into_iter().map(api_option).collect(),
-            initial: initial.map(api_option),
-            confirm: confirm.map(|c| Box::new(api_confirm(*c))),
-        },
-        ElementRecord::Overflow {
-            action_id,
-            options,
-            confirm,
-        } => Element::Overflow {
-            action_id,
-            options: options.into_iter().map(api_option).collect(),
-            confirm: confirm.map(|c| Box::new(api_confirm(*c))),
-        },
+        ElementRecord::Button(b) => Element::Button(ButtonElement {
+            info: ControlInfo {
+                action_id: b.info.action_id,
+                block_id: b.info.block_id,
+                ..ControlInfo::default()
+            },
+            text: api_text(b.text),
+            value: b.value.map(|v| slack_api::ElementValue(v.0)),
+            url: b.url,
+            style: b.style,
+        }),
         ElementRecord::Unsupported { label } => Element::Unsupported {
             label: api_text(label),
         },
+        e => panic!("a demo control without raw: {e:?}"),
     }
 }
 
@@ -513,8 +443,7 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
                 }),
                 accessory: accessory.map(api_element),
             },
-            BlockRecord::Actions { block_id, elements } => Block::Actions {
-                block_id,
+            BlockRecord::Actions { elements } => Block::Actions {
                 elements: elements.into_iter().map(api_element).collect(),
             },
             BlockRecord::Header { text } => Block::Header {
@@ -548,4 +477,22 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
             BlockRecord::Other => Block::Other,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The demo's history gives back the alert's controls as they are stored.
+    #[test]
+    fn the_alert_survives_the_api_form() {
+        let m = alert(1_796_000_000);
+        let sent = slack_api::Message {
+            ts: m.ts.clone(),
+            blocks: Some(api_blocks(m.blocks.clone())),
+            ..Default::default()
+        };
+        let back = crate::sync::records(LINKS, vec![sent]).remove(0);
+        assert_eq!(back.blocks, m.blocks);
+    }
 }

@@ -6,7 +6,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::File;
-use super::blocks::{Block, parse_blocks, unsupported};
+use super::blocks::{Block, parse_blocks};
+use super::elements::Element;
 use super::value::{bool_at, int_at, str_at, ts_at};
 
 /// One `fields[]` entry.
@@ -58,8 +59,12 @@ pub struct Attachment {
     /// The blocks of the first `message_blocks` entry: the source message's content.
     pub message_blocks: Vec<Block>,
     pub files: Vec<File>,
-    /// Blocks inside the attachment (v2 cards), then its legacy `actions` as unsupported
-    /// elements.
+    /// The bot and the app that posted the attachment, when Slack names them.
+    pub bot_id: Option<String>,
+    pub app_id: Option<String>,
+    /// What the app calls the attachment, on one with legacy `actions`.
+    pub callback_id: Option<String>,
+    /// Blocks inside the attachment (v2 cards), then its legacy `actions` as one more block.
     pub blocks: Vec<Block>,
 }
 
@@ -70,13 +75,15 @@ pub(crate) fn parse_attachments(value: &Value) -> Option<Vec<Attachment>> {
             .as_array()?
             .iter()
             .filter(|a| a.is_object())
-            .map(Attachment::from_value)
+            .zip(1..)
+            .map(|(a, position)| Attachment::from_value(a, position))
             .collect(),
     )
 }
 
 impl Attachment {
-    fn from_value(v: &Value) -> Self {
+    /// `position` stands in for a missing `id`.
+    fn from_value(v: &Value, position: i64) -> Self {
         let text = |key: &str| str_at(v, key);
         let size = |key: &str| int_at(v, key).and_then(|n| u32::try_from(n).ok());
         let mut blocks = v.get("blocks").map(parse_blocks).unwrap_or_default();
@@ -84,8 +91,13 @@ impl Attachment {
             && !actions.is_empty()
         {
             blocks.push(Block::Actions {
-                block_id: None,
-                elements: actions.iter().map(unsupported).collect(),
+                elements: actions
+                    .iter()
+                    .map(|a| {
+                        let id = int_at(v, "id").unwrap_or(position);
+                        Element::from_legacy(a, text("callback_id"), id)
+                    })
+                    .collect(),
             });
         }
         Self {
@@ -141,6 +153,9 @@ impl Attachment {
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(|f| File::deserialize(f).ok()).collect())
                 .unwrap_or_default(),
+            bot_id: text("bot_id"),
+            app_id: text("app_id"),
+            callback_id: text("callback_id"),
             blocks,
         }
     }

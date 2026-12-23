@@ -297,6 +297,15 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         if new.app_id.is_some() {
             r.app_id = new.app_id.clone();
         }
+        if let Some(bot) = &new.bot {
+            let known = r.bot.get_or_insert_default();
+            if bot.team_id.is_some() {
+                known.team_id = bot.team_id.clone();
+            }
+            if bot.function_execution_id.is_some() {
+                known.function_execution_id = bot.function_execution_id.clone();
+            }
+        }
         // Reactions come as their own events; a version without them keeps the known ones.
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();

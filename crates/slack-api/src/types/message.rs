@@ -36,6 +36,10 @@ pub struct Message {
     pub bot_id: Option<String>,
     /// The app that posted the message.
     pub app_id: Option<String>,
+    /// The team of the bot (`bot_profile.team_id`).
+    pub bot_team_id: Option<String>,
+    /// The workflow step the message belongs to; a press of its controls names it.
+    pub function_execution_id: Option<String>,
     pub username: Option<String>,
     pub icons: MessageIcons,
     pub reactions: Vec<Reaction>,
@@ -172,6 +176,8 @@ struct RawMessage {
     #[serde(default)]
     bot_profile: Option<serde_json::Value>,
     #[serde(default)]
+    function_execution_id: Option<serde_json::Value>,
+    #[serde(default)]
     username: Option<String>,
     #[serde(default)]
     icons: Option<serde_json::Value>,
@@ -209,6 +215,12 @@ impl From<RawMessage> for Message {
                 .and_then(|v| v.as_str())
                 .map(str::to_owned)
                 .or_else(|| str_at(raw.bot_profile.as_ref()?, "app_id")),
+            bot_team_id: raw.bot_profile.as_ref().and_then(|p| str_at(p, "team_id")),
+            function_execution_id: raw
+                .function_execution_id
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .map(str::to_owned),
             username: raw.username,
             icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
             reactions: raw.reactions,

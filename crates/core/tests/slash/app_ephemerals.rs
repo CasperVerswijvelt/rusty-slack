@@ -380,10 +380,10 @@ async fn press_sends_the_button_that_shows_it() {
     );
 }
 
-/// A button in a message for everyone draws disabled: no press exists for it, and what a press
-/// would send stays out of the cache.
+/// A button in a message for everyone draws disabled: no press exists for it. The cache keeps it
+/// as received.
 #[tokio::test(start_paused = true)]
-async fn button_of_a_normal_message_cannot_be_pressed_and_is_not_cached() {
+async fn button_of_a_normal_message_cannot_be_pressed_and_is_cached_whole() {
     let path = std::env::temp_dir().join(format!("slack-core-raw-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let r = start_with(Shared::plain(), slack_store::Store::open(&path).unwrap()).await;
@@ -417,10 +417,7 @@ async fn button_of_a_normal_message_cannot_be_pressed_and_is_not_cached() {
         .latest_messages("C1", 1)
         .unwrap();
     let cached = serde_json::to_string(&(&cached[0].blocks, &cached[0].attachments)).unwrap();
-    assert!(
-        cached.contains("Approve") && !cached.contains("raw-marker"),
-        "{cached}"
-    );
+    assert_eq!(cached.matches("raw-marker").count(), 2, "{cached}");
     let _ = std::fs::remove_file(&path);
 }
 

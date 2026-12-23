@@ -196,7 +196,7 @@ fn replace_messages_drops_missing_in_fetched_range() {
     bot.author_name = Some("Deploy bot".into());
     bot.bot = Some(slack_store::BotRecord {
         emoji: Some(":rocket:".into()),
-        image: None,
+        ..Default::default()
     });
     s.replace_messages(
         "C1",
@@ -261,7 +261,32 @@ fn old_schema_cache_resets() {
     let v: i32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 19);
+    assert_eq!(v, 20);
     drop(c);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Version 19 kept controls in another shape: its rows are dropped, never read.
+#[test]
+fn a_version_19_cache_is_dropped() {
+    let path = std::env::temp_dir().join(format!("slack-store-v19-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    drop(Store::open(&path).unwrap());
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.execute(
+        "INSERT INTO messages VALUES ('C1', '1.000001', 1000001, NULL, 'old', 0, 0, NULL, NULL,
+         'B1', 'A1', 'null', NULL, NULL, '[]', '[]', '[]', ?1, '[]', '[]')",
+        [
+            r#"[{"Actions":{"block_id":"b","elements":[{"Button":{"action_id":"a",
+            "text":{"text":"Go","mrkdwn":false,"emoji":true},"value":null,"url":null,
+            "style":null,"confirm":null}}]}}]"#,
+        ],
+    )
+    .unwrap();
+    c.pragma_update(None, "user_version", 19).unwrap();
+    drop(c);
+    let s = Store::open(&path).unwrap();
+    assert!(s.latest_messages("C1", 10).unwrap().is_empty());
+    drop(s);
     let _ = std::fs::remove_file(&path);
 }

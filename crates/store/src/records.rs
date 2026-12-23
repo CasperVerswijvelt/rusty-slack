@@ -62,13 +62,17 @@ pub struct UserRecord {
     pub image_192: Option<String>,
 }
 
-/// The avatar a bot message carries; the emoji wins.
+/// What a message says about the bot that sent it.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BotRecord {
-    /// An emoji's `:name:`.
+    /// The avatar as an emoji's `:name:`; it wins over `image`.
     pub emoji: Option<String>,
-    /// An image's URL.
+    /// The avatar as an image's URL.
     pub image: Option<String>,
+    /// The bot's team, and the workflow step the message belongs to: a press of a control
+    /// names them.
+    pub team_id: Option<String>,
+    pub function_execution_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

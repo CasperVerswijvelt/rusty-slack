@@ -9,6 +9,7 @@ mod command;
 mod content_records;
 mod details;
 mod dnd;
+mod element_records;
 mod files;
 mod full;
 mod history;

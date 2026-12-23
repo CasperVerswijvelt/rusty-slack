@@ -29,6 +29,8 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             bot: m.bot_id.is_some().then_some(BotRecord {
                 emoji: m.icons.emoji,
                 image: m.icons.image.map(super::content_records::drop_token),
+                team_id: m.bot_team_id,
+                function_execution_id: m.function_execution_id,
             }),
             author_name: m.username.or_else(|| m.bot_id.clone()),
             bot_id: m.bot_id,

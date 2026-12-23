@@ -42,7 +42,7 @@ pub struct ButtonPress {
     pub bot_id: String,
     pub app_id: Option<String>,
     pub team_id: String,
-    /// The button's `raw`.
+    /// The button as received with its `block_id`, as JSON.
     pub action: ElementValue,
     pub client_token: String,
 }

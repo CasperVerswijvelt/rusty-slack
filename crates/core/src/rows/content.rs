@@ -11,7 +11,7 @@ use crate::view::{ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
 use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
-    ElementOptionRecord, ElementRecord, MessageRecord,
+    ElementOptionRecord, ElementRecord, MessageRecord, PicksRecord,
 };
 
 /// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
@@ -352,38 +352,50 @@ fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
         link: None,
         press: None,
     };
+    // A control that is only shown, under its placeholder or its type.
+    let shown = |placeholder: Option<&BlockTextRecord>, kind: &str| {
+        let words = kind.replace('_', " ");
+        let name = words[..1].to_uppercase() + &words[1..];
+        row(
+            placeholder.unwrap_or(&name.into()),
+            ControlKind::Unsupported,
+        )
+    };
     match e {
-        ElementRecord::Button {
-            text, url, style, ..
-        } => ControlRow {
-            style: match style.as_deref() {
+        // Legacy actions are drawn as disabled buttons.
+        ElementRecord::Button(b) if b.info.legacy.is_some() => {
+            row(&b.text, ControlKind::Unsupported)
+        }
+        ElementRecord::Button(b) => ControlRow {
+            style: match b.style.as_deref() {
                 Some("primary") => ControlStyle::Primary,
                 Some("danger") => ControlStyle::Danger,
                 _ => ControlStyle::Default,
             },
-            link: link(url),
-            ..row(text, ControlKind::Button)
+            link: link(&b.url),
+            ..row(&b.text, ControlKind::Button)
         },
-        ElementRecord::StaticSelect {
-            placeholder,
-            initial,
-            ..
-        } => row(
-            initial
-                .as_ref()
-                .map(|o| &o.text)
-                .or(placeholder.as_ref())
-                .unwrap_or(&"Choose an option".into()),
-            ControlKind::Select,
-        ),
-        ElementRecord::Overflow { options, .. } => {
+        ElementRecord::Select(s) => match (s.wire_type(), &s.initial) {
+            ("static_select", PicksRecord::Options(initial)) => row(
+                initial
+                    .first()
+                    .map(|o| &o.text)
+                    .or(s.placeholder.as_ref())
+                    .unwrap_or(&"Choose an option".into()),
+                ControlKind::Select,
+            ),
+            (kind, _) => shown(s.placeholder.as_ref(), kind),
+        },
+        ElementRecord::Picker(p) => shown(p.placeholder.as_ref(), p.kind.wire_type()),
+        ElementRecord::Choices(c) => shown(None, c.wire_type()),
+        ElementRecord::Overflow(o) => {
             let item = |o: &ElementOptionRecord| ControlOption {
                 label: label(&o.text, names),
                 link: link(&o.url),
             };
             row(
                 &"More actions".into(),
-                ControlKind::Overflow(options.iter().map(item).collect()),
+                ControlKind::Overflow(o.options.iter().map(item).collect()),
             )
         }
         ElementRecord::Unsupported { label: text } => row(text, ControlKind::Unsupported),

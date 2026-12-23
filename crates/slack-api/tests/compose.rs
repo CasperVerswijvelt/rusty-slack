@@ -588,34 +588,6 @@ async fn bot_info_reads_name_app_and_icon() {
     );
 }
 
-/// A press of these must ask first, or open a page: they are kept, but cannot be pressed.
-#[test]
-fn buttons_with_confirm_or_url_are_not_pressable() {
-    let m: slack_api::Message = serde_json::from_value(serde_json::json!({
-        "ts": "1.0", "blocks": [{"type": "actions", "block_id": "b", "elements": [
-            {"type": "button", "action_id": "a", "text": {"type": "plain_text", "text": "A"}},
-            {"type": "button", "action_id": "b", "text": {"type": "plain_text", "text": "B"},
-                "confirm": {}},
-            {"type": "button", "action_id": "c", "text": {"type": "plain_text", "text": "C"},
-                "url": "https://example.com"},
-            {"type": "static_select", "action_id": "d"},
-        ]}],
-    }))
-    .unwrap();
-    let Some([slack_api::Block::Actions { elements: list, .. }]) = m.blocks.as_deref() else {
-        panic!("{:?}", m.blocks)
-    };
-    assert_eq!(
-        list.iter()
-            .map(|e| match e {
-                slack_api::Element::Button { text, raw, .. } => (text.text.as_str(), raw.is_some()),
-                _ => ("menu", false),
-            })
-            .collect::<Vec<_>>(),
-        [("A", true), ("B", false), ("C", false), ("menu", false)]
-    );
-}
-
 /// A button's value can be its app's secret: `Debug` never prints it.
 #[test]
 fn button_debug_hides_its_value() {
@@ -626,12 +598,13 @@ fn button_debug_hides_its_value() {
         ]}],
     }))
     .unwrap();
-    let Some([slack_api::Block::Actions { elements: list, .. }]) = m.blocks.as_deref() else {
+    let Some([slack_api::Block::Actions { elements: list }]) = m.blocks.as_deref() else {
         panic!("{:?}", m.blocks)
     };
-    let slack_api::Element::Button { raw: Some(raw), .. } = &list[0] else {
+    let slack_api::Element::Button(b) = &list[0] else {
         panic!("{list:?}")
     };
+    let raw = b.info.raw.as_ref().unwrap();
     let press = slack_api::ButtonPress {
         channel: "C".into(),
         ts: "1.0".into(),

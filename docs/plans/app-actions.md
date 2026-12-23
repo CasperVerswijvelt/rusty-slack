@@ -42,6 +42,7 @@ Order: T1, T2, T3, then T4 and T6 in parallel (own worktrees), T5a, T5b, T7, T8.
 - [x] The section in `slack-web-api.md`.
 
 ### T2 Parse and keep every element. Model: opus
+- [x] Done. `slack-api` `types/elements.rs`, `slack-store` `elements.rs`, core `sync/element_records.rs`.
 Files: `crates/slack-api/src/types/{blocks,attachments}.rs`, `crates/store/src/{content,records,schema}.rs`, `crates/core/src/sync/content_records.rs`, `crates/core/src/rows/content.rs` (compile fixes only).
 Interface: `Element` covers button, the five single selects, the five multi selects, overflow, datepicker, timepicker, datetimepicker, checkboxes, radio_buttons. Each keeps `action_id`, `block_id` of its block (sections with an accessory too), initial choice, options and option groups with descriptions, `placeholder`, `confirm`, `min_query_length`, `max_selected_items`, `filter`, and `raw` (the JSON as received). Legacy attachment `actions` parse to the same view of a control with `callback_id`, `attachment_id`, `name`, `type`, `value`, `data_source`, `confirm`, raw kept. Records keep what is needed after a restart: raw element, attachment `bot_id`, `app_id`, `callback_id`, and the message's bot team id. Cache version raised, old cache refetched the way the repo does it.
 Tests: each element type parses from a fixture with its initial choice; option groups keep their order and headings; a rich_text option label survives; an unknown element stays `Unsupported` with its label; a record round-trips raw unchanged; a legacy select with `data_source` parses; the old cache is dropped, not misread.
@@ -119,3 +120,10 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 
 ## Rulings and log
 
+- T2: one shape for block and legacy controls: `ControlInfo.legacy` set means a legacy action. `SelectElement` covers all ten menus and the legacy one (`multi`, `source`).
+- T2: `block_id` lives on each control (`ControlInfo`), no longer on `Block::Actions`.
+- T2: `raw` is the element as received, without `block_id`. Options carry their own `raw` to echo.
+- T2: the bot's team and `function_execution_id` are kept in `BotRecord`, so there is no new column.
+- T2: a `rich_text` option label now shows as plain text; such options were skipped before.
+- T2: legacy controls are drawn as today (`ControlKind::Unsupported`), a legacy link button too, until T4.
+- T2: a control in a forwarded quote (`message_blocks`) keeps its raw too, unused.
