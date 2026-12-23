@@ -73,3 +73,18 @@ fn startup_does_not_block_on_session_load() {
     assert!(has_key(&rt, "sign-in-screen"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_instance_lock_keeps_the_name_earlier_releases_claim() {
+    assert_eq!(rusty_slack::INSTANCE_LOCK, "be.verswijvelt.rusty-slack");
+}
+
+#[test]
+fn only_a_real_bundled_start_gives_way_to_a_running_old_copy() {
+    use rusty_slack::old_copy::gives_way;
+    assert!(gives_way(true, true, || true));
+    assert!(!gives_way(true, true, || false));
+    // A demo or headless start, and a build outside a bundle, do not even look.
+    assert!(!gives_way(false, true, || unreachable!()));
+    assert!(!gives_way(true, false, || unreachable!()));
+}

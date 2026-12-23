@@ -1,6 +1,8 @@
 //! Helpers shared by the headless UI tests (`mod support;`).
 #![allow(dead_code)]
 
+pub mod folds;
+
 use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};

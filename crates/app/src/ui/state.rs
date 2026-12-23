@@ -89,6 +89,8 @@ pub struct WsUi {
     /// The row whose saved toggle is easing its height. Only it glides: rows that arrive or
     /// load land whole.
     pub(super) saved_glide: Option<String>,
+    /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
+    pub(super) folding: HashMap<String, Option<f64>>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
     /// covers, so the pane shows (and takes the focus) in this very frame.
     pub(super) thread_dismissed: bool,
@@ -226,6 +228,7 @@ impl WsUi {
                 .auto_collapse(false)
                 .collapsed(),
             saved_glide: None,
+            folding: HashMap::new(),
             thread_dismissed: false,
             thread_input_focus: false,
             layout_full: false,

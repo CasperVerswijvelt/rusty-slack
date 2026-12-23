@@ -2,14 +2,13 @@
 //! side list (DMs, Activity; D21) in their place. The swap is instant.
 
 use super::{
-    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, icons,
-    motion::Motion, profile, theme::*, tooltip,
+    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, folds::row_fold,
+    icons, profile, theme::*, tooltip,
 };
-use rune::{
-    Color, El, Mods, ScrollSpec, TextStyle, Transition, Tx, col, el, icon, row, spacer, text,
-};
+use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
-    ChannelKind, ChannelRow, SectionKind, SidebarSection, Status, TopItem, ViewKind, badge_text,
+    ChannelKind, ChannelRow, SectionKind, SidebarSection, Status, TopItem, ViewKind, ViewState,
+    badge_text,
 };
 
 const PLACEHOLDER_ROWS: usize = 10;
@@ -256,32 +255,104 @@ fn placeholder(i: usize, t: &Theme) -> El {
 }
 
 fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
-    let size = Motion::size(Motion::MEDIUM);
-    // Collapsing drops the rows from the tree: they fade out while the container eases its frame.
-    // The sections below follow with the same motion.
+    // Section ids repeat between workspaces: a switch must not ease one into the other's.
     col()
-        .key(format!("section-{}", sec.id))
+        .key(format!("section-{}-{}", s.view_state().team_id, sec.id))
         .w_full()
-        .frame_motion(size)
         .child(section_header(s, sec, t))
         .child(
             col()
                 .key(format!("section-rows-{}", sec.id))
                 .w_full()
-                .clip_y()
-                .frame_motion(size)
-                .children(
-                    sec.rows
-                        .iter()
-                        .filter(|r| !r.collapsed_hidden)
-                        .map(|r| channel_row(s, r, selected == Some(r.id.as_str()), t)),
-                )
-                // Slack ends the Channels section with its "Add channels" row.
-                .children(
-                    (sec.kind == SectionKind::Channels && !sec.collapsed)
-                        .then(|| add_channels_row(s, t)),
-                ),
+                .children(section_rows(s, sec, selected, t)),
         )
+}
+
+/// Each row with the run it sits in while `open` is the conversation shown: rows that a collapse
+/// hides share a fold, named after the first. `None`: the row has a fold of its own, as one that
+/// a collapse keeps does, and one `alone` says is on the move.
+fn folds<'a>(
+    sec: &'a SidebarSection,
+    open: Option<&'a str>,
+    alone: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = (&'a ChannelRow, Option<&'a str>)> {
+    let mut first = None;
+    sec.rows.iter().map(move |r| {
+        if slack_core::hidden_when_collapsed(r, open) && !alone(&r.id) {
+            first.get_or_insert(r.id.as_str());
+        } else {
+            first = None;
+        }
+        (r, first)
+    })
+}
+
+/// The section's rows in their folds. The folds are there while the section is open or shut too:
+/// only one already in the tree can ease. A shut one that has closed is empty. A row that starts
+/// or stops being kept in a shut section eases in its own.
+fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
+    let open = s.view_state().selected.as_deref();
+    let shown = !sec.collapsed || s.fold_moving(&sec.id);
+    let mut out = Vec::new();
+    let mut run = Vec::new();
+    let mut run_of = None;
+    let close = |run: &mut Vec<El>, first: Option<&str>, out: &mut Vec<El>| {
+        let key = format!("fold-{}-{}", sec.id, first.unwrap_or("add"));
+        let rows = col().w_full().children(std::mem::take(run));
+        out.push(super::switcher::fold(key, !sec.collapsed, rows));
+    };
+    let moving = |row: &str| !s.folding.is_empty() && s.fold_moving(&row_fold(&sec.id, row));
+    for (r, fold) in folds(sec, open, moving) {
+        if fold != run_of {
+            if run_of.is_some() {
+                close(&mut run, run_of, &mut out);
+            }
+            run_of = fold;
+        }
+        let line = || channel_row(s, r, selected == Some(r.id.as_str()), t);
+        match fold {
+            None => {
+                let kept = !slack_core::hidden_when_collapsed(r, open);
+                let waits = s.fold_waits(&row_fold(&sec.id, &r.id));
+                out.push(super::switcher::fold(
+                    format!("fold-row-{}-{}", sec.id, r.id),
+                    !sec.collapsed || kept != waits,
+                    col().w_full().child(line()),
+                ));
+            }
+            Some(_) if shown => run.push(line()),
+            Some(_) => {}
+        }
+    }
+    // Slack ends the Channels section with its "Add channels" row, which folds too.
+    let adds = sec.kind == SectionKind::Channels;
+    if adds && shown {
+        run.push(add_channels_row(s, t));
+    }
+    if adds || run_of.is_some() {
+        close(&mut run, run_of, &mut out);
+    }
+    out
+}
+
+/// A row that moves into, out of or between folds is a new element to Rune, which would drop
+/// the keyboard focus on it: asks for the focus again.
+pub(super) fn keep_focus(before: &ViewState, after: &ViewState, tx: &mut Tx) {
+    let Some(id) = tx.focused().map(str::to_string) else {
+        return;
+    };
+    let place = |v: &ViewState| {
+        v.sections.iter().find_map(|sec| {
+            let mut rows = folds(sec, v.selected.as_deref(), |_| false);
+            let (_, fold) = rows.find(|(r, _)| r.id == id)?;
+            Some((sec.id.clone(), fold.map(str::to_string)))
+        })
+    };
+    if let (Some(a), Some(b)) = (place(before), place(after))
+        && a != b
+    {
+        tx.focus(id, tx.focus_visible());
+    }
 }
 
 /// "+ Add channels": opens the menu with Create a new channel and Browse channels.
@@ -324,11 +395,6 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
 /// right-click opens the header menu.
 fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let (id, collapsed) = (sec.id.clone(), sec.collapsed);
-    let chevron = if collapsed {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON_DOWN
-    };
     let glyph = match sec.kind {
         SectionKind::Starred => &icons::STAR,
         SectionKind::Channels => &icons::CHANNELS,
@@ -360,7 +426,7 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                         .group_opacity(rest, hover),
                 )
                 .child(
-                    icon(chevron, SIDEBAR_ICON_SIZE)
+                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed)
                         .absolute(0.0, 0.0)
                         .color(t.sidebar_text)
                         .group_opacity(hover, rest),
@@ -490,13 +556,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)))
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
-        })
-        // A row leaving (a collapse, a move) fades out as the section eases its height.
-        .transition(Transition::opacity())
-        .transition_opacity_motion(
-            Motion::fade(Motion::SHORT, std::time::Duration::ZERO),
-            Motion::fade(Motion::SHORT, std::time::Duration::ZERO),
-        );
+        });
     // F6 enters the sidebar on the selected row.
     if selected {
         line = line.landmark_entry();
