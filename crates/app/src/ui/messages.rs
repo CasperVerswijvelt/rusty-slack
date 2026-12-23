@@ -470,11 +470,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
     let hits = keyword_ranges(m);
+    // The message menu, as on More: a sent row of a list, not the one being edited.
+    let menu = list.filter(|_| m.send_state == SendState::Sent && editing.is_none());
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(s, e, t)),
-        None => fade_through(
-            "view",
-            col().children(content(
+        None => {
+            let words = content(
                 s,
                 m.spans
                     .iter()
@@ -484,12 +485,19 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
                 false,
                 tint.is_some(),
                 t,
-            )),
-        ),
+            );
+            fade_through(
+                "view",
+                col().children(words.into_iter().map(|e| match menu {
+                    Some(pane) => link_menus(e, pane, &m.ts),
+                    None => e,
+                })),
+            )
+        }
     };
     text_col = text_col.child(body.w_full().key("body"));
     if list.is_some() {
-        text_col = text_col.children(super::attachments::rich(s, m, t, pane));
+        text_col = text_col.children(super::attachments::rich(s, m, t, pane, menu.is_some()));
         text_col = text_col.children(files::files(s, m, t, pane));
         text_col = text_col.children(reactions::bar(s, m, t, pane));
     }
@@ -564,6 +572,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
     }
+    if let Some(pane) = menu {
+        let ts = m.ts.clone();
+        line = line.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+            s.right_click_message(pane, &ts, (p.x, p.y), tx)
+        });
+    }
     // Option-click marks the message unread; a link, reaction or button inside takes its own press.
     if let (Some(pane), SendState::Sent) = (list, m.send_state) {
         let ts = m.ts.clone();
@@ -590,7 +604,15 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
     }
-    c.child(line.key("line"))
+    c.child(line.key(super::right_click::line_key(pane, &m.ts)))
+}
+
+/// Gives the links of a text of message `ts` their right-click.
+pub(super) fn link_menus(e: El, pane: Pane, ts: &str) -> El {
+    let ts = ts.to_string();
+    e.on_link_secondary(move |s: &mut State, url, p, tx: &mut Tx| {
+        s.open_link_menu(pane, &ts, url, (p.x, p.y), tx)
+    })
 }
 
 /// The pale band behind a saved row: always there in a list, it fades in and out.

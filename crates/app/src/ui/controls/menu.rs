@@ -38,9 +38,7 @@ impl State {
                     .checked(chosen == Some(o.key));
                 i += 1;
                 let item = match o.link.clone() {
-                    Some(url) => item.on(move |_, tx| {
-                        let _ = tx.open_url(&url);
-                    }),
+                    Some(url) => item.on(move |s: &mut State, tx| s.follow_link(&url, tx)),
                     None if o.enabled => {
                         let (control, ts) = (control.clone(), ts.to_string());
                         let (choice, key) = (Choice::Options(vec![o.key]), key.to_string());

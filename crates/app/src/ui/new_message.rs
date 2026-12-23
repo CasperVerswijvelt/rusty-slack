@@ -105,6 +105,7 @@ pub(super) fn replaces_pane(cmd: &Command) -> bool {
             | Command::OpenView(_)
             | Command::Search { .. }
             | Command::JumpToMessage { .. }
+            | Command::OpenLinked { .. }
             | Command::OpenThreadFromView { .. }
             | Command::OpenSavedItem { .. }
             | Command::OpenActivityItem { .. }

@@ -4,7 +4,7 @@
 
 use super::{
     Pane, State,
-    clickable::{DISABLED, clickable},
+    clickable::clickable,
     composer::separator,
     fit::measured,
     icons,
@@ -73,61 +73,53 @@ impl Format {
     }
 }
 
-/// One slot of the strip: its key name, glyph, what it does (`None`: not built yet) and its label
-/// with the shortcut.
-type Slot = (&'static str, &'static Icon, Option<Format>, &'static str);
+/// One slot of the strip: its key name, glyph, what it does and its label with the shortcut.
+type Slot = (&'static str, &'static Icon, Format, &'static str);
 
-/// The strip in its groups 5|3|4, 12 icons (slack-ui.md "Composer (channel)"). Paragraph
-/// styles and the divider block are not built yet: they render disabled. The paragraph icon
-/// carries a small chevron.
+/// The strip in its groups 4|3|3 (slack-ui.md "Composer (channel)"). Slack's paragraph styles
+/// and divider are left out: ordinary messages must not send those blocks
+/// (slack-web-api.md, `rich_text_headers_and_dividers`).
 static STRIP: [&[Slot]; 3] = [
     &[
-        ("bold", &icons::BOLD, Some(Format::Bold), "Bold (⌘B)"),
-        (
-            "italic",
-            &icons::ITALIC,
-            Some(Format::Italic),
-            "Italic (⌘I)",
-        ),
+        ("bold", &icons::BOLD, Format::Bold, "Bold (⌘B)"),
+        ("italic", &icons::ITALIC, Format::Italic, "Italic (⌘I)"),
         (
             "underline",
             &icons::UNDERLINE,
-            Some(Format::Underline),
+            Format::Underline,
             "Underline (⌘U)",
         ),
         (
             "strike",
             &icons::STRIKE,
-            Some(Format::Strike),
+            Format::Strike,
             "Strikethrough (⌘⇧X)",
         ),
-        ("paragraph", &icons::PARAGRAPH, None, "Paragraph styles"),
     ],
     &[
-        ("link", &icons::LINK, Some(Format::Link), "Link (⌘⇧U)"),
+        ("link", &icons::LINK, Format::Link, "Link (⌘⇧U)"),
         (
             "ordered",
             &icons::LIST_ORDERED,
-            Some(Format::Ordered),
+            Format::Ordered,
             "Numbered list (⌘⇧7)",
         ),
         (
             "bullet",
             &icons::LIST_BULLET,
-            Some(Format::Bullet),
+            Format::Bullet,
             "Bulleted list (⌘⇧8)",
         ),
     ],
     &[
-        ("quote", &icons::QUOTE, Some(Format::Quote), "Quote (⌘⇧9)"),
-        ("code", &icons::CODE, Some(Format::Code), "Code (⌘⇧C)"),
+        ("quote", &icons::QUOTE, Format::Quote, "Quote (⌘⇧9)"),
+        ("code", &icons::CODE, Format::Code, "Code (⌘⇧C)"),
         (
             "code-block",
             &icons::CODE_BLOCK,
-            Some(Format::CodeBlock),
+            Format::CodeBlock,
             "Code block (⌘⌥⇧C)",
         ),
-        ("divider", &icons::DIVIDER, None, "Divider"),
     ],
 ];
 
@@ -186,8 +178,8 @@ pub(super) fn strip(
                         format!("{name_} ({})", tooltip::chord_label(keys))
                     };
                     let key = format!("{pre}format-{name}");
-                    let on = format.is_some_and(|f| f.active(edit));
-                    let mut b = row()
+                    let on = format.active(edit);
+                    let b = row()
                         .key(key.clone())
                         .role("button")
                         .label(label)
@@ -206,27 +198,16 @@ pub(super) fn strip(
                         } else {
                             t.text_secondary
                         }));
-                    if *name == "paragraph" {
-                        b = b.child(
-                            icon(&icons::CHEVRON_DOWN, COMPOSER_STRIP_CHEVRON)
-                                .color(t.text_secondary),
-                        );
-                    }
                     let b = tooltip::tip(b, name_, keys);
                     let field = field.clone();
-                    let b = match format {
-                        Some(f) => {
-                            let f = *f;
-                            clickable(
-                                b,
-                                t.hover_pane,
-                                Some(move |s: &mut State, tx: &mut Tx| {
-                                    s.format_clicked(pane, &field, f, tx)
-                                }),
-                            )
-                        }
-                        None => clickable(b, t.hover_pane, DISABLED),
-                    };
+                    let f = *format;
+                    let b = clickable(
+                        b,
+                        t.hover_pane,
+                        Some(move |s: &mut State, tx: &mut Tx| {
+                            s.format_clicked(pane, &field, f, tx)
+                        }),
+                    );
                     let lead = (i > 0 && j == 0).then(|| separator(t));
                     let item = row()
                         .h(COMPOSER_STRIP_H)

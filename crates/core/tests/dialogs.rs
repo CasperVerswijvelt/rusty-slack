@@ -594,29 +594,41 @@ async fn menus_in_a_dialog_choose_what_they_found() {
     assert!(r.core.view().control_menu.is_none());
 }
 
-#[tokio::test(start_paused = true)]
-async fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
+#[test]
+fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
     let dir = std::env::temp_dir().join(format!("slack-core-dialogs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let store = slack_store::Store::open(&dir.join("cache.db")).unwrap();
-    let r = start_with(shared(true), store).await;
-    r.open("C1").await;
-    r.settle().await;
-    let token = press(&r).await;
-    let blocks = vec![ViewBlock::Input(line("q", None))];
-    event(&r, opened(&token, dialog("VSECRET", blocks))).await;
-    let text = Command::SetDialogText {
-        id: in_dialog("VSECRET", "q"),
-        text: "my secret".into(),
-    };
-    let mut seen = format!("{text:?}");
-    r.send(text);
-    r.settle().await;
-    submit(&r).await;
-    seen += &format!("{:?}", top(&r));
-    assert!(seen.contains("Submit") || seen.contains("Failed"), "{seen}");
-    assert!(!seen.to_lowercase().contains("secret"), "{seen}");
+    // A runtime of its own: dropping it ends the core's tasks, which closes the store.
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let (shared, token) = rt.block_on(async {
+        let r = start_with(shared(true), store).await;
+        r.open("C1").await;
+        r.settle().await;
+        let token = press(&r).await;
+        let blocks = vec![ViewBlock::Input(line("q", None))];
+        event(&r, opened(&token, dialog("VSECRET", blocks))).await;
+        let text = Command::SetDialogText {
+            id: in_dialog("VSECRET", "q"),
+            text: "my secret".into(),
+        };
+        let mut seen = format!("{text:?}");
+        r.send(text);
+        r.settle().await;
+        submit(&r).await;
+        seen += &format!("{:?}", top(&r));
+        assert!(seen.contains("Submit") || seen.contains("Failed"), "{seen}");
+        assert!(!seen.to_lowercase().contains("secret"), "{seen}");
+        (r.s.clone(), token)
+    });
+    drop(rt);
+    // Windows cannot read or remove the files of an open store.
+    assert_eq!(Arc::strong_count(&shared), 1, "the store is still open");
     let files = std::fs::read_dir(&dir).unwrap();
     let disk: Vec<u8> = files
         .flat_map(|f| std::fs::read(f.unwrap().path()).unwrap())

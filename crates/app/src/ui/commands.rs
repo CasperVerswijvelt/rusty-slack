@@ -2,9 +2,10 @@
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
+use slack_core::Sending;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 19;
+const MODAL_KINDS: usize = 20;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -158,12 +159,22 @@ impl State {
             None if doc.is_empty() => return,
             _ => {}
         }
+        let slash = !has_files && slack_core::is_slash_command(&doc);
+        let how = Sending {
+            thread: pane == Pane::Thread,
+            also_to_channel: self.thread_broadcast,
+            command: slash,
+        };
+        if self.ask_broadcast(pane, &id, &channel, &doc, how) {
+            return;
+        }
+        let edit = self.composer_mut(&id);
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
         // A `/` command runs; its reply comes back as an ephemeral row. With files the text is
         // their comment; GIFs stay in the strip.
-        if !has_files && slack_core::is_slash_command(&doc) {
+        if slash {
             self.command(Command::RunSlash {
                 conversation: channel,
                 thread: thread_ts,
@@ -328,6 +339,7 @@ impl State {
             self.confirm_section.is_some(),
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
+            self.confirm_broadcast.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
