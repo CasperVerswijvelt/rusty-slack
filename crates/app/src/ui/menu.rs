@@ -6,7 +6,9 @@
 //! submenu, Left closes it, Esc closes the menu. A pointer hover moves the key highlight: one highlight.
 
 use super::{
-    Pane, State, bounds,
+    Pane, State,
+    attachments::spans,
+    bounds,
     clickable::{DISABLED, clickable},
     icons,
     switcher::appear_now,
@@ -14,6 +16,7 @@ use super::{
 };
 use rune::{Color, El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{FloatingPlacement, Placement};
+use slack_core::Span;
 use std::sync::Arc;
 
 /// What an item does when picked.
@@ -32,6 +35,8 @@ pub(super) struct Item {
     sub: Vec<Item>,
     separator: bool,
     header: bool,
+    /// An app's text and description, drawn in place of the label.
+    rich: Option<(Vec<Span>, Option<Vec<Span>>)>,
     /// Why a disabled item is disabled, as its tooltip.
     tip: Option<String>,
 }
@@ -50,6 +55,7 @@ impl Item {
             sub: Vec::new(),
             separator: false,
             header: false,
+            rich: None,
             tip: None,
         }
     }
@@ -90,6 +96,12 @@ impl Item {
     /// A check mark at the right edge: the current choice of a group.
     pub(super) fn checked(mut self, checked: bool) -> Item {
         self.checked = checked;
+        self
+    }
+
+    /// `text` with a smaller line under it, each cut to the menu's width.
+    pub(super) fn rich(mut self, text: Vec<Span>, description: Option<Vec<Span>>) -> Item {
+        self.rich = Some((text, description));
         self
     }
 
@@ -200,7 +212,7 @@ impl Menu {
 
     /// An overflow menu of an app message.
     pub(super) fn is_block_menu(&self) -> bool {
-        self.key == super::blocks::BLOCK_MENU
+        self.key == super::controls::BLOCK_MENU
     }
 
     /// The open menu belongs to message `ts` of `pane`.
@@ -397,7 +409,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let items = m.items.iter().enumerate().map(|(i, item)| {
         // With the pointer or keys in the submenu, its item is the one highlight.
         let hot = m.hot == Some(i) && !(m.sub_open && m.sub_hot.is_some());
-        item_el(item, (i, None), hot, t)
+        item_el(s, item, (i, None), hot, t)
     });
     let mut surface = bounds::surface(surface(&m.key, t));
     if let Some(w) = m.width {
@@ -410,14 +422,12 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     }
     surface = surface.child(bounds::scrolling(list.children(items)));
     if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
-        let sub = self::surface(&format!("{}-sub", m.key), t).children(
-            parent
-                .1
-                .sub
-                .iter()
-                .enumerate()
-                .map(|(j, item)| item_el(item, (parent.0, Some(j)), m.sub_hot == Some(j), t)),
-        );
+        let sub =
+            self::surface(&format!("{}-sub", m.key), t).children(
+                parent.1.sub.iter().enumerate().map(|(j, item)| {
+                    item_el(s, item, (parent.0, Some(j)), m.sub_hot == Some(j), t)
+                }),
+            );
         // Flush with the parent menu's edge (the row ends one padding inside it) and the first
         // item level with the parent row (the surface starts one padding above it).
         let placed = FloatingPlacement::new(Placement::RightStart)
@@ -453,7 +463,7 @@ fn surface(key: &str, t: &Theme) -> El {
         .border(TOOLBAR_RING, t.popup_ring)
 }
 
-fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El {
+fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El {
     if item.header {
         return row()
             .w_full()
@@ -463,7 +473,10 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
             .child(
                 text(item.label.clone())
                     .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-                    .color(t.text_strong),
+                    .color(t.text_strong)
+                    .truncate()
+                    .min_w(0.0)
+                    .shrink(),
             );
     }
     if item.separator {
@@ -478,11 +491,11 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
         (false, false) => t.text_strong,
     };
     let font = TextStyle::new(SIDEBAR_FONT, 400.0);
+    let two_lines = matches!(&item.rich, Some((_, Some(_))));
     let mut line = row()
         .key(item.key.clone())
         .role("menuitem")
         .w_full()
-        .h(MENU_ITEM_H)
         .px(MENU_ITEM_PAD_X)
         .gap(if item.icon.is_some() {
             MENU_ICON_GAP
@@ -492,8 +505,30 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
         .radius(MENU_ITEM_RADIUS)
         .center_y()
         .no_focus_ring()
-        .children(item.icon.map(|g| icon(g, MENU_ICON).color(color)))
-        .child(text(item.label.clone()).font(font).color(color));
+        .children(item.icon.map(|g| icon(g, MENU_ICON).color(color)));
+    line = if two_lines {
+        line.min_h(MENU_ITEM_H).py(z(4.0))
+    } else {
+        line.h(MENU_ITEM_H)
+    };
+    line = match &item.rich {
+        None => line.child(text(item.label.clone()).font(font).color(color)),
+        Some((words, description)) => {
+            let one_line = |list: &[Span], font: TextStyle, color: Color| {
+                let lines = spans(s, list, t).into_iter();
+                lines.map(move |e| e.font(font).color(color).max_lines(1))
+            };
+            let small = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);
+            let under = if hot { t.send_text } else { t.text_tertiary };
+            let column = col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .children(one_line(words, font, color))
+                .children(description.iter().flat_map(|d| one_line(d, small, under)));
+            line.child(column)
+        }
+    };
     if let Some(hint) = &item.hint {
         line = line.child(spacer()).child(
             text(hint.clone())
@@ -502,9 +537,11 @@ fn item_el(item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El 
         );
     }
     if item.checked {
-        line = line
-            .child(spacer())
-            .child(icon(&icons::CHECK, z(12.0)).color(color));
+        // A rich item's column already takes the room.
+        if item.rich.is_none() {
+            line = line.child(spacer());
+        }
+        line = line.child(icon(&icons::CHECK, z(12.0)).color(color));
     }
     if !item.sub.is_empty() {
         line = line

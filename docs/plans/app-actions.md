@@ -64,6 +64,8 @@ Demo: a channel with one message per control family, block and legacy, and one t
 Tests: action JSON for every element and choice; cleared choices; state values; switch off keeps controls disabled and sends nothing; one call per press, also after an error; double press sends one; failed restores the earlier choice; timeout text; a changed message drops the press; ephemeral press unchanged; option search: groups, filter, `min_query_length`, a late answer for an old query is dropped.
 
 ### T5a Menus, buttons, overflow, confirm in the app
+- [x] T5a1: `ui/controls/`, buttons, overflow, single selects with own options, confirm.
+- [ ] T5a2: searchable and multi popover.
 Files: `crates/app/src/ui/blocks.rs` (split: new `ui/controls/` module), menu and popover code. Reuse `menu.rs`, `add_people.rs` and `forward.rs` list looks, `modal::dialog`, `modal::button`.
 What the user sees: buttons in the approved look, live; a select opens a list under it, with a search field for external, user, conversation and channel menus, loading, empty and failed lines; a multi select shows its picks and closes on Escape or a click outside; overflow items act; confirm asks first. Keyboard: Tab, Space or Return, arrows, Escape.
 
@@ -73,6 +75,7 @@ Motion for both: only existing tokens and patterns of `docs/motion.md`. States: 
 Tests: only the multi-step path (open, pick, confirm, one command sent; cancel sends none).
 
 ### T6 Dialog logic in core. Model: opus
+- [x] Done. Core `dialogs/`, nothing sent yet.
 Files: new `crates/core/src/dialogs/{mod,view_data,input,validate,stack}.rs`. Worktree `app-dialogs`, branch `app-dialogs` from T3.
 Interface: pure state `Dialogs` with `opened`, `updated`, `input(block, action, Choice)`, `submit() -> Result<Submission, FieldErrors>`, `submitted(SubmitReply)`, `failed`, `close(all: bool)`; view data `DialogView { title, submit, close, app name and icon, rows, errors, phase: Loading|Ready|Submitting|Failed(text), depth }`. An update keeps what the user typed where block id and action id still match (as Slack documents), else takes the new initial value.
 Tests: view to rows; required, optional, min and max length, number, email, url checks with texts; errors from the app land on their field, one for an unknown block shows on top; push, update, clear, close at each depth; 4th push refused; an unknown token opens nothing; an expired one opens nothing; a second submit while submitting is ignored; an app that fails to answer keeps the input; unsupported required input blocks submit and says so; nothing in `Debug` output shows typed text.
@@ -150,6 +153,13 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T4a: a held option that is gone makes the whole state `None`, so nothing is sent. A repeated block id in two attachments: the entry of the used control's attachment counts.
 - T4a: a button's action also copies `third_party_auth`, as in the captures. The table leaves it out.
 - T4a: a time a clock change skips is an error, one that comes twice is the earlier.
+- T6: `input` and `action` take a `ControlId` (with the view id), so input for a replaced view is dropped. `submit` and `close` take the client token and give the call to send.
+- T6: an update finds a chosen option again by its value, not its position; an option that is gone is dropped. Needs `interact/carry.rs`.
+- T6: a `view_updated` during a submit wins over the view of an `update` answer. Close, clear, push and errors still count.
+- T6: a dialog without `previous_view_id` goes on top of an open one, so typed input stays. One over a dialog that is closed by now does not open.
+- T6: closing a whole stack tells the app when any dialog in it has `notify_on_close`.
+- T6: `submit_disabled` holds until a first input is filled in (documented). No submit button without a `submit` label and without input blocks.
+- T6: T7 still has to store found options of an external menu in the dialog (`Held.found`), and to give the app's name (`unknown_app`, `app_known`).
 - T4b: `Command::UseControl { id, stamp, choice }`. `Stamp` is a hash of the element's raw JSON, on each `Control`.
 - T4b: `ControlRow.control` is the full `Control`; the fields beside it keep today's look until T5 drops them. The app shows no new live control yet, the demo neither.
 - T4b: an ephemeral's buttons still go by `ControlRow.press`; their `control` is disabled.
@@ -170,3 +180,6 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T4c: channels come from the public channel list the browser loads, once per run. Lists show 50 rows of each source at most.
 - T4c: the menu of a dialog needs only its target: `Model::menu_target` and `menu_stands` answer `None` for `Place::View` until T7.
 - T4c: demo `#app-controls` (`CDEMOAPP`). The app's edit keeps the choice as the element's initial one and ends with a line that says what was chosen. The #links alert answers the same way.
+- T5a1: controls not live yet (searched and multi menus, pickers, checkboxes, radios) keep `ControlRow.label` and `.kind`: the seam is `Drawn::Later` in `ui/controls/mod.rs`.
+- T5a1: a confirm without a title says "Are you sure?". Picking the option a select already has asks and sends nothing.
+- T5a1: button and select labels are cut at 240 pt, a select's menu is 260 pt wide and 320 pt tall at most.

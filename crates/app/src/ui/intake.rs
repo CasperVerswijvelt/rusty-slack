@@ -133,7 +133,7 @@ impl State {
             let own = next.ephemerals.iter().map(|r| &r.message);
             !rows
                 .chain(own)
-                .any(|m| m.ts == ts && super::blocks::has_overflow(m, pane, key))
+                .any(|m| m.ts == ts && super::blocks::has_menu_control(m, pane, key))
         };
         self.menu.take_if(|m| {
             m.owner().is_some_and(|o| {
@@ -147,6 +147,7 @@ impl State {
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
+        self.confirm_use.take_if(|c| gone(c.pane, &c.ts));
     }
 
     /// The thread pane follows the view's thread: it opens with one and closes without. A thread

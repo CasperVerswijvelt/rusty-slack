@@ -249,6 +249,16 @@ impl<'a> Controls<'a> {
         }
     }
 
+    /// For blocks that are not a message's.
+    pub(crate) fn shown(tz: Tz) -> Self {
+        Self {
+            live: None,
+            held: None,
+            busy: false,
+            tz,
+        }
+    }
+
     /// Element `e` at `index` of a block of the message, or of its attachment `attachment`.
     pub(crate) fn control(
         &self,
