@@ -617,10 +617,12 @@ async fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
     seen += &format!("{:?}", top(&r));
     assert!(seen.contains("Submit") || seen.contains("Failed"), "{seen}");
     assert!(!seen.to_lowercase().contains("secret"), "{seen}");
-    let files = std::fs::read_dir(&dir).unwrap();
-    let disk: Vec<u8> = files
-        .flat_map(|f| std::fs::read(f.unwrap().path()).unwrap())
-        .collect();
+    // Only the database is read: on Windows, reading every file here hit a sharing violation.
+    for f in std::fs::read_dir(&dir).unwrap() {
+        let name = f.unwrap().file_name().into_string().unwrap();
+        assert!(name.starts_with("cache.db"), "{name}");
+    }
+    let disk = std::fs::read(dir.join("cache.db")).unwrap();
     let has = |t: &str| disk.windows(t.len()).any(|w| w == t.as_bytes());
     assert!(has("Order"), "the message is cached");
     for t in ["VSECRET", "my secret", "Order lunch", token.0.as_str()] {
