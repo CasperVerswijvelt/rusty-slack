@@ -5,6 +5,7 @@
 //! `scripts/gen-emoji-names` pins the commit and regenerates it.
 
 use crate::custom_emoji::CustomEmoji;
+use crate::richtext::find_url;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -125,8 +126,15 @@ pub(crate) fn send_name(name: &str, custom: &CustomEmoji) -> String {
     format!("{}{tones}", main.unwrap_or(base))
 }
 
-/// Raw text with [`send_name`] applied to its `:name:` codes. Code and `<...>` tokens stay.
+/// Raw text with [`send_name`] applied to its `:name:` codes, each at the start or after a
+/// non-word character. Code, web addresses and `<...>` tokens stay.
 pub(crate) fn text_names(text: &str, custom: &CustomEmoji) -> String {
+    let mut addresses = Vec::new();
+    let mut from = 0;
+    while let Some(url) = find_url(&text[from..]) {
+        addresses.push(from + url.start..from + url.end);
+        from += url.end;
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find([':', '`', '<']) {
@@ -142,7 +150,11 @@ pub(crate) fn text_names(text: &str, custom: &CustomEmoji) -> String {
             if !token.starts_with(char::is_whitespace) {
                 keep = token.find('>').map_or(1, |e| e + 2);
             }
-        } else {
+        } else if !out.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+            && !addresses
+                .iter()
+                .any(|a| a.contains(&(text.len() - rest.len())))
+        {
             let after = &rest[1..];
             let len = after
                 .find(|c: char| !(c.is_ascii_alphanumeric() || "_+-'".contains(c)))
@@ -277,6 +289,16 @@ mod tests {
         assert_eq!(
             text_names(text, &custom),
             text.replacen("thumbsup", "+1", 1)
+        );
+    }
+
+    #[test]
+    fn raw_text_keeps_addresses_and_colon_words() {
+        let kept = "https://x.org/urn:nbn:uk:bl https://x.org/:uk: region:uk:prod status:running:5";
+        let custom = CustomEmoji::default();
+        assert_eq!(
+            text_names(&format!("{kept} :thumbsup::belgium:"), &custom),
+            format!("{kept} :+1::flag-be:")
         );
     }
 

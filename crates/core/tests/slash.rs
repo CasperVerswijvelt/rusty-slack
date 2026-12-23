@@ -409,6 +409,24 @@ async fn commands_send_slack_emoji_names() {
     );
 }
 
+/// An app gets what was typed, and so does `/shrug`.
+#[tokio::test(start_paused = true)]
+async fn other_commands_keep_typed_codes() {
+    let s = Shared::plain();
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    run(&r, typed("/poll :belgium: or :thumbsup:"));
+    r.settle().await;
+    run(&r, typed("/shrug :belgium:"));
+    r.until(|v| v.messages.len() == 5).await;
+    let sent = r.s.command_calls.lock().unwrap()[0].args.clone();
+    assert_eq!(sent, Some(blocks_of(&typed(":belgium: or :thumbsup:"))));
+    let posted = r.s.block_posts.lock().unwrap()[0].blocks.clone();
+    let typed_shrug = typed(":belgium: \u{af}\\_(\u{30c4})_/\u{af}");
+    assert_eq!(posted, blocks_of(&typed_shrug));
+}
+
 #[tokio::test(start_paused = true)]
 async fn remind_goes_remote() {
     let r = start(Shared::plain()).await;

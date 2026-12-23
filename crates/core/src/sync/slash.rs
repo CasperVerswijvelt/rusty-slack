@@ -188,7 +188,10 @@ fn run<S: SlackSource + 'static>(
     let action = {
         let mut m = ctx.model.lock().unwrap();
         m.slash.drop_feedback(&conversation);
-        input.args_doc = input.args_doc.with_slack_names(&m.emoji);
+        // These two go as text of yours. Other commands get the arguments as typed.
+        if matches!(input.command.as_str(), "me" | "topic") {
+            input.args_doc = input.args_doc.with_slack_names(&m.emoji);
+        }
         let me = m.self_id.clone();
         let pctx = PlanCtx {
             conversation: &conversation,

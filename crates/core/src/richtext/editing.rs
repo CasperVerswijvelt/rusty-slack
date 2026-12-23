@@ -56,7 +56,7 @@ pub fn pasted_url(text: &str) -> Option<String> {
 
 /// The first `http` or `https` address in `text` that starts a word. Punctuation after it is
 /// the sentence's, as is a closing bracket it did not open. A `,` before another address ends it.
-pub(super) fn find_url(text: &str) -> Option<Range<usize>> {
+pub(crate) fn find_url(text: &str) -> Option<Range<usize>> {
     let lower = text.to_ascii_lowercase();
     lower.match_indices("http").find_map(|(start, _)| {
         let scheme = ["https://", "http://"]
