@@ -28,7 +28,7 @@ pub(crate) struct Dialogs {
     stack: Vec<Dialog>,
     /// By bot id.
     apps: HashMap<String, DialogApp>,
-    /// Numbers dialogs and submits.
+    /// Numbers dialogs, fetches, submits and presses: a higher one came later.
     last: u64,
 }
 
@@ -154,7 +154,8 @@ impl Dialogs {
         let Some(d) = self.fetched(number) else {
             return false;
         };
-        d.changed = true;
+        // One asked for before the submit is older than its answer.
+        d.changed |= number > d.submit;
         d.adopt(Body::new(view));
         true
     }
@@ -459,8 +460,8 @@ impl Dialogs {
             // An event since the submit has a newer view than this answer.
             SubmitReply::Update(_) if d.changed => {}
             SubmitReply::Update(view) => {
-                // A view on its way is newer than this answer.
-                let fetching = d.fetching.filter(|_| d.id == view.id);
+                // A view asked for since the submit is newer than this answer.
+                let fetching = d.fetching.filter(|n| *n > number && d.id == view.id);
                 d.id = view.id.clone();
                 d.adopt(Body::new(*view));
                 d.fetching = fetching;

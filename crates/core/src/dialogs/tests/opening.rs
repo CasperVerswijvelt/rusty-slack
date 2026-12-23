@@ -233,13 +233,32 @@ fn a_late_answer_is_ignored() {
     }
 }
 
+fn titled(t: &str) -> View {
+    View {
+        title: Some(t.into()),
+        ..plain_view("V1")
+    }
+}
+
+/// An update of `V1` that comes without its view, and the number of its fetch.
+fn fetch_started(d: &mut Dialogs) -> u64 {
+    let bare = ViewUpdated {
+        view: None,
+        ..updated(plain_view("V1"))
+    };
+    match d.updated(&bare) {
+        Change::Fetch(_, number) => number,
+        _ => panic!("nothing to fetch"),
+    }
+}
+
+fn answer() -> SubmitReply {
+    SubmitReply::Update(Box::new(titled("Answer")))
+}
+
 /// The app can update the dialog itself before its answer to the submit arrives.
 #[test]
 fn an_update_during_a_submit_wins_over_the_answers_view() {
-    let titled = |t: &str| View {
-        title: Some(t.into()),
-        ..plain_view("V1")
-    };
     let mut d = stack(1);
     let s = send(&mut d);
     assert_eq!(d.updated(&updated(titled("Done"))), Change::Shown);
@@ -253,23 +272,9 @@ fn an_update_during_a_submit_wins_over_the_answers_view() {
 /// The update comes without its view, and that cannot be loaded: the answer is all there is.
 #[test]
 fn an_update_that_never_loads_leaves_the_answers_view() {
-    let titled = |t: &str| View {
-        title: Some(t.into()),
-        ..plain_view("V1")
-    };
-    let bare = || ViewUpdated {
-        view: None,
-        ..updated(plain_view("V1"))
-    };
-    let number = |c: Change| match c {
-        Change::Fetch(_, number) => number,
-        _ => panic!("nothing to fetch"),
-    };
-    let answer = || SubmitReply::Update(Box::new(titled("Answer")));
-
     let mut d = stack(1);
     let s = send(&mut d);
-    let n = number(d.updated(&bare()));
+    let n = fetch_started(&mut d);
     assert!(d.load_failed(n, "No"));
     assert!(d.submitted(s.number, answer()));
     assert_eq!(drawn(&d).title, "Answer");
@@ -278,7 +283,7 @@ fn an_update_that_never_loads_leaves_the_answers_view() {
     for early in [true, false] {
         let mut d = stack(1);
         let s = send(&mut d);
-        let n = number(d.updated(&bare()));
+        let n = fetch_started(&mut d);
         if early {
             assert!(d.loaded(n, titled("Newer")));
         }
@@ -288,6 +293,27 @@ fn an_update_that_never_loads_leaves_the_answers_view() {
         }
         assert_eq!(drawn(&d).title, "Newer", "{early}");
     }
+}
+
+/// A fetch from before the submit has a view older than the answer.
+#[test]
+fn an_older_fetch_that_loads_first_leaves_the_answers_view() {
+    let mut d = stack(1);
+    let n = fetch_started(&mut d);
+    let s = send(&mut d);
+    assert!(d.loaded(n, titled("Older")));
+    assert!(d.submitted(s.number, answer()));
+    assert_eq!(drawn(&d).title, "Answer");
+}
+
+#[test]
+fn an_older_fetch_that_loads_last_leaves_the_answers_view() {
+    let mut d = stack(1);
+    let n = fetch_started(&mut d);
+    let s = send(&mut d);
+    assert!(d.submitted(s.number, answer()));
+    assert!(!d.loaded(n, titled("Older")));
+    assert_eq!(drawn(&d).title, "Answer");
 }
 
 #[test]
