@@ -181,6 +181,7 @@ const OWN_MODAL: &[&str] = &[
     "workspace_menu.rs",
     "nav_bar.rs",
     "popover.rs",
+    "picker.rs",
     "viewer.rs",
 ];
 

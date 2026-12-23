@@ -35,6 +35,8 @@ pub enum Kind {
 pub struct OptionRow {
     pub key: OptionKey,
     pub text: Vec<Span>,
+    /// The text as one plain line, for screen readers.
+    pub name: String,
     pub description: Option<Vec<Span>>,
     /// The URL an overflow item opens instead of telling the app.
     pub link: Option<String>,
@@ -84,6 +86,35 @@ pub struct Control {
     /// A use of a control of the same message or dialog is on its way.
     pub busy: bool,
     pub enabled: bool,
+}
+
+impl Control {
+    /// Whether option `key` is chosen.
+    pub fn is_chosen(&self, key: OptionKey) -> bool {
+        matches!(&self.selected, Some(Selected { choice: Choice::Options(l), .. }) if l.contains(&key))
+    }
+
+    /// The choice a press on option `key` of checkboxes or radios makes: the box flips, the
+    /// radio takes over. `None` for the chosen radio.
+    pub fn pressed(&self, key: OptionKey) -> Option<Choice> {
+        if self.kind == Kind::Radios {
+            return (!self.is_chosen(key)).then(|| Choice::Options(vec![key]));
+        }
+        let mut list = match &self.selected {
+            Some(Selected {
+                choice: Choice::Options(l),
+                ..
+            }) => l.clone(),
+            _ => Vec::new(),
+        };
+        match list.iter().position(|k| *k == key) {
+            Some(i) => {
+                list.remove(i);
+            }
+            None => list.push(key),
+        }
+        Some(Choice::Options(list))
+    }
 }
 
 /// `e` as it stands with what is held of it.
@@ -231,6 +262,7 @@ fn option_row(
     OptionRow {
         key,
         text: text_spans(&o.text, names),
+        name: label(&o.text, names),
         description: o.description.as_ref().map(|t| text_spans(t, names)),
         link: None,
         enabled,

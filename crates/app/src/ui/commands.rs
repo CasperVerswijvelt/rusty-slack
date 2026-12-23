@@ -302,6 +302,7 @@ impl State {
     pub fn overlay_open(&self) -> bool {
         self.menu.is_some()
             || self.control_popover.is_some()
+            || self.app_picker.open.is_some()
             || self.picker.is_some()
             || self.modal_open()
     }

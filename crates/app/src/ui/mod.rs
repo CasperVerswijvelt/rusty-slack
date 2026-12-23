@@ -9,6 +9,7 @@ mod bookmarks;
 mod bounds;
 mod channel_browser;
 mod channel_header;
+mod checkbox;
 mod chrome;
 mod clickable;
 mod composer;

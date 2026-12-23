@@ -248,3 +248,54 @@ fn a_searched_pick_is_sent_once_after_its_confirm_and_not_on_cancel() {
     };
     assert!(matches!(keys.as_slice(), [OptionKey::Found { .. }]));
 }
+
+#[test]
+fn a_date_picked_in_the_calendar_is_sent_once_after_its_confirm_and_not_on_cancel() {
+    let ask = Confirm {
+        title: Some("Move?".into()),
+        text: Vec::new(),
+        confirm: "Move".into(),
+        deny: "Keep".into(),
+        danger: false,
+    };
+    let (mut rt, key, c) = app_control("Date", Some(ask));
+
+    for confirmed in [false, true] {
+        rt.click(&key);
+        settle(&mut rt);
+        rt.click("app-calendar-day-2026-12-21");
+        settle(&mut rt);
+        assert!(uses(&rt).is_empty(), "sent before the confirm");
+        if confirmed {
+            press(&mut rt, Key::Enter, Mods::NONE);
+        } else {
+            rt.click("app-use-confirm-cancel");
+        }
+        settle(&mut rt);
+        assert!(!has_key(&rt, "app-picker"));
+        assert_eq!(uses(&rt).len(), usize::from(confirmed));
+    }
+    let sent = uses(&rt);
+    let [Command::UseControl { id, choice, .. }] = sent.as_slice() else {
+        panic!("one use: {sent:?}");
+    };
+    assert_eq!(Some(id), c.control.id.as_ref());
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+    assert_eq!(*choice, Choice::Date(day));
+}
+
+#[test]
+fn a_typed_time_that_cannot_be_read_sends_nothing() {
+    let (mut rt, key, _) = app_control("Time", None);
+    rt.click(&key);
+    settle(&mut rt);
+    type_text(&mut rt, "25:00");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, "app-picker-error"));
+    assert!(uses(&rt).is_empty());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "app-picker"));
+    assert!(uses(&rt).is_empty());
+}

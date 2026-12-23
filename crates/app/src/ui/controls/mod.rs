@@ -1,14 +1,17 @@
-//! The controls of an app message: buttons, the overflow menu and selects, drawn from
-//! [`slack_core::interact::control::Control`]. A single select with its own options opens the
-//! shared menu, one that searches or takes several picks the popover. A button of an app's
-//! ephemeral message goes its own way ([`ControlRow::press`]). Every other control draws disabled
-//! with a tooltip and sends nothing.
+//! The controls of an app message, drawn from [`slack_core::interact::control::Control`]:
+//! buttons, the overflow menu, selects, pickers, checkboxes and radios. A single select with its
+//! own options opens the shared menu, one that searches or takes several picks the popover, a
+//! picker its own. A button of an app's ephemeral message goes its own way
+//! ([`ControlRow::press`]). Every other control draws disabled with a tooltip and sends nothing.
 
+mod choices;
 mod confirm;
 mod menu;
+mod picker;
 mod popover;
 
 pub(super) use confirm::{PendingUse, view as confirm_view};
+pub(super) use picker::{Pickers, view as picker_view};
 pub(super) use popover::{Popover, view as popover_view};
 
 use super::{
@@ -31,6 +34,9 @@ const NOT_YET: &str = "Not supported yet. Open in Slack to use it.";
 /// The key of the overflow or select menu of an app message.
 pub(super) const BLOCK_MENU: &str = "block-menu";
 
+/// The message a control is in; `None` for one of a dialog.
+type PendingOwner = Option<(super::Pane, String)>;
+
 /// How a control is drawn and used.
 #[derive(Clone, Copy, PartialEq)]
 enum Drawn {
@@ -40,9 +46,12 @@ enum Drawn {
     Overflow,
     /// A select that searches or takes several picks.
     Popover,
-    /// Not usable yet: pickers, checkboxes and radios. It keeps the look of
-    /// [`ControlRow::kind`].
-    Later,
+    /// A date, a time, or both.
+    Picker,
+    /// Checkboxes or radios.
+    Choices,
+    /// Not usable here. It keeps the look of [`ControlRow::kind`].
+    Unsupported,
 }
 
 fn drawn(c: &ControlRow) -> Drawn {
@@ -57,7 +66,9 @@ fn drawn(c: &ControlRow) -> Drawn {
         } => Drawn::Select,
         Kind::Menu { .. } => Drawn::Popover,
         Kind::Overflow => Drawn::Overflow,
-        _ => Drawn::Later,
+        Kind::Date | Kind::Time | Kind::DateTime => Drawn::Picker,
+        Kind::Checkboxes | Kind::Radios => Drawn::Choices,
+        Kind::Unsupported => Drawn::Unsupported,
     }
 }
 
@@ -66,19 +77,23 @@ pub(super) fn opens_menu(c: &ControlRow) -> bool {
     matches!(drawn(c), Drawn::Select | Drawn::Overflow)
 }
 
-/// One button, select or overflow. A link opens through the opener, a use goes to the app; the
+/// One control. A link opens through the opener, a use goes to the app; the
 /// rest are dimmed. A control that waits for its app is dimmed too, without the tooltip.
-pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
+pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
     let ctl = &c.control;
     let drawn = drawn(c);
+    if drawn == Drawn::Choices {
+        let owner = Some((owner.pane, owner.ts.to_string()));
+        return choices::group(s, ctl, key, owner, t);
+    }
     let live = match drawn {
         _ if c.press.is_some() => c.enabled(),
-        Drawn::Later => false,
+        Drawn::Unsupported => false,
         Drawn::Select => ctl.enabled && ctl.groups.iter().any(|g| !g.options.is_empty()),
-        Drawn::Button | Drawn::Overflow | Drawn::Popover => ctl.enabled,
+        _ => ctl.enabled,
     };
     let label = match drawn {
-        Drawn::Later => c.label.clone(),
+        Drawn::Unsupported => c.label.clone(),
         Drawn::Select => ctl
             .selected
             .as_ref()
@@ -86,11 +101,11 @@ pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> E
             .unwrap_or(&ctl.label)
             .clone(),
         // The picks on one line, cut to the button's width.
-        Drawn::Popover => match &ctl.selected {
+        Drawn::Popover | Drawn::Picker => match &ctl.selected {
             Some(s) if !s.texts.is_empty() => s.texts.join(", "),
             _ => ctl.label.clone(),
         },
-        Drawn::Button | Drawn::Overflow => ctl.label.clone(),
+        _ => ctl.label.clone(),
     };
     let (b, hover) = look(c, drawn, label, key.clone(), t);
     if !live {
@@ -133,6 +148,16 @@ pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> E
         .press_on_return();
     }
     let ctl = ctl.clone();
+    if drawn == Drawn::Picker {
+        return clickable(
+            b,
+            hover,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.open_app_picker(Some((pane, ts.clone())), &key, &ctl, tx);
+            }),
+        )
+        .press_on_return();
+    }
     if drawn == Drawn::Popover {
         return clickable(
             b,
@@ -155,7 +180,7 @@ pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> E
 
 /// The element of `c` without what a press does, and its hover fill.
 fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> (El, Color) {
-    let style = if drawn == Drawn::Later {
+    let style = if drawn == Drawn::Unsupported {
         c.style
     } else {
         c.control.style
@@ -174,8 +199,8 @@ fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> 
             .min_w(0.0)
             .shrink()
     };
-    let select = matches!(drawn, Drawn::Select | Drawn::Popover)
-        || (drawn == Drawn::Later && matches!(c.kind, ControlKind::Select));
+    let select = matches!(drawn, Drawn::Select | Drawn::Popover | Drawn::Picker)
+        || (drawn == Drawn::Unsupported && matches!(c.kind, ControlKind::Select));
     let b = if drawn == Drawn::Overflow {
         base.label(label.clone())
             .size(SMALL.h, SMALL.h)

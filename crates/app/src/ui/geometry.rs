@@ -509,6 +509,14 @@ pub const CONTROL_CHEVRON: f32 = z(9.6);
 pub const CONTROL_MORE_GLYPH: f32 = z(12.0);
 /// Dimmer than [`DISABLED_OPACITY`], so a disabled control reads as off next to a live link.
 pub const CONTROL_DISABLED_OPACITY: f32 = 0.5;
+/// An app's checkbox or radio, and what centres it on the first line of its label.
+pub const APP_CHECKBOX: f32 = z(12.0);
+pub const APP_CHECKBOX_TOP: f32 = z(2.4);
+/// The popover of an app's date and time pickers.
+pub const APP_PICKER_PAD: f32 = z(8.0);
+pub const APP_DATE_W: f32 = z(130.0);
+pub const APP_TIME_W: f32 = z(84.0);
+pub const APP_TIMES_H: f32 = z(208.0);
 /// A longer button or select label is cut with an ellipsis.
 pub const CONTROL_MAX_W: f32 = z(240.0);
 pub const CONTROL_MENU_W: f32 = z(260.0);

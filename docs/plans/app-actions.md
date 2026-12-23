@@ -70,6 +70,8 @@ Files: `crates/app/src/ui/blocks.rs` (split: new `ui/controls/` module), menu an
 What the user sees: buttons in the approved look, live; a select opens a list under it, with a search field for external, user, conversation and channel menus, loading, empty and failed lines; a multi select shows its picks and closes on Escape or a click outside; overflow items act; confirm asks first. Keyboard: Tab, Space or Return, arrows, Escape.
 
 ### T5b Pickers, checkboxes, radios in the app
+- [x] Done. `controls/choices.rs`, `controls/picker.rs`, shared `ui/checkbox.rs`.
+
 Files: `crates/app/src/ui/controls/`. Reuse the schedule dialog's date and time menus and the drawn checkbox (made shared, not copied). Radio: rune-kit or drawn like the checkbox.
 Motion for both: only existing tokens and patterns of `docs/motion.md`. States: idle, hover, focus, open, busy, disabled, long labels, narrow thread pane.
 Tests: only the multi-step path (open, pick, confirm, one command sent; cancel sends none).
@@ -198,3 +200,8 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T7: an ended session and a sign-out drop the dialogs. A failed `views.close` shows nothing.
 - T7: demo dialogs open with `RUSTY_SLACK_DEMO_OPEN=dialog-form`, `dialog-errors`, `dialog-submitting`, `dialog-loading` or `dialog-failed`. In the form the room Harbour is taken, the others are free.
 - T5b: core sends a multi menu's picks itself (`CloseControlMenu { send, confirmed }`), so a pick made just before the close is not lost. With a confirm, core's menu stays open until it is answered; replaces the T4c and T5a2 lines on `OpenMenu.choice`.
+- T5b: a date or time is sent at the pick (or Enter), a date-time at "Set" or Enter. An unchanged value sends nothing.
+- T5b: the date is rune-kit's calendar with a typed field, the time list is the schedule's quarter hours drawn inside the picker, since a date-time needs both in one popover. A typed date without a year that has passed means next year (`typed_date`).
+- T5b: `picker.rs` is on the own-modal list of `motion_rules.rs`: a popover with no scrim.
+- T5b: the older-look fields of `ControlRow` (`label`, `kind`, `style`) stay. The T4b line saying T5 drops them is left to a later task.
+- T5b: a picker opened by a dialog (owner `None`) is not closed by the message check; T8 closes it with its dialog.

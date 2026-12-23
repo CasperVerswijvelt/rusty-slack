@@ -645,3 +645,29 @@ fn debug_hides_choices_text_and_view_ids() {
     assert!(!out.contains("hush"), "{out}");
     assert!(out.contains("Text"), "{out}");
 }
+
+#[test]
+fn a_press_flips_a_checkbox_and_moves_a_radio() {
+    let pressed = |kind: &str, chosen: &[&str], at: usize| {
+        let option = |v: &str| json!({"text": plain(v), "value": v});
+        let mut element = json!({"type": kind, "action_id": "a",
+            "options": [option("a"), option("b")]});
+        let picks: Vec<_> = chosen.iter().map(|v| option(v)).collect();
+        match kind {
+            "radio_buttons" => element["initial_option"] = picks[0].clone(),
+            _ => element["initial_options"] = picks.into(),
+        }
+        let e = self::element(kind, element);
+        let c = drawn(&e, None, false);
+        c.pressed(OptionKey::Own(at))
+    };
+    let list = |l: &[usize]| {
+        Some(Choice::Options(
+            l.iter().map(|i| OptionKey::Own(*i)).collect(),
+        ))
+    };
+    assert_eq!(pressed("checkboxes", &["a"], 1), list(&[0, 1]));
+    assert_eq!(pressed("checkboxes", &["a"], 0), list(&[]));
+    assert_eq!(pressed("radio_buttons", &["a"], 1), list(&[1]));
+    assert_eq!(pressed("radio_buttons", &["a"], 0), None);
+}

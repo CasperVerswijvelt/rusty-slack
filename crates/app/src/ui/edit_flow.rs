@@ -221,6 +221,7 @@ impl State {
         }
         self.menu = None;
         self.control_popover = None;
+        self.app_picker.open = None;
         self.picker = None;
         self.msg_focus = None;
         // A search menu open under it has nothing to come back to.

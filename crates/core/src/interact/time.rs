@@ -1,6 +1,8 @@
 //! Dates and times of an app's pickers: typed, shown, and as Slack sends them. Any date goes,
 //! past ones too.
 
+use super::Choice;
+use super::control::Kind;
 use crate::schedule::{self, BAD_DATE, BAD_TIME, clock};
 use crate::search_state::day_label;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
@@ -52,6 +54,57 @@ fn clock_time(text: &str) -> Option<NaiveTime> {
 /// for one a clock change skips.
 pub fn unix_at(date: NaiveDate, time: NaiveTime, tz: Tz) -> Result<i64, &'static str> {
     schedule::at(date, time.hour(), time.minute(), tz).ok_or(BAD_TIME)
+}
+
+/// The choice the typed fields of a picker of `kind` make, or what to tell the person. A date
+/// picker reads only `date`, a time picker only `time`.
+pub fn typed_choice(
+    kind: Kind,
+    date: &str,
+    time: &str,
+    today: NaiveDate,
+    tz: Tz,
+) -> Result<Choice, &'static str> {
+    Ok(match kind {
+        Kind::Date => Choice::Date(typed_date(date, today)?),
+        Kind::Time => Choice::Time(typed_time(time)?),
+        _ => Choice::DateTime(unix_at(typed_date(date, today)?, typed_time(time)?, tz)?),
+    })
+}
+
+/// What the date and time fields of a picker show for `choice`, as they read it back.
+pub fn typed_fields(choice: Option<&Choice>, tz: Tz) -> (String, String) {
+    let (date, time) = match choice {
+        Some(Choice::Date(d)) => (Some(*d), None),
+        Some(Choice::Time(t)) => (None, Some(*t)),
+        Some(Choice::DateTime(t)) => {
+            let t = schedule::local(*t, tz);
+            (Some(t.date_naive()), Some(t.time()))
+        }
+        _ => (None, None),
+    };
+    (
+        date.map(wire_date).unwrap_or_default(),
+        time.map(time_text).unwrap_or_default(),
+    )
+}
+
+/// The quarter hour after or before the typed time, with its place among the day's, wrapping.
+/// Without a time, 9:00.
+pub fn step_time(typed: &str, later: bool) -> (usize, String) {
+    let i = match clock_time(typed) {
+        None => 36,
+        Some(t) => {
+            let minutes = t.hour() * 60 + t.minute();
+            let next = if later {
+                minutes / 15 + 1
+            } else {
+                minutes.div_ceil(15) + 95
+            };
+            next % 96
+        }
+    };
+    (i as usize, clock(i / 4, (i % 4) * 15))
 }
 
 /// "Dec 24th", with the year when it is not this one.

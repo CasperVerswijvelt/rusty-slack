@@ -9,7 +9,8 @@ use super::{
     theme::*,
 };
 use rune::{El, TextStyle, col, el, row};
-use slack_core::{BlockRow, ContextItem, MessageRow, Span};
+use slack_core::interact::control::Kind;
+use slack_core::{BlockRow, ContextItem, ControlRow, MessageRow, Span};
 use std::collections::HashMap;
 
 const HEADER_FONT: f32 = z(14.4);
@@ -83,28 +84,34 @@ pub(super) fn blocks(
         .collect()
 }
 
-/// Whether message `m` of `pane` still draws the control keyed `key` that opens a menu, as the
-/// open menu's anchor.
-pub(super) fn has_menu_control(m: &MessageRow, pane: Pane, key: &str) -> bool {
-    let has = |l: &[BlockRow], scope: String| {
-        l.iter().enumerate().any(|(i, b)| {
+/// The control of message `m` of `pane` keyed `key`.
+pub(super) fn control_at<'a>(m: &'a MessageRow, pane: Pane, key: &str) -> Option<&'a ControlRow> {
+    fn find<'a>(l: &'a [BlockRow], pane: Pane, scope: String, key: &str) -> Option<&'a ControlRow> {
+        l.iter().enumerate().find_map(|(i, b)| {
             let block = block_key(pane, &scope, i);
             match b {
                 BlockRow::Actions(c) => c
                     .iter()
                     .enumerate()
-                    .any(|(j, c)| opens_menu(c) && control_key(&block, j) == key),
+                    .find_map(|(j, c)| (control_key(&block, j) == key).then_some(c)),
                 BlockRow::Section {
                     accessory: Some(c), ..
-                } => opens_menu(c) && accessory_key(&block) == key,
-                _ => false,
+                } => (accessory_key(&block) == key).then_some(c),
+                _ => None,
             }
         })
-    };
-    has(&m.blocks, message_scope(&m.ts))
-        || m.attachments
+    }
+    find(&m.blocks, pane, message_scope(&m.ts), key).or_else(|| {
+        m.attachments
             .iter()
-            .any(|a| has(&a.blocks, attachment_scope(&m.ts, a.id)))
+            .find_map(|a| find(&a.blocks, pane, attachment_scope(&m.ts, a.id), key))
+    })
+}
+
+/// Whether message `m` of `pane` still draws the control keyed `key` that opens a menu, as the
+/// open menu's anchor.
+pub(super) fn has_menu_control(m: &MessageRow, pane: Pane, key: &str) -> bool {
+    control_at(m, pane, key).is_some_and(opens_menu)
 }
 
 /// Two columns: pairs of `cells` side by side.
@@ -135,19 +142,28 @@ fn bold(s: &State, list: &[Span], font: TextStyle, t: &Theme) -> Vec<El> {
     lines.map(|e| e.font(font).color(t.text_strong)).collect()
 }
 
+/// Controls of one height are centred on each other; a list of choices lines them up on top.
+fn aligned(row: El, list: &[ControlRow]) -> El {
+    let tall = |c: &ControlRow| matches!(c.control.kind, Kind::Checkboxes | Kind::Radios);
+    if list.iter().any(tall) {
+        row.items_start()
+    } else {
+        row.items_center()
+    }
+}
+
 fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
     match b {
-        BlockRow::Actions(list) => row()
+        BlockRow::Actions(list) => aligned(row(), list)
             .key(key.clone())
             .w_full()
             .flex_wrap()
             .gap(CONTROL_GAP)
-            .items_center()
             .mt(CONTROL_ROW_GAP)
             .children(
                 list.iter()
                     .enumerate()
-                    .map(|(i, c)| control(c, control_key(&key, i), owner, t)),
+                    .map(|(i, c)| control(s, c, control_key(&key, i), owner, t)),
             ),
         BlockRow::Header(h) => col().key(key).mt(z(4.8)).children(bold(
             s,
@@ -200,7 +216,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             match accessory {
                 Some(c) => {
                     // At most half the row, so a long label wraps and the text keeps its width.
-                    let c = control(c, accessory_key(&key), owner, t).max_w_frac(0.5);
+                    let c = control(s, c, accessory_key(&key), owner, t).max_w_frac(0.5);
                     r.center_y().child(main).child(c)
                 }
                 None => r.items_start().child(main).children(

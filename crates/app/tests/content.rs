@@ -428,6 +428,7 @@ fn overflow() -> BlockRow {
         heading: None,
         options: vec![OptionRow {
             key: OptionKey::Own(0),
+            name: "Runbook".into(),
             text: vec![Span::Text {
                 text: "Runbook".into(),
                 style: TextStyle::default(),

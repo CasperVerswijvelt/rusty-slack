@@ -39,6 +39,7 @@ impl State {
             self.edit_glide = None;
             self.menu = None;
             self.control_popover = None;
+            self.app_picker.open = None;
             self.picker = None;
             self.close_day_calendar();
             self.day_scroll_dropped();
@@ -155,6 +156,21 @@ impl State {
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
         self.confirm_use
             .take_if(|c| c.owner.as_ref().is_some_and(|(p, ts)| gone(*p, ts)));
+        // A picker goes with its message, and when its control changes.
+        let changed = |pane: Pane, ts: &str, key: &str, stamp| {
+            let mut rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
+            !rows.any(|m| {
+                m.ts == ts
+                    && super::blocks::control_at(m, pane, key)
+                        .is_some_and(|c| c.control.stamp == stamp)
+            })
+        };
+        self.app_picker.open.take_if(|p| {
+            let (key, stamp) = (&p.anchor, p.control.stamp);
+            p.owner
+                .as_ref()
+                .is_some_and(|(pane, ts)| changed(*pane, ts, key, stamp))
+        });
         self.control_popover_view_taken(next, gone);
     }
 

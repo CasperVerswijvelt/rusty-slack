@@ -287,6 +287,7 @@ fn main_window(
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(menu::view(s, t))
             .chain(controls::popover_view(s, t))
+            .chain(controls::picker_view(s, t, dark))
             .chain(day_jump::calendar(s, t, dark))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))
