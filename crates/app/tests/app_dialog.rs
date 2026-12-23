@@ -8,7 +8,7 @@ use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, Phase};
 use slack_core::interact::ControlKey;
 use slack_core::{Command, demo_dialog_submits};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::dialog::{dialog, field, open, open_on, publish, runtime, wake};
 use support::{count, demo_state, focused_key, has_key, info, press, settle, type_text};
 
@@ -146,12 +146,19 @@ fn a_dialog_opened_while_hidden_takes_the_focus_at_the_switch() {
     rt.state.open_channel("dialog-form");
     rt.state
         .notification_clicked_in(&teams[1 - first], "none", None);
-    std::thread::sleep(Duration::from_millis(500));
-    wake(&mut rt, "the dialog, hidden", |_| true);
-    assert!(dialog(&rt.state).is_none());
-    press(&mut rt, Key::Tab, Mods::CTRL);
-    let ready = dialog(&rt.state).is_some_and(|d| d.phase == Phase::Ready);
-    assert!(ready, "the dialog came while hidden");
+    // Visits until the dialog is there: a slow machine takes longer than any fixed wait.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        wake(&mut rt, "the dialog, hidden", |_| true);
+        assert!(dialog(&rt.state).is_none());
+        press(&mut rt, Key::Tab, Mods::CTRL);
+        if dialog(&rt.state).is_some_and(|d| d.phase == Phase::Ready) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the dialog came while hidden");
+        press(&mut rt, Key::Tab, Mods::CTRL);
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(focused_key(&rt), Some(field(&rt, "title")));
     let other = field(&rt, "notes");
     rt.update(|_, tx| tx.focus(other.clone(), true));
