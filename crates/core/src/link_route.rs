@@ -19,6 +19,11 @@ pub fn channel_link(id: &str) -> String {
     format!("{CHANNEL}{id}")
 }
 
+/// Whether `url` is a mention's link, not an address.
+pub fn is_mention_link(url: &str) -> bool {
+    url.starts_with(USER) || url.starts_with(CHANNEL)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkRoute {
     /// The person's profile.

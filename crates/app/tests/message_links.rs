@@ -6,7 +6,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Span, TextStyle};
 use std::sync::Arc;
-use support::{count, demo_runtime_keys, has_key, press, settle, wait};
+use support::{count, demo_runtime_keys, has_key, info, press, settle, wait};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
 const ENGINEERING: &str = "CDEMOENG";
@@ -140,4 +140,60 @@ fn a_link_of_another_workspace_switches_to_it() {
     wait(&mut rt, "the other workspace", |s| {
         s.view_state().team_id == "TDEMO2" && s.view_state().selected.as_deref() == Some(&channel)
     });
+}
+
+fn right_click(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(rt);
+}
+
+#[test]
+fn right_click_opens_the_message_menu_and_a_link_keeps_its_own() {
+    let mut rt = open_announcements();
+    let url = "https://example.com/".to_string();
+    put(
+        &mut rt,
+        vec![
+            Span::Text {
+                text: "Selectable words, then ".into(),
+                style: TextStyle::default(),
+            },
+            Span::Link {
+                url: url.clone(),
+                text: "a site".into(),
+                style: TextStyle::default(),
+            },
+        ],
+    );
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    // Twice on the first word selects it.
+    let row = info(&rt, &ts).expect("the row").rect;
+    let text = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Selectable words, then a site") && !e.exiting)
+        .expect("the text")
+        .rect;
+    let word = (text[0] + 20.0, text[1] + text[3] / 2.0);
+    for _ in 0..2 {
+        rt.pointer_down(word.0, word.1);
+        rt.pointer_up(word.0, word.1);
+    }
+    settle(&mut rt);
+    let selected = rt.selected_text();
+    assert!(selected.is_some(), "a word is selected");
+
+    // Beside the text, on the row.
+    right_click(&mut rt, (row[0] + row[2] / 2.0, word.1));
+    assert!(has_key(&rt, "message-menu"));
+    assert!(has_key(&rt, "menu-copy-link"));
+    assert_eq!(rt.selected_text(), selected);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+
+    let at = rt.find(&url).expect("the link");
+    right_click(&mut rt, at);
+    assert!(has_key(&rt, "menu-link-copy"));
+    assert!(!has_key(&rt, "menu-copy-link"));
 }

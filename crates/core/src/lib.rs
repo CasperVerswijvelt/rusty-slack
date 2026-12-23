@@ -107,7 +107,9 @@ pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
-pub use link_route::{LinkRoute, LinkWorkspace, channel_link, route_link, user_link};
+pub use link_route::{
+    LinkRoute, LinkWorkspace, channel_link, is_mention_link, route_link, user_link,
+};
 pub use media::{
     ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
     MediaKey, MediaOptions, MediaState, OpenAction, Opener,
