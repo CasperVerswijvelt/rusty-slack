@@ -43,9 +43,10 @@ impl State {
                     }),
                     None if o.enabled => {
                         let (control, ts) = (control.clone(), ts.to_string());
-                        let choice = Choice::Options(vec![o.key]);
+                        let (choice, key) = (Choice::Options(vec![o.key]), key.to_string());
                         item.on(move |s, _| {
-                            s.use_control(Some((pane, ts.clone())), &control, choice.clone());
+                            let owner = Some((pane, ts.clone()));
+                            s.use_control(owner, &key, &control, choice.clone());
                         })
                     }
                     None => item.tip(NOT_YET),
@@ -60,6 +61,7 @@ impl State {
         };
         let mut menu = Menu::new(BLOCK_MENU, anchor, items)
             .owned_by(pane, ts)
+            .stamped(control.stamp)
             .max_height(CONTROL_MENU_MAX_H);
         if !overflow {
             menu = menu.width(CONTROL_MENU_W);

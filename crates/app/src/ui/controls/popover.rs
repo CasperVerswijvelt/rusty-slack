@@ -3,7 +3,7 @@
 //! with other picks. The caller names the element it hangs from and the message that owns it, so
 //! a dialog can use it too.
 
-use super::PendingUse;
+use super::{PendingUse, close_menu as close};
 use crate::ui::{
     Pane, State, WsUi,
     attachments::spans,
@@ -18,7 +18,8 @@ use rune::{
     text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::interact::control::Control;
+use slack_core::interact::Stamp;
+use slack_core::interact::control::{Control, Kind};
 use slack_core::interact::menu::{MenuKey, MenuRow, MenuState, OpenMenu};
 use slack_core::{Command, ViewState};
 
@@ -28,15 +29,18 @@ const FIELD_KEY: &str = "control-pop-field";
 /// The open popover.
 pub(crate) struct Popover {
     /// The message the control is in: the popover goes with it. `None` for a dialog's.
-    owner: Option<(Pane, String)>,
+    pub owner: Option<(Pane, String)>,
     /// The key of the element it hangs from.
-    anchor: String,
-    control: Control,
+    pub anchor: String,
+    pub control: Control,
     query: TextEdit,
     /// The highlighted row, counted over all groups.
     highlight: usize,
     /// Core's menu was in a view: its going then closes the popover.
     seen: bool,
+    /// Closed by the user over a control with a confirm: not drawn while core says whether
+    /// there is something to ask.
+    closing: bool,
 }
 
 impl Popover {
@@ -60,11 +64,6 @@ fn highlighted(rows: &[&MenuRow], at: usize) -> Option<usize> {
     Some(at).filter(ok).or_else(|| (0..rows.len()).find(ok))
 }
 
-/// Closes core's menu, sending its picks or not.
-fn close(send: bool, confirmed: bool) -> Command {
-    Command::CloseControlMenu { send, confirmed }
-}
-
 fn row_key(i: usize) -> String {
     format!("control-pop-row-{i}")
 }
@@ -81,6 +80,7 @@ impl State {
         let Some(id) = control.id.clone() else {
             return;
         };
+        self.drop_app_popups();
         self.menu = None;
         self.picker = None;
         self.control_popover = Some(Popover {
@@ -90,6 +90,7 @@ impl State {
             query: TextEdit::default(),
             highlight: 0,
             seen: false,
+            closing: false,
         });
         self.list_opened = tx.clock();
         self.command(Command::SearchControlOptions {
@@ -100,44 +101,57 @@ impl State {
     }
 
     /// Escape and a press outside: core sends the picks of several when they changed. With a
-    /// confirm, core's menu stays open until that is answered.
+    /// confirm, only core knows whether they did (a pick may be on its way): the popover waits.
     fn close_control_popover(&mut self) {
-        let Some(p) = self.control_popover.take() else {
+        let Some(p) = &mut self.control_popover else {
             return;
         };
-        let changed = p.menu(&self.view).is_some_and(|m| m.multi && m.changed);
-        match &p.control.confirm {
-            Some(c) if changed => {
-                self.confirm_use = Some(PendingUse {
-                    owner: p.owner,
-                    confirm: c.clone(),
-                    command: close(true, true),
-                    cancel: Some(close(false, false)),
-                });
-            }
-            _ => self.command(close(true, false)),
+        let multi = matches!(p.control.kind, Kind::Menu { multi: true, .. });
+        if multi && p.control.confirm.is_some() {
+            p.closing = true;
+        } else {
+            self.control_popover = None;
         }
+        self.command(close(true, false));
     }
 
-    /// A new view: the popover goes with its message, and with core's menu (which closes when its
-    /// control changes).
+    /// A new view: the popover goes with its message and its control (`stands`), and with core's
+    /// menu. One that is closing turns into the confirm when core asks for it.
     pub(crate) fn control_popover_view_taken(
         &mut self,
         next: &ViewState,
-        gone: impl Fn(Pane, &str) -> bool,
+        stands: impl Fn(Pane, &str, &str, Option<Stamp>) -> bool,
     ) {
         let Some(p) = &mut self.control_popover else {
             return;
         };
-        let lost = p.owner.as_ref().is_some_and(|(pane, ts)| gone(*pane, ts));
-        let there = p.menu(next).is_some();
-        let closed = p.seen && !there;
-        p.seen |= there;
+        let lost = p
+            .owner
+            .as_ref()
+            .is_some_and(|(pane, ts)| !stands(*pane, ts, &p.anchor, p.control.stamp));
         if lost {
-            self.command(close(false, false));
+            return self.drop_control_popover();
         }
-        if lost || closed {
+        let menu = p.menu(next);
+        let asking = p.closing && menu.is_some_and(|m| m.asking);
+        let closed = (p.seen || p.closing) && menu.is_none();
+        p.seen |= menu.is_some();
+        if closed {
             self.control_popover = None;
+        } else if asking && let Some(p) = self.control_popover.take() {
+            match p.control.confirm {
+                Some(confirm) => {
+                    self.confirm_use = Some(PendingUse {
+                        owner: p.owner,
+                        anchor: p.anchor,
+                        stamp: p.control.stamp,
+                        confirm,
+                        command: close(true, true),
+                        cancel: Some(close(false, false)),
+                    });
+                }
+                None => self.command(close(false, false)),
+            }
         }
     }
 
@@ -160,7 +174,7 @@ impl State {
             self.command(Command::ToggleControlOption { id, key });
         } else if let Some(p) = self.control_popover.take() {
             self.command(close(false, false));
-            self.use_control(p.owner, &p.control, row.choice.clone());
+            self.use_control(p.owner, &p.anchor, &p.control, row.choice.clone());
         }
     }
 
@@ -258,7 +272,7 @@ impl State {
 
 /// The popover, while open.
 pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
-    let p = s.control_popover.as_ref()?;
+    let p = s.control_popover.as_ref().filter(|p| !p.closing)?;
     let menu = p.menu(&s.view);
     let input = text_input(&p.query, TextStyle::new(pick_list::TEXT_SIZE, 400.0))
         .key(FIELD_KEY)
@@ -282,6 +296,7 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
             format!("control-pop-chip-remove-{i}"),
             &pick.label,
             None,
+            pick_list::plain,
             move |s: &mut State| s.control_popover_unpick(key.clone()),
             t,
         )
@@ -307,6 +322,14 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
         .w(CONTROL_MENU_W)
         .gap(MENU_PAD)
         .child(field)
+        .children(menu.and_then(|m| m.note.clone()).map(|note| {
+            text(note)
+                .key("control-pop-note")
+                .role("status")
+                .px(MENU_ITEM_PAD_X)
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary)
+        }))
         .child(
             fade_through(body_id(state), body)
                 .w_full()

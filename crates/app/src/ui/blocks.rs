@@ -5,7 +5,7 @@
 use super::{
     Pane, State,
     attachments::{image_box, preview, spans},
-    controls::{control, opens_menu},
+    controls::control,
     theme::*,
 };
 use rune::{El, TextStyle, col, el, row};
@@ -64,6 +64,10 @@ pub(super) fn blocks(
     list.iter()
         .enumerate()
         .map(|(i, b)| {
+            // Text right under a row of controls would touch their focus ring.
+            let under_controls = i > 0
+                && matches!(b, BlockRow::Context(_))
+                && matches!(list[i - 1], BlockRow::Actions(_));
             let key = block_key(owner.pane, scope, i);
             let e = match message.zip(b.picture()) {
                 Some((m, p)) => {
@@ -78,6 +82,11 @@ pub(super) fn blocks(
                     super::picture::picture(s, m, owner.pane, &id, &p, None, t)
                 }
                 None => block(s, b, key, owner, t),
+            };
+            let e = if under_controls {
+                e.mt(CONTROL_ROW_GAP)
+            } else {
+                e
             };
             e.max_w(super::attachments::CARD_MAX_W)
         })
@@ -106,12 +115,6 @@ pub(super) fn control_at<'a>(m: &'a MessageRow, pane: Pane, key: &str) -> Option
             .iter()
             .find_map(|a| find(&a.blocks, pane, attachment_scope(&m.ts, a.id), key))
     })
-}
-
-/// Whether message `m` of `pane` still draws the control keyed `key` that opens a menu, as the
-/// open menu's anchor.
-pub(super) fn has_menu_control(m: &MessageRow, pane: Pane, key: &str) -> bool {
-    control_at(m, pane, key).is_some_and(opens_menu)
 }
 
 /// Two columns: pairs of `cells` side by side.
@@ -215,7 +218,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             let r = row().key(key.clone()).w_full().gap(z(9.6));
             match accessory {
                 Some(c) => {
-                    // At most half the row, so a long label wraps and the text keeps its width.
+                    // At most half the row, where a long label is cut and the text keeps its width.
                     let c = control(s, c, accessory_key(&key), owner, t).max_w_frac(0.5);
                     r.center_y().child(main).child(c)
                 }

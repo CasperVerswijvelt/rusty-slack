@@ -152,6 +152,8 @@ pub(super) struct Menu {
     sub_hot: Option<usize>,
     /// The message the menu belongs to, so it closes with the message.
     owner: Option<(Pane, String)>,
+    /// What the app's control showed when its menu opened.
+    stamp: Option<slack_core::interact::Stamp>,
     /// The sidebar row or section the menu is about: it keeps its hover fill while the menu is open.
     target: Option<String>,
     /// A fixed surface width.
@@ -179,6 +181,7 @@ impl Menu {
             sub_open: false,
             sub_hot: None,
             owner: None,
+            stamp: None,
             target: None,
             width: None,
             max_h: None,
@@ -209,6 +212,15 @@ impl Menu {
     pub(super) fn owned_by(mut self, pane: Pane, ts: &str) -> Menu {
         self.owner = Some((pane, ts.to_string()));
         self
+    }
+
+    pub(super) fn stamped(mut self, stamp: Option<slack_core::interact::Stamp>) -> Menu {
+        self.stamp = stamp;
+        self
+    }
+
+    pub(super) fn stamp(&self) -> Option<slack_core::interact::Stamp> {
+        self.stamp
     }
 
     /// An overflow menu of an app message.

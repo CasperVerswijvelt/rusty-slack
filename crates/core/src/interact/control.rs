@@ -188,7 +188,8 @@ pub(crate) fn control(
         }
         ElementRecord::Choices(c) => {
             groups = vec![flat(&c.options, usable, names)];
-            String::new()
+            // The name of the group. A list of blocks gives it the text above, when there is one.
+            if c.radio { "Options" } else { "Choices" }.into()
         }
         ElementRecord::Unsupported { label: text } => label(text, names),
     };

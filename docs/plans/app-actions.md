@@ -199,7 +199,7 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T7: the last pick of a multi menu can go in a required field too; the submit then refuses.
 - T7: an ended session and a sign-out drop the dialogs. A failed `views.close` shows nothing.
 - T7: demo dialogs open with `RUSTY_SLACK_DEMO_OPEN=dialog-form`, `dialog-errors`, `dialog-submitting`, `dialog-loading` or `dialog-failed`. In the form the room Harbour is taken, the others are free.
-- T5b: core sends a multi menu's picks itself (`CloseControlMenu { send, confirmed }`), so a pick made just before the close is not lost. With a confirm, core's menu stays open until it is answered; replaces the T4c and T5a2 lines on `OpenMenu.choice`.
+- T5b: core sends a multi menu's picks itself (`CloseControlMenu { send, confirmed }`), so a pick made just before the close is not lost; replaces the T4c and T5a2 lines on `OpenMenu.choice`. With a confirm, core keeps the menu open and sets `OpenMenu::asking`: the app asks only then.
 - T5b: a date or time is sent at the pick (or Enter), a date-time at "Set" or Enter. An unchanged value sends nothing.
 - T5b: the date is rune-kit's calendar with a typed field, the time list is the schedule's quarter hours drawn inside the picker, since a date-time needs both in one popover. A typed date without a year that has passed means next year (`typed_date`).
 - T5b: `picker.rs` is on the own-modal list of `motion_rules.rs`: a popover with no scrim.
@@ -214,3 +214,6 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - Fix wave: a menu of its own options without any is disabled.
 - Fix wave: the depth of 3 dialogs counts one app's stack, not dialogs of other apps under it.
 - Fix wave: a dialog that never loaded counts as `notify_on_close`, so closing it sends `views.close`.
+- UI fixes: every popover, picker, menu and confirm the user did not close goes through `drop_app_popups` or its parts, which closes core's menu without sending.
+- UI fixes: a busy control stays focusable (`aria_disabled`); in a message the arrows only move between radios; a group of checkboxes or radios is named after the text above it.
+- UI fixes: the demo's "People to tell" asks first, to try the confirm of a multi menu.

@@ -64,6 +64,8 @@ pub(crate) struct Menu {
     unsent: bool,
     /// A pick was made or taken away.
     touched: bool,
+    /// The close waits for the control's confirm.
+    asking: bool,
     picks: Vec<MenuKey>,
     pub query: MenuQuery,
     /// The number of the last search: an answer to another one is late.
@@ -123,6 +125,7 @@ impl Menu {
             open: true,
             unsent: t.held.unsent,
             touched: false,
+            asking: false,
             picks: keys(base.as_ref()),
             base,
             element: t.element,
@@ -138,16 +141,23 @@ impl Menu {
     }
 
     /// Closes the menu. With `send`, the use its picks make: `None` when the control has them
-    /// already, or it asks first and nobody was asked (`confirmed`), and for a menu that was
-    /// closed before or takes one pick.
+    /// already, and for a menu that was closed before or takes one pick. One that asks first and
+    /// nobody was asked (`confirmed`) stays open, [`OpenMenu::asking`].
     pub fn close(&mut self, send: bool, confirmed: bool) -> Option<(ControlId, Stamp, Choice)> {
-        if !std::mem::take(&mut self.open) || !send || !self.select().multi {
+        if !self.open {
             return None;
         }
-        let choice = self.choice(&self.picks);
+        let choice = (send && self.select().multi)
+            .then(|| self.choice(&self.picks))
+            .filter(|choice| self.changed(choice));
         let asks = self.element.info().is_some_and(|i| i.confirm.is_some());
-        (self.changed(&choice) && (confirmed || !asks))
-            .then(|| (self.id.clone(), self.stamp, choice))
+        if choice.is_some() && asks && !confirmed {
+            self.asking = true;
+            self.rev += 1;
+            return None;
+        }
+        self.open = false;
+        choice.map(|choice| (self.id.clone(), self.stamp, choice))
     }
 
     /// Whether `choice`, made of the picks, is one to send.
@@ -308,6 +318,11 @@ impl Menu {
         };
         let picks: &[MenuKey] = if s.multi { &self.picks } else { &[] };
         let choice = self.choice(picks);
+        let max = s.max_selected.filter(|_| s.multi);
+        let note = max.filter(|max| picks.len() >= *max as usize).map(|max| {
+            let s = if max == 1 { "" } else { "s" };
+            format!("Up to {max} choice{s}")
+        });
         OpenMenu {
             id: self.id.clone(),
             stamp: self.stamp,
@@ -323,6 +338,8 @@ impl Menu {
                 .collect(),
             changed: s.multi && self.changed(&choice),
             choice,
+            asking: self.asking,
+            note,
         }
     }
 

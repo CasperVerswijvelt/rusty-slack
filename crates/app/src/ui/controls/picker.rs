@@ -72,9 +72,9 @@ impl State {
         control: &Control,
         tx: &mut Tx,
     ) {
+        self.drop_app_popups();
         self.menu = None;
         self.picker = None;
-        self.control_popover = None;
         let choice = control.selected.as_ref().map(|s| &s.choice);
         let (date, time) = typed_fields(choice, self.tz);
         self.show_in_calendar(&date);
@@ -111,7 +111,7 @@ impl State {
             Err(why) => p.error = Some(why),
             Ok(choice) => {
                 if let Some(p) = self.app_picker.open.take() {
-                    self.use_control(p.owner, &p.control, choice);
+                    self.use_control(p.owner, &p.anchor, &p.control, choice);
                 }
             }
         }

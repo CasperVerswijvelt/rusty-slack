@@ -5,7 +5,7 @@
 //! `Motion::SHORT`, like every modal.
 
 use super::edit_flow::Return;
-use super::pick_list::{self, CHIP_AVATAR, CHIP_H, ROW_AVATAR, TEXT_SIZE};
+use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, TEXT_SIZE};
 use super::{
     Pane, State, attachments, clickable::clickable, icons, modal, switcher::appear_now, theme::*,
 };
@@ -320,37 +320,15 @@ impl State {
 
 /// The picked destination: its tile and name, and a remove button.
 fn chip(s: &State, c: &ForwardTarget, t: &Theme) -> El {
-    row()
-        .key("forward-chip")
-        .h(CHIP_H)
-        .pl(z(2.0))
-        .pr(z(6.0))
-        .gap(z(6.0))
-        .radius(4.0)
-        .fill(t.tile_bg)
-        .center_y()
-        .child(tile(s, c, CHIP_AVATAR, t))
-        .child(
-            text(c.label.clone())
-                .font(TextStyle::new(TEXT_SIZE, 600.0))
-                .color(t.text_strong),
-        )
-        .child(
-            clickable(
-                row()
-                    .key("forward-chip-remove")
-                    .role("button")
-                    .label(format!("Remove {}", c.label))
-                    .help(format!("Remove {}", c.label))
-                    .size(z(16.0), z(16.0))
-                    .radius(z(8.0))
-                    .center()
-                    .child(icon(&icons::CLOSE, z(9.0)).color(t.text_secondary)),
-                t.hover_pane,
-                Some(|s: &mut State, tx: &mut Tx| s.forward_unpick(tx)),
-            )
-            .focusable(false),
-        )
+    pick_list::chip(
+        "forward-chip".into(),
+        "forward-chip-remove".into(),
+        &c.label,
+        Some(tile(s, c, CHIP_AVATAR, t)),
+        z,
+        |s: &mut State, tx: &mut Tx| s.forward_unpick(tx),
+        t,
+    )
 }
 
 fn tile(s: &State, c: &ForwardTarget, size: f32, t: &Theme) -> El {

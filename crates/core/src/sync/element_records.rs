@@ -279,8 +279,8 @@ mod tests {
                 ("Dec 24th, 2031", Kind::Date),
                 ("Choose a time", Kind::Time),
                 ("Choose a date and time", Kind::DateTime),
-                ("", Kind::Checkboxes),
-                ("", Kind::Radios),
+                ("Choices", Kind::Checkboxes),
+                ("Options", Kind::Radios),
             ])
         );
         let mut want = off(&[

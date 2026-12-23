@@ -11,6 +11,11 @@ pub(super) const CHIP_H: f32 = 28.0;
 pub(super) const CHIP_AVATAR: f32 = 20.0;
 pub(super) const TEXT_SIZE: f32 = 15.0;
 
+/// The chip's sizes as they are written.
+pub(super) fn plain(v: f32) -> f32 {
+    v
+}
+
 /// The frame of one row of a list.
 pub(super) fn row_line(key: String) -> El {
     row()
@@ -86,12 +91,14 @@ pub(super) fn mark(
 }
 
 /// A pick: its mark when it has one, its name and a remove button. The field keeps the focus.
-pub(super) fn chip(
+/// `scale` sizes the padding and the button, as the dialog around it does.
+pub(super) fn chip<M>(
     key: String,
     remove_key: String,
     name: &str,
     lead: Option<El>,
-    remove: impl Fn(&mut State) + 'static,
+    scale: fn(f32) -> f32,
+    remove: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
     let pl = if lead.is_some() { 2.0 } else { 6.0 };
@@ -99,9 +106,9 @@ pub(super) fn chip(
         .key(key)
         .h(CHIP_H)
         .max_w_full()
-        .pl(pl)
-        .pr(6.0)
-        .gap(6.0)
+        .pl(scale(pl))
+        .pr(scale(6.0))
+        .gap(scale(6.0))
         .radius(4.0)
         .fill(t.tile_bg)
         .center_y()
@@ -121,10 +128,10 @@ pub(super) fn chip(
                     .role("button")
                     .label(format!("Remove {name}"))
                     .help(format!("Remove {name}"))
-                    .size(16.0, 16.0)
-                    .radius(8.0)
+                    .size(scale(16.0), scale(16.0))
+                    .radius(scale(8.0))
                     .center()
-                    .child(icon(&icons::CLOSE, 9.0).color(t.text_secondary)),
+                    .child(icon(&icons::CLOSE, scale(9.0)).color(t.text_secondary)),
                 t.hover_pane,
                 Some(remove),
             )

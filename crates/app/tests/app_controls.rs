@@ -5,12 +5,12 @@ mod support;
 
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::interact::control::{Confirm, Kind};
+use slack_core::interact::control::{Confirm, Control, Kind};
 use slack_core::interact::menu::{MenuState, OpenMenu};
 use slack_core::interact::{Choice, OptionKey};
 use slack_core::{BlockRow, Command, ControlRow, MessageRow};
 use std::sync::Arc;
-use support::{demo_state, has_key, press, settle, type_text, wait};
+use support::{demo_state, focused_key, has_key, press, settle, type_text, wait};
 
 /// The select of the demo alert: its message, its key and the control.
 fn select(m: &MessageRow) -> Option<(String, ControlRow)> {
@@ -125,8 +125,16 @@ fn labelled(m: &MessageRow, label: &str) -> Option<(String, ControlRow)> {
 
 /// #app-controls on screen, the control `label` of it, with `confirm` put on it.
 fn app_control(label: &str, confirm: Option<Confirm>) -> (Runtime<State>, String, ControlRow) {
+    app_control_on(demo_state(), label, confirm)
+}
+
+fn app_control_on(
+    state: State,
+    label: &str,
+    confirm: Option<Confirm>,
+) -> (Runtime<State>, String, ControlRow) {
     let env = Env::new(true, 1.0);
-    let mut rt = Runtime::new(demo_state(), ui::view, (1200.0, 2600.0), env);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 2600.0), env);
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
@@ -298,4 +306,225 @@ fn a_typed_time_that_cannot_be_read_sends_nothing() {
     settle(&mut rt);
     assert!(!has_key(&rt, "app-picker"));
     assert!(uses(&rt).is_empty());
+}
+
+/// The sends and drops of a menu's picks.
+fn closes(rt: &Runtime<State>) -> Vec<bool> {
+    let sent = rt.state.sent_commands().iter();
+    sent.filter_map(|c| match c {
+        Command::CloseControlMenu { send, .. } => Some(*send),
+        _ => None,
+    })
+    .collect()
+}
+
+fn named(rt: &Runtime<State>, label: &str) -> (String, ControlRow) {
+    let rows = &rt.state.view_state().messages;
+    rows.iter()
+        .find_map(|m| labelled(m, label))
+        .expect("the control")
+}
+
+/// The first control of kind `kind` on screen: its key.
+fn of_kind(rt: &Runtime<State>, kind: Kind) -> String {
+    let rows = &rt.state.view_state().messages;
+    rows.iter()
+        .find_map(|m| {
+            m.blocks.iter().enumerate().find_map(|(i, b)| {
+                let BlockRow::Actions(list) = b else {
+                    return None;
+                };
+                let j = list.iter().position(|c| c.control.kind == kind)?;
+                Some(format!("block-m-{}-{i}-control-{j}", m.ts))
+            })
+        })
+        .expect("a control of the kind")
+}
+
+/// Publishes the view with `change` made to every control labelled `label`.
+fn change(rt: &mut Runtime<State>, label: &str, change: impl Fn(&mut Control)) {
+    let mut v = rt.state.view_state().clone();
+    for m in &mut v.messages {
+        for b in &mut Arc::make_mut(m).blocks {
+            let BlockRow::Actions(list) = b else { continue };
+            for c in list.iter_mut().filter(|c| c.control.label == label) {
+                change(&mut c.control);
+            }
+        }
+    }
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(rt);
+}
+
+/// Opens the toppings and picks the first one.
+fn pick_a_topping(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    menu(rt, "the toppings", ready);
+    rt.click("control-pop-row-0");
+    menu(rt, "one pick", |m| m.picked.len() == 1);
+}
+
+#[test]
+fn a_modal_over_a_menu_drops_its_picks() {
+    let (mut rt, key, _) = app_control("Toppings", None);
+    pick_a_topping(&mut rt, &key);
+    press(&mut rt, Key::Command('k'), Mods::CMD);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "control-pop"));
+    assert_eq!(closes(&rt), [false]);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the menu gone", |s| {
+        s.view_state().control_menu.is_none()
+    });
+    rt.click(&key);
+    menu(&mut rt, "the toppings again", ready);
+    let open = rt.state.view_state().control_menu.clone().expect("open");
+    assert!(open.picked.is_empty(), "the unsent pick came back");
+}
+
+#[test]
+fn a_workspace_switch_drops_menus_and_pickers_for_good() {
+    for (label, surface) in [
+        ("Toppings", "control-pop"),
+        ("Date", "app-picker"),
+        ("More actions", "block-menu"),
+    ] {
+        // Two workspaces, to switch between.
+        let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        state.record_commands();
+        let (mut rt, key, _) = app_control_on(state, label, None);
+        rt.click(&key);
+        settle(&mut rt);
+        assert!(has_key(&rt, surface), "{surface} not open");
+        press(&mut rt, Key::Command('2'), Mods::CMD);
+        wait(&mut rt, "the other workspace", |s| {
+            s.view_state().selected.as_deref() != Some("CDEMOAPP")
+        });
+        press(&mut rt, Key::Command('1'), Mods::CMD);
+        wait(&mut rt, "the way back", |s| {
+            s.view_state().selected.as_deref() == Some("CDEMOAPP")
+        });
+        assert!(!has_key(&rt, surface), "{surface} came back");
+    }
+}
+
+#[test]
+fn a_busy_control_keeps_the_focus_and_does_nothing() {
+    let (mut rt, key, _) = app_control("Ask later", None);
+    rt.update(|_, tx| tx.focus(key.clone(), true));
+    settle(&mut rt);
+    change(&mut rt, "Ask later", |c| {
+        c.busy = true;
+        c.enabled = false;
+    });
+    assert_eq!(focused_key(&rt).as_deref(), Some(key.as_str()));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(uses(&rt).is_empty());
+}
+
+#[test]
+fn arrows_move_between_radios_and_only_space_sends() {
+    let (mut rt, _, _) = app_control("Ask later", None);
+    let key = of_kind(&rt, Kind::Radios);
+    rt.update(|_, tx| tx.focus(format!("{key}-option-1"), true));
+    settle(&mut rt);
+    press(&mut rt, Key::Down, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(format!("{key}-option-2")));
+    assert!(uses(&rt).is_empty(), "an arrow sent");
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(uses(&rt).len(), 1);
+}
+
+#[test]
+fn a_menu_and_a_confirm_close_when_their_control_changes() {
+    let ask = Confirm {
+        title: Some("Sure?".into()),
+        text: Vec::new(),
+        confirm: "Yes".into(),
+        deny: "No".into(),
+        danger: false,
+    };
+    let (mut rt, key, _) = app_control("More actions", None);
+    let other = named(&rt, "Ask later").1.control.stamp;
+    rt.click(&key);
+    settle(&mut rt);
+    assert!(has_key(&rt, "block-menu"));
+    change(&mut rt, "More actions", |c| c.stamp = other);
+    assert!(!has_key(&rt, "block-menu"), "the menu stayed");
+
+    put_confirm(&mut rt, "Ask later", Some(ask));
+    let (key, _) = named(&rt, "Ask later");
+    rt.click(&key);
+    settle(&mut rt);
+    assert!(has_key(&rt, "app-use-confirm"));
+    let changed = named(&rt, "Toppings").1.control.stamp;
+    change(&mut rt, "Ask later", |c| c.stamp = changed);
+    assert!(!has_key(&rt, "app-use-confirm"), "the confirm stayed");
+    assert!(uses(&rt).is_empty());
+}
+
+/// Steps until the element keyed `key` is there: core answers on its own thread.
+fn until_shown(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..400 {
+        rt.state.refresh();
+        rt.invalidate();
+        settle(rt);
+        if has_key(rt, key) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("no {key}");
+}
+
+/// The people menu that asks first, one person picked; also the view from before the pick.
+fn people_to_tell() -> (Runtime<State>, Arc<slack_core::ViewState>) {
+    let ask = Confirm {
+        title: Some("Tell them?".into()),
+        text: Vec::new(),
+        confirm: "Tell".into(),
+        deny: "Cancel".into(),
+        danger: false,
+    };
+    let (mut rt, key, _) = app_control("People to tell", Some(ask));
+    rt.click(&key);
+    menu(&mut rt, "the people", ready);
+    let before = Arc::new(rt.state.view_state().clone());
+    rt.click("control-pop-row-0");
+    menu(&mut rt, "one pick", |m| m.picked.len() == 1);
+    (rt, before)
+}
+
+#[test]
+fn a_pick_closed_before_its_view_still_asks() {
+    let (mut rt, before) = people_to_tell();
+    // Escape lands while the app still draws the menu without the pick.
+    rt.state.publish_view(before);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the pick", |s| {
+        s.view_state()
+            .control_menu
+            .as_ref()
+            .is_none_or(|m| !m.picked.is_empty())
+    });
+    settle(&mut rt);
+    assert!(has_key(&rt, "app-use-confirm"), "the pick was lost");
+}
+
+#[test]
+fn a_confirm_dropped_with_its_message_closes_the_menu() {
+    let (mut rt, _) = people_to_tell();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    until_shown(&mut rt, "app-use-confirm");
+    let mut v = rt.state.view_state().clone();
+    v.messages.clear();
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(!has_key(&rt, "app-use-confirm"));
+    assert_eq!(closes(&rt).last(), Some(&false));
 }

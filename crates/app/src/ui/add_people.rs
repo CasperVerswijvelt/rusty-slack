@@ -308,6 +308,7 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
         format!("add-people-chip-remove-{}", c.id),
         &c.name,
         Some(lead),
+        pick_list::plain,
         move |s: &mut State| s.add_people_unpick(&id),
         t,
     )

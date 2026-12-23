@@ -133,8 +133,8 @@ async fn the_app_edits_its_message_to_say_what_was_chosen() {
         ("Channel", Choice::Channels(vec!["CDEMOAPP".into()])),
         ("Date", Choice::Date(day)),
         ("Choose a date and time", Choice::DateTime(1_797_840_000)),
-        // The checkboxes, which have no label.
-        ("", Choice::Cleared),
+        // The checkboxes, named after the text above them.
+        ("Release checklist", Choice::Cleared),
     ] {
         let at = use_it(&core, label, choice.clone()).await;
         wait(1000).await;

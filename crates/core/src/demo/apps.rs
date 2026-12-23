@@ -145,7 +145,10 @@ fn families() -> Vec<(&'static str, Vec<Value>, Option<Value>)> {
                 control(
                     "multi_conversations_select",
                     "People to tell",
-                    json!({"filter": {"include": ["im", "mpim"], "exclude_bot_users": true}}),
+                    json!({"filter": {"include": ["im", "mpim"], "exclude_bot_users": true},
+                        "confirm": {"title": plain("Tell them?"),
+                            "text": mrkdwn("They get *a message* about the release."),
+                            "confirm": plain("Tell"), "deny": plain("Cancel")}}),
                 ),
             ],
             None,

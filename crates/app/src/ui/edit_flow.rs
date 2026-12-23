@@ -219,9 +219,8 @@ impl State {
         if self.shows_signin() || blocked {
             return None;
         }
+        self.drop_app_popups();
         self.menu = None;
-        self.control_popover = None;
-        self.app_picker.open = None;
         self.picker = None;
         self.msg_focus = None;
         // A search menu open under it has nothing to come back to.

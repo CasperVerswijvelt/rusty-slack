@@ -105,6 +105,11 @@ pub struct OpenMenu {
     pub choice: Choice,
     /// `choice` differs from what the control has: only then there is something to send.
     pub changed: bool,
+    /// Closed by the user with picks to send of a control with a confirm: ask, then close it
+    /// again with `confirmed`, or without its picks.
+    pub asking: bool,
+    /// Says why no more can be picked.
+    pub note: Option<String>,
 }
 
 /// Leaves out what was typed and picked.

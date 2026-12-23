@@ -9,6 +9,7 @@ use crate::ui::{
 };
 use rune::{El, TextStyle, Tx, col};
 use slack_core::Command;
+use slack_core::interact::Stamp;
 use slack_core::interact::control::Confirm;
 
 /// Key of the confirm button: focused on open, so Enter confirms.
@@ -18,6 +19,9 @@ const OK_KEY: &str = "app-use-confirm-ok";
 pub(crate) struct PendingUse {
     /// The message it is in: the confirm goes with it. `None` for a dialog's.
     pub owner: Option<(Pane, String)>,
+    /// The key of the control's element and what it showed: the confirm goes when that changes.
+    pub anchor: String,
+    pub stamp: Option<Stamp>,
     pub confirm: Confirm,
     pub command: Command,
     /// What Cancel sends: a multi menu still open in core is closed without its picks.
@@ -47,11 +51,7 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
             },
         },
         t,
-        |s: &mut State| {
-            if let Some(c) = s.confirm_use.take().and_then(|p| p.cancel) {
-                s.command(c);
-            }
-        },
+        |s: &mut State| s.drop_app_confirm(),
         |s: &mut State| {
             if let Some(p) = s.confirm_use.take() {
                 s.command(p.command);

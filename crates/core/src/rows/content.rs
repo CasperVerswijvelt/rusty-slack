@@ -3,6 +3,7 @@
 //! through Slack's image proxy unless its host is already allowed (D5).
 
 use crate::interact::control::Control;
+use crate::interact::control::Kind;
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
@@ -283,11 +284,16 @@ fn plain_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
 
 /// `text` as one string with its standard emoji; a custom one, which is an image, stays `:name:`.
 pub(crate) fn label(text: &BlockTextRecord, names: &impl NameLookup) -> String {
-    plain_spans(text, names)
-        .into_iter()
+    plain(&plain_spans(text, names))
+}
+
+/// The words and emoji of `spans` as one string.
+fn plain(spans: &[Span]) -> String {
+    spans
+        .iter()
         .map(|s| match s {
-            Span::Text { text, .. } => text,
-            Span::Emoji(e) => crate::notify::emoji_text(e),
+            Span::Text { text, .. } => text.clone(),
+            Span::Emoji(e) => crate::notify::emoji_text(e.clone()),
             _ => String::new(),
         })
         .collect()
@@ -321,7 +327,7 @@ pub(crate) fn block_rows(
         press: None,
         control: Box::new(controls.control(attachment, i, e, names)),
     };
-    blocks
+    let rows = blocks
         .iter()
         .filter_map(|b| match b {
             BlockRecord::Section {
@@ -377,7 +383,37 @@ pub(crate) fn block_rows(
             }),
             BlockRecord::Other => None,
         })
-        .collect()
+        .collect();
+    named(rows)
+}
+
+/// Names each group of checkboxes and radios after the text above it.
+fn named(mut rows: Vec<BlockRow>) -> Vec<BlockRow> {
+    let mut above = String::new();
+    let name = |c: &mut ControlRow, above: &str| {
+        if matches!(c.control.kind, Kind::Checkboxes | Kind::Radios) && !above.is_empty() {
+            c.control.label = above.into();
+        }
+    };
+    for row in &mut rows {
+        match row {
+            BlockRow::Section {
+                spans, accessory, ..
+            } => {
+                if !spans.is_empty() {
+                    above = plain(spans);
+                }
+                if let Some(c) = accessory {
+                    name(c, &above);
+                }
+            }
+            BlockRow::Header(spans) => above = plain(spans),
+            BlockRow::Actions(list) => list.iter_mut().for_each(|c| name(c, &above)),
+            BlockRow::Divider | BlockRow::Image { .. } => above.clear(),
+            BlockRow::Context(_) => {}
+        }
+    }
+    rows
 }
 
 fn color(c: &str) -> Option<Rgb> {

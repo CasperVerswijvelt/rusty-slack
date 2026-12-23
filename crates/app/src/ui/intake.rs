@@ -23,6 +23,7 @@ impl State {
     pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
+            self.drop_app_popups();
             self.prefs = None;
             self.form = None;
             self.creating = None;
@@ -37,9 +38,8 @@ impl State {
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.edit_glide = None;
+            self.drop_app_popups();
             self.menu = None;
-            self.control_popover = None;
-            self.app_picker.open = None;
             self.picker = None;
             self.close_day_calendar();
             self.day_scroll_dropped();
@@ -132,20 +132,23 @@ impl State {
         {
             self.focus_composer(pane);
         }
-        // A block menu closes when its control left the rows: with its message, which can be an
-        // ephemeral one, or by an update of it.
-        let overflow_gone = |pane: Pane, ts: &str, key: &str| {
+        // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
+        // with its message, which can be an ephemeral one, or by an update of it.
+        let stands = |pane: Pane, ts: &str, key: &str, stamp| {
             let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
             let rows = rows.map(|m| &**m);
             let own = next.ephemerals.iter().map(|r| &r.message);
-            !rows
-                .chain(own)
-                .any(|m| m.ts == ts && super::blocks::has_menu_control(m, pane, key))
+            rows.chain(own).any(|m| {
+                m.ts == ts
+                    && super::blocks::control_at(m, pane, key)
+                        .is_some_and(|c| c.control.stamp == stamp)
+            })
         };
         self.menu.take_if(|m| {
             m.owner().is_some_and(|o| {
                 if m.is_block_menu() {
-                    m.anchor_key().is_none_or(|k| overflow_gone(o.0, &o.1, k))
+                    m.anchor_key()
+                        .is_none_or(|k| !stands(o.0, &o.1, k, m.stamp()))
                 } else {
                     gone(o.0, &o.1)
                 }
@@ -154,24 +157,22 @@ impl State {
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
-        self.confirm_use
-            .take_if(|c| c.owner.as_ref().is_some_and(|(p, ts)| gone(*p, ts)));
-        // A picker goes with its message, and when its control changes.
-        let changed = |pane: Pane, ts: &str, key: &str, stamp| {
-            let mut rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
-            !rows.any(|m| {
-                m.ts == ts
-                    && super::blocks::control_at(m, pane, key)
-                        .is_some_and(|c| c.control.stamp == stamp)
-            })
-        };
-        self.app_picker.open.take_if(|p| {
-            let (key, stamp) = (&p.anchor, p.control.stamp);
-            p.owner
+        let lost = |owner: &Option<(Pane, String)>, key: &str, stamp| {
+            owner
                 .as_ref()
-                .is_some_and(|(pane, ts)| changed(*pane, ts, key, stamp))
-        });
-        self.control_popover_view_taken(next, gone);
+                .is_some_and(|(pane, ts)| !stands(*pane, ts, key, stamp))
+        };
+        if self
+            .confirm_use
+            .as_ref()
+            .is_some_and(|c| lost(&c.owner, &c.anchor, c.stamp))
+        {
+            self.drop_app_confirm();
+        }
+        self.app_picker
+            .open
+            .take_if(|p| lost(&p.owner, &p.anchor, p.control.stamp));
+        self.control_popover_view_taken(next, stands);
     }
 
     /// The thread pane follows the view's thread: it opens with one and closes without. A thread

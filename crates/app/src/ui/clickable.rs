@@ -34,6 +34,14 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
     }
 }
 
+/// A control that waits for its app: it keeps its place in the Tab order and the focus, is read
+/// as unavailable and takes no press. The caller dims it.
+pub fn waiting(e: El) -> El {
+    e.opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
+        .focusable(true)
+        .aria_disabled(true)
+}
+
 /// A row's hover action: a small glyph button (Later, Scheduled). `None` renders it disabled.
 pub fn hover_action<M>(
     key: String,

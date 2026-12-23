@@ -17,7 +17,7 @@ pub(super) use popover::{Popover, view as popover_view};
 use super::{
     State,
     blocks::Owner,
-    clickable::{DISABLED, clickable},
+    clickable::{DISABLED, clickable, waiting},
     icons,
     modal::SMALL,
     theme::*,
@@ -72,11 +72,6 @@ fn drawn(c: &ControlRow) -> Drawn {
     }
 }
 
-/// Whether a press of `c` opens a menu.
-pub(super) fn opens_menu(c: &ControlRow) -> bool {
-    matches!(drawn(c), Drawn::Select | Drawn::Overflow)
-}
-
 /// One control. A link opens through the opener, a use goes to the app; the
 /// rest are dimmed. A control that waits for its app is dimmed too, without the tooltip.
 pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
@@ -87,6 +82,9 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         return choices::group(s, ctl, key, owner, t);
     }
     let (b, hover) = look(ctl, drawn, key.clone(), t);
+    if ctl.busy && drawn != Drawn::Unsupported {
+        return waiting(b).opacity(CONTROL_DISABLED_OPACITY);
+    }
     if !ctl.enabled {
         let b = clickable(b, hover, DISABLED).opacity(CONTROL_DISABLED_OPACITY);
         return if c.press.is_some() || ctl.busy {
@@ -119,7 +117,9 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         return clickable(
             b,
             hover,
-            Some(move |s: &mut State| s.use_control(Some((pane, ts.clone())), &ctl, Choice::Press)),
+            Some(move |s: &mut State| {
+                s.use_control(Some((pane, ts.clone())), &key, &ctl, Choice::Press);
+            }),
         )
         .press_on_return();
     }
@@ -162,19 +162,23 @@ fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
         ControlStyle::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
         ControlStyle::Danger => (t.danger, Color::WHITE, t.hover_send),
     };
-    let base = row().key(key).role("button").radius(SMALL.radius);
+    let base = row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .radius(SMALL.radius);
     let words = |weight: f32, color: Color| {
         text(label.clone())
             .font(TextStyle::new(SMALL.font, weight).lh(SMALL.font * 1.3))
             .color(color)
             .truncate()
+            .help_when_truncated(label.clone())
             .min_w(0.0)
             .shrink()
     };
     let select = matches!(drawn, Drawn::Select | Drawn::Popover | Drawn::Picker);
     let b = if drawn == Drawn::Overflow {
-        base.label(label.clone())
-            .size(SMALL.h, SMALL.h)
+        base.size(SMALL.h, SMALL.h)
             .fill(t.pane_bg)
             .border(CONTROL_BORDER, t.composer_border)
             .center()
@@ -220,10 +224,11 @@ fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
 
 impl State {
     /// Sends `choice` of `control`, after its confirm when it has one. The choice it has already
-    /// asks and sends nothing.
+    /// asks and sends nothing. `anchor` is the key of the control's element.
     fn use_control(
         &mut self,
-        owner: Option<(super::Pane, String)>,
+        owner: PendingOwner,
+        anchor: &str,
         control: &Control,
         choice: Choice,
     ) {
@@ -238,12 +243,43 @@ impl State {
             Some(c) => {
                 self.confirm_use = Some(PendingUse {
                     owner,
+                    anchor: anchor.to_string(),
+                    stamp: Some(stamp),
                     confirm: c.clone(),
                     command,
                     cancel: None,
                 });
             }
             None => self.command(command),
+        }
+    }
+}
+
+/// Closes core's menu, sending its picks or not.
+fn close_menu(send: bool, confirmed: bool) -> Command {
+    Command::CloseControlMenu { send, confirmed }
+}
+
+impl State {
+    /// Every popover, picker, menu and confirm of an app's control goes, not closed by the user:
+    /// nothing is sent and core's menu closes too.
+    pub(super) fn drop_app_popups(&mut self) {
+        self.drop_control_popover();
+        self.app_picker.open = None;
+        self.drop_app_confirm();
+        self.menu.take_if(|m| m.is_block_menu());
+    }
+
+    pub(super) fn drop_control_popover(&mut self) {
+        if self.control_popover.take().is_some() {
+            self.command(close_menu(false, false));
+        }
+    }
+
+    /// Also the confirm's Cancel.
+    pub(super) fn drop_app_confirm(&mut self) {
+        if let Some(c) = self.confirm_use.take().and_then(|p| p.cancel) {
+            self.command(c);
         }
     }
 }

@@ -3,6 +3,7 @@
 use super::input::{Input, InputKind, Part, control_id};
 use super::stack::Dialog;
 use super::validate::{BLOCKED, UNSUPPORTED, blocked, filled};
+use crate::interact::control::Kind;
 use crate::interact::control::{Control, control};
 use crate::interact::uses::Controls;
 use crate::interact::{Choice, ControlId, Place, elements};
@@ -236,7 +237,13 @@ fn drawn(d: &Dialog, e: &ElementRecord, index: usize, names: &impl NameLookup, t
 fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow {
     let choice = i.choice(&d.held);
     let field = match &i.kind {
-        InputKind::Element(e) => InputField::Control(Box::new(drawn(d, e, 0, names, tz))),
+        InputKind::Element(e) => {
+            let mut c = drawn(d, e, 0, names, tz);
+            if matches!(c.kind, Kind::Checkboxes | Kind::Radios) {
+                c.label = label(&i.label, names);
+            }
+            InputField::Control(Box::new(c))
+        }
         InputKind::Unsupported => InputField::Unsupported(UNSUPPORTED),
         InputKind::Text {
             input,

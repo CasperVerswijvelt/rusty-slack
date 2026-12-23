@@ -256,6 +256,11 @@ async fn closing_sends_a_control_with_a_confirm_only_once_confirmed() {
         toggle(&r, "a").await;
         close(&r, true, confirmed).await;
         assert_eq!(r.s.presses.lock().unwrap().len(), usize::from(confirmed));
+        // Unasked, the menu stays for the confirm; Cancel closes it.
+        if !confirmed {
+            assert!(menu(&r).asking);
+            close(&r, false, false).await;
+        }
     }
     assert_eq!(sent(&r), ["a"]);
 }
