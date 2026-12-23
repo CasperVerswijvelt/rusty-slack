@@ -143,3 +143,39 @@ fn the_saved_choice_is_on_the_first_frame() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// Drags over the newest message and counts the background pixels the highlight changed.
+fn highlighted(rt: &mut Runtime<State>) -> usize {
+    let (_, r) = support::message_rows(rt).pop().expect("a message");
+    rt.pointer_move(2.0, 2.0);
+    settle(rt);
+    let (_, before) = pixels(rt, "pane");
+    let y = r[1] + r[3] - 14.0;
+    rt.pointer_down(r[0] + 80.0, y);
+    rt.pointer_move(r[0] + r[2] - 10.0, y);
+    rt.pointer_up(r[0] + r[2] - 10.0, y);
+    rt.pointer_move(2.0, 2.0);
+    settle(rt);
+    assert!(rt.selected_text().is_some_and(|s| !s.is_empty()));
+    let (_, after) = pixels(rt, "pane");
+    let bg = pane(rt);
+    before
+        .chunks(4)
+        .zip(after.chunks(4))
+        .filter(|(b, a)| {
+            b[..3] == bg && b[..3].iter().zip(&a[..3]).any(|(b, a)| b.abs_diff(*a) > 25)
+        })
+        .count()
+}
+
+#[test]
+fn selected_message_text_shows_under_a_forced_choice() {
+    for (appearance, system_dark) in [("dark", false), ("light", true)] {
+        let mut rt = prefs(demo_state(), system_dark);
+        pick(&mut rt, appearance);
+        support::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        settle(&mut rt);
+        let n = highlighted(&mut rt);
+        assert!(n > 200, "{appearance:?}: {n}");
+    }
+}

@@ -41,6 +41,7 @@ impl Inline {
             .color(t.text_body)
             .wrap_anywhere()
             .selectable(true)
+            .selection_color(t.text_selection)
             .data(words);
         if !quoted && !this.links.is_empty() {
             for l in this.links {
@@ -181,6 +182,7 @@ fn build<'a>(
                                 body.font(font)
                                     .color(t.text_body)
                                     .selectable(true)
+                                    .selection_color(t.text_selection)
                                     .data(Words(code.to_string())),
                             ),
                         ),
