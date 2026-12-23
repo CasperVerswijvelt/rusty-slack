@@ -95,6 +95,7 @@ pub fn info(id: &str, name: &str, creator: &str) -> ConversationInfo {
         id: id.into(),
         name: name.into(),
         is_member: true,
+        user: None,
         creator: Some(creator.into()),
         created: Some(1_779_019_200),
         topic: ConversationNote {

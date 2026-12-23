@@ -345,3 +345,29 @@ pub fn settle(core: &Core, rx: &Receiver<()>) {
     core.send(Command::OpenChannel("C2".into()));
     wait_for(core, rx, |v| v.selected.as_deref() == Some("C2"));
 }
+
+pub fn blank_info() -> slack_api::ConversationInfo {
+    let note = || slack_api::ConversationNote {
+        value: String::new(),
+        creator: None,
+        last_set: None,
+    };
+    slack_api::ConversationInfo {
+        id: String::new(),
+        name: String::new(),
+        is_private: false,
+        is_general: false,
+        is_archived: false,
+        is_member: false,
+        is_im: false,
+        is_mpim: false,
+        is_org_mandatory: false,
+        is_starred: false,
+        creator: None,
+        user: None,
+        created: None,
+        topic: note(),
+        purpose: note(),
+        num_members: None,
+    }
+}

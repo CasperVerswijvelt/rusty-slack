@@ -15,6 +15,7 @@ mod gifs;
 mod history;
 mod later;
 mod launch;
+mod link_open;
 mod mute;
 mod new_message;
 mod notify;

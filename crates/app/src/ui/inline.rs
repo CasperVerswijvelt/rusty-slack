@@ -40,10 +40,8 @@ impl Inline {
             for l in this.links {
                 e = e.link(l);
             }
-            // The link id is the address.
-            e = e.on_link(|_: &mut State, url, tx| {
-                let _ = tx.open_url(url);
-            });
+            // The link id is the address, or a mention's (`slack_core::route_link`).
+            e = e.on_link(State::follow_link);
         }
         for (range, name, px) in this.images {
             // The bytes stay for selection, copy and search; the label names it for readers.
@@ -173,6 +171,7 @@ pub(super) fn content<'a>(
             }
             // Yours keeps the yellow highlight; anyone else's gets the link tint.
             Span::UserMention {
+                id,
                 name,
                 is_self,
                 style,
@@ -185,7 +184,9 @@ pub(super) fn content<'a>(
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("@{name}"), *style, bg, t)
+                let start = cur.text.len();
+                mention(&mut cur, format!("@{name}"), *style, bg, t);
+                press(&mut cur, start, slack_core::user_link(id), t);
             }
             Span::Broadcast { name, style } => {
                 let bg = if flash {
@@ -197,13 +198,15 @@ pub(super) fn content<'a>(
                 };
                 mention(&mut cur, format!("@{name}"), *style, bg, t)
             }
-            Span::ChannelMention { name, style, .. } => {
+            Span::ChannelMention { id, name, style } => {
                 let bg = if flash {
                     t.mention_flash
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("#{name}"), *style, bg, t)
+                let start = cur.text.len();
+                mention(&mut cur, format!("#{name}"), *style, bg, t);
+                press(&mut cur, start, slack_core::channel_link(id), t);
             }
             Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
                 Some(px) => {
@@ -241,6 +244,13 @@ fn styled(mut r: Run, style: slack_core::TextStyle, t: &Theme) -> Run {
         r = r.color(t.text_tertiary);
     }
     r
+}
+
+/// Makes the text from `start` to the end a link with id `id`, underlined on hover.
+fn press(cur: &mut Inline, start: usize, id: String, t: &Theme) {
+    let link = Link::new(start..cur.text.len(), id);
+    cur.links
+        .push(link.hover(LinkPaint::new().underline(t.link)));
 }
 
 fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {

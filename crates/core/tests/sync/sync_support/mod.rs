@@ -109,6 +109,8 @@ pub struct Fake {
     pub full: HashMap<String, Vec<Message>>,
     /// `history_range` calls on `full` channels as "channel oldest latest inclusive limit".
     pub range_calls: Arc<Mutex<Vec<String>>>,
+    /// `conversations.info` by channel; a channel not listed is `channel_not_found`.
+    pub infos: HashMap<String, slack_api::ConversationInfo>,
     /// `history_range` fails for these channels.
     pub range_errors: HashSet<String>,
     /// Each `conversation_history` call takes the next entry, if any: it waits for the
@@ -194,6 +196,17 @@ pub async fn http_error() -> slack_api::Error {
 }
 
 impl SlackSource for Fake {
+    async fn conversation_info(
+        &self,
+        channel: &str,
+    ) -> slack_api::Result<slack_api::ConversationInfo> {
+        self.infos
+            .get(channel)
+            .cloned()
+            .ok_or_else(|| slack_api::Error::Slack {
+                code: "channel_not_found".into(),
+            })
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         if let Some(g) = &self.auth_gate {
             g.acquire().await.unwrap().forget();
@@ -598,6 +611,7 @@ pub fn fake(auth: AuthResult) -> Fake {
         searches_done: Arc::default(),
         full: HashMap::new(),
         range_calls: Arc::default(),
+        infos: HashMap::new(),
         range_errors: HashSet::new(),
         history_queue: Arc::default(),
         history_done: Arc::default(),

@@ -34,6 +34,7 @@ mod icons;
 mod jump;
 mod keys;
 mod link_dialog;
+mod links;
 mod media;
 mod menu;
 mod message_actions;

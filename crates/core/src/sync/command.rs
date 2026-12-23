@@ -9,6 +9,14 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     OpenChannel(String),
+    /// A mention of a channel or a message link was clicked ([`crate::route_link`]). Opens
+    /// `channel`, also one the sidebar lacks; with `ts`, jumps to that message as
+    /// [`Command::JumpToMessage`]. A conversation Slack does not show you says so in a toast.
+    OpenLinked {
+        channel: String,
+        ts: Option<String>,
+        thread_ts: Option<String>,
+    },
     /// Sync again, then refetch the selected conversation.
     Refresh,
     /// Load the page before the oldest shown message, when `has_older`.
