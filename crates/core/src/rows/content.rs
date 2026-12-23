@@ -297,7 +297,7 @@ fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> Option<ImagePreview> {
     })
 }
 
-fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
+pub(crate) fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
     if t.mrkdwn {
         parse_mrkdwn(&t.text, names)
     } else {
@@ -315,7 +315,7 @@ fn plain_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
 }
 
 /// `text` as one string with its standard emoji; a custom one, which is an image, stays `:name:`.
-fn label(text: &BlockTextRecord, names: &impl NameLookup) -> String {
+pub(crate) fn label(text: &BlockTextRecord, names: &impl NameLookup) -> String {
     plain_spans(text, names)
         .into_iter()
         .map(|s| match s {
@@ -336,7 +336,7 @@ fn accessory(i: &BlockImageRecord) -> Option<MediaKey> {
 
 /// The URL a control opens, as parsed. Only web and mail links are live: any other scheme could
 /// start something on this machine.
-fn link_target(url: &str) -> Option<String> {
+pub(crate) fn link_target(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     CONTROL_SCHEMES
         .contains(&parsed.scheme())

@@ -55,6 +55,7 @@ Interface: `block_action(&BlockAction)`, `block_suggestions(..) -> Vec<OptionGro
 Tests (mock server): each request's exact form for each container and call; a 429 with `Retry-After: 1` gives one request only, for action, submit and close; `Debug` and error text carry no token, client token or state; each submit reply; both events; an event with a missing view falls back to its id.
 
 ### T4 Message actions in core and demo. Model: opus
+- [x] T4a: choices, view data and builders in core `interact/`, nothing sent yet.
 Files: new `crates/core/src/interact/{mod,control,action,options}.rs`, new `crates/core/src/sync/interact.rs`, `rows.rs`, `rows/content.rs`, `source.rs`, `sync/command.rs`, `sync/slash.rs` (share code), new `crates/core/src/demo/apps.rs`, `demo/slack/mod.rs`.
 Interface: `ControlId` (conversation, ts, attachment, block, action), `Choice { Press, Option, Options, User(s), Conversation(s), Channel(s), Date, Time, DateTime, Text }`, view data `Control { id, kind, label, selected, options, confirm, state: Idle|Busy|Failed, enabled }`; `Command::{UseControl { id, rev, choice }, SearchControlOptions { id, query }}`; option rows ready to draw. Pure builders `action_json(element, choice)` and `state_values(elements, choices)` used by messages and dialogs alike. A `RowKey` part so a busy row redraws, only that row.
 Demo: a channel with one message per control family, block and legacy, and one that fails, one that never answers, one with confirm. A press edits the message to say what was chosen.
@@ -138,3 +139,12 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T3b: in both events the nested view's fields win over the event's. `view_id` falls back to the view's or event's `id`.
 - T3b: `Debug` of a view, submit, close, reply and event shows structure only, no ids or texts. `private_metadata`, `callback_id`, `hash`, `state` are not read.
 - T3b: `_x_reason` is not sent, as in T3a. `dispatch_action_config` of a text input is not read yet: T7 needs it to know when typing is sent.
+- T4a: public types are reached as `slack_core::interact::...`: `Choice` is taken at the crate root. `allow(dead_code)` on the module goes once T4b and T6 use it.
+- T4a: `Choice` has list variants only (`Options`, `Users`, ...); a single menu takes exactly one entry. An `OptionKey` is a position: own, initial, or search number plus index.
+- T4a: `Choice` prints only its kind in Debug, not just for text (R11).
+- T4a: an overflow item with a `url` sends nothing, as a link button (decision 4).
+- T4a: an attachment's bot gets the message's `app_id` only when it is the same bot. Controls of forwarded attachments have no app.
+- T4a: a legacy action without `callback_id`, and clearing a legacy menu, send nothing: neither shape is known.
+- T4a: a held option that is gone makes the whole state `None`, so nothing is sent. A repeated block id in two attachments: the entry of the used control's attachment counts.
+- T4a: a button's action also copies `third_party_auth`, as in the captures. The table leaves it out.
+- T4a: a time a clock change skips is an error, one that comes twice is the earlier.
