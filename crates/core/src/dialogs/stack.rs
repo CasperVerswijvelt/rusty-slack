@@ -446,7 +446,7 @@ impl Dialogs {
     /// The app's answer to a submit. False, and nothing changes, when that dialog is closed or
     /// no longer waits for this answer.
     pub(crate) fn submitted(&mut self, number: u64, reply: SubmitReply) -> bool {
-        let Some(i) = self.waiting(number) else {
+        let Some(i) = self.settle(number) else {
             return false;
         };
         let d = &mut self.stack[i];
@@ -460,8 +460,8 @@ impl Dialogs {
             // An event since the submit has a newer view than this answer.
             SubmitReply::Update(_) if d.changed => {}
             SubmitReply::Update(view) => {
-                // A view asked for since the submit is newer than this answer.
-                let fetching = d.fetching.filter(|n| *n > number && d.id == view.id);
+                // A view still on its way was asked for since the submit: it is newer.
+                let fetching = d.fetching.filter(|_| d.id == view.id);
                 d.id = view.id.clone();
                 d.adopt(Body::new(*view));
                 d.fetching = fetching;
@@ -478,7 +478,7 @@ impl Dialogs {
 
     /// The submit got no usable answer: the dialog and its input stay.
     pub(crate) fn failed(&mut self, number: u64, text: &str) -> bool {
-        let Some(i) = self.waiting(number) else {
+        let Some(i) = self.settle(number) else {
             return false;
         };
         self.stack[i].phase = Phase::Failed(text.into());
@@ -543,10 +543,14 @@ impl Dialogs {
         self.stack.iter_mut().find(|d| d.id == id)
     }
 
-    fn waiting(&self, number: u64) -> Option<usize> {
-        self.stack
-            .iter()
-            .position(|d| d.phase == Phase::Submitting && d.submit == number)
+    /// The dialog that waits for the outcome of submit `number`. A view asked for before that
+    /// submit is older than its outcome, so it is no longer waited for.
+    fn settle(&mut self, number: u64) -> Option<usize> {
+        let waits = |d: &Dialog| d.phase == Phase::Submitting && d.submit == number;
+        let i = self.stack.iter().position(waits)?;
+        let d = &mut self.stack[i];
+        d.fetching = d.fetching.filter(|n| *n > number);
+        Some(i)
     }
 
     /// Puts a dialog on top; false when there are too many. One that is open already, told of
