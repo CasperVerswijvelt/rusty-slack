@@ -3,12 +3,12 @@
 
 mod support;
 
-use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::State;
+use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
 use slack_core::dialogs::view_data::{DialogRow, InputField, Phase};
 use slack_core::interact::Choice;
 use slack_core::{BlockRow, Command, MessageRow};
-use support::dialog::{dialog, field, open_on, publish, runtime, wake};
+use support::dialog::{dialog, field, open, open_on, publish, runtime, wake};
 use support::{
     count, demo_state, focused_key, has_key, info, press, settle, topmost_in, type_text,
 };
@@ -311,4 +311,36 @@ fn an_optional_menu_picker_and_radios_can_be_emptied() {
     assert!(!has_key(&rt, &clear));
     assert_eq!(chosen(&rt).last(), Some(&Choice::Cleared));
     assert_eq!(focused_key(&rt), Some(format!("{travel}-option-0")));
+}
+
+#[test]
+fn a_date_and_time_keeps_its_button_in_the_smallest_window() {
+    let size = (732.0, 540.0);
+    let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
+    rt.frame(0.0);
+    wake(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    open(&mut rt, "dialog-controls");
+    // Its box mid window: the popover fits neither below nor above it.
+    let doors = field(&rt, "doors-open");
+    rt.update(|_, tx| tx.scroll_into_view(doors.clone()));
+    settle(&mut rt);
+    let y = info(&rt, &doors).expect("shown").rect[1];
+    rt.wheel(size.0 / 2.0, size.1 / 2.0, 210.0 - y);
+    settle(&mut rt);
+    let y = info(&rt, &doors).expect("shown").rect[1];
+    assert!((180.0..240.0).contains(&y), "the box is at {y}");
+    rt.click(&doors);
+    shown(&mut rt, "app-picker-set");
+    let rect = |key: &str| info(&rt, key).expect("shown").rect;
+    let (picker, set) = (rect("app-picker"), rect("app-picker-set"));
+    assert!(
+        picker[1] + picker[3] <= size.1,
+        "{picker:?} leaves the window"
+    );
+    assert!(
+        set[1] + set[3] <= picker[1] + picker[3],
+        "{set:?} is cut off by {picker:?}"
+    );
 }

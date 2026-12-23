@@ -35,6 +35,8 @@ impl<T: Into<String>> From<T> for Typed {
 pub struct DialogView {
     /// The same for as long as this dialog is open.
     pub key: u64,
+    /// Changes when the app replaces what is in it.
+    pub rev: u64,
     pub title: String,
     /// The label of the submit button. `None`: there is none.
     pub submit: Option<String>,
@@ -159,6 +161,7 @@ pub(super) fn view(
     }
     DialogView {
         key: d.key,
+        rev: d.rev,
         title: text(&d.body.title)
             .or_else(|| app.map(|a| a.name.clone()))
             .unwrap_or_else(|| "App".into()),

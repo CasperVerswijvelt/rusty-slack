@@ -42,6 +42,8 @@ pub(super) struct Dialog {
     /// By block id.
     pub errors: BTreeMap<String, String>,
     pub phase: Phase,
+    /// Counts the views taken in place of the one before.
+    pub rev: u64,
     /// `body` is the view, not only what its event announced.
     pub loaded: bool,
     /// The number of the last fetch, while it is on its way.
@@ -581,6 +583,7 @@ impl Dialogs {
                 false => Phase::Loading,
             },
             loaded,
+            rev: 0,
             fetching: None,
             submit: 0,
             changed: false,
@@ -595,6 +598,7 @@ impl Dialog {
     /// Takes a new view. What the user put in stays where block and action are the same.
     fn adopt(&mut self, body: Body) {
         self.held = self.body.carry(&self.held, &body);
+        self.rev += 1;
         self.body = body;
         self.errors.clear();
         self.loaded = true;

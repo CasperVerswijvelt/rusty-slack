@@ -1,9 +1,10 @@
 //! The dialog's surface: a header that stays, a body that scrolls and a footer that stays.
 
 use super::fields::{error_line, row_view};
-use super::{State, can_submit};
+use super::{State, can_submit, content_id};
 use crate::ui::{
-    avatar, bounds, clickable::clickable, empty, icons, keys::primary, modal, theme::*,
+    avatar, bounds, clickable::clickable, empty, icons, keys::primary, modal, motion::Motion,
+    switcher::fade_through, theme::*,
 };
 use rune::{El, Key, KeyEvent, TextStyle, Tx, col, icon, row, spacer, text};
 use slack_core::dialogs::view_data::{DialogView, Phase};
@@ -21,6 +22,9 @@ pub(in crate::ui) fn view(s: &State, t: &Theme) -> Option<El> {
         .w(MODAL_W)
         .radius(MODAL_RADIUS)
         .fill(t.pane_bg)
+        // Its height eases; what is on its way out stays inside.
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .clip_rounded(MODAL_RADIUS)
         .border(z(0.8), t.popup_ring)
         .shadow(18.0, 48.0, t.modal_shadow)
         // Cmd+Return submits from any field, before the field sees the Return.
@@ -31,10 +35,19 @@ pub(in crate::ui) fn view(s: &State, t: &Theme) -> Option<El> {
             }
             submits
         })
-        .child(header(s, d, t))
-        .child(body(s, d, t))
-        .children(failure(d, t))
-        .child(footer(d, t));
+        // What is there when it opens comes in with the panel.
+        .child(
+            col()
+                .key("app-dialog-parts")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .mount_whole()
+                .child(part(head_id(d), header(s, d, t)))
+                .child(body(s, d, t).shrink().min_h(0.0))
+                .children(failure(d, t))
+                .child(part(foot_id(d), footer(d, t))),
+        );
     Some(modal::layer(
         "app-dialog-scrim",
         None,
@@ -43,6 +56,22 @@ pub(in crate::ui) fn view(s: &State, t: &Theme) -> Option<El> {
         surface,
         move |s: &mut State| s.dialog_close(key, false),
     ))
+}
+
+/// The header or the footer: it swaps when what it says changes, and follows the panel's height.
+fn part(id: String, content: El) -> El {
+    fade_through(id, content)
+        .w_full()
+        .frame_motion(Motion::size(Motion::MEDIUM))
+}
+
+fn head_id(d: &DialogView) -> String {
+    format!("app-dialog-head-{}-{}", d.key, d.title)
+}
+
+fn foot_id(d: &DialogView) -> String {
+    let submit = d.submit.as_deref().unwrap_or_default();
+    format!("app-dialog-foot-{}-{submit}-{}", d.key, d.close)
 }
 
 /// A square glyph button of the header. The fields keep the focus a modal gives.
@@ -118,14 +147,16 @@ fn header(s: &State, d: &DialogView, t: &Theme) -> El {
 
 fn body(s: &State, d: &DialogView, t: &Theme) -> El {
     let mut list = col()
-        .key(format!("app-dialog-body-{}", d.key))
         .w_full()
         .gap(z(12.0))
         .px(MODAL_PAD_X)
         // Room for the focus ring of the first and last field.
-        .py(z(2.0));
+        .py(z(2.0))
+        // A swap fades what holds it, not each thing in it.
+        .mount_whole();
     if let Some(e) = &d.error {
-        list = list.child(error_line("app-dialog-error", e, t));
+        let error = error_line("app-dialog-error", e, t);
+        list = list.child(fade_through("app-dialog-error", error).w_full());
     }
     if d.phase == Phase::Loading && d.rows.is_empty() {
         list = list.child(col().w_full().py(z(48.0)).items_center().child(empty::line(
@@ -140,7 +171,21 @@ fn body(s: &State, d: &DialogView, t: &Theme) -> El {
     if d.phase == Phase::Submitting {
         list = list.focusable(true).autofocus().no_focus_ring();
     }
-    bounds::scrolling(list)
+    // One scroll position per dialog of a stack, kept across its updates.
+    let scroll = col()
+        .key(format!("app-dialog-body-{}", d.key))
+        .w_full()
+        .mount_whole()
+        .child(fade_through(content_id(d), col().w_full().child(list)).w_full());
+    fade_through(
+        format!("app-dialog-scroll-{}", d.key),
+        col()
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .child(bounds::scrolling(scroll)),
+    )
+    .w_full()
 }
 
 /// Why the last submit or load failed, above the buttons so it is seen wherever the body is.
@@ -149,7 +194,8 @@ fn failure(d: &DialogView, t: &Theme) -> Option<El> {
         return None;
     };
     let line = error_line("app-dialog-failed", why, t);
-    Some(col().w_full().px(MODAL_PAD_X).pt(z(9.6)).child(line))
+    let line = col().w_full().px(MODAL_PAD_X).pt(z(9.6)).child(line);
+    Some(part("app-dialog-failed-line".into(), line))
 }
 
 fn footer(d: &DialogView, t: &Theme) -> El {

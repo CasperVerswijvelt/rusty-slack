@@ -431,6 +431,7 @@ impl State {
         let fold_seq = self.fold_seq;
         self.refresh();
         self.dialog_focus(tx);
+        let dialog_moved = self.dialog_moved(&before_view, tx);
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
@@ -490,6 +491,7 @@ impl State {
             || self.modal_kinds() != modals
             || list_swapped
             || menu_swapped
+            || dialog_moved
             || gifs_swapped
             || saved.is_some()
         {

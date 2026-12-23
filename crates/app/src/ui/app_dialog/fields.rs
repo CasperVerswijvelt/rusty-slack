@@ -8,6 +8,8 @@ use crate::ui::{
     clickable::{DISABLED, clickable, waiting},
     controls::{self, choice_group},
     form_modal, icons,
+    motion::Motion,
+    switcher::fade_through,
     theme::*,
 };
 use rune::{
@@ -39,7 +41,12 @@ fn control_key(d: &DialogView, c: &Control, place: &str) -> String {
     }
 }
 
+/// A row, gliding to its place when an error line or other content above it changes height.
 pub(super) fn row_view(s: &State, d: &DialogView, r: &DialogRow, i: usize, t: &Theme) -> El {
+    row_content(s, d, r, i, t).frame_motion(Motion::size(Motion::MEDIUM))
+}
+
+fn row_content(s: &State, d: &DialogView, r: &DialogRow, i: usize, t: &Theme) -> El {
     // Only rows without state are keyed by their place.
     let place = format!("app-dialog-{}-row-{i}", d.key);
     match r {
@@ -150,12 +157,10 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
             }
             _ => None,
         })
-        .children(
-            input
-                .error
-                .as_ref()
-                .map(|e| error_line(format!("{key}-error"), e, t)),
-        )
+        .children(input.error.as_ref().map(|e| {
+            let id = format!("{key}-error");
+            fade_through(id.clone(), error_line(id, e, t)).w_full()
+        }))
         .children(input.hint.as_ref().map(|h| {
             text(h.clone())
                 .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
@@ -198,7 +203,10 @@ fn text_box(
             .on_edit_opt(edit_access_opt(move |s: &mut State| {
                 s.app_dialog.fields.get_mut(&edit_id).map(|f| &mut f.edit)
             }))
-            .on_input_change(move |s: &mut State, _: &mut Tx| s.dialog_typed(&typed_id))
+            .on_input_change(move |s: &mut State, tx: &mut Tx| {
+                tx.instant();
+                s.dialog_typed(&typed_id);
+            })
             // A focused field would take Escape to blur.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
                 let closes = ev.key == Key::Escape && ev.mods == Mods::NONE;
@@ -339,5 +347,5 @@ fn clear_link(c: &Control, key: &str, t: &Theme) -> El {
         Some(move |s: &mut State, tx: &mut Tx| s.dialog_clear(&anchor, &first, &c, tx)),
     )
     .press_on_return();
-    row().w_full().child(link)
+    fade_through(format!("{key}-clear-slot"), row().w_full().child(link)).w_full()
 }

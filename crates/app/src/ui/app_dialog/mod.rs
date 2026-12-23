@@ -30,6 +30,7 @@ pub(super) fn stands(next: &ViewState, anchor: &str, stamp: Option<Stamp>) -> bo
 }
 
 use super::edit_flow::Return;
+use super::motion::Motion;
 use super::{Pane, State};
 use rune::{TextEdit, Tx};
 use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, Phase};
@@ -100,6 +101,27 @@ fn element_key(d: &DialogView, id: &ControlId) -> String {
         ControlKey::Block { block, action } => format!("app-dialog-{}-{block}-{action}", d.key),
         other => format!("app-dialog-{}-{other:?}", d.key),
     }
+}
+
+/// What the body shows: another one fades through (a late load, an update). Each dialog of a
+/// stack swaps as a whole.
+fn content_id(d: &DialogView) -> String {
+    let loading = d.phase == Phase::Loading && d.rows.is_empty();
+    format!("app-dialog-content-{}-{loading}-{}", d.key, d.rev)
+}
+
+/// What in the dialog eases when it changes: its content and its error lines.
+fn moving(d: &DialogView) -> (String, Vec<String>) {
+    let errors = d.rows.iter().filter_map(|row| match row {
+        DialogRow::Input(input) => input.error.clone(),
+        _ => None,
+    });
+    let failed = match &d.phase {
+        Phase::Failed(why) => Some(why.clone()),
+        _ => None,
+    };
+    let errors = errors.chain(d.error.clone()).chain(failed).collect();
+    (content_id(d), errors)
 }
 
 /// The field to focus: its id and the element that takes the focus. With `id`, that field's.
@@ -210,6 +232,26 @@ impl State {
         }
     }
 
+    /// Whether the commit of a wake-up that took a new view must ask to animate: the dialog's
+    /// content or an error changed. What lands while the dialog is appearing comes in with it.
+    /// An update keeps the focus on the text field that had it.
+    pub(super) fn dialog_moved(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        let Some(d) = self.view.dialog.as_deref() else {
+            return false;
+        };
+        let Some(was) = before.dialog.as_deref() else {
+            self.list_opened = tx.clock();
+            return false;
+        };
+        if was.key == d.key && content_id(was) != content_id(d) && self.app_dialog.focus.is_none() {
+            let mut fields = self.app_dialog.fields.iter();
+            if let Some((id, _)) = fields.find(|(_, f)| f.edit.focused) {
+                tx.focus(element_key(d, id), true);
+            }
+        }
+        moving(was) != moving(d) && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64()
+    }
+
     fn dialog_typed(&mut self, id: &ControlId) {
         let Some(f) = self.app_dialog.fields.get_mut(id) else {
             return;
@@ -239,6 +281,12 @@ impl State {
 
     fn dialog_close(&mut self, key: u64, all: bool) {
         self.command(Command::CloseDialog { key, all });
+    }
+
+    /// What a wake-up asks after `before`. For tests that publish a view themselves.
+    #[cfg(feature = "test-support")]
+    pub fn dialog_moved_from(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        self.dialog_moved(before, tx)
     }
 
     /// The text and caret of the open dialog's text field in block `block`.

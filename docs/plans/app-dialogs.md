@@ -49,7 +49,7 @@ Tests: typing sends `SetDialogText` and a view that lands meanwhile keeps the te
 Acceptance: the ten pictures, compared by script inside the dialog's rectangle (size, position, and pixel difference reported per picture), differences explained; the long form and the minimum window size looked at.
 
 ### D2 Everything in it works
-- [ ] Menus (single, searched, multi), date and time pickers, checkboxes, radios, buttons, link buttons, overflow, confirm, all from a dialog, over its scrim, closed with it. Stack: Back, x. A demo button in `#app-controls` that opens the form (it was left out before), one that opens a second dialog on top, one form that holds every control family. Motion (default 11). Clear (R12).
+- [x] Menus (single, searched, multi), date and time pickers, checkboxes, radios, buttons, link buttons, overflow, confirm, all from a dialog, over its scrim, closed with it. Stack: Back, x. A demo button in `#app-controls` that opens the form (it was left out before), one that opens a second dialog on top, one form that holds every control family. Motion (default 11). Clear (R12).
 Tests: one flow test: press the demo button, fill in, pick from a menu, submit, a field error, change, submit, closed, and the message says what was sent; Escape closes a menu before the dialog; a menu open when its dialog goes away closes without sending; default 8.
 Acceptance: snaps of every popover over the dialog, light and dark; no clipped popover at the minimum window size.
 
@@ -79,7 +79,10 @@ Preflight (these win over the text above):
 - R18 `intake.rs` and `state.rs` are near 800 lines: logic lives in `app_dialog/`, only calls there.
 - D0: demo ids `dialog-long`, `dialog-message`, `dialog-controls` ("Add a guest" opens the second), `dialog-second` (on the form), `dialog-no-load`. "Book a room" is the last message of #app-controls.
 - D0: the app passes "reports" to `choices::group` as `InputRow::reports` for a field and true outside one.
-- D1: `open_control_menu` and `owned_by` take an optional owner; `control()` still needs one (R3, D2). `app_dialog/fields.rs` `outside()` draws controls outside fields, with link buttons and overflow disabled, until D2 uses `controls::control`.
+- D1: `open_control_menu` and `owned_by` take an optional owner; `control()` still needs one (R3, D2).
 - D1: a dialog first met mid submit focuses its body, and the first field once it takes input.
 - D1: the form and errors pictures are 18 px (9 pt) taller than the mockup code renders (b14d524, rebuilt: same rectangles as the screen). Other differences from the pictures: the title uses Lato Black, added since; the errors screen focuses the field with the error (default 4).
 - D1: never build another checkout into this worktree's `target`: workspace crates share names there and stale ones pass as fresh.
+- D2: a control outside a field is drawn and works as in a message, with no owner. What it opens stands as long as `app_dialog::stands` finds its control.
+- D2: `DialogView.rev` counts the app's replacements: R7's content id is key, loading, rev. Each dialog of a stack has its own scroll viewport and the content swaps inside it. The list that fades in mounts whole, so only the swap moves.
+- D2: the date and time popover scrolls its calendar and times where the window is short, and "Set" stays (messages too).
