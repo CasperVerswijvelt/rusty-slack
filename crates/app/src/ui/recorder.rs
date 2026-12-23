@@ -4,6 +4,7 @@
 
 mod devices;
 mod kept;
+mod send;
 
 pub(crate) use devices::RecorderMic;
 pub use devices::{Devices, FakeDevices, MicCapture};
@@ -18,6 +19,7 @@ use slack_core::record::{
     RecordTarget, RecordView, RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags, SignOutNote,
     UNSUPPORTED_HELP, capture_event, enough_space, new_id, recorder_shown,
 };
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -56,6 +58,8 @@ type Answers = Arc<Mutex<Vec<(String, RecordTarget, MicPermission)>>>;
 #[derive(Default)]
 pub(super) struct Recordings {
     records: Records,
+    /// The recordings whose last send went to the channel too.
+    broadcast: HashSet<String>,
     /// `None` while recording is off.
     kit: Option<Kit>,
     /// This system cannot record.
@@ -201,14 +205,16 @@ impl State {
             )
     }
 
-    /// Send and Enter of composer `id` go, where the composer alone says `composer_can`.
-    pub(super) fn record_can_send(&self, composer: &str, composer_can: bool) -> bool {
-        // A finished recording is not sent yet, so on its own it turns nothing on.
-        composer_can
-            && self
-                .recordings
-                .records
-                .can_send(&self.record_target(composer), composer_can)
+    /// Send and Enter of `composer` go: core decides from its attached `files`, its text and
+    /// its recording.
+    pub(super) fn record_can_send(
+        &self,
+        composer: &str,
+        files: Option<bool>,
+        has_text: bool,
+    ) -> bool {
+        let target = self.record_target(composer);
+        self.recordings.records.can_send(&target, files, has_text)
     }
 
     pub(super) fn record_can_schedule(&self, composer: &str, composer_can: bool) -> bool {
@@ -318,6 +324,11 @@ impl State {
             return;
         }
         let target = self.record_target(composer);
+        // Core keeps what it uploaded of a send that failed.
+        let failed = matches!(self.phase_of(&target), Some(RecordPhase::Failed(_)));
+        if failed && event == RecordEvent::Discard {
+            self.command(slack_core::Command::DiscardRecording { id: id.to_string() });
+        }
         self.record_step(&target, id, event, tx);
     }
 
@@ -606,7 +617,7 @@ impl State {
             window_hidden: !tx.window_visible(),
             ..ScreenFlags::default()
         };
-        let restored = self.take_restored();
+        let restored = self.take_restored() | self.take_recording_outcomes(tx);
         let moved = self.record_sync(clock, known, tx);
         self.say_kept(tx);
         moved || restored

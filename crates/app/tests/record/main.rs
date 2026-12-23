@@ -6,6 +6,7 @@ mod clip_rig;
 mod devices;
 mod kept;
 mod play;
+mod send;
 mod stops;
 #[path = "../support/mod.rs"]
 mod support;

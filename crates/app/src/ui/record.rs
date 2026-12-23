@@ -40,6 +40,7 @@ pub(super) fn panel(s: &State, t: &Theme, pane: Pane, composer: &str) -> El {
         .items_start()
         .gap(CARD_GAP)
         .child(card)
+        .children(progress(s, t, pane, composer, &view))
         .children(view.note.clone().map(|note| {
             text(note)
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
@@ -116,6 +117,10 @@ fn card(
                 .child(stop(t, (pre, composer), view)),
         ),
         P::Preview | P::Sending | P::Failed(_) => {
+            let name = match view.phase {
+                P::Failed(_) => "failed",
+                _ => "preview",
+            };
             // A recording without levels (restored after a crash) shows a flat line.
             let flat = [0.0; 32];
             let heights: &[f32] = if view.preview_bars.is_empty() {
@@ -129,12 +134,43 @@ fn card(
                 .focusable(true);
             let playable = !matches!(view.phase, P::Sending);
             let card = preview(s, t, shell, pane, view, heights, playable);
-            ("preview", card.child(bin))
+            (name, card.child(bin))
         }
         P::Refused(fault) => (
             "refused",
             refused(s, t, shell, (pre, composer), view, fault),
         ),
+    }
+}
+
+/// Under a recording that is being sent, or was not: how that goes, and Retry.
+fn progress(s: &State, t: &Theme, pane: Pane, composer: &str, view: &RecordView) -> Option<El> {
+    let line = |words: String, color: Color| {
+        text(words)
+            .font(TextStyle::new(SECONDARY_FONT, 400.0))
+            .color(color)
+            .w_full()
+            .wrap()
+    };
+    match &view.phase {
+        RecordPhase::Sending => Some(line("Sending".into(), t.text_secondary)),
+        RecordPhase::Failed(why) => {
+            // Another file here may hold the send back.
+            let free = s.record_can_send(composer, s.files_gate(composer), false);
+            let id = view.id.clone();
+            let retry = move |s: &mut State, tx: &mut Tx| s.resend_recording(pane, &id, tx);
+            let key = format!("{}record-retry", pane.prefix());
+            let button = card_button(key, "Retry", t, free.then_some(retry));
+            Some(
+                col()
+                    .w_full()
+                    .items_start()
+                    .gap(CARD_GAP)
+                    .child(line(why.clone(), t.danger))
+                    .child(button.press_on_return()),
+            )
+        }
+        _ => None,
     }
 }
 
@@ -287,11 +323,10 @@ fn discard(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
         &icons::TRASH,
         t.text_secondary,
     );
-    clickable(
-        b,
-        t.hover_pane,
-        Some(send(composer, &view.id, RecordEvent::Discard)),
-    )
+    // Not while it is being sent.
+    let action = (view.phase != RecordPhase::Sending)
+        .then(|| send(composer, &view.id, RecordEvent::Discard));
+    clickable(b, t.hover_pane, action)
 }
 
 fn stop(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {

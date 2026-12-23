@@ -76,11 +76,11 @@ fn build(
     // With files pending the files decide (failed or sending ones block it); text may go along.
     let files = pending_files::has_files(v, &id);
     let has_text = !doc_from_edit(edit).is_empty();
-    let can_send = match s.new_msg.as_ref().filter(|_| new) {
-        Some(n) => n.can_send(v),
-        None => s.files_gate(&id).unwrap_or(has_text),
+    let (gate, has) = match s.new_msg.as_ref().filter(|_| new) {
+        Some(n) => (None, n.can_send(v)),
+        None => (s.files_gate(&id), has_text),
     };
-    let can_send = s.record_can_send(&id, can_send);
+    let can_send = s.record_can_send(&id, gate, has);
     // Scheduling is text only (D22): not with files pending, not before there is a place to send.
     let can_schedule = s.record_can_schedule(&id, !new && !files && has_text);
     // A recording counts as a file.

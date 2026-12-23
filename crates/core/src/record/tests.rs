@@ -226,6 +226,28 @@ fn a_composer_with_a_recording_takes_no_second_one() {
 }
 
 #[test]
+fn attached_files_that_cannot_go_hold_the_recording_back() {
+    let t = target("C1");
+    assert!(preview().can_send(&t, Some(true), false));
+    assert!(!preview().can_send(&t, Some(false), true));
+    assert!(!recording().can_send(&t, Some(true), true));
+}
+
+#[test]
+fn a_send_whose_core_is_gone_is_a_preview_again() {
+    let mut r = preview();
+    r.step("a", RecordEvent::Send);
+    r.release_sends("T2");
+    assert_eq!(phase(&r), Some(RecordPhase::Sending));
+    r.release_sends("T1");
+    assert_eq!(phase(&r), Some(RecordPhase::Preview));
+    // Only a send is released.
+    let mut r = recording();
+    r.release_sends("T1");
+    assert_eq!(phase(&r), Some(RecordPhase::Recording));
+}
+
+#[test]
 fn send_and_schedule_are_gated_by_the_recording() {
     let cases = [
         (Records::default(), [false, true], true),
@@ -236,7 +258,8 @@ fn send_and_schedule_are_gated_by_the_recording() {
     ];
     for (r, send, schedule) in cases {
         let t = target("C1");
-        assert_eq!([r.can_send(&t, false), r.can_send(&t, true)], send);
+        let text = [false, true].map(|has_text| r.can_send(&t, None, has_text));
+        assert_eq!(text, send);
         assert_eq!(r.can_schedule(&t, true), schedule);
         assert!(!r.can_schedule(&t, false));
     }

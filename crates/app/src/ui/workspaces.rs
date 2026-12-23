@@ -49,7 +49,9 @@ impl State {
         };
         let i = match at {
             Some(i) => {
-                self.forget_clips(&self.workspaces[i].view.team_id.clone());
+                let team = self.workspaces[i].view.team_id.clone();
+                self.forget_clips(&team);
+                self.release_sends(&team);
                 self.workspaces[i] = ws;
                 i
             }
@@ -135,6 +137,7 @@ impl State {
     pub(super) fn remove_workspace(&mut self, i: usize) {
         self.forget_clips(&self.workspaces[i].view.team_id.clone());
         let gone = self.workspaces.remove(i);
+        self.release_sends(&gone.view.team_id);
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;

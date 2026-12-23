@@ -37,7 +37,7 @@ fn start(state: State, dir: &Path) -> Runtime<State> {
     rig_on(state, Box::new(FakeDevices::default()), dir)
 }
 
-fn two_workspaces() -> State {
+pub fn two_workspaces() -> State {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     state
@@ -279,7 +279,7 @@ fn a_sign_out_that_cannot_delete_asks_again() {
 }
 
 /// No saved session: what a workspace has after it expired and its secret went.
-struct NoSessions;
+pub struct NoSessions;
 
 impl SessionStore for NoSessions {
     fn save(&self, _: &StoredSession) -> slack_auth::Result<()> {

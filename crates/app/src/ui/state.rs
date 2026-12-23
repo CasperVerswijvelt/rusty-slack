@@ -35,6 +35,8 @@ pub struct WsUi {
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
     pub(super) failed_edit_seen: u64,
+    /// The `seq` of the newest recording send taken (`ViewState::recordings_sent`).
+    pub(super) recording_seen: u64,
     /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
     /// is to be brought into view.
     pub(super) edit_reveal: Option<(Pane, String)>,
@@ -220,6 +222,7 @@ impl WsUi {
             editing: None,
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
+            recording_seen: 0,
             edit_reveal: None,
             msg_focus: None,
             hover_msg: None,

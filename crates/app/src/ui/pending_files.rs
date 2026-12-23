@@ -239,17 +239,22 @@ impl State {
             }
         }
         for (key, restored) in back {
-            // A composer not opened yet starts from its stored draft.
-            let e = self.composer_with(key, view);
-            let (focused, anchor, focus) = (e.focused, e.anchor, e.focus);
-            let own = doc_from_edit(e);
-            *e = edit_from_doc(&merge_restore_doc(&own, &restored), &view.pill_names);
-            e.focused = focused;
-            if !own.is_empty() {
-                e.set_selection(anchor, focus);
-            }
-            self.draft_edited(key);
+            self.merge_back(key, &restored, view);
         }
+    }
+
+    /// Puts unsent text back into composer `key`, keeping what was typed since.
+    pub(super) fn merge_back(&mut self, key: &str, restored: &Doc, view: &ViewState) {
+        // A composer not opened yet starts from its stored draft.
+        let e = self.composer_with(key, view);
+        let (focused, anchor, focus) = (e.focused, e.anchor, e.focus);
+        let own = doc_from_edit(e);
+        *e = edit_from_doc(&merge_restore_doc(&own, restored), &view.pill_names);
+        e.focused = focused;
+        if !own.is_empty() {
+            e.set_selection(anchor, focus);
+        }
+        self.draft_edited(key);
     }
 }
 

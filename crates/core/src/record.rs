@@ -388,13 +388,22 @@ impl Records {
         supported && restored && self.active().is_none() && self.open(target).is_none()
     }
 
-    /// Send and Enter go: a finished recording sends even where the composer alone
-    /// (`composer_can`) would not, and one still recording or sending blocks both.
-    pub fn can_send(&self, target: &RecordTarget, composer_can: bool) -> bool {
+    /// Send and Enter go. Attached `files` decide when there are any, else the text; a
+    /// finished recording needs neither, and one still recording or sending blocks both.
+    pub fn can_send(&self, target: &RecordTarget, files: Option<bool>, has_text: bool) -> bool {
         match self.open(target).map(|r| &r.phase) {
-            None => composer_can,
-            Some(RecordPhase::Preview | RecordPhase::Failed(_)) => true,
+            None => files.unwrap_or(has_text),
+            Some(RecordPhase::Preview | RecordPhase::Failed(_)) => files.unwrap_or(true),
             Some(_) => false,
+        }
+    }
+
+    /// The core that was sending for `team` is gone and will not answer: its recordings show
+    /// as previews again.
+    pub fn release_sends(&mut self, team: &str) {
+        let sending = |r: &&mut Record| r.target.team == team && r.phase == RecordPhase::Sending;
+        for record in self.list.iter_mut().filter(sending) {
+            record.phase = RecordPhase::Preview;
         }
     }
 

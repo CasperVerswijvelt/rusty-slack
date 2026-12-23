@@ -445,6 +445,8 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
         self.refresh();
+        // Also with no window to draw: what was sent must not come back at the next launch.
+        self.take_recording_outcomes(tx);
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);

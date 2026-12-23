@@ -243,7 +243,7 @@ Files: `sync/command.rs`, new `sync/recording.rs`, `sync/uploads.rs` (`send`, `a
 Since #119 a message carries GIFs or files, not both (`uploads::MIXED`), and a recording is a file. Default: with GIFs in the strip `SendRecording` answers failed with that text, and the recording and the GIFs both stay. Test: `a_recording_next_to_gifs_is_refused_and_kept`.
 Tests (mock server): `a_recording_uploads_only_on_send`; `a_failed_upload_keeps_the_text_and_leaves_no_strip_item`; `retry_reuses_the_upload_and_never_posts_twice`; `every_refused_send_reports_failed`; `a_second_send_while_one_runs_keeps_the_recording`; `a_reply_also_sent_to_channel_reports_sent_only_when_shared`.
 
-### [ ] A5b2. Send as a file, app (25 min)
+### [x] A5b2. Send as a file, app (25 min)
 Files: `ui/composer.rs`, `ui/commands.rs` (`submit`), `ui/intake.rs` (read outcomes), `ui/recorder.rs`, `tests/record.rs`.
 `submit` sends a recording with empty text; a leading `/` goes as text. Only success deletes the files. Discard after a failure also sends `DiscardRecording`. Outcomes and text: see A5b1, Built.
 Tests: `enter_sends_a_recording_without_text`; `success_reports_sent_then_the_files_are_deleted`; `a_failed_send_shows_retry_and_keeps_the_file`; `quit_during_send_restores_the_preview`; `a_replaced_core_returns_sending_to_preview`.
