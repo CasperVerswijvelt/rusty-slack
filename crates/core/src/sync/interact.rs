@@ -4,7 +4,7 @@
 use super::serve::Ctx;
 use crate::interact::action::{action_json, legacy_payload, message_state};
 use crate::interact::uses::{drawn, same_choice};
-use crate::interact::{Choice, ControlId, Field, Place, Stamp, app_ref};
+use crate::interact::{Choice, ControlId, Field, Place, Stamp};
 use crate::model::Model;
 use crate::source::SlackSource;
 use slack_api::{AppRef, AttachmentAction, BlockAction, Container, ElementValue, Error, Result};
@@ -101,6 +101,9 @@ pub(super) fn use_control<S: SlackSource + 'static>(
             return;
         }
         let started = begin(&mut m, &id, stamp, choice);
+        if let Some(menu) = m.uses.menu.as_mut().filter(|menu| menu.id == id) {
+            menu.open = false;
+        }
         // Also when refused: the row then shows what is there.
         m.redraw(&conversation, &ts);
         started
@@ -165,13 +168,15 @@ fn begin(m: &mut Model, id: &ControlId, stamp: Stamp, choice: Choice) -> Option<
             return None;
         }
         h.choice = Some(choice.clone());
+        if let Some(menu) = &m.uses.menu
+            && (&menu.id, menu.stamp) == (id, stamp)
+        {
+            menu.hand_over(h);
+        }
+        h.tidy();
         found = h.found.clone();
     }
-    let mut app = app_ref(&rec, id.attachment, &m.team_key())?;
-    if app.app_id.is_none() {
-        let bot = m.slash.bots.get(&app.bot_id);
-        app.app_id = bot.and_then(|b| b.app_id.clone());
-    }
+    let app = m.app_of(&rec, id.attachment)?;
     let call = if e.info()?.legacy.is_some() {
         let author = rec
             .user

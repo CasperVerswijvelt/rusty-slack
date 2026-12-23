@@ -53,6 +53,11 @@ fn options(list: Vec<ElementOption>) -> Vec<ElementOptionRecord> {
     list.into_iter().map(option).collect()
 }
 
+/// The options an app suggested, as records.
+pub(super) fn option_groups(groups: Vec<OptionGroup>) -> Vec<OptionGroupRecord> {
+    groups.into_iter().map(group).collect()
+}
+
 fn group(g: OptionGroup) -> OptionGroupRecord {
     OptionGroupRecord {
         label: g.label.map(text),

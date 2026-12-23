@@ -17,7 +17,7 @@ use slack_store::{
 };
 
 pub(crate) const LINKS: &str = "CDEMOLNK";
-const BOT: &str = "UDEMO16";
+pub(super) const BOT: &str = "UDEMO16";
 
 fn text(t: &str) -> BlockTextRecord {
     BlockTextRecord {
@@ -270,8 +270,8 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     out
 }
 
-/// An alert as a monitoring app posts it: links that work, controls that do not. Its blocks are
-/// Slack's own JSON, so its controls are read like real ones.
+/// An alert as a monitoring app posts it, with links and controls. Its blocks are Slack's own
+/// JSON, so its controls are read like real ones; `demo/apps.rs` answers them.
 fn alert(end: i64) -> MessageRecord {
     let plain = |t: &str| json!({"type": "plain_text", "text": t});
     let mrkdwn = |t: &str| json!({"type": "mrkdwn", "text": t});

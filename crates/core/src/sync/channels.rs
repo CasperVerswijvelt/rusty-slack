@@ -381,28 +381,31 @@ fn create<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, name: String, private: bo
     });
 }
 
-/// The people matching `query` among the cached and loaded users (D13). The cache is read once
-/// per picker, and again when users change.
+/// Reads the cached users for a people search: once per picker, and again when users change.
+pub(super) fn load_known<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let users_gen = {
+        let m = ctx.model.lock().unwrap();
+        let users_gen = m.users.generation;
+        if m.channels.known.as_ref().is_some_and(|k| k.0 == users_gen) {
+            return;
+        }
+        users_gen
+    };
+    let users = ctx.store.lock().unwrap().known_users().unwrap_or_default();
+    ctx.model.lock().unwrap().channels.known = Some((users_gen, users));
+}
+
+/// The people matching `query` among the cached and loaded users (D13).
 fn people<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     query: &str,
     keep: impl FnOnce(&mut crate::model::Model, Vec<UserRecord>),
 ) {
-    let read = {
-        let m = ctx.model.lock().unwrap();
-        let users_gen = m.users.generation;
-        let fresh = m.channels.known.as_ref().is_some_and(|k| k.0 == users_gen);
-        (!query.trim().is_empty() && !fresh).then_some(users_gen)
-    };
-    let cached = read.map(|users_gen| {
-        let users = ctx.store.lock().unwrap().known_users().unwrap_or_default();
-        (users_gen, users)
-    });
+    if !query.trim().is_empty() {
+        load_known(ctx);
+    }
     {
         let mut m = ctx.model.lock().unwrap();
-        if cached.is_some() {
-            m.channels.known = cached;
-        }
         let known = m.channels.known.as_ref().map_or(&[][..], |k| &k.1[..]);
         let mut all: HashMap<&str, &UserRecord> =
             known.iter().map(|u| (u.id.as_str(), u)).collect();

@@ -17,7 +17,8 @@ pub enum Kind {
         /// The most choices a multi menu takes.
         max: Option<u32>,
         /// Set when its options are searched for: the typed characters a search needs. Else
-        /// they are in [`Control::groups`].
+        /// they are in [`Control::groups`]. Both open with
+        /// [`crate::Command::SearchControlOptions`].
         search: Option<u32>,
     },
     Overflow,
@@ -248,9 +249,14 @@ fn selected(
         .choice
         .clone()
         .or_else(|| Field::Element(e).initial())?;
-    let channels = |ids: &[String]| -> Vec<String> {
+    // The menu's label where the name is not known, as of a channel you are not in.
+    let named = |ids: &[String], name: &dyn Fn(&str) -> Option<String>| -> Vec<String> {
         ids.iter()
-            .map(|id| names.channel(id).unwrap_or_else(|| id.clone()))
+            .map(|id| {
+                name(id)
+                    .or_else(|| held.labels.get(id).cloned())
+                    .unwrap_or_else(|| id.clone())
+            })
             .collect()
     };
     let texts: Vec<String> = match &choice {
@@ -258,11 +264,10 @@ fn selected(
             .iter()
             .filter_map(|k| Some(label(&option(e, *k, &held.found)?.text, names)))
             .collect(),
-        Choice::Users(ids) => ids
-            .iter()
-            .map(|id| names.user(id).unwrap_or_else(|| id.clone()))
-            .collect(),
-        Choice::Conversations(ids) | Choice::Channels(ids) => channels(ids),
+        Choice::Users(ids) => named(ids, &|id| names.user(id)),
+        Choice::Conversations(ids) | Choice::Channels(ids) => {
+            named(ids, &|id| names.conversation(id))
+        }
         Choice::Date(d) => vec![time::date_text(*d)],
         Choice::Time(t) => vec![time::time_text(*t)],
         Choice::DateTime(t) => vec![time::date_time_text(*t, tz)],

@@ -57,7 +57,7 @@ Tests (mock server): each request's exact form for each container and call; a 42
 ### T4 Message actions in core and demo. Model: opus
 - [x] T4a: choices, view data and builders in core `interact/`, nothing sent yet.
 - [x] T4b: sending and state for ordinary messages. `interact/uses.rs`, `sync/interact.rs`.
-- [ ] T4c: option search, demo.
+- [x] T4c: option search, demo. `interact/{menu,options}.rs`, `model/menu.rs`, `sync/options.rs`, `demo/apps.rs`.
 Files: new `crates/core/src/interact/{mod,control,action,options}.rs`, new `crates/core/src/sync/interact.rs`, `rows.rs`, `rows/content.rs`, `source.rs`, `sync/command.rs`, `sync/slash.rs` (share code), new `crates/core/src/demo/apps.rs`, `demo/slack/mod.rs`.
 Interface: `ControlId` (conversation, ts, attachment, block, action), `Choice { Press, Option, Options, User(s), Conversation(s), Channel(s), Date, Time, DateTime, Text }`, view data `Control { id, kind, label, selected, options, confirm, state: Idle|Busy|Failed, enabled }`; `Command::{UseControl { id, rev, choice }, SearchControlOptions { id, query }}`; option rows ready to draw. Pure builders `action_json(element, choice)` and `state_values(elements, choices)` used by messages and dialogs alike. A `RowKey` part so a busy row redraws, only that row.
 Demo: a channel with one message per control family, block and legacy, and one that fails, one that never answers, one with confirm. A press edits the message to say what was chosen.
@@ -160,3 +160,13 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T4b: `bot_user_id` of a legacy action is the message's author when that is the bot's user.
 - T4b: sent tokens are in `Uses::tokens` with their time, kept 10 s. Slash command tokens are not in it yet (T7).
 - T4b: a legacy action without `callback_id` is disabled.
+- T4c: one menu is open at a time: `ViewState::control_menu`. `SearchControlOptions` opens it, `CloseControlMenu` or a use closes it, and so does a change of its control.
+- T4c: the picks of an open multi menu live in core (`ToggleControlOption`). The UI sends `OpenMenu.choice` once on close, when `changed` (decision 5).
+- T4c: a closed menu keeps its options until the next one opens, so `UseControl` may follow the close.
+- T4c: an option a later search finds again gets the key it has as choice or pick: same `value` or same raw JSON.
+- T4c: typing rests 200 ms before a search. The empty query of an opening menu goes at once.
+- T4c: a users menu offers you, but no bots or closed accounts. People come from the cache, then from edge `users/search`.
+- T4c: a conversations menu lists conversations that exist, no people without a DM. `exclude_external` is not applied: core does not know which are shared.
+- T4c: channels come from the public channel list the browser loads, once per run. Lists show 50 rows of each source at most.
+- T4c: the menu of a dialog needs only its target: `Model::menu_target` and `menu_stands` answer `None` for `Place::View` until T7.
+- T4c: demo `#app-controls` (`CDEMOAPP`). The app's edit keeps the choice as the element's initial one and ends with a line that says what was chosen. The #links alert answers the same way.

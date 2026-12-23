@@ -2,9 +2,12 @@
 
 mod ac;
 mod fetch;
+mod menu;
 mod messages;
 mod unread;
 mod view;
+
+pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
@@ -463,6 +466,7 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
 /// then real name, then handle; `None` when nothing is known.
 pub(crate) struct Names<'a> {
     users: &'a Users,
+    convs: &'a [ConversationRecord],
     channels: HashMap<&'a str, &'a str>,
     emoji: &'a CustomEmoji,
     me: Option<&'a str>,
@@ -483,6 +487,7 @@ impl<'a> Names<'a> {
             .collect();
         Self {
             users,
+            convs,
             channels,
             emoji,
             me,
@@ -510,6 +515,10 @@ impl NameLookup for Names<'_> {
     }
     fn channel(&self, id: &str) -> Option<String> {
         self.channels.get(id).map(|s| s.to_string())
+    }
+    fn conversation(&self, id: &str) -> Option<String> {
+        let c = self.convs.iter().find(|c| c.id == id)?;
+        Some(crate::view::conversation_name(c, self)).filter(|n| !n.is_empty())
     }
     fn real_name(&self, id: &str) -> Option<String> {
         Some(self.users.get(id)?.real_name.clone()).filter(|s| !s.is_empty())

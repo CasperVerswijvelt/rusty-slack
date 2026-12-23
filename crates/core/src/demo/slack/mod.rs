@@ -362,9 +362,29 @@ impl SlackSource for DemoSource {
         Ok(super::slash::giphy_bot())
     }
     async fn block_action(&self, action: &slack_api::BlockAction) -> slack_api::Result<()> {
-        let event = super::slash::giphy_pressed(action).ok_or(slack_api::Error::Unsupported)?;
-        self.emit(event);
-        Ok(())
+        if let Some(event) = super::slash::giphy_pressed(action) {
+            self.emit(event);
+            return Ok(());
+        }
+        self.app_used(action).await
+    }
+    async fn attachment_action(
+        &self,
+        action: &slack_api::AttachmentAction,
+    ) -> slack_api::Result<()> {
+        self.legacy_app_used(action).await
+    }
+    async fn block_suggestions(
+        &self,
+        s: &slack_api::BlockSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.app_suggests(s).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        s: &slack_api::AttachmentSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.legacy_app_suggests(s).await
     }
     async fn chat_share_message(
         &self,

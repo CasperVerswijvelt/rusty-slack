@@ -5,7 +5,9 @@
 use super::{Choice, ControlId, Field, Found, Held, HeldChoices, message_controls, option, time};
 use serde_json::{Map, Value, json};
 use slack_api::ElementValue;
-use slack_store::{ElementRecord, MessageRecord, PickerKindRecord, SelectSourceRecord};
+use slack_store::{
+    ElementRecord, LegacyIdsRecord, MessageRecord, PickerKindRecord, SelectSourceRecord,
+};
 
 /// The fields an element's action copies when the element has them.
 fn copied(kind: &str) -> &'static [&'static str] {
@@ -286,6 +288,24 @@ pub(crate) fn legacy_payload(
         "is_ephemeral": false,
         "message_ts": m.ts,
         "prompt_app_install": false,
+    });
+    Some(ElementValue(payload.to_string()))
+}
+
+/// The `payload` of `chat.attachmentSuggestion` for `query` typed in a legacy menu of `m`.
+pub(crate) fn legacy_suggestion(
+    m: &MessageRecord,
+    menu: &LegacyIdsRecord,
+    query: &str,
+) -> Option<ElementValue> {
+    let payload = json!({
+        "name": menu.name,
+        "value": query,
+        "attachment_id": menu.attachment_id.to_string(),
+        "callback_id": menu.callback_id.as_ref()?,
+        "channel_id": m.channel,
+        "is_ephemeral": false,
+        "message_ts": m.ts,
     });
     Some(ElementValue(payload.to_string()))
 }

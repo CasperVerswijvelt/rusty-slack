@@ -6,8 +6,9 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, back, bookmarks, channels, details, dnd, files, interact, later, notify, pins,
-    profile, read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
+    ac, activity, back, bookmarks, channels, details, dnd, files, interact, later, notify, options,
+    pins, profile, read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads,
+    views,
 };
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::demo;
@@ -386,7 +387,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::SearchControlOptions { .. }
             | Command::ToggleControlOption { .. }
-            | Command::CloseControlMenu => {}
+            | Command::CloseControlMenu => options::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),

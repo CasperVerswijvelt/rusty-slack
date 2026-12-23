@@ -121,6 +121,12 @@ pub struct Shared {
     pub press_gate: tokio::sync::Mutex<()>,
     /// A press fails with this code (`invalid_auth` is a dead session, `stalled` a timeout).
     pub press_error: Mutex<Option<&'static str>>,
+    /// The query of each search in an external menu; `suggest_gates` holds the coming ones,
+    /// `false` fails it. An app with the options Alpha, Alder and Beta answers.
+    pub suggest_calls: Mutex<Vec<String>>,
+    pub suggest_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
+    /// What `conversations.list` answers, on one page; empty is unsupported.
+    pub browse: Mutex<Vec<slack_api::ChannelInfo>>,
     /// `bots.info` never answers.
     pub bot_hangs: std::sync::atomic::AtomicBool,
     pub command_response: Mutex<Option<String>>,
@@ -129,30 +135,6 @@ pub struct Shared {
     pub calls: Mutex<Vec<String>>,
     /// (text, emoji, expiration) of each status write.
     pub status_calls: Mutex<Vec<(String, String, i64)>>,
-}
-
-/// One `chat.command`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CommandCall {
-    pub channel: String,
-    pub command: String,
-    pub disp: String,
-    pub args: Option<Vec<RichTextBlock>>,
-    pub thread_ts: Option<String>,
-    pub client_token: String,
-}
-
-/// (channel, blocks, thread) of one `chat.scheduleMessage` of blocks.
-pub type SchedBlocks = (String, Vec<RichTextBlock>, Option<String>);
-
-/// One `chat.postMessage` of blocks.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BlockPost {
-    pub channel: String,
-    pub blocks: Vec<RichTextBlock>,
-    pub client_msg_id: String,
-    pub thread_ts: Option<String>,
-    pub broadcast: bool,
 }
 
 impl Shared {
@@ -694,6 +676,33 @@ impl SlackSource for Fake {
         self.s.legacy_presses.lock().unwrap().push(press.clone());
         self.pressed().await
     }
+    async fn block_suggestions(
+        &self,
+        s: &slack_api::BlockSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.suggest(&s.query.0).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        s: &slack_api::AttachmentSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        let payload: serde_json::Value = serde_json::from_str(&s.payload.0).unwrap();
+        self.suggest(payload["value"].as_str().unwrap()).await
+    }
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ChannelsPage> {
+        let channels = self.s.browse.lock().unwrap().clone();
+        if channels.is_empty() {
+            return Err(slack_api::Error::Unsupported);
+        }
+        Ok(slack_api::ChannelsPage {
+            channels,
+            next_cursor: None,
+        })
+    }
     fn app_actions(&self) -> bool {
         self.s.app_actions.load(Ordering::SeqCst)
     }
@@ -737,6 +746,17 @@ impl SlackSource for Fake {
 impl Fake {
     fn log(&self, call: String) {
         self.s.calls.lock().unwrap().push(call);
+    }
+
+    async fn suggest(&self, query: &str) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.s.suggest_calls.lock().unwrap().push(query.into());
+        let gate = self.s.suggest_gates.lock().unwrap().pop_front();
+        if let Some(gate) = gate
+            && gate.await == Ok(false)
+        {
+            return Err(refused());
+        }
+        Ok(suggested(query))
     }
 
     async fn pressed(&self) -> slack_api::Result<()> {

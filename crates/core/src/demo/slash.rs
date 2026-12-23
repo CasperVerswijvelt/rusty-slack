@@ -67,6 +67,9 @@ pub(super) fn giphy_pressed(p: &BlockAction) -> Option<Event> {
     let Container::Attachment { channel, ts, .. } = &p.container else {
         return None;
     };
+    if p.app.bot_id != "BDEMOGIPHY" {
+        return None;
+    }
     let channel = channel.clone();
     // As Giphy does, a button's value names the thread.
     let action: serde_json::Value = serde_json::from_str(&p.action.0).unwrap_or_default();

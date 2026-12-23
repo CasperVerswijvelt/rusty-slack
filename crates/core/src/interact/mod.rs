@@ -4,6 +4,7 @@
 pub(crate) mod action;
 pub mod control;
 pub mod menu;
+pub(crate) mod options;
 pub mod time;
 pub(crate) mod uses;
 
@@ -180,6 +181,8 @@ pub(crate) struct Held {
     /// `None` until something is chosen: the element's initial choice counts.
     pub choice: Option<Choice>,
     pub found: Found,
+    /// What chosen people, channels and conversations are called, by id, as the menu listed them.
+    pub labels: BTreeMap<String, String>,
 }
 
 /// A text input of a dialog.

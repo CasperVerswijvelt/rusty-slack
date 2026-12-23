@@ -3,6 +3,7 @@
 
 mod ac;
 mod activity;
+mod apps;
 mod channels;
 mod decorate;
 mod details;
@@ -141,6 +142,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             let mut d = build();
             channels::extend(&mut d);
             links::extend(&mut d);
+            apps::extend(&mut d);
             d
         }
         DemoWorkspace::Second => second::build(),

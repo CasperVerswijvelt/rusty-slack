@@ -18,6 +18,7 @@ mod later;
 mod launch;
 mod mute;
 mod notify;
+mod options;
 mod pins;
 mod profile;
 mod read_marks;

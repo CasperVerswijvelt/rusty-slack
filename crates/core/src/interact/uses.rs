@@ -2,6 +2,7 @@
 //! and the client tokens sent. In memory only.
 
 use super::control::{Control, control};
+use super::options::Menu;
 use super::{
     Choice, ControlId, Held, HeldChoices, Place, Stamp, app_attachments, app_ref, message_controls,
 };
@@ -26,6 +27,10 @@ pub struct Uses {
     /// The client tokens sent within [`TOKEN_FOR`].
     pub(crate) tokens: Vec<(ClientToken, Instant)>,
     last_token: i64,
+    /// The menu opened last.
+    pub(crate) menu: Option<Menu>,
+    /// The searches in menus so far.
+    pub(crate) searches: u64,
 }
 
 #[derive(Debug)]
