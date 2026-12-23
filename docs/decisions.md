@@ -45,3 +45,6 @@
 - 2026-12-22 · The Mac menu bar icon is the app icon's hash as a template image: a dot with a clear ring for unread, a bigger one with the count beside it for mentions and direct messages · Casper's pick over a speech bubble: it matches the app icon; Windows and Linux keep the coloured app icon
 - 2026-12-22 · Cmd+K (Ctrl+K elsewhere) and the bar open one search menu that replaces the Jump to window: Cmd+K preselects the best conversation (Enter jumps), a click on the bar selects the first row (Enter searches), Cmd+K again or Esc closes it and gives the focus back; the bar shows the shortcut as a muted hint.
 - 2026-12-23 · Off macOS, Home and the More menu are Alt+1 and Alt+0 (macOS keeps Ctrl+1 and Ctrl+0) · Ctrl is the primary modifier there, so Ctrl+1 is workspace 1 and Ctrl+0 resets the zoom (#82)
+- 2026-12-23 · The reaction tooltip follows Slack, but without the white tile behind the emoji · Casper's call
+- 2026-12-23 · Lato Black is embedded too, for unread sidebar rows and sender names (by LanderN's PR #117) · weight 900 was measured on the official Linux client; about 0.7 MB more binary
+- 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play

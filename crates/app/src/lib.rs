@@ -15,3 +15,13 @@ pub use slack_core::system_tz;
 /// The app's identity: bundle id on macOS, AppUserModelID on Windows, tray id and
 /// single-instance lock (Linux's window class and desktop entry are `rusty-slack`).
 pub const APP_ID: &str = "be.verswijvelt.rusty-slack";
+
+/// The embedded Lato faces (OFL, `assets/fonts/OFL.txt`): the app, the tests and the benchmark
+/// all load this list.
+pub const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/Lato-Regular.ttf"),
+    include_bytes!("../assets/fonts/Lato-Bold.ttf"),
+    include_bytes!("../assets/fonts/Lato-Black.ttf"),
+    include_bytes!("../assets/fonts/Lato-Italic.ttf"),
+    include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
+];

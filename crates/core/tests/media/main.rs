@@ -2,6 +2,7 @@
 
 mod media_support;
 
+mod clips;
 mod downloads;
 mod loader;
 mod open;

@@ -7,7 +7,8 @@ use rusty_slack::ui::State;
 use slack_core::{Command, CustomEmoji, EmojiRef, ReactionRow, search_emoji};
 use std::sync::Arc;
 use support::{
-    channel, demo_state, emoji_doc, focused_key, has_text, hover, info, launch, press, settle,
+    channel, demo_state, emoji_doc, focused_key, has_key, has_text, hover, info, launch, press,
+    settle,
 };
 
 struct Rows {
@@ -32,6 +33,8 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
                 },
                 count: 2,
                 mine: true,
+                who: "ada and you".into(),
+                unnamed: false,
             },
             ReactionRow {
                 emoji: EmojiRef {
@@ -41,6 +44,8 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
                 },
                 count: 1,
                 mine: false,
+                who: "1 person".into(),
+                unnamed: true,
             },
         ];
         let reacted = reacted.ts.clone();
@@ -87,6 +92,117 @@ fn clicking_reaction_toggles_own() {
             },
         ]
     );
+}
+
+#[test]
+fn a_pill_says_who_reacted_on_hover() {
+    let (mut rt, rows) = demo_runtime();
+    let pill = |n: &str| format!("reaction-{}-{n}", rows.reacted);
+    let tip = |rt: &Runtime<State>| {
+        has_key(rt, "reaction-tip").then(|| info(rt, "reaction-tip").unwrap().label.unwrap())
+    };
+
+    // Passing over it shows and asks nothing.
+    hover(&mut rt, &pill("party_parrot"));
+    hover(&mut rt, &pill("+1"));
+    assert_eq!(tip(&rt), None);
+    settle(&mut rt);
+    assert_eq!(tip(&rt).as_deref(), Some("ada and you reacted with :+1:"));
+    assert!(rt.state.sent_commands().is_empty(), "every name is known");
+    let (at, body) = (
+        info(&rt, &pill("+1")).unwrap().rect,
+        info(&rt, "reaction-tip").unwrap().rect,
+    );
+    assert!(body[1] + body[3] < at[1], "above the pill");
+
+    // A name core lacks is asked for.
+    hover(&mut rt, &pill("party_parrot"));
+    settle(&mut rt);
+    assert_eq!(
+        tip(&rt).as_deref(),
+        Some("1 person reacted with :party_parrot:")
+    );
+    let ask = Command::NameReactors {
+        channel: channel(&rt),
+        ts: rows.reacted.clone(),
+        name: "party_parrot".into(),
+    };
+    assert_eq!(rt.state.sent_commands(), [ask]);
+
+    // A press hides it, and so does leaving.
+    rt.click(&pill("party_parrot"));
+    settle(&mut rt);
+    assert_eq!(tip(&rt), None);
+    // Many names wrap.
+    rt.state.edit_view(|v| {
+        let m = v.messages.iter_mut().find(|m| m.ts == rows.reacted);
+        Arc::make_mut(m.unwrap()).reactions[0].who = "Grace Hopper, ".repeat(10);
+    });
+    hover(&mut rt, &pill("+1"));
+    settle(&mut rt);
+    let long = info(&rt, "reaction-tip").unwrap().rect;
+    assert!(long[2] <= 200.5 && long[3] > body[3] + 50.0, "{long:?}");
+    rt.pointer_move(1.0, 1.0);
+    settle(&mut rt);
+    assert_eq!(tip(&rt), None);
+}
+
+#[test]
+fn a_tooltip_without_room_above_goes_below_with_its_arrow() {
+    let (mut rt, _) = demo_runtime();
+    rt.state.edit_view(|v| {
+        let reactions = v.messages.last().unwrap().reactions.clone();
+        for m in &mut v.messages {
+            let m = Arc::make_mut(m);
+            m.reactions = reactions.clone();
+            m.reactions[0].who = "Grace Hopper, ".repeat(9);
+        }
+    });
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    let top = info(&rt, "message-list").unwrap().rect[1];
+    let pill = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.rect[1] > top)
+        .filter_map(|e| {
+            e.key
+                .filter(|k| k.starts_with("reaction-") && k.ends_with("-+1"))
+        })
+        .min_by(|a, b| {
+            let y = |k: &str| info(&rt, k).unwrap().rect[1];
+            y(a).total_cmp(&y(b))
+        })
+        .unwrap();
+    hover(&mut rt, &pill);
+    settle(&mut rt);
+    let rect = |k: &str| info(&rt, k).unwrap().rect;
+    let (pill, body, arrow) = (
+        rect(&pill),
+        rect("reaction-tip"),
+        rect("reaction-tip-arrow"),
+    );
+    let below = pill[1] + pill[3];
+    assert!(body[1] > below, "{body:?} {pill:?}");
+    assert!(arrow[1] > below && arrow[1] < body[1], "{arrow:?} {body:?}");
+}
+
+#[test]
+fn a_tooltip_does_not_wait_in_another_workspace() {
+    let (mut rt, rows) = demo_runtime();
+    rt.state.add_second_demo();
+    settle(&mut rt);
+    hover(&mut rt, &format!("reaction-{}-+1", rows.reacted));
+    settle(&mut rt);
+    assert!(has_key(&rt, "reaction-tip"));
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    assert_eq!(rt.state.workspace_teams().1, 1);
+    settle(&mut rt);
+    rt.pointer_move(1.0, 1.0);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(rt.state.workspace_teams().1, 0);
+    assert!(!has_key(&rt, "reaction-tip"));
 }
 
 #[test]

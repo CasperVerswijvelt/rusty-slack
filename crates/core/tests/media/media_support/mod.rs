@@ -33,6 +33,10 @@ pub struct Fake {
     pub files: Vec<File>,
     /// When set, `download_media` writes some bytes into `dest` and then never finishes.
     pub stall_download: bool,
+    /// As `stall_download` for these URLs only.
+    pub stall_urls: Vec<String>,
+    /// Told when a download stalls, its bytes written.
+    pub stalled: Arc<Notify>,
 }
 
 impl SlackSource for Fake {
@@ -180,8 +184,9 @@ impl SlackSource for Fake {
         allow_html: bool,
         dest: &Path,
     ) -> Result<Option<String>, MediaError> {
-        if self.stall_download {
+        if self.stall_download || self.stall_urls.iter().any(|u| u == url) {
             std::fs::write(dest, b"partial").unwrap();
+            self.stalled.notify_one();
             return std::future::pending().await;
         }
         let m = self.get_media(url, max_bytes).await?;
@@ -191,6 +196,9 @@ impl SlackSource for Fake {
             .is_some_and(|c| c.starts_with("text/html"));
         if html && !allow_html {
             return Err(MediaError::Html);
+        }
+        if m.bytes.len() > max_bytes {
+            return Err(MediaError::TooLarge { max_bytes });
         }
         std::fs::write(dest, &m.bytes).unwrap();
         Ok(m.content_type)

@@ -163,7 +163,9 @@ fn reaction_rows_mark_mine() {
                     custom: None
                 },
                 count: 3,
-                mine: true
+                mine: true,
+                who: "ann, you, and 1 other".into(),
+                unnamed: false
             },
             ReactionRow {
                 emoji: EmojiRef {
@@ -172,7 +174,9 @@ fn reaction_rows_mark_mine() {
                     custom: None
                 },
                 count: 1,
-                mine: false
+                mine: false,
+                who: "Bob B".into(),
+                unnamed: false
             },
         ]
     );
@@ -181,6 +185,39 @@ fn reaction_rows_mark_mine() {
     let ctx = RowContext::default();
     let rows = message_rows(&[msg(1, Some("U0"), "x")], &Names, chrono_tz::Tz::UTC, ctx);
     assert!(!rows[0].is_own);
+}
+
+#[test]
+fn reaction_tips_name_who_reacted() {
+    let tip = |count: u32, users: &[&str]| {
+        let mut m = msg(1000, Some("U1"), "hi");
+        m.reactions = vec![ReactionRecord {
+            name: "eyes".into(),
+            count,
+            users: users.iter().map(|u| u.to_string()).collect(),
+        }];
+        let r = rows_for(&[m], None)[0].reactions[0].clone();
+        (r.who, r.unnamed)
+    };
+    for (count, users, who, unnamed) in [
+        (1, &["U0"][..], "You (click to remove)", false),
+        (1, &["U1"], "ann", false),
+        (2, &["U0", "U1"], "You and ann", false),
+        (3, &["U1", "U2", "U0"], "ann, Bob B, and you", false),
+        (9, &["U1", "U2"], "ann, Bob B, and 7 others", false),
+        // Names not loaded yet.
+        (1, &["U9"], "1 person", true),
+        (2, &["U0", "U9"], "You and 1 other", true),
+    ] {
+        assert_eq!(tip(count, users), (who.to_string(), unnamed));
+    }
+
+    // 50 people have a name, and you always do.
+    let mut many = vec!["U1"; 55];
+    many.push("U0");
+    let (who, _) = tip(56, &many);
+    assert_eq!(who.matches("ann").count(), 50);
+    assert!(who.ends_with("ann, you, and others"), "{who}");
 }
 
 #[test]

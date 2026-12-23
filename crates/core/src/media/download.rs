@@ -5,7 +5,7 @@ use crate::model::Model;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use slack_api::is_html;
-use slack_store::Store;
+use slack_store::{FileRecord, Store};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -32,25 +32,35 @@ pub(crate) fn start<S: SlackSource + 'static>(
     ts: String,
     file_id: String,
 ) {
+    let file = find_file(ctx, &channel, &ts, &file_id);
+    start_file(ctx, file_id, file);
+}
+
+/// File `file_id` of message `ts` in `channel`, loaded or cached.
+pub(super) fn find_file<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    ts: &str,
+    file_id: &str,
+) -> Option<FileRecord> {
     let loaded = ctx
         .model
         .lock()
         .unwrap()
-        .find(&channel, &ts)
+        .find(channel, ts)
         .map(|r| r.files.clone());
     let files = loaded.or_else(|| {
-        let stored = ctx.store.lock().unwrap().message(&channel, &ts);
+        let stored = ctx.store.lock().unwrap().message(channel, ts);
         stored.ok().flatten().map(|r| r.files)
-    });
-    let file = files.and_then(|fs| fs.into_iter().find(|f| f.id == file_id));
-    start_file(ctx, file_id, file);
+    })?;
+    files.into_iter().find(|f| f.id == file_id)
 }
 
 /// Downloads `file` (file `file_id`); `None`, or no downloads folder, fails at once.
 pub(crate) fn start_file<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     file_id: String,
-    file: Option<slack_store::FileRecord>,
+    file: Option<FileRecord>,
 ) {
     let job = {
         let mut m = ctx.model.lock().unwrap();
@@ -214,17 +224,21 @@ fn part_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Removes its part file on drop unless claimed: a download task dropped mid-stream leaves no
 /// hidden file behind.
-struct PartGuard {
+pub(super) struct PartGuard {
     path: PathBuf,
     claimed: bool,
 }
 
 impl PartGuard {
-    fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         Self {
             path,
             claimed: false,
         }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// The part was handed on (`finish` removes it itself).

@@ -167,6 +167,9 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// The clip of the last [`Command::LoadClip`]; `None` before one and after
+    /// [`Command::CancelClip`]. One at a time.
+    pub clip_load: Option<crate::media::ClipLoad>,
     /// A downloads folder is set: without one every download would fail.
     pub can_download: bool,
     /// The team's custom emoji, for the picker.

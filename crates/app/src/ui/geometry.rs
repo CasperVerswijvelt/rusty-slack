@@ -321,6 +321,26 @@ pub const REACTION_EMOJI: f32 = z(12.0);
 pub const EMOJI_TEXT_IMAGE: f32 = z(17.6);
 pub const EMOJI_PILL_IMAGE: f32 = z(12.8);
 pub const REACTION_COUNT_FONT: f32 = z(9.6);
+// Reaction tooltip ("Reaction tooltip").
+pub const REACTION_TIP_W: f32 = z(160.0);
+/// With more than 9 reactions.
+pub const REACTION_TIP_WIDE_W: f32 = z(320.0);
+pub const REACTION_TIP_PAD_X: f32 = z(9.6);
+pub const REACTION_TIP_PAD_Y: f32 = z(6.4);
+pub const REACTION_TIP_RADIUS: f32 = z(6.4);
+pub const REACTION_TIP_FONT: f32 = z(10.4);
+pub const REACTION_TIP_LINE: f32 = z(13.0);
+/// Blur of the thin light edge around it.
+pub const REACTION_TIP_EDGE: f32 = 1.0;
+/// Between the pill and the tooltip; the arrow is a square turned 45 degrees on its bottom edge.
+pub const REACTION_TIP_GAP: f32 = z(6.4);
+pub const REACTION_TIP_ARROW: f32 = z(7.2);
+/// The square the emoji sits in, and the space below it.
+pub const REACTION_TIP_TILE: f32 = z(44.8);
+pub const REACTION_TIP_TILE_GAP: f32 = z(6.4);
+pub const REACTION_TIP_IMAGE: f32 = z(44.8);
+/// Font size of a standard emoji: its glyph is larger than the size, about `REACTION_TIP_IMAGE`.
+pub const REACTION_TIP_EMOJI: f32 = z(36.0);
 pub const REACTION_GAP: f32 = z(3.2);
 pub const REACTION_BAR_GAP: f32 = z(3.2);
 /// Ring 0.8 (own light, hover).

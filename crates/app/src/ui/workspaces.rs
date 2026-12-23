@@ -49,6 +49,7 @@ impl State {
         };
         let i = match at {
             Some(i) => {
+                self.forget_clips(&self.workspaces[i].view.team_id.clone());
                 self.workspaces[i] = ws;
                 i
             }
@@ -77,8 +78,11 @@ impl State {
                 self.command(Command::ScrolledAway { channel });
             }
         }
+        self.stop_clip();
         // The menu is the old workspace's: it does not wait for the way back.
         let menu_was_open = self.menu_closed();
+        // Its pill goes with the panes, and would clear the new workspace's.
+        self.reaction_tip = None;
         self.active = i;
         self.folding.clear();
         self.ws_menu = false;
@@ -125,6 +129,7 @@ impl State {
     /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
     /// its index, else the last) active and gives it the focus and read report.
     pub(super) fn remove_workspace(&mut self, i: usize) {
+        self.forget_clips(&self.workspaces[i].view.team_id.clone());
         let gone = self.workspaces.remove(i);
         self.ws_menu = false;
         self.recent_open = false;
@@ -208,6 +213,7 @@ impl State {
     pub(super) fn sign_out_confirmed(&mut self) {
         // Only the active workspace is ever asked about (`set_active` closes the confirm).
         if self.confirm_sign_out.take().is_some() {
+            self.stop_clip();
             self.command(Command::SignOut);
         }
     }

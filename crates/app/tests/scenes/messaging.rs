@@ -369,6 +369,8 @@ pub fn reactions(rt: &mut Runtime<State>) {
         },
         count,
         mine,
+        who: "Ana and Ben".into(),
+        unnamed: false,
     };
     rt.state.edit_view(|v| {
         let n = v.messages.len();
