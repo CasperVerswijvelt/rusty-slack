@@ -151,8 +151,8 @@ impl Doc {
     pub fn for_editing(mut self) -> Doc {
         let open = |line: &mut Vec<Inline>| {
             let original = normalize(line.drain(..));
-            // Sending must read the converted line back as the original: next to other text or
-            // in code, an address is no longer found whole, so the link stays.
+            // Sending must make the same of the converted line as of the original: next to other
+            // text or in code, an address is no longer found whole, so the link stays.
             let convert = |www: bool| {
                 let converted = normalize(original.iter().cloned().map(|i| match i {
                     Inline::Link {
@@ -173,7 +173,9 @@ impl Doc {
                     }
                     i => i,
                 }));
-                (normalize(converted.iter().flat_map(typed_links)) == original).then_some(converted)
+                (normalize(converted.iter().flat_map(typed_links))
+                    == normalize(original.iter().flat_map(typed_links)))
+                .then_some(converted)
             };
             // A `www.` link that would not be found again keeps no other address from opening.
             let read = convert(true).or_else(|| convert(false));

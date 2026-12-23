@@ -108,3 +108,23 @@ fn edit_opens_the_addresses_beside_a_www_link_with_text_against_it() {
     assert_eq!(back, doc(vec![www, t("'s docs: https://foo.com/a")]));
     assert_eq!(blocks_json(&back), sent);
 }
+
+/// A stored message with a `www.` address as plain text, from before sending linked it.
+#[test]
+fn edit_opens_the_addresses_beside_an_unlinked_www_one() {
+    let url = "https://foo.com/a";
+    let bare = json!({"type": "link", "url": url});
+    for (stored, typed) in [
+        (
+            json!([text("www.e.com and "), bare]),
+            format!("www.e.com and {url}"),
+        ),
+        (
+            json!([bare, text(" and www.e.com")]),
+            format!("{url} and www.e.com"),
+        ),
+    ] {
+        let back = edit_doc(&[rich(stored)[0].clone()], "");
+        assert_eq!(back, doc(vec![t(&typed)]));
+    }
+}
