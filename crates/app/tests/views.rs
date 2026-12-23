@@ -101,17 +101,24 @@ fn window_title_follows_the_main_pane() {
     );
 }
 
+/// The modifier of the Home and More keys (`ui/keys.rs`).
+const HOME_MODS: Mods = if cfg!(target_os = "macos") {
+    Mods::CTRL
+} else {
+    Mods::ALT
+};
+
 #[test]
-fn ctrl_1_opens_home() {
+fn the_home_key_opens_home() {
     let mut rt = open_threads();
     rt.state.record_commands();
-    press(&mut rt, Key::Text("1".into()), Mods::CTRL);
+    press(&mut rt, Key::Text("1".into()), HOME_MODS);
     assert_eq!(
         rt.state.sent_commands(),
         [Command::OpenView(ViewKind::Home)]
     );
     // The key reaches the app as a command chord too.
-    press(&mut rt, Key::Command('1'), Mods::CTRL);
+    press(&mut rt, Key::Command('1'), HOME_MODS);
     assert_eq!(rt.state.sent_commands().len(), 2);
     wait(&mut rt, "home", |s| shown(s).is_none());
 }
