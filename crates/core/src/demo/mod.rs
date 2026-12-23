@@ -5,6 +5,7 @@ mod ac;
 mod activity;
 mod apps;
 mod channels;
+mod clips;
 mod decorate;
 mod details;
 mod dialogs;
@@ -26,6 +27,8 @@ mod tests;
 mod uploads;
 mod views;
 
+pub use clips::remove_media;
+pub(crate) use clips::{media_dir, remove_dead_media};
 pub(crate) use decorate::{BROADCAST, decorate, fill, reaction};
 use decorate::{
     DESIGN, DESIGN_COUNT, DRAFT, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
@@ -140,6 +143,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             channels::extend(&mut d);
             links::extend(&mut d);
             apps::extend(&mut d);
+            clips::extend(&mut d);
             d
         }
         DemoWorkspace::Second => second::build(),

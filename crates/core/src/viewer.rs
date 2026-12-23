@@ -2,7 +2,7 @@
 //! and pan. The UI only draws the numbers this module gives.
 
 use crate::view::INLINE;
-use crate::{FileRow, MediaKey, Picture};
+use crate::{ClipKind, FileRow, MediaKey, Picture};
 use slack_store::FileRecord;
 
 /// The most an original may weigh to be decoded for the viewer when Slack gave no thumbnail.
@@ -96,7 +96,14 @@ pub struct ImageViewer {
     pub date: String,
     /// A Slack file can be downloaded; a picture from a link or a block cannot.
     pub downloadable: bool,
+    /// A video clip: `key` is its still frame, and it does not zoom or pan.
+    pub video: bool,
+    /// Its size in px is Slack's, not a stand-in for the player's to replace.
+    sized: bool,
 }
+
+/// The box of a video nothing told the size of.
+const VIDEO_BOX: (u32, u32) = (1280, 720);
 
 impl ImageViewer {
     /// The viewer for file `f` of the message `ts` by `sender` in `channel`. `None` when it
@@ -132,7 +139,57 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             date: String::new(),
             downloadable: true,
+            video: false,
+            sized: true,
         })
+    }
+
+    /// The viewer for video clip `f`, as [`ImageViewer::open`] is for a picture: fitted, never
+    /// past its size.
+    pub fn for_clip(
+        channel: Option<&str>,
+        ts: &str,
+        sender: &str,
+        sent: bool,
+        f: &FileRow,
+    ) -> Option<Self> {
+        let clip = f
+            .clip
+            .as_ref()
+            .filter(|c| sent && c.kind == ClipKind::Video)?;
+        let natural = clip.natural.unwrap_or(VIDEO_BOX);
+        Some(ImageViewer {
+            channel: channel?.to_string(),
+            ts: ts.to_string(),
+            file_id: f.id.clone(),
+            sender: sender.to_string(),
+            name: f.name.clone(),
+            key: clip
+                .poster
+                .as_ref()
+                .map_or_else(|| MediaKey(String::new()), |p| p.key.clone()),
+            loaded: natural,
+            original: None,
+            placeholder: None,
+            zoom: Zoom::new(natural, 1.0),
+            avatar: None,
+            avatar_emoji: None,
+            thread_ts: None,
+            permalink: f.permalink.clone(),
+            date: String::new(),
+            downloadable: true,
+            video: true,
+            sized: clip.natural.is_some(),
+        })
+    }
+
+    /// The player told its video's size: taken when Slack gave none.
+    pub fn fit_player(&mut self, natural: Option<(u32, u32)>) {
+        if let Some(n) = natural.filter(|(w, h)| !self.sized && *w > 0 && *h > 0) {
+            self.zoom = Zoom::new(n, 1.0);
+            self.loaded = n;
+            self.sized = true;
+        }
     }
 
     /// The viewer for a picture of the message `ts` (an image from an attachment or a block,
@@ -164,6 +221,8 @@ impl ImageViewer {
             permalink: None,
             date: String::new(),
             downloadable: false,
+            video: false,
+            sized: true,
         })
     }
 

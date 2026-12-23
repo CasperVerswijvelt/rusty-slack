@@ -12,6 +12,9 @@ mod channel_header;
 mod checkbox;
 mod chrome;
 mod clickable;
+mod clip_large;
+mod clip_player;
+mod clips;
 mod composer;
 mod controls;
 mod day_chip;
@@ -102,6 +105,7 @@ mod state;
 mod tray;
 mod window;
 pub use background::{on_close, on_close_request, on_quit, on_reopen};
+pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
 pub use window::{on_placement, on_visibility, on_window, poll, view};
@@ -116,8 +120,8 @@ pub(crate) enum Signin {
 
 /// Which message list a row, an edit or a menu belongs to. The root of an open thread is in both
 /// lists, so each one scopes its element keys and its edit state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pane {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pane {
     Channel,
     Thread,
 }

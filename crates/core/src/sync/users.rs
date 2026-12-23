@@ -8,8 +8,8 @@ use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_store::{
-    BotRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord,
-    ThumbRecord, UserRecord,
+    BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
+    ReactionRecord, ThumbRecord, UserRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -144,6 +144,9 @@ pub(crate) fn drop_token(url: String) -> String {
     u.into()
 }
 
+/// Slack sends about 100 waveform samples; more are not kept.
+const MAX_WAVE_SAMPLES: usize = 256;
+
 pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
     let thumbs = [
         (360, f.thumb_360, f.thumb_360_w, f.thumb_360_h),
@@ -160,7 +163,22 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
         })
     })
     .collect();
+    let clip = ClipRecord {
+        subtype: f.subtype,
+        mp4: f.mp4.map(drop_token),
+        mp4_low: f.mp4_low.map(drop_token),
+        aac: f.aac.map(drop_token),
+        duration_ms: f.duration_ms,
+        wave: (f.audio_wave_samples.unwrap_or_default().into_iter())
+            .take(MAX_WAVE_SAMPLES)
+            .map(|v| v.min(u8::MAX.into()) as u8)
+            .collect(),
+        thumb_video: f.thumb_video.map(drop_token),
+        thumb_video_w: f.thumb_video_w,
+        thumb_video_h: f.thumb_video_h,
+    };
     FileRecord {
+        clip,
         id: f.id,
         name: f.name,
         title: f.title,
@@ -321,8 +339,24 @@ mod tests {
             url_private: tok("https://files.slack.com/files-pri/T1-F1/a.png?t=xoxe-1"),
             url_private_download: tok("https://files.slack.com/a.png?t=xoxe-1&dl=1"),
             thumb_360: tok("https://files.slack.com/a_360.png?t=xoxe-1"),
+            mp4: tok("https://files.slack.com/a.mp4?t=xoxe-1"),
+            mp4_low: tok("https://files.slack.com/low.mp4?t=xoxe-1"),
+            aac: tok("https://files.slack.com/a.aac?t=xoxe-1"),
+            thumb_video: tok("https://files.slack.com/a.jpg?t=xoxe-1"),
+            audio_wave_samples: Some((0..400).collect()),
             ..slack_api::File::default()
         });
+        let clip = &f.clip;
+        assert_eq!(
+            [&clip.mp4, &clip.mp4_low, &clip.aac, &clip.thumb_video].map(|u| u.as_deref()),
+            [
+                Some("https://files.slack.com/a.mp4"),
+                Some("https://files.slack.com/low.mp4"),
+                Some("https://files.slack.com/a.aac"),
+                Some("https://files.slack.com/a.jpg"),
+            ]
+        );
+        assert_eq!((clip.wave.len(), clip.wave.last()), (256, Some(&255)));
         assert_eq!(
             f.url_private.as_deref(),
             Some("https://files.slack.com/files-pri/T1-F1/a.png")

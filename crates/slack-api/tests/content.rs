@@ -6,7 +6,7 @@ mod common;
 
 use common::{client, field, fixture, json_field, ok_body, ok_json, requests, slack_error};
 use serde_json::{Value, json};
-use slack_api::{Block, BlockText, ContextElement, Element, HistoryPage, Message, User};
+use slack_api::{Block, BlockText, ContextElement, Element, File, HistoryPage, Message, User};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -603,4 +603,72 @@ async fn delete_scheduled_sends_id() {
         field(&sent[0], "scheduled_message_id").as_deref(),
         Some("Q0SCHED1")
     );
+}
+
+// Clips.
+
+#[test]
+fn every_clip_field_is_optional() {
+    let f: File = serde_json::from_value(json!({ "id": "F1" })).unwrap();
+    assert_eq!(
+        f,
+        File {
+            id: "F1".into(),
+            ..File::default()
+        }
+    );
+    let f: File = serde_json::from_value(json!({
+        "id": "F1", "subtype": "slack_video", "mp4": "https://x/a.mp4",
+        "mp4_low": "https://x/low.mp4", "aac": "https://x/a.aac", "duration_ms": 12000,
+        "audio_wave_samples": [0, 50, 100], "thumb_video": "https://x/a.jpg",
+        "thumb_video_w": 640, "thumb_video_h": 360
+    }))
+    .unwrap();
+    assert_eq!(f.subtype.as_deref(), Some("slack_video"));
+    assert_eq!(f.mp4.as_deref(), Some("https://x/a.mp4"));
+    assert_eq!(f.mp4_low.as_deref(), Some("https://x/low.mp4"));
+    assert_eq!(f.aac.as_deref(), Some("https://x/a.aac"));
+    assert_eq!(f.duration_ms, Some(12000));
+    assert_eq!(f.audio_wave_samples, Some(vec![0, 50, 100]));
+    assert_eq!(f.thumb_video.as_deref(), Some("https://x/a.jpg"));
+    assert_eq!((f.thumb_video_w, f.thumb_video_h), (Some(640), Some(360)));
+}
+
+#[test]
+fn odd_clip_field_types_do_not_drop_the_message() {
+    for odd in [
+        json!(null),
+        json!(7.5),
+        json!(-1),
+        json!({ "a": 1 }),
+        json!([1, "x"]),
+        json!(true),
+    ] {
+        let mut file = json!({ "id": "F1", "name": "a.mp4" });
+        for key in [
+            "subtype",
+            "mp4",
+            "mp4_low",
+            "aac",
+            "duration_ms",
+            "audio_wave_samples",
+            "thumb_video",
+            "thumb_video_w",
+            "thumb_video_h",
+        ] {
+            file[key] = odd.clone();
+        }
+        let m: Message = serde_json::from_value(json!({
+            "type": "message", "ts": "1.000100", "text": "hi", "files": [file]
+        }))
+        .unwrap();
+        let want = File {
+            id: "F1".into(),
+            name: Some("a.mp4".into()),
+            ..File::default()
+        };
+        assert_eq!(m.files, Some(vec![want]), "{odd}");
+    }
+    let f: File = serde_json::from_value(json!({ "id": "F1", "mp4": "", "aac": 3 })).unwrap();
+    assert_eq!((f.mp4, f.aac), (None, None));
 }

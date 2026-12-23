@@ -24,8 +24,8 @@ fn main_demo_unchanged() {
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
     // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
-    // bot avatars `bot`, to messages (all `None`).
-    assert_eq!(digest(&all), 8_110_968_072_008_429_018);
+    // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty).
+    assert_eq!(digest(&all), 18_117_079_807_849_841_542);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -180,6 +180,79 @@ fn links_channel_has_every_kind_with_demo_media() {
     );
     assert_eq!(pictures[0].title_text().as_deref(), Some("rolling ball"));
     assert_eq!(pictures[0].natural, Some((200, 150)));
+}
+
+/// The clips of #help-desk load to disk, the one in the thread too. They have what the drawing
+/// needs, and the one that cannot play has no poster.
+#[tokio::test]
+async fn demo_clips_load_from_a_temporary_folder() {
+    use crate::{ClipKey, ClipKind, ClipLoadState, Command};
+    let d = build_for(DemoWorkspace::Main);
+    let msgs = d.messages.iter().filter(|m| m.channel == "CDEMOHLP");
+    let clips: Vec<_> = msgs.filter(|m| !m.files.is_empty()).collect();
+    assert_eq!(clips.len(), 6);
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let woken = wake.clone();
+    let main = DemoWorkspace::Main;
+    let core = crate::Core::start_demo_in_runtime(false, main, chrono_tz::UTC, move || {
+        woken.notify_one();
+    });
+    let mut seen = Vec::new();
+    for m in clips {
+        let f = &m.files[0];
+        assert_eq!(crate::sync::file_record(api_file(f.clone())), *f);
+        let row = crate::view::file_row(f).clip.expect("a clip");
+        if let Some(p) = &row.poster {
+            assert!(media::generate(&p.key.0).is_some());
+        }
+        seen.push((row.kind, row.poster.is_some(), row.wave.is_some()));
+        core.send(Command::LoadClip(ClipKey {
+            channel: m.channel.clone(),
+            ts: m.ts.clone(),
+            file_id: f.id.clone(),
+        }));
+        let path = loop {
+            let load = core.view().clip_load.clone();
+            match load.filter(|l| l.key.file_id == f.id).map(|l| l.state) {
+                Some(ClipLoadState::Ready(path)) => break path,
+                Some(ClipLoadState::Loading) | None => wake.notified().await,
+                Some(s) => panic!("{}: {s:?}", f.id),
+            }
+        };
+        assert!(path.starts_with(clips::media_dir().join("TDEMO")));
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), f.size.unwrap());
+    }
+    let (video, audio) = (ClipKind::Video, ClipKind::Audio);
+    let want = [
+        (video, true, false),
+        (video, true, false),
+        (audio, false, true),
+        (audio, false, false),
+        (video, false, false),
+        (audio, false, true),
+    ];
+    assert_eq!(seen, want);
+    crate::remove_demo_media();
+    assert!(!clips::media_dir().exists());
+}
+
+/// A killed demo's folder goes at the next start, a running one's stays.
+#[cfg(target_os = "macos")]
+#[test]
+fn clips_of_a_dead_demo_are_removed() {
+    let folder = |pid: u32| {
+        let dir = std::env::temp_dir().join(format!("rusty-slack-demo-{pid}"));
+        std::fs::create_dir_all(dir.join("TDEMO")).unwrap();
+        dir
+    };
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    child.wait().unwrap();
+    let dead = folder(child.id());
+    // The test runner started this process and waits for it.
+    let alive = folder(std::os::unix::process::parent_id());
+    clips::remove_dead_media();
+    assert!(!dead.exists() && alive.exists());
+    std::fs::remove_dir_all(&alive).unwrap();
 }
 
 /// The demo GIF is a real animation: several frames, the size its attachment reports.

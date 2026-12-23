@@ -1,5 +1,6 @@
 //! Rows ready to draw.
 
+use crate::clip::ClipRow;
 use crate::compose::{edit_doc, edit_text};
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
@@ -205,6 +206,8 @@ pub struct FileRow {
     pub full: Option<FullImage>,
     /// The file's page in the workspace (Copy link to file).
     pub permalink: Option<String>,
+    /// Set for video and audio, which play in place.
+    pub clip: Option<ClipRow>,
 }
 
 /// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.
@@ -565,6 +568,7 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         .unwrap_or_else(|| "Untitled".into());
     let size_label = f.size.map(size_label).unwrap_or_default();
     let kind_label = kind_label(f.filetype.as_deref(), f.mimetype.as_deref());
+    let clip = crate::clip::clip_row(f);
     FileRow {
         id: f.id.clone(),
         name,
@@ -575,9 +579,10 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         },
         size_label,
         kind_label: kind_label.into(),
-        preview: preview(f),
-        full: crate::viewer::full(f),
+        preview: preview(f).filter(|_| clip.is_none()),
+        full: crate::viewer::full(f).filter(|_| clip.is_none()),
         permalink: f.permalink.clone(),
+        clip,
     }
 }
 

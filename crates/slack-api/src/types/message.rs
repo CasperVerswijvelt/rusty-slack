@@ -3,8 +3,8 @@
 use serde::Deserialize;
 
 use super::{
-    Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, lenient_num, nullable,
-    opt_ts, rich_text, str_at,
+    Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, lenient_num, lenient_nums,
+    lenient_str, nullable, opt_ts, rich_text, str_at,
 };
 
 /// One page of `conversations.history` (newest message first) or of
@@ -64,8 +64,8 @@ pub struct Message {
     pub pinned_to: Vec<String>,
 }
 
-/// A file attached to a message. All but `id` may be missing; a number of
-/// the wrong type reads as missing.
+/// A file attached to a message. All but `id` may be missing; a number or
+/// clip field of the wrong type reads as missing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct File {
     pub id: String,
@@ -110,6 +110,28 @@ pub struct File {
     /// The file's page in the workspace.
     #[serde(default)]
     pub permalink: Option<String>,
+    /// `slack_audio` or `slack_video` for a clip recorded in Slack.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub subtype: Option<String>,
+    /// Transcoded video and audio.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub mp4: Option<String>,
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub mp4_low: Option<String>,
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub aac: Option<String>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub duration_ms: Option<u64>,
+    /// A voice clip's loudness over time.
+    #[serde(default, deserialize_with = "lenient_nums")]
+    pub audio_wave_samples: Option<Vec<u64>>,
+    /// A video's still frame and its size in px.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub thumb_video: Option<String>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_video_w: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_video_h: Option<u32>,
 }
 
 /// One emoji reaction on a message. `users` may hold fewer ids than `count`.

@@ -17,6 +17,7 @@ const ANIMATION_CALLS: &[&str] = &[
     ".delay(",
     ".skip_delay(",
     ".fade(",
+    "rotation(",
 ];
 
 /// Field assignments (`a.delay = 0.1`, `delay: 0.1`) whose value is a number.
@@ -142,6 +143,7 @@ fn the_rule_catches_literals() {
     assert!(bad("let d = Duration::from_millis(5);"));
     assert!(bad("x.enter_delay(0.1)"));
     assert!(bad("Curve::tween(0.25, e)"));
+    assert!(bad("LoopSpec::rotation(0.9)"));
     // Arguments rustfmt wrapped onto the next line.
     assert!(bad("Curve::tween(\n        0.3,\n        e,\n    )"));
     assert!(bad("x.exit_delay(\n    0.1,\n)"));

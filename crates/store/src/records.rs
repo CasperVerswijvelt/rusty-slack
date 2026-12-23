@@ -145,6 +145,34 @@ pub struct FileRecord {
     /// The file's page in the workspace (Copy link to file).
     #[serde(default)]
     pub permalink: Option<String>,
+    /// What playing it needs; empty for other files.
+    #[serde(default)]
+    pub clip: ClipRecord,
+}
+
+/// The video and audio fields of a file.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ClipRecord {
+    #[serde(default)]
+    pub subtype: Option<String>,
+    #[serde(default)]
+    pub mp4: Option<String>,
+    #[serde(default)]
+    pub mp4_low: Option<String>,
+    #[serde(default)]
+    pub aac: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+    /// Waveform samples.
+    #[serde(default)]
+    pub wave: Vec<u8>,
+    /// A video's still frame and its size in px.
+    #[serde(default)]
+    pub thumb_video: Option<String>,
+    #[serde(default)]
+    pub thumb_video_w: Option<u32>,
+    #[serde(default)]
+    pub thumb_video_h: Option<u32>,
 }
 
 /// A file thumbnail: Slack's `thumb_<size>`, which fits a `size` px square.

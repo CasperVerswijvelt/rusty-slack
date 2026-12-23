@@ -159,6 +159,22 @@ fn lenient_num<'de, D: Deserializer<'de>, T: TryFrom<u64>>(d: D) -> Result<Optio
         .and_then(|n| T::try_from(n).ok()))
 }
 
+/// A non-empty string, or none for anything else.
+fn lenient_str<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) if !s.is_empty() => Some(s),
+        _ => None,
+    })
+}
+
+/// A list of non-negative integers, or none for anything else.
+fn lenient_nums<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u64>>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value
+        .as_array()
+        .and_then(|a| a.iter().map(serde_json::Value::as_u64).collect()))
+}
+
 /// A ts that may be a string, null, empty, or a message object with a `ts`.
 fn opt_ts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match serde_json::Value::deserialize(d)? {

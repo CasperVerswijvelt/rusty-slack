@@ -10,6 +10,7 @@ use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
+use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::model::{CACHED_MUTE, Model};
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
@@ -27,9 +28,9 @@ impl Core {
     /// (in memory if that file cannot be opened) and caches media in
     /// `<data_dir>/media/<team_id>`; demo
     /// builds its data here, so the first [`Core::view`] is complete, and keeps media in
-    /// memory. Downloads go to `downloads`; with none they fail. `on_change` runs on the sync
-    /// thread after each publish and media arrival: it should only wake the UI, which then
-    /// calls [`Core::view`].
+    /// memory, clips in a temporary folder ([`crate::remove_demo_media`]). Downloads go to
+    /// `downloads`; with none they fail. `on_change` runs on the sync thread after each publish
+    /// and media arrival: it should only wake the UI, which then calls [`Core::view`].
     pub fn start(
         data_dir: PathBuf,
         source: Source,
@@ -39,14 +40,13 @@ impl Core {
     ) -> Core {
         match source {
             Source::Demo { live, workspace } => {
-                let media = MediaOptions {
-                    downloads_dir: downloads,
-                    ..MediaOptions::default()
-                };
-                let (core, ctx, rx) = Self::demo(live, workspace, tz, media, on_change);
+                let (core, ctx, rx) = Self::demo(live, workspace, tz, downloads, on_change);
                 std::thread::Builder::new()
                     .name("slack-core".into())
-                    .spawn(move || run(ctx, rx))
+                    .spawn(move || {
+                        demo::remove_dead_media();
+                        run(ctx, rx)
+                    })
                     .expect("spawn sync thread");
                 core
             }
@@ -296,7 +296,7 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, ctx, rx) = Self::demo(live, workspace, tz, MediaOptions::default(), on_change);
+        let (core, ctx, rx) = Self::demo(live, workspace, tz, None, on_change);
         tokio::spawn(serve(ctx, rx));
         core
     }
@@ -348,11 +348,16 @@ impl Core {
         live: bool,
         workspace: DemoWorkspace,
         tz: Tz,
-        media: MediaOptions,
+        downloads: Option<PathBuf>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
         let data = demo::build_for(workspace);
         let profile = data.profile;
+        let media = MediaOptions {
+            clip_dir: Some(demo::media_dir().join(profile.team_id)),
+            downloads_dir: downloads,
+            ..MediaOptions::default()
+        };
         let store = Store::open_in_memory().expect("in-memory SQLite");
         demo::fill(&store, &data).expect("demo cache");
         // In memory like the rest: the demo writes no file.
@@ -409,6 +414,8 @@ fn wait_without_session(
         match rx.blocking_recv() {
             Some(Command::Refresh) if retry => return Waited::Retry,
             Some(Command::SignOut) => return Waited::SignOut,
+            // The cached rows show: a clip pressed there must not wait for ever.
+            Some(Command::LoadClip(key)) => refuse_clip(shared, key),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write();
@@ -421,6 +428,17 @@ fn wait_without_session(
             None => return Waited::Gone,
         }
     }
+}
+
+/// Publishes the shown view again with `key`'s load failed.
+fn refuse_clip(shared: &Shared, key: ClipKey) {
+    let mut view = ViewState::clone(&shared.view.lock().unwrap());
+    view.clip_load = Some(ClipLoad {
+        key,
+        state: ClipLoadState::Failed,
+        seq: next_seq(),
+    });
+    shared.publish(view);
 }
 
 /// What [`Command::SignOut`] removes from disk once the cache is closed.
@@ -442,11 +460,23 @@ fn forget_team(
             let _ = std::fs::remove_file(p);
         }
         if let Some(media) = team_media_dir(&data_dir, &team) {
-            let _ = std::fs::remove_dir_all(media);
+            remove_media_dir(&media);
         }
         let _ = sessions.delete(&team);
     })
 }
+
+/// Deletes a team's media folder. Renamed first: a clip download cancelled by the sign-out may
+/// still be creating its file, which then fails instead of keeping the folder.
+fn remove_media_dir(dir: &Path) {
+    let gone = dir.with_extension(GONE);
+    let _ = std::fs::remove_dir_all(&gone);
+    let renamed = std::fs::rename(dir, &gone).is_ok();
+    let _ = std::fs::remove_dir_all(if renamed { &gone } else { dir });
+}
+
+/// The extension of a media folder being deleted. Team folders have none.
+const GONE: &str = "gone";
 
 /// A client for `s`, aimed at the team url `auth.test` last gave, else the stored one.
 fn session_client(store: &Store, s: StoredSession) -> SessionClient {
@@ -489,7 +519,8 @@ pub fn team_media_dir(data_dir: &Path, team_id: &str) -> Option<PathBuf> {
 }
 
 /// Deletes the files directly in `<data_dir>/media` (every team's media, kept there by earlier
-/// builds); the team folders stay. Errors are ignored: the cache is disposable.
+/// builds) and what is left of a signed-out team's folder; the team folders stay. Errors are
+/// ignored: the cache is disposable.
 fn remove_flat_media(data_dir: &Path) {
     if data_dir.as_os_str().is_empty() {
         return;
@@ -500,6 +531,8 @@ fn remove_flat_media(data_dir: &Path) {
     for e in entries.flatten() {
         if e.file_type().is_ok_and(|t| t.is_file()) {
             let _ = std::fs::remove_file(e.path());
+        } else if e.path().extension() == Some(GONE.as_ref()) {
+            let _ = std::fs::remove_dir_all(e.path());
         }
     }
 }

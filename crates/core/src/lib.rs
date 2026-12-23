@@ -6,6 +6,7 @@ pub mod autocomplete;
 mod background;
 mod bookmarks;
 mod channels;
+pub mod clip;
 mod compose;
 mod custom_emoji;
 mod day_chip;
@@ -80,6 +81,7 @@ pub use channels::{
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
     validate_channel_name,
 };
+pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
@@ -88,6 +90,7 @@ pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
     next_midnight, today_in,
 };
+pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
 pub use details::{
@@ -104,8 +107,8 @@ pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
 pub use media::{
-    DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState, MediaKey, MediaOptions, MediaState,
-    OpenAction, Opener,
+    ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
+    MediaKey, MediaOptions, MediaState, OpenAction, Opener,
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};

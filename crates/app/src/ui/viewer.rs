@@ -1,4 +1,4 @@
-//! The image viewer (`docs/reference/viewer.md`): a full-window dark scrim with the image fitted
+//! The image viewer (`docs/reference/viewer.md`; a video clip opens in it too, `clip_large`): a full-window dark scrim with the image fitted
 //! to the window (never past its natural size). Over it: the sender and file at the top left,
 //! close at the top right, rotate and a zoom slider at the bottom left, download and a menu at
 //! the bottom right. They fade out when the pointer leaves the viewer. Which file is open, the
@@ -13,7 +13,8 @@
 use super::{
     Pane, State, avatar,
     clickable::clickable,
-    files::{download_parts, open_command},
+    clip_large, clips,
+    files::{download_parts, open_command, overlay_dark},
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
@@ -21,8 +22,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, Drag, El, Icon, Image, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent, col,
-    el, icon, row, text,
+    Color, Drag, El, Icon, Image, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx,
+    WheelEvent, col, el, icon, row, text,
 };
 use rune_kit::Placement;
 use slack_core::{Command, ImageViewer, MediaKey, initial, pinch_factor, wheel_factor};
@@ -84,6 +85,11 @@ fn avail(size: (f32, f32)) -> (f32, f32) {
     (w - 2.0 * STAGE_PAD_X, h - 2.0 * STAGE_PAD_Y)
 }
 
+/// The wash of a glyph button under the pointer.
+pub(super) fn bar_hover() -> Color {
+    white(0x26)
+}
+
 /// White at `alpha` of 255.
 fn white(alpha: u32) -> Color {
     Color::srgba(0xffffff00 | alpha)
@@ -101,11 +107,15 @@ impl State {
         tx.focus(CLOSE_KEY, tx.focus_visible());
     }
 
-    /// Closes the viewer; the focus goes back to the image it was opened from.
+    /// Closes the viewer; the focus goes back to what it was opened from.
     fn close_viewer(&mut self, tx: &mut Tx) {
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
-            tx.focus(format!("preview-open-{}", v.file_id), false);
+            if v.video {
+                tx.focus(self.clip_return_key(&v), tx.focus_visible());
+            } else {
+                tx.focus(format!("preview-open-{}", v.file_id), false);
+            }
         }
     }
 
@@ -175,26 +185,27 @@ impl State {
 
 /// A plain glyph button over the image: no fill, a light wash on hover. No action renders it
 /// disabled.
-fn glyph_button<M>(
+pub(super) fn glyph_button<M>(
     key: &str,
-    label: &'static str,
+    label: &str,
     glyph: &'static Icon,
     size: f32,
     action: Option<impl rune::IntoPressHandler<M>>,
 ) -> El {
-    clickable(
-        row()
-            .key(key.to_string())
-            .role("button")
-            .label(label)
-            .help(label)
-            .size(BUTTON, BUTTON)
-            .radius(BOX_RADIUS)
-            .center()
-            .child(icon(glyph, size).color(Color::WHITE)),
-        white(0x26),
-        action,
-    )
+    let b = glyph_box(key, label, icon(glyph, size).color(Color::WHITE));
+    clickable(b.help(label.to_string()), bar_hover(), action)
+}
+
+/// The box of a glyph button around `glyph`.
+pub(super) fn glyph_box(key: &str, label: &str, glyph: El) -> El {
+    row()
+        .key(key.to_string())
+        .role("button")
+        .label(label)
+        .size(BUTTON, BUTTON)
+        .radius(BOX_RADIUS)
+        .center()
+        .child(glyph)
 }
 
 /// A rounded box with a hairline edge around controls.
@@ -225,8 +236,10 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .radius(z(4.0))
         .center()
         .rotate(v.zoom.radians())
-        .rotate_motion(Motion::size(Motion::MEDIUM))
-        .on_drag(
+        .rotate_motion(Motion::size(Motion::MEDIUM));
+    // A video does not zoom or pan: a click plays or pauses it.
+    if !v.video {
+        image = image.on_drag(
             move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
                 Phase::Down => s.edit_viewer(tx, false, |v| v.zoom.begin_pan(room)),
                 Phase::Move => s.edit_viewer(tx, false, |v| v.zoom.pan_to((d.dx, d.dy), room)),
@@ -239,12 +252,19 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 _ => {}
             },
         );
-    let shown = picture(s, v, room).map(|(_, img)| img);
+    }
+    // A video without a still has nothing to load.
+    let shown = (!v.key.0.is_empty())
+        .then(|| picture(s, v, room).map(|(_, img)| img))
+        .flatten();
     image = match shown {
         Some(img) => image.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None if v.video => image.fill(overlay_dark()),
         None => image.fill(t.pane_bg_raised),
     };
-    if s.image_failed(&v.key) {
+    if v.video {
+        image = clip_large::video(s, v, image);
+    } else if s.image_failed(&v.key) {
         image = image.child(
             text("Could not load the full image")
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
@@ -259,25 +279,28 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     // own coordinates, so measured from the panel's centre.
     let centre = (panel.0 / 2.0, panel.1 / 2.0);
     let around = move |x: f32, y: f32| (x - centre.0, y - centre.1);
-    let stage = el()
+    let mut stage = el()
         .key("viewer-stage")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .clip_soft(0.0)
-        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
-        .on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
-            s.edit_viewer(tx, false, |v| {
-                v.zoom.zoom_by(wheel_factor(e.dy), around(e.x, e.y), room);
+        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx));
+    if !v.video {
+        stage = stage
+            .on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
+                s.edit_viewer(tx, false, |v| {
+                    v.zoom.zoom_by(wheel_factor(e.dy), around(e.x, e.y), room);
+                });
+                true
+            })
+            .on_magnify(move |s: &mut State, e: MagnifyEvent, tx: &mut Tx| {
+                s.edit_viewer(tx, false, |v| {
+                    v.zoom
+                        .zoom_by(pinch_factor(e.delta), around(e.x, e.y), room);
+                });
+                true
             });
-            true
-        })
-        .on_magnify(move |s: &mut State, e: MagnifyEvent, tx: &mut Tx| {
-            s.edit_viewer(tx, false, |v| {
-                v.zoom
-                    .zoom_by(pinch_factor(e.delta), around(e.x, e.y), room);
-            });
-            true
-        })
-        .child(image);
+    }
+    let stage = stage.child(image);
     // The chrome rests invisible and shows while the pointer (or the keyboard) is in the viewer.
     let kept = s.menu_is_keyed(MENU_KEY);
     let chrome = move |e: El| {
@@ -303,7 +326,12 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .child(chrome(scrim(false)))
         .child(chrome(header(s, v, t)))
         .child(chrome(close_button()))
-        .child(chrome(controls(v, room)))
+        // A video's bar shows with the video, not with the whole layer.
+        .children(if v.video {
+            clip_large::controls(s, v, t).map(clip_slot)
+        } else {
+            Some(chrome(controls(v, room)))
+        })
         .child(chrome(actions(s, v)))
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -314,7 +342,11 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     let layer = el()
         .key("viewer")
         .role("dialog")
-        .label(format!("Image {}", v.name))
+        .label(format!(
+            "{} {}",
+            if v.video { "Video" } else { "Image" },
+            v.name
+        ))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
@@ -322,6 +354,18 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .hover_group()
         .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
         .child(panel_el);
+    let layer = if v.video {
+        // Space, unless a focused button took it.
+        layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let space = clips::is_space(ev);
+            if space {
+                s.toggle_large_clip();
+            }
+            space
+        })
+    } else {
+        layer
+    };
     Some(viewer_layer(
         layer.modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_viewer(tx)),
     ))
@@ -489,6 +533,20 @@ fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
                     into,
                 )),
         )
+}
+
+/// Where a video's bar sits: from the left edge to the actions.
+fn clip_slot(bar: El) -> El {
+    col()
+        .key("viewer-controls")
+        .pin(
+            Some(EDGE),
+            None,
+            Some(14.5 + 2.0 * BUTTON + BOX_GAP),
+            Some(BOTTOM),
+        )
+        .h(BOX_H)
+        .child(bar)
 }
 
 /// Download and the menu, bottom right.

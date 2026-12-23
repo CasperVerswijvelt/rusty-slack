@@ -48,3 +48,4 @@
 - 2026-12-23 · The reaction tooltip follows Slack, but without the white tile behind the emoji · Casper's call
 - 2026-12-23 · Lato Black is embedded too, for unread sidebar rows and sender names (by LanderN's PR #117) · weight 900 was measured on the official Linux client; about 0.7 MB more binary
 - 2026-12-23 · App actions (#103), the controls of ordinary app messages and the core logic of app dialogs, are built but off behind `APP_ACTIONS_AVAILABLE` until the live check passes and the dialog screen has landed · the request shapes are partly inferred from other clients, and without the screen a press that opens a dialog would show nothing. Off: links work, the other controls are disabled
+- 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play
