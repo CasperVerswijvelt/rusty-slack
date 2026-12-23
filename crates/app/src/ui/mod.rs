@@ -59,6 +59,7 @@ mod reactions;
 mod read_keys;
 mod rich_input;
 mod richtext_edit;
+mod saved_toggle;
 mod saving;
 mod schedule_modal;
 mod search;
