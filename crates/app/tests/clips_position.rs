@@ -7,7 +7,7 @@ use clip_rig::*;
 use rune::{PlayerState, Runtime};
 use rusty_slack::ui::{ClipPhase, Pane, State};
 use std::time::Duration;
-use support::{info, settle, wait};
+use support::{info, settle};
 
 /// Whether a wake of the position's pace is armed.
 fn ticking(rt: &Runtime<State>) -> bool {
@@ -137,7 +137,7 @@ fn a_real_video_waits_until_it_is_drawn() {
     let r = rect(&rt, &format!("preview-{VIDEO}"));
     assert!(r[1] + r[3] < 0.0, "out of sight: {r:?}");
     rt.state.toggle_clip(Pane::Channel, &video);
-    wait(&mut rt, "the clip", |s| {
+    support::wait(&mut rt, "the clip", |s| {
         s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
     });
     run(&mut rt, 12.0);

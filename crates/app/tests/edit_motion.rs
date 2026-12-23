@@ -162,9 +162,13 @@ fn typing_a_line_grows_the_box_at_once_and_stays_pinned() {
 fn a_box_opened_after_a_save_stays_above_the_composer() {
     let mut rt = launch(demo_state(), true);
     rt.click("CDEMOGEN");
+    // The channel shows from the cache first. The bookmarks land last, after the lines above the
+    // pinned messages: neither may change the list's height around the save.
     wait(&mut rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some("CDEMOGEN")
-            && s.view_state().last_own_ts.is_some()
+        let v = s.view_state();
+        v.selected.as_deref() == Some("CDEMOGEN")
+            && v.last_own_ts.is_some()
+            && !v.bookmarks.is_empty()
     });
     rt.settle_all();
     settle(&mut rt);
