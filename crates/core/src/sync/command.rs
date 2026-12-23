@@ -98,6 +98,14 @@ pub enum Command {
     MarkRead {
         channel: String,
     },
+    /// The unread bar was clicked: scrolls to the first unread message.
+    JumpToUnread {
+        channel: String,
+    },
+    /// The first unread message came into view: the unread bar leaves.
+    UnreadSeen {
+        channel: String,
+    },
     /// The open conversation shows its newest message: marked read after a second (D9).
     ViewedLatest {
         channel: String,

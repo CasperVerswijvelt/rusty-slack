@@ -53,6 +53,8 @@ pub(crate) struct Model {
     pub self_id: Option<String>,
     /// The selected conversation's read cursor as it was when it opened (D10).
     pub divider_cursor: Option<String>,
+    /// The unread bar was seen or read, until the conversation opens again.
+    pub bar_done: bool,
     /// What lies before the oldest of `messages` (D32).
     pub older: Older,
     /// The open thread pane.

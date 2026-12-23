@@ -517,9 +517,16 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::NameReactors { channel, ts, name } => {
                 name_reactors(&ctx, &channel, &ts, &name)
             }
+            Command::JumpToUnread { channel } => crate::unread_bar::jump(&ctx, channel),
+            Command::UnreadSeen { channel } => {
+                if ctx.model.lock().unwrap().dismiss_bar(&channel) {
+                    ctx.publish();
+                }
+            }
             Command::MarkRead { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
+                    m.dismiss_bar(&channel);
                     if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                         m.pending_mark = None;
                     }
@@ -527,8 +534,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     m.reads.held.remove(&channel);
                     m.latest(&channel).filter(|ts| m.needs_mark(&channel, ts))
                 };
-                if let Some(ts) = ts {
-                    mark(&ctx, channel, ts);
+                match ts {
+                    Some(ts) => mark(&ctx, channel, ts),
+                    // Already read: only the bar leaves.
+                    None => ctx.publish(),
                 }
             }
             Command::LoadMedia(key) => media::request(&ctx, key),

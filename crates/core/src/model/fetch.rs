@@ -75,6 +75,7 @@ impl Model {
         if self.selected.as_deref() != Some(id.as_str()) {
             self.reads.held.remove(&id);
         }
+        self.bar_done = false;
         self.divider_cursor = self
             .convs
             .iter()

@@ -105,13 +105,20 @@ pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
 /// The sticky row of a day whose chip opens the jump menu. Only the chip takes the
 /// pointer: the room around it, above and below too, is inert and passes to the messages under
 /// the row.
-pub(super) fn jump_row(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
+pub(super) fn jump_row(
+    key: String,
+    day: NaiveDate,
+    label: &str,
+    // What covers the list's top: the stuck chip sits under it.
+    cover: f32,
+    t: &Theme,
+) -> El {
     let pass = || el().grow(1.0).inert();
     row()
         .key(key.clone())
         .w_full()
         .h(ROW_H)
-        .sticky_top(STICK_INSET)
+        .sticky_top(STICK_INSET + cover)
         .paint_order(CHIP_ORDER)
         .child(pass().h_full())
         .child(

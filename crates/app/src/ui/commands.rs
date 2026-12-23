@@ -18,7 +18,9 @@ impl State {
         }
         let reads = matches!(
             cmd,
-            Command::ViewedLatest { .. } | Command::ScrolledAway { .. }
+            Command::ViewedLatest { .. }
+                | Command::ScrolledAway { .. }
+                | Command::UnreadSeen { .. }
         );
         let draft = matches!(cmd, Command::SaveDraft { .. });
         let typing = matches!(cmd, Command::Typing { .. });

@@ -51,6 +51,16 @@ impl Model {
         if !self.raise_mark_all(channel, ts) && self.wished(channel) {
             return None;
         }
+        // A cursor past ours: it was read on another device.
+        let read_elsewhere = self.convs.iter().any(|c| {
+            c.id == channel
+                && c.last_read
+                    .as_deref()
+                    .is_some_and(|r| ts_num(ts) > ts_num(r))
+        });
+        if read_elsewhere {
+            self.dismiss_bar(channel);
+        }
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
         c.last_read = Some(ts.to_string());
         c.unread = match unread_count {

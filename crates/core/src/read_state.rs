@@ -117,6 +117,7 @@ impl Model {
             .is_some_and(|l| ts_num(&l) > ts_num(&cursor));
         if self.selected.as_deref() == Some(channel) {
             self.divider_cursor = Some(cursor);
+            self.bar_done = false;
         }
         self.reads.held.insert(channel.to_string());
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
@@ -231,6 +232,7 @@ impl Model {
     /// Marks every unread conversation read at once (D11), replacing the last batch. Returns
     /// how many it marked and whether the drain must start.
     pub fn mark_all(&mut self) -> (usize, bool) {
+        self.bar_done = true;
         let ids: Vec<(String, String)> = self
             .convs
             .iter()

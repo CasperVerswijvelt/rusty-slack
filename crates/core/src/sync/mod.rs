@@ -214,6 +214,9 @@ pub struct ViewState {
     /// Where the list scrolls to after a day jump ([`Command::JumpToDate`]); a new `seq` is a
     /// new scroll. Cleared when a conversation opens.
     pub day_scroll: Option<crate::window::DayScroll>,
+    /// The unread messages of the open conversation: the app shows a bar while the first one
+    /// is above what is on screen.
+    pub unread_bar: Option<crate::unread_bar::UnreadBar>,
     /// When the open conversation was created, in unix seconds, once its facts are read.
     pub channel_created: Option<i64>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.

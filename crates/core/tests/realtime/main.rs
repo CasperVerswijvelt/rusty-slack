@@ -7,3 +7,4 @@ mod connection;
 mod messages;
 mod presence;
 mod threads;
+mod unread_bar;
