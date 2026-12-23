@@ -84,6 +84,9 @@ pub struct WsUi {
     pub(super) confirm_scheduled: Option<(String, String)>,
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
+    pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
+    /// The document the broadcast confirm is sending right now.
+    pub(super) broadcast_ok: Option<slack_core::Doc>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
@@ -238,6 +241,8 @@ impl WsUi {
             confirm_section: None,
             confirm_scheduled: None,
             confirm_use: None,
+            confirm_broadcast: None,
+            broadcast_ok: None,
             app_picker: Default::default(),
             control_popover: None,
             scheduled_edit: None,
@@ -362,6 +367,9 @@ pub struct State {
     /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
     pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
     pub(super) tray_ready: bool,
+    /// Whether the app menu's "Settings…" is enabled, as `main` installs it.
+    #[cfg(target_os = "macos")]
+    pub(super) app_menu_enabled: bool,
     pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
@@ -370,6 +378,8 @@ pub struct State {
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
+    /// The Preferences section shown last in this run.
+    pub(super) prefs_last: Option<prefs::Section>,
     /// Zoom and theme: defaults until `launch` loads the file.
     pub(super) settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
@@ -609,11 +619,14 @@ impl State {
             badge_shown: None,
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
+            #[cfg(target_os = "macos")]
+            app_menu_enabled: true,
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
             taking_hidden: false,
             prefs: None,
+            prefs_last: None,
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),
@@ -664,6 +677,7 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
+        s.apply_color_scheme();
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());

@@ -154,6 +154,31 @@ pub fn delete_confirm(rt: &mut Runtime<State>) {
     rt.click("menu-delete");
 }
 
+/// Enter on a message with `@channel` in a channel counted at 64 (the demo's hold six).
+pub fn broadcast_confirm(rt: &mut Runtime<State>) {
+    let mut view = rt.state.view_state().clone();
+    let id = view.selected.clone().expect("a channel");
+    view.audiences.get_mut(&id).expect("a channel").members = 64;
+    rt.state.publish_view(std::sync::Arc::new(view));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    for (key, text) in [(None, "@channel"), (Some(Key::Enter), "demo starts at 3")] {
+        if let Some(key) = key {
+            press(rt, key);
+        }
+        press(rt, Key::Text(text.into()));
+    }
+    press(rt, Key::Enter);
+}
+
+fn press(rt: &mut Runtime<State>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+}
+
 /// The active workspace tile's menu.
 pub fn workspace_menu(rt: &mut Runtime<State>) {
     rt.click("workspace-tile-TDEMO");

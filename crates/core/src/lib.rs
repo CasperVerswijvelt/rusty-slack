@@ -53,10 +53,12 @@ mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
+mod send_check;
 mod seq_list;
 mod settings;
 mod slash;
 mod source;
+mod spelling;
 pub mod status;
 mod sync;
 mod theme;
@@ -165,12 +167,14 @@ pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
-pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
+pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
+pub use settings::{Appearance, Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
+pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus};
 pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;

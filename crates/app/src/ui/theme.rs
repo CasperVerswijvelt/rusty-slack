@@ -71,6 +71,8 @@ tokens! {
     text_secondary: Tok::solid(0x454447, 0xb9babd),
     /// Placeholder, timestamp.
     text_tertiary: Tok::solid(0x5e5d60, 0x9a9b9e),
+    /// Highlight of selected message text. Rune's own is white at 20%, invisible in light.
+    text_selection: Tok { light: 0x1264a34d, dark: 0x2ba5ce4d },
     divider: Tok { light: 0x5e5d6021, dark: 0x797c814d },
     /// Edge of an image preview, over the image: black at 12%, white at 14% in dark.
     preview_edge: Tok { light: 0x0000001f, dark: 0xffffff24 },
@@ -244,9 +246,9 @@ impl Theme {
         self.text_tertiary = s(text3);
     }
 
-    /// The colours of one appearance with a theme preset on top. Light mode takes the frame, the
-    /// sidebar and the rail from `p`. Dark mode keeps its dark sidebar: only the frame and the
-    /// selected row change.
+    /// The colours of one appearance with a theme preset on top: the frame, the sidebar, the rail,
+    /// the tab underline and the badges from `p`. Dark takes its dark values, and its unread and
+    /// selected text and rail overlays stay as they are. The pane, links and buttons never change.
     pub fn themed(dark: bool, contrast: bool, p: &Palette) -> Theme {
         let c = |v: u32| Color::srgba(v);
         let mut t = Theme::new(dark);
@@ -256,8 +258,17 @@ impl Theme {
         t.sidebar_selected_bg = c(p.selected_bg);
         if dark {
             t.frame = c(p.frame_dark);
+            t.sidebar_bg = c(p.sidebar_bg_dark);
+            t.sidebar_text = c(p.sidebar_text_dark);
+            t.hover_sidebar = c(p.hover_dark);
+            t.tab_underline = c(p.underline_dark);
+            t.badge_bg = c(p.badge_bg_dark);
+            t.badge_text = c(p.badge_text_dark);
             return t;
         }
+        t.tab_underline = c(p.underline);
+        t.badge_bg = c(p.badge_bg);
+        t.badge_text = c(p.badge_text);
         t.frame = c(p.frame);
         t.sidebar_bg = c(p.sidebar_bg);
         t.sidebar_text = c(p.sidebar_text);
@@ -290,6 +301,9 @@ mod tests {
             assert_eq!(a.hover_sidebar, b.hover_sidebar);
             assert_eq!(a.rail_selected_tile, b.rail_selected_tile);
             assert_eq!(a.hover_rail, b.hover_rail);
+            assert_eq!(a.tab_underline, b.tab_underline);
+            assert_eq!(a.badge_bg, b.badge_bg);
+            assert_eq!(a.badge_text, b.badge_text);
         }
     }
 }

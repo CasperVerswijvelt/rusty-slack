@@ -2,9 +2,10 @@
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
+use slack_core::Sending;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 19;
+const MODAL_KINDS: usize = 20;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -118,12 +119,18 @@ impl State {
         self.settings_dir = Some(dir);
     }
 
-    /// Changes the settings (zoom, theme) and saves them.
+    /// Changes the settings (zoom, theme) and saves them. A failed save keeps the change for
+    /// this run and says so; a newer toast replaces the older one, so repeats do not stack.
     pub(super) fn change_settings(&mut self, f: impl FnOnce(&mut Settings)) {
         f(&mut self.settings);
-        if let Some(dir) = &self.settings_dir {
-            // A write that fails leaves the change for this run only.
-            let _ = self.settings.save(dir);
+        let failed = self
+            .settings_dir
+            .as_ref()
+            .is_some_and(|dir| self.settings.save(dir).is_err());
+        if failed {
+            self.command(Command::ShowToast {
+                text: "Couldn't save your settings.".to_string(),
+            });
         }
     }
 
@@ -160,12 +167,22 @@ impl State {
             None if doc.is_empty() => return,
             _ => {}
         }
+        let slash = !has_files && slack_core::is_slash_command(&doc);
+        let how = Sending {
+            thread: pane == Pane::Thread,
+            also_to_channel: self.thread_broadcast,
+            command: slash,
+        };
+        if self.ask_broadcast(pane, &id, &channel, &doc, how) {
+            return;
+        }
+        let edit = self.composer_mut(&id);
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
         // A `/` command runs; its reply comes back as an ephemeral row. With files the text is
         // their comment; GIFs stay in the strip.
-        if !has_files && slack_core::is_slash_command(&doc) {
+        if slash {
             self.command(Command::RunSlash {
                 conversation: channel,
                 thread: thread_ts,
@@ -315,6 +332,11 @@ impl State {
             || self.modal_open()
     }
 
+    /// A dialog with a scrim is open: a modal that is not one of the small popovers.
+    pub(super) fn dialog_open(&self) -> bool {
+        self.modal_open() && !(self.ws_menu || self.recent_open || self.day_calendar_open())
+    }
+
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
     pub(super) fn modal_open(&self) -> bool {
         self.view.details.is_some() || self.stacked_modal_open()
@@ -330,6 +352,7 @@ impl State {
             self.confirm_section.is_some(),
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
+            self.confirm_broadcast.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),

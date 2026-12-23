@@ -14,7 +14,7 @@ impl State {
         }
         let v = self.view_state();
         Some(tray_view(&TrayInput {
-            signed_in: self.has_workspace() && !self.shows_signin(),
+            signed_in: self.signed_in(),
             connected: v.status == Status::Ready,
             badge: self.dock_badge(),
             held: v.dnd_badge,
@@ -30,6 +30,9 @@ impl State {
 
     /// Puts the tray on screen, updates it or takes it away, when what it shows changed.
     pub fn update_tray(&mut self) {
+        // The app menu follows the same sign-in changes.
+        #[cfg(target_os = "macos")]
+        self.update_app_menu();
         let wanted = self.tray_wanted();
         if wanted != self.tray_shown {
             self.tray_sink.apply(wanted.as_ref());
@@ -75,6 +78,10 @@ impl State {
             TrayCommand::SetStatus => {
                 self.window_reopened();
                 self.open_status_modal(tx);
+            }
+            TrayCommand::Preferences => {
+                self.window_reopened();
+                self.open_prefs_from_menu(tx);
             }
             TrayCommand::Quit => tx.quit(),
         }
