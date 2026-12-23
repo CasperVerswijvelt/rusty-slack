@@ -7,6 +7,7 @@
 use crate::custom_emoji::CustomEmoji;
 use crate::richtext::find_url;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::OnceLock;
 
 const TABLE: &str = include_str!("../data/emoji_names.tsv");
@@ -126,10 +127,40 @@ pub(crate) fn send_name(name: &str, custom: &CustomEmoji) -> String {
     format!("{}{tones}", main.unwrap_or(base))
 }
 
+/// A letter of Chinese, Japanese or Korean, which are written without spaces.
+fn is_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{11ff}' | '\u{3005}' | '\u{3040}'..='\u{30ff}'
+        | '\u{3130}'..='\u{318f}' | '\u{31f0}'..='\u{31ff}' | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}'
+        | '\u{ff66}'..='\u{ff9f}' | '\u{20000}'..='\u{3ffff}')
+}
+
+/// The paths of addresses typed without a scheme (`x.org/a`, `x.org:80/a`), each from its
+/// first `/` to the next space.
+fn bare_paths(text: &str) -> impl Iterator<Item = Range<usize>> {
+    text.match_indices('/').filter_map(|(slash, _)| {
+        let before = &text[..slash];
+        let before = before
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .strip_suffix(':')
+            .unwrap_or(before);
+        let host = before
+            .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+            .next()?;
+        let (name, top) = host.rsplit_once('.')?;
+        if name.is_empty() || top.len() < 2 || !top.chars().all(|c| c.is_ascii_alphabetic()) {
+            return None;
+        }
+        let end = text[slash..].find(char::is_whitespace);
+        Some(slash..end.map_or(text.len(), |e| slash + e))
+    })
+}
+
 /// Raw text with [`send_name`] applied to its `:name:` codes, each at the start or after a
-/// non-word character. Code, web addresses and `<...>` tokens stay.
+/// non-word character or a CJK letter. Code, web addresses and `<...>` tokens stay.
 pub(crate) fn text_names(text: &str, custom: &CustomEmoji) -> String {
-    let mut addresses = Vec::new();
+    let mut addresses: Vec<_> = bare_paths(text).collect();
     let mut from = 0;
     while let Some(url) = find_url(&text[from..]) {
         addresses.push(from + url.start..from + url.end);
@@ -150,7 +181,7 @@ pub(crate) fn text_names(text: &str, custom: &CustomEmoji) -> String {
             if !token.starts_with(char::is_whitespace) {
                 keep = token.find('>').map_or(1, |e| e + 2);
             }
-        } else if !out.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        } else if !out.ends_with(|c: char| (c.is_alphanumeric() && !is_cjk(c)) || c == '_')
             && !addresses
                 .iter()
                 .any(|a| a.contains(&(text.len() - rest.len())))
@@ -299,6 +330,29 @@ mod tests {
         assert_eq!(
             text_names(&format!("{kept} :thumbsup::belgium:"), &custom),
             format!("{kept} :+1::flag-be:")
+        );
+    }
+
+    /// Chinese, Japanese and Korean text has no spaces, so a code may follow a letter of it.
+    #[test]
+    fn raw_text_takes_codes_after_cjk_letters() {
+        let custom = CustomEmoji::default();
+        let text =
+            "好:thumbsup: は:thumbsup: ン:thumbsup: 한:thumbsup: a:thumbsup: \u{e9}:thumbsup:";
+        assert_eq!(
+            text_names(text, &custom),
+            "好:+1: は:+1: ン:+1: 한:+1: a:thumbsup: \u{e9}:thumbsup:"
+        );
+    }
+
+    #[test]
+    fn raw_text_keeps_addresses_without_a_scheme() {
+        let custom = CustomEmoji::default();
+        let kept = "x.org/:uk: (sub.example.co.uk/a/:uk:) 看x.org:8080/:uk: www.x.org/:uk:";
+        assert_eq!(text_names(kept, &custom), kept);
+        assert_eq!(
+            text_names("and/:uk: e.g./:uk: 1.5/:uk: x.org :uk:", &custom),
+            "and/:gb: e.g./:gb: 1.5/:gb: x.org :gb:"
         );
     }
 
