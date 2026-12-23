@@ -185,9 +185,12 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         Some({
             let ts = ts.clone();
             move |s: &mut State| {
-                s.msg_focus = None;
-                let menu = more_menu(s, pane, &ts);
-                s.open_menu(menu);
+                let anchor = Anchor::Element {
+                    key: format!("{}actions-{ts}", pane.prefix()),
+                    placement: Placement::BottomEnd,
+                    gap: MENU_GAP - TOOLBAR_PAD,
+                };
+                s.open_message_menu(pane, &ts, anchor, None);
             }
         }),
     ));
@@ -198,13 +201,20 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     Some(group)
 }
 
+/// "Copy": the text selected when the menu opened.
+fn copy_item(text: String) -> Item {
+    Item::new("menu-copy", "Copy").on(move |_: &mut State, tx: &mut Tx| tx.copy(text.clone()))
+}
+
 /// The More menu of message `ts`: Remind me about this and Save for later (Remove from Later when
-/// saved), then Edit message and Delete message for your own. Anchored to the toolbar, so their
-/// right edges line up; the gap is the old one from the More button less the toolbar padding.
-fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
+/// saved), then Edit message and Delete message for your own. From More it is anchored to the
+/// toolbar, so their right edges line up (the gap is the old one from the More button less the
+/// toolbar padding); from a right-click it opens at the pointer.
+fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<String>) -> Menu {
     let channel = s.pane_channel(pane).unwrap_or_default().to_string();
     let reminder = s.message_in(pane, ts).is_some_and(|m| m.reminder);
-    let mut items = vec![
+    let mut items: Vec<Item> = copy.map(copy_item).into_iter().collect();
+    items.extend([
         Item::new("menu-remind", "Remind me about this")
             .submenu(remind_items(s, &channel, ts, reminder)),
         save_item(&channel, ts, s.is_saved(pane, ts)),
@@ -223,7 +233,7 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
             Item::new("menu-pin", s.pin_item_label(pane, &ts))
                 .on(move |s: &mut State, _: &mut Tx| s.toggle_pin(pane, &ts))
         },
-    ];
+    ]);
     if pane == Pane::Channel {
         let (channel, ts) = (channel.clone(), ts.to_string());
         items.push(
@@ -259,19 +269,50 @@ fn more_menu(s: &State, pane: Pane, ts: &str) -> Menu {
                 .on(delete),
         );
     }
-    Menu::new(
-        "message-menu",
-        Anchor::Element {
-            key: format!("{}actions-{ts}", pane.prefix()),
-            placement: Placement::BottomEnd,
-            gap: MENU_GAP - TOOLBAR_PAD,
-        },
-        items,
-    )
-    .owned_by(pane, ts)
+    Menu::new("message-menu", anchor, items).owned_by(pane, ts)
 }
 
 impl State {
+    /// Opens the More menu of message `ts` of `pane`; `copy` is the selected text it offers to
+    /// copy.
+    pub(super) fn open_message_menu(
+        &mut self,
+        pane: Pane,
+        ts: &str,
+        anchor: Anchor,
+        copy: Option<String>,
+    ) {
+        self.msg_focus = None;
+        let menu = more_menu(self, pane, ts, anchor, copy);
+        self.open_menu(menu);
+    }
+
+    /// A right-click on a link of message `ts`: an address has a menu of its own, a mention is
+    /// part of the message.
+    pub(super) fn open_link_menu(
+        &mut self,
+        pane: Pane,
+        ts: &str,
+        url: &str,
+        at: (f32, f32),
+        tx: &Tx,
+    ) {
+        let anchor = Anchor::Point(at.0, at.1);
+        let selected = super::right_click::selected(tx, pane, ts);
+        if slack_core::is_mention_link(url) {
+            return self.open_message_menu(pane, ts, anchor, selected);
+        }
+        let (open, copy) = (url.to_string(), url.to_string());
+        let mut items: Vec<Item> = selected.map(copy_item).into_iter().collect();
+        items.extend([
+            Item::new("menu-link-open", "Open link")
+                .on(move |s: &mut State, tx: &mut Tx| s.follow_link(&open, tx)),
+            Item::new("menu-link-copy", "Copy link")
+                .on(move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone())),
+        ]);
+        self.open_menu(Menu::new("link-menu", anchor, items).owned_by(pane, ts));
+    }
+
     /// Copy link: the message's link (built by `slack_core::permalink`) on the clipboard, and a
     /// toast. A reply's link carries its thread.
     fn copy_link(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {

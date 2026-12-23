@@ -92,6 +92,7 @@ impl DemoSource {
             is_org_mandatory: false,
             is_starred: false,
             creator: Some(self.p.users[1].0.into()),
+            user: c.dm_peer.clone(),
             created: Some(CREATED),
             topic: note(topic.or(known.topic).unwrap_or_default()),
             purpose: note(purpose.unwrap_or_else(|| format!("A place to talk about {}", c.name))),

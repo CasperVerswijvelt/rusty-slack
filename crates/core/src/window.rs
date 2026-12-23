@@ -15,6 +15,8 @@ use crate::view::ts_num;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 use std::sync::Arc;
 
+/// The toast for a link or a jump to a message that is not there.
+pub(crate) const MESSAGE_GONE: &str = "Couldn't find that message. It may be deleted.";
 /// Messages a jump shows at or before the target.
 const JUMP_BEFORE: u32 = 25;
 /// Messages a jump shows after the target.
@@ -194,7 +196,18 @@ async fn load_window<S: SlackSource + 'static>(
     let r = window_page(&ctx, &channel, &anchor, req, fetch, None).await;
     ctx.model.lock().unwrap().end_fetch(fetch);
     match r {
-        Ok(()) => ctx.publish(),
+        Ok(()) => {
+            let gone = {
+                let m = ctx.model.lock().unwrap();
+                m.history_now(&channel) == req
+                    && m.selected.as_deref() == Some(&channel)
+                    && !m.messages.iter().any(|r| r.ts == anchor)
+            };
+            if gone {
+                ctx.toast(MESSAGE_GONE, None);
+            }
+            ctx.publish();
+        }
         Err(e) => {
             // Nothing to show around the message: the conversation as an open shows it.
             let cached = ctx

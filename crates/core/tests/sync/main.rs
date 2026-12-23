@@ -8,6 +8,7 @@ mod history;
 mod jump;
 mod jump_date;
 mod launch;
+mod links;
 mod search;
 mod start;
 mod thread_open;

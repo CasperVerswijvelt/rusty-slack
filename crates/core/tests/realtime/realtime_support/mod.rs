@@ -10,7 +10,7 @@ pub use slack_api::{
 pub use slack_core::*;
 pub use slack_store::{Store, WorkspaceRecord};
 pub use std::collections::{HashMap, HashSet};
-pub use std::sync::atomic::{AtomicUsize, Ordering};
+pub use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 pub use std::sync::{Arc, Mutex};
 pub use std::time::Duration;
 pub use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -50,6 +50,8 @@ pub struct Fake {
     pub history_gate: Gate,
     /// When set, `replies` waits for a permit after it is recorded.
     pub replies_gate: Gate,
+    /// When set, `replies` says the thread is gone.
+    pub replies_gone: Arc<AtomicBool>,
     /// When set, `user_boot` waits for a permit after it read its answer.
     pub boot_gate: Gate,
     /// When set, `user_info` waits for a permit.
@@ -160,6 +162,11 @@ impl SlackSource for Fake {
         self.call(format!("replies {channel} {ts}"));
         limited(&self.replies_limits)?;
         pass(&self.replies_gate).await;
+        if self.replies_gone.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "thread_not_found".into(),
+            });
+        }
         let t = self.threads.lock().unwrap();
         Ok(t.get(ts).cloned().unwrap_or_else(empty_page))
     }
@@ -398,6 +405,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         post_calls: AtomicUsize::new(0),
         history_gate: Arc::default(),
         replies_gate: Arc::default(),
+        replies_gone: Arc::default(),
         boot_gate: Arc::default(),
         user_gate: Arc::default(),
         user_calls: Arc::default(),
