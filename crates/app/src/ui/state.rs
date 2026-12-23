@@ -86,9 +86,13 @@ pub struct WsUi {
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
     pub(super) thread_pane: PaneState,
-    /// The row whose saved toggle is easing its height. Only it glides: rows that arrive or
-    /// load land whole.
-    pub(super) saved_glide: Option<String>,
+    /// The rows whose saved toggle or fold is easing their height. Only they glide: rows that
+    /// arrive or load land whole.
+    pub(super) saved_glide: HashSet<String>,
+    /// The messages in sight in the message list and in the thread's, top to bottom, as the lists
+    /// last reported them.
+    pub(super) shown_rows: Vec<String>,
+    pub(super) shown_replies: Vec<String>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
@@ -232,7 +236,9 @@ impl WsUi {
                 .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
                 .auto_collapse(false)
                 .collapsed(),
-            saved_glide: None,
+            saved_glide: HashSet::new(),
+            shown_rows: Vec::new(),
+            shown_replies: Vec::new(),
             folding: HashMap::new(),
             thread_dismissed: false,
             thread_input_focus: false,
@@ -465,6 +471,40 @@ impl State {
         }
     }
 
+    /// A `/collapse` or `/expand` of `channel` that just landed, on screen: the rows in sight ease
+    /// as after a single fold ([`State::toggle_fold`]), and a list scrolled up keeps its place.
+    /// False when no list shows that conversation.
+    pub(super) fn ease_fold_all(&mut self, channel: &str, tx: &mut Tx) -> bool {
+        let mut glide = HashSet::new();
+        for (pane, pinned, rows) in [
+            (
+                Pane::Channel,
+                self.at_bottom != Some(false),
+                &self.shown_rows,
+            ),
+            (
+                Pane::Thread,
+                self.thread_at_bottom() != Some(false),
+                &self.shown_replies,
+            ),
+        ] {
+            if self.pane_channel(pane) != Some(channel) {
+                continue;
+            }
+            glide.extend(rows.iter().cloned());
+            // The second row: the first may start above the list, and its picture going would
+            // take what is being read with it.
+            if let Some(ts) = rows.get(1).or(rows.first()).filter(|_| !pinned) {
+                tx.keep_on_screen(format!("{}{ts}", pane.prefix()));
+            }
+        }
+        let shown = !glide.is_empty();
+        if shown {
+            self.saved_glide = glide;
+        }
+        shown
+    }
+
     /// As `at_bottom`, for the shown thread's list (`None` until it reports: a fresh list sits
     /// at its bottom).
     pub(super) fn thread_at_bottom(&self) -> Option<bool> {
@@ -485,7 +525,7 @@ impl State {
         }
         let ts = key.split('|').next().unwrap_or_default();
         // Only this row glides, as a saved toggle's does.
-        self.saved_glide = Some(ts.to_string());
+        self.saved_glide = HashSet::from([ts.to_string()]);
         let (pinned, own) = match pane {
             Pane::Channel => (self.at_bottom != Some(false), ts.to_string()),
             Pane::Thread => (

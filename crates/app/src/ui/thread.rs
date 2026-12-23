@@ -204,7 +204,12 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                         }
                     },
                 )
-                .virtual_sticky_headers(headers),
+                .virtual_sticky_headers(headers)
+                .on_visible_rows(move |s: &mut State, range| {
+                    let rows = s.thread_shown().map(|th| th.rows.as_slice());
+                    s.shown_replies = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
+                    false
+                }),
         )
         .children(clearance)
 }

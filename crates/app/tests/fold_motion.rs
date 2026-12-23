@@ -4,11 +4,12 @@
 //! below keep their place. Channel and thread pane both.
 
 mod support;
-use rune::{Env, Runtime, Tx};
+use rune::{Env, Key, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
 use slack_core::{FileRow, ImagePreview, MediaKey};
 use std::sync::Arc;
-use support::{demo_runtime, demo_state, info, settle, step, wait};
+use std::time::{Duration, Instant};
+use support::{demo_runtime, demo_state, focused_key, info, press, settle, step, type_text, wait};
 
 const LIST: &str = "message-list";
 
@@ -346,4 +347,73 @@ fn a_thread_list_that_returns_mid_fade_stays_scrolled_up() {
     let h0 = rect(&rt, &ts)[3];
     let f = fold(&mut rt, &caret, &ts, &above, Some(&below));
     assert_kept(&f, h0 - f[f.len() - 1][3], true, "after a return mid-fade");
+}
+
+/// Scrolls the message list until row `k` starts `y` below its top. Rows that come into view on
+/// the way take their real height, so one scroll can land beside it.
+fn place(rt: &mut Runtime<State>, k: &str, y: f32) {
+    let off = |rt: &Runtime<State>| rect(rt, k)[1] - rect(rt, LIST)[1] - y;
+    for _ in 0..5 {
+        let to = rt.scroll_offset_f64(LIST).unwrap().1 as f32 + off(rt);
+        rt.update(|_, tx| tx.scroll_to_instant(LIST, 0.0, to));
+        settle(rt);
+        if off(rt).abs() < 1.0 {
+            return;
+        }
+    }
+    panic!("{k} is {} from {y}", off(rt));
+}
+
+/// `/collapse` sent in a thread, with the channel scrolled up: the message the channel shows
+/// under a picture that starts above the list stays where it is while that picture eases away,
+/// and so it does when `/expand` brings the picture back.
+#[test]
+fn collapse_in_a_thread_keeps_the_channels_place_and_eases() {
+    let mut rt = demo_runtime();
+    // As the real window: a commit no input caused lands at once unless it asks to ease.
+    rt.core_mut().enable_motion_needs_cause();
+    let (picture, _, below, _) = upload(&mut rt, 900.0);
+    let bottom = rt.scroll_max_f64(LIST).unwrap().1 as f32;
+    rt.update(|_, tx| tx.scroll_to_instant(LIST, 0.0, bottom));
+    settle(&mut rt);
+    let rows = &rt.state.view_state().messages;
+    let root = rows.iter().rfind(|m| m.reply_count > 0).unwrap().ts.clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    assert!(focused_key(&rt).unwrap().contains("thread"));
+
+    // Both times the picture starts above the list's top edge and `below` is the next row.
+    for (command, folded, y) in [("/collapse ", true, 150.0), ("/expand ", false, 40.0)] {
+        place(&mut rt, &below, y);
+        assert!(rect(&rt, &picture)[1] < rect(&rt, LIST)[1] - 20.0);
+        let (y0, h0) = (rect(&rt, &below)[1], rect(&rt, &picture)[3]);
+        type_text(&mut rt, command);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        let done = |s: &State| {
+            let all = s.view_state().fold_all.as_ref();
+            all.is_some_and(|a| a.folded == folded)
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(&rt.state) {
+            assert!(Instant::now() < deadline, "{command}: no answer");
+            std::thread::sleep(Duration::from_millis(5));
+            rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+        }
+        rt.frame(0.0);
+        let at = |rt: &Runtime<State>| [rect(rt, &below)[1], rect(rt, &picture)[3]];
+        let mut f = vec![at(&rt)];
+        for _ in 0..40 {
+            step(&mut rt, 1.0 / 60.0);
+            f.push(at(&rt));
+        }
+        let h1 = f[f.len() - 1][1];
+        assert!((h1 - h0).abs() > 50.0, "{command}: {h0} to {h1}");
+        assert!(
+            f.iter().all(|r| (r[0] - y0).abs() < 1.0),
+            "{command}: the message stays at {y0}: {f:?}"
+        );
+        let mid = |r: &&[f32; 2]| (r[1] - h0).abs() > 1.0 && (r[1] - h1).abs() > 1.0;
+        assert!(f.iter().filter(mid).count() >= 4, "{command} eases: {f:?}");
+    }
 }
