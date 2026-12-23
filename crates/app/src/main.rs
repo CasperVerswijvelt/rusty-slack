@@ -37,13 +37,7 @@ fn main() {
         poll: Some(ui::poll),
         // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
         // back to Rune's bundled Inter and the system fonts.
-        fonts: &[
-            include_bytes!("../assets/fonts/Lato-Regular.ttf"),
-            include_bytes!("../assets/fonts/Lato-Bold.ttf"),
-            include_bytes!("../assets/fonts/Lato-Black.ttf"),
-            include_bytes!("../assets/fonts/Lato-Italic.ttf"),
-            include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
-        ],
+        fonts: rusty_slack::FONTS,
         families: ("Lato, Inter", "ui-monospace"),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
