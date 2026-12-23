@@ -40,6 +40,7 @@ fn main() {
         fonts: &[
             include_bytes!("../assets/fonts/Lato-Regular.ttf"),
             include_bytes!("../assets/fonts/Lato-Bold.ttf"),
+            include_bytes!("../assets/fonts/Lato-Black.ttf"),
             include_bytes!("../assets/fonts/Lato-Italic.ttf"),
             include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
         ],

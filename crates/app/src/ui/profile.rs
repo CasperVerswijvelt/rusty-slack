@@ -102,7 +102,7 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
 pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
     let name = fit::name(
         m.author.clone(),
-        TextStyle::new(BODY_FONT, 700.0).lh(NAME_LINE_H),
+        TextStyle::new(BODY_FONT, 900.0).lh(NAME_LINE_H),
         t.text_strong,
     );
     let name = match m.author_id.clone() {
