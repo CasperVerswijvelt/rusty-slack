@@ -197,8 +197,6 @@ pub const COMPOSER_CODE_PAD_Y: f32 = z(4.0);
 /// Formatting strip glyphs: 9.5 to 11.5 wide and 11.5 tall as drawn (11.5 x 1.25 = 14.4 px). The
 /// strip icons draw 14 of 24 units tall plus the stroke, so the box is 17 (21.25 px).
 pub const COMPOSER_STRIP_ICON: f32 = z(17.0);
-/// The chevron after the paragraph icon.
-pub const COMPOSER_STRIP_CHEVRON: f32 = z(8.0);
 /// Formatting strip glyph pitch: 25, so the gap is the pitch less the glyph.
 pub const COMPOSER_STRIP_GAP: f32 = z(25.0) - COMPOSER_STRIP_ICON;
 /// Group separator in the strip: 1 wide, a little shorter than the strip (derived).
