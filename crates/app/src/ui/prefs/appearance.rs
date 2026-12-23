@@ -9,7 +9,7 @@ use rune::{
     row, text, text_input,
 };
 use slack_core::{
-    Appearance, CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette,
+    Appearance, CUSTOM_SWATCHES, PRESETS, Palette, Rgb, Settings, ThemeId, effective_theme, palette,
 };
 
 pub(super) const SECTION: Section = Section {
@@ -27,6 +27,9 @@ const TILE_GAP: f32 = 12.0;
 const PREVIEW_H: f32 = 56.0;
 const PREVIEW_FRAME_W: f32 = 28.0;
 const PREVIEW_RADIUS: f32 = 6.0;
+const PREVIEW_INSET: f32 = 10.0;
+const PREVIEW_LINE_H: f32 = 6.0;
+const PREVIEW_LINE_GAP: f32 = 8.0;
 const RING: f32 = 2.0;
 const SWATCH: f32 = 28.0;
 const SWATCH_GAP: f32 = 8.0;
@@ -90,13 +93,15 @@ fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
         .child(colour_mode(s.settings.appearance, t))
         .child(el().h(8.0))
         .child(heading(t, "Themes"))
-        // The tiles wrap to the width the section has.
+        // The tiles wrap to the width the section has. A saved custom colour has its own.
         .child(
-            row()
-                .w_full()
-                .gap(TILE_GAP)
-                .flex_wrap()
-                .children(PRESETS.iter().map(|&id| tile(s, t, dark, id))),
+            row().w_full().gap(TILE_GAP).flex_wrap().children(
+                PRESETS
+                    .iter()
+                    .copied()
+                    .chain(s.settings.custom_sidebar.map(|_| ThemeId::Custom))
+                    .map(|id| tile(s, t, dark, id)),
+            ),
         )
         .child(el().h(8.0))
         .child(heading(t, "Custom sidebar colour"))
@@ -189,15 +194,40 @@ fn zoom_button(
     )
 }
 
-/// A frame strip and a sidebar field: a palette's own colours.
-fn preview(frame: u32, sidebar: u32, w: f32, h: f32) -> El {
+/// A frame strip, then a sidebar with two rows and a selected one: the palette's own colours in
+/// this appearance.
+fn preview(p: &Palette, dark: bool, w: f32, h: f32) -> El {
+    let (frame, sidebar, text) = if dark {
+        (p.frame_dark, p.sidebar_bg_dark, p.sidebar_text_dark)
+    } else {
+        (p.frame, p.sidebar_bg, p.sidebar_text)
+    };
+    let line = |w: f32, fill: u32| {
+        el().w(w)
+            .h(PREVIEW_LINE_H)
+            .radius(PREVIEW_LINE_H / 2.0)
+            .fill(Color::srgba(fill))
+    };
+    let rows = col()
+        .gap(PREVIEW_LINE_GAP)
+        .px(PREVIEW_INSET)
+        .py(PREVIEW_INSET)
+        .child(line(36.0, text))
+        .child(line(48.0, p.selected_bg))
+        .child(line(28.0, text));
     row()
         .w(w)
         .h(h)
         .radius(PREVIEW_RADIUS)
         .clip_rounded(PREVIEW_RADIUS)
         .child(el().w(PREVIEW_FRAME_W).h_full().fill(Color::srgba(frame)))
-        .child(el().grow(1.0).h_full().fill(Color::srgba(sidebar)))
+        .child(
+            col()
+                .grow(1.0)
+                .h_full()
+                .fill(Color::srgba(sidebar))
+                .child(rows),
+        )
 }
 
 fn ring(on: bool, t: &Theme) -> Color {
@@ -206,9 +236,8 @@ fn ring(on: bool, t: &Theme) -> Color {
 
 /// One preset: a preview and its name.
 fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
-    let p = palette(id, None);
+    let p = palette(id, s.settings.custom_sidebar);
     let on = effective_theme(s.settings.theme, s.settings.custom_sidebar) == id;
-    let frame = if dark { p.frame_dark } else { p.frame };
     let body = col()
         .key(format!("theme-{}", format!("{id:?}").to_lowercase()))
         .role("button")
@@ -222,7 +251,7 @@ fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
                 .border(RING, ring(on, t))
                 .px(RING)
                 .py(RING)
-                .child(preview(frame, p.sidebar_bg, TILE_W - 4.0 * RING, PREVIEW_H)),
+                .child(preview(&p, dark, TILE_W - 4.0 * RING, PREVIEW_H)),
         )
         .child(
             text(id.name())

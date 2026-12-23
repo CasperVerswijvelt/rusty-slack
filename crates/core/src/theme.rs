@@ -31,7 +31,7 @@ pub const CUSTOM_SWATCHES: [Rgb; 12] = [
     Rgb(0x1a, 0x1d, 0x21),
 ];
 
-/// The sidebar and frame colours of one theme.
+/// The colours of one theme. Fields without `_dark` are for light, unless they say both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     /// Rail and title bar, light mode.
@@ -50,6 +50,17 @@ pub struct Palette {
     pub rail_selected_tile: u32,
     /// Overlay on a hovered rail item.
     pub rail_hover: u32,
+    pub sidebar_bg_dark: u32,
+    pub sidebar_text_dark: u32,
+    pub hover_dark: u32,
+    /// Under the active tab of a pane.
+    pub underline: u32,
+    pub underline_dark: u32,
+    /// Counts, pills, letter avatars and their loading shapes.
+    pub badge_bg: u32,
+    pub badge_bg_dark: u32,
+    pub badge_text: u32,
+    pub badge_text_dark: u32,
 }
 
 impl ThemeId {
@@ -119,8 +130,8 @@ impl Rgb {
         Rgb(m(self.0, to.0), m(self.1, to.1), m(self.2, to.2))
     }
 
-    /// The colour with its HSL lightness moved by `d` (clamped to 0..1).
-    fn shift_lightness(self, d: f64) -> Rgb {
+    /// Hue (0..6), saturation and lightness (0..1).
+    fn hsl(self) -> (f64, f64, f64) {
         let (r, g, b) = (
             f64::from(self.0) / 255.0,
             f64::from(self.1) / 255.0,
@@ -142,7 +153,10 @@ impl Rgb {
             };
             (h, s)
         };
-        let l = (l + d).clamp(0.0, 1.0);
+        (h, s, l)
+    }
+
+    fn from_hsl(h: f64, s: f64, l: f64) -> Rgb {
         let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
         let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
         let (r1, g1, b1) = match h as u32 {
@@ -156,6 +170,40 @@ impl Rgb {
         let m = l - c / 2.0;
         let q = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
         Rgb(q(r1), q(g1), q(b1))
+    }
+
+    /// The colour with its HSL lightness moved by `d` (clamped to 0..1).
+    fn shift_lightness(self, d: f64) -> Rgb {
+        let (h, s, l) = self.hsl();
+        Rgb::from_hsl(h, s, (l + d).clamp(0.0, 1.0))
+    }
+
+    /// This colour in the hue of `source`, with the same luminance, so it looks as light as
+    /// before and keeps its contrast. A grey or nearly grey source gives a grey.
+    fn in_hue_of(self, source: Rgb) -> Rgb {
+        let (_, s, _) = self.hsl();
+        let (h, _, _) = source.hsl();
+        // The spread of the channels, not HSL saturation: that calls #fffefe fully saturated.
+        let max = source.0.max(source.1).max(source.2);
+        let min = source.0.min(source.1).min(source.2);
+        let chroma = f64::from(max - min) / 255.0;
+        let s = s * ((chroma - GREY_CHROMA) / GREY_FADE).clamp(0.0, 1.0);
+        let want = self.luminance();
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..30 {
+            let mid = (low + high) / 2.0;
+            if Rgb::from_hsl(h, s, mid).luminance() < want {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        let (a, b) = (Rgb::from_hsl(h, s, low), Rgb::from_hsl(h, s, high));
+        if (a.luminance() - want).abs() <= (b.luminance() - want).abs() {
+            a
+        } else {
+            b
+        }
     }
 
     /// Darkens until white text reads on it (contrast 4.5).
@@ -174,6 +222,10 @@ const WHITE: Rgb = Rgb(255, 255, 255);
 const BLACK: Rgb = Rgb(0x1d, 0x1c, 0x1d);
 /// WCAG AA for body text.
 const MIN_CONTRAST: f64 = 4.5;
+/// A source with less channel spread than this has no hue worth taking, and one with
+/// `GREY_FADE` more gives its hue in full.
+const GREY_CHROMA: f64 = 0.05;
+const GREY_FADE: f64 = 0.10;
 /// The long-standing "Active Item" blue of Slack's presets.
 const ACTIVE_BLUE: Rgb = Rgb(0x11, 0x64, 0xa3);
 
@@ -189,7 +241,37 @@ const AUBERGINE: Palette = Palette {
     selected_text: 0xffffffff,
     rail_selected_tile: 0xffffff40,
     rail_hover: 0xffffff26,
+    sidebar_bg_dark: 0x211325ff,
+    sidebar_text_dark: 0xbda9c3ff,
+    hover_dark: 0xefe1f514,
+    underline: 0x611f69ff,
+    underline_dark: 0xe3ceebff,
+    badge_bg: 0x83388aff,
+    badge_bg_dark: 0xcfa1deff,
+    badge_text: 0xf9edffff,
+    badge_text_dark: 0x200221ff,
 };
+
+/// `p` with the colours Aubergine takes from its own ramp turned to the hue of `source`. The
+/// light underline is the frame, which reads on the white pane.
+fn tinted(p: Palette, source: Rgb) -> Palette {
+    let turn = |v: u32| {
+        let c = Rgb((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8);
+        c.in_hue_of(source).rgba(v as u8)
+    };
+    Palette {
+        sidebar_bg_dark: turn(AUBERGINE.sidebar_bg_dark),
+        sidebar_text_dark: turn(AUBERGINE.sidebar_text_dark),
+        hover_dark: turn(AUBERGINE.hover_dark),
+        underline: p.frame,
+        underline_dark: turn(AUBERGINE.underline_dark),
+        badge_bg: turn(AUBERGINE.badge_bg),
+        badge_bg_dark: turn(AUBERGINE.badge_bg_dark),
+        badge_text: turn(AUBERGINE.badge_text),
+        badge_text_dark: turn(AUBERGINE.badge_text_dark),
+        ..p
+    }
+}
 
 /// The frame colour of a derived preset (hue guesses, see `slack-themes.md`).
 fn seed(id: ThemeId) -> Rgb {
@@ -210,7 +292,7 @@ fn from_frame(f: Rgb) -> Palette {
     let f = f.dark_enough_for_white();
     let bg = WHITE.mix(f, 0.1);
     let strong = f.mix(Rgb(0, 0, 0), 0.4);
-    Palette {
+    let p = Palette {
         frame: f.rgba(255),
         frame_dark: f.mix(Rgb(0, 0, 0), 0.3).rgba(255),
         sidebar_bg: bg.rgba(255),
@@ -221,7 +303,9 @@ fn from_frame(f: Rgb) -> Palette {
         selected_text: WHITE.rgba(255),
         rail_selected_tile: 0xffffff40,
         rail_hover: 0xffffff26,
-    }
+        ..AUBERGINE
+    };
+    tinted(p, f)
 }
 
 /// A palette from one sidebar colour: that colour is the sidebar, text is black or white by
@@ -245,7 +329,7 @@ fn from_sidebar(bg: Rgb) -> Palette {
     let selected = bg
         .shift_lightness(if light { -0.25 } else { 0.15 })
         .dark_enough_for_white();
-    Palette {
+    let p = Palette {
         frame: frame.rgba(255),
         frame_dark: frame.mix(Rgb(0, 0, 0), 0.3).rgba(255),
         sidebar_bg: bg.rgba(255),
@@ -256,7 +340,9 @@ fn from_sidebar(bg: Rgb) -> Palette {
         selected_text: WHITE.rgba(255),
         rail_selected_tile: 0xffffff40,
         rail_hover: 0xffffff26,
-    }
+        ..AUBERGINE
+    };
+    tinted(p, bg)
 }
 
 /// What the app shows for these settings: `Custom` with no colour is Aubergine.
@@ -280,7 +366,7 @@ pub fn palette(id: ThemeId, custom: Option<Rgb>) -> Palette {
 mod tests {
     use super::*;
 
-    fn values(p: &Palette) -> [(&'static str, u32); 10] {
+    fn values(p: &Palette) -> [(&'static str, u32); 19] {
         [
             ("frame", p.frame),
             ("frame_dark", p.frame_dark),
@@ -292,6 +378,15 @@ mod tests {
             ("selected_text", p.selected_text),
             ("rail_selected_tile", p.rail_selected_tile),
             ("rail_hover", p.rail_hover),
+            ("sidebar_bg_dark", p.sidebar_bg_dark),
+            ("sidebar_text_dark", p.sidebar_text_dark),
+            ("hover_dark", p.hover_dark),
+            ("underline", p.underline),
+            ("underline_dark", p.underline_dark),
+            ("badge_bg", p.badge_bg),
+            ("badge_bg_dark", p.badge_bg_dark),
+            ("badge_text", p.badge_text),
+            ("badge_text_dark", p.badge_text_dark),
         ]
     }
 
@@ -354,7 +449,7 @@ mod tests {
             ] {
                 assert_eq!(v & 0xff, 0xff, "{}", id.name());
             }
-            for v in [p.hover, p.rail_selected_tile, p.rail_hover] {
+            for v in [p.hover, p.hover_dark, p.rail_selected_tile, p.rail_hover] {
                 assert!(v & 0xff < 0xff, "{}", id.name());
             }
             let bg = rgb(p.sidebar_bg);
@@ -370,6 +465,144 @@ mod tests {
         let colours: std::collections::HashSet<u32> =
             PRESETS.iter().map(|&i| palette(i, None).frame).collect();
         assert_eq!(colours.len(), PRESETS.len(), "each preset looks different");
+    }
+
+    /// L* of CIELAB: how light a colour looks.
+    fn lstar(c: Rgb) -> f64 {
+        let y = c.luminance();
+        if y > 0.008856 {
+            116.0 * y.cbrt() - 16.0
+        } else {
+            903.3 * y
+        }
+    }
+
+    /// Every preset, then custom colours that are hard to derive from.
+    fn every_palette() -> Vec<(String, Palette)> {
+        let awkward = [
+            Rgb(255, 255, 255),
+            Rgb(0, 0, 0),
+            Rgb(255, 255, 0),
+            Rgb(0, 0, 255),
+            Rgb(128, 128, 128),
+        ];
+        let mut all: Vec<_> = PRESETS
+            .iter()
+            .map(|&id| (id.name().to_string(), palette(id, None)))
+            .collect();
+        for c in awkward.into_iter().chain(CUSTOM_SWATCHES) {
+            all.push((c.to_hex(), palette(ThemeId::Custom, Some(c))));
+        }
+        all
+    }
+
+    #[test]
+    fn every_theme_reads_in_light_and_dark() {
+        // The pane and the unread sidebar text of the app's tokens.
+        let (pane_light, pane_dark) = (WHITE, Rgb(0x1a, 0x1d, 0x21));
+        let unread_dark = Rgb(0xf8, 0xf8, 0xf8);
+        for (name, p) in every_palette() {
+            let check = |what: &str, fg: Rgb, bg: Rgb, min: f64| {
+                let r = fg.contrast(bg);
+                assert!(r >= min, "{name}: {what} {r:.2} < {min}");
+            };
+            let (light, dark) = (rgb(p.sidebar_bg), rgb(p.sidebar_bg_dark));
+            check("text", rgb(p.sidebar_text), light, 4.5);
+            check("strong text", rgb(p.sidebar_text_strong), light, 4.5);
+            check("dark text", rgb(p.sidebar_text_dark), dark, 4.5);
+            check("dark unread text", unread_dark, dark, 4.5);
+            check(
+                "selected row",
+                rgb(p.selected_text),
+                rgb(p.selected_bg),
+                4.5,
+            );
+            check("badge", rgb(p.badge_text), rgb(p.badge_bg), 4.5);
+            check(
+                "dark badge",
+                rgb(p.badge_text_dark),
+                rgb(p.badge_bg_dark),
+                4.5,
+            );
+            check("rail", WHITE, rgb(p.frame), 4.5);
+            check("dark rail", WHITE, rgb(p.frame_dark), 4.5);
+            check("underline", rgb(p.underline), pane_light, 3.0);
+            check("dark underline", rgb(p.underline_dark), pane_dark, 3.0);
+        }
+    }
+
+    #[test]
+    fn every_dark_sidebar_is_as_light_as_aubergines() {
+        let want = lstar(Rgb(0x21, 0x13, 0x25));
+        for (name, p) in every_palette() {
+            let c = rgb(p.sidebar_bg_dark);
+            let got = lstar(c);
+            assert!(
+                (got - want).abs() < 0.6,
+                "{name}: {} is {got:.2}",
+                c.to_hex()
+            );
+        }
+    }
+
+    #[test]
+    fn a_preset_tints_the_dark_sidebar_with_its_own_hue() {
+        let bg = |id| rgb(palette(id, None).sidebar_bg_dark);
+        let jade = bg(ThemeId::Jade);
+        assert!(jade.1 > jade.0 && jade.1 > jade.2, "{}", jade.to_hex());
+        let orange = bg(ThemeId::Clementine);
+        assert!(
+            orange.0 > orange.1 && orange.1 > orange.2,
+            "{}",
+            orange.to_hex()
+        );
+    }
+
+    #[test]
+    fn greys_get_no_hue() {
+        let greys = [
+            palette(ThemeId::Gray, None),
+            palette(ThemeId::Custom, Some(Rgb(255, 255, 255))),
+            palette(ThemeId::Custom, Some(Rgb(0, 0, 0))),
+            palette(ThemeId::Custom, Some(Rgb(128, 128, 128))),
+            // Almost white, which HSL calls fully saturated.
+            palette(ThemeId::Custom, Some(Rgb(255, 254, 254))),
+        ];
+        for p in greys {
+            for v in [
+                p.sidebar_bg_dark,
+                p.sidebar_text_dark,
+                p.underline_dark,
+                p.badge_bg,
+                p.badge_bg_dark,
+            ] {
+                let c = rgb(v);
+                assert!(c.0 == c.1 && c.1 == c.2, "{}", c.to_hex());
+            }
+        }
+    }
+
+    #[test]
+    fn aubergine_keeps_the_shipped_values() {
+        let p = palette(ThemeId::Aubergine, None);
+        let got = [
+            p.sidebar_bg,
+            p.sidebar_bg_dark,
+            p.sidebar_text,
+            p.sidebar_text_dark,
+            p.hover_dark,
+            p.underline,
+            p.underline_dark,
+            p.badge_bg,
+            p.badge_bg_dark,
+            p.badge_text,
+            p.badge_text_dark,
+        ];
+        let want = [
+            0xefe9f0ff, 0x211325ff, 0x5e345eff, 0xbda9c3ff, 0xefe1f514, 0x611f69ff, 0xe3ceebff,
+            0x83388aff, 0xcfa1deff, 0xf9edffff, 0x200221ff,
+        ];
+        assert_eq!(got, want);
     }
 
     #[test]

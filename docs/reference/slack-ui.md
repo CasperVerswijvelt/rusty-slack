@@ -329,7 +329,7 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Header | 56 tall, title 17.6 weight 900, close button 22.4 with the 12 glyph, 1 px divider under it | Derived (title and button as the delete confirm and thread pane) |
 | Left nav | 180 wide, `pane_bg_raised`, 12 padding, row 32 tall, radius 6, selected row `accent_blue` with white bold text | Derived |
 | Content | 24 padding, headings 15 bold, labels 13 | Derived |
-| Preset tile | 108 wide, 12 gap, 4 per row; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour; name under it; selected: 2 ring `accent_blue` | Derived |
+| Preset tile | 108 wide, 12 gap, 4 per row; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour with two text bars and a selected bar (6 tall, 8 apart, inset 10), dark values in dark; a saved custom colour has its own tile; name under it; selected: 2 ring `accent_blue` | Derived |
 | Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it | Derived |
 | Custom swatches | 12 of 28 with 8 gap, radius 6, selected 2 ring `accent_blue` | Derived |
 | Zoom | out, percentage (48 wide), in, "Reset": buttons 32 tall, radius 6, 1 border `border_strong`, 8 gap; disabled when there is no step left | Derived |
@@ -422,6 +422,8 @@ The frame gradient runs top to bottom across the full window height. The sidebar
 | Presence dot (active) | #2bac76 | green | see Aubergine table |
 
 ## Default theme: Aubergine
+
+This is the default theme. The other presets turn the sidebar, rail, frame, tab underline and badge values to their own hue, in dark too (`slack-themes.md`).
 
 What T6 ships: one token per row, one value per mode. "Sourced" values come from Slack's own CSS or help pages. "Derived" values are the best estimate and say how.
 
