@@ -208,7 +208,7 @@ fn section(
 }
 
 /// A row a collapsed section does not show: not unread, no mentions, not open (D6).
-pub(crate) fn hidden_when_collapsed(r: &ChannelRow, selected: Option<&str>) -> bool {
+pub fn hidden_when_collapsed(r: &ChannelRow, selected: Option<&str>) -> bool {
     !r.unread && r.mentions == 0 && selected != Some(&*r.id)
 }
 
