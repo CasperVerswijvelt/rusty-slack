@@ -2,7 +2,8 @@
 //! checks the request with [`policy::prepare`], makes sure a write only touches the tool's own
 //! test messages, paces calls across processes and redacts the reply.
 
-use crate::pace::Pacer;
+use crate::media;
+use crate::pace::{MAX_LIMIT, Pacer};
 use crate::pictures::{Letter, counts};
 use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, is_own_draft, own_message_key};
 use crate::press::{self, Approve, Button, CONFIRM_WAIT, DeviceOwner, Target};
@@ -10,9 +11,10 @@ use crate::redact::{Redactor, is_ts};
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use slack_api::{Client, EDGE_SEARCH_COUNT, Error};
+use slack_api::{Client, EDGE_SEARCH_COUNT, Error, MediaError, is_cookie_host};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use url::Url;
 
 /// Most steps one `run` takes.
 pub const MAX_STEPS: usize = 50;
@@ -517,6 +519,89 @@ impl Runner {
         Ok(json!({"ok": true, "edge_users_search": count(&found), "users_info_me": own}))
     }
 
+    /// The files of the self-DM message at `ts`: their type facts, and each media URL fetched
+    /// with the `d` cookie alone and described. Reads only; nothing of the files is printed.
+    pub async fn media(&mut self, ts: &str) -> Result<Value, Failure> {
+        let dm = self.self_dm().await?;
+        let message = self
+            .message(&dm, ts)
+            .await?
+            .ok_or_else(|| Refusal::new("no message with that ts in the self-DM"))?;
+        let mut files = Vec::new();
+        for file in message["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(media::MAX_FILES)
+        {
+            let mut out = media::facts(file);
+            let mut fetched = Vec::new();
+            for field in media::URL_FIELDS {
+                if let Some(url) = file[field].as_str() {
+                    let mut got = self.fetch(url.to_owned()).await?;
+                    got["field"] = json!(field);
+                    fetched.push(got);
+                }
+            }
+            out["fetched"] = Value::Array(fetched);
+            files.push(out);
+        }
+        Ok(json!({"ok": true, "files": files}))
+    }
+
+    /// One media URL, and what a playlist names first, up to [`media::PLAYLIST_DEPTH`].
+    async fn fetch(&mut self, mut url: String) -> Result<Value, Failure> {
+        let mut levels = Vec::new();
+        loop {
+            let slack_host = Url::parse(&url)
+                .ok()
+                .and_then(|u| u.host_str().map(is_cookie_host))
+                .unwrap_or(false);
+            // Paced and counted as an API call is.
+            let admitted = self.pacer.admit(self.deadline).await?;
+            let left = self.deadline.saturating_duration_since(Instant::now());
+            let got =
+                tokio::time::timeout(left, self.client.get_media(&url, media::MAX_BYTES)).await;
+            drop(admitted);
+            let mut next = None;
+            let mut level = match got {
+                Ok(Ok(m)) => {
+                    let mut v = media::describe(&m.bytes);
+                    v["ok"] = json!(true);
+                    v["bytes"] = json!(m.bytes.len());
+                    let kind = m.content_type.as_deref().and_then(|c| c.split(';').next());
+                    v["content_type"] = json!(kind.map(media::token));
+                    next = media::first_uri(&m.bytes)
+                        .and_then(|u| Url::parse(&url).ok()?.join(u).ok())
+                        .map(String::from);
+                    v
+                }
+                // Its `Retry-After` is not passed on: hold every process for the longest.
+                Ok(Err(MediaError::Status(429))) => {
+                    let retry_after = MAX_LIMIT;
+                    return Err(self.failure(Error::RateLimited { retry_after }));
+                }
+                Ok(Err(e)) => json!({"ok": false, "error": media_error(&e)}),
+                Err(_) => json!({"ok": false, "error": "run_deadline"}),
+            };
+            level["slack_host"] = json!(slack_host);
+            levels.push(level);
+            match next {
+                Some(n) if levels.len() <= media::PLAYLIST_DEPTH => url = n,
+                _ => break,
+            }
+        }
+        // Each level holds the one it led to.
+        Ok(levels
+            .into_iter()
+            .rev()
+            .reduce(|inner, mut outer| {
+                outer["first"] = inner;
+                outer
+            })
+            .unwrap_or_default())
+    }
+
     fn output(&self, mode: Mode, raw: &Value) -> Value {
         if self.shape {
             return json!(shape(raw).lines().collect::<Vec<_>>());
@@ -606,6 +691,17 @@ fn message_id() -> String {
 
 fn is_test_text(v: &Value) -> bool {
     v.as_str().is_some_and(|t| t.starts_with(PREFIX))
+}
+
+/// A media error as a plain code.
+fn media_error(e: &MediaError) -> String {
+    match e {
+        MediaError::NotAllowed => "not_allowed".into(),
+        MediaError::TooManyRedirects => "too_many_redirects".into(),
+        MediaError::TooLarge { .. } => "too_large".into(),
+        MediaError::Status(s) => format!("http_status_{s}"),
+        _ => "http_error".into(),
+    }
 }
 
 /// A client error reduced to a plain code. Transport errors carry no URL or body.

@@ -4,6 +4,7 @@
 use crate::pictures::Letter;
 use crate::policy::{Ctx, Refusal, Step, check_recording_steps, prepare};
 use crate::press::Target;
+use crate::redact::is_ts;
 use crate::runner::MAX_STEPS;
 use crate::strict;
 use serde_json::{Value, json};
@@ -34,6 +35,8 @@ pub const USAGE: &str = "usage: slack-live [--team N] [--shape] [--items N] <com
           [--steps steps|-]       and run these self steps (no drafts) during the recording
   press <target>                  press ONE button, {\"channel\", \"ts\", \"button\": 1..}; asks
                                   Casper for Touch ID or his password, never retried
+  media <ts>                      the files of one self-DM message: types, container, codecs,
+                                  and whether the cookie alone fetches them; no content
   edge-pictures <letter>          counts of picture fields in the composer's people search
   methods                         print the allowlists (no Keychain)
 params and steps are JSON, from the argument or stdin (\"-\"). \"self\" and \"me\" stand for
@@ -58,6 +61,8 @@ pub enum Command {
     Press(Target),
     /// Counts of picture fields in one edge people search.
     EdgePictures(Letter),
+    /// What the files of the self-DM message at this ts are.
+    Media(String),
 }
 
 #[derive(Debug)]
@@ -130,6 +135,10 @@ pub fn plan(
         "press" => match rest.as_slice() {
             [_, target] => Command::Press(Target::parse(&strict::parse(target)?)?),
             _ => return Err(Refusal::new("press needs one target")),
+        },
+        "media" => match rest.as_slice() {
+            [_, ts] if is_ts(ts) => Command::Media(ts.clone()),
+            _ => return Err(Refusal::new("media needs one message ts of your self-DM")),
         },
         "edge-pictures" => match rest.as_slice() {
             [_, letter] => Command::EdgePictures(Letter::parse(letter)?),
@@ -330,6 +339,20 @@ mod tests {
             args(&["call", "blocks.actions", target]),
             args(&["self", "blocks.actions", target]),
             args(&["run", r#"[{"press": {"button": 1}}]"#]),
+        ] {
+            assert!(plan(&a, no_stdin).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn media_takes_exactly_one_ts() {
+        let p = plan(&args(&["media", "1700000001.000100"]), no_stdin).unwrap();
+        assert!(matches!(p.command, Command::Media(ref t) if t == "1700000001.000100"));
+        for a in [
+            args(&["media"]),
+            args(&["media", "-"]),
+            args(&["media", "https://files.slack.com/x"]),
+            args(&["media", "1700000001.000100", "C0OTHER123"]),
         ] {
             assert!(plan(&a, no_stdin).is_err(), "{a:?}");
         }

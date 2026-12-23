@@ -17,9 +17,11 @@ use url::Url;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
+mod media;
 mod pace;
 mod pictures;
 mod policy;
+mod sheet;
 #[cfg(target_os = "macos")]
 mod signing;
 mod transport;

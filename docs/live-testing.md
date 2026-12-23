@@ -43,6 +43,7 @@ confirm (see "The press").
   no step ran: step 0 gives `"error": "not_started"` and nothing was sent. `--self-only` can hide
   `saved_*` and `star_*` events, whose channel sits elsewhere: leave it off for those.
 - `press <target>`: one button press, below.
+- `media <ts>`: the files of one self-DM message, see "The media check".
 - `edge-pictures <letter>`: does the people search behind `@` send pictures? See "The picture check".
 - `run [steps]`: up to 50 steps in one process, so later steps can use values from earlier replies
   without the caller seeing them.
@@ -95,6 +96,22 @@ the tool makes. It takes four calls of the budget (`auth.test` and `client.userB
   too: there is nothing to compare with.
 - A failure is a code (`http_status_403`, `not_allowed`). A failed `users.info` shows its code in
   `users_info_me` and keeps the search counts.
+
+## The media check
+
+`"$live" media 1700000001.000100` reads the self-DM message with that `ts` and, for its first 4
+files, fetches `url_private`, `url_private_download`, `mp4`, `mp4_low`, `aac`, `hls`, `vtt` and
+`thumb_video` with the `d` cookie alone (no token), as the app's media client does: only Slack's
+media hosts get the cookie. A playlist is followed two levels (variant, then init or first segment).
+It reads only, up to 25 MB a fetch, each fetch paced and counted like a call. A fetch that gets a
+429 ends the command (`ratelimited`) and holds every process for 60 seconds.
+
+It prints, per file, `mimetype`, `filetype`, `subtype`, `mode`, `media_display_type`, `duration_ms`,
+the number of waveform samples, the transcription status and whether it has a preview, and per fetch
+`ok` or an error code, `slack_host`, the content type, the size, and the container, brand and codecs
+read from the bytes. `slack_host` is true when the URL's host is one that gets the cookie. At most 8
+codecs, and only known names: any other is `other`. No URL, name, transcript or byte of a file. `html` as container means Slack sent
+a page (the sign-in page) instead of the file.
 
 ## Output
 
@@ -193,7 +210,7 @@ What the signing does not cover:
 
 - An approval of an ad-hoc signed binary is tied to its cdhash, and a new install does not withdraw
   older ones. An older approved build (or `slack-probe`), unhardened, could still read the session without a prompt,
-  until its entry is removed (step 1 of the sitting).
+  until its entry is removed (A1 of the sitting).
 - The rusty-slack app uses the same Keychain item, and its local builds are unhardened.
 - The installed path is writable by the same user, so the binary can be swapped. Only a new Keychain
   prompt gives that away.
@@ -207,68 +224,100 @@ requests, `help` and `methods` never read the Keychain and never call Slack.
 
 ## The sitting with Casper
 
-One rebuild and one Keychain prompt for everything that waits: `stars.list`, #29, #77, #72, #70,
-the picture check and one press. About 17 minutes. The payloads are unconfirmed
-(docs/reference/drafts-and-actions.md).
+One rebuild, one Keychain prompt and one sitting for everything that waits on a real account, in two
+parts: A with Casper (20 minutes), B afterwards by the agent alone (about 15 minutes). Several
+payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 
-Casper does step 1 in Keychain Access, and 7 and 10 in his own Terminal window, because the agent cannot
-talk to him while a command of its own runs. The agent runs the other steps. The output of 7 and 10 is
-redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
+| Step | Min | Casper's own min | What | Proves |
+|---|---|---|---|---|
+| A1 | 1 | 1 | Remove old Keychain approvals | no older build can read the session |
+| A2 | 2 | 1 | Install and approve `slack-live` | the tool reads this Mac's session |
+| A3 | 2 | 0.5 | Create, move, delete a scheduled draft | `drafts.*` works (#70) |
+| A4 | 1 | 0.5 | Schedule one that arrives | `drafts.create` really sends (#70) |
+| A5 | 4 | 3 | Record a video and a voice clip, send a GIF; `media` | #105 |
+| A6 | 1 | 0 | Did it arrive | #70 |
+| A7 | 3 | 1 | Errors of `drafts.list` and `drafts.create` | #70, #104 |
+| A8 | 4 | 3 | The app message, one button press | #103, the message form of `blocks.actions` |
+| A9 | 2 | 2 | Cleanup | a clean self-DM |
+| B1 | 1 | 0 | Shape of the GIF | what Slack's picker posts |
+| B2 | 2 | 0 | `stars.list`, picture check | the stars shape; do search results carry avatars |
+| B3 | 2 | 0 | History with `oldest` | jump to "Beginning" and to a day gets the right page |
+| B4 | 2 | 0 | Saved events and own writes | #29, #72, #12 |
+| B5 | 4 | 0 | Writes never tried: upload, pin, hide a preview | the upload flow, pin items, `chat.deleteAttachment` |
+| B6 | 3 | 0 | Reads never tried | file search, permissions, bookmarks, `messages.list` |
 
-**The agent's checklist.** For the session Casper talks to, not a subagent. The details of each step are
-below: read them all first. "Ask" means: send the message and end the turn. "Stop" means: the sitting is
-over, tell him why. Run every command from the root of the checkout, with a timeout of 180 seconds, and
-set `live` in it as under Usage, because the shell forgets it between calls.
+Part A is 20 minutes at the Mac, about 12 of them his own doing. His command (the press) runs in his
+own Terminal window, because the agent cannot talk to him while a command of its own runs. Its
+output is redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
 
-Before he sits down:
+**Casper has ready:** rusty-slack signed in, the official Slack desktop app, a Terminal window, a camera
+and microphone allowed for Slack, **no unsent draft in his self-DM**, and the link of one app message
+in a real channel with a button that is harmless to press (ideally in a channel that has bookmarks).
+Every step uses the first workspace in the app's stored list. He has one, so that is the one. A2
+checks it.
 
-- [ ] The checkout is the one named to you as reviewed and built. `scripts/sign-live-tool` exists there
-      and `git status` shows no changed code. If not, stop.
+A link `.../archives/C0123ABCD/p1700000001000100` is channel `C0123ABCD` and ts `1700000001.000100`: a
+dot before the last six digits, and nothing from a `?` on. Below, `C0123ABCD` and `1700000001.000100`
+stand for that message.
+
+**The agent's part.** For the session Casper talks to, not a subagent. Read all steps first. "Ask"
+means: send the message and end the turn. "Stop" means: the sitting is over, tell him why. "Say"
+means: one line to him before the command, without waiting for an answer. Run every command from the
+root of the checkout, with a timeout of 180 seconds, and set `live` in it as under Usage, because the
+shell forgets it between calls. `<ts>` is a value read from the previous output.
+
+**Before he sits down** (agent, 5 min, not in the total):
+
+- [ ] The checkout is the one named to you as reviewed. `tools/slack-live/src/media.rs` and
+      `scripts/sign-live-tool` exist there and `git status` shows no changed code. If not, stop.
 - [ ] No other agent runs `slack-live` until the sitting is over.
-- [ ] Build, so step 2 takes seconds, and note the cdhash the installed tool will have. This installs
-      nothing:
+- [ ] Build, so A2 takes seconds. Exit 75: run the same command again.
 
       ```sh
-      export PATH="$HOME/.cargo/bin:$PATH"
-      cargo build --release -p slack-live
+      PATH="$HOME/.cargo/bin:$PATH" ~/dotfiles/claude/tools/heavy-slot cargo build --release -p slack-live
+      ```
+
+- [ ] Note the cdhash the installed tool will have. This installs nothing:
+
+      ```sh
       cp target/release/slack-live /tmp/slack-live-check
       scripts/sign-live-tool /tmp/slack-live-check
       scripts/sign-live-tool --check /tmp/slack-live-check
+      ```
+
+      Then, as a command of its own:
+
+      ```sh
       rm -f /tmp/slack-live-check
       ```
 
-With him:
+- [ ] Before the first write, send this, and ask whether he agrees, has everything under "Casper has
+      ready", and what his workspace is called:
 
-- [ ] Ask whether he has everything under "Casper has ready", and for the name of his workspace.
-- [ ] Step 1: give him the clicks. Ask him to say when it is done.
-- [ ] Step 2: install, compare the cdhash, run `methods`. Ask him to be ready for the prompt and to
-      click **Always Allow**. Then run `auth.test` twice.
-- [ ] Steps 3, 4 and 5: run them in a row, note the results. Ask whether Drafts & sent is clean.
-- [ ] Step 6: run it. Give him the printed time, the look under Scheduled and the block of step 7. Ask
-      him to say when both are done.
-- [ ] Step 7: read the file. Step 8: run it.
-- [ ] Step 9: when the time of step 6 has passed. Delete the message.
-- [ ] Step 10: give him the block and how to fill it in. Ask him to say when it is done, then read both
-      files.
-- [ ] "After it", at the end of this section.
+      > This is everything that will appear in your account.
+      > **I write, in your self-DM only, each starting `[rusty-slack test]`:** scheduled messages
+      > (one arrives in five minutes, the others are deleted before they send); messages I react to,
+      > save for later, edit, pin, mark read and delete; maybe six filler messages; a message with a
+      > link preview I hide; one small uploaded file.
+      > **You make:** a video clip, a voice clip, maybe a GIF, a word typed and not sent, one
+      > button press on the app message you pick, and maybe a star you set and remove.
+      > **I remove:** my messages, scheduled messages, pin, saved item and reaction.
+      > **You delete by hand:** the two clips (in the self-DM and under Files), your typed word, the
+      > old `rusty-slack-test-a.txt` and `-b.txt` under Files, and after my final report the GIF and
+      > `rusty-slack-test-upload.txt` under Files, and maybe a "pinned a message" notice my pin leaves
+      > in your self-DM, which I cannot delete. If a delete of mine fails, I name what is left.
 
-**Calls and time.** Without reruns the sitting makes 56 of the day's 500 calls: 4, 2, 4, 9, 3, 2, 20, 7 and
-5 in steps 2 to 10. Other runs of the same UTC day count too. The pace adds at most 0.35 s per call, so
-the 20 calls of step 8 fit easily in its 90 seconds. The minutes in the steps add up to 17.
-
-**Casper has ready:** rusty-slack signed in, the official Slack app and a Terminal window open, at
-least one starred conversation, no unsent draft in his self-DM, and an app message for step 10. Every
-step uses the first workspace in the app's stored list. He has one, so that is the one. Step 2 checks
-it.
+**Calls and time.** Without reruns about 190 of the day's 500 calls, media fetches included (A about 90,
+B about 100). Filler messages in B3 add about 30. Other runs of the same UTC day count too.
 
 **When a step fails**, unless the step says otherwise: note the error code and go on with the next
 step. `rate_limited_until` or `ratelimited`: wait a minute and rerun. `daily_budget_spent`: stop, and
 go on after 00:00 UTC. Never rebuild during the sitting.
 
-**A second Keychain prompt.** One is expected, at the first `auth.test` of step 2 (or its rerun, when
-nobody answered or he denied it by mistake). At any later one Casper clicks **Deny** and says so. The agent runs nothing else on the session. It asks which button he clicked
-at the first prompt, runs `scripts/sign-live-tool --check "$live"` and compares the `cdhash:` line with the
-one noted in step 2.
+**A second Keychain prompt.** One is expected, at the first `auth.test` of A2 (or its rerun, when
+nobody answered or he denied it by mistake). At any later one Casper clicks **Deny** and says so. The
+agent runs nothing else on the session. It asks which button he clicked at the first prompt, runs
+`scripts/sign-live-tool --check "$live"` and compares the `cdhash:` line with the one noted in A2.
 
 - He clicked **Allow**, the check passes and the cdhash is the same: not a swap. Allow covers one read
   only, so the next run had to ask again. Run `"$live" call auth.test` again, he clicks **Always Allow**,
@@ -278,185 +327,475 @@ one noted in step 2.
 - The cdhash is the same but he clicked **Always Allow**, is not sure, or the second try prompts again:
   unexplained. Stop, and tell him so.
 
-1. **Remove the old approvals (Casper, 1 min).** About 30 seconds of clicks.
-   - Press Cmd-Space, type `Keychain Access`, press Return. If macOS offers the Passwords app instead,
-     click **Open Keychain Access**.
-   - Click **login** under Default Keychains, then **All Items**, and type `rusty-slack` in the search
-     field.
-   - Double-click the item named `rusty-slack` whose Account is the workspace's id (starts with `T`).
-     Leave its password hidden.
-   - Click the **Access Control** tab. Under **Always allow access by these applications:** select a
-     `slack-live` or `slack-probe` entry (the older tool it replaced) and click **-**. Repeat until
-     neither is left. Leave every other entry: the app's own, such as `rusty-slack`, stay.
-   - Click **Save Changes**, type the login password if asked, and close the window.
-   - Neither is there: nothing to remove. He cannot find the item, or macOS refuses: the agent
-     notes that older builds may still be approved, and goes on.
-2. **Install and Keychain (agent, 2 min).** Casper sits at the Mac before this starts.
+## Part A: with Casper
 
-   ```sh
-   PATH="$HOME/.cargo/bin:$PATH" scripts/install-live-tool
-   ```
+### A1. Remove the old approvals (Casper, 1 min)
 
-   - Expect: `installed: ...` and `cdhash: ...`, the same cdhash as noted before he sat down. Another
-     one: stop, before anything reads the session.
-   - `unchanged: ...` means this build was installed before. If step 1 did not remove its approval,
-     there is no prompt.
-   - `not installed: ...` or a build error: the old tool is still in place. Stop, the sitting is off.
-   - Then `"$live" methods` must list `stars.list` and `press`. If not, stop.
+- Press Cmd-Space, type `Keychain Access`, press Return. If macOS offers the Passwords app instead,
+  click **Open Keychain Access**.
+- Click **login** under Default Keychains, then **All Items**, and type `rusty-slack` in the search
+  field.
+- Double-click the item named `rusty-slack` whose Account is the workspace's id (starts with `T`).
+  Leave its password hidden.
+- Click the **Access Control** tab. Under **Always allow access by these applications:** select a
+  `slack-live` or `slack-probe` entry (the older tool it replaced) and click **-**. Repeat until
+  neither is left. Leave every other entry: the app's own, such as `rusty-slack`, stay.
+- Click **Save Changes**, type the login password if asked, and close the window.
+- Neither is there (likely on a new Mac): nothing to remove. He cannot find the item, or macOS refuses:
+  the agent notes that older builds may still be approved, and goes on.
 
-   ```sh
-   "$live" call auth.test
-   ```
+### A2. Install and approve (agent and Casper, 2 min)
 
-   - Casper: a Keychain prompt names `slack-live`. He types his login password and clicks **Always
-     Allow**, not Allow.
-   - Expect: `"ok": true`. Run it once more: `"ok": true` again, without a prompt.
-     If it prompts: "A second Keychain prompt", above.
-   - The right workspace: `team` is `str(<n>)`, and `n` must be the number of characters in the name
-     of Casper's workspace. If it differs, stop.
-   - `backstop_timeout`: nobody answered within 170 seconds. Rerun. `keychain_read_failed`: he
-     denied the first prompt. Rerun if that was a mistake, else stop.
-3. **stars.list (agent, 1 min).** `"$live" call stars.list '{"page": 1, "count": 100}'`
-   - Expect: `items[]` with `type` and `channel`, and `paging`.
-4. **The picture check (agent, 1 min).** `"$live" edge-pictures a`, once, for the letter `a` only.
-   - Expect: counts only. Note them. What they mean: "The picture check".
-5. **Schedule, move and delete a draft (#70, agent, 2 min).**
+Casper sits at the Mac before this starts.
 
-   ```sh
-   at=$(( $(date +%s) + 86400 ))
-   "$live" run '[
-     {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}},
-     {"self": "drafts.list"},
-     {"self": "drafts.update", "params": {"draft_id": "$0/draft/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$(( at + 3600 ))'}},
-     {"self": "drafts.delete", "params": {"draft_id": "$0/draft/id"}},
-     {"self": "drafts.list"}]'
-   ```
+Install, as a command of its own:
 
-   - Expect: one draft in the first list, none in the last.
-   - Step 0 fails with `attached_draft_exists`: the self-DM already has a draft. Run the delete block
-     below, then rerun. If its list shows no `drafts`, the draft is Casper's own: he clears it.
-   - Step 0 fails with `http_error`, `http_status_N`, `stalled`, `reply_not_json` or
-     `backstop_timeout`: the draft may have been created. Run the delete block below, once per draft in
-     its list, and skip step 6. If its list shows no `drafts`, nothing is left.
-   - Step 0 fails with another error: nothing is scheduled. Skip step 6.
-   - `draft_has_conflict`: the draft is still scheduled. Run this, which takes the id from the list:
+```sh
+PATH="$HOME/.cargo/bin:$PATH" scripts/install-live-tool
+```
 
-     ```sh
-     at=$(( $(date +%s) + 90000 ))
-     "$live" run '[
-       {"self": "drafts.list"},
-       {"self": "drafts.update", "params": {"draft_id": "$0/drafts/0/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$at', "client_last_updated_ts": "now"}},
-       {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id", "client_last_updated_ts": "now"}},
-       {"self": "drafts.list"}]'
-     ```
+- Expect: `installed: ...` and `cdhash: ...`, the same cdhash as noted before he sat down. Another one:
+  stop, before anything reads the session.
+- `unchanged: ...` means this build was installed before. If A1 did not remove its approval, there is
+  no prompt.
+- `not installed: ...` or a build error: any old tool is still in place. Stop, the sitting is off.
 
-   - Any other error after step 0: the draft may still be scheduled. Run the delete block, once per
-     draft in its list:
+Only when the cdhash matches:
 
-     ```sh
-     "$live" run '[
-       {"self": "drafts.list"},
-       {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id"}}]'
-     ```
+```sh
+"$live" methods
+"$live" call auth.test
+```
 
-   - Casper, before step 6: Drafts & sent in Slack shows no `[rusty-slack test]` item. If it does, he
-     deletes it there, else it is sent to his self-DM a day later.
-6. **Schedule one that arrives (#70, agent, 1 min).** It is due in 5 minutes, around the end of step 8.
+- `methods` must list `stars.list`, `media` and `press`. If not, stop.
+- Casper: a Keychain prompt names `slack-live`. He types his login password and clicks **Always
+  Allow**, not Allow.
+- Expect: `"ok": true`. Run `auth.test` once more: `"ok": true` again, without a prompt. If it prompts:
+  "A second Keychain prompt", above.
+- The right workspace: `team` is `str(<n>)`, and `n` must be the number of characters in the name of
+  Casper's workspace. If it differs, stop.
+- `backstop_timeout`: nobody answered within 170 seconds. Rerun. `keychain_read_failed`: he denied the
+  first prompt. Rerun if that was a mistake, else stop.
 
-   ```sh
-   at=$(( $(date +%s) + 300 ))
-   date -r $at +%H:%M:%S
-   "$live" run '[
-     {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}}]'
-   ```
+### A3. Schedule, move and delete a draft (#70, agent, 2 min)
 
-   - Expect: `"ok": true`. The agent tells Casper the printed time, gives him the block of step 7 and
-     ends its turn.
-   - `http_error`, `http_status_N`, `stalled`, `reply_not_json` or `backstop_timeout`: it may have been
-     created. Run the delete block of step 5, once per draft in its list, and skip step 9.
-   - Another error: nothing is scheduled. Skip step 9.
-   - Casper: looks whether it shows under Scheduled in Drafts & sent, and says so. He leaves it alone.
-7. **Star events (#29, #77, Casper, 2 min).** The tool cannot star, so he does it during a recording.
+**Say** first: "Scheduling a test message for tomorrow in your self-DM, moving it, then deleting it."
 
-   ```sh
-   "$HOME/Library/Application Support/rusty-slack/bin/slack-live" gateway --seconds 60 > /tmp/slack-live-stars.json
-   ```
+```sh
+at=$(( $(date +%s) + 86400 ))
+"$live" run '[
+  {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}},
+  {"self": "drafts.list"},
+  {"self": "drafts.update", "params": {"draft_id": "$0/draft/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$(( at + 3600 ))'}},
+  {"self": "drafts.delete", "params": {"draft_id": "$0/draft/id"}},
+  {"self": "drafts.list"}]'
+```
 
-   - Casper: pastes that in Terminal, waits 10 seconds, stars one conversation in Slack, waits a few
-     seconds, and unstars it. After a minute the shell prompt is back: he tells the agent.
-   - Expect, in the file: `star_added` and `star_removed` in `counts`, and where the channel sits in
-     `events`. `"ok": true` with neither: the gateway does not send them. Note that on #77.
-   - `connect_failed` or `connect_timeout`: once more.
-8. **Saved events and own writes (#29, #72, agent, 2 min).** Casper: nothing, unless a delete fails.
+- Expect: one draft in the first list, none in the last. Note `other_drafts_hidden` and `has_more`.
+- **The delete block**, used by this step, A4, A6, A7 and A9, once per draft that its list shows:
 
-   ```sh
-   "$live" gateway --seconds 90 --steps '[
-     {"self": "chat.postMessage", "params": {"channel": "self", "text": "events"}},
-     {"self": "saved.add", "params": {"item_type": "message", "item_id": "self", "ts": "$0/ts"}},
-     {"self": "saved.update", "params": {"item_type": "message", "item_id": "self", "ts": "$0/ts", "mark": "completed"}},
-     {"self": "saved.delete", "params": {"item_type": "message", "item_id": "self", "ts": "$0/ts"}},
-     {"self": "reactions.add", "params": {"channel": "self", "name": "eyes", "timestamp": "$0/ts"}},
-     {"self": "reactions.remove", "params": {"channel": "self", "name": "eyes", "timestamp": "$0/ts"}},
-     {"self": "chat.update", "params": {"channel": "self", "ts": "$0/ts", "text": "events edited"}},
-     {"self": "conversations.mark", "params": {"channel": "self", "ts": "$0/ts"}},
-     {"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]'
-   ```
+  ```sh
+  "$live" run '[
+    {"self": "drafts.list"},
+    {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id"}}]'
+  ```
 
-   - Expect: every step `"ok": true`, and `saved_added`, `saved_updated`, `saved_deleted`,
-     `reaction_added`, `reaction_removed`, `message/message_changed`, `message/message_deleted` and
-     `im_marked` in `counts`. A missing one is a finding: note it.
-   - `not_started`: nothing was sent. Rerun as it is.
-   - A failed step stops the rest and leaves the post. Find its `ts` with
-     `"$live" self conversations.history '{"channel": "self", "limit": 3}'`, then remove it. If
-     `saved.add` had worked and `saved.delete` had not, run the first line too:
+- Step 0 fails with `attached_draft_exists`: the self-DM already has a draft. Run the delete block, then
+  rerun. If its list shows no `drafts`, the draft is Casper's own: he clears it.
+- Step 0 fails with `http_error`, `http_status_N`, `stalled`, `reply_not_json`, `internal_error`,
+  `fatal_error` or `backstop_timeout`: the draft may have been created. Run the delete block and skip
+  A4.
+- Step 0 fails with another error: nothing is scheduled. Skip A4.
+- `draft_has_conflict`: the draft is still scheduled. Run this, which takes the id from the list:
 
-     ```sh
-     "$live" self saved.delete '{"item_type": "message", "item_id": "self", "ts": "<ts>"}'
-     "$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
-     ```
+  ```sh
+  at=$(( $(date +%s) + 90000 ))
+  "$live" run '[
+    {"self": "drafts.list"},
+    {"self": "drafts.update", "params": {"draft_id": "$0/drafts/0/id", "destinations": [{"channel_id": "self"}], "text": "moved", "date_scheduled": '$at', "client_last_updated_ts": "now"}},
+    {"self": "drafts.delete", "params": {"draft_id": "$0/drafts/0/id", "client_last_updated_ts": "now"}},
+    {"self": "drafts.list"}]'
+  ```
 
-     Rerun once without the failed step.
-   - `chat.delete` itself fails: Casper deletes the `[rusty-slack test]` message in his self-DM in
-     Slack. No rerun.
-9. **Did it arrive (#70, agent, 1 min).** Not before the time from step 6: if it is early, the agent
-   ends its turn and Casper says when it is past.
+- Any other error after step 0: the draft may still be scheduled. Run the delete block.
+- Casper, before A4: Drafts & sent in Slack shows no `[rusty-slack test]` item. If it does, he
+  deletes it there, else it is sent to his self-DM a day later.
 
-   ```sh
-   "$live" self conversations.history '{"channel": "self", "limit": 3}'
-   ```
+### A4. Schedule one that arrives (#70, agent, 1 min)
 
-   - Expect: a message `[rusty-slack test] scheduled`. Delete it with its `ts`, as in step 8.
-     If `chat.delete` fails, Casper deletes it in Slack.
-   - Not there two minutes after the time: note that, and run the delete block of step 5.
-10. **The one press (Casper, 4 min).** Last, because it can change something outside Slack. He picks an
-    app message with a button that is harmless to press, and copies its link.
-    `.../archives/C0123ABCD/p1700000001000100` is channel `C0123ABCD` and ts `1700000001.000100`: a dot
-    before the last six digits, and nothing from a `?` on. `button` counts from 1.
-    - Casper, in Terminal, with his own target filled in. It starts a recording, waits 10 seconds for it
-      to connect, then asks for the press:
+**Say** first: "Scheduling a test message that arrives in your self-DM in five minutes."
 
-      ```sh
-      live="$HOME/Library/Application Support/rusty-slack/bin/slack-live"
-      "$live" gateway --seconds 120 > /tmp/slack-live-press-events.json &
-      sleep 10
-      "$live" press '{"channel": "C0123ABCD", "ts": "1700000001.000100", "button": 1}' | tee /tmp/slack-live-press.json
-      wait
-      ```
+It is due in 5 minutes. A5 fills the wait.
 
-    - The dialog comes up a few seconds later and stays for 60 seconds. He compares the button's number
-      and style with the message in Slack, then approves with Touch ID or cancels. About two minutes
-      after the start the shell prompt is back: he tells the agent, and says what changed in Slack.
-    - Expect: `"ok": true` in the press file, then `message/message_changed` or a `view_*` event in the
-      events file.
-    - `"refused"`: nothing was sent. If he cancelled, or the message does not fit (its buttons sit in an
-      attachment, for example), he may run it again with another message or skip it.
-    - `"error"`: it may have landed. Do not press again. Note the code and what he sees in Slack.
-      Another try is his decision.
+```sh
+at=$(( $(date +%s) + 300 ))
+date -r $at +%H:%M:%S
+"$live" run '[
+  {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "scheduled", "date_scheduled": '$at'}}]'
+```
 
-**After it (agent).** Record in docs/reference/drafts-and-actions.md what each step showed, with the
-date, note the outcome on #29, #70, #72 and #77, tell Casper which rows of the table in "The picture check"
-the counts of step 4 match, and delete the three files:
-`rm -f /tmp/slack-live-stars.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json`
+- Expect: `"ok": true`. The agent tells Casper the printed time, asks for the
+  clips of A5 and ends its turn.
+- `http_error`, `http_status_N`, `stalled`, `reply_not_json`, `internal_error`, `fatal_error` or
+  `backstop_timeout`: it may have been created. Run the delete block of A3 and skip A6.
+- Another error: nothing is scheduled. Skip A6.
+- Casper: looks whether it shows under Scheduled in Drafts & sent, and says so. He leaves it alone.
 
-Not in this rebuild, still open on #72: `client_msg_id` on `chat.postMessage`, the raw upload
-methods, `files.share` and deleting files.
+### A5. Two clips, a GIF, and `media` (#105, Casper and agent, 4 min)
+
+**Say** first: "Your clips and GIF go into your self-DM; you delete the clips at the end, the GIF after my report."
+
+Casper, in the self-DM, in the official desktop app, in this order. Nothing private in picture or
+sound.
+
+1. The video clip button: record about 5 seconds, speaking one short sentence, and send.
+2. The audio clip button: the same.
+3. The GIF button (or `/giphy`, Slack's own picker), pick any GIF, send. Only if it takes a few
+   seconds: else skip it, and B1.
+
+He says when they are sent. Then the agent:
+
+At least a minute after they were sent, so the transcript is ready. The first two commands find the
+clips: the messages whose `files[].subtype` is `slack_video` and `slack_audio`. Go by that, not by
+position: the scheduled message may have arrived among them, and there may be no GIF. Neither subtype
+shows: take the two newest messages with `files`, and note it.
+
+```sh
+"$live" --items 40 self conversations.history '{"channel": "self", "limit": 20}'
+"$live" --shape self conversations.history '{"channel": "self", "limit": 20}'
+"$live" media <video ts>
+"$live" media <voice ts>
+```
+
+- Note per clip: which of `mp4`, `aac`, `hls`, `vtt`, `audio_wave_samples`, `duration_ms` and
+  `transcription` come back; each fetch's container and codecs; whether it is `ok` with a content type
+  that is not `html`. That answers whether the `d` cookie alone fetches them.
+- `transcription` is `processing`: rerun `media` once, a minute later.
+- `not_allowed` with `slack_host: false`: the file sits on a host the app will not ask. A finding.
+- `not_allowed` with `slack_host: true`: the URL's host gets the cookie, but it redirected to a host
+  the app refuses (or the URL is not `https`). A finding.
+- `ratelimited`: a fetch got a 429 and `media` stopped there. Wait a minute and rerun.
+- `too_large`: the clip is over 25 MB. He records a shorter one.
+
+### A6. Did it arrive (#70, agent, 1 min)
+
+**Say** first: "Reading the arrived test message and deleting it."
+
+Not before the time from A4: if it is early, the agent ends its turn and Casper says when it is past.
+
+```sh
+"$live" self conversations.history '{"channel": "self", "limit": 20}'
+"$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+```
+
+- Expect: a message `[rusty-slack test] scheduled`. Delete it with its `ts`. If `chat.delete` fails,
+  Casper deletes it in Slack.
+- Not there two minutes after the time: note that, and run the delete block of A3.
+
+### A7. Draft errors (#70, #104, Casper and agent, 3 min)
+
+**Say** first: "Scheduling up to three test messages for tomorrow in your self-DM, deleting them at once."
+
+A baseline first:
+
+```sh
+"$live" self drafts.list
+```
+
+Ask Casper to type a word in the self-DM's message field in Slack, **not send it**, switch to another
+conversation, and say so. Then:
+
+```sh
+"$live" self drafts.list
+at=$(( $(date +%s) + 86400 ))
+"$live" run '[
+  {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "over a draft", "date_scheduled": '$at'}},
+  {"self": "drafts.delete", "params": {"draft_id": "$0/draft/id"}}]'
+```
+
+- `other_drafts_hidden` one higher than the baseline: `drafts.list` includes unsent drafts, so it can
+  sync them (#104). Not higher: it does not, or Slack had not sent it yet. Look again once.
+- The create: note whether an unsent draft blocks a scheduled one (`attached_draft_exists`).
+
+Ask him to delete his draft. Then two creates for one conversation:
+
+```sh
+at=$(( $(date +%s) + 86400 ))
+"$live" run '[
+  {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "first", "date_scheduled": '$at'}},
+  {"self": "drafts.create", "params": {"destinations": [{"channel_id": "self"}], "text": "second", "date_scheduled": '$at'}}]'
+```
+
+Run the delete block of A3 for what its list shows.
+
+- Note the second create's error code. `internal_error`, `fatal_error`, `has_more: true` or
+  `other_drafts_hidden` above the baseline now: Casper looks in Drafts & sent for a
+  `[rusty-slack test]` item, and the delete block is run.
+
+### A8. The app message and the one press (#103, agent and Casper, 4 min)
+
+**Say** first: "The press is real: it does in that system what the button does."
+
+Last, because it can change something outside Slack. First the agent reads his app message:
+
+```sh
+"$live" --shape call conversations.history '{"channel": "C0123ABCD", "latest": "1700000001.000100", "inclusive": true, "limit": 1}'
+```
+
+The button must sit in the message's own blocks (`messages[].blocks`, not
+`messages[].attachments[].blocks`). `button` counts from 1.
+
+- Casper, in Terminal, with his own target filled in. It starts a recording, waits 10 seconds for it to
+  connect, then asks for the press:
+
+  ```sh
+  live="$HOME/Library/Application Support/rusty-slack/bin/slack-live"
+  "$live" gateway --seconds 120 > /tmp/slack-live-press-events.json &
+  sleep 10
+  "$live" press '{"channel": "C0123ABCD", "ts": "1700000001.000100", "button": 1}' | tee /tmp/slack-live-press.json
+  wait
+  ```
+
+- The dialog comes up a few seconds later and stays for 60 seconds. He compares the button's number and
+  style with the message in Slack, then approves with Touch ID or cancels. About two minutes after the
+  start the shell prompt is back: he tells the agent, and says what changed in Slack.
+- Expect: `"ok": true` in the press file, then `message/message_changed` or a `view_*` event in the
+  events file.
+- `"refused"`: nothing was sent. If he cancelled, or the message does not fit (its buttons sit in an
+  attachment, for example), he may run it again with another message or skip it.
+- `"error"`: it may have landed. Do not press again. Note the code and what he sees in Slack. Another
+  try is his decision.
+
+### A9. Cleanup (Casper and agent, 2 min)
+
+**Say** first: "Deleting my test messages and scheduled messages."
+
+```sh
+"$live" self conversations.history '{"channel": "self", "limit": 20}'
+"$live" self drafts.list
+```
+
+- The agent deletes every `[rusty-slack test]` message still there (`self chat.delete`) and every
+  draft in the list (delete block of A3).
+- Casper, by hand in Slack, because the tool never touches what it did not post:
+  - in the self-DM: the video clip, the voice clip, and his draft from A7 if still there. The GIF
+    stays until the final report (B1 reads it);
+  - under Files: the two clips, and the older `rusty-slack-test-a.txt` and `-b.txt` (#72);
+  - Drafts & sent and Scheduled: no `[rusty-slack test]` item.
+
+### If there is time
+
+Only if he wants to stay longer. Neither is needed for the rest.
+
+**Star events (#29, Casper, 2 min).** He needs a conversation he can star.
+
+**Say** first: "You star one conversation and unstar it again."
+
+The tool cannot star, so he does it during a recording.
+
+```sh
+"$HOME/Library/Application Support/rusty-slack/bin/slack-live" gateway --seconds 60 > /tmp/slack-live-stars.json
+```
+
+- Casper: pastes that in Terminal, waits 10 seconds, stars one conversation in Slack, waits a few
+  seconds, and unstars it. After a minute the shell prompt is back: he tells the agent.
+- Expect, in the file: `star_added` and `star_removed` in `counts`, and where the channel sits in
+  `events`. `"ok": true` with neither: the gateway does not send them. Note that.
+- `connect_failed` or `connect_timeout`: once more.
+
+**Emoji in an attachment title (#115, Casper, 1 min).** The tool refuses `attachments`, so it cannot
+post this case (see "Not covered"). If Casper knows an app message whose attachment title holds an
+emoji code, he opens it in the official client and says whether the standard and the custom emoji draw
+as pictures. Otherwise skip: #115 stays open.
+
+## Part B: afterwards, the agent alone
+
+With the tool approved in A2, without rebuilding. Nothing here needs Casper, and nothing is written
+that the message before the first write did not list. Never ask him anything: a step that would
+need him is noted and skipped. `keychain_read_failed`, or `backstop_timeout` with no finished step: a
+Keychain prompt may be waiting. Run nothing else, and tell him in the final report to click **Deny**.
+A leftover the agent cannot remove goes in that report too.
+
+### B1. The GIF's shape (agent, 1 min)
+
+Skip when no GIF was sent. It is the newest message of the self-DM: run this before B3 posts
+anything.
+
+```sh
+"$live" self conversations.history '{"channel": "self", "limit": 1}'
+"$live" --shape self conversations.history '{"channel": "self", "limit": 1}'
+```
+
+- Note: `subtype`, `bot_id` or `app_id`, whether it has `blocks` (which `type`s), `attachments` or
+  `files`, and the size fields. A `<key>` in the shape means an object whose field names are hidden:
+  note where.
+- The app uses `/giphy` through `chat.command`. A picker GIF that looks different is a finding.
+
+### B2. Stars and pictures (agent, 2 min)
+
+```sh
+"$live" call stars.list '{"page": 1, "count": 100}'
+"$live" edge-pictures a
+```
+
+- Expect: `items[]` with `type` and `channel`, and `paging`. Then counts only, for the letter `a` only.
+  Note them. What they mean: "The picture check".
+
+### B3. History with `oldest` (agent, 2 min)
+
+The app's jump to "Beginning" asks with `oldest=0.000001` and expects the first messages
+(`crates/core/src/day_chip.rs`).
+
+```sh
+"$live" self conversations.history '{"channel": "self", "limit": 5}'
+"$live" self conversations.history '{"channel": "self", "limit": 5, "oldest": "0.000001", "inclusive": true}'
+"$live" self conversations.history '{"channel": "self", "limit": 5, "latest": "0.000001", "inclusive": true}'
+```
+
+Then halfway between the oldest `ts` of the second reply (`a`) and the newest of the first (`b`):
+
+```sh
+mid=$(python3 -c 'a, b = <a>, <b>; print(f"{(a + b) / 2:.6f}")')
+"$live" self conversations.history '{"channel": "self", "limit": 5, "oldest": "'$mid'", "inclusive": true}'
+"$live" self conversations.history '{"channel": "self", "limit": 5, "latest": "'$mid'", "inclusive": true}'
+```
+
+- Note for each: whether the page is the oldest or the newest of its range, its order, `has_more`, and
+  whether `response_metadata.next_cursor` is there. Wanted: with `oldest` alone, the 5 messages right
+  after it. The third reply should be empty.
+- Fewer than 6 messages in the self-DM cannot tell the two apart. Then, before the commands above,
+  **say** "Posting six filler messages in your self-DM; I delete them right after.", post them,
+  and at the end delete each with its `ts`:
+
+  ```sh
+  "$live" run '[
+    {"self": "chat.postMessage", "params": {"channel": "self", "text": "filler"}},
+    {"self": "chat.postMessage", "params": {"channel": "self", "text": "filler"}},
+    {"self": "chat.postMessage", "params": {"channel": "self", "text": "filler"}},
+    {"self": "chat.postMessage", "params": {"channel": "self", "text": "filler"}},
+    {"self": "chat.postMessage", "params": {"channel": "self", "text": "filler"}},
+    {"self": "chat.postMessage", "params": {"channel": "self", "text": "filler"}}]'
+  "$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+  ```
+
+### B4. Saved events and own writes (#29, #72, agent, 2 min)
+
+**Say** first: "Posting one test message in your self-DM to save, react to, edit and delete."
+
+```sh
+"$live" gateway --seconds 90 --steps '[
+  {"self": "chat.postMessage", "params": {"channel": "self", "text": "events"}},
+  {"self": "saved.add", "params": {"item_type": "message", "item_id": "self", "ts": "$0/ts"}},
+  {"self": "saved.update", "params": {"item_type": "message", "item_id": "self", "ts": "$0/ts", "mark": "completed"}},
+  {"self": "saved.delete", "params": {"item_type": "message", "item_id": "self", "ts": "$0/ts"}},
+  {"self": "reactions.add", "params": {"channel": "self", "name": "eyes", "timestamp": "$0/ts"}},
+  {"self": "reactions.remove", "params": {"channel": "self", "name": "eyes", "timestamp": "$0/ts"}},
+  {"self": "chat.update", "params": {"channel": "self", "ts": "$0/ts", "text": "events edited"}},
+  {"self": "conversations.mark", "params": {"channel": "self", "ts": "$0/ts"}},
+  {"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]'
+```
+
+- Expect: every step `"ok": true`, and `saved_added`, `saved_updated`, `saved_deleted`,
+  `reaction_added`, `reaction_removed`, `message/message_changed`, `message/message_deleted` and
+  `im_marked` in `counts`. A missing one is a finding: note it.
+- `not_started`: nothing was sent. Rerun as it is.
+- A failed step stops the rest and leaves the post. Find its `ts` with
+  `"$live" self conversations.history '{"channel": "self", "limit": 3}'`, then remove it. If `saved.add`
+  had worked and `saved.delete` had not, run the first line too:
+
+  ```sh
+  "$live" self saved.delete '{"item_type": "message", "item_id": "self", "ts": "<ts>"}'
+  "$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+  ```
+
+  Rerun once without the failed step.
+- `chat.delete` itself fails: name the message in the report, for him to delete. No rerun.
+
+### B5. Writes never tried (agent, 4 min)
+
+**Say** first: "Uploading a small test file, pinning a test message and posting a link in your self-DM."
+
+Upload, the app's own flow:
+
+```sh
+"$live" self files.upload '{"channel": "self", "content": "live test", "filename": "upload.txt"}'
+"$live" --shape self conversations.history '{"channel": "self", "limit": 1}'
+"$live" self conversations.history '{"channel": "self", "limit": 1}'
+"$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+```
+
+Pins, for the shape of `pins.list` items:
+
+```sh
+"$live" --shape run '[
+  {"self": "chat.postMessage", "params": {"channel": "self", "text": "pin me"}},
+  {"self": "pins.add", "params": {"channel": "self", "timestamp": "$0/ts"}},
+  {"self": "pins.list", "params": {"channel": "self"}},
+  {"self": "pins.remove", "params": {"channel": "self", "timestamp": "$0/ts"}},
+  {"self": "chat.delete", "params": {"channel": "self", "ts": "$0/ts"}}]'
+```
+
+Hiding a link preview:
+
+```sh
+"$live" self chat.postMessage '{"channel": "self", "text": "https://slack.com/about", "unfurl_links": true}'
+"$live" self conversations.history '{"channel": "self", "limit": 1}'
+"$live" self chat.deleteAttachment '{"channel": "self", "ts": "<ts>", "attachment": 1}'
+"$live" self conversations.history '{"channel": "self", "limit": 1}'
+"$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+```
+
+- Expect: the upload's message has `files`; `attachments` on the link message, gone after
+  `deleteAttachment`. No preview after a few seconds: note it and skip that call.
+- The tool cannot delete the uploaded file, only its message: `rusty-slack-test-upload.txt` stays
+  under Files for him to delete.
+- `pins.add` may leave a "pinned a message" notice in the self-DM. The tool cannot delete it: name it
+  in the report.
+- The pin run fails after `pins.add`: unpin and delete with the message's `ts` (from the history):
+
+  ```sh
+  "$live" self pins.remove '{"channel": "self", "timestamp": "<ts>"}'
+  "$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
+  ```
+
+### B6. Reads never tried (agent, 3 min)
+
+With the channel and `ts` of Casper's app message:
+
+```sh
+"$live" --shape call search.modules '{"module": "files", "query": "", "count": 5, "page": 1}'
+"$live" --shape run '[
+  {"call": "auth.test"},
+  {"call": "permissions.info", "params": {"user_id": "$0/user_id", "channel_id": "C0123ABCD", "permissions": "[\"RENAME_CHANNEL\", \"ARCHIVE_CHANNEL\"]"}}]'
+"$live" --shape call bookmarks.list '{"channel": "C0123ABCD", "channel_id": "C0123ABCD", "include_folders": true}'
+"$live" --shape call messages.list '{"message_ids": "[{\"channel\": \"C0123ABCD\", \"timestamps\": [\"1700000001.000100\"]}]", "org_wide_aware": true}'
+```
+
+- Note the paging keys of the file search (inferred so far), the permission answer's fields, bookmark
+  items (an empty list proves nothing), and whether `messages.list` returns the message.
+
+### After it (agent)
+
+Record in docs/reference/drafts-and-actions.md (and docs/reference/slack-web-api.md for the other
+methods) what each step showed, with the date. Note the outcome on #12, #29, #70, #72, #103, #104,
+#105, #110 and #115, and tell Casper which rows of the table in "The picture check" the counts of B2
+match. The final report names what he still deletes: the GIF, `rusty-slack-test-upload.txt` under
+Files, any "pinned a message" notice, and any leftover. Then delete the output files:
+
+```sh
+rm -f /tmp/slack-live-stars.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json
+```
+
+### Not covered
+
+The tool cannot do these, and this sitting does not prove them. Widening any of them is Casper's call.
+
+- `attachments` on a post (#115), an unscheduled `drafts.create` and a read of a draft Casper typed
+  (#104).
+- A press of a button inside an attachment, or on an ephemeral message (#110): `press` sends the
+  `message` container only.
+- A `drafts.create` scheduled in the past.
+- `client_msg_id` on `chat.postMessage`, `files.share` and deleting files (#72).
+- Writes the app makes and the tool has no method for: `chat.command`, `chat.shareMessage`,
+  `users.prefs.set` and `setNotifications`, `users.profile.set`, channel section, bookmark and
+  conversation management (#69), and edge `users/list`.

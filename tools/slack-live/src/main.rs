@@ -101,8 +101,10 @@ async fn run() -> ExitCode {
                 .iter()
                 .map(|(m, p)| json!({"method": m, "params": p}))
                 .collect();
-            print(&json!({"call": READS, "self": selfs,
-                "press": {"method": press::METHOD, "params": press::PARAMS}}));
+            print(
+                &json!({"call": READS, "self": selfs, "media": {"params": ["ts"]},
+                "press": {"method": press::METHOD, "params": press::PARAMS}}),
+            );
             return ExitCode::SUCCESS;
         }
         _ => {}
@@ -229,6 +231,15 @@ async fn run() -> ExitCode {
             return match runner.edge_pictures(&letter).await {
                 Ok(counts) => {
                     print(&counts);
+                    ExitCode::SUCCESS
+                }
+                Err(f) => fail(&f),
+            };
+        }
+        Command::Media(ts) => {
+            return match runner.media(&ts).await {
+                Ok(out) => {
+                    print(&out);
                     ExitCode::SUCCESS
                 }
                 Err(f) => fail(&f),

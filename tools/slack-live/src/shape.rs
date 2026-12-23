@@ -101,7 +101,7 @@ pub(crate) fn is_map(parent: Option<&str>, m: &serde_json::Map<String, Value>) -
             || !k.chars().all(|c| c.is_ascii_lowercase() || c == '_')
             || (k.len() >= 16 && k.chars().all(|c| c.is_ascii_hexdigit()))
     };
-    if m.keys().any(|k| odd_key(k)) {
+    if m.keys().any(|k| odd_key(k) && !is_numbered_field(k)) {
         return true;
     }
     // A message, event or profile with only string values still names its fields. Two hits,
@@ -119,6 +119,24 @@ pub(crate) fn is_map(parent: Option<&str>, m: &serde_json::Map<String, Value>) -
         Value::Object(_) => same && m.len() >= 2,
         _ => same && m.len() >= 4,
     }
+}
+
+/// Slack's own field names with a digit: a file's `mp4`, `aac` and `thumb_360_w`, a profile's
+/// `image_72`. Without them a file or profile object would read as a map and hide every key.
+fn is_numbered_field(k: &str) -> bool {
+    if matches!(k, "mp4" | "mp4_low" | "aac") {
+        return true;
+    }
+    let Some(rest) = k
+        .strip_prefix("thumb_")
+        .or_else(|| k.strip_prefix("image_"))
+    else {
+        return false;
+    };
+    let (size, suffix) = rest.split_once('_').unwrap_or((rest, ""));
+    (2..=4).contains(&size.len())
+        && size.chars().all(|c| c.is_ascii_digit())
+        && matches!(suffix, "" | "w" | "h" | "gif")
 }
 
 fn same_shape(a: &Value, b: &Value) -> bool {
@@ -225,6 +243,31 @@ mod tests {
         ] {
             assert!(out.contains(field), "{field} missing in:\n{out}");
         }
+    }
+
+    /// Slack's file and profile fields with digits are field names, so a file object shows them.
+    #[test]
+    fn file_objects_keep_their_field_names() {
+        let file = serde_json::json!({"id": "F1", "mimetype": "video/mp4", "mp4": "u", "mp4_low": "u",
+            "aac": "u", "thumb_64": "u", "thumb_360_w": 1, "thumb_360_gif": "u", "image_72": "u"});
+        let out = shape(&serde_json::json!({"files": [file]}));
+        for field in [
+            "mp4",
+            "mp4_low",
+            "aac",
+            "thumb_64",
+            "thumb_360_w",
+            "thumb_360_gif",
+            "image_72",
+        ] {
+            assert!(
+                out.contains(&format!("files[].{field}:")),
+                "{field} in:\n{out}"
+            );
+        }
+        // Any other key with a digit still makes the object a map.
+        let map = shape(&serde_json::json!({"x": {"mp4": "u", "jane_2": "u", "thumb_jane": "u"}}));
+        assert!(!map.contains("jane") && map.contains("x.<key>"), "{map}");
     }
 
     #[test]
