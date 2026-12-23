@@ -294,10 +294,12 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 /// A picked person: picture, name and a remove button.
 fn chip(s: &State, c: &Chip, t: &Theme) -> El {
     let id = c.id.clone();
+    // By id, so a change of the names setting shows at once.
+    let name = s.view.pill_names.user(&c.id).unwrap_or(&c.name);
     let lead = avatar::tile(
         s,
         c.avatar.as_ref(),
-        initial(&c.name),
+        initial(name),
         CHIP_AVATAR,
         4.0,
         SECONDARY_FONT,
@@ -306,7 +308,7 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
     pick_list::chip(
         format!("add-people-chip-{}", c.id),
         format!("add-people-chip-remove-{}", c.id),
-        &c.name,
+        name,
         Some(lead),
         pick_list::plain,
         move |s: &mut State| s.add_people_unpick(&id),
@@ -353,9 +355,9 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
                     .color(t.text_strong)
                     .truncate(),
             );
-        if !p.real_name.is_empty() && p.real_name != p.name {
+        if !p.second_name.is_empty() {
             line = line.child(
-                text(p.real_name.clone())
+                text(p.second_name.clone())
                     .font(TextStyle::new(TEXT_SIZE, 400.0))
                     .color(t.text_tertiary)
                     .truncate(),

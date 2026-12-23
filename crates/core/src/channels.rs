@@ -56,7 +56,7 @@ pub struct PersonRow {
     /// By the picked [`NameForm`].
     pub name: String,
     /// The line under `name` ([`second_name`]); empty when there is none.
-    pub real_name: String,
+    pub second_name: String,
     /// What they do; empty when unknown.
     pub title: String,
     pub avatar: Option<MediaKey>,
@@ -222,7 +222,7 @@ pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>, form: NameF
     PersonRow {
         id: u.id.clone(),
         name: name.to_string(),
-        real_name: second_name(u, name).to_string(),
+        second_name: second_name(u, name).to_string(),
         title: u.title.clone().unwrap_or_default(),
         avatar: u.avatar_url.clone().map(MediaKey),
         presence,

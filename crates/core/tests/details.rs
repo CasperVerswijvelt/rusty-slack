@@ -77,7 +77,7 @@ async fn members_load_pages_and_names() {
     assert_eq!(names(&v), ["Me", "Ann", "Bob", "Cy", "Di"]);
     let rows = rows(&v);
     assert!(rows[0].is_self);
-    assert_eq!(rows[1].real_name, "Ann Archer");
+    assert_eq!(rows[1].second_name, "Ann Archer");
     assert!(rows.iter().skip(1).all(|r| !r.is_self));
     assert_eq!(details(&v).member_count, 5);
     // Only people the cache lacked were fetched (you and Ann are known from boot).

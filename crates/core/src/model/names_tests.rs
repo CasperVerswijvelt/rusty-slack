@@ -136,7 +136,7 @@ fn the_pick_relabels_rows_tooltips_typing_and_the_sidebar() {
         let rows: Vec<(&str, &str)> = v.sections[0]
             .rows
             .iter()
-            .map(|r| (r.name.as_str(), r.real_name.as_str()))
+            .map(|r| (r.name.as_str(), r.second_name.as_str()))
             .collect();
         assert_eq!(rows, starred);
         let group = v
@@ -175,5 +175,66 @@ fn a_dm_is_found_by_every_name_in_both_modes() {
                 );
             }
         }
+    }
+}
+
+/// Cmd+F and a picked suggestion write text that resolves to the person they were made for,
+/// also when another person, with a lower id, goes by the same name.
+#[test]
+fn a_name_written_into_the_search_means_that_person() {
+    let mut m = Model {
+        self_id: Some("U0".into()),
+        convs: vec![
+            conv("D1", ConversationKind::Im, &["U1"]),
+            conv("D2", ConversationKind::Im, &["U2"]),
+            conv("D3", ConversationKind::Im, &["U3"]),
+        ],
+        ..Model::default()
+    };
+    // U1 and U2 share a real name; U3's handle is U1's display name.
+    for (id, handle, display) in [
+        ("U1", "jdoe", "john"),
+        ("U2", "smithj", "jsmith"),
+        ("U3", "john", "john"),
+    ] {
+        let mut u = user(id, display, "John Smith");
+        u.name = handle.into();
+        m.users.insert(u.id.clone(), u);
+    }
+    for names in [NameForm::Display, NameForm::Full] {
+        m.set_display(Display {
+            names,
+            ..Display::default()
+        });
+        let mut v = m.view(chrono_tz::UTC);
+        let meant = |text: &str| {
+            let q = crate::search::parse(text);
+            crate::search::api_query(&q, &|n| m.users.find_by_name(n))
+        };
+        for (dm, id) in [("D1", "U1"), ("D2", "U2"), ("D3", "U3")] {
+            v.selected = Some(dm.into());
+            let prefill = v.search_prefill();
+            assert_eq!(
+                meant(&prefill),
+                format!("in:<@{id}>"),
+                "{names:?} {prefill}"
+            );
+        }
+        let menu = v.search_menu("from:jo", 7, crate::MenuOpen::Click);
+        let mut picked: Vec<String> = menu
+            .rows()
+            .filter_map(|r| match &r.action {
+                crate::MenuAction::Complete(h) => Some(meant(&h.insert)),
+                _ => None,
+            })
+            .collect();
+        picked.sort();
+        assert_eq!(
+            picked,
+            ["from:<@U1>", "from:<@U2>", "from:<@U3>"],
+            "{names:?}"
+        );
+        let keys: std::collections::HashSet<_> = menu.rows().map(|r| &r.key).collect();
+        assert_eq!(keys.len(), menu.rows().count(), "{names:?}");
     }
 }

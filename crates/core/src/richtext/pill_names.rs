@@ -42,6 +42,11 @@ impl PillNames {
         self
     }
 
+    /// The name of user `id` by the picked form, when known. For chips, read as they draw.
+    pub fn user(&self, id: &str) -> Option<&str> {
+        self.users.get(id).map(String::as_str)
+    }
+
     /// The name of channel `id`, when known. None for direct messages.
     pub(crate) fn channel(&self, id: &str) -> Option<&str> {
         let name = self.channels.get(id).filter(|_| !id.starts_with('D'))?;

@@ -712,7 +712,7 @@ async fn people_search_matches_display_and_real_name() {
     let v = r.until(|v| !v.people.is_empty()).await;
     assert_eq!(people(&v), ["U3", "U2"]);
     assert_eq!(v.people[0].name, "Hop");
-    assert_eq!(v.people[0].real_name, "Johns Hopkins");
+    assert_eq!(v.people[0].second_name, "Johns Hopkins");
     assert_eq!(v.people[1].name, "Grace Hopper");
     r.send(Command::PeopleSearch {
         query: "LOVELACE".into(),

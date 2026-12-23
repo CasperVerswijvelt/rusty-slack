@@ -109,7 +109,11 @@ pub trait NameLookup {
     fn me(&self) -> Option<&str> {
         None
     }
-    /// The user's real (full) name.
+    /// What a search writes to mean this user.
+    fn search_name(&self, _id: &str) -> Option<String> {
+        None
+    }
+    /// The user's other name, for the line under the shown one.
     fn second_name(&self, _id: &str) -> Option<String> {
         None
     }

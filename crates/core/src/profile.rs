@@ -16,7 +16,7 @@ pub struct ProfileView {
     pub title: Option<String>,
     /// The 192 px picture, else the 72 px one.
     pub avatar: Option<MediaKey>,
-    /// "10:42 local time", on the 24 hour clock the message rows use, in the user's zone;
+    /// "10:42 local time", on the clock the message rows use, in the user's zone;
     /// empty while the zone is unknown.
     pub local_time_label: String,
     /// Emoji, text and "Until 15:30" (empty when it has no end); none when unset or ended.

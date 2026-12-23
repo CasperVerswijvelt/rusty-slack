@@ -31,7 +31,7 @@ fn pick(rt: &mut Runtime<State>, query: &str) -> String {
         s.view_state()
             .people
             .iter()
-            .find(|p| !chips.contains(&p.id) && (has(&p.name) || has(&p.real_name)))
+            .find(|p| !chips.contains(&p.id) && (has(&p.name) || has(&p.second_name)))
             .map(|p| p.id.clone())
     };
     wait(rt, "the people", |s| matches(s).is_some());
@@ -94,6 +94,30 @@ fn to_field_search_and_enter_adds_chip() {
         s.view_state().people.iter().any(|p| p.id == id)
     });
     assert!(!has_key(&rt, &format!("new-person-{id}")));
+}
+
+#[test]
+fn a_chip_follows_the_names_setting() {
+    let mut rt = ready();
+    open(&mut rt);
+    let id = pick(&mut rt, "ada");
+    let remove = |rt: &Runtime<State>| {
+        let key = format!("new-chip-remove-{id}");
+        let found = rt.elements().into_iter();
+        let mut found = found.filter(|e| e.key.as_deref() == Some(key.as_str()));
+        found.next().and_then(|e| e.label)
+    };
+    assert_eq!(remove(&rt).as_deref(), Some("Remove ada"));
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-messages");
+    settle(&mut rt);
+    rt.click("prefs-names-full");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the full name", |s| {
+        s.view_state().pill_names.user(&id) == Some("Ada Lovelace")
+    });
+    settle(&mut rt);
+    assert_eq!(remove(&rt).as_deref(), Some("Remove Ada Lovelace"));
 }
 
 #[test]

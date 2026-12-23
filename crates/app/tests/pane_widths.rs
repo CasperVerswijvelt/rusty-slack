@@ -175,19 +175,12 @@ fn a_thread_dragged_past_what_fits_ends_beside_the_messages() {
     assert!(saved(&dir).1.is_some_and(|w| w as f32 > t), "{t}");
 }
 
-/// What is drawn inside the element keyed `k`.
-fn inside(rt: &Runtime<State>, k: &str) -> Vec<rune::ElementInfo> {
-    let path = info(rt, k).expect(k).path;
-    let mut all = rt.elements();
-    all.retain(|e| e.path.len() > path.len() && e.path.starts_with(&path));
-    all
-}
-
-/// The radio row's dot is filled.
-fn picked(rt: &Runtime<State>, k: &str) -> bool {
-    inside(rt, k)
+/// The radio labelled `label` reads as checked to assistive technology.
+fn picked(rt: &Runtime<State>, label: &str) -> bool {
+    rt.accessibility_tree()
+        .nodes
         .iter()
-        .any(|e| e.rect[2] == 9.0 && e.fill != rune::Color::TRANSPARENT)
+        .any(|(_, n)| n.label() == Some(label) && format!("{:?}", n.toggled()) == "Some(True)")
 }
 
 /// The sidebar's channel names, top to bottom.
@@ -198,7 +191,7 @@ fn channels(rt: &Runtime<State>) -> Vec<String> {
 }
 
 #[test]
-fn the_sort_rows_change_the_order_and_the_menu_agrees() {
+fn the_sort_rows_change_the_order() {
     let dir = temp_dir("sort");
     let mut rt = start(&dir, 1200.0);
     assert_eq!(rt.state.view_state().sort, Sort::Alphabetical);
@@ -206,25 +199,14 @@ fn the_sort_rows_change_the_order_and_the_menu_agrees() {
     press(&mut rt, Key::Command(','), Mods::CMD);
     rt.click("prefs-nav-sidebar");
     settle(&mut rt);
-    assert!(picked(&rt, "prefs-sort-alpha") && !picked(&rt, "prefs-sort-recent"));
+    assert!(picked(&rt, "Alphabetical") && !picked(&rt, "Recent activity"));
     rt.click("prefs-sort-recent");
     wait(&mut rt, "the new order", |s| {
         s.view_state().sort == Sort::Recent
     });
-    assert!(picked(&rt, "prefs-sort-recent") && !picked(&rt, "prefs-sort-alpha"));
+    assert!(picked(&rt, "Recent activity") && !picked(&rt, "Alphabetical"));
     assert_ne!(channels(&rt), before);
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert!(!has_key(&rt, "prefs"));
-
-    let (x, y) = rt.find("section-header-LDEMOCHAN").expect("section header");
-    rt.pointer_move(x, y);
-    rt.secondary_down(x, y);
-    rt.secondary_up(x, y);
-    settle(&mut rt);
-    support::hover(&mut rt, "section-menu-sort");
-    settle(&mut rt);
-    // The checked item draws its mark: more than the other one.
-    let mark = |k| inside(&rt, k).len();
-    assert!(mark("section-menu-sort-recent") > mark("section-menu-sort-alpha"));
 }

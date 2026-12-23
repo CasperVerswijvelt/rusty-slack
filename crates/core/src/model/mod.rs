@@ -424,6 +424,8 @@ pub(crate) fn local_rows<'a>(
 #[derive(Default)]
 pub(crate) struct Users {
     map: HashMap<String, UserRecord>,
+    /// Who each name means (lower case), built when first asked after a change.
+    by_name: std::sync::OnceLock<HashMap<String, String>>,
     /// Bumped by every insert that changed a user.
     pub generation: u64,
     /// Bumped when a status ends (D10), so rows showing its emoji are built again.
@@ -443,18 +445,36 @@ impl Users {
         self.map.values()
     }
 
-    /// The id of the user whose handle, display name or real name is `name` (any case); the
-    /// lowest id when several are.
+    /// The id of the user `name` means (any case): the one with that handle, else the lowest
+    /// id with that display or real name.
     pub fn find_by_name(&self, name: &str) -> Option<String> {
-        self.map
-            .values()
-            .filter(|u| {
-                [&u.name, &u.display_name, &u.real_name]
-                    .into_iter()
-                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
-            })
-            .map(|u| u.id.clone())
-            .min()
+        let index = self.by_name.get_or_init(|| {
+            let mut users: Vec<&UserRecord> = self.map.values().collect();
+            users.sort_by(|a, b| a.id.cmp(&b.id));
+            let mut index = HashMap::new();
+            // Handles are unique on Slack, so they go first.
+            let handles = users.iter().map(|u| (&u.name, &u.id));
+            let others = users
+                .iter()
+                .flat_map(|u| [(&u.display_name, &u.id), (&u.real_name, &u.id)]);
+            for (n, id) in handles.chain(others).filter(|(n, _)| !n.is_empty()) {
+                index
+                    .entry(n.to_ascii_lowercase())
+                    .or_insert_with(|| id.clone());
+            }
+            index
+        });
+        index.get(&name.to_ascii_lowercase()).cloned()
+    }
+
+    /// What to write into a search to mean `id`: the name shown, else the display name, else
+    /// the handle, whichever first means them.
+    pub fn search_name(&self, id: &str, form: NameForm) -> Option<String> {
+        let u = self.map.get(id)?;
+        [form.of(u), &u.display_name, &u.name]
+            .into_iter()
+            .find(|n| !n.is_empty() && self.find_by_name(n).as_deref() == Some(id))
+            .map(str::to_string)
     }
 
     /// The soonest end of a status after `now`, unix seconds.
@@ -469,6 +489,7 @@ impl Users {
     pub fn insert(&mut self, id: String, u: UserRecord) {
         if self.map.get(&id) != Some(&u) {
             self.map.insert(id, u);
+            self.by_name.take();
             self.generation += 1;
         }
     }
@@ -573,6 +594,9 @@ impl NameLookup for Names<'_> {
         let u = self.users.get(id)?;
         let second = crate::display::second_name(u, self.display.names.of(u));
         Some(second.to_string()).filter(|s| !s.is_empty())
+    }
+    fn search_name(&self, id: &str) -> Option<String> {
+        self.users.search_name(id, self.display.names)
     }
     fn aliases(&self, id: &str) -> Vec<String> {
         let Some(u) = self.users.get(id) else {

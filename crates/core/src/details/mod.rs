@@ -44,7 +44,7 @@ pub struct MemberRow {
     /// By the picked name form; the id until the person is known.
     pub name: String,
     /// The line under `name`: the other name, empty when there is none.
-    pub real_name: String,
+    pub second_name: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<crate::Presence>,
     pub is_self: bool,

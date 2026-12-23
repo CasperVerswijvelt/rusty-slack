@@ -46,7 +46,7 @@ pub(crate) fn person_rows(
             let second = user.map_or("", |u| second_name(u, &name));
             Some(MemberRow {
                 user: id.clone(),
-                real_name: second.to_string(),
+                second_name: second.to_string(),
                 name,
                 avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
                 presence: m.presence.get(id).copied(),

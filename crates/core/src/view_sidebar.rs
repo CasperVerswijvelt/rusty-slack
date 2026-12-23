@@ -302,7 +302,8 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         status: None,
         a11y_label: String::new(),
         general: c.kind == ConversationKind::Channel && is_general(None, &c.id, &c.name),
-        real_name: String::new(),
+        second_name: String::new(),
+        search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
     };
@@ -318,7 +319,12 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
                 .and_then(|p| names.avatar(p))
                 .map(MediaKey),
             status: c.dm_peer.as_deref().and_then(|p| names.status(p)),
-            real_name: c
+            search_name: c
+                .dm_peer
+                .as_deref()
+                .and_then(|p| names.search_name(p))
+                .unwrap_or_default(),
+            second_name: c
                 .dm_peer
                 .as_deref()
                 .and_then(|p| names.second_name(p))

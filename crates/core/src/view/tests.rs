@@ -31,7 +31,8 @@ fn group_dm_tile_label() {
         a11y_label: String::new(),
         status: None,
         general: false,
-        real_name: String::new(),
+        second_name: String::new(),
+        search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
     };
@@ -58,7 +59,8 @@ fn can_leave_channels_but_not_general_or_dms() {
         a11y_label: String::new(),
         status: None,
         general: false,
-        real_name: String::new(),
+        second_name: String::new(),
+        search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
     };
@@ -91,7 +93,8 @@ fn default_section_follows_kind() {
         a11y_label: String::new(),
         status: None,
         general: false,
-        real_name: String::new(),
+        second_name: String::new(),
+        search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
     };

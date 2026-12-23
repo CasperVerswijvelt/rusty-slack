@@ -57,7 +57,7 @@ fn conversation(c: &ConversationRecord, names: &Names<'_>) -> IdRow {
     let r = channel_row(c, names);
     IdRow {
         id: r.id.clone(),
-        detail: Some(r.real_name.clone()).filter(|n| !n.is_empty() && *n != r.name),
+        detail: Some(r.second_name.clone()).filter(|n| !n.is_empty() && *n != r.name),
         lead: RowLead {
             kind: match r.kind {
                 ChannelKind::Channel => JumpKind::Channel,

@@ -61,7 +61,9 @@ pub struct ChannelRow {
     pub general: bool,
     /// A direct message's person by their other name ([`crate::display::second_name`]); empty
     /// when there is none or it is not a DM.
-    pub real_name: String,
+    pub second_name: String,
+    /// What a search writes to mean a direct message's person; empty for the rest.
+    pub search_name: String,
     /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
     pub last_message: String,
     /// A direct message's person by every name besides the shown one, for matching.

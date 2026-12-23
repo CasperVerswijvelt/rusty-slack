@@ -24,11 +24,12 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         radio_row(key, label, current == sort, pick, t)
     };
     page(22.0).child(
-        section("Sort", t)
+        section("Sort channels", t)
             .child(sort("prefs-sort-alpha", "Alphabetical", Sort::Alphabetical))
             .child(sort("prefs-sort-recent", "Recent activity", Sort::Recent))
             .child(note(
-                "Sorting is saved to Slack, for the active workspace only.",
+                "Sorting is saved to Slack, for the active workspace only. Direct messages \
+                 stay sorted by recent activity.",
                 t,
             )),
     )

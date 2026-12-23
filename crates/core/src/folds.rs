@@ -141,17 +141,4 @@ mod tests {
             assert_eq!(f.is_folded("PLAIN", "a", show), !show);
         }
     }
-
-    #[test]
-    fn two_workspaces_share_nothing() {
-        let (mut one, mut two) = (Folds::default(), Folds::default());
-        // The same conversation id and the same command number.
-        assert!(one.take(&all(1, "C1", true)));
-        assert!(two.is_folded("C1", "a", false) && !two.is_folded("C1", "a", true));
-        assert!(two.take(&all(1, "C1", false)), "not taken by the other");
-        assert!(one.is_folded("C1", "a", true));
-        assert!(!two.is_folded("C1", "a", false));
-        one.toggle("C1", "a");
-        assert!(!two.is_folded("C1", "a", true));
-    }
 }

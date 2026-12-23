@@ -219,7 +219,8 @@ mod tests {
             status: None,
             a11y_label: String::new(),
             general: false,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             last_message: String::new(),
             aliases: Vec::new(),
         }

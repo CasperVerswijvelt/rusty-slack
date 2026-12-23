@@ -1,6 +1,5 @@
 //! Scheduling times (D22): the send button's menu rows, the custom date and time, their limits
-//! and labels. Pure. Times read in the app's 24-hour clock, as messages do (Slack's own menu
-//! uses AM and PM).
+//! and labels. Pure. Times read on the picked 12 or 24-hour clock, as messages do.
 
 use crate::display::HourClock;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike, Weekday};
