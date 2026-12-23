@@ -260,7 +260,7 @@ Wording and sizes from the client chunk `gantry-v2-async-client-boot-shared.188a
 | Wording | "Ana, Ben, and you reacted with :tada:"; "You (click to remove)" when it is only yours. At most 50 names (and you), then "and others". A name that is not cached loads on hover; until then it is counted ("and 1 other") | | Sourced. The counted others are ours |
 | Box | padding 6.4 x 9.6, radius 6.4, at most 160 wide (320 with more than 9 reactions), 6.4 above the pill (below when there is no room), centred on it. Fill #1d1c1d light, #212428 dark; dark has a 1 px soft edge in `otl-pry` | 8 x 12, radius 8, 200 (400), 8 | Sourced |
 | Text | bold 10.4 centred, line height 1.25; "reacted with" regular in `content-inv-sec` (#cbcccf light, #b9babd dark) | 13 | Sourced |
-| Emoji tile | 51.2 square, white, radius 3.2, the emoji at 44.8, 3.2 above the text. A custom emoji without an image has none | 64, 4, 56, 4 | Sourced. The missing tile is ours |
+| Emoji tile | No tile: the emoji at 44.8 in a 44.8 square, 6.4 above the text. A custom emoji without an image has none | 56, 56, 8 | Ours, by choice: Slack draws it on a white tile (51.2 square, radius 3.2, 3.2 above the text) |
 | Arrow | a square of 7.2 turned 45 degrees, centred on the pill | 9 | Sourced |
 
 ### "New" divider

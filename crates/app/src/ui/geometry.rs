@@ -335,9 +335,9 @@ pub const REACTION_TIP_EDGE: f32 = 1.0;
 /// Between the pill and the tooltip; the arrow is a square turned 45 degrees on its bottom edge.
 pub const REACTION_TIP_GAP: f32 = z(6.4);
 pub const REACTION_TIP_ARROW: f32 = z(7.2);
-pub const REACTION_TIP_TILE: f32 = z(51.2);
-pub const REACTION_TIP_TILE_GAP: f32 = z(3.2);
-pub const REACTION_TIP_TILE_RADIUS: f32 = z(3.2);
+/// The square the emoji sits in, and the space below it.
+pub const REACTION_TIP_TILE: f32 = z(44.8);
+pub const REACTION_TIP_TILE_GAP: f32 = z(6.4);
 pub const REACTION_TIP_IMAGE: f32 = z(44.8);
 /// Font size of a standard emoji: its glyph is larger than the size, about `REACTION_TIP_IMAGE`.
 pub const REACTION_TIP_EMOJI: f32 = z(36.0);

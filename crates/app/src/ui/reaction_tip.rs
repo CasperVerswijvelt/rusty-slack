@@ -1,12 +1,16 @@
 //! Who reacted, over the reaction pill the pointer rests on (slack-ui.md "Reaction tooltip"): the
-//! emoji large on a white tile, the names, and "reacted with :tada:". Rune's own tooltips
-//! (`tooltip.rs`) hold text only.
+//! emoji large, the names, and "reacted with :tada:". Rune's own tooltips (`tooltip.rs`) hold
+//! text only.
 
 use super::{
-    Pane, State, emoji_picker::glyph, pane_info, reactions::custom_pixels, switcher::appear_now,
+    Pane, State,
+    emoji_picker::glyph,
+    pane_info,
+    reactions::{custom_pixels, emoji},
+    switcher::appear_now,
     theme::*,
 };
-use rune::{Align, Color, El, Side, Span as Run, TextStyle, col, el, memo, rich};
+use rune::{Align, El, Side, Span as Run, TextStyle, col, el, memo, rich};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{Command, ReactionRow};
 
@@ -86,7 +90,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Vec<El> {
         // A window too low for all the names cuts them off.
         .clip_soft(0.0)
         .items_center()
-        .children(tile(s, r, t))
+        .children(emoji_box(s, r, t))
         .child(
             rich(words, vec![quiet])
                 .font(TextStyle::new(REACTION_TIP_FONT, 700.0).lh(REACTION_TIP_LINE))
@@ -114,8 +118,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Vec<El> {
     ]
 }
 
-/// The emoji on its tile; none for a custom emoji without an image (its name is in the text).
-fn tile(s: &State, r: &ReactionRow, t: &Theme) -> Option<El> {
+/// The emoji in its square; none for a custom emoji without an image (its name is in the text).
+fn emoji_box(s: &State, r: &ReactionRow, t: &Theme) -> Option<El> {
     let e = &r.emoji;
     let size = match e.unicode {
         Some(_) => REACTION_TIP_EMOJI,
@@ -123,11 +127,14 @@ fn tile(s: &State, r: &ReactionRow, t: &Theme) -> Option<El> {
     };
     let drawn = e.unicode.is_some() || custom_pixels(s, e, size).is_some();
     drawn.then(|| {
+        // In the tooltip's text colour: an emoji drawn as plain text must not match the fill.
+        let drawing = match e.custom {
+            None => emoji(e, size, t.tooltip_text),
+            Some(_) => glyph(s, e, size, "tip", t),
+        };
         el().size(REACTION_TIP_TILE, REACTION_TIP_TILE)
             .mb(REACTION_TIP_TILE_GAP)
-            .radius(REACTION_TIP_TILE_RADIUS)
-            .fill(Color::WHITE)
             .center()
-            .child(glyph(s, e, size, "tip", t))
+            .child(drawing)
     })
 }
