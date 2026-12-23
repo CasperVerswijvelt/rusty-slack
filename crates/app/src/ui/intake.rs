@@ -29,8 +29,9 @@ impl State {
             self.browser = None;
             self.search_closed_by_sign_in();
         }
+        self.new_message_taken(&view);
         if view.selected != self.view.selected {
-            self.new_msg = None;
+            self.drop_new_message();
             self.saved_glide = None;
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;

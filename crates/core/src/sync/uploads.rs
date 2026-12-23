@@ -7,8 +7,8 @@ use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
 use crate::uploads::{
-    MAX_FILE_BYTES, MAX_FILES, PREVIEW_MAX, PendingFile, SendJob, Source, UploadState, image_mime,
-    is_stub, pasted_name,
+    MAX_FILE_BYTES, MAX_FILES, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob, Source,
+    UploadState, image_mime, is_stub, pasted_name,
 };
 use slack_api::{Error as Api, File, FilesShare};
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             );
         }
         Command::RemovePending { key, local_id } => remove(ctx, &key, local_id),
+        Command::DiscardPending { key } => discard(ctx, &key),
         Command::RetryPending { key, local_id } => {
             let retry = ctx
                 .model
@@ -153,7 +154,6 @@ fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) 
     f.attempt += 1;
     f.state = UploadState::Queued;
     let job = Job {
-        key: key.to_string(),
         local_id,
         attempt: f.attempt,
         name: f.name.clone(),
@@ -167,7 +167,6 @@ fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) 
 /// One upload attempt of one pending file.
 #[derive(Clone)]
 struct Job {
-    key: String,
     local_id: u64,
     attempt: u64,
     name: String,
@@ -178,9 +177,12 @@ impl Job {
     /// Changes the file when it is still there and this is its newest attempt.
     fn update<S>(&self, ctx: &Ctx<S>, f: impl FnOnce(&mut PendingFile)) -> bool {
         let mut m = ctx.model.lock().unwrap();
+        let Some(key) = m.uploads.key_of(self.local_id) else {
+            return false;
+        };
         match m
             .uploads
-            .file_mut(&self.key, self.local_id)
+            .file_mut(&key, self.local_id)
             .filter(|p| p.attempt == self.attempt)
         {
             Some(p) => {
@@ -245,7 +247,10 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
     } else {
         ctx.publish();
     }
-    advance(&ctx, &job.key);
+    let key = ctx.model.lock().unwrap().uploads.key_of(job.local_id);
+    if let Some(key) = key {
+        advance(&ctx, &key);
+    }
 }
 
 /// Records bytes sent; publishes at most every [`PROGRESS_EVERY`].
@@ -308,6 +313,25 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
     advance(ctx, key);
 }
 
+/// Drops composer `key` with all its files, unless it is the New message pane's and its Send
+/// waits for the conversation.
+fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.uploads.opening && key == NEW_MESSAGE_KEY {
+            return;
+        }
+        let Some(c) = m.uploads.composers.remove(key) else {
+            return;
+        };
+        // Never completed: nothing of them is on Slack.
+        for task in c.files.into_iter().filter_map(|f| f.task) {
+            task.abort();
+        }
+    }
+    ctx.publish();
+}
+
 /// On quit: deletes, best effort and within `wait`, every file still in a strip whose share
 /// Slack refused (see [`remove`]), so none stays behind as a private file.
 pub(super) async fn delete_orphans<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, wait: Duration) {
@@ -366,7 +390,7 @@ pub(super) fn send<S: SlackSource + 'static>(
                 thread_ts,
                 broadcast,
                 out: out.clone(),
-                draft,
+                draft: Some(draft),
                 completing: false,
             });
         }
@@ -378,7 +402,7 @@ pub(super) fn send<S: SlackSource + 'static>(
 
 /// Moves composer `key`'s waiting send on: a failed upload ends it (text back, files kept),
 /// no files left sends the text alone, every file uploaded posts them.
-fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
+pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     let mut m = ctx.model.lock().unwrap();
     let Some(c) = m.uploads.composers.get_mut(key) else {
         return;
@@ -439,7 +463,7 @@ struct Post {
     /// A thread reply also sent to the channel.
     broadcast: bool,
     out: Outgoing,
-    draft: u64,
+    draft: Option<u64>,
     /// In strip order.
     files: Vec<Ready>,
 }
@@ -498,7 +522,9 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         Ok(done) => done,
         Err(e) => return ctx.write_failed(e, Some("Couldn't send the files")),
     };
-    if let Err(e) = drafts::sent(&ctx, &post.key, post.draft) {
+    if let Some(draft) = post.draft
+        && let Err(e) = drafts::sent(&ctx, &post.key, draft)
+    {
         return ctx.fail(e.into());
     }
     if let Some(ts) = message_ts {

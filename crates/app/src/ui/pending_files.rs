@@ -20,7 +20,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, FileClass, PendingFileRow, PendingStrip, ViewState, merge_restore_doc,
+    Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingStrip, ViewState,
+    merge_restore_doc,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -64,10 +65,13 @@ impl State {
     }
 
     /// The composer key `pane` attaches to, `None` when it has no composer to take files (no
-    /// conversation, or the New message pane covers the channel's).
+    /// conversation, or a thread covers it). The New message pane covers the channel's.
     fn upload_key(&self, pane: Pane) -> Option<String> {
-        if pane == Pane::Channel && (self.new_msg.is_some() || self.thread_full()) {
+        if pane == Pane::Channel && self.thread_full() {
             return None;
+        }
+        if pane == Pane::Channel && self.new_msg.is_some() {
+            return Some(NEW_MESSAGE_KEY.into());
         }
         super::pane_info(&self.view, pane).map(|p| p.id)
     }
@@ -75,7 +79,7 @@ impl State {
     /// Cmd+O: the file dialog for the focused composer. False when there is none.
     pub(super) fn upload_key_pressed(&mut self, tx: &mut Tx) -> bool {
         // A pane view covering the conversation hides its composer.
-        if self.modal_open() || self.view_shown() {
+        if self.modal_open() || (self.view_shown() && self.new_msg.is_none()) {
             return false;
         }
         let pane = self.upload_pane();
@@ -115,7 +119,8 @@ impl State {
     }
 
     fn attach_paths(&mut self, key: String, paths: Vec<PathBuf>) {
-        if !paths.is_empty() {
+        // The pane may have closed under an open file dialog.
+        if !paths.is_empty() && (key != NEW_MESSAGE_KEY || self.new_msg.is_some()) {
             self.command(Command::AttachFiles { key, paths });
         }
     }
@@ -468,6 +473,7 @@ pub(super) fn drop_target(s: &State, t: &Theme, pane: Pane, e: El) -> El {
 
 fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
     let label = match pane {
+        Pane::Channel if s.new_msg.is_some() => "Upload to new message".to_string(),
         Pane::Channel => format!("Upload to {}", s.view_state().channel_title),
         Pane::Thread => "Upload to thread".to_string(),
     };

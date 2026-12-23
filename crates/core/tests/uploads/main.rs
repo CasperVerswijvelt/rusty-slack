@@ -51,6 +51,10 @@ struct Fake {
     /// `complete_upload` calls.
     completed: Arc<Mutex<Vec<Completed>>>,
     fail_complete: bool,
+    /// How many `open_conversation` calls are refused before one works.
+    fail_open: AtomicUsize,
+    /// When set, `open_conversation` waits for a permit.
+    open_gate: Option<Arc<Semaphore>>,
     /// `share_files` calls.
     shared: Arc<Mutex<Vec<FilesShare>>>,
     /// How many `share_files` calls fail before one works.
@@ -285,6 +289,18 @@ impl SlackSource for Fake {
         self.media_calls.fetch_add(1, Ordering::SeqCst);
         Err(MediaError::Status(404))
     }
+    async fn open_conversation(&self, _: &[String]) -> slack_api::Result<String> {
+        if let Some(g) = &self.open_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        let fail = self
+            .fail_open
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+        if fail.is_ok() {
+            return Err(slack_api::Error::Status(500));
+        }
+        Ok("D9".into())
+    }
     async fn get_upload_url(&self, filename: &str, length: u64) -> slack_api::Result<UploadSlot> {
         let mut slots = self.slots.lock().unwrap();
         slots.push((filename.into(), length));
@@ -514,4 +530,5 @@ fn uploaded_all(s: &Option<PendingStrip>, n: usize) -> bool {
 
 mod broadcast;
 mod files;
+mod new_message;
 mod pipeline;

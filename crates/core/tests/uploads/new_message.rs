@@ -1,0 +1,188 @@
+//! Files of the New message pane: attached under [`NEW_MESSAGE_KEY`], moved to the opened
+//! conversation by its first Send.
+
+use super::*;
+
+const NEW: &str = NEW_MESSAGE_KEY;
+
+fn send_new(run: &Run, users: &[&str], text: &str) {
+    run.core.send(Command::OpenDmAndSendDoc {
+        users: users.iter().map(|u| u.to_string()).collect(),
+        doc: Doc::from_mrkdwn(text),
+    });
+}
+
+async fn attached(run: &Run, key: &str, dir: &str, names: &[&str]) {
+    let dir = temp_dir(dir);
+    let paths = names.iter().map(|n| write(&dir, n, b"abc")).collect();
+    run.attach(key, paths);
+    run.until(|v| uploaded_all(&v.pending_files.get(key).cloned(), names.len()))
+        .await;
+}
+
+fn outcome(v: &ViewState) -> Option<Option<String>> {
+    v.new_message.as_ref().map(|o| o.opened.clone())
+}
+
+#[tokio::test]
+async fn files_without_and_with_text_go_to_the_opened_conversation() {
+    for (text, comment) in [("", None), ("hello", Some("hello".to_string()))] {
+        let f = Fake::default();
+        let completed = f.completed.clone();
+        let run = Run::start(f).await;
+        attached(&run, NEW, "new-send", &["a.txt"]).await;
+        send_new(&run, &["U1", "U2"], text);
+        run.until(|v| v.selected.as_deref() == Some("D9") && v.pending_files.is_empty())
+            .await;
+        assert_eq!(outcome(&run.core.view()), Some(Some("D9".into())));
+        let calls = completed.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1.as_deref(), Some("D9"));
+        assert_eq!(calls[0].3, comment);
+    }
+}
+
+#[tokio::test]
+async fn an_upload_still_running_finishes_in_the_opened_conversation() {
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    let a = write(&temp_dir("new-running"), "a.txt", b"abc");
+    run.attach(NEW, vec![a]);
+    send_new(&run, &["U1"], "");
+    run.until(|v| v.selected.as_deref() == Some("D9")).await;
+    let s = run.strip("D9").unwrap();
+    assert!(s.sending && s.files.len() == 1);
+    assert!(run.strip(NEW).is_none());
+    assert!(completed.lock().unwrap().is_empty());
+    gate.add_permits(1);
+    run.until(|v| v.pending_files.is_empty()).await;
+    assert_eq!(completed.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn failed_open_keeps_the_files_in_the_pane() {
+    let open = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        fail_open: AtomicUsize::new(1),
+        open_gate: Some(open.clone()),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    attached(&run, NEW, "new-open-fails", &["a.txt"]).await;
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| v.pending_files.get(NEW).is_some_and(|s| s.sending))
+        .await;
+    // Closing the pane while it opens does not drop what was sent.
+    run.core.send(Command::DiscardPending { key: NEW.into() });
+    open.add_permits(1);
+    run.until(|v| outcome(v) == Some(None)).await;
+    let s = run.strip(NEW).unwrap();
+    assert!(!s.sending && s.can_send_files && s.files.len() == 1);
+    assert!(run.core.view().composer_restores.is_empty());
+    assert!(completed.lock().unwrap().is_empty());
+    // Send again works.
+    open.add_permits(1);
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| v.pending_files.is_empty()).await;
+    assert_eq!(completed.lock().unwrap()[0].3.as_deref(), Some("hello"));
+}
+
+#[tokio::test]
+async fn failed_upload_leaves_files_and_text_in_the_opened_composer() {
+    let open = Arc::new(Semaphore::new(0));
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        gate: Some(gate.clone()),
+        open_gate: Some(open.clone()),
+        fail_always: ["bad.txt".to_string()].into(),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    let bad = write(&temp_dir("new-upload-fails"), "bad.txt", b"abc");
+    run.attach(NEW, vec![bad]);
+    send_new(&run, &["U1"], "keep me");
+    run.until(|v| v.pending_files.get(NEW).is_some_and(|s| s.sending))
+        .await;
+    open.add_permits(1);
+    run.until(|v| v.selected.as_deref() == Some("D9")).await;
+    gate.add_permits(1);
+    run.until(|v| !v.composer_restores.is_empty()).await;
+    let v = run.core.view();
+    let r = v.composer_restores.last().unwrap();
+    assert_eq!(r.key, "D9");
+    assert_eq!(r.doc, Some(Doc::from_mrkdwn("keep me")));
+    assert!(v.pending_files["D9"].files[0].failed.is_some());
+    assert!(completed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_conversation_with_waiting_files_refuses_the_new_ones() {
+    let f = Fake::default();
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    attached(&run, "D9", "new-taken-there", &["old.txt"]).await;
+    attached(&run, NEW, "new-taken-here", &["new.txt"]).await;
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| outcome(v) == Some(None)).await;
+    assert_eq!(run.strip(NEW).unwrap().files[0].name, "new.txt");
+    assert_eq!(run.strip("D9").unwrap().files[0].name, "old.txt");
+    assert!(run.core.view().toast.is_some());
+    assert!(completed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn discard_drops_the_files_and_cancels_uploads() {
+    let f = Fake {
+        gate: Some(Arc::new(Semaphore::new(0))),
+        ..Fake::default()
+    };
+    let dropped = f.dropped.clone();
+    let run = Run::start(f).await;
+    let a = write(&temp_dir("new-discard"), "a.txt", b"abc");
+    run.attach(NEW, vec![a]);
+    run.until(|v| {
+        v.pending_files
+            .get(NEW)
+            .is_some_and(|s| s.files[0].progress.is_some_and(|p| p > 0.0))
+    })
+    .await;
+    run.core.send(Command::DiscardPending { key: NEW.into() });
+    run.until(|v| v.pending_files.is_empty()).await;
+    run.settle().await;
+    assert!(dropped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn can_send_needs_someone_and_something() {
+    let strip = |files: usize, ok: bool| PendingStrip {
+        files: (0..files)
+            .map(|i| PendingFileRow {
+                local_id: i as u64,
+                name: "a".into(),
+                size_label: "3 B".into(),
+                kind_label: "File".into(),
+                class: FileClass::Other,
+                preview: None,
+                progress: None,
+                failed: None,
+                completing: false,
+            })
+            .collect(),
+        sending: false,
+        can_send_files: ok,
+    };
+    assert!(new_message_can_send(true, true, None));
+    assert!(!new_message_can_send(true, false, None));
+    assert!(!new_message_can_send(false, true, None));
+    assert!(new_message_can_send(true, false, Some(&strip(1, true))));
+    assert!(!new_message_can_send(false, false, Some(&strip(1, true))));
+    // A failed or busy file blocks Send, text or not.
+    assert!(!new_message_can_send(true, true, Some(&strip(1, false))));
+}
