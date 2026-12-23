@@ -26,16 +26,34 @@ use slack_core::{ClipKey, ClipRow, FileRow, MessageRow};
 use std::time::Duration;
 
 /// The box of a voice clip or audio file, as wide as the file card.
-const CARD_W: f32 = z(288.0);
-const CARD_RADIUS: f32 = z(8.0);
-const CARD_INSET: f32 = z(12.0);
+pub(super) const CARD_W: f32 = z(288.0);
+pub(super) const CARD_RADIUS: f32 = z(8.0);
+pub(super) const CARD_INSET: f32 = z(12.0);
 const CARD_GAP: f32 = z(8.0);
-const PLAY: f32 = z(32.0);
+pub(super) const PLAY: f32 = z(32.0);
 /// The play button over a video.
 const BIG_PLAY: f32 = z(44.0);
 const WAVE_H: f32 = z(24.0);
 const TRACK_H: f32 = z(3.2);
 const KNOB: f32 = z(10.0);
+
+/// One bar per height (0 to 1), the first `played` of them in the accent colour.
+pub(super) fn bars(heights: &[f32], played: f32, t: &Theme) -> El {
+    row()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(WAVE_H)
+        .gap(1.0)
+        .center_y()
+        .children(heights.iter().enumerate().map(|(i, v)| {
+            let done = (i as f32) < played;
+            el().grow(1.0)
+                .h((WAVE_H * v).max(z(2.0)))
+                .radius(1.0)
+                .fill(if done { t.accent_blue } else { t.border_strong })
+        }))
+}
 
 /// One clip of a message in one pane.
 struct Clip<'a> {
@@ -309,28 +327,10 @@ impl Clip<'_> {
         self.slider(visual, KNOB)
     }
 
-    /// One bar per height, the played ones in the accent colour.
-    fn waveform(&self, bars: &[f32]) -> El {
-        let played = fraction(self.view.position, self.duration) * bars.len() as f32;
-        let visual = row()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .h(WAVE_H)
-            .gap(1.0)
-            .center_y()
-            .children(bars.iter().enumerate().map(|(i, v)| {
-                let done = (i as f32) < played;
-                el().grow(1.0)
-                    .h((WAVE_H * v).max(z(2.0)))
-                    .radius(1.0)
-                    .fill(if done {
-                        self.t.accent_blue
-                    } else {
-                        self.t.border_strong
-                    })
-            }));
-        self.slider(visual, 0.0)
+    /// The waveform, seekable.
+    fn waveform(&self, heights: &[f32]) -> El {
+        let played = fraction(self.view.position, self.duration) * heights.len() as f32;
+        self.slider(bars(heights, played, self.t), 0.0)
     }
 
     /// The title line with its fold caret, and unless folded the video.

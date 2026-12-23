@@ -18,6 +18,7 @@ pub const MAX_RECORD_SECONDS: f64 = 300.0;
 
 const LIMIT_NOTE: &str = "Reached the 5 minute limit";
 const INTERRUPTED_NOTE: &str = "The microphone changed, so recording stopped";
+const SAVE_FAILED_NOTE: &str = "Couldn't save the recording properly. It is kept.";
 
 /// What is recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +97,8 @@ pub enum RecordEvent {
     Finished {
         duration: f64,
     },
+    /// The stopped device or the sidecar returned an error: the file stays.
+    SaveFailed,
     Send,
     Sent,
     SendFailed(String),
@@ -231,6 +234,7 @@ impl Record {
                 self.phase = P::Preview;
                 none
             }
+            (P::Preview, E::SaveFailed) => (self.annotate(SAVE_FAILED_NOTE.into()).to_vec(), false),
             (P::Preview | P::Failed(_), E::Send) | (P::Failed(_), E::Retry) => {
                 self.phase = P::Sending;
                 none

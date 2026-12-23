@@ -25,8 +25,8 @@ mod tests;
 mod uploads;
 mod views;
 
-pub use clips::remove_media;
-pub(crate) use clips::{media_dir, remove_dead_media};
+pub(crate) use clips::remove_dead_media;
+pub use clips::{media_dir, remove_media};
 pub(crate) use decorate::{BROADCAST, decorate, fill, reaction};
 use decorate::{
     DESIGN, DESIGN_COUNT, DRAFT, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,

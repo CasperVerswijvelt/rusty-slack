@@ -11,7 +11,7 @@ use super::{
     format_strip::{self, Field},
     icons,
     motion::Motion,
-    pending_files,
+    pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
     switcher::{appear_now, instant},
     theme::*,
@@ -20,6 +20,7 @@ use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
     auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL};
 use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 use std::time::Duration;
 
@@ -204,6 +205,7 @@ fn build(
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(strip_slot(s, t, pane, &field_of(&key_of_strip, new), edit))
         .child(input)
+        .child(record::panel(s, t, pane, &key_of_strip))
         .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
@@ -435,8 +437,14 @@ pub(super) fn separator(t: &Theme) -> El {
     el().w(1.0).h(COMPOSER_STRIP_SEPARATOR_H).fill(t.divider)
 }
 
-/// A square bottom-row button around `content`, disabled (no action yet).
-fn disabled_button(key: String, label: &'static str, content: El, t: &Theme) -> El {
+/// A clip button of the bottom row around `content`; `None` renders it disabled.
+fn clip_button<M>(
+    key: String,
+    label: &'static str,
+    content: El,
+    action: Option<impl rune::IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
     clickable(
         row()
             .key(key)
@@ -448,8 +456,19 @@ fn disabled_button(key: String, label: &'static str, content: El, t: &Theme) -> 
             .center()
             .child(content),
         t.hover_pane,
-        DISABLED,
+        action,
     )
+}
+
+/// The microphone button: records into composer `id`.
+fn mic_button(s: &State, (pane, id, new): (Pane, &str, bool), content: El, t: &Theme) -> El {
+    // The New message pane records nothing: it has no conversation yet.
+    let action = (!new && s.can_record(id)).then(|| {
+        let id = id.to_string();
+        move |s: &mut State, tx: &mut Tx| s.start_recording(&id, tx)
+    });
+    let key = format!("{}composer-mic", pane.prefix());
+    clip_button(key, RECORD_AUDIO_LABEL, content, action, t)
 }
 
 /// The `@` and `/` buttons: put the character at the caret and open its list. Disabled while
@@ -656,18 +675,14 @@ fn bottom_row(
             )),
         group()
             .child(separator(t))
-            .child(disabled_button(
+            .child(clip_button(
                 format!("{pre}composer-video"),
-                "Record video clip",
+                RECORD_VIDEO_LABEL,
                 glyph(&icons::VIDEO),
+                DISABLED,
                 t,
             ))
-            .child(disabled_button(
-                format!("{pre}composer-mic"),
-                "Record audio clip",
-                glyph(&icons::MIC),
-                t,
-            )),
+            .child(mic_button(s, (pane, id, new), glyph(&icons::MIC), t)),
         group().child(separator(t)).child(insert_button(
             "slash",
             "Shortcuts",

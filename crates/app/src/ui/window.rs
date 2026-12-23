@@ -80,7 +80,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     s.apply_edit_reveal(tx);
     let clip_moved = s.clip_poll(clock, tx);
-    super::day_jump::poll(s, clock, tx) || clip_moved
+    let record_moved = s.record_poll(clock, tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved || record_moved
 }
 
 impl State {

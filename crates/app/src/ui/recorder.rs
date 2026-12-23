@@ -1,0 +1,347 @@
+//! Recording: the devices behind it, the capture that runs and the poll that feeds core's state
+//! machine (`slack_core::record`), which decides. Only fake devices exist so far.
+
+use super::{State, motion::Motion};
+use rune::{
+    FakeMicrophone, LiveRegion, MicPermission, Recorder, RecorderState, Recording, Tx, WakeKey,
+    Waker,
+};
+use slack_core::record::{
+    CaptureState, Fault, RecordEffect, RecordEvent, RecordKind, RecordPhase, RecordTarget,
+    RecordView, RecordingStore, Records, capture_event, new_id,
+};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+const TICK: WakeKey = WakeKey::new(3);
+
+/// A microphone recording into one file.
+pub trait MicCapture {
+    /// The extension of the file it really writes.
+    fn file_ext(&self) -> &str;
+    fn start(&self);
+    /// Keeps the file.
+    fn stop(&self) -> Result<Recording, String>;
+    /// Deletes the file: never to keep a recording.
+    fn cancel(&self);
+    fn state(&self) -> RecorderState;
+    /// Seconds.
+    fn elapsed(&self) -> f64;
+    /// The input level, 0 to 1.
+    fn level(&self) -> f32;
+    /// Hears a change of state.
+    fn set_waker(&self, waker: Waker);
+}
+
+/// What recording asks of the system.
+pub trait Devices {
+    /// Never prompts.
+    fn permission(&self, kind: RecordKind) -> MicPermission;
+    /// Prompts; `done` may be called from any thread.
+    fn request(&self, kind: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>);
+    fn open_settings(&self, kind: RecordKind);
+    /// A microphone for the file `path`; nothing is captured before [`MicCapture::start`].
+    fn mic(&self, path: &Path) -> Box<dyn MicCapture>;
+}
+
+/// Devices for the demo and tests: a [`FakeMicrophone`], no prompt, nothing opened.
+#[derive(Default)]
+pub struct FakeDevices {
+    mic: FakeMicrophone,
+}
+
+impl FakeDevices {
+    pub fn new(mic: FakeMicrophone) -> Self {
+        FakeDevices { mic }
+    }
+}
+
+impl Devices for FakeDevices {
+    fn permission(&self, _: RecordKind) -> MicPermission {
+        MicPermission::Granted
+    }
+
+    fn request(&self, _: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>) {
+        done(MicPermission::Granted);
+    }
+
+    fn open_settings(&self, _: RecordKind) {}
+
+    fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
+        Box::new(FakeMic(Recorder::to_file(path).fake(self.mic.clone())))
+    }
+}
+
+struct FakeMic(Recorder);
+
+impl MicCapture for FakeMic {
+    fn file_ext(&self) -> &str {
+        // A fake microphone writes a WAV whatever the path says.
+        "wav"
+    }
+    fn start(&self) {
+        self.0.start();
+    }
+    fn stop(&self) -> Result<Recording, String> {
+        self.0.stop()
+    }
+    fn cancel(&self) {
+        self.0.cancel();
+    }
+    fn state(&self) -> RecorderState {
+        self.0.state()
+    }
+    fn elapsed(&self) -> f64 {
+        self.0.elapsed()
+    }
+    fn level(&self) -> f32 {
+        self.0.level().meter()
+    }
+    fn set_waker(&self, waker: Waker) {
+        self.0.set_waker(waker);
+    }
+}
+
+/// Devices and where their recordings go.
+struct Kit {
+    devices: Box<dyn Devices>,
+    dir: PathBuf,
+    store: RecordingStore,
+}
+
+struct Capture {
+    id: String,
+    target: RecordTarget,
+    mic: Box<dyn MicCapture>,
+}
+
+type Answers = Arc<Mutex<Vec<(String, RecordTarget, MicPermission)>>>;
+
+/// Every recording of the app, whichever workspace it is in.
+#[derive(Default)]
+pub(super) struct Recordings {
+    records: Records,
+    /// `None` while recording is off.
+    kit: Option<Kit>,
+    /// The one capture that runs.
+    capture: Option<Capture>,
+    /// Permission answers not yet taken.
+    answers: Answers,
+    /// When the next level and time are read.
+    tick: Option<f64>,
+}
+
+fn capture_state(state: RecorderState) -> CaptureState {
+    match state {
+        RecorderState::Idle => CaptureState::Idle,
+        RecorderState::Starting => CaptureState::Starting,
+        RecorderState::Recording => CaptureState::Recording,
+        RecorderState::Paused => CaptureState::Paused,
+        RecorderState::Stopped => CaptureState::Stopped,
+        RecorderState::Interrupted(why) => CaptureState::Interrupted(why),
+        RecorderState::Failed(why) => CaptureState::Failed(why),
+        _ => CaptureState::Failed("unknown recorder state".to_string()),
+    }
+}
+
+impl State {
+    /// Turns recording on, on `devices`, keeping files in `dir`.
+    pub fn set_recording(&mut self, devices: Box<dyn Devices>, dir: PathBuf) {
+        let store = RecordingStore::new(dir.clone());
+        self.recordings.kit = Some(Kit {
+            devices,
+            dir,
+            store,
+        });
+    }
+
+    fn record_target(&self, composer: &str) -> RecordTarget {
+        RecordTarget {
+            team: self.view_state().team_id.clone(),
+            composer: composer.to_string(),
+        }
+    }
+
+    pub(super) fn recording_view(&self, composer: &str) -> Option<RecordView> {
+        self.recordings.records.view(&self.record_target(composer))
+    }
+
+    pub(super) fn can_record(&self, composer: &str) -> bool {
+        let r = &self.recordings;
+        r.records
+            .can_record(&self.record_target(composer), r.kit.is_some(), true)
+    }
+
+    /// The record button of `composer`: asks first, and starts only on a yes.
+    pub(super) fn start_recording(&mut self, composer: &str, tx: &mut Tx) {
+        if !self.can_record(composer) {
+            return;
+        }
+        let target = self.record_target(composer);
+        let id = new_id();
+        let records = &mut self.recordings.records;
+        if !records.begin(&target, RecordKind::Voice, id.clone()) {
+            return;
+        }
+        let Some(kit) = &self.recordings.kit else {
+            return;
+        };
+        match kit.devices.permission(RecordKind::Voice) {
+            MicPermission::Undetermined => {
+                let (answers, wake) = (self.recordings.answers.clone(), self.wake());
+                let done = move |answer| {
+                    let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
+                    answers.push((id, target, answer));
+                    drop(answers);
+                    wake();
+                };
+                kit.devices.request(RecordKind::Voice, Box::new(done));
+            }
+            answer => self.permission_answered(&id, &target, answer, tx),
+        }
+    }
+
+    /// A yes that comes after the bin starts nothing.
+    fn permission_answered(
+        &mut self,
+        id: &str,
+        target: &RecordTarget,
+        answer: MicPermission,
+        tx: &mut Tx,
+    ) {
+        if !self.recordings.records.is_asking(id) {
+            return;
+        }
+        let kind = RecordKind::Voice;
+        let fault = match answer {
+            MicPermission::Granted => return self.open_mic(id, target, tx),
+            MicPermission::Restricted => Fault::Restricted(kind),
+            _ => Fault::Denied(kind),
+        };
+        self.record_event(id, RecordEvent::Refused(fault), tx);
+    }
+
+    /// Writes the sidecar, then starts capturing.
+    fn open_mic(&mut self, id: &str, target: &RecordTarget, tx: &mut Tx) {
+        let waker: Waker = Arc::new(self.wake());
+        let Some(kit) = &self.recordings.kit else {
+            return;
+        };
+        let mic = kit.devices.mic(&kit.dir.join(format!("{id}.m4a")));
+        let file = format!("{id}.{}", mic.file_ext());
+        if kit.store.create(target, RecordKind::Voice, &file).is_err() {
+            let fault = Fault::StartFailed(RecordKind::Voice);
+            return self.record_event(id, RecordEvent::Refused(fault), tx);
+        }
+        mic.set_waker(waker);
+        mic.start();
+        self.recordings.capture = Some(Capture {
+            id: id.to_string(),
+            target: target.clone(),
+            mic,
+        });
+    }
+
+    /// Feeds `event` to recording `id` and does what core says.
+    pub(super) fn record_event(&mut self, id: &str, event: RecordEvent, tx: &mut Tx) {
+        for effect in self.recordings.records.step(id, event) {
+            match effect {
+                RecordEffect::StopCapture => {
+                    if let Some(c) = self.recordings.capture.take_if(|c| c.id == id) {
+                        // An error is 0 seconds: core keeps the last elapsed time.
+                        let stopped = c.mic.stop();
+                        let duration = stopped.as_ref().map_or(0.0, |r| r.duration);
+                        self.record_event(id, RecordEvent::Finished { duration }, tx);
+                        self.save_recording(id, tx);
+                        if stopped.is_err() {
+                            self.record_event(id, RecordEvent::SaveFailed, tx);
+                        }
+                    }
+                }
+                RecordEffect::CancelCapture => {
+                    if let Some(c) = self.recordings.capture.take_if(|c| c.id == id) {
+                        c.mic.cancel();
+                    }
+                }
+                RecordEffect::DeleteFiles => {
+                    if let Some(kit) = &self.recordings.kit {
+                        // What cannot be deleted stays and is restored: nothing is lost.
+                        let _ = kit.store.delete(id);
+                    }
+                }
+                RecordEffect::Announce(text) => tx.announce(text, LiveRegion::Polite),
+                // The view carries it.
+                RecordEffect::Note(_) => {}
+            }
+        }
+    }
+
+    /// An unfinished sidecar still restores its file, but the user hears of it.
+    fn save_recording(&mut self, id: &str, tx: &mut Tx) {
+        let r = &self.recordings;
+        if let (Some(kit), Some((seconds, levels))) = (&r.kit, r.records.saved(id))
+            && kit.store.finish(id, seconds, levels).is_err()
+        {
+            self.record_event(id, RecordEvent::SaveFailed, tx);
+        }
+    }
+
+    /// Runs at every frame: takes permission answers, reads the capture and arms the next tick
+    /// while one runs. True when what is drawn moved.
+    pub(super) fn record_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let answers = std::mem::take(
+            &mut *self
+                .recordings
+                .answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        let mut swapped = !answers.is_empty();
+        for (id, target, answer) in answers {
+            self.permission_answered(&id, &target, answer, tx);
+        }
+
+        let tick = Motion::RECORD_TICK.as_secs_f64();
+        let mut ticked = false;
+        if let Some(c) = &self.recordings.capture {
+            let (id, target) = (c.id.clone(), c.target.clone());
+            let (state, elapsed) = (capture_state(c.mic.state()), c.mic.elapsed());
+            let level = c.mic.level();
+            let before = self.recordings.records.view(&target).map(|v| v.phase);
+            if let Some(event) = capture_event(&state, RecordKind::Voice, elapsed) {
+                let done = matches!(event, RecordEvent::Finished { .. });
+                self.record_event(&id, event, tx);
+                if done {
+                    self.recordings.capture = None;
+                    self.save_recording(&id, tx);
+                }
+            }
+            let after = self.recordings.records.view(&target).map(|v| v.phase);
+            swapped |= before != after;
+            let due = self.recordings.tick;
+            if after == Some(RecordPhase::Recording) && due.is_some_and(|due| clock >= due - 1e-6) {
+                self.record_event(&id, RecordEvent::Level(level), tx);
+                self.record_event(&id, RecordEvent::Elapsed(elapsed), tx);
+                ticked = true;
+                swapped |= self.recordings.capture.is_none();
+            }
+        }
+
+        if self.recordings.capture.is_some() {
+            let due = self.recordings.tick.filter(|due| clock < *due - 1e-6);
+            let due = due.unwrap_or_else(|| {
+                let next = self.recordings.tick.unwrap_or(clock) + tick;
+                if next > clock { next } else { clock + tick }
+            });
+            self.recordings.tick = Some(due);
+            tx.wake_at_key(TICK, due);
+        } else if self.recordings.tick.take().is_some() {
+            tx.cancel_wake(TICK);
+        }
+        // A change no input caused eases; the bars and the time do not.
+        if swapped {
+            tx.animated();
+        }
+        swapped || ticked
+    }
+}

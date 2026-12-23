@@ -357,6 +357,8 @@ pub struct State {
     pub(super) today: chrono::NaiveDate,
     /// The one clip that plays, whichever workspace it is in (`clip_player.rs`).
     pub(super) clips: super::clip_player::Clips,
+    /// Recordings being made or waiting to be sent (`recorder.rs`).
+    pub(super) recordings: super::recorder::Recordings,
     /// The primary pointer cannot hover, as the last build of the window saw.
     pub(super) hoverless: std::cell::Cell<bool>,
     /// The daily release check: `None` in the demo, tests and with the check off.
@@ -522,6 +524,7 @@ impl State {
             tz,
             today: slack_core::today_in(tz),
             clips: Default::default(),
+            recordings: Default::default(),
             hoverless: Default::default(),
             updates: None,
             force_contrast: false,
@@ -543,6 +546,9 @@ impl State {
     ) -> State {
         let mut s = State::new(app, None, tz);
         s.demo = true;
+        // Removed with the demo's other media at quit.
+        let recordings = slack_core::demo_media_dir().join("recordings");
+        s.set_recording(Box::new(super::FakeDevices::default()), recordings);
         let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
         s.add_cores(cores, None);
         s
@@ -563,6 +569,8 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
+        // No `set_recording`: the record buttons stay disabled on a real account until the
+        // real devices are wired.
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());

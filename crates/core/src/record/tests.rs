@@ -88,6 +88,7 @@ fn files_are_deleted_only_by_the_deletion_rule() {
         E::Send,
         E::Sent,
         E::SendFailed("no".into()),
+        E::SaveFailed,
         E::SignedOutByUser,
     ];
     type Build<'a> = &'a dyn Fn() -> Records;
@@ -145,6 +146,22 @@ fn a_stop_error_keeps_the_file_with_the_last_elapsed_time() {
         assert_eq!(phase(&r), Some(RecordPhase::Preview));
         assert_eq!(r.saved("a").unwrap().0, 3.0);
     }
+}
+
+#[test]
+fn a_failed_save_keeps_the_recording_and_says_so() {
+    let mut r = preview();
+    let said = "Couldn't save the recording properly. It is kept.".to_string();
+    assert_eq!(
+        r.step("a", RecordEvent::SaveFailed),
+        [
+            RecordEffect::Note(said.clone()),
+            RecordEffect::Announce(said.clone())
+        ]
+    );
+    let view = r.view(&target("C1")).unwrap();
+    assert_eq!(view.phase, RecordPhase::Preview);
+    assert_eq!(view.note, Some(said));
 }
 
 #[test]

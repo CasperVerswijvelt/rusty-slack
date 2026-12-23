@@ -182,7 +182,7 @@ Tests (machine): `elapsed_at_the_cap_stops_and_keeps` (StopCapture, never Delete
 Tests (store): `a_finished_recording_is_restored`; `an_unfinished_non_empty_file_is_restored`; `an_empty_file_and_its_sidecar_are_removed`; `the_sidecar_names_the_real_file` (`.wav` from a fake); `ids_are_unique`; `delete_removes_both_files`; `sign_out_removes_only_that_team`; `a_broken_sidecar_keeps_the_media_file`; `the_sidecar_holds_no_url_or_token`; `a_read_error_deletes_nothing`.
 Acceptance: tests green; core has no Rune or device code.
 
-### [ ] A3a1. Record, stop, preview, discard with fakes (40 min)
+### [x] A3a1. Record, stop, preview, discard with fakes (40 min)
 Files: new `app/src/ui/record.rs` (panel), `ui/recorder.rs` (fake factory, poll), `ui/mod.rs`, `ui/composer.rs` (`bottom_row`: `composer-mic`), `ui/state.rs`, `ui/window.rs` (`poll`), `ui/icons.rs`, `ui/motion.rs` (`RECORD_TICK` 100 ms, not motion, like `CLIP_TICK`), new `tests/record.rs`.
 ```rust
 trait MicCapture { fn file_ext(&self) -> &str; fn start(&self, path: &Path); fn stop(&self) -> Result<Recording, String>; fn cancel(&self); fn state(&self) -> RecorderState; fn elapsed(&self) -> f64; fn level(&self) -> f32; fn set_waker(&self, w: Waker); }
