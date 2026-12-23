@@ -79,7 +79,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.window_title = title;
     }
     s.apply_edit_reveal(tx);
-    super::day_jump::poll(s, clock, tx)
+    let clip_moved = s.clip_poll(clock, tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved
 }
 
 impl State {

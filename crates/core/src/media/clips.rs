@@ -27,6 +27,8 @@ pub struct ClipKey {
 pub struct ClipLoad {
     pub key: ClipKey,
     pub state: ClipLoadState,
+    /// A new number for each load asked: tells its answer from an earlier one's.
+    pub seq: u64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -68,8 +70,8 @@ impl Clips {
         if let Some(task) = self.task.take() {
             task.abort();
         }
-        self.load = load;
         self.seq += 1;
+        self.load = load.map(|l| ClipLoad { seq: self.seq, ..l });
         self.seq
     }
 
@@ -89,13 +91,23 @@ struct Job {
 
 /// [`crate::Command::LoadClip`]. The same clip still loading goes on.
 pub(crate) fn load<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: ClipKey) {
+    let running = |l: &ClipLoad| l.key == key && l.state == ClipLoadState::Loading;
+    if ctx
+        .model
+        .lock()
+        .unwrap()
+        .clips
+        .load
+        .as_ref()
+        .is_some_and(running)
+    {
+        return;
+    }
     let loading = ClipLoad {
         key: key.clone(),
         state: ClipLoadState::Loading,
+        seq: 0,
     };
-    if ctx.model.lock().unwrap().clips.load.as_ref() == Some(&loading) {
-        return;
-    }
     let job = find_file(ctx, &key.channel, &key.ts, &key.file_id).and_then(|f| job(&key, &f));
     let seq = ctx.model.lock().unwrap().clips.replace(Some(loading));
     let disk = ctx.media().clips.clone();

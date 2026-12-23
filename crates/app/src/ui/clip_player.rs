@@ -1,0 +1,516 @@
+//! The one clip that plays: its player, what it keeps of clips it played, and what stops it.
+//! Nothing here draws.
+
+use super::motion::Motion;
+use super::{Pane, State, pane_info};
+use rune::{Player, PlayerState, Tx, WakeKey, Waker};
+use slack_core::clip::{SEEK_STEP, clip_of, clip_still_shown, next_speed};
+use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, Status};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+/// Wakes the UI while a clip plays, so its position moves.
+const TICK: WakeKey = WakeKey::new(2);
+
+/// What the player needs of a platform player: [`Player`], or a test's fake.
+pub trait ClipPlayer {
+    fn play(&self);
+    fn pause(&self);
+    fn seek(&self, seconds: f64);
+    fn set_rate(&self, rate: f32);
+    fn set_muted(&self, muted: bool);
+    fn state(&self) -> PlayerState;
+    /// A video's moves only while an element draws it.
+    fn time(&self) -> f64;
+    fn duration(&self) -> Option<f64>;
+    fn set_waker(&self, _: Waker) {}
+    /// What `El::video` draws.
+    fn handle(&self) -> Option<Player> {
+        None
+    }
+}
+
+impl ClipPlayer for Player {
+    fn play(&self) {
+        Player::play(self);
+    }
+    fn pause(&self) {
+        Player::pause(self);
+    }
+    fn seek(&self, seconds: f64) {
+        Player::seek(self, seconds);
+    }
+    fn set_rate(&self, rate: f32) {
+        Player::set_rate(self, rate);
+    }
+    fn set_muted(&self, muted: bool) {
+        Player::set_muted(self, muted);
+    }
+    fn state(&self) -> PlayerState {
+        Player::state(self)
+    }
+    fn time(&self) -> f64 {
+        Player::time(self)
+    }
+    fn duration(&self) -> Option<f64> {
+        Player::duration(self)
+    }
+    fn set_waker(&self, waker: Waker) {
+        Player::set_waker(self, waker);
+    }
+    fn handle(&self) -> Option<Player> {
+        Some(self.clone())
+    }
+}
+
+/// Makes the player of a clip's file.
+pub type ClipPlayers = Box<dyn Fn(&Path, ClipKind) -> Box<dyn ClipPlayer>>;
+
+fn platform_player(path: &Path, kind: ClipKind) -> Box<dyn ClipPlayer> {
+    Box::new(match kind {
+        ClipKind::Video => Player::file(path),
+        ClipKind::Audio => Player::audio(path.to_path_buf()),
+    })
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ClipPhase {
+    /// Not playing: the poster, at `position` when it was stopped part way.
+    #[default]
+    Idle,
+    Loading,
+    Playing,
+    Paused,
+    CantPlay,
+}
+
+/// What the controls of one clip in one pane show.
+pub struct ClipView {
+    pub phase: ClipPhase,
+    /// Seconds.
+    pub position: f64,
+    /// Seconds, once a player told; until then the row's is the one to show.
+    pub duration: Option<f64>,
+    pub speed: f64,
+    pub muted: bool,
+    /// Only for the clip that plays or is paused: what a video draws.
+    pub player: Option<Player>,
+}
+
+/// What a clip keeps without a player, until its channel changes.
+#[derive(Clone, Copy)]
+struct Kept {
+    position: f64,
+    duration: Option<f64>,
+    speed: f64,
+    muted: bool,
+    cant_play: bool,
+}
+
+impl Default for Kept {
+    fn default() -> Kept {
+        Kept {
+            position: 0.0,
+            duration: None,
+            speed: 1.0,
+            muted: false,
+            cant_play: false,
+        }
+    }
+}
+
+impl Kept {
+    fn seek(&mut self, seconds: f64) {
+        // `max` reads NaN as 0.
+        let to = seconds.max(0.0);
+        self.position = self.duration.map_or(to, |d| to.min(d));
+    }
+}
+
+/// A clip in one pane of one workspace.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct At {
+    team: String,
+    pane: Pane,
+    key: ClipKey,
+}
+
+struct Playing {
+    at: At,
+    /// The thread's root, for a clip in the thread pane.
+    thread: Option<String>,
+    kind: ClipKind,
+    /// `None` while core loads the file.
+    player: Option<Box<dyn ClipPlayer>>,
+    paused: bool,
+    kept: Kept,
+    /// The load core showed when this one was asked: its answer is not ours.
+    seen: Option<u64>,
+    /// The player's time as last read, and the clock then.
+    time: f64,
+    clock: Option<f64>,
+}
+
+impl Playing {
+    /// The player's own position once it moved, else the one kept by the clock.
+    fn position(&self) -> f64 {
+        let moved = self.player.as_ref().map(|p| p.time());
+        moved
+            .filter(|t| *t != self.time)
+            .unwrap_or(self.kept.position)
+    }
+
+    /// Reads the player at `clock`. An undrawn video's time stands still while it plays: its
+    /// position then follows the clock and the speed.
+    fn advance(&mut self, clock: f64) {
+        let Some(player) = &self.player else { return };
+        self.kept.duration = player.duration().or(self.kept.duration);
+        let time = player.time();
+        if time != self.time {
+            self.time = time;
+            self.kept.position = time;
+        } else if self.kind == ClipKind::Video
+            && !self.paused
+            && let Some(before) = self.clock
+        {
+            let by = (clock - before) * self.kept.speed;
+            self.kept.seek(self.kept.position + by);
+        }
+        self.clock = (!self.paused).then_some(clock);
+    }
+
+    /// How the clip ended by itself, if it did: `Some(true)` for one that cannot play.
+    fn over(&self) -> Option<bool> {
+        let player = self.player.as_ref()?;
+        let at_end = self.kind == ClipKind::Video
+            && !self.paused
+            && self.kept.duration.is_some_and(|d| self.kept.position >= d);
+        match player.state() {
+            PlayerState::Failed(_) => Some(true),
+            PlayerState::Ended => Some(false),
+            _ => at_end.then_some(false),
+        }
+    }
+}
+
+/// The app's one player, across all workspaces.
+pub(super) struct Clips {
+    playing: Option<Playing>,
+    kept: HashMap<At, Kept>,
+    players: ClipPlayers,
+    /// The clock of the next tick, while one is armed.
+    tick: Option<f64>,
+    /// What the last poll saw, to redraw on a change.
+    drawn: Option<(f64, Option<f64>, bool)>,
+}
+
+impl Default for Clips {
+    fn default() -> Clips {
+        Clips {
+            playing: None,
+            kept: HashMap::new(),
+            players: Box::new(platform_player),
+            tick: None,
+            drawn: None,
+        }
+    }
+}
+
+impl State {
+    /// What the controls of clip `key` in `pane` show.
+    pub fn clip_view(&self, pane: Pane, key: &ClipKey) -> ClipView {
+        let at = self.clip_at(pane, key);
+        let playing = self.clips.playing.as_ref().filter(|p| p.at == at);
+        let (phase, kept, position) = match playing {
+            Some(p) => {
+                let phase = match (&p.player, p.paused) {
+                    (None, _) => ClipPhase::Loading,
+                    (Some(_), true) => ClipPhase::Paused,
+                    (Some(_), false) => ClipPhase::Playing,
+                };
+                (phase, p.kept, p.position())
+            }
+            None => {
+                let kept = self.clips.kept.get(&at).copied().unwrap_or_default();
+                let phase = if kept.cant_play {
+                    ClipPhase::CantPlay
+                } else {
+                    ClipPhase::Idle
+                };
+                (phase, kept, kept.position)
+            }
+        };
+        ClipView {
+            phase,
+            position,
+            duration: kept.duration,
+            speed: kept.speed,
+            muted: kept.muted,
+            player: playing.and_then(|p| p.player.as_ref()?.handle()),
+        }
+    }
+
+    /// The play button of clip `key` in `pane`: pauses or resumes it, else stops whatever
+    /// plays and loads this one.
+    pub fn toggle_clip(&mut self, pane: Pane, key: &ClipKey) {
+        let at = self.clip_at(pane, key);
+        if let Some(p) = self.clips.playing.as_mut().filter(|p| p.at == at) {
+            // While it loads there is nothing to pause or resume.
+            let Some(player) = &p.player else { return };
+            p.paused = !p.paused;
+            p.clock = None;
+            if p.paused {
+                player.pause();
+            } else {
+                player.play();
+            }
+            return;
+        }
+        let Some(info) = pane_info(&self.view, pane).filter(|i| i.channel == key.channel) else {
+            return;
+        };
+        let Some(clip) = clip_of(info.rows, &key.ts, &key.file_id) else {
+            return;
+        };
+        let (kind, duration) = (clip.kind, clip.duration);
+        let thread = info.thread_ts.map(str::to_string);
+        if self.clips.kept.get(&at).is_some_and(|k| k.cant_play) {
+            return;
+        }
+        self.stop_clip();
+        let mut kept = self.clips.kept.get(&at).copied().unwrap_or_default();
+        kept.duration = kept.duration.or(duration);
+        self.clips.playing = Some(Playing {
+            at,
+            thread,
+            kind,
+            player: None,
+            paused: false,
+            kept,
+            seen: self.view.clip_load.as_ref().map(|l| l.seq),
+            time: 0.0,
+            clock: None,
+        });
+        self.command(Command::LoadClip(key.clone()));
+    }
+
+    /// Pauses the clip that plays; one still loading is given up.
+    pub fn pause_clip(&mut self) {
+        let Some(p) = self.clips.playing.as_mut() else {
+            return;
+        };
+        match &p.player {
+            Some(player) => {
+                player.pause();
+                p.paused = true;
+                p.clock = None;
+            }
+            None => self.stop_clip(),
+        }
+    }
+
+    /// Moves clip `key` to `seconds`, within its length; it need not be the one playing.
+    pub fn seek_clip(&mut self, pane: Pane, key: &ClipKey, seconds: f64) {
+        let length = pane_info(&self.view, pane)
+            .and_then(|i| clip_of(i.rows, &key.ts, &key.file_id)?.duration);
+        self.with_clip(pane, key, |kept, playing| {
+            kept.duration = kept.duration.or(length);
+            kept.seek(seconds);
+            if let Some((player, time)) = playing {
+                player.seek(kept.position);
+                *time = player.time();
+            }
+        });
+    }
+
+    /// Left or Right on the position bar.
+    pub fn step_clip(&mut self, pane: Pane, key: &ClipKey, forward: bool) {
+        let step = if forward { SEEK_STEP } else { -SEEK_STEP };
+        let from = self.clip_view(pane, key).position;
+        self.seek_clip(pane, key, from + step);
+    }
+
+    /// 1, 1.5, 2, then 1 again.
+    pub fn next_clip_speed(&mut self, pane: Pane, key: &ClipKey) {
+        self.with_clip(pane, key, |kept, playing| {
+            kept.speed = next_speed(kept.speed);
+            if let Some((player, _)) = playing {
+                player.set_rate(kept.speed as f32);
+            }
+        });
+    }
+
+    pub fn toggle_clip_sound(&mut self, pane: Pane, key: &ClipKey) {
+        self.with_clip(pane, key, |kept, playing| {
+            kept.muted = !kept.muted;
+            if let Some((player, _)) = playing {
+                player.set_muted(kept.muted);
+            }
+        });
+    }
+
+    /// Stops the clip that plays or loads: pauses it, frees its player, then gives the file
+    /// back to core. Its position and speed stay.
+    pub fn stop_clip(&mut self) {
+        let Some(mut p) = self.clips.playing.take() else {
+            return;
+        };
+        p.kept.position = p.position();
+        if let Some(player) = p.player.take() {
+            // Paused first: a fading element may still hold the player.
+            player.pause();
+        }
+        let core = self
+            .workspaces
+            .iter()
+            .position(|w| w.view.team_id == p.at.team);
+        if let Some(i) = core {
+            let key = p.at.key.clone();
+            self.at(i, |s| s.command(Command::CancelClip(key)));
+        }
+        self.clips.kept.insert(p.at, p.kept);
+    }
+
+    /// Stops a clip of the channel's list: something else takes the list's place.
+    pub(super) fn stop_channel_clip(&mut self) {
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.at.pane == Pane::Channel) {
+            self.stop_clip();
+        }
+    }
+
+    /// `team`'s channel changed, or the workspace goes: its clip stops and none is remembered.
+    pub(super) fn forget_clips(&mut self, team: &str) {
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.at.team == team) {
+            self.stop_clip();
+        }
+        self.clips.kept.retain(|at, _| at.team != team);
+    }
+
+    /// Called after a workspace's view was taken, with that workspace the active one: stops a
+    /// clip that is no longer shown, and follows core's load of it.
+    pub(super) fn clip_view_taken(&mut self) {
+        let view = self.view.clone();
+        let Some(p) = self
+            .clips
+            .playing
+            .as_ref()
+            .filter(|p| p.at.team == view.team_id)
+        else {
+            return;
+        };
+        let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+        let covered = p.at.pane == Pane::Channel && (view.view.is_some() || view.search.is_some());
+        if signed_out || covered || !clip_still_shown(&view, p.thread.as_deref(), &p.at.key) {
+            self.stop_clip();
+            return;
+        }
+        let answer = view
+            .clip_load
+            .as_ref()
+            .filter(|l| l.key == p.at.key && Some(l.seq) != p.seen && p.player.is_none());
+        match answer.map(|l| &l.state) {
+            Some(ClipLoadState::Ready(path)) => self.start_player(path),
+            Some(ClipLoadState::Failed) => {
+                self.stop_clip();
+                let text = "Couldn't load the clip".to_string();
+                self.command(Command::ShowToast { text });
+            }
+            Some(ClipLoadState::TooLarge) => self.cant_play(),
+            Some(ClipLoadState::Loading) | None => {}
+        }
+    }
+
+    fn start_player(&mut self, path: &Path) {
+        let waker: Waker = Arc::new(self.wake());
+        let Some(p) = self.clips.playing.as_mut() else {
+            return;
+        };
+        let player = (self.clips.players)(path, p.kind);
+        player.set_waker(waker);
+        // A platform video starts muted.
+        player.set_muted(p.kept.muted);
+        player.set_rate(p.kept.speed as f32);
+        if p.kept.position > 0.0 {
+            player.seek(p.kept.position);
+        }
+        player.play();
+        p.time = player.time();
+        p.player = Some(player);
+    }
+
+    fn cant_play(&mut self) {
+        let Some(at) = self.clips.playing.as_ref().map(|p| p.at.clone()) else {
+            return;
+        };
+        self.stop_clip();
+        self.clips.kept.entry(at).or_default().cant_play = true;
+    }
+
+    /// Runs at every frame: reads the player, ends a clip that is over and arms the next tick
+    /// while one plays. True when what the controls show moved.
+    pub(super) fn clip_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        if let Some(p) = self.clips.playing.as_mut() {
+            p.advance(clock);
+            match p.over() {
+                Some(true) => self.cant_play(),
+                Some(false) => {
+                    let at = p.at.clone();
+                    self.stop_clip();
+                    self.clips.kept.entry(at).or_default().position = 0.0;
+                }
+                None => {}
+            }
+        }
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.player.is_some() && !p.paused) {
+            let due = self.clips.tick.filter(|due| clock < *due);
+            let due = due.unwrap_or(clock + Motion::CLIP_TICK.as_secs_f64());
+            self.clips.tick = Some(due);
+            tx.wake_at_key(TICK, due);
+        } else if self.clips.tick.take().is_some() {
+            tx.cancel_wake(TICK);
+        }
+        let playing = self.clips.playing.as_ref();
+        let drawn = playing.map(|p| (p.position(), p.kept.duration, p.player.is_some()));
+        std::mem::replace(&mut self.clips.drawn, drawn) != drawn
+    }
+
+    /// Where the players come from. For tests: the platform's need a media backend.
+    #[cfg(feature = "test-support")]
+    pub fn set_clip_players(&mut self, players: ClipPlayers) {
+        self.clips.players = players;
+    }
+
+    fn clip_at(&self, pane: Pane, key: &ClipKey) -> At {
+        At {
+            team: self.view.team_id.clone(),
+            pane,
+            key: key.clone(),
+        }
+    }
+
+    /// Runs `f` on what clip `key` keeps, with its player and the time last read while it has
+    /// one.
+    fn with_clip(
+        &mut self,
+        pane: Pane,
+        key: &ClipKey,
+        f: impl FnOnce(&mut Kept, Option<(&dyn ClipPlayer, &mut f64)>),
+    ) {
+        let at = self.clip_at(pane, key);
+        match self.clips.playing.as_mut().filter(|p| p.at == at) {
+            Some(p) => {
+                p.kept.position = p.position();
+                if let Some(player) = &p.player {
+                    p.time = player.time();
+                }
+                let playing = p.player.as_deref().map(|player| (player, &mut p.time));
+                f(&mut p.kept, playing);
+            }
+            None => f(self.clips.kept.entry(at).or_default(), None),
+        }
+    }
+}

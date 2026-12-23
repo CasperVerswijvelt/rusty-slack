@@ -102,6 +102,7 @@ impl State {
         }
         self.uncover_thread();
         if self.new_msg.is_none() {
+            self.stop_channel_clip();
             self.menu = None;
             self.picker = None;
             self.msg_focus = None;

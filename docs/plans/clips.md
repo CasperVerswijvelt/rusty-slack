@@ -39,6 +39,8 @@ Approved look: commit 8e1e011 (worktree `clips-mockup`, `crates/app/src/ui/clips
 
 ### [ ] 3. Play in the message (app)
 
+3a done: the player state and what stops it (`ui/clip_player.rs`). Left: drawing (`ui/clips.rs`), `seek_by_key_and_click`, `every_control_has_a_name`.
+
 - `ui/clip_player.rs`: the one `Playing { team, pane, file, player: Option<Player>, .. }` in `State`, with `play, pause, toggle, seek, set_speed, toggle_sound, stop`. `ui/clips.rs`: drawing.
 - `Playing` holds the player behind a small trait with a fake for the state tests, so they pass on CI without GStreamer. Tests and snaps that decode run on macOS only.
 - `stop` pauses first, then drops: a fading element can still hold a clone. The video is drawn in one place at a time.

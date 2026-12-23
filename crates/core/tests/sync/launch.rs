@@ -116,6 +116,57 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The cached rows show, so a clip can be pressed: it fails at once, each press anew.
+#[test]
+fn a_clip_asked_for_while_the_keychain_is_unreadable_fails() {
+    let dir = temp_dir("keychain-fail-clip");
+    cache_with(&dir, "T1", "C1", "general");
+    let failing = |teams: Vec<String>| ScriptedSessions {
+        teams,
+        loads: Mutex::new(vec![Err(slack_auth::Error::Keychain("denied".into()))]),
+        gate: None,
+        calls: Arc::default(),
+        deleted: Arc::default(),
+    };
+    let key = ClipKey {
+        channel: "C1".into(),
+        ts: "1.000000".into(),
+        file_id: "F1".into(),
+    };
+    let ask = |core: &Core, rx: &Receiver<()>| {
+        let seen = core.view().clip_load.as_ref().map(|l| l.seq);
+        core.send(Command::LoadClip(key.clone()));
+        let v = wait_for(core, rx, |v| v.clip_load.as_ref().map(|l| l.seq) != seen);
+        let load = v.clip_load.clone().unwrap();
+        assert_eq!((load.key, load.state), (key.clone(), ClipLoadState::Failed));
+        assert!(matches!(v.status, Status::Error(_)), "the status stays");
+    };
+
+    let (core, rx) = launch(&dir, failing(vec!["T1".into()]));
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    ask(&core, &rx);
+    ask(&core, &rx);
+    drop(core);
+
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let sessions = failing(vec!["T1".into()]);
+    let core = Core::launch_team(
+        dir.clone(),
+        "T1".into(),
+        sessions,
+        chrono_tz::UTC,
+        None,
+        move || {
+            let _ = tx.lock().unwrap().send(());
+        },
+    );
+    wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    ask(&core, &rx);
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// "Sign out" on the Keychain error screen forgets the previewed team: its cache file and its
 /// saved session. Nothing reads the Keychain again.
 #[test]

@@ -1,9 +1,10 @@
 //! Video and audio files: which files are clips, what to load for one, and the numbers its
 //! controls show. The clip's URL stays out of view data, like other file URLs.
 
-use crate::view::PREVIEW_MAX;
-use crate::{ImagePreview, MediaKey};
+use crate::view::{PREVIEW_MAX, ts_num};
+use crate::{ClipKey, ImagePreview, MediaKey, MessageRow, ViewState};
 use slack_store::FileRecord;
+use std::sync::Arc;
 
 /// A longer duration is a wrong one.
 const MAX_DURATION_MS: u64 = 24 * 3600 * 1000;
@@ -96,6 +97,56 @@ pub(crate) fn clip_url(kind: ClipKind, f: &FileRecord) -> Option<&str> {
         .or(f.url_private_download.as_ref())
         .or(f.url_private.as_ref())
         .map(String::as_str)
+}
+
+/// How far one Left or Right on a position bar seeks, in seconds.
+pub const SEEK_STEP: f64 = 5.0;
+
+/// Clip `file_id` of message `ts` among `rows`.
+pub fn clip_of<'a>(rows: &'a [Arc<MessageRow>], ts: &str, file_id: &str) -> Option<&'a ClipRow> {
+    let row = rows.iter().find(|m| m.ts == ts)?;
+    row.files.iter().find(|f| f.id == file_id)?.clip.as_ref()
+}
+
+/// Whether the clip `key`, played in the channel's list or in the thread of `thread_root`, is
+/// still wanted: its list is shown and its message is not gone from what is loaded.
+pub fn clip_still_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> bool {
+    let (rows, older, newer) = match thread_root {
+        None if v.selected.as_deref() == Some(key.channel.as_str()) => {
+            (&v.messages, v.has_older, v.has_newer)
+        }
+        None => return false,
+        Some(root) => match &v.thread {
+            Some(t) if t.channel == key.channel && t.root_ts == root => (&t.rows, false, false),
+            _ => return false,
+        },
+    };
+    let has = |ts: &str| clip_of(rows, ts, &key.file_id).is_some();
+    let rows = rows
+        .iter()
+        .map(|m| (m.ts.as_str(), m.ts == key.ts && has(&m.ts)));
+    listed(rows, &key.ts, older, newer)
+}
+
+/// Whether message `ts` still stands, going by the loaded `rows` (ts, has the file), oldest
+/// first. In them: it has the file. Not in them: only outside their range, where `older` or
+/// `newer` rows are not loaded. No rows at all say nothing (they are loading).
+fn listed<'a>(
+    rows: impl Iterator<Item = (&'a str, bool)>,
+    ts: &str,
+    older: bool,
+    newer: bool,
+) -> bool {
+    let mut ends: Option<(&str, &str)> = None;
+    for (at, has) in rows {
+        if at == ts {
+            return has;
+        }
+        ends = Some((ends.map_or(at, |e| e.0), at));
+    }
+    ends.is_none_or(|(first, last)| {
+        (older && ts_num(ts) < ts_num(first)) || (newer && ts_num(ts) > ts_num(last))
+    })
 }
 
 /// A position or length: "0:12", "1:02:03".

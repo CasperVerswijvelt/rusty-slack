@@ -152,3 +152,46 @@ fn speed_cycles() {
     assert_eq!(next_speed(1.5), 2.0);
     assert_eq!(next_speed(2.0), 1.0);
 }
+
+/// [`listed`] for a clip of message "5.0" among rows `rows` (ts, has the file).
+fn still(rows: &[(&str, bool)], older: bool, newer: bool) -> bool {
+    listed(rows.iter().copied(), "5.0", older, newer)
+}
+
+#[test]
+fn a_clip_stays_while_its_message_has_the_file() {
+    assert!(still(&[("4.0", false), ("5.0", true)], false, false));
+    assert!(
+        !still(&[("5.0", false)], false, false),
+        "the file is removed"
+    );
+}
+
+#[test]
+fn a_clip_stops_when_its_message_is_gone_from_what_is_loaded() {
+    assert!(
+        !still(&[("4.0", true), ("6.0", true)], true, true),
+        "deleted"
+    );
+    assert!(
+        !still(&[("4.0", true)], false, false),
+        "the newest, deleted"
+    );
+    assert!(
+        !still(&[("6.0", true)], false, false),
+        "the oldest, deleted"
+    );
+}
+
+#[test]
+fn a_clip_outlives_rows_that_are_not_loaded() {
+    assert!(still(&[], false, false), "rows still loading");
+    assert!(
+        still(&[("6.0", true)], true, false),
+        "older rows not loaded"
+    );
+    assert!(
+        still(&[("4.0", true)], false, true),
+        "newer rows not loaded"
+    );
+}

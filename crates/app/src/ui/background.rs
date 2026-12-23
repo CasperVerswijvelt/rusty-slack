@@ -27,6 +27,8 @@ pub fn on_close(s: &mut State, tx: &mut Tx) {
 /// badge and the demo's clips go. Never blocks the quit.
 pub fn on_quit(s: &mut State, _: &mut Tx) {
     s.flush_drafts();
+    // Before the demo's clips are deleted.
+    s.stop_clip();
     s.clear_badge();
     s.remove_demo_media();
 }
@@ -55,6 +57,7 @@ impl State {
     /// notifies like any other.
     pub fn window_closed(&mut self) {
         self.closed = true;
+        self.stop_clip();
         // A new window gets the zoomed minimum size again (`on_placement`).
         self.min_screen = None;
         self.window_focus(false);

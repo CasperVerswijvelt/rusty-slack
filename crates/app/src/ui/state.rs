@@ -343,6 +343,8 @@ pub struct State {
     pub(super) tz: chrono_tz::Tz,
     /// Today in `tz`, as chips word their days: it moves at local midnight (`day_jump.rs`).
     pub(super) today: chrono::NaiveDate,
+    /// The one clip that plays, whichever workspace it is in (`clip_player.rs`).
+    pub(super) clips: super::clip_player::Clips,
     /// The daily release check: `None` in the demo, tests and with the check off.
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
@@ -504,6 +506,7 @@ impl State {
             window_title: String::new(),
             tz,
             today: slack_core::today_in(tz),
+            clips: Default::default(),
             updates: None,
             force_contrast: false,
             min_screen: None,
@@ -571,6 +574,7 @@ impl State {
             Source::Demo { .. } => demo_downloads,
             _ => downloads_dir(),
         };
+        self.stop_clip();
         let core = Core::start(dir, source, tz, downloads, self.wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);

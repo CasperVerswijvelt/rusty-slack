@@ -43,6 +43,9 @@ impl Motion {
     /// Rune lands an animation in a subtree nobody sees yet.
     pub const ENTRANCE: Duration = Self::MEDIUM.saturating_add(Self::HALF_MEDIUM);
 
+    /// Not motion: how often a playing clip's position is redrawn.
+    pub const CLIP_TICK: Duration = Duration::from_millis(100);
+
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
 

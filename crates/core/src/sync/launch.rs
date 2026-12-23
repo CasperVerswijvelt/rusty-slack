@@ -10,6 +10,7 @@ use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
+use crate::media::{ClipKey, ClipLoad, ClipLoadState};
 use crate::model::{CACHED_MUTE, Model};
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
@@ -413,6 +414,8 @@ fn wait_without_session(
         match rx.blocking_recv() {
             Some(Command::Refresh) if retry => return Waited::Retry,
             Some(Command::SignOut) => return Waited::SignOut,
+            // The cached rows show: a clip pressed there must not wait for ever.
+            Some(Command::LoadClip(key)) => refuse_clip(shared, key),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write();
@@ -425,6 +428,18 @@ fn wait_without_session(
             None => return Waited::Gone,
         }
     }
+}
+
+/// Publishes the shown view again with `key`'s load failed.
+fn refuse_clip(shared: &Shared, key: ClipKey) {
+    let mut view = ViewState::clone(&shared.view.lock().unwrap());
+    let seq = view.clip_load.as_ref().map_or(0, |l| l.seq) + 1;
+    view.clip_load = Some(ClipLoad {
+        key,
+        state: ClipLoadState::Failed,
+        seq,
+    });
+    shared.publish(view);
 }
 
 /// What [`Command::SignOut`] removes from disk once the cache is closed.
