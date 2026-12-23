@@ -452,7 +452,7 @@ impl Users {
             let mut users: Vec<&UserRecord> = self.map.values().collect();
             users.sort_by(|a, b| a.id.cmp(&b.id));
             let mut index = HashMap::new();
-            // Handles are unique on Slack, so they go first.
+            // Handles go first: unique in a workspace, though not across organisations.
             let handles = users.iter().map(|u| (&u.name, &u.id));
             let others = users
                 .iter()
@@ -468,13 +468,13 @@ impl Users {
     }
 
     /// What to write into a search to mean `id`: the name shown, else the display name, else
-    /// the handle, whichever first means them.
+    /// the handle, whichever first means them, else their id. `None` for a user not loaded.
     pub fn search_name(&self, id: &str, form: NameForm) -> Option<String> {
         let u = self.map.get(id)?;
-        [form.of(u), &u.display_name, &u.name]
+        let name = [form.of(u), &u.display_name, &u.name]
             .into_iter()
-            .find(|n| !n.is_empty() && self.find_by_name(n).as_deref() == Some(id))
-            .map(str::to_string)
+            .find(|n| !n.is_empty() && self.find_by_name(n).as_deref() == Some(id));
+        Some(name.unwrap_or(id).to_string())
     }
 
     /// The soonest end of a status after `now`, unix seconds.

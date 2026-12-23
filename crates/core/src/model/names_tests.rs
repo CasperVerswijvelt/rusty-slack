@@ -207,10 +207,7 @@ fn a_name_written_into_the_search_means_that_person() {
             ..Display::default()
         });
         let mut v = m.view(chrono_tz::UTC);
-        let meant = |text: &str| {
-            let q = crate::search::parse(text);
-            crate::search::api_query(&q, &|n| m.users.find_by_name(n))
-        };
+        let meant = |text: &str| crate::search_state::api_query(&m, text);
         for (dm, id) in [("D1", "U1"), ("D2", "U2"), ("D3", "U3")] {
             v.selected = Some(dm.into());
             let prefill = v.search_prefill();
@@ -237,4 +234,73 @@ fn a_name_written_into_the_search_means_that_person() {
         let keys: std::collections::HashSet<_> = menu.rows().map(|r| &r.key).collect();
         assert_eq!(keys.len(), menu.rows().count(), "{names:?}");
     }
+}
+
+/// A DM `D<n>` with person `U<n>` for each `n`, and the users given as (id, handle, name).
+fn dms(ids: &[u32], users: &[(&str, &str, &str)]) -> Model {
+    let mut m = Model {
+        self_id: Some("U0".into()),
+        convs: ids
+            .iter()
+            .map(|n| conv(&format!("D{n}"), ConversationKind::Im, &[&format!("U{n}")]))
+            .collect(),
+        ..Model::default()
+    };
+    for &(id, handle, name) in users {
+        let mut u = user(id, name, name);
+        u.name = handle.into();
+        m.users.insert(u.id.clone(), u);
+    }
+    m
+}
+
+/// What Cmd+F in `dm` writes, and what Slack then gets.
+fn prefill_sent(m: &mut Model, dm: &str) -> (String, String) {
+    let mut v = m.view(chrono_tz::UTC);
+    v.selected = Some(dm.into());
+    let text = v.search_prefill();
+    let sent = crate::search_state::api_query(m, &text);
+    (text.trim().to_string(), sent)
+}
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    (a.into(), b.into())
+}
+
+/// Two accounts with the same handle and names (another organisation), or with no handle: the
+/// one no name means is written as their id.
+#[test]
+fn a_person_no_name_means_is_written_as_their_id() {
+    let mut m = dms(
+        &[4, 5, 6],
+        &[
+            ("U4", "ann", "Ann"),
+            ("U5", "ann", "Ann"),
+            ("U6", "", "Ann"),
+        ],
+    );
+    assert_eq!(prefill_sent(&mut m, "D4"), pair("in:@Ann", "in:<@U4>"));
+    assert_eq!(prefill_sent(&mut m, "D5"), pair("in:@U5", "in:<@U5>"));
+    assert_eq!(prefill_sent(&mut m, "D6"), pair("in:@U6", "in:<@U6>"));
+    let send = |q| crate::search_state::api_query(&m, q);
+    assert_eq!(send("-from:@U5 from:U6"), "-from:<@U5> from:<@U6>");
+}
+
+#[test]
+fn an_unloaded_dm_person_is_sent_as_their_id() {
+    let mut m = dms(&[9], &[]);
+    assert_eq!(prefill_sent(&mut m, "D9"), pair("in:@U9", "in:<@U9>"));
+    let send = |q| crate::search_state::api_query(&m, q);
+    assert_eq!(send("from:@U9"), "from:<@U9>");
+    // An id nobody is known by stays the word typed, as does a lower case one.
+    assert_eq!(send("from:@U8 from:u9"), "from:@U8 from:@u9");
+}
+
+/// A name that has an id's form means who goes by it.
+#[test]
+fn a_name_goes_before_an_id() {
+    let m = dms(&[5], &[("U5", "eve", "Eve"), ("U7", "U5", "Sam")]);
+    let send = |q| crate::search_state::api_query(&m, q);
+    assert_eq!(send("from:@U5"), "from:<@U7>");
+    assert_eq!(send("from:@UFO"), "from:@UFO");
 }

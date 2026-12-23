@@ -279,10 +279,25 @@ fn remember<S>(ctx: &Ctx<S>, query: &str) {
 }
 
 /// The query for Slack: `from:@name` and `in:@name` become user ids when a known user has
-/// that handle, display name or real name.
-fn api_query(m: &Model, query: &str) -> String {
+/// that handle, display name or real name, or `name` is a known user's id.
+pub(crate) fn api_query(m: &Model, query: &str) -> String {
     let q = crate::search::parse(query);
-    crate::search::api_query(&q, &|name| m.users.find_by_name(name))
+    crate::search::api_query(&q, &|name| {
+        m.users.find_by_name(name).or_else(|| known_id(m, name))
+    })
+}
+
+/// `text` when it has the form of a Slack user id and is that of a loaded user or of a direct
+/// message's person, loaded or not.
+fn known_id(m: &Model, text: &str) -> Option<String> {
+    let form = text.len() > 1
+        && text.starts_with(['U', 'W'])
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    let known =
+        || m.users.contains_key(text) || m.convs.iter().any(|c| c.dm_peer.as_deref() == Some(text));
+    (form && known()).then(|| text.to_string())
 }
 
 /// [`crate::Command::Search`]: publishes the loading state, then the answer of the tab's newest
