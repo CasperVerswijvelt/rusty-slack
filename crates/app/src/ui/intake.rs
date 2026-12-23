@@ -447,6 +447,8 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
         self.refresh();
+        // Also with no window to draw: what was sent must not come back at the next launch.
+        self.take_recording_outcomes(tx);
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
@@ -560,6 +562,7 @@ impl State {
             w.media.refresh(&w.core);
         }
         self.apply_rail_policy();
+        self.take_restored();
         self.post_notifications();
         self.update_badge();
     }
@@ -661,7 +664,7 @@ impl State {
 
     /// [`State::images_settled`], and every load the shell draws from (channel facts, stars,
     /// pins, bookmarks, counts) has arrived or failed and is in the view drawn: what
-    /// `--snap --settle` waits for. A load nobody asked for or the source does not serve is
+    /// `--snap --settle` waits for, with the kept recordings. A load nobody asked for or the source does not serve is
     /// not counted by core.
     pub fn shell_settled(&self) -> bool {
         // The count first, then the view: a load publishes before it stops counting, so a
@@ -675,7 +678,7 @@ impl State {
             self.ws()
                 .is_some_and(|w| w.view.selected.as_deref() == Some(id.as_str()))
         });
-        loaded && opened && self.images_settled()
+        loaded && opened && self.recordings_restored() && self.images_settled()
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].

@@ -162,12 +162,13 @@ impl State {
             .is_some_and(|p| !p.files.is_empty());
         let edit = self.composer_mut(&id);
         let doc = doc_from_edit(edit);
-        match gate {
-            Some(false) => return,
-            None if doc.is_empty() => return,
-            _ => {}
+        // Enter and the button both come here.
+        if !self.record_can_send(&id, gate, !doc.is_empty()) {
+            return;
         }
-        let slash = !has_files && slack_core::is_slash_command(&doc);
+        // A finished recording goes along as a file.
+        let recording = self.ready_recording(&id);
+        let slash = !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
             thread: pane == Pane::Thread,
             also_to_channel: self.thread_broadcast,
@@ -193,12 +194,16 @@ impl State {
         }
         // A reply with files may go to the channel too: core shares them (#54).
         let broadcast = pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast);
-        self.command(Command::SendDoc {
-            conversation: channel,
-            thread: thread_ts,
-            doc,
-            broadcast,
-        });
+        if let Some(recording) = recording {
+            self.send_recording((pane, id.to_string(), recording), doc, broadcast, tx);
+        } else {
+            self.command(Command::SendDoc {
+                conversation: channel,
+                thread: thread_ts,
+                doc,
+                broadcast,
+            });
+        }
         tx.scroll_to_bottom_instant(&key);
     }
 

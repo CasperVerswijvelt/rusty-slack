@@ -90,7 +90,7 @@ Needed once, for signed and notarized macOS builds. A local release needs steps 
    - `APPLE_TEAM_ID`: the team id.
    - `APPLE_APP_PASSWORD`: the app-specific password.
 
-The hardened runtime is signed with no entitlements: the app and the sign-in helper need none (the web view's JavaScript engine runs in Apple's own processes). If a later feature needs one (a microphone, a camera), add `packaging/macos/entitlements.plist` and pass it to that binary's `codesign` with `--entitlements`.
+With the hardened runtime the app gets one entitlement, the microphone (`packaging/macos/entitlements.plist`): without it macOS refuses the microphone. The sign-in helper gets none (the web view's JavaScript engine runs in Apple's own processes). A later feature that needs another one (a camera) adds it to that file. Keep comments out of that file: they can break the signature. Ad-hoc builds have no hardened runtime and need no entitlement. Every bundle has the text of the microphone prompt from `Info.plist.in`.
 
 ### Local signed release
 
@@ -127,7 +127,11 @@ xcrun stapler validate <dmg>
 spctl -a -vvv -t open --context context:primary-signature <dmg>
 codesign --verify --deep --strict --verbose=2 "target/package/Rusty Slack.app"
 spctl -a -vvv "target/package/Rusty Slack.app"
+codesign -d --entitlements - "target/package/Rusty Slack.app"
+codesign -d --entitlements - "target/package/Rusty Slack.app/Contents/MacOS/rusty-slack-signin"
 ```
+
+The last two show `com.apple.security.device.audio-input` for the app and no entitlements for the helper. The microphone check with Casper is in [live-testing.md](live-testing.md), "Voice recording".
 
 ## Not yet
 

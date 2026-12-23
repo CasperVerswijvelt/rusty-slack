@@ -124,11 +124,19 @@ impl State {
         );
     }
 
+    /// Whether the channel composer has a message to schedule. The chevron itself stays off
+    /// while scheduling is unavailable (#70).
+    #[cfg(feature = "test-support")]
+    pub fn channel_schedulable(&self) -> bool {
+        self.schedule_target(Pane::Channel).is_some()
+    }
+
     /// The message the composer of `pane` would schedule: `None` without text.
     fn schedule_target(&self, pane: Pane) -> Option<Target> {
         let p = pane_info(&self.view, pane)?;
         let doc = super::richtext_edit::doc_from_edit(self.composers.get(&p.id)?);
-        (!doc.is_empty()).then(|| Target::Message {
+        let open = self.record_can_schedule(&p.id, !doc.is_empty());
+        open.then(|| Target::Message {
             channel: p.channel.to_string(),
             thread_ts: p.thread_ts.map(str::to_string),
             doc,

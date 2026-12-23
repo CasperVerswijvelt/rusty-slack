@@ -1,15 +1,17 @@
 //! Pending files (D1 to D4): attach and upload at once, remove (cancels), retry, and the Send
 //! that posts them as one message. The state is `crate::uploads`.
 
+use super::Command;
 use super::outgoing::send_local;
+use super::posted::show_posted;
+use super::recording;
 use super::serve::{Ctx, SyncError, user_message};
-use super::{Command, THREAD_CAP, THREAD_PAGE, records};
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
 use crate::uploads::{
-    MAX_FILE_BYTES, MAX_FILES, MIXED, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob, Source,
-    UploadState, image_mime, is_stub, pasted_name,
+    Composer, MAX_FILE_BYTES, MAX_FILES, MIXED, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob,
+    Source, UploadState, image_mime, pasted_name,
 };
 use slack_api::{Error as Api, File, FilesShare};
 use std::path::PathBuf;
@@ -19,13 +21,6 @@ use tokio::time::Instant;
 
 /// Upload progress reaches the view at most this often.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
-/// A posted message whose files Slack has not finished is fetched again after these waits,
-/// unless a file event came first (CL: 7.5 s doubling to 30 s).
-const STUB_RETRIES: [Duration; 3] = [
-    Duration::from_millis(7500),
-    Duration::from_secs(15),
-    Duration::from_secs(30),
-];
 
 /// A file to add: name, size in bytes, type when known, bytes.
 type NewFile = (String, u64, Option<String>, Source);
@@ -62,7 +57,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 .file_mut(&key, local_id)
                 .is_some_and(|f| matches!(f.state, UploadState::Failed(_)));
             if retry {
-                start(ctx, &key, local_id);
+                start(ctx, local_id);
                 ctx.publish();
             }
         }
@@ -100,7 +95,7 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
     let refused = {
         let m = ctx.model.lock().unwrap();
         let c = m.uploads.composers.get(&key);
-        let have = c.map_or(0, |c| c.files.len());
+        let have = c.map_or(0, Composer::sending_files);
         if c.is_some_and(|c| !c.gifs.is_empty()) {
             Some(MIXED.into())
         } else if have + files.len() > MAX_FILES {
@@ -127,35 +122,21 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
                 .entry(key.clone())
                 .or_default()
                 .files
-                .push(PendingFile {
-                    local_id,
-                    name,
-                    size,
-                    mime,
-                    source,
-                    state: UploadState::Queued,
-                    task: None,
-                    attempt: 0,
-                    completed: None,
-                    share_refused: false,
-                    maybe_shared: false,
-                    share_msg_id: None,
-                    deleted: false,
-                });
+                .push(PendingFile::new(local_id, name, size, mime, source));
             added.push(local_id);
         }
         added
     };
     for id in ids {
-        start(ctx, &key, id);
+        start(ctx, id);
     }
     ctx.publish();
 }
 
 /// Starts (or restarts) the upload of pending file `local_id`.
-fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) {
+pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, local_id: u64) {
     let mut m = ctx.model.lock().unwrap();
-    let Some(f) = m.uploads.file_mut(key, local_id) else {
+    let Some(f) = m.uploads.any_mut(local_id) else {
         return;
     };
     f.attempt += 1;
@@ -184,12 +165,9 @@ impl Job {
     /// Changes the file when it is still there and this is its newest attempt.
     fn update<S>(&self, ctx: &Ctx<S>, f: impl FnOnce(&mut PendingFile)) -> bool {
         let mut m = ctx.model.lock().unwrap();
-        let Some(key) = m.uploads.key_of(self.local_id) else {
-            return false;
-        };
         match m
             .uploads
-            .file_mut(&key, self.local_id)
+            .any_mut(self.local_id)
             .filter(|p| p.attempt == self.attempt)
         {
             Some(p) => {
@@ -249,7 +227,7 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
     }
     if auth {
         ctx.fail(Api::InvalidAuth.into());
-    } else if failed {
+    } else if failed && !ctx.model.lock().unwrap().uploads.is_recording(job.local_id) {
         ctx.toast(format!("Couldn't upload {}", job.name), None);
     } else {
         ctx.publish();
@@ -320,16 +298,26 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
 }
 
 /// Drops composer `key` with all its files, unless it is the New message pane's and its Send
-/// waits for the conversation.
+/// waits for the conversation, or a recording is being posted from it.
 fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     {
         let mut m = ctx.model.lock().unwrap();
         if m.uploads.opening && key == NEW_MESSAGE_KEY {
             return;
         }
-        let Some(c) = m.uploads.composers.remove(key) else {
+        let posting = |c: &Composer| {
+            let job = c.send.as_ref();
+            job.is_some_and(|j| j.recording.is_some() && j.completing)
+        };
+        if m.uploads.composers.get(key).is_some_and(posting) {
+            return;
+        }
+        let Some(mut c) = m.uploads.composers.remove(key) else {
             return;
         };
+        if let Some(job) = c.send.take_if(|j| j.recording.is_some()) {
+            recording::report(ctx, key, job, Err(recording::DROPPED.into()));
+        }
         // Never completed: nothing of them is on Slack.
         for task in c.files.into_iter().filter_map(|f| f.task) {
             task.abort();
@@ -344,10 +332,12 @@ pub(super) async fn delete_orphans<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, 
     // Marked deleted here, so quit's two flushes and a sign-out delete each file once.
     let ids: Vec<String> = {
         let mut m = ctx.model.lock().unwrap();
-        m.uploads
-            .composers
-            .values_mut()
-            .flat_map(|c| &mut c.files)
+        let up = &mut m.uploads;
+        let strips = up.composers.values_mut().flat_map(|c| &mut c.files);
+        // A recording that may be in a message is no orphan.
+        let recordings = up.recordings.values_mut().filter(|r| r.doubt.is_none());
+        strips
+            .chain(recordings.map(|r| &mut r.file))
             .filter_map(|f| {
                 let id = f.orphan_id()?;
                 f.deleted = true;
@@ -398,6 +388,7 @@ pub(super) fn send<S: SlackSource + 'static>(
                 out: out.clone(),
                 draft: Some(draft),
                 completing: false,
+                recording: None,
             });
         }
     }
@@ -407,23 +398,43 @@ pub(super) fn send<S: SlackSource + 'static>(
 }
 
 /// Moves composer `key`'s waiting send on: a failed upload ends it (text back, files kept),
-/// no files left sends the text alone, every file uploaded posts them.
+/// no files left sends the text alone, every file uploaded posts them. A recording of the send
+/// is one more file, the last.
 pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     let mut m = ctx.model.lock().unwrap();
-    let Some(c) = m.uploads.composers.get_mut(key) else {
+    let up = &mut m.uploads;
+    let Some(c) = up.composers.get_mut(key) else {
         return;
     };
-    if !c.send.as_ref().is_some_and(|j| !j.completing) {
+    let Some(job) = c.send.as_ref().filter(|j| !j.completing) else {
         return;
-    }
-    if let Some(failed) = c.failed() {
+    };
+    let recorded = job
+        .recording
+        .as_ref()
+        .and_then(|id| up.recordings.get(id))
+        .map(|r| &r.file);
+    if job.recording.is_some() {
+        let other = c.failed().map(|f| f.name.clone());
+        let own = recorded.and_then(PendingFile::failure).map(String::from);
+        if let Some(why) = own.or(other.is_some().then(|| recording::OTHER_FAILED.into())) {
+            let job = c.send.take().expect("checked above");
+            recording::report(ctx, key, job, Err(why));
+            up.tidy(key);
+            drop(m);
+            return match other {
+                Some(name) => ctx.toast(format!("Couldn't upload {name}"), None),
+                None => ctx.publish(),
+            };
+        }
+    } else if let Some(failed) = c.failed() {
         let name = failed.name.clone();
         let job = c.send.take().expect("checked above");
         m.uploads.restore(key, job.out);
         drop(m);
         return ctx.toast(format!("Couldn't upload {name}"), None);
     }
-    if c.files.is_empty() {
+    if c.files.is_empty() && recorded.is_none() {
         let job = c.send.take().expect("checked above");
         m.uploads.tidy(key);
         drop(m);
@@ -440,6 +451,7 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     let files: Option<Vec<Ready>> = c
         .files
         .iter()
+        .chain(recorded)
         .map(|f| match &f.state {
             UploadState::Uploaded { file_id } => Some(Ready {
                 local_id: f.local_id,
@@ -464,59 +476,44 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         draft: job.draft,
         files,
     };
+    let recording = job.recording.clone();
     drop(m);
     ctx.publish();
-    tokio::spawn(complete(ctx.clone(), post));
+    match recording {
+        Some(id) => tokio::spawn(recording::complete(ctx.clone(), post, id)),
+        None => tokio::spawn(complete(ctx.clone(), post)),
+    };
 }
 
 /// A send whose files are all uploaded.
-struct Post {
-    key: String,
-    channel: String,
-    thread_ts: Option<String>,
+pub(super) struct Post {
+    pub key: String,
+    pub channel: String,
+    pub thread_ts: Option<String>,
     /// A thread reply also sent to the channel.
-    broadcast: bool,
-    out: Outgoing,
-    draft: Option<u64>,
+    pub broadcast: bool,
+    pub out: Outgoing,
+    pub draft: Option<u64>,
     /// In strip order.
-    files: Vec<Ready>,
+    pub files: Vec<Ready>,
 }
 
 /// An uploaded file of a [`Post`].
-struct Ready {
-    local_id: u64,
-    file_id: String,
+pub(super) struct Ready {
+    pub local_id: u64,
+    pub file_id: String,
     name: String,
     /// Already completed without a channel by an earlier send whose share failed.
     completed: Option<File>,
 }
 
-/// One `files.completeUploadExternal` with every file and the text (D1), or for a broadcast
-/// (or a retry of one) a channel-less complete then `files.share` (#54). Posted: the files
-/// leave the strip, the draft goes, the message shows. Failed: the files stay, the text goes
-/// back to the composer.
+/// Posts the files. Posted: they leave the strip, the draft goes, the message shows. Failed:
+/// the files stay, the text goes back to the composer.
 async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     // A document goes as its mrkdwn: the upload call takes text only.
     let custom = ctx.model.lock().unwrap().emoji.clone();
     let comment = post.out.wire_text(&custom);
-    let r = if post.broadcast || post.files.iter().any(|f| f.completed.is_some()) {
-        share(&ctx, &post, comment.clone()).await
-    } else {
-        let ids: Vec<(String, String)> = post
-            .files
-            .iter()
-            .map(|f| (f.file_id.clone(), f.name.clone()))
-            .collect();
-        ctx.source
-            .complete_upload(
-                &ids,
-                Some(&post.channel),
-                post.thread_ts.as_deref(),
-                comment.as_deref(),
-            )
-            .await
-            .map(|done| (done.files, done.message_ts))
-    };
+    let r = post_files(&ctx, &post, comment.clone()).await;
     let sent = r.is_ok();
     {
         let mut m = ctx.model.lock().unwrap();
@@ -543,20 +540,55 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         return ctx.fail(e.into());
     }
     if let Some(ts) = message_ts {
-        let msg = slack_api::Message {
-            ts,
-            user: ctx.model.lock().unwrap().self_id.clone(),
-            text: comment.unwrap_or_default(),
-            thread_ts: post.thread_ts.clone(),
-            subtype: post.broadcast.then(|| "thread_broadcast".into()),
-            files: Some(files),
-            ..Default::default()
-        };
+        let msg = message(&ctx, &post, ts, comment, files);
         if let Err(e) = show_posted(&ctx, &post.channel, msg) {
             return ctx.fail(e);
         }
     }
     ctx.publish();
+}
+
+/// One `files.completeUploadExternal` with every file and the text (D1), or for a broadcast
+/// (or a retry of one) a channel-less complete then `files.share` (#54). The files as posted
+/// and the message's ts, when Slack says.
+pub(super) async fn post_files<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    post: &Post,
+    comment: Option<String>,
+) -> Result<(Vec<File>, Option<String>), Api> {
+    if post.broadcast || post.files.iter().any(|f| f.completed.is_some()) {
+        return share(ctx, post, comment).await;
+    }
+    let ids: Vec<(String, String)> = post
+        .files
+        .iter()
+        .map(|f| (f.file_id.clone(), f.name.clone()))
+        .collect();
+    let thread = post.thread_ts.as_deref();
+    let done = ctx
+        .source
+        .complete_upload(&ids, Some(&post.channel), thread, comment.as_deref())
+        .await?;
+    Ok((done.files, done.message_ts))
+}
+
+/// The message `ts` that [`post_files`] made.
+pub(super) fn message<S>(
+    ctx: &Ctx<S>,
+    post: &Post,
+    ts: String,
+    comment: Option<String>,
+    files: Vec<File>,
+) -> slack_api::Message {
+    slack_api::Message {
+        ts,
+        user: ctx.model.lock().unwrap().self_id.clone(),
+        text: comment.unwrap_or_default(),
+        thread_ts: post.thread_ts.clone(),
+        subtype: post.broadcast.then(|| "thread_broadcast".into()),
+        files: Some(files),
+        ..Default::default()
+    }
 }
 
 /// Completes the files not yet completed without a channel (kept on the pending files, so a
@@ -607,7 +639,7 @@ async fn share<S: SlackSource + 'static>(
             .iter()
             .map(|r| {
                 m.uploads
-                    .file_mut(&post.key, r.local_id)
+                    .any_mut(r.local_id)
                     .and_then(|p| p.share_msg_id.clone())
             })
             .collect();
@@ -616,7 +648,7 @@ async fn share<S: SlackSource + 'static>(
             _ => crate::compose::new_client_msg_id(),
         };
         for (r, f) in post.files.iter().zip(&files) {
-            if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
+            if let Some(p) = m.uploads.any_mut(r.local_id) {
                 p.completed = Some(f.clone());
                 p.share_refused = false;
                 p.share_msg_id = Some(id.clone());
@@ -640,140 +672,13 @@ async fn share<S: SlackSource + 'static>(
         let refused = matches!(e, Api::Slack { .. } | Api::InvalidAuth);
         let mut m = ctx.model.lock().unwrap();
         for r in &post.files {
-            if let Some(p) = m.uploads.file_mut(&post.key, r.local_id) {
+            if let Some(p) = m.uploads.any_mut(r.local_id) {
                 p.share_refused = refused;
                 p.maybe_shared |= !refused;
             }
         }
     }
     Ok((files, Some(ts?).filter(|t| !t.is_empty())))
-}
-
-/// Shows the message Slack posted (its echo may have come first), and fetches it again while
-/// its files are unfinished.
-fn show_posted<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: &str,
-    msg: slack_api::Message,
-) -> Result<(), SyncError> {
-    let root = msg.thread_ts.clone();
-    let known = ctx.model.lock().unwrap().find(channel, &msg.ts).is_some();
-    if known {
-        crate::realtime_messages::on_changed(ctx, channel, msg.clone())?;
-    }
-    let Some(rec) = records(channel, vec![msg]).pop() else {
-        return Ok(());
-    };
-    let unfinished = rec.files.is_empty() || rec.files.iter().any(is_stub);
-    if !known {
-        let parent = ctx.model.lock().unwrap().confirmed(rec.clone());
-        let recs: Vec<_> = [rec.clone()].into_iter().chain(parent).collect();
-        ctx.store.lock().unwrap().put_messages(channel, &recs)?;
-    }
-    if unfinished {
-        tokio::spawn(settle(ctx.clone(), channel.to_string(), rec.ts, root));
-    }
-    Ok(())
-}
-
-/// Fetches message `ts` again after each of [`STUB_RETRIES`] until its files are finished.
-async fn settle<S: SlackSource + 'static>(
-    ctx: Arc<Ctx<S>>,
-    channel: String,
-    ts: String,
-    root: Option<String>,
-) {
-    for wait in STUB_RETRIES {
-        tokio::time::sleep(wait).await;
-        if !refetch(&ctx, &channel, &ts, root.as_deref()).await {
-            return;
-        }
-    }
-}
-
-/// Fetches message `ts` (a reply of `root`) and applies it; true while a file of it is still
-/// unfinished.
-async fn refetch<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: &str,
-    ts: &str,
-    root: Option<&str>,
-) -> bool {
-    let found = match root.filter(|r| *r != ts) {
-        None => ctx
-            .source
-            .history_range(channel, Some(ts), Some(ts), true, 1)
-            .await
-            .ok()
-            .and_then(|p| p.messages.into_iter().find(|m| m.ts == ts)),
-        Some(root) => find_reply(ctx, channel, root, ts).await,
-    };
-    let Some(msg) = found else {
-        return false;
-    };
-    let stub = msg.files.as_ref().is_none_or(|files| {
-        files
-            .iter()
-            .any(|f| f.size.unwrap_or(0) == 0 && f.mimetype.as_deref().unwrap_or("").is_empty())
-    });
-    match crate::realtime_messages::on_changed(ctx, channel, msg) {
-        Ok(true) => ctx.publish(),
-        Ok(false) => {}
-        Err(e) => ctx.fail(e),
-    }
-    stub
-}
-
-/// Reply `ts` of thread `root`. Slack's first page holds the newest replies and each cursor
-/// goes older, so a new upload is found at once; an older reply pages back, at most
-/// [`THREAD_CAP`] replies deep.
-async fn find_reply<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
-    channel: &str,
-    root: &str,
-    ts: &str,
-) -> Option<slack_api::Message> {
-    let mut cursor: Option<String> = None;
-    for _ in 0..THREAD_CAP.div_ceil(THREAD_PAGE as usize) {
-        let page = ctx
-            .source
-            .replies(channel, root, THREAD_PAGE, cursor.as_deref())
-            .await
-            .ok()?;
-        let older = page.next_cursor.filter(|_| page.has_more);
-        if let Some(m) = page.messages.into_iter().find(|m| m.ts == ts) {
-            return Some(m);
-        }
-        cursor = Some(older?);
-    }
-    None
-}
-
-/// `file_shared` or `file_change` of `file_id`: a loaded message showing it unfinished is
-/// fetched again.
-pub(crate) fn file_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file_id: &str) {
-    let found = {
-        let m = ctx.model.lock().unwrap();
-        let has =
-            |r: &&slack_store::MessageRecord| r.files.iter().any(|f| f.id == file_id && is_stub(f));
-        let channel = m
-            .selected
-            .as_ref()
-            .and_then(|c| m.messages.iter().find(has).map(|r| (c.clone(), r.clone())));
-        let thread = || {
-            let t = m.thread.as_ref()?;
-            let r = t.messages.iter().find(has)?;
-            Some((t.channel.clone(), r.clone()))
-        };
-        channel.or_else(thread)
-    };
-    let Some((channel, rec)) = found else {
-        return;
-    };
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        refetch(&ctx, &channel, &rec.ts, rec.thread_ts.as_deref()).await;
-    });
 }
 
 /// The bytes of local preview `key`, under the media cap; `None` when it is not a pending

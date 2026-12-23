@@ -7,7 +7,7 @@ use rune::{Env, PlayerState, Runtime};
 use rusty_slack::ui::{self, ClipPhase, ClipPlayer, ClipView, Pane, State};
 use slack_core::{ClipKey, ClipKind, ClipLoad, ClipLoadState, Command, MessageRow, ViewState};
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -32,6 +32,9 @@ pub struct Made {
     pub rate: f32,
     pub muted: bool,
     pub dropped: bool,
+    /// What it plays, and whether that file was still there as it was dropped.
+    pub path: PathBuf,
+    pub file_at_drop: bool,
 }
 
 thread_local! {
@@ -86,6 +89,7 @@ impl Drop for Fake {
         let mut made = self.0.borrow_mut();
         made.calls.push("drop".to_string());
         made.dropped = true;
+        made.file_at_drop = made.path.exists();
     }
 }
 
@@ -102,7 +106,7 @@ pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
     // Download is disabled without a downloads folder; nothing is saved there.
     let downloads = std::env::temp_dir().join("rusty-slack-clips-test");
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, Some(downloads));
-    state.set_clip_players(Box::new(move |_: &Path, kind| {
+    state.set_clip_players(Box::new(move |path: &Path, kind| {
         let player = Rc::new(RefCell::new(Made {
             kind,
             calls: Vec::new(),
@@ -112,6 +116,8 @@ pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
             rate: 1.0,
             muted: false,
             dropped: false,
+            path: path.to_path_buf(),
+            file_at_drop: false,
         }));
         made.borrow_mut().push(player.clone());
         LAST.set(Some(player.clone()));

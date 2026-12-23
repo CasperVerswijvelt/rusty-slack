@@ -46,6 +46,12 @@ impl Motion {
     /// Not motion: how often a playing clip's position is redrawn.
     pub const CLIP_TICK: Duration = Duration::from_millis(100);
 
+    /// Not motion: how often a recording's level and time are read.
+    pub const RECORD_TICK: Duration = Duration::from_millis(100);
+
+    /// A click this soon after another one is a double click (the macOS default).
+    pub const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
     /// One turn of the loading ring.
     pub const SPIN: Duration = Duration::from_millis(900);
 

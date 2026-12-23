@@ -11,7 +11,7 @@ use super::{
     format_strip::{self, Field},
     icons,
     motion::Motion,
-    pending_files,
+    pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
     spelling,
     switcher::{appear_now, fold, instant},
@@ -21,6 +21,7 @@ use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
     auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, VIDEO_HELP};
 use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
@@ -75,12 +76,15 @@ fn build(
     // With files pending the files decide (failed or sending ones block it); text may go along.
     let files = pending_files::has_files(v, &id);
     let has_text = !doc_from_edit(edit).is_empty();
-    let can_send = match s.new_msg.as_ref().filter(|_| new) {
-        Some(n) => n.can_send(v),
-        None => s.files_gate(&id).unwrap_or(has_text),
+    let (gate, has) = match s.new_msg.as_ref().filter(|_| new) {
+        Some(n) => (None, n.can_send(v)),
+        None => (s.files_gate(&id), has_text),
     };
+    let can_send = s.record_can_send(&id, gate, has);
     // Scheduling is text only (D22): not with files pending, not before there is a place to send.
-    let can_schedule = !new && !files && has_text;
+    let can_schedule = s.record_can_schedule(&id, !new && !files && has_text);
+    // A recording counts as a file.
+    let with_files = files || !s.record_can_schedule(&id, true);
     let pre = pane.prefix();
     let (placeholder, label) = match pane {
         Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
@@ -204,6 +208,7 @@ fn build(
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(strip_slot(s, t, pane, &field_of(&key_of_strip, new), edit))
         .child(input)
+        .child(record::panel(s, t, pane, &key_of_strip))
         .child(pending_files::strip(s, t, pre, &key_of_strip))
         .children(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
@@ -213,7 +218,7 @@ fn build(
             !s.strip_hidden,
             can_send,
             can_schedule,
-            files,
+            with_files,
             edit.text.is_empty(),
             (pane, &key_of_strip, new),
         ));
@@ -416,21 +421,38 @@ pub(super) fn separator(t: &Theme) -> El {
     el().w(1.0).h(COMPOSER_STRIP_SEPARATOR_H).fill(t.divider)
 }
 
-/// A square bottom-row button around `content`, disabled (no action yet).
-fn disabled_button(key: String, label: &'static str, content: El, t: &Theme) -> El {
+/// A clip button of the bottom row around `content`; `None` renders it disabled.
+fn clip_button<M>(
+    key: String,
+    (label, help): (&'static str, &'static str),
+    content: El,
+    action: Option<impl rune::IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
     clickable(
         row()
             .key(key)
             .role("button")
             .label(label)
-            .help(label)
+            .help(help)
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
             .center()
             .child(content),
         t.hover_pane,
-        DISABLED,
+        action,
     )
+}
+
+/// The microphone button: records into composer `id`.
+fn mic_button(s: &State, (pane, id): (Pane, &str), content: El, t: &Theme) -> El {
+    let key = format!("{}composer-mic", pane.prefix());
+    let action = s.can_record(id).then(|| {
+        let (id, key) = (id.to_string(), key.clone());
+        move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, &key, tx)
+    });
+    let names = (RECORD_AUDIO_LABEL, s.record_help(RECORD_AUDIO_LABEL));
+    clip_button(key, names, content, action, t).press_on_return()
 }
 
 /// The `@` and `/` buttons: put the character at the caret and open its list. Disabled while
@@ -637,18 +659,14 @@ fn bottom_row(
             )),
         group()
             .child(separator(t))
-            .child(disabled_button(
+            .child(clip_button(
                 format!("{pre}composer-video"),
-                "Record video clip",
+                (RECORD_VIDEO_LABEL, s.record_help(VIDEO_HELP)),
                 glyph(&icons::VIDEO),
+                DISABLED,
                 t,
             ))
-            .child(disabled_button(
-                format!("{pre}composer-mic"),
-                "Record audio clip",
-                glyph(&icons::MIC),
-                t,
-            )),
+            .child(mic_button(s, (pane, id), glyph(&icons::MIC), t)),
         group().child(separator(t)).child(insert_button(
             "slash",
             "Shortcuts",
