@@ -597,6 +597,21 @@ pub trait SlackSource: Send + Sync {
     ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `views.get` (web-only): an app dialog.
+    fn view_get(&self, _id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `views.submit` (web-only), sent once.
+    fn view_submit(
+        &self,
+        _submit: &slack_api::ViewSubmit,
+    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `views.close` (web-only), sent once.
+    fn view_close(&self, _close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// The slash command list (`client.appCommands`, else `commands.list`), by name.
     fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
         async { Err(slack_api::Error::Unsupported) }

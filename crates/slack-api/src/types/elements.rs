@@ -357,7 +357,7 @@ fn external(v: &Value, default: u32) -> SelectSource {
     }
 }
 
-fn count(v: &Value, key: &str) -> Option<u32> {
+pub(super) fn count(v: &Value, key: &str) -> Option<u32> {
     int_at(v, key).and_then(|n| u32::try_from(n).ok())
 }
 
@@ -382,25 +382,30 @@ pub(super) fn groups(v: &Value, source: &SelectSource, heading: &str) -> Option<
     })
 }
 
-/// An element that is only shown, under its own text, its placeholder or its type.
+/// An element that is only shown.
 fn unsupported(v: &Value) -> Element {
+    Element::Unsupported {
+        label: fallback_label(v),
+    }
+}
+
+/// An element's own text, its placeholder or its type.
+pub(super) fn fallback_label(v: &Value) -> BlockText {
     let of_type = || {
         let words = str_at(v, "type")?.replace('_', " ");
         let mut chars = words.chars();
         Some(chars.next()?.to_uppercase().chain(chars).collect())
     };
-    Element::Unsupported {
-        label: label_at(v, "text")
-            .or_else(|| label_at(v, "placeholder"))
-            .or_else(|| str_at(v, "alt_text").map(Into::into))
-            .or_else(|| of_type().map(|t: String| t.into()))
-            .unwrap_or_else(|| "Control".into()),
-    }
+    label_at(v, "text")
+        .or_else(|| label_at(v, "placeholder"))
+        .or_else(|| str_at(v, "alt_text").map(Into::into))
+        .or_else(|| of_type().map(|t: String| t.into()))
+        .unwrap_or_else(|| "Control".into())
 }
 
 /// The text at `key`: a text object, a `rich_text` block as plain text, or a plain string in
 /// legacy attachment actions.
-fn label_at(v: &Value, key: &str) -> Option<BlockText> {
+pub(super) fn label_at(v: &Value, key: &str) -> Option<BlockText> {
     let label = v.get(key)?;
     if label.get("type").and_then(Value::as_str) == Some("rich_text") {
         let mut text = String::new();

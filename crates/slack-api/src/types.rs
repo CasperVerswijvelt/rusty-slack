@@ -15,6 +15,7 @@ mod bots;
 mod channels;
 mod commands;
 mod details;
+mod dialog;
 mod dnd;
 mod elements;
 mod message;
@@ -42,6 +43,10 @@ pub use bots::{Bot, MessageIcons};
 pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
+pub use dialog::{
+    InputBlock, InputElement, SubmitReply, TextInput, TextInputKind, View, ViewBlock, ViewClose,
+    ViewOpened, ViewSubmit, ViewUpdated,
+};
 pub use dnd::{DndInfo, NotifyTarget};
 pub use elements::{
     ButtonElement, ChoicesElement, Confirm, ControlInfo, ConversationFilter, Element,

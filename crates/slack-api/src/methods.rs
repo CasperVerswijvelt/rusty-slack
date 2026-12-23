@@ -5,6 +5,7 @@ mod channels;
 mod compose;
 mod content;
 mod conversations;
+mod dialogs;
 mod edge;
 mod files;
 mod notify;

@@ -503,6 +503,18 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
         Client::attachment_suggestions(self, search)
     }
+    fn view_get(&self, id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
+        Client::view_get(self, id)
+    }
+    fn view_submit(
+        &self,
+        submit: &slack_api::ViewSubmit,
+    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
+        Client::view_submit(self, submit)
+    }
+    fn view_close(&self, close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
+        Client::view_close(self, close)
+    }
     fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
         Client::app_commands(self)
     }

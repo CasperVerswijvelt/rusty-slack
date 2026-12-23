@@ -583,6 +583,11 @@ impl Reply {
             None => Ok(serde_json::from_slice(&self.body)?),
         }
     }
+
+    /// The body, and the error of an `ok: false` reply.
+    pub(crate) fn into_parts(self) -> (Vec<u8>, Option<Error>) {
+        (self.body, self.error)
+    }
 }
 
 /// A downloaded image or file. `content_type` lets the caller reject Slack's

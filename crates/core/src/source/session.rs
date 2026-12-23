@@ -467,6 +467,15 @@ impl SlackSource for SessionClient {
     ) -> Result<Vec<slack_api::OptionGroup>> {
         self.client().attachment_suggestions(search).await
     }
+    async fn view_get(&self, id: &str) -> Result<slack_api::View> {
+        self.client().view_get(id).await
+    }
+    async fn view_submit(&self, submit: &slack_api::ViewSubmit) -> Result<slack_api::SubmitReply> {
+        self.client().view_submit(submit).await
+    }
+    async fn view_close(&self, close: &slack_api::ViewClose) -> Result<()> {
+        self.client().view_close(close).await
+    }
     async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
         self.client().app_commands().await
     }

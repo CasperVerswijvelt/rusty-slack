@@ -376,6 +376,8 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         | Event::SectionChannelsUpserted { .. }
         | Event::SectionChannelsRemoved { .. }
         | Event::Unknown => Ok(false),
+        // App dialogs are not shown yet.
+        Event::ViewOpened(_) | Event::ViewUpdated(_) => Ok(false),
         Event::DndUpdated(info) => {
             let mut m = ctx.model.lock().unwrap();
             let before = m.dnd.clone();

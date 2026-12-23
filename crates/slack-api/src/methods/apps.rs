@@ -76,7 +76,7 @@ impl Client {
     }
 
     /// One action, never repeated; its reply carries nothing past `ok`.
-    async fn act(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
+    pub(super) async fn act(&self, method: &str, params: &[(&str, &str)]) -> Result<()> {
         self.send_once(method, params)
             .await?
             .read::<serde::de::IgnoredAny>()

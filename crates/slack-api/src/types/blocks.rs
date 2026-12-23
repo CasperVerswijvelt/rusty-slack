@@ -85,7 +85,8 @@ pub(crate) fn parse_blocks(blocks: &Value) -> Vec<Block> {
         .unwrap_or_default()
 }
 
-fn parse_block(v: &Value) -> Option<Block> {
+/// `None` for a `rich_text` block.
+pub(super) fn parse_block(v: &Value) -> Option<Block> {
     Some(match v.get("type").and_then(Value::as_str) {
         Some("rich_text") => return None,
         Some("section") => Block::Section {
