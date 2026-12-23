@@ -53,7 +53,7 @@
 - 2026-12-23 · Unsent recordings are kept on disk after quit until sent or deleted · a recording is not lost by quitting
 - 2026-12-23 · Sidebar sections fold over 250 ms, and "Show more / less" and the formatting bar get the same motion · one motion for things that fold
 - 2026-12-23 · The GIF picker may use Slack's undocumented `gif.featured` and `gif.search` · web-only, so they can change without notice
-- 2026-12-23 · Bundle id `be.casperverswijvelt.rustyslack` for every build from now on, signed or not (replaces `be.verswijvelt.rusty-slack`, which stays only as the single-instance name so that Windows and Linux builds notice an older one running) · Casper confirmed; changed before users grant permissions to a signed build
+- 2026-12-23 · Bundle id `be.casperverswijvelt.rustyslack` for every build from now on, signed or not (replaces `be.verswijvelt.rusty-slack`, which stays only as the single-instance name so that Windows and Linux builds notice an older one running; on macOS a start looks for a running app with the old id and gives way to it, until beta 3 is gone) · Casper confirmed; changed before users grant permissions to a signed build
 - 2026-12-23 · The live test tool may create, read back with hidden text and delete one draft in Casper's self-DM · an unsent draft is otherwise never touched by it
 - 2026-12-23 · After /collapse, pictures that arrive later start folded too · the command keeps meaning what was asked
 - 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play

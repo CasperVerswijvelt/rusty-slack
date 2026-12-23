@@ -12,8 +12,7 @@ Signed and notarized builds open as any app does. Unsigned builds (every release
 
 Upgrading from 0.2.0-beta.3 or older: quit Rusty Slack first (closing the window keeps it running), then replace the app. Sign-in, drafts and settings stay. The cache is dropped and refetched.
 
-- macOS: a running old version and the new one do not notice each other (the bundle id changed), and two at once on the same data can damage the cache.
-- Windows and Linux: starting the new version while the old one runs only brings the old one forward. Quit it from the tray, then start the new one.
+Starting the new version while the old one runs does not run both: it brings the old one forward and exits. So quit the old one first (from the menu bar or tray icon) to get the new one. On macOS the old one comes forward without a window if its window was closed: click its Dock icon to see it, or quit it.
 
 On macOS, coming to a signed build, the new bundle id also makes the system ask again:
 
