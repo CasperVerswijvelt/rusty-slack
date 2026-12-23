@@ -316,6 +316,7 @@ impl Model {
             quick_reactions,
             autocomplete: self.ac_data(),
             autocomplete_search: self.ac_search.clone(),
+            fold_all: self.slash.fold_all.clone(),
             gifs: self.gifs.clone(),
             gifs_allowed: self.gifs_allowed,
             gif_open: self.slash.gif_open.clone(),

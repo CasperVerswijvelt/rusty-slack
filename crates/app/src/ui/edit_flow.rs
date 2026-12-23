@@ -40,7 +40,7 @@ impl State {
         let mut edit = edit_from_doc(&source, &self.view.pill_names);
         edit.focused = focused;
         // The list ends as an edit box needs it (`messages::list_end`).
-        self.saved_glide = None;
+        self.saved_glide.clear();
         self.editing = Some(Editing {
             pane,
             ts: ts.to_string(),
@@ -151,7 +151,7 @@ impl State {
     /// Closes the edit box; its row keeps easing its height until the next channel.
     fn close_edit(&mut self) {
         self.edit_glide = self.editing.take().map(|e| e.ts);
-        self.saved_glide = None;
+        self.saved_glide.clear();
     }
 
     /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that

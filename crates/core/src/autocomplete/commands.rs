@@ -37,7 +37,9 @@ pub fn builtin_commands() -> Vec<AcCommand> {
     };
     vec![
         c("away", "", "Toggle your away status"),
+        c("collapse", "", "Collapse the images in this channel"),
         c("dnd", "[some time]", "Pause notifications for a while"),
+        c("expand", "", "Expand the images in this channel"),
         c("gif", "[search]", "Attach a GIF"),
         c("invite", "@user", "Invite people to this channel"),
         c("leave", "", "Leave this channel"),
