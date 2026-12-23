@@ -51,13 +51,18 @@ pub enum TrayCommand {
     Resume,
     /// Opens the window on the status dialog.
     SetStatus,
+    /// Opens the window on Preferences.
+    Preferences,
     Quit,
 }
 
 impl TrayCommand {
     /// The pick needs the window: it comes back first.
     pub fn shows_window(self) -> bool {
-        matches!(self, Self::Open | Self::PauseCustom | Self::SetStatus)
+        matches!(
+            self,
+            Self::Open | Self::PauseCustom | Self::SetStatus | Self::Preferences
+        )
     }
 }
 
@@ -144,6 +149,7 @@ pub fn tray_view(i: &TrayInput) -> TrayView {
             }
         });
         entries.push(item(TrayCommand::SetStatus, "Set status...", i.connected));
+        entries.push(item(TrayCommand::Preferences, "Preferences…", true));
     }
     entries.push(TrayEntry::Separator);
     entries.push(item(TrayCommand::Quit, "Quit", true));
@@ -230,7 +236,7 @@ mod tests {
             held: true,
             ..input(&o)
         });
-        assert_eq!(labels(&v), ["Open Rusty Slack", "Quit"]);
+        assert_eq!(labels(&v), ["Open Rusty Slack", "Quit"], "no Preferences");
         assert_eq!(v.tooltip, "Rusty Slack");
     }
 
@@ -244,6 +250,7 @@ mod tests {
                 "Open Rusty Slack",
                 "Pause notifications",
                 "Set status...",
+                "Preferences…",
                 "Quit"
             ]
         );
@@ -267,6 +274,11 @@ mod tests {
     }
 
     #[test]
+    fn preferences_brings_the_window_back() {
+        assert!(TrayCommand::Preferences.shows_window());
+    }
+
+    #[test]
     fn a_running_pause_offers_resume_instead() {
         let o = options();
         let v = tray_view(&TrayInput {
@@ -280,6 +292,7 @@ mod tests {
                 "Open Rusty Slack",
                 "Resume notifications",
                 "Set status...",
+                "Preferences…",
                 "Quit"
             ]
         );
@@ -297,7 +310,10 @@ mod tests {
             match e {
                 TrayEntry::Item { cmd, enabled, .. } => assert_eq!(
                     *enabled,
-                    matches!(cmd, TrayCommand::Open | TrayCommand::Quit),
+                    matches!(
+                        cmd,
+                        TrayCommand::Open | TrayCommand::Preferences | TrayCommand::Quit
+                    ),
                     "{cmd:?}"
                 ),
                 TrayEntry::Submenu { enabled, .. } => assert!(!enabled),

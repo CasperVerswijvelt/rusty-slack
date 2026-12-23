@@ -3,7 +3,7 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Days, Level, Rgb, Settings, ThemeId};
+use slack_core::{Command, Days, Level, Rgb, Settings, ThemeId, TrayCommand};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -321,4 +321,51 @@ fn general_switch_turns_the_tray_icon_off_and_on() {
     rt.click("prefs-tray-icon");
     settle(&mut rt);
     assert!(tray.history().last().unwrap().is_some());
+}
+
+#[test]
+fn workspace_menu_preferences_opens_them() {
+    let mut rt = demo_runtime_keys();
+    rt.click("workspace-tile-TDEMO");
+    settle(&mut rt);
+    rt.click("workspace-menu-prefs");
+    settle(&mut rt);
+    assert!(has_key(&rt, "prefs"));
+    assert!(!has_key(&rt, "workspace-menu"));
+}
+
+#[test]
+fn tray_preferences_reopens_a_closed_window_on_them() {
+    let mut rt = demo_runtime_keys();
+    rt.state.window_closed();
+    rt.update(|s, tx| s.tray_command(TrayCommand::Preferences, tx));
+    settle(&mut rt);
+    assert!(!rt.state.is_window_closed());
+    assert!(has_key(&rt, "prefs"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
+    let item = ui::settings_menu_item(true);
+    // The window sees Cmd+, first, so the key and the menu never both run.
+    assert!(item.is_keys_first());
+    assert!(item.key_equivalent_shortcut().is_some());
+    let mut rt = demo_runtime_keys();
+    rt.state.window_closed();
+    let pick = |rt: &mut Runtime<State>| {
+        let item = item.clone();
+        rt.update(move |s, tx| {
+            item.invoke(s, tx);
+        });
+        settle(rt);
+    };
+    pick(&mut rt);
+    assert!(!rt.state.is_window_closed());
+    assert!(has_key(&rt, "prefs-appearance"));
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    pick(&mut rt);
+    assert!(has_key(&rt, "prefs-general"), "still open, same section");
+    assert!(!ui::settings_menu_item(false).is_enabled(), "signed out");
 }

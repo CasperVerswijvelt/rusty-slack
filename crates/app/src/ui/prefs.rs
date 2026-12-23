@@ -5,7 +5,7 @@
 
 use super::edit_flow::Return;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
-use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::Rgb;
 
 mod appearance;
@@ -58,6 +58,12 @@ impl State {
     /// Opens Preferences (Cmd+,) at the section shown last.
     pub(super) fn open_prefs(&mut self) {
         self.open_prefs_at(self.prefs_last.unwrap_or(SECTIONS[0]));
+    }
+
+    /// The way in from a menu (app, tray, workspace): what Cmd+, does.
+    pub(super) fn open_prefs_from_menu(&mut self, tx: &mut Tx) {
+        self.open_prefs();
+        self.blur_if_search_closed(tx);
     }
 
     /// Opens Preferences on Notifications, scrolled to the schedule.
