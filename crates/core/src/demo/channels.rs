@@ -261,6 +261,15 @@ impl DemoChannels {
                 out.push(info(id, name, false, false));
             }
         }
+        // A large team for timing and tests: `RUSTY_SLACK_DEMO_CHANNELS=<n>` lists n more.
+        let extra = std::env::var("RUSTY_SLACK_DEMO_CHANNELS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0usize);
+        out.extend((0..extra).map(|n| {
+            let id = format!("CDEMOX{n:05}");
+            info(&id, &format!("project-{n:05}"), false, false)
+        }));
         Ok(out)
     }
 
