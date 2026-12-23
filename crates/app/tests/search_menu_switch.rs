@@ -6,7 +6,9 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Status, ViewKind};
 use std::sync::Arc;
-use support::{focused_key, has_key, launch, press, settle, type_text, wait, wait_sent};
+use support::{
+    click_title_bar, focused_key, has_key, launch, press, settle, type_text, wait, wait_sent,
+};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -202,7 +204,7 @@ fn a_notification_focuses_the_channel_composer_when_nothing_else_is_marked() {
     for left in [false, true] {
         let mut rt = in_second();
         if left {
-            rt.click("title-drag");
+            click_title_bar(&mut rt);
             settle(&mut rt);
             assert_eq!(focused_key(&rt), None);
         }
@@ -221,7 +223,7 @@ fn a_recovered_session_forgets_the_menu_it_lost() {
     // The sign-out after it, with no menu open, moves the focus as it would have without.
     let focus_after = |expired: bool| {
         let mut rt = in_second();
-        rt.click("title-drag");
+        click_title_bar(&mut rt);
         cmd(&mut rt, '1');
         if expired {
             cmd(&mut rt, 'k');

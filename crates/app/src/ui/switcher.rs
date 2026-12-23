@@ -109,12 +109,6 @@ pub(super) fn dialog_scrim(content: El) -> El {
         )
 }
 
-/// The backdrop of a panel whose content must not move: the same scale and fade as
-/// [`dialog_panel`], on a layer under the content, which only fades (`fade_in_out`).
-pub(super) fn dialog_backdrop(content: El) -> El {
-    dialog_panel(content)
-}
-
 /// The panel of a dialog: a small scale from `Motion::DIALOG_SCALE` plus a fade over
 /// `Motion::SHORT`, in and out.
 pub(super) fn dialog_panel(content: El) -> El {
