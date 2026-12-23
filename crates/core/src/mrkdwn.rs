@@ -427,19 +427,21 @@ fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
     }
     let base: String = rest[1..=name_len].iter().collect();
     let mut len = name_len + 2;
-    // A skin tone follows as `:skin-tone-N:`, which Slack names `base::skin-tone-N`.
-    let tail: String = rest[len..].iter().take(13).collect();
-    let tone = tail
-        .strip_prefix(':')
-        .and_then(|t| t.strip_suffix(':'))
-        .filter(|t| skin_tone(t).is_some());
-    let name = match tone {
-        Some(t) => {
-            len += 13;
-            format!("{base}::{t}")
-        }
-        None => base,
+    // Skin tones follow as `:skin-tone-N:`, which Slack names `base::skin-tone-N`.
+    let tone_at = |at: usize| {
+        let tail: String = rest.get(at..)?.iter().take(13).collect();
+        let tone = tail.strip_prefix(':')?.strip_suffix(':')?;
+        skin_tone(tone).map(|_| tone.to_string())
     };
+    let mut name = base.clone();
+    if let Some(first) = tone_at(len) {
+        name = format!("{base}::{first}");
+        len += 13;
+        if let Some(second) = tone_at(len).filter(|_| emoji_names::takes_two_tones(&base)) {
+            name = format!("{name}::{second}");
+            len += 13;
+        }
+    }
     let e = emoji_ref_with(&name, |base| names.custom_emoji(base));
     (e.unicode.is_some() || e.custom.is_some()).then_some((Span::Emoji(e), len))
 }

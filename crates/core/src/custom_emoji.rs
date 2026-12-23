@@ -57,6 +57,11 @@ impl CustomEmoji {
         self.entries.is_empty()
     }
 
+    /// Whether `name` is a custom emoji, resolvable or not.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
     /// What custom emoji `name` shows: its image, or the standard emoji an alias chain ends
     /// in. `None` when it is not custom or the chain ends nowhere known (or runs past
     /// [`MAX_ALIAS_HOPS`], which also stops cycles).

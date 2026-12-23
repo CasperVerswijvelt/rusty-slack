@@ -2,10 +2,10 @@
 //! edges, entities decoded); a draft's unescaped markers always count (they are paired by
 //! [`super::mrkdwn_out`]), so a style may change inside a word.
 
-use super::blocks::split_tone;
+use super::blocks::{split_tone, two_tone_name};
 use super::mrkdwn_out::{DRAFT_ESCAPED, DRAFT_MARK};
 use super::{Broadcast, Doc, DocBlock, Inline, Mode, Style, normalize};
-use crate::emoji_names::standard;
+use crate::emoji_names::{standard, takes_two_tones};
 
 /// A character and whether a backslash escaped it (drafts only).
 type Ch = (char, bool);
@@ -500,16 +500,23 @@ fn emoji(rest: &[Ch], mode: Mode, style: Style) -> Option<(Inline, usize)> {
         return None;
     }
     let mut len = name_len + 2;
-    let tone = rest
-        .get(len..len + 13)
-        .filter(|w| w.iter().all(|c| !c.1))
-        .map(|w| w.iter().map(|c| c.0).collect::<String>())
-        .and_then(|w| {
-            let t = w.strip_prefix(':')?.strip_suffix(':')?;
-            split_tone(&format!("x::{t}")).1
-        });
-    if tone.is_some() {
+    let tone_at = |at: usize| {
+        let w = rest.get(at..at + 13)?;
+        if w.iter().any(|c| c.1) {
+            return None;
+        }
+        let w: String = w.iter().map(|c| c.0).collect();
+        split_tone(&format!("x::{}", w.strip_prefix(':')?.strip_suffix(':')?)).1
+    };
+    let mut name = name;
+    let mut tone = tone_at(len);
+    if let Some(first) = tone {
         len += 13;
+        if let Some(second) = tone_at(len).filter(|_| takes_two_tones(&name)) {
+            len += 13;
+            name = two_tone_name(&name, [first, second]);
+            tone = None;
+        }
     }
     Some((
         Inline::Emoji {

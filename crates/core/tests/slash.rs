@@ -379,6 +379,37 @@ async fn topic_sets_topic() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn commands_send_slack_emoji_names() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    run(&r, typed("/me :sleeping_bed: at 10:30:45 `:belgium:`"));
+    r.settle().await;
+    run(&r, typed("/topic :belgium: :not_one:"));
+    r.settle().await;
+    assert_eq!(
+        calls(&r),
+        [
+            "me C1 :sleeping_accommodation: at 10:30:45 `:belgium:`",
+            "topic C1 :flag-be: :not_one:",
+        ]
+    );
+    run(&r, typed("/status :belgium: in :thumbsup::skin-tone-2:"));
+    r.settle().await;
+    let status = r.s.status_calls.lock().unwrap().clone();
+    assert_eq!(
+        status,
+        [("in :+1::skin-tone-2:".into(), ":flag-be:".into(), 0)]
+    );
+    // A toned emoji in front is the status emoji, tone and all.
+    run(&r, typed("/status :wave::skin-tone-3: hi"));
+    r.settle().await;
+    assert_eq!(
+        r.s.status_calls.lock().unwrap()[1],
+        ("hi".into(), ":wave::skin-tone-3:".into(), 0)
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn remind_goes_remote() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;

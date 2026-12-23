@@ -518,6 +518,30 @@ async fn reaction_events_update_counts_and_mine() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_alias_reaction_and_its_echo_are_one_pill() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "thumbsup".into(),
+    });
+    r.until(|v| !v.messages[0].reactions.is_empty()).await;
+    r.event(Event::ReactionAdded {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "+1".into(),
+        user: ME.into(),
+    });
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages[0].reactions.len(), 1);
+    assert_eq!(v.messages[0].reactions[0].emoji.name, "+1");
+    assert_eq!(v.messages[0].reactions[0].count, 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_unknown_reactor_is_named_when_asked() {
     let (f, gw) = fake();
     let r = start(f, gw).await;

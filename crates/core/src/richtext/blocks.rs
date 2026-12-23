@@ -18,6 +18,29 @@ impl Doc {
         self.blocks_with(custom, true)
     }
 
+    /// This document with every emoji under the name to send ([`emoji_names::send_name`]).
+    pub(crate) fn with_slack_names(&self, custom: &CustomEmoji) -> Doc {
+        let mut doc = self.clone();
+        for block in &mut doc.blocks {
+            let lines = match block {
+                DocBlock::Paragraph(i) | DocBlock::Quote(i) => std::slice::from_mut(i),
+                DocBlock::List { items, .. } => items.as_mut_slice(),
+                DocBlock::Code { .. } | DocBlock::Other(_) => continue,
+            };
+            for inline in lines.iter_mut().flatten() {
+                match inline {
+                    Inline::Emoji { name, .. } => *name = emoji_names::send_name(name, custom),
+                    // A code typed out, which Slack reads in plain text.
+                    Inline::Text { text, style } if !style.code => {
+                        *text = emoji_names::text_names(text, custom);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        doc
+    }
+
     /// [`Doc::to_blocks`] without turning typed web addresses into links: slash command
     /// arguments go as typed.
     pub fn to_blocks_verbatim(&self, custom: &CustomEmoji) -> Vec<RichTextBlock> {
@@ -289,7 +312,7 @@ fn inline_out(inline: &Inline, custom: &CustomEmoji) -> RichTextInline {
             style: pill_style(*style),
         },
         // A custom emoji goes by name only; an unknown one keeps its tone.
-        Inline::Emoji { name, style, .. } if custom.resolve(name).is_some() => {
+        Inline::Emoji { name, style, .. } if custom.contains(name) => {
             RichTextInline::emoji(name, None, None, pill_style(*style))
         }
         Inline::Emoji {
@@ -297,9 +320,16 @@ fn inline_out(inline: &Inline, custom: &CustomEmoji) -> RichTextInline {
             skin_tone,
             style,
         } => {
-            let name = emoji_names::slack_name(name);
-            let unicode = emoji_unicode(name, *skin_tone);
-            RichTextInline::emoji(name, unicode.as_deref(), *skin_tone, pill_style(*style))
+            let name = emoji_names::send_name(name, custom);
+            // Two tones are in the name; Slack takes them as the characters.
+            let (base, tones) = split_tones(&name);
+            let tones = if tones.is_empty() {
+                skin_tone.iter().copied().collect()
+            } else {
+                tones
+            };
+            let unicode = emoji_unicode(base, &tones);
+            RichTextInline::emoji(base, unicode.as_deref(), *skin_tone, pill_style(*style))
         }
         Inline::Other(v) => RichTextInline::Other(v.clone()),
     }
@@ -340,13 +370,20 @@ pub(super) fn inline_in(inline: &RichTextInline) -> Inline {
             skin_tone,
             style,
         } => {
-            let (base, named_tone) = split_tone(name);
-            let tone = skin_tone
-                .or(named_tone)
-                .or_else(|| unicode.as_deref().and_then(tone_of_unicode))
-                .filter(|t| (2..=6).contains(t));
+            let (base, named) = split_tones(name);
+            let drawn = unicode.as_deref().map(tones_of_unicode).unwrap_or_default();
+            let (name, tone) = match [&named, &drawn].into_iter().find(|t| t.len() == 2) {
+                Some(two) => (two_tone_name(base, [two[0], two[1]]), None),
+                None => {
+                    let one = skin_tone
+                        .or(named.first().copied())
+                        .or(drawn.first().copied())
+                        .filter(|t| (2..=6).contains(t));
+                    (base.to_string(), one)
+                }
+            };
             Inline::Emoji {
-                name: base.to_string(),
+                name,
                 skin_tone: tone,
                 style: style_in(*style),
             }
@@ -357,25 +394,39 @@ pub(super) fn inline_in(inline: &RichTextInline) -> Inline {
 
 /// `wave::skin-tone-3` as (`wave`, 3).
 pub(super) fn split_tone(name: &str) -> (&str, Option<u8>) {
-    match name.split_once("::skin-tone-") {
-        Some((base, n)) => (base, n.parse().ok().filter(|t| (2..=6).contains(t))),
-        None => (name, None),
-    }
+    let (base, tones) = split_tones(name);
+    (base, tones.first().copied())
 }
 
-/// The tone of a code point list such as `1f44b-1f3fc` (modifiers U+1F3FB to U+1F3FF).
-fn tone_of_unicode(unicode: &str) -> Option<u8> {
-    unicode.split('-').find_map(|cp| {
-        let cp = u32::from_str_radix(cp, 16).ok()?;
-        (0x1f3fb..=0x1f3ff)
-            .contains(&cp)
-            .then(|| (cp - 0x1f3fb + 2) as u8)
-    })
+/// `handshake::skin-tone-2::skin-tone-3` as (`handshake`, [2, 3]).
+fn split_tones(name: &str) -> (&str, Vec<u8>) {
+    let mut parts = name.split("::skin-tone-");
+    let base = parts.next().unwrap_or(name);
+    let tones = parts.filter_map(|n| n.parse().ok().filter(|t| (2..=6).contains(t)));
+    (base, tones.collect())
+}
+
+/// The name an [`Inline::Emoji`] has for two people's tones.
+pub(super) fn two_tone_name(base: &str, [a, b]: [u8; 2]) -> String {
+    format!("{base}::skin-tone-{a}::skin-tone-{b}")
+}
+
+/// The tones of a code point list such as `1f44b-1f3fc` (modifiers U+1F3FB to U+1F3FF), each
+/// once.
+fn tones_of_unicode(unicode: &str) -> Vec<u8> {
+    let mut tones: Vec<u8> = unicode
+        .split('-')
+        .filter_map(|cp| u32::from_str_radix(cp, 16).ok())
+        .filter(|cp| (0x1f3fb..=0x1f3ff).contains(cp))
+        .map(|cp| (cp - 0x1f3fb + 2) as u8)
+        .collect();
+    tones.dedup();
+    tones
 }
 
 /// Lowercase hex code points joined by `-`, the toned form when the emoji has one.
-fn emoji_unicode(name: &str, tone: Option<u8>) -> Option<String> {
-    let glyph = emoji_names::with_tones(name, tone.as_slice())?;
+fn emoji_unicode(name: &str, tones: &[u8]) -> Option<String> {
+    let glyph = emoji_names::with_tones(name, tones)?;
     let points: Vec<String> = glyph.chars().map(|c| format!("{:x}", c as u32)).collect();
     Some(points.join("-"))
 }

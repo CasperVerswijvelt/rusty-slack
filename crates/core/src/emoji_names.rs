@@ -4,6 +4,7 @@
 //! `data/emoji_names.tsv` comes from iamcal/emoji-data (MIT, `data/LICENSE-emoji-data`);
 //! `scripts/gen-emoji-names` pins the commit and regenerates it.
 
+use crate::custom_emoji::CustomEmoji;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -108,20 +109,64 @@ pub(crate) fn names_of(glyph: &str) -> &'static [&'static str] {
     names.get(&bare(glyph)).map_or(&[], Vec::as_slice)
 }
 
-/// The name to send Slack for `name`: itself when Slack lists it or nothing is known of it,
-/// else Slack's name for the same emoji.
-pub(crate) fn slack_name(name: &str) -> &str {
-    if listed(name).is_some() {
-        return name;
+/// Whether `name` takes a tone for each of two people.
+pub(crate) fn takes_two_tones(name: &str) -> bool {
+    listed(&format!("{name}::skin-tone-2::skin-tone-3")).is_some()
+        || standard(name).is_some_and(|g| toned(g, &[2, 3]).is_some())
+}
+
+/// The name to send and store for `name`, any skin tones kept: a standard emoji's main Slack
+/// name. A custom emoji, which wins, and an unknown name stay.
+pub(crate) fn send_name(name: &str, custom: &CustomEmoji) -> String {
+    let (base, tones) = name.split_at(name.find("::").unwrap_or(name.len()));
+    let main = standard(base)
+        .filter(|_| !custom.contains(base))
+        .and_then(|glyph| names_of(glyph).first().copied());
+    format!("{}{tones}", main.unwrap_or(base))
+}
+
+/// Raw text with [`send_name`] applied to its `:name:` codes. Code and `<...>` tokens stay.
+pub(crate) fn text_names(text: &str, custom: &CustomEmoji) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find([':', '`', '<']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        // How much of `rest` to copy as it is.
+        let mut keep = 1;
+        if rest.starts_with('`') {
+            let ticks = if rest.starts_with("```") { 3 } else { 1 };
+            let end = rest[ticks..].find(&rest[..ticks]);
+            keep = end.map_or(ticks, |e| e + 2 * ticks);
+        } else if let Some(token) = rest.strip_prefix('<') {
+            if !token.starts_with(char::is_whitespace) {
+                keep = token.find('>').map_or(1, |e| e + 2);
+            }
+        } else {
+            let after = &rest[1..];
+            let len = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || "_+-'".contains(c)))
+                .unwrap_or(after.len());
+            let name = &after[..len];
+            if after[len..].starts_with(':') && (standard(name).is_some() || custom.contains(name))
+            {
+                out.push(':');
+                out.push_str(&send_name(name, custom));
+                out.push(':');
+                rest = &after[len + 1..];
+                continue;
+            }
+        }
+        out.push_str(&rest[..keep]);
+        rest = &rest[keep..];
     }
-    standard(name)
-        .and_then(|glyph| names_of(glyph).first().copied())
-        .unwrap_or(name)
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{listed, standard, table};
+    use super::{listed, standard, table, text_names};
     use crate::custom_emoji::CustomEmoji;
     use crate::richtext::Doc;
     use crate::{emoji_groups, emoji_ref, search_emoji};
@@ -221,6 +266,33 @@ mod tests {
         let custom = CustomEmoji::from_pairs([("belgium".into(), "https://x/be.png".into())]);
         let be = sent(":belgium:", &custom);
         assert!(be.contains(r#""name":"belgium""#), "{be}");
+    }
+
+    /// Topics and forward notes go as raw text.
+    #[test]
+    fn raw_text_takes_slack_names_outside_code() {
+        let custom = CustomEmoji::from_pairs([("belgium".into(), "https://x/be.png".into())]);
+        let text =
+            ":thumbsup::skin-tone-2: :belgium: 10:30:45 `:sleeping_bed:` <u|:a:> \u{e9}:nope:";
+        assert_eq!(
+            text_names(text, &custom),
+            text.replacen("thumbsup", "+1", 1)
+        );
+    }
+
+    /// The emoji newer than the `emojis` crate can be picked and searched.
+    #[test]
+    fn every_emoji_can_be_picked() {
+        let custom = CustomEmoji::default();
+        let groups = emoji_groups(&custom);
+        let picked: Vec<_> = groups.iter().flat_map(|g| g.emoji.iter()).collect();
+        for (name, _) in crate::compose::NEWER {
+            assert!(
+                picked.iter().any(|e| e.name == name && e.unicode.is_some()),
+                "{name}"
+            );
+            assert_eq!(search_emoji(name, 5, &custom)[0].name, name);
+        }
     }
 
     #[test]

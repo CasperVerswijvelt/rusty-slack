@@ -75,7 +75,7 @@ pub(crate) use uploads::{file_event, local_media};
 pub(crate) use users::{
     authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
 };
-pub(crate) use writes::toggle;
+pub(crate) use writes::{spelled, toggle};
 
 /// Messages fetched and shown per conversation.
 pub(crate) const HISTORY_LIMIT: usize = 100;

@@ -77,8 +77,18 @@ fn status(text: &str) -> SlashAction {
                     .chars()
                     .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+')) =>
         {
+            let (mut emoji, mut rest) = (name.to_string(), rest);
+            // Its skin tones follow as `:skin-tone-N:`.
+            while let Some((tone, after)) = rest
+                .strip_prefix(":skin-tone-")
+                .and_then(|t| t.split_once(':'))
+                .filter(|(tone, _)| matches!(*tone, "2" | "3" | "4" | "5" | "6"))
+            {
+                emoji = format!("{emoji}::skin-tone-{tone}");
+                rest = after;
+            }
             SlashAction::SetStatus {
-                emoji: name.into(),
+                emoji,
                 text: rest.trim().into(),
             }
         }

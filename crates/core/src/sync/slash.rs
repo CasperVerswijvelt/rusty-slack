@@ -181,13 +181,14 @@ fn run<S: SlackSource + 'static>(
     if !ctx.has_conversation(&conversation) {
         return;
     }
-    let Some(input) = parse(doc) else {
+    let Some(mut input) = parse(doc) else {
         return;
     };
     let key = composer_key(&conversation, thread.as_deref());
     let action = {
         let mut m = ctx.model.lock().unwrap();
         m.slash.drop_feedback(&conversation);
+        input.args_doc = input.args_doc.with_slack_names(&m.emoji);
         let me = m.self_id.clone();
         let pctx = PlanCtx {
             conversation: &conversation,

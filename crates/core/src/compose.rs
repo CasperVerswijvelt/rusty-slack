@@ -1,7 +1,7 @@
 //! Outgoing text (D26) and documents (phase 8 D1), and the emoji picker search (D19).
 
 use crate::custom_emoji::CustomEmoji;
-use crate::emoji_names::names_of;
+use crate::emoji_names::{names_of, standard, text_names};
 use crate::mrkdwn::EmojiRef;
 use crate::richtext::Doc;
 use serde_json::Value;
@@ -19,10 +19,10 @@ pub(crate) enum Outgoing {
 impl Outgoing {
     /// The text Slack shows for it: the escaped text, or the document's mrkdwn. `None` when
     /// blank.
-    pub fn wire_text(&self) -> Option<String> {
+    pub fn wire_text(&self, custom: &CustomEmoji) -> Option<String> {
         match self {
-            Self::Text(t) => encode_outgoing(t),
-            Self::Doc(d) => (!d.is_empty()).then(|| d.to_mrkdwn()),
+            Self::Text(t) => encode_outgoing(t).map(|t| text_names(&t, custom)),
+            Self::Doc(d) => (!d.is_empty()).then(|| d.with_slack_names(custom).to_mrkdwn()),
         }
     }
 
@@ -226,7 +226,7 @@ pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<Emoj
     if q.is_empty() {
         let reserved = found_custom.len().min(limit / 3);
         let mut out: Vec<EmojiRef> = emojis::iter()
-            .filter_map(|e| standard_ref(names_of(e.as_str()).first()?, e))
+            .filter_map(|e| Some(standard_ref(names_of(e.as_str()).first()?, e.as_str())))
             .take(limit - reserved)
             .collect();
         out.extend(found_custom.into_iter().take(reserved).map(|(_, r)| r));
@@ -247,19 +247,36 @@ pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<Emoj
             .filter_map(|(gemoji, n)| Some((tier(n, &q)?, gemoji, n)))
             .min()?;
         let shown = if gemoji { main } else { best };
-        Some((t, true, gemoji, best.to_string(), standard_ref(shown, e)?))
+        let shown = standard_ref(shown, e.as_str());
+        Some((t, true, gemoji, best.to_string(), shown))
+    }));
+    found.extend(NEWER.iter().filter_map(|(name, _)| {
+        let shown = standard_ref(name, standard(name)?);
+        Some((tier(name, &q)?, true, false, name.to_string(), shown))
     }));
     found.sort_by(|a, b| (a.0, a.1, a.2, &a.3).cmp(&(b.0, b.1, b.2, &b.3)));
     found.into_iter().take(limit).map(|f| f.4).collect()
 }
 
-fn standard_ref(name: &str, e: &emojis::Emoji) -> Option<EmojiRef> {
-    Some(EmojiRef {
+fn standard_ref(name: &str, glyph: &str) -> EmojiRef {
+    EmojiRef {
         name: name.to_string(),
-        unicode: Some(e.as_str().to_string()),
+        unicode: Some(glyph.to_string()),
         custom: None,
-    })
+    }
 }
+
+/// Slack's emoji that the `emojis` crate does not list yet, with their picker section.
+pub(crate) const NEWER: [(&str, &str); 8] = [
+    ("distorted_face", "Smileys & Emotion"),
+    ("fight_cloud", "Smileys & Emotion"),
+    ("hairy_creature", "People & Body"),
+    ("ballet_dancer", "People & Body"),
+    ("orca", "Animals & Nature"),
+    ("landslide", "Travel & Places"),
+    ("trombone", "Objects"),
+    ("treasure_chest", "Objects"),
+];
 
 /// One section of the emoji picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,7 +297,13 @@ pub fn emoji_groups(custom: &CustomEmoji) -> Vec<EmojiGroup> {
             icon,
             emoji: g
                 .emojis()
-                .filter_map(|e| standard_ref(names_of(e.as_str()).first()?, e))
+                .filter_map(|e| Some(standard_ref(names_of(e.as_str()).first()?, e.as_str())))
+                .chain(
+                    NEWER
+                        .iter()
+                        .filter(|(_, section)| *section == name)
+                        .filter_map(|(n, _)| Some(standard_ref(n, standard(n)?))),
+                )
                 .collect(),
         };
         use emojis::Group::*;
