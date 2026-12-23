@@ -226,7 +226,8 @@ pub(crate) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.danger)
         }))
-        .child(body);
+        // A short window scrolls the calendar and times, and "Set" stays.
+        .child(bounds::scrolling(col().key("app-picker-body").child(body)));
     if p.control.kind == Kind::DateTime {
         let set = modal::button(
             "app-picker-set",

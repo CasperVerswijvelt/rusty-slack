@@ -104,8 +104,8 @@ impl Control {
     /// What stands on it: its choice on one line, else its label.
     pub fn shown(&self) -> String {
         match &self.selected {
-            Some(s) => s.texts.join(", "),
-            None => self.label.clone(),
+            Some(s) if !s.texts.is_empty() => s.texts.join(", "),
+            _ => self.label.clone(),
         }
     }
 

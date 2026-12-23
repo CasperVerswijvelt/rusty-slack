@@ -321,12 +321,8 @@ async fn get_media_error_hides_query_and_cookie() {
     let c = media_client(&server);
     let files = |p: &str| media_url(&server, "files.slack.com", &format!("{p}?t={QUERY}"));
 
-    let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let closed: std::net::SocketAddr = format!("127.0.0.1:{closed_port}").parse().unwrap();
+    // Nothing listens on port 1, and no test is ever given it.
+    let closed: std::net::SocketAddr = "127.0.0.1:1".parse().unwrap();
     let gone = media_client_to(&server, closed);
 
     let mut errors = vec![
@@ -342,10 +338,7 @@ async fn get_media_error_hides_query_and_cookie() {
         .unwrap_err(),
     ];
     let transport = gone
-        .get_media(
-            &format!("http://files.slack.com:{closed_port}/x?t={QUERY}"),
-            1024,
-        )
+        .get_media(&format!("http://files.slack.com:1/x?t={QUERY}"), 1024)
         .await
         .unwrap_err();
     assert!(matches!(transport, MediaError::Http(_)), "{transport:?}");

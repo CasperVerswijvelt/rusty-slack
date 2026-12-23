@@ -33,6 +33,8 @@ pub struct Fake {
     pub older: HashMap<(String, String), HistoryPage>,
     /// One `replies` page per thread ts.
     pub threads: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    /// The one `subscriptions.thread.getView` page; `None` refuses the call.
+    pub threads_page: Arc<Mutex<Option<slack_api::ThreadsView>>>,
     /// Calls by method name, for refetch checks.
     pub calls: Arc<Mutex<Vec<String>>>,
     /// When set, `post_message` waits for a permit before it answers.
@@ -151,6 +153,15 @@ impl SlackSource for Fake {
     ) -> slack_api::Result<HistoryPage> {
         let key = (channel.to_string(), latest.unwrap_or_default().to_string());
         Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
+    }
+    async fn threads_view(
+        &self,
+        _current_ts: Option<&str>,
+        _limit: u32,
+    ) -> slack_api::Result<slack_api::ThreadsView> {
+        self.call("threads".into());
+        let page = self.threads_page.lock().unwrap().clone();
+        page.ok_or(slack_api::Error::Unsupported)
     }
     async fn replies(
         &self,
@@ -396,6 +407,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         history: Arc::new(Mutex::new(history)),
         older: HashMap::new(),
         threads: Arc::default(),
+        threads_page: Arc::default(),
         calls: Arc::default(),
         post_gate: None,
         post_fails: false,

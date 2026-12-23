@@ -7,8 +7,8 @@ use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status, display};
 use super::{
     ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
-    link_open, notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections,
-    share, slash, status, unfurl, uploads, views,
+    link_open, notify, options, outgoing, pins, profile, read_marks, recording, reread, scheduled,
+    sections, share, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -99,6 +99,8 @@ pub(crate) struct Ctx<S> {
     realtime_started: AtomicBool,
     /// `emoji.list` was fetched this launch.
     pub(super) emoji_fetched: AtomicBool,
+    /// The threads list was read for what you follow.
+    pub(super) follows_loaded: AtomicBool,
     /// The starred conversations were read this launch.
     pub(super) starred_fetched: AtomicBool,
     /// Rereads of the stars and the saved messages, and our writes to them.
@@ -190,6 +192,7 @@ impl<S> Ctx<S> {
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
+            follows_loaded: AtomicBool::new(false),
             starred_fetched: AtomicBool::new(false),
             rereads: reread::Rereads::default(),
             stop: watch::Sender::new(false),
@@ -436,6 +439,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::EditScheduled { .. } => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
+            Command::ShowOpenToast { text, target } => {
+                ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
+            }
+            Command::OpenComposer(_) => {}
             Command::ForwardMessage { .. }
             | Command::ForwardQuery { .. }
             | Command::OpenForward => share::handle(&ctx, cmd),
@@ -445,6 +452,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::RemovePending { .. }
             | Command::DiscardPending { .. }
             | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
+            Command::SendRecording { .. } | Command::DiscardRecording { .. } => {
+                recording::handle(&ctx, cmd)
+            }
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
                 gifs::handle(&ctx, cmd)
             }
@@ -517,18 +527,27 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::NameReactors { channel, ts, name } => {
                 name_reactors(&ctx, &channel, &ts, &name)
             }
+            Command::JumpToUnread { channel } => crate::unread_bar::jump(&ctx, channel),
+            Command::UnreadSeen { channel } => {
+                if ctx.model.lock().unwrap().dismiss_bar(&channel) {
+                    ctx.publish();
+                }
+            }
             Command::MarkRead { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
+                    m.dismiss_bar(&channel);
                     if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                         m.pending_mark = None;
                     }
                     // Esc ends a mark unread's hold.
                     m.reads.held.remove(&channel);
-                    m.latest(&channel).filter(|ts| m.needs_mark(&channel, ts))
+                    m.read_target(&channel, None)
                 };
-                if let Some(ts) = ts {
-                    mark(&ctx, channel, ts);
+                match ts {
+                    Some(ts) => mark(&ctx, channel, ts),
+                    // Already read: only the bar leaves.
+                    None => ctx.publish(),
                 }
             }
             Command::LoadMedia(key) => media::request(&ctx, key),
@@ -555,7 +574,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => {
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
-                return ctx.sign_out().await;
+                recording::end_all(&ctx);
+                ctx.sign_out().await;
+                return recording::refuse_queued(&mut rx, &ctx.shared);
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
             Command::CloseSearch => {

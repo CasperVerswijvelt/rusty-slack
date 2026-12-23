@@ -78,6 +78,7 @@ fn an_event_without_its_view_loads_it() {
     tokens.record(token("t"), 0);
     let e = ViewOpened {
         view: None,
+        submit: Some("Order".into()),
         ..opened("t", None, view("V1", vec![]))
     };
     let Change::Fetch(id, number) = d.opened(&e, &mut tokens, 0) else {
@@ -99,7 +100,9 @@ fn an_event_without_its_view_loads_it() {
         drawn(&failed).phase,
         Phase::Failed("Could not load this".into())
     );
-    assert!(!drawn(&failed).submit_enabled);
+    // Only Close: there is nothing to send, whatever the event announced.
+    let v = drawn(&failed);
+    assert_eq!((v.submit, v.submit_enabled), (None, false));
 
     assert!(d.loaded(number, full()));
     assert_eq!(drawn(&d).phase, Phase::Ready);
@@ -348,6 +351,7 @@ fn closing_a_dialog_that_never_loaded_tells_the_app() {
     tokens.record(token("t"), 0);
     let e = ViewOpened {
         view: None,
+        submit: Some("Order".into()),
         ..opened("t", None, view("V1", vec![]))
     };
     assert!(matches!(d.opened(&e, &mut tokens, 0), Change::Fetch(..)));

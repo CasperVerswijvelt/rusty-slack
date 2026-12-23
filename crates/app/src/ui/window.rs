@@ -3,6 +3,7 @@
 use super::*;
 use rune::ColorScheme;
 use slack_core::Appearance;
+use slack_core::record::ScreenFlags;
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -20,13 +21,20 @@ pub fn on_window(w: &rune::WindowHandle) {
     WINDOW.with(|c| *c.borrow_mut() = Some(w.clone()));
 }
 
-/// A hidden or covered window holds animated emoji and images on their frame; shown, they play.
+/// A hidden or covered window holds animated emoji and images on their frame and stops a
+/// recording; shown, they play.
 /// Showing also sets the window's minimum size for the saved zoom.
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
     if visible {
         s.window_reopened();
         sync_min_size(s, tx);
+    } else {
+        let hidden = ScreenFlags {
+            window_hidden: true,
+            ..ScreenFlags::default()
+        };
+        s.record_away(hidden, tx);
     }
 }
 
@@ -106,7 +114,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if refit {
         tx.instant();
     }
-    super::day_jump::poll(s, clock, tx) || clip_moved || refit
+    let record_moved = s.record_poll(clock, tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved || refit || record_moved
 }
 
 impl State {
@@ -274,9 +283,13 @@ fn main_window(
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        // Whatever has focus, Cmd+. closes the thread pane and the global keys work.
+        // Whatever has focus, Cmd+. closes the thread pane and the global keys work. A running
+        // recording takes Esc before what Esc does otherwise.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            hide_right_sidebar(s, ev) || s.view_key(ev, tx) || global_keys(s, ev, tx)
+            s.esc_stops_recording(ev, tx)
+                || hide_right_sidebar(s, ev)
+                || s.view_key(ev, tx)
+                || global_keys(s, ev, tx)
         })
         .child(
             row()
@@ -320,9 +333,6 @@ fn main_window(
             .chain(details::view(s, t, window_h))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
-            .chain(menu::view(s, t))
-            .chain(controls::popover_view(s, t))
-            .chain(controls::picker_view(s, t, dark))
             .chain(day_jump::calendar(s, t, dark))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t))
@@ -333,7 +343,6 @@ fn main_window(
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
-            .chain(controls::confirm_view(s, t))
             .chain(broadcast_confirm::view(s, t))
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))
@@ -343,6 +352,12 @@ fn main_window(
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
+            // An app's dialog goes over every other modal, and what it opens goes over it.
+            .chain(app_dialog::view(s, t))
+            .chain(menu::view(s, t))
+            .chain(controls::popover_view(s, t))
+            .chain(controls::picker_view(s, t, dark))
+            .chain(controls::confirm_view(s, t))
             // Last: over every dialog.
             .chain([toast::over_dialog(s, t)]),
     )

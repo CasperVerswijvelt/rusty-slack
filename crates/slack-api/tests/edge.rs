@@ -246,14 +246,8 @@ async fn edge_error_never_contains_token() {
         .unwrap();
     assert!(users.is_empty());
 
-    // A transport error (connection refused).
-    let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let gone = client(&server)
-        .with_edge_base(Url::parse(&format!("http://127.0.0.1:{closed_port}/")).unwrap());
+    // A transport error (connection refused): nothing listens on port 1.
+    let gone = client(&server).with_edge_base(Url::parse("http://127.0.0.1:1/").unwrap());
     errors.push(
         gone.edge_users_search("T0EXAMPLE", "bo", 25, None)
             .await

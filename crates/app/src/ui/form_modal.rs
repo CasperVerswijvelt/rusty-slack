@@ -14,8 +14,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, icon,
-    rich, row, spacer, text, text_input,
+    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, rich, row,
+    spacer, text, text_input,
 };
 use std::sync::Arc;
 
@@ -179,23 +179,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_strong),
         )
         .child(spacer())
-        .child(
-            clickable(
-                row()
-                    .key("form-close")
-                    .role("button")
-                    .label("Cancel")
-                    .help("Cancel")
-                    .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
-                    .radius(TOOLBAR_BUTTON_RADIUS)
-                    .center()
-                    .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
-                t.hover_pane,
-                Some(|s: &mut State| s.close_form()),
-            )
-            // The field keeps the focus a modal gives its first control (Esc cancels too).
-            .focusable(false),
-        );
+        .child(modal::glyph_button(
+            "form-close",
+            "Cancel",
+            &icons::CLOSE,
+            t,
+            |s| s.close_form(),
+        ));
     let label = text(f.spec.label.clone())
         .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
         .color(t.text_strong);
@@ -256,13 +246,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         );
     }
     if let Some(err) = &f.error {
-        body = body.child(
-            text(err.clone())
-                .key("form-error")
-                .role("alert")
-                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
-                .color(t.danger),
-        );
+        body = body.child(error_line("form-error", err, t));
     }
     if let Some(label) = &f.spec.toggle {
         // 20 px under the field (the body's gap is part of it).
@@ -317,19 +301,33 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 }
 
 /// The box around a field: its border turns red with an error.
-pub(super) fn field_frame(error: bool, t: &Theme) -> El {
+pub(super) fn field_box(error: bool, t: &Theme) -> El {
     row()
         .w_full()
-        .h(z(34.0))
         .px(FIELD_INSET)
-        .gap(z(4.0))
         .radius(MODAL_BUTTON_RADIUS)
         .border(
             if error { 1.0 } else { z(0.8) },
             if error { t.danger } else { t.composer_border },
         )
-        .center_y()
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+}
+
+/// [`field_box`] of one line.
+pub(super) fn field_frame(error: bool, t: &Theme) -> El {
+    field_box(error, t).h(z(34.0)).gap(z(4.0)).center_y()
+}
+
+/// What is wrong, under its field.
+pub(super) fn error_line(key: impl Into<String>, words: &str, t: &Theme) -> El {
+    text(words.to_string())
+        .key(key.into())
+        .role("alert")
+        .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+        .color(t.danger)
+        .wrap()
+        .w_full()
+        .min_w(0.0)
 }
 
 /// The second field with its label. Enter submits, Esc cancels, as in the first.

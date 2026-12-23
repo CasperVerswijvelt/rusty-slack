@@ -73,12 +73,13 @@ impl RealNotifier {
             // Brings the window back when it is closed (the app keeps running), or forward. The
             // token is Linux's leave to take the focus; an empty one opens without.
             app.activate(click.activation_token().unwrap_or_default());
-            app.update(move |s, _| {
+            app.update(move |s, tx| {
                 s.window_reopened();
                 match team {
                     Some(team) => s.notification_clicked_in(&team, &channel, thread.as_deref()),
                     None => s.notification_clicked(&channel, thread.as_deref()),
                 }
+                s.dialog_focus(tx);
             });
         });
         RealNotifier {

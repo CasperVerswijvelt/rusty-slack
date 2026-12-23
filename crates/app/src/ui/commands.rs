@@ -5,7 +5,7 @@ use super::*;
 use slack_core::Sending;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 20;
+const MODAL_KINDS: usize = 21;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -19,7 +19,9 @@ impl State {
         }
         let reads = matches!(
             cmd,
-            Command::ViewedLatest { .. } | Command::ScrolledAway { .. }
+            Command::ViewedLatest { .. }
+                | Command::ScrolledAway { .. }
+                | Command::UnreadSeen { .. }
         );
         let draft = matches!(cmd, Command::SaveDraft { .. });
         let typing = matches!(cmd, Command::Typing { .. });
@@ -160,12 +162,13 @@ impl State {
             .is_some_and(|p| !p.files.is_empty());
         let edit = self.composer_mut(&id);
         let doc = doc_from_edit(edit);
-        match gate {
-            Some(false) => return,
-            None if doc.is_empty() => return,
-            _ => {}
+        // Enter and the button both come here.
+        if !self.record_can_send(&id, gate, !doc.is_empty()) {
+            return;
         }
-        let slash = !has_files && slack_core::is_slash_command(&doc);
+        // A finished recording goes along as a file.
+        let recording = self.ready_recording(&id);
+        let slash = !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
             thread: pane == Pane::Thread,
             also_to_channel: self.thread_broadcast,
@@ -191,12 +194,16 @@ impl State {
         }
         // A reply with files may go to the channel too: core shares them (#54).
         let broadcast = pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast);
-        self.command(Command::SendDoc {
-            conversation: channel,
-            thread: thread_ts,
-            doc,
-            broadcast,
-        });
+        if let Some(recording) = recording {
+            self.send_recording((pane, id.to_string(), recording), doc, broadcast, tx);
+        } else {
+            self.command(Command::SendDoc {
+                conversation: channel,
+                thread: thread_ts,
+                doc,
+                broadcast,
+            });
+        }
         tx.scroll_to_bottom_instant(&key);
     }
 
@@ -358,6 +365,7 @@ impl State {
             self.ws_menu,
             self.recent_open,
             self.day_calendar_open(),
+            self.view.dialog.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -630,7 +638,8 @@ impl State {
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {
             // Only a row core will open: an unknown id is refused, nothing to wait for.
-            if w.view.jump_items().iter().any(|j| j.id == id) {
+            // A demo dialog id opens its dialog instead (`demo/dialogs.rs`).
+            if id.starts_with("dialog-") || w.view.jump_items().iter().any(|j| j.id == id) {
                 *self.open_requested.borrow_mut() = Some(id.to_string());
             }
             w.core.send(Command::OpenChannel(id.to_string()));

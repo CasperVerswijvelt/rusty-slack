@@ -1,6 +1,7 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
 mod add_people;
+mod app_dialog;
 #[cfg(target_os = "macos")]
 mod app_menu;
 mod attachments;
@@ -64,6 +65,8 @@ mod rail_icons;
 mod reaction_tip;
 mod reactions;
 mod read_keys;
+mod record;
+mod recorder;
 mod rich_input;
 mod richtext_edit;
 mod right_click;
@@ -83,6 +86,7 @@ pub mod theme;
 mod thread;
 mod toast;
 mod tooltip;
+mod unread_bar;
 mod viewer;
 mod views;
 mod workspace_menu;
@@ -119,8 +123,11 @@ mod spelling;
 mod state;
 mod tray;
 mod window;
-pub use background::{on_close, on_close_request, on_quit, on_reopen};
+pub use background::{on_close, on_close_request, on_power, on_quit, on_reopen};
+pub(crate) use clip_player::ClipSource;
 pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
+pub(crate) use recorder::RecorderMic;
+pub use recorder::{Devices, FakeDevices, MicCapture};
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
 pub use window::{on_placement, on_visibility, on_window, poll, view};

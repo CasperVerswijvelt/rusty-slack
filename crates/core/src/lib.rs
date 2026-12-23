@@ -20,6 +20,7 @@ mod emoji_names;
 mod failed_edits;
 mod files;
 mod folds;
+mod follows;
 mod gifs;
 mod header;
 mod image_fold;
@@ -45,6 +46,7 @@ mod read_state;
 mod realtime;
 mod realtime_messages;
 mod realtime_sections;
+pub mod record;
 mod richtext;
 mod rows;
 mod saved;
@@ -67,6 +69,7 @@ mod theme;
 mod tray;
 mod typing;
 mod tz;
+mod unread_bar;
 mod update;
 mod uploads;
 mod user_refresh;
@@ -98,6 +101,9 @@ pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
     next_midnight, today_in,
 };
+#[cfg(feature = "test-support")]
+pub use demo::dialog_submits as demo_dialog_submits;
+pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
@@ -193,12 +199,14 @@ pub use tray::{
 };
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
+pub use unread_bar::{BarSight, UnreadBar};
 #[cfg(feature = "test-support")]
 pub use update::{Clock, Fetch, Timing};
 pub use update::{UpdateChecker, UpdateNotice, newer};
 pub use uploads::{
     ComposerRestore, MAX_FILE_BYTES, MAX_FILES, NEW_MESSAGE_KEY, NewMessageOutcome, PendingFileRow,
-    PendingGif, PendingStrip, merge_restore, merge_restore_doc, new_message_can_send,
+    PendingGif, PendingStrip, RecordingOutcome, merge_restore, merge_restore_doc,
+    new_message_can_send,
 };
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,

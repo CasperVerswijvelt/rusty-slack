@@ -62,7 +62,7 @@ fn cached_state_shows_before_session_loads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core, Receiver<()>) {
+pub(crate) fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let core = Core::launch(

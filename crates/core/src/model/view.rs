@@ -308,6 +308,7 @@ impl Model {
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
             day_scroll: self.window.scroll.clone(),
+            unread_bar: self.unread_bar(),
             channel_created: self
                 .selected
                 .as_deref()
@@ -318,6 +319,7 @@ impl Model {
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),
+            conversations: Arc::new(known.into_ids()),
             view,
             side,
             top_items,
@@ -328,6 +330,8 @@ impl Model {
             add_people,
             pending_files: self.uploads.view(),
             composer_restores: self.uploads.restores.list(),
+            // Set when published: the core keeps it outside the model.
+            recordings_sent: Default::default(),
             new_message: self.uploads.outcome.clone(),
             failed_edits: self.failed_edits.list(),
             unconfirmed_edits: self.pending_edits.list(),

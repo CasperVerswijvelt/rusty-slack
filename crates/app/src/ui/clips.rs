@@ -3,7 +3,7 @@
 //! approved look (issue #105). The large view (`clip_large`) takes its bar from here.
 
 use super::{
-    ClipPhase, ClipView, Pane, State,
+    ClipPhase, ClipSource, ClipView, Pane, State,
     attachments::IMAGE_RADIUS,
     clickable::clickable,
     clip_player::{fold_key, video_key},
@@ -26,30 +26,85 @@ use slack_core::{ClipKey, ClipRow, FileRow, MessageRow};
 use std::time::Duration;
 
 /// The box of a voice clip or audio file, as wide as the file card.
-const CARD_W: f32 = z(288.0);
-const CARD_RADIUS: f32 = z(8.0);
-const CARD_INSET: f32 = z(12.0);
+pub(super) const CARD_W: f32 = z(288.0);
+pub(super) const CARD_RADIUS: f32 = z(8.0);
+pub(super) const CARD_INSET: f32 = z(12.0);
 const CARD_GAP: f32 = z(8.0);
-const PLAY: f32 = z(32.0);
+pub(super) const PLAY: f32 = z(32.0);
 /// The play button over a video.
 const BIG_PLAY: f32 = z(44.0);
 const WAVE_H: f32 = z(24.0);
 const TRACK_H: f32 = z(3.2);
 const KNOB: f32 = z(10.0);
 
-/// One clip of a message in one pane.
-struct Clip<'a> {
+/// One bar per height (0 to 1), the first `played` of them in the accent colour.
+pub(super) fn bars(heights: &[f32], played: f32, t: &Theme) -> El {
+    row()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .h(WAVE_H)
+        .gap(1.0)
+        .center_y()
+        .children(heights.iter().enumerate().map(|(i, v)| {
+            let done = (i as f32) < played;
+            el().grow(1.0)
+                .h((WAVE_H * v).max(z(2.0)))
+                .radius(1.0)
+                .fill(if done { t.accent_blue } else { t.border_strong })
+        }))
+}
+
+/// The controls of what plays in one pane: a message's clip, or a composer's recording.
+pub(super) struct Transport<'a> {
     s: &'a State,
-    m: &'a MessageRow,
-    f: &'a FileRow,
     t: &'a Theme,
     pane: Pane,
-    key: ClipKey,
-    view: ClipView,
-    /// The player's once it told, else Slack's.
-    duration: Option<f64>,
+    source: ClipSource,
+    /// What its controls are called after: "bench-run.mp4", "voice clip".
+    name: String,
+    pub(super) view: ClipView,
+    /// The player's once it told, else the one known before.
+    pub(super) duration: Option<f64>,
     /// In the large view.
     large: bool,
+    /// Play and seek answer.
+    enabled: bool,
+}
+
+/// One clip of a message in one pane.
+struct Clip<'a> {
+    transport: Transport<'a>,
+    m: &'a MessageRow,
+    f: &'a FileRow,
+    key: ClipKey,
+}
+
+impl<'a> std::ops::Deref for Clip<'a> {
+    type Target = Transport<'a>;
+
+    fn deref(&self) -> &Transport<'a> {
+        &self.transport
+    }
+}
+
+/// "Can't play this here" under the name of what cannot.
+pub(super) fn cant_play(name: &str, t: &Theme) -> El {
+    col()
+        .grow(1.0)
+        .shrink()
+        .gap(z(6.0))
+        .child(
+            text(name.to_string())
+                .font(TextStyle::new(BODY_FONT, 700.0))
+                .color(t.text_strong)
+                .truncate(),
+        )
+        .child(
+            text("Can't play this here")
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
 }
 
 /// File `f`, a clip, as the items it adds to its message.
@@ -103,35 +158,63 @@ fn new_clip<'a>(
         ts: m.ts.clone(),
         file_id: f.id.clone(),
     };
-    let view = s.clip_view(pane, &key);
-    let duration = view.duration.or(c.duration);
+    let source = ClipSource::Message(key.clone());
+    let name = f.name.clone();
+    let mut transport = Transport::new(s, t, pane, source, name, c.duration);
+    transport.large = large;
     Clip {
-        s,
+        transport,
         m,
         f,
-        t,
-        pane,
         key,
-        view,
-        duration,
-        large,
     }
 }
 
-impl Clip<'_> {
-    /// Runs `f` with this clip's pane and key when pressed.
-    fn act(&self, f: fn(&mut State, Pane, &ClipKey)) -> impl Fn(&mut State) + 'static + use<> {
-        let (pane, key) = (self.pane, self.key.clone());
-        move |s: &mut State| f(s, pane, &key)
+impl<'a> Transport<'a> {
+    /// The controls of `source` in `pane`; `known` is its length before a player told.
+    pub(super) fn new(
+        s: &'a State,
+        t: &'a Theme,
+        pane: Pane,
+        source: ClipSource,
+        name: String,
+        known: Option<f64>,
+    ) -> Transport<'a> {
+        let view = s.source_view(pane, &source);
+        let duration = view.duration.or(known);
+        Transport {
+            s,
+            t,
+            pane,
+            source,
+            name,
+            view,
+            duration,
+            large: false,
+            enabled: true,
+        }
     }
 
-    /// The key of this clip's control `part`, its own in each pane and in the large view.
-    fn id(&self, part: &str) -> String {
-        video_key(self.large, self.pane, part, &self.f.id)
+    /// Without it Play and the position bar are off.
+    pub(super) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 
-    fn toggle(&self) -> impl Fn(&mut State) + 'static + use<> {
-        self.act(State::toggle_clip)
+    /// The key of control `part`, its own in each pane and in the large view.
+    pub(super) fn id(&self, part: &str) -> String {
+        match &self.source {
+            ClipSource::Message(key) => video_key(self.large, self.pane, part, &key.file_id),
+            ClipSource::Recording(_) => format!("{}record-{part}", self.pane.prefix()),
+        }
+    }
+
+    /// The press of the play button, `None` while nothing may play.
+    pub(super) fn press(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
+        let (pane, source) = (self.pane, self.source.clone());
+        let free = self.enabled && !self.s.mic_busy();
+        let press = move |s: &mut State| s.press_clip(pane, &source);
+        free.then_some(press)
     }
 
     /// "Play bench-run.mp4", or Pause or Stop loading, and its glyph.
@@ -141,12 +224,12 @@ impl Clip<'_> {
             ClipPhase::Loading => ("Stop loading", &icons::SPINNER),
             _ => ("Play", &icons::PLAY),
         };
-        (format!("{verb} {}", self.f.name), glyph)
+        (format!("{verb} {}", self.name), glyph)
     }
 
     /// The round play button. While the file loads it shows the ring, and a press stops the
     /// load.
-    fn play_button(
+    pub(super) fn play_button(
         &self,
         size: f32,
         glyph_size: f32,
@@ -172,27 +255,7 @@ impl Clip<'_> {
             ClipPhase::Loading => ("Stop loading".to_string(), Color::TRANSPARENT),
             _ => (label, hover),
         };
-        clickable(b.help(tip), hover, Some(self.act(State::press_clip)))
-    }
-
-    /// A glyph button of the bar, named for this clip.
-    fn glyph_control<M>(
-        &self,
-        part: &str,
-        tip: &str,
-        glyph: &'static Icon,
-        action: Option<impl rune::IntoPressHandler<M>>,
-    ) -> El {
-        let name = control_name(tip, &self.f.name);
-        let b = glyph_box(
-            &self.id(part),
-            &name,
-            icon(glyph, z(14.0)).color(Color::WHITE),
-        );
-        self.tracked(
-            clickable(b.help(tip.to_string()), bar_hover(), action),
-            self.id(part),
-        )
+        clickable(b.help(tip), hover, self.press())
     }
 
     /// A play button's glyph; the loading ring turns.
@@ -207,10 +270,10 @@ impl Clip<'_> {
 
     /// Tells the state when this clip's control keyed `control` has the focus, so it can move
     /// when the control goes.
-    fn tracked(&self, b: El, control: String) -> El {
-        let (pane, key) = (self.pane, self.key.clone());
+    pub(super) fn tracked(&self, b: El, control: String) -> El {
+        let (pane, source) = (self.pane, self.source.clone());
         b.on_focus_change(move |s: &mut State, focused, tx: &mut Tx| {
-            s.clip_control_focus(pane, &key, &control, focused, tx.focus_visible());
+            s.clip_control_focus(pane, &source, &control, focused, tx.focus_visible());
         })
     }
 
@@ -239,12 +302,12 @@ impl Clip<'_> {
             .role("slider")
             .label(control_name(
                 &position_name(position, self.duration),
-                &self.f.name,
+                &self.name,
             ))
             .range_value(position, 0.0, self.duration.unwrap_or(0.0))
             .range_step(SEEK_STEP)
             .a11y_value(time_label(position));
-        let Some(length) = self.duration else {
+        let Some(length) = self.duration.filter(|_| self.enabled) else {
             return e.disabled(true);
         };
         // A slider takes Space for itself: in the large view it plays or pauses.
@@ -259,23 +322,57 @@ impl Clip<'_> {
         } else {
             e
         };
-        let (pane, key) = (self.pane, self.key.clone());
-        let (step_key, limit_key) = (key.clone(), key.clone());
+        let (pane, source) = (self.pane, self.source.clone());
+        let (step_source, limit_source) = (source.clone(), source.clone());
         self.tracked(e, self.id("seek"))
             .focusable(true)
             .cursor(rune::Cursor::Pointer)
             .on_drag(move |s: &mut State, d: &mut Drag, _| {
                 if !d.cancelled() {
-                    s.drag_clip(pane, &key, seek_at(d.x, d.w, knob, length));
+                    s.drag_clip(pane, &source, seek_at(d.x, d.w, knob, length));
                 }
                 if d.phase == Phase::Up {
                     s.end_clip_drag();
                 }
             })
-            .on_step(move |s: &mut State, delta, _| s.step_clip(pane, &step_key, delta > 0))
+            .on_step(move |s: &mut State, delta, _| s.step_source(pane, &step_source, delta > 0))
             .on_step_limit(move |s: &mut State, to_end, _| {
-                s.seek_clip(pane, &limit_key, if to_end { length } else { 0.0 })
+                s.seek_source(pane, &limit_source, if to_end { length } else { 0.0 })
             })
+    }
+
+    /// The waveform, seekable.
+    pub(super) fn waveform(&self, heights: &[f32]) -> El {
+        let played = fraction(self.view.position, self.duration) * heights.len() as f32;
+        self.slider(bars(heights, played, self.t), 0.0)
+    }
+}
+
+impl Clip<'_> {
+    /// Runs `f` with this clip's pane and key when pressed.
+    fn act(&self, f: fn(&mut State, Pane, &ClipKey)) -> impl Fn(&mut State) + 'static + use<> {
+        let (pane, key) = (self.pane, self.key.clone());
+        move |s: &mut State| f(s, pane, &key)
+    }
+
+    /// A glyph button of the bar, named for this clip.
+    fn glyph_control<M>(
+        &self,
+        part: &str,
+        tip: &str,
+        glyph: &'static Icon,
+        action: Option<impl rune::IntoPressHandler<M>>,
+    ) -> El {
+        let name = control_name(tip, &self.f.name);
+        let b = glyph_box(
+            &self.id(part),
+            &name,
+            icon(glyph, z(14.0)).color(Color::WHITE),
+        );
+        self.tracked(
+            clickable(b.help(tip.to_string()), bar_hover(), action),
+            self.id(part),
+        )
     }
 
     /// The position bar: a track, its played part and a knob.
@@ -307,30 +404,6 @@ impl Clip<'_> {
                     .child(el().grow(1.0 - played)),
             );
         self.slider(visual, KNOB)
-    }
-
-    /// One bar per height, the played ones in the accent colour.
-    fn waveform(&self, bars: &[f32]) -> El {
-        let played = fraction(self.view.position, self.duration) * bars.len() as f32;
-        let visual = row()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .h(WAVE_H)
-            .gap(1.0)
-            .center_y()
-            .children(bars.iter().enumerate().map(|(i, v)| {
-                let done = (i as f32) < played;
-                el().grow(1.0)
-                    .h((WAVE_H * v).max(z(2.0)))
-                    .radius(1.0)
-                    .fill(if done {
-                        self.t.accent_blue
-                    } else {
-                        self.t.border_strong
-                    })
-            }));
-        self.slider(visual, 0.0)
     }
 
     /// The title line with its fold caret, and unless folded the video.
@@ -401,7 +474,7 @@ impl Clip<'_> {
             clickable(
                 frame.key(format!("clip-frame-{}", self.f.id)),
                 Color::TRANSPARENT,
-                Some(self.toggle()),
+                self.press_frame(),
             )
             .focusable(false)
             .a11y_hidden()
@@ -483,6 +556,11 @@ impl Clip<'_> {
                     )),
             ),
         }
+    }
+
+    /// The video itself plays or pauses, and does not stop a load.
+    fn press_frame(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
+        (!self.s.mic_busy()).then(|| self.act(State::toggle_clip))
     }
 
     /// A video's controls: play or pause, time, position, sound and open large.
@@ -571,19 +649,8 @@ impl Clip<'_> {
                 .truncate()
         };
         if self.view.phase == ClipPhase::CantPlay {
-            return card.child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .gap(z(6.0))
-                    .child(name())
-                    .child(
-                        text("Can't play this here")
-                            .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                            .color(t.text_tertiary),
-                    )
-                    .child(fallback_buttons(self.s, self.m, self.f, t, self.pane)),
-            );
+            let fallback = fallback_buttons(self.s, self.m, self.f, t, self.pane);
+            return card.child(cant_play(&self.f.name, t).child(fallback));
         }
         let time = audio_time(layout, self.view.position, self.duration)
             .map(|at| time_text(at, t.text_tertiary));

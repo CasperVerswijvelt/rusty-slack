@@ -42,6 +42,13 @@ impl PillNames {
         self
     }
 
+    /// The name of channel `id`, when known. None for direct messages.
+    pub(crate) fn channel(&self, id: &str) -> Option<&str> {
+        let name = self.channels.get(id).filter(|_| !id.starts_with('D'))?;
+        // A group message's made-up name.
+        (!name.starts_with("mpdm-")).then_some(name)
+    }
+
     /// The pill text of a user, channel or user group mention: the name when known, else the
     /// id. A group shows its `@handle`. Any other inline gives `None`.
     pub fn label(&self, inline: &Inline) -> Option<String> {

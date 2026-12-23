@@ -35,6 +35,12 @@ impl<T: Into<String>> From<T> for Typed {
 pub struct DialogView {
     /// The same for as long as this dialog is open.
     pub key: u64,
+    /// Changes when the app replaces what is in it.
+    pub rev: u64,
+    /// Changes when what replaces it has none of the fields before: a new step.
+    pub step: u64,
+    /// Counts the submits that have their outcome: refused, answered or failed.
+    pub answered: u64,
     pub title: String,
     /// The label of the submit button. `None`: there is none.
     pub submit: Option<String>,
@@ -94,6 +100,8 @@ pub struct InputRow {
     pub error: Option<String>,
     /// It can be emptied with [`Choice::Cleared`].
     pub can_clear: bool,
+    /// Each choice goes to the app at once, so an arrow must not make one.
+    pub reports: bool,
     pub field: InputField,
 }
 
@@ -118,10 +126,30 @@ pub struct TextField {
     pub id: ControlId,
     pub kind: TextKind,
     pub value: String,
+    /// The count of the last [`crate::Command::SetDialogText`] taken.
+    pub taken: u64,
     pub placeholder: Option<String>,
     /// Enter sends the text to the app at once ([`crate::Command::EnterDialogText`]).
     pub enter_sends: bool,
     pub enabled: bool,
+}
+
+impl InputRow {
+    /// What a screen reader calls its box: the field, then what the box shows and what is
+    /// wrong with it.
+    pub fn spoken(&self) -> String {
+        let shown = match &self.field {
+            InputField::Control(c) => Some(c.shown()),
+            _ => None,
+        };
+        let parts = [
+            Some(self.label.clone()),
+            self.mark.map(String::from),
+            shown,
+            self.error.clone(),
+        ];
+        parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+    }
 }
 
 impl DialogApp {
@@ -141,9 +169,10 @@ pub(super) fn view(
     tz: Tz,
 ) -> DialogView {
     let text = |t: &Option<BlockTextRecord>| t.as_ref().map(|t| label(t, names));
-    let submit = d
-        .has_submit()
-        .then(|| text(&d.body.submit).unwrap_or_else(|| "Submit".into()));
+    // Nothing to send for a form that never came.
+    let lost = !d.loaded && matches!(d.phase, Phase::Failed(_));
+    let submit =
+        (d.has_submit() && !lost).then(|| text(&d.body.submit).unwrap_or_else(|| "Submit".into()));
     let of_field = |block: &String| d.body.inputs().any(|i| i.block_id == *block);
     let mut top: Vec<&str> = d
         .errors
@@ -156,6 +185,9 @@ pub(super) fn view(
     }
     DialogView {
         key: d.key,
+        rev: d.rev,
+        step: d.step,
+        answered: d.answered,
         title: text(&d.body.title)
             .or_else(|| app.map(|a| a.name.clone()))
             .unwrap_or_else(|| "App".into()),
@@ -264,6 +296,10 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
                 Some(Choice::Text(t)) => t.clone(),
                 _ => String::new(),
             },
+            taken: i
+                .field()
+                .and_then(|f| d.taken.get(&f.key()?).copied())
+                .unwrap_or_default(),
             placeholder: placeholder.as_ref().map(|p| label(p, names)),
             enter_sends: i.dispatch && on.enter,
             enabled: d.phase != Phase::Submitting,
@@ -275,6 +311,7 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
         hint: i.hint.as_ref().map(|h| label(h, names)),
         error: d.errors.get(&i.block_id).cloned(),
         can_clear: i.optional && d.phase != Phase::Submitting && filled(choice.as_ref()) > 0,
+        reports: i.dispatch,
         field,
     }
 }

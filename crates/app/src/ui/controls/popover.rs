@@ -3,7 +3,7 @@
 //! with other picks. The caller names the element it hangs from and the message that owns it, so
 //! a dialog can use it too.
 
-use super::{PendingUse, close_menu as close};
+use super::{PendingOwner, PendingUse, close_menu as close};
 use crate::ui::{
     Pane, State, WsUi,
     attachments::spans,
@@ -115,21 +115,17 @@ impl State {
         self.command(close(true, false));
     }
 
-    /// A new view: the popover goes with its message and its control (`stands`), and with core's
-    /// menu. One that is closing turns into the confirm when core asks for it.
+    /// A new view: the popover goes with its message or dialog and its control (`lost`), and with
+    /// core's menu. One that is closing turns into the confirm when core asks for it.
     pub(crate) fn control_popover_view_taken(
         &mut self,
         next: &ViewState,
-        stands: impl Fn(Pane, &str, &str, Option<Stamp>) -> bool,
+        lost: impl Fn(&PendingOwner, &str, Option<Stamp>) -> bool,
     ) {
         let Some(p) = &mut self.control_popover else {
             return;
         };
-        let lost = p
-            .owner
-            .as_ref()
-            .is_some_and(|(pane, ts)| !stands(*pane, ts, &p.anchor, p.control.stamp));
-        if lost {
+        if lost(&p.owner, &p.anchor, p.control.stamp) {
             return self.drop_control_popover();
         }
         let menu = p.menu(next);

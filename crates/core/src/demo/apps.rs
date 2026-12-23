@@ -14,6 +14,8 @@ use slack_api::{
 use slack_store::{BlockRecord, BlockTextRecord, ElementRecord, ElementValue};
 
 pub(crate) const APPS: &str = "CDEMOAPP";
+/// The bot that posts in [`APPS`].
+pub(super) const APPS_BOT: &str = "BDEMO16";
 /// How long the app takes to edit its message, or to answer a search.
 const THINKS: Duration = Duration::from_millis(600);
 /// Slack gives an app this long.
@@ -236,6 +238,15 @@ fn families() -> Vec<(&'static str, Vec<Value>, Option<Value>)> {
             ],
             None,
         ),
+        // Last, so the block ids above stay.
+        (
+            "*Meeting rooms*",
+            vec![button(
+                "Book a room",
+                json!({"value": super::dialogs::FORM}),
+            )],
+            None,
+        ),
     ]
 }
 
@@ -250,7 +261,7 @@ fn app_messages(end: i64) -> Vec<MessageRecord> {
     let sent = families.into_iter().enumerate().map(|(i, (text, controls, attachment))| {
         let mut m = json!({
             "ts": format!("{}.000100", end - (count - i as i64) * 420),
-            "user": BOT, "text": text, "bot_id": "BDEMO16", "app_id": "ADEMO16",
+            "user": BOT, "text": text, "bot_id": APPS_BOT, "app_id": "ADEMO16",
         });
         match attachment {
             Some(a) => m["attachments"] = json!([a]),
@@ -348,12 +359,14 @@ fn keep_choices(blocks: &mut [BlockRecord], state: &Value) {
 }
 
 impl DemoSource {
-    /// `blocks.actions` of a message in the demo's store.
+    /// `blocks.actions` of a message in the demo's store, or of a dialog.
     pub(super) async fn app_used(&self, a: &BlockAction) -> slack_api::Result<()> {
-        let (Container::Message { channel, ts, .. } | Container::Attachment { channel, ts, .. }) =
-            &a.container
-        else {
-            return Err(Error::Unsupported);
+        let (channel, ts) = match &a.container {
+            Container::Message { channel, ts, .. } | Container::Attachment { channel, ts, .. } => {
+                (channel, ts)
+            }
+            // A dialog's control: the app has heard it, and leaves the dialog as it is.
+            Container::View { .. } => return Ok(()),
         };
         let action = read(&a.action.0);
         match (action["block_id"].as_str(), action["value"].as_str()) {
@@ -367,8 +380,19 @@ impl DemoSource {
         }
         let said = self.said(&action);
         let state = read(&a.state.0);
+        self.app_says(channel, ts, said, &state)
+    }
+
+    /// Edits the message to keep the choices of `state` and to say `said` under it.
+    pub(super) fn app_says(
+        &self,
+        channel: &str,
+        ts: &str,
+        said: String,
+        state: &Value,
+    ) -> slack_api::Result<()> {
         self.app_edits(channel, ts, |m| {
-            keep_choices(&mut m.blocks, &state);
+            keep_choices(&mut m.blocks, state);
             // The line of the use before goes.
             m.blocks
                 .pop_if(|b| matches!(b, BlockRecord::Context { .. }));

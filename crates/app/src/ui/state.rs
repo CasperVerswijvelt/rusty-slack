@@ -35,6 +35,8 @@ pub struct WsUi {
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
     pub(super) failed_edit_seen: u64,
+    /// The `seq` of the newest recording send taken (`ViewState::recordings_sent`).
+    pub(super) recording_seen: u64,
     /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
     /// is to be brought into view.
     pub(super) edit_reveal: Option<(Pane, String)>,
@@ -91,6 +93,8 @@ pub struct WsUi {
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
     pub(super) control_popover: Option<super::controls::Popover>,
+    /// An app's open dialog.
+    pub(super) app_dialog: super::app_dialog::DialogUi,
     /// The scheduled message being edited in place.
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
@@ -215,6 +219,7 @@ impl WsUi {
             editing: None,
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
+            recording_seen: 0,
             edit_reveal: None,
             msg_focus: None,
             hover_msg: None,
@@ -240,6 +245,7 @@ impl WsUi {
             broadcast_ok: None,
             app_picker: Default::default(),
             control_popover: None,
+            app_dialog: Default::default(),
             scheduled_edit: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).
@@ -393,6 +399,8 @@ pub struct State {
     pub(super) today: chrono::NaiveDate,
     /// The one clip that plays, whichever workspace it is in (`clip_player.rs`).
     pub(super) clips: super::clip_player::Clips,
+    /// Recordings being made or waiting to be sent (`recorder.rs`).
+    pub(super) recordings: super::recorder::Recordings,
     /// The primary pointer cannot hover, as the last build of the window saw.
     pub(super) hoverless: std::cell::Cell<bool>,
     /// The daily release check: `None` in the demo, tests and with the check off.
@@ -553,6 +561,7 @@ impl State {
             tz,
             today: slack_core::today_in(tz),
             clips: Default::default(),
+            recordings: Default::default(),
             hoverless: Default::default(),
             updates: None,
             force_contrast: false,
@@ -574,6 +583,8 @@ impl State {
     ) -> State {
         let mut s = State::new(app, None, tz);
         s.demo = true;
+        s.set_devices(Box::new(super::FakeDevices::default()));
+        s.set_recording_supported(cfg!(target_os = "macos"));
         let display = s.settings.display();
         let cores = Core::demo_workspaces(live, tz, downloads, display, s.wake());
         s.add_cores(cores, None);
@@ -594,6 +605,8 @@ impl State {
         // Only a real-account run gets here: a headless run is demo only (`startup::run_mode`),
         // so it never reads the saved settings.
         s.load_settings(&data_dir);
+        // The record buttons stay disabled until `main` gives it the real devices.
+        s.set_recording_supported(cfg!(target_os = "macos"));
         s.apply_color_scheme();
         let (downloads, display) = (downloads_dir(), s.settings.display());
         let cores = Core::launch_all(data_dir, sessions, tz, downloads, display, s.wake());

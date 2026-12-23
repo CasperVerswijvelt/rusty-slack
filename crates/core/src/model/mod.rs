@@ -60,6 +60,8 @@ pub(crate) struct Model {
     pub self_id: Option<String>,
     /// The selected conversation's read cursor as it was when it opened (D10).
     pub divider_cursor: Option<String>,
+    /// The unread bar was seen or read, until the conversation opens again.
+    pub bar_done: bool,
     /// What lies before the oldest of `messages` (D32).
     pub older: Older,
     /// The open thread pane.
@@ -81,6 +83,9 @@ pub(crate) struct Model {
     pub connected: bool,
     /// Bumped at each connection change; a pending banner timer checks it.
     pub link_gen: u64,
+    /// (channel, ts): the open conversation's newest row when the link went down, until a
+    /// catch-up page is in ([`Model::note_gap`]).
+    pub gap: Option<(String, String)>,
     /// Disconnected for 3 s (D21).
     pub connecting_banner: bool,
     /// Refetches in flight, with the messages that arrived meanwhile (D29).
@@ -119,6 +124,8 @@ pub(crate) struct Model {
     /// The (channel, ts) of the latest notified messages: a message delivered again (after a
     /// reconnect) does not notify twice.
     pub notified: VecDeque<(String, String)>,
+    /// The threads you follow, as far as known.
+    pub follows: crate::follows::Follows,
     /// Known presence by user id, from `presence_change` events.
     pub presence: HashMap<String, Presence>,
     /// The ids this connection's last `presence_sub` named; `None` until one is sent.
@@ -470,11 +477,19 @@ impl Users {
 /// Whether `text` (mrkdwn as Slack sends it) mentions `me` or everyone: `<@me>`,
 /// `<!channel>`, `<!here>` or `<!everyone>`, each also with a `|label`.
 pub(crate) fn mentions(text: &str, me: &str) -> bool {
+    mentions_user(text, me)
+        || text.split('<').skip(1).any(|t| {
+            let token = t.split(['>', '|']).next().unwrap_or("");
+            matches!(token, "!channel" | "!here" | "!everyone")
+        })
+}
+
+/// Whether `text` names `me`: not only `@channel`, `@here` or `@everyone`.
+pub(crate) fn mentions_user(text: &str, me: &str) -> bool {
     let user = format!("@{me}");
-    text.split('<').skip(1).any(|t| {
-        let token = t.split(['>', '|']).next().unwrap_or("");
-        token == user || matches!(token, "!channel" | "!here" | "!everyone")
-    })
+    text.split('<')
+        .skip(1)
+        .any(|t| t.split(['>', '|']).next() == Some(user.as_str()))
 }
 
 /// Inserts `rec` in ts order unless a message with its ts is there. Returns whether it did.

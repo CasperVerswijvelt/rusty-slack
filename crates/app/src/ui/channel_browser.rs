@@ -400,6 +400,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     Some(modal::layer(
         "channel-browser-scrim",
         Some(TOP),
+        true,
         t,
         surface,
         |s| s.close_browser(),

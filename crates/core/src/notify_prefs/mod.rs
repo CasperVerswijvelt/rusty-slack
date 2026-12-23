@@ -48,6 +48,8 @@ pub struct NotifyPrefs {
     /// `global.global_keywords`, else `highlight_words`.
     pub keywords: Vec<String>,
     pub mute_sounds: bool,
+    /// `threads_everything`: replies in threads you follow notify. On when unset.
+    pub followed_threads: bool,
     pub channels: HashMap<String, ChannelPrefs>,
     /// `None` while `all_notifications_prefs` has no `global_keywords`.
     global_keywords: Option<Vec<String>>,
@@ -61,6 +63,7 @@ impl Default for NotifyPrefs {
             mpdm: Level::Everything,
             keywords: Vec::new(),
             mute_sounds: false,
+            followed_threads: true,
             channels: HashMap::new(),
             global_keywords: None,
             highlight_words: Vec::new(),
@@ -110,8 +113,8 @@ impl NotifyPrefs {
         p
     }
 
-    /// Takes pref `name` (`all_notifications_prefs` whole, `highlight_words`, `mute_sounds`).
-    /// Returns whether it is one of those and was readable; an unreadable value changes nothing.
+    /// Takes pref `name` (`all_notifications_prefs` whole, `highlight_words`, `mute_sounds`,
+    /// `threads_everything`). Returns whether it is one of those and was readable; an unreadable value changes nothing.
     pub fn apply(&mut self, name: &str, value: &Value) -> bool {
         match name {
             "all_notifications_prefs" => {
@@ -151,6 +154,12 @@ impl NotifyPrefs {
                     return false;
                 };
                 self.mute_sounds = mute;
+            }
+            "threads_everything" => {
+                let Some(on) = flag(Some(value)) else {
+                    return false;
+                };
+                self.followed_threads = on;
             }
             _ => return false,
         }

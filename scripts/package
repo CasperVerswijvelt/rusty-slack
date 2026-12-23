@@ -40,7 +40,8 @@ case "$(uname -s)" in
     if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
       sign=(codesign --force --options runtime --timestamp -s "$MACOS_SIGNING_IDENTITY")
       "${sign[@]}" "$app/Contents/MacOS/rusty-slack-signin"
-      "${sign[@]}" "$app"
+      # Only the app records. The hardened runtime refuses the microphone without this.
+      "${sign[@]}" --entitlements packaging/macos/entitlements.plist "$app"
     else
       codesign --force --deep -s - "$app"
     fi

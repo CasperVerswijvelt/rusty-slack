@@ -372,3 +372,21 @@ fn focused_reply_is_scrolled_into_view() {
         "the focused root is not mounted"
     );
 }
+
+#[test]
+fn clicking_a_reply_notification_opens_the_thread() {
+    let mut rt = demo_runtime_keys();
+    let root = open_thread(&mut rt);
+    // Elsewhere, with no thread open.
+    rt.click("CDEMORND");
+    wait(&mut rt, "another channel", |s| {
+        s.view_state().thread.is_none() && s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    rt.state.notification_clicked("CDEMOGEN", Some(&root));
+    wait(&mut rt, "the thread", |s| {
+        s.view_state()
+            .thread
+            .as_ref()
+            .is_some_and(|t| t.root_ts == root)
+    });
+}

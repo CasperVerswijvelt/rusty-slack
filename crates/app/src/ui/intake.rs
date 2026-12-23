@@ -92,7 +92,11 @@ impl State {
         self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
+        let refocus = self.dialog_view_taken(&view);
         self.view = view;
+        if let Some(to) = refocus {
+            self.restore_focus(to);
+        }
         self.clip_view_taken();
         self.take_failed_edits();
         self.track_browser();
@@ -166,24 +170,21 @@ impl State {
                         .is_some_and(|c| c.control.stamp == stamp)
             })
         };
-        self.menu.take_if(|m| {
-            m.owner().is_some_and(|o| {
-                if m.is_block_menu() {
-                    m.anchor_key()
-                        .is_none_or(|k| !stands(o.0, &o.1, k, m.stamp()))
-                } else {
-                    gone(o.0, &o.1)
-                }
-            })
+        // The same for a control of a dialog (`None` as owner).
+        let lost = |owner: &Option<(Pane, String)>, key: &str, stamp| match owner {
+            Some((pane, ts)) => !stands(*pane, ts, key, stamp),
+            None => !app_dialog::stands(next, key, stamp),
+        };
+        self.menu.take_if(|m| match m.owner() {
+            Some(o) if !m.is_block_menu() => gone(o.0, &o.1),
+            owner if m.is_block_menu() => m
+                .anchor_key()
+                .is_none_or(|k| lost(&owner.cloned(), k, m.stamp())),
+            _ => false,
         });
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
-        let lost = |owner: &Option<(Pane, String)>, key: &str, stamp| {
-            owner
-                .as_ref()
-                .is_some_and(|(pane, ts)| !stands(*pane, ts, key, stamp))
-        };
         if self
             .confirm_use
             .as_ref()
@@ -194,7 +195,7 @@ impl State {
         self.app_picker
             .open
             .take_if(|p| lost(&p.owner, &p.anchor, p.control.stamp));
-        self.control_popover_view_taken(next, stands);
+        self.control_popover_view_taken(next, lost);
     }
 
     /// The thread pane follows the view's thread: it opens with one and closes without. A thread
@@ -267,6 +268,8 @@ impl State {
         }
         self.sync_focus();
         self.report_read();
+        // What came while away may be on screen already: no new rows report it.
+        self.see_unread();
     }
 
     /// Tells every core whether the window shows it: only the active workspace's core counts as
@@ -445,6 +448,10 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.folds.seq();
         self.refresh();
+        // Also with no window to draw: what was sent must not come back at the next launch.
+        self.take_recording_outcomes(tx);
+        let placed = self.dialog_focus(tx);
+        let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
@@ -504,6 +511,7 @@ impl State {
             || self.modal_kinds() != modals
             || list_swapped
             || menu_swapped
+            || dialog_moved
             || gifs_swapped
             || saved.is_some()
         {
@@ -558,6 +566,7 @@ impl State {
             w.media.refresh(&w.core);
         }
         self.apply_rail_policy();
+        self.take_restored();
         self.post_notifications();
         self.update_badge();
     }
@@ -659,7 +668,7 @@ impl State {
 
     /// [`State::images_settled`], and every load the shell draws from (channel facts, stars,
     /// pins, bookmarks, counts) has arrived or failed and is in the view drawn: what
-    /// `--snap --settle` waits for. A load nobody asked for or the source does not serve is
+    /// `--snap --settle` waits for, with the kept recordings. A load nobody asked for or the source does not serve is
     /// not counted by core.
     pub fn shell_settled(&self) -> bool {
         // The count first, then the view: a load publishes before it stops counting, so a
@@ -670,10 +679,12 @@ impl State {
             .iter()
             .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
         let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
-            self.ws()
-                .is_some_and(|w| w.view.selected.as_deref() == Some(id.as_str()))
+            self.ws().is_some_and(|w| {
+                w.view.selected.as_deref() == Some(id.as_str())
+                    || id.starts_with("dialog-") && w.view.dialog.is_some()
+            })
         });
-        loaded && opened && self.images_settled()
+        loaded && opened && self.recordings_restored() && self.images_settled()
     }
 
     /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].

@@ -49,7 +49,9 @@ impl State {
         };
         let i = match at {
             Some(i) => {
-                self.forget_clips(&self.workspaces[i].view.team_id.clone());
+                let team = self.workspaces[i].view.team_id.clone();
+                self.forget_clips(&team);
+                self.release_sends(&team);
                 self.workspaces[i] = ws;
                 i
             }
@@ -101,6 +103,15 @@ impl State {
         menu_was_open
     }
 
+    /// [`State::set_active`] with a transaction at hand: the old search menu's focus goes,
+    /// and a dialog of the new workspace gets the focus it asked for.
+    pub(super) fn switch_to(&mut self, i: usize, tx: &mut Tx) {
+        if self.set_active(i) {
+            tx.blur();
+        }
+        self.dialog_focus(tx);
+    }
+
     /// Remembers the active workspace for the next start (a real account only).
     pub(super) fn save_active_team(&mut self) {
         if let Some(team) = self.ws().map(|w| w.view.team_id.clone()) {
@@ -113,8 +124,8 @@ impl State {
         if i == self.active {
             self.msg_focus = None;
             self.ws_menu = true;
-        } else if self.set_active(i) {
-            tx.blur();
+        } else {
+            self.switch_to(i, tx);
         }
     }
 
@@ -122,9 +133,7 @@ impl State {
     pub(super) fn rail_key(&mut self, key: RailKey, tx: &mut Tx) -> bool {
         match rail_target(self.active, self.workspaces.len(), key) {
             Some(i) => {
-                if self.set_active(i) {
-                    tx.blur();
-                }
+                self.switch_to(i, tx);
                 true
             }
             None => false,
@@ -136,6 +145,7 @@ impl State {
     pub(super) fn remove_workspace(&mut self, i: usize) {
         self.forget_clips(&self.workspaces[i].view.team_id.clone());
         let gone = self.workspaces.remove(i);
+        self.release_sends(&gone.view.team_id);
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
@@ -206,6 +216,9 @@ impl State {
     pub(super) fn ask_sign_out(&mut self, tx: &mut Tx) {
         self.ws_menu = false;
         self.confirm_sign_out = self.ws().map(|w| w.view.team_id.clone());
+        if let Some(team) = self.confirm_sign_out.clone() {
+            self.sign_out_asked(&team);
+        }
         tx.focus(modal::SIGN_OUT_KEY, true);
     }
 
@@ -220,11 +233,15 @@ impl State {
         self.confirm_sign_out = None;
     }
 
-    /// Signs out for good: the core forgets the session, then reports `SignedOut { by_user }`,
-    /// which takes the tile off.
+    /// Signs out for good, the only way there is: the workspace's recordings go first, then the
+    /// core forgets the session and reports `SignedOut { by_user }`, which takes the tile off.
     pub(super) fn sign_out_confirmed(&mut self) {
         // Only the active workspace is ever asked about (`set_active` closes the confirm).
-        if self.confirm_sign_out.take().is_some() {
+        let Some(team) = self.confirm_sign_out.clone() else {
+            return;
+        };
+        if self.forget_recordings(&team) {
+            self.confirm_sign_out = None;
             self.stop_clip();
             self.command(Command::SignOut);
         }

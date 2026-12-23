@@ -43,12 +43,14 @@ async fn threads_load_more_uses_last_latest_reply() {
     r.send(Command::LoadMoreThreads);
     let v = r.until(|v| threads(v).len() == 4).await;
     // Paged from the last thread of Slack's page, not of the sorted list.
-    assert_eq!(*r.s.thread_pages.lock().unwrap(), [None, Some(T4.into())]);
+    // The first is the read at connect, for what you follow.
+    let pages = [None, None, Some(T4.into())];
+    assert_eq!(*r.s.thread_pages.lock().unwrap(), pages);
     assert!(!v.view.as_ref().unwrap().threads().unwrap().has_more);
     // No page left: nothing more is asked.
     r.send(Command::LoadMoreThreads);
     r.settle().await;
-    assert_eq!(r.s.thread_pages.lock().unwrap().len(), 2);
+    assert_eq!(r.s.thread_pages.lock().unwrap().len(), 3);
 }
 
 #[tokio::test(start_paused = true)]

@@ -147,6 +147,10 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         m.connected = false;
         m.link_gen += 1;
+        // An earlier gap still waiting for its page stays.
+        if m.gap.is_none() {
+            m.note_gap();
+        }
         m.link_gen
     };
     let ctx = ctx.clone();
@@ -353,6 +357,15 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::UserChange(user)
         | Event::UserStatusChanged(user)
         | Event::UserProfileChanged(user) => on_user_change(ctx, user),
+        Event::ThreadSubscription {
+            channel,
+            thread_ts,
+            active,
+        } => {
+            let mut m = ctx.model.lock().unwrap();
+            m.follows.set(&channel, &thread_ts, active);
+            Ok(false)
+        }
         Event::ThreadMarked {
             channel,
             thread_ts,
