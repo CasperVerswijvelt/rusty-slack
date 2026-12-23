@@ -3944,6 +3944,8 @@ dependencies = [
  "chrono-tz",
  "directories",
  "gif",
+ "objc2-app-kit",
+ "objc2-foundation",
  "procwatch",
  "rune",
  "rune-kit",

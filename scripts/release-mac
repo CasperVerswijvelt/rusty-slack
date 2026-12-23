@@ -5,7 +5,9 @@
 # rewrites SHA256SUMS from the release's Linux and Windows files and the DMG. Then publishes a vX.Y.Z-beta.N as a prerelease;
 # vX.Y.Z stays a draft.
 # --dry-run keeps the checkout checks, then prints the steps: no build, no gh call.
-# Signing env vars: see scripts/package. No `set -x`: secrets stay out of the log.
+# Signing env vars: see scripts/package. For a signed and notarized DMG set MACOS_SIGNING_IDENTITY
+# and MACOS_NOTARY_PROFILE (or the three APPLE_ variables); set none for an ad-hoc DMG. Anything in
+# between is refused. No `set -x`: secrets stay out of the log.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,6 +32,19 @@ done
 [ -n "$tag" ] || usage
 [[ "$tag" == v* ]] || die "not a release tag: $tag"
 
+# Signing and notarizing come together: half a setup would publish an app Gatekeeper blocks,
+# or an ad-hoc build that looks meant to be signed.
+if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
+  [ -n "${MACOS_NOTARY_PROFILE:-}" ] ||
+    { [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; } ||
+    die "MACOS_SIGNING_IDENTITY needs MACOS_NOTARY_PROFILE, or APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD"
+elif [ -n "${MACOS_NOTARY_PROFILE:-}${APPLE_ID:-}${APPLE_TEAM_ID:-}${APPLE_APP_PASSWORD:-}" ]; then
+  die "notary settings are set without MACOS_SIGNING_IDENTITY"
+fi
+if [ -n "${MACOS_NOTARY_KEYCHAIN:-}" ] && [ -z "${MACOS_NOTARY_PROFILE:-}" ]; then
+  die "MACOS_NOTARY_KEYCHAIN needs MACOS_NOTARY_PROFILE"
+fi
+
 [ "$(uname -s)" = Darwin ] || die "the DMG can only be built on macOS"
 commit=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "no local tag $tag (git fetch --tags)"
 [ "$(git rev-parse HEAD)" = "$commit" ] || die "HEAD is not at $tag (git checkout $tag)"
@@ -50,6 +65,7 @@ case "$(uname -m)" in
 esac
 name="RustySlack-$version-macos-$arch.dmg"
 dmg="${CARGO_TARGET_DIR:-target}/package/$name"
+app="${CARGO_TARGET_DIR:-target}/package/Rusty Slack.app"
 
 # A call that changes something: printed instead on a dry run.
 run() {
@@ -61,6 +77,18 @@ run() {
     "$@"
   fi
 }
+
+# A locked screen hides the profile: fail now, not after the build.
+if [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
+  history=(xcrun notarytool history --keychain-profile "$MACOS_NOTARY_PROFILE")
+  [ -z "${MACOS_NOTARY_KEYCHAIN:-}" ] || history+=(--keychain "$MACOS_NOTARY_KEYCHAIN")
+  if [ "$dry" = 1 ]; then
+    run "${history[@]}"
+  else
+    perl -e 'alarm 60; exec @ARGV' "${history[@]}" < /dev/null > /dev/null ||
+      die "cannot read the notary profile (is the screen locked?)"
+  fi
+fi
 
 # The files release.yml uploads.
 built=(
@@ -108,6 +136,11 @@ fi
 
 run scripts/package
 [ "$dry" = 1 ] || [ -f "$dmg" ] || die "scripts/package did not make $dmg"
+# Before anything is uploaded: the DMG carries its notarization ticket and Gatekeeper takes the app.
+if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
+  run xcrun stapler validate "$dmg"
+  run spctl -a -vvv "$app"
+fi
 
 if [ "$dry" = 1 ]; then
   echo "+ write $tmp/SHA256SUMS from the downloaded files and $name"
