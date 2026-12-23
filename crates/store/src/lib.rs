@@ -11,8 +11,8 @@ pub use content::{
     ConfirmRecord, ContextElementRecord, ElementOptionRecord, ElementRecord, ElementValue,
 };
 pub use records::{
-    BotRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord, ReactionRecord,
-    SectionRecord, ThumbRecord, UserRecord, WorkspaceRecord,
+    BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
+    ReactionRecord, SectionRecord, ThumbRecord, UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};

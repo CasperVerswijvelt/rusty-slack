@@ -15,13 +15,13 @@ pub struct ImageFold {
     pub first: usize,
 }
 
-/// The title line for the image files (those with an inline preview) among `files`; `None`
+/// The title line for the image files (those with an inline preview, clips aside) among `files`; `None`
 /// without one.
 pub fn image_fold(files: &[FileRow]) -> Option<ImageFold> {
     let mut images = files
         .iter()
         .enumerate()
-        .filter(|(_, f)| f.preview.is_some());
+        .filter(|(_, f)| f.preview.is_some() && f.clip.is_none());
     let (first, f) = images.next()?;
     let more = images.count();
     let title = if more == 0 {

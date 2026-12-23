@@ -6,6 +6,7 @@ pub mod autocomplete;
 mod background;
 mod bookmarks;
 mod channels;
+pub mod clip;
 mod compose;
 mod custom_emoji;
 mod day_chip;
@@ -77,6 +78,7 @@ pub use channels::{
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
     validate_channel_name,
 };
+pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };

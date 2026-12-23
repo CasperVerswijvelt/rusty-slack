@@ -289,6 +289,7 @@ fn file(full: Option<FullImage>) -> FileRow {
         preview: None,
         full,
         permalink: Some("https://w.slack.com/files/U1/F1/cat.png".into()),
+        clip: None,
     }
 }
 
@@ -336,6 +337,7 @@ fn record() -> FileRecord {
         original_w: Some(1600),
         original_h: Some(1200),
         permalink: None,
+        clip: Default::default(),
     }
 }
 

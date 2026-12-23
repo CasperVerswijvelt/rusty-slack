@@ -1,0 +1,154 @@
+use super::*;
+use slack_store::{ClipRecord, FileRecord, ThumbRecord};
+
+fn record(mime: &str, filetype: &str) -> FileRecord {
+    let text = |s: &str| Some(s.to_string()).filter(|s| !s.is_empty());
+    FileRecord {
+        id: "F1".into(),
+        mimetype: text(mime),
+        filetype: text(filetype),
+        url_private: Some("https://files/plain".into()),
+        url_private_download: Some("https://files/download".into()),
+        ..FileRecord::default()
+    }
+}
+
+fn row(f: &FileRecord) -> Option<ClipRow> {
+    crate::view::file_row(f).clip
+}
+
+#[test]
+fn video_url_falls_back() {
+    let mut f = record("video/quicktime", "mov");
+    f.clip.mp4 = Some("https://files/a.mp4".into());
+    f.clip.mp4_low = Some("https://files/low.mp4".into());
+    f.clip.aac = Some("https://files/a.aac".into());
+    let url = |f: &FileRecord| clip_url(ClipKind::Video, f).map(str::to_owned);
+    assert_eq!(url(&f).as_deref(), Some("https://files/a.mp4"));
+    f.clip.mp4 = None;
+    assert_eq!(url(&f).as_deref(), Some("https://files/low.mp4"));
+    f.clip.mp4_low = None;
+    assert_eq!(url(&f).as_deref(), Some("https://files/download"));
+    f.url_private_download = None;
+    assert_eq!(url(&f).as_deref(), Some("https://files/plain"));
+    f.url_private = None;
+    assert_eq!(url(&f), None);
+}
+
+#[test]
+fn audio_url_falls_back() {
+    let mut f = record("audio/mp4", "m4a");
+    f.clip.mp4 = Some("https://files/a.mp4".into());
+    f.clip.aac = Some("https://files/a.aac".into());
+    assert_eq!(clip_url(ClipKind::Audio, &f), Some("https://files/a.aac"));
+    f.clip.aac = None;
+    assert_eq!(
+        clip_url(ClipKind::Audio, &f),
+        Some("https://files/download")
+    );
+}
+
+#[test]
+fn clip_kind_from_subtype_then_mimetype() {
+    let kind = |subtype: Option<&str>, mime: &str, filetype: &str| {
+        let mut f = record(mime, filetype);
+        f.clip.subtype = subtype.map(Into::into);
+        row(&f).map(|c| c.kind)
+    };
+    let (video, audio) = (Some(ClipKind::Video), Some(ClipKind::Audio));
+    assert_eq!(kind(Some("slack_audio"), "video/quicktime", "mov"), audio);
+    assert_eq!(kind(Some("slack_video"), "audio/webm", "webm"), video);
+    assert_eq!(kind(Some("other"), "video/mp4", "mp3"), video);
+    assert_eq!(kind(None, "audio/mpeg", "mp4"), audio);
+    assert_eq!(kind(None, "", "mov"), video);
+    assert_eq!(kind(None, "application/octet-stream", "mp3"), audio);
+    assert_eq!(kind(None, "", "zip"), None);
+}
+
+#[test]
+fn an_image_or_pdf_is_no_clip() {
+    let mut gif = record("image/gif", "gif");
+    gif.clip.mp4 = Some("https://files/a.mp4".into());
+    assert_eq!(row(&gif), None);
+    assert_eq!(row(&record("image/png", "png")), None);
+    assert_eq!(row(&record("application/pdf", "pdf")), None);
+}
+
+#[test]
+fn a_clip_row_has_its_length_wave_and_size() {
+    let mut f = record("audio/mp4", "m4a");
+    f.size = Some(2048);
+    f.clip.duration_ms = Some(12_500);
+    f.clip.wave = vec![1, 2, 3];
+    let c = row(&f).unwrap();
+    assert_eq!((c.duration, c.size), (Some(12.5), Some(2048)));
+    assert_eq!(c.wave, Some(vec![1, 2, 3]));
+    assert_eq!(c.poster, None);
+    for odd in [0, u64::MAX, 25 * 3600 * 1000] {
+        f.clip.duration_ms = Some(odd);
+        assert_eq!(row(&f).unwrap().duration, None, "{odd}");
+    }
+    f.clip.wave = Vec::new();
+    assert_eq!(row(&f).unwrap().wave, None);
+}
+
+#[test]
+fn a_video_poster_is_its_frame_else_a_thumbnail() {
+    let mut f = record("video/mp4", "mp4");
+    f.thumbs = [360, 720]
+        .map(|size| ThumbRecord {
+            size,
+            url: format!("https://files/t{size}"),
+            w: None,
+            h: None,
+        })
+        .into();
+    f.clip = ClipRecord {
+        thumb_video: Some("https://files/frame".into()),
+        thumb_video_w: Some(1280),
+        thumb_video_h: Some(720),
+        ..ClipRecord::default()
+    };
+    let poster = |f: &FileRecord| {
+        let p = row(f).unwrap().poster.unwrap();
+        (p.key.0, p.display_w, p.display_h)
+    };
+    assert_eq!(poster(&f), ("https://files/frame".into(), 288, 162));
+    // The video's own size wins over the frame's.
+    (f.original_w, f.original_h) = (Some(100), Some(200));
+    assert_eq!(poster(&f), ("https://files/frame".into(), 100, 200));
+    f.clip.thumb_video = None;
+    (f.original_w, f.original_h) = (None, None);
+    (f.clip.thumb_video_w, f.clip.thumb_video_h) = (None, None);
+    assert_eq!(poster(&f), ("https://files/t720".into(), 288, 162));
+    f.thumbs = Vec::new();
+    assert_eq!(row(&f).unwrap().poster, None);
+    let file = crate::view::file_row(&f);
+    assert!(file.preview.is_none() && file.full.is_none());
+}
+
+#[test]
+fn wave_bars_keep_peaks_and_handle_none_or_empty() {
+    assert_eq!(wave_bars(&[0, 100, 10, 50], 2), vec![1.0, 0.5]);
+    assert_eq!(wave_bars(&[25, 50], 4), vec![0.5, 0.5, 1.0, 1.0]);
+    assert_eq!(wave_bars(&[0, 0, 0], 2), vec![0.0, 0.0]);
+    assert!(wave_bars(&[], 4).is_empty());
+    assert!(wave_bars(&[1, 2], 0).is_empty());
+}
+
+#[test]
+fn time_label_formats() {
+    assert_eq!(time_label(0.0), "0:00");
+    assert_eq!(time_label(12.9), "0:12");
+    assert_eq!(time_label(64.0), "1:04");
+    assert_eq!(time_label(3723.0), "1:02:03");
+    assert_eq!(time_label(-3.0), "0:00");
+    assert_eq!(time_label(f64::NAN), "0:00");
+}
+
+#[test]
+fn speed_cycles() {
+    assert_eq!(next_speed(1.0), 1.5);
+    assert_eq!(next_speed(1.5), 2.0);
+    assert_eq!(next_speed(2.0), 1.0);
+}

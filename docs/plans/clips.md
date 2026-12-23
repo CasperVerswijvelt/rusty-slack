@@ -17,7 +17,7 @@ Approved look: commit 8e1e011 (worktree `clips-mockup`, `crates/app/src/ui/clips
 
 ## Tasks
 
-### [ ] 1. A file knows it is a clip (slack-api, store, core)
+### [x] 1. A file knows it is a clip (slack-api, store, core)
 
 - `slack_api::File` gets optional `subtype, mp4, mp4_low, aac, duration_ms, audio_wave_samples, thumb_video, thumb_video_w, thumb_video_h`. A field with an unexpected type or shape must not fail the message: it reads as absent (new lenient string and list readers beside the number one).
 - `FileRecord` stores what is needed as serde defaults. Bump the store `VERSION` to 20 so cached rows are fetched again.
