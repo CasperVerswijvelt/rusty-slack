@@ -77,7 +77,7 @@ pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 pub use toast::Toast;
@@ -343,6 +343,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
+    /// Ids of the conversations that can be opened, in the sidebar or not.
+    pub conversations: Arc<HashSet<String>>,
 }
 
 /// What a workspace's rail tile shows besides its icon.
@@ -355,6 +357,11 @@ pub struct RailBadge {
 }
 
 impl ViewState {
+    /// Conversation `id` can be opened: you are in it, or visiting it.
+    pub fn has_conversation(&self, id: &str) -> bool {
+        self.conversations.contains(id)
+    }
+
     /// What was typed in the refused edit of message `ts`, if one is kept.
     pub fn failed_edit(&self, channel: &str, ts: &str) -> Option<&crate::failed_edits::FailedEdit> {
         let mut kept = self.failed_edits.iter();

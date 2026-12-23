@@ -308,6 +308,7 @@ impl Model {
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),
+            conversations: Arc::new(known.into_ids()),
             view,
             side,
             top_items,

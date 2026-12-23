@@ -147,8 +147,30 @@ impl State {
     /// Turns recording on, on `devices`, keeping files in `dir`. What earlier runs left there is
     /// read first, off this thread.
     pub fn set_recording(&mut self, devices: Box<dyn Devices>, dir: PathBuf) {
+        self.record_on(devices, dir, || {});
+    }
+
+    /// [`State::set_recording`] whose reading waits until `go` is sent to or dropped.
+    #[cfg(feature = "test-support")]
+    pub fn set_recording_held(
+        &mut self,
+        devices: Box<dyn Devices>,
+        dir: PathBuf,
+        go: std::sync::mpsc::Receiver<()>,
+    ) {
+        self.record_on(devices, dir, move || {
+            let _ = go.recv();
+        });
+    }
+
+    fn record_on(
+        &mut self,
+        devices: Box<dyn Devices>,
+        dir: PathBuf,
+        before: impl FnOnce() + Send + 'static,
+    ) {
         let store = RecordingStore::new(dir.clone());
-        let restoring = Some(kept::restore(dir.clone(), self.record_wake()));
+        let restoring = Some(kept::restore(dir.clone(), before, self.record_wake()));
         self.recordings.kit = Some(Kit {
             devices,
             dir,

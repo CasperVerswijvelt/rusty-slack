@@ -583,6 +583,7 @@ fn view_of(team: &str, status: crate::Status) -> crate::ViewState {
         team_id: team.into(),
         workspace_name: format!("Team {team}"),
         status,
+        conversations: std::sync::Arc::new(["C1".to_string()].into()),
         ..Default::default()
     }
 }
@@ -608,10 +609,15 @@ fn the_launch_message_waits_and_counts_what_is_signed_in() {
     // One that went meanwhile is not counted, nor is a workspace that is signed out.
     r.step("a", RecordEvent::Discard);
     let other = view_of("T2", Ready);
-    let (text, at) = r
+    let (text, toast) = r
         .take_launch_message(&ready, &[&ready, &other, &out])
         .unwrap();
-    assert_eq!(at, Some(of("c", "T2").target), "the newest");
+    let newest = of("c", "T2").target;
+    let open = crate::Command::ShowOpenToast {
+        text: text.clone(),
+        target: newest,
+    };
+    assert_eq!(toast, open, "the newest");
     assert!(
         text.contains("(Team T2)") && text.contains(" 1 more"),
         "{text}"
@@ -630,8 +636,13 @@ fn a_message_names_the_thread_and_among_several_the_workspace() {
     let mut here = view_of("T1", Ready);
     here.pill_names = std::sync::Arc::new(names);
     let (other, out) = (view_of("T2", Ready), view_of("T3", NoSession));
-    let said = |views: &[&crate::ViewState], composer| {
-        send_failed_message(views, &target(composer), "It is empty.")
+    let said = |views: &[&crate::ViewState], composer| match send_failed_toast(
+        views,
+        target(composer),
+        "It is empty.",
+    ) {
+        crate::Command::ShowOpenToast { text, .. } => text,
+        other => panic!("{other:?}"),
     };
     let failed = "Couldn't send the recording in";
     assert_eq!(
@@ -646,4 +657,42 @@ fn a_message_names_the_thread_and_among_several_the_workspace() {
         said(&[&here, &other], "C1:1.5"),
         format!("{failed} a thread in #design (Team T1). It is empty.")
     );
+}
+
+#[test]
+fn open_is_offered_only_where_the_conversation_can_be_opened() {
+    use crate::Command::{ShowOpenToast, ShowToast};
+    let view = view_of("T1", crate::Status::Ready);
+    // Left or removed, its thread, and a workspace that is gone.
+    let mut gone = target("C1");
+    gone.team = "T9".into();
+    for (target, opens) in [
+        (target("C1"), true),
+        (target("C1:1.5"), true),
+        (target("C2"), false),
+        (target("C2:1.5"), false),
+        (gone, false),
+    ] {
+        let toast = send_failed_toast(&[&view], target.clone(), "It is empty.");
+        match toast {
+            ShowOpenToast { target: at, .. } => assert!(opens && at == target, "{target:?}"),
+            ShowToast { .. } => assert!(!opens, "{target:?}"),
+            other => panic!("{other:?}"),
+        }
+        if target.team != view.team_id {
+            continue;
+        }
+        let mut r = Records::default();
+        r.restore_all(Restored {
+            entries: vec![entry("a", &target.composer)],
+            unread: false,
+        });
+        let (text, toast) = r.take_launch_message(&view, &[&view]).unwrap();
+        let expected = if opens {
+            ShowOpenToast { text, target }
+        } else {
+            ShowToast { text }
+        };
+        assert_eq!(toast, expected);
+    }
 }

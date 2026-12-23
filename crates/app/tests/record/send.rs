@@ -237,10 +237,11 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
     spoil(&dir);
     enter(&mut rt);
     click(&mut rt, other);
-    wait(&mut rt, "the other channel", |s| {
+    support::wait_state(&mut rt.state, "the other channel", |s| {
         s.view_state().selected.as_deref() == Some(other)
             && !s.view_state().recordings_sent.is_empty()
     });
+    see_toast(&mut rt);
     assert!(!has_key(&rt, PREVIEW) && !rt.state.composer_text().contains("notes"));
     // Its card is not on screen: a toast says it, and goes there.
     let all = toasts(&rt);
@@ -249,7 +250,6 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
         all[0].contains('#') && all[0].ends_with(EMPTY_WHY),
         "{all:?}"
     );
-    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
     click(&mut rt, "toast-undo");
     wait(&mut rt, "back", |s| {
         s.view_state().selected.as_deref() == Some(home.as_str())
@@ -277,7 +277,9 @@ fn quit_during_send_restores_the_preview() {
     record(&mut rt);
     click(&mut rt, SEND);
     assert!(has_text(&rt, SENDING));
-    rt.update(ui::on_quit);
+    // `on_quit` would take the demo's answer, which is there or not by chance: the window closes
+    // and the app ends without one.
+    rt.update(ui::on_close);
     drop(rt);
     let mut rt = rig_on(demo_state(), Box::new(FakeDevices::default()), &dir);
     settle(&mut rt);

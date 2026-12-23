@@ -9,6 +9,7 @@ use slack_core::Status;
 #[cfg(unix)]
 use slack_core::record::NOT_DELETED;
 use slack_core::record::{RecordKind, RecordTarget, RecordingStore, SignOutNote};
+use std::sync::mpsc::{Sender, channel};
 
 const SIGN_OUT: &str = "sign-out-confirm-signout";
 
@@ -36,6 +37,16 @@ fn holds(dir: &Path, id: &str) -> bool {
 
 fn start(state: State, dir: &Path) -> Runtime<State> {
     rig_on(state, Box::new(FakeDevices::default()), dir)
+}
+
+/// As [`start`], up to the launch message.
+fn start_to_toast(mut state: State, dir: &Path) -> Runtime<State> {
+    set_recording(&mut state, Box::new(FakeDevices::default()), dir);
+    let mut rt = launch(state, true);
+    rt.poll = Some(ui::poll);
+    see_toast(&mut rt);
+    ready(&mut rt);
+    rt
 }
 
 pub fn two_workspaces() -> State {
@@ -81,44 +92,38 @@ fn a_restart_shows_the_preview_again() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
 }
 
-/// A state whose restore waits in the returned pipe until something is written there.
-#[cfg(unix)]
-fn stuck() -> (Runtime<State>, PathBuf) {
-    let dir = temp_dir();
-    fs::create_dir_all(&dir).unwrap();
-    let pipe = dir.join("0-pipe.json");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+/// A state whose restore waits until the returned sender is dropped.
+fn stuck() -> (Runtime<State>, Sender<()>) {
+    let (hold, go) = channel();
     let mut state = demo_state();
-    set_recording(&mut state, Box::new(FakeDevices::default()), &dir);
+    state.set_recording_held(Box::new(FakeDevices::default()), temp_dir(), go);
+    state.set_recording_supported(true);
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
     wait(&mut rt, "the channel", |s| {
         !s.view_state().messages.is_empty()
     });
-    (rt, pipe)
+    (rt, hold)
 }
 
-#[cfg(unix)]
 #[test]
 fn restore_runs_off_the_ui_thread() {
     // The window came up and loaded its channel while the folder is still being read.
-    let (mut rt, pipe) = stuck();
+    let (mut rt, hold) = stuck();
     assert!(!rt.state.recordings_restored());
-    fs::write(&pipe, b"").unwrap();
+    drop(hold);
     ready(&mut rt);
     assert!(toasts(&rt).is_empty());
 }
 
-#[cfg(unix)]
 #[test]
 fn recording_is_off_until_restore_is_done() {
-    let (mut rt, pipe) = stuck();
+    let (mut rt, hold) = stuck();
     assert!(disabled(&rt, MIC));
     click(&mut rt, "composer-plus");
     assert!(disabled(&rt, "record-audio"));
     esc(&mut rt);
-    fs::write(&pipe, b"").unwrap();
+    drop(hold);
     ready(&mut rt);
     click(&mut rt, MIC);
     assert!(has_key(&rt, STOP));
@@ -131,11 +136,9 @@ fn a_failed_restore_says_so_and_recording_works() {
     let dir = temp_dir();
     let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     mode(&dir, 0o300);
-    let mut rt = start(demo_state(), &dir);
-    settle(&mut rt);
+    let mut rt = start_to_toast(demo_state(), &dir);
     let said = "Couldn't read your unsent recordings. They are kept.";
     assert_eq!(toasts(&rt), [said]);
-    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
     assert!(has_text(&rt, said));
     click(&mut rt, MIC);
     assert!(has_key(&rt, STOP));
@@ -168,12 +171,13 @@ fn one_launch_message_names_the_conversation() {
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
     let mut spoken = heard(&mut rt, 0.1);
-    support::wait_state(&mut rt.state, "the toast", |s| {
+    support::wait_state(&mut rt.state, "the recordings", |s| {
         s.recordings_restored() && s.view_state().status == Status::Ready
     });
     rt.invalidate();
+    spoken.extend(heard(&mut rt, 0.05));
+    see_toast(&mut rt);
     spoken.extend(heard(&mut rt, 1.0));
-    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
     let said = "Unsent recordings in a thread in #general and 2 more";
     assert!(has_text(&rt, said));
     assert_eq!(spoken, [said]);
@@ -185,12 +189,7 @@ fn one_launch_message_names_the_conversation() {
 fn the_launch_message_opens_its_composer() {
     let dir = temp_dir();
     leave(&dir, "TDEMO2", "CNWLGEN:1.5", 1, Some(4.0));
-    let mut rt = start(two_workspaces(), &dir);
-    wait(&mut rt, "the second workspace", |s| {
-        let second = s.view_in("TDEMO2");
-        second.is_some_and(|v| v.status == Status::Ready)
-    });
-    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    let mut rt = start_to_toast(two_workspaces(), &dir);
     let name = rt.state.view_in("TDEMO2").unwrap().workspace_name.clone();
     assert!(
         toasts(&rt)[0].ends_with(&format!(" ({name})")),
@@ -424,9 +423,6 @@ fn a_delete_that_fails_says_so_and_keeps_the_card() {
     let dir = temp_dir();
     let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     let mut rt = start(demo_state(), &dir);
-    wait(&mut rt, "the launch message", |s| {
-        s.view_state().toast.is_some()
-    });
     said(&mut rt);
     mode(&dir, 0o500);
     click(&mut rt, BIN);

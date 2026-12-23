@@ -15,7 +15,7 @@ use slack_api::Presence;
 use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
 
-/// Ids of the conversations that exist.
+/// Ids of the conversations that exist, and whether a search page does.
 pub(crate) struct Known(std::collections::HashSet<String>, bool);
 
 impl Known {
@@ -31,6 +31,10 @@ impl Known {
     /// Whether conversation `id` can still be opened.
     pub(crate) fn has(&self, id: &str) -> bool {
         self.0.contains(id)
+    }
+
+    pub(crate) fn into_ids(self) -> std::collections::HashSet<String> {
+        self.0
     }
 }
 

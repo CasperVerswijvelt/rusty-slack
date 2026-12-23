@@ -5,7 +5,7 @@ mod notice;
 mod store;
 mod view;
 
-pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, send_failed_message};
+pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, send_failed_toast};
 pub(crate) use store::recorded_at;
 pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{

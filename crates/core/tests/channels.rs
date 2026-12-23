@@ -546,6 +546,7 @@ async fn join_then_joined_event_is_idempotent() {
 async fn leave_removes_row_selects_next() {
     let r = start().await;
     r.open("C1").await;
+    assert!(r.core.view().has_conversation("C1"));
     r.send(Command::Leave {
         channel: "C1".into(),
     });
@@ -553,6 +554,7 @@ async fn leave_removes_row_selects_next() {
         .until(|v| !rows(v).contains(&"C1".to_string()) && v.selected.as_deref() == Some("C2"))
         .await;
     assert!(v.toast.is_none());
+    assert!(!v.has_conversation("C1") && v.has_conversation("C2"));
     r.settle().await;
     assert_eq!(*r.s.leaves.lock().unwrap(), ["C1"]);
     // The realtime echo changes nothing more.

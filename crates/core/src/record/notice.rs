@@ -2,7 +2,7 @@
 //! delete that failed. The texts name conversations: never log them.
 
 use super::{Record, RecordTarget, Records};
-use crate::{Status, ViewState};
+use crate::{Command, Status, ViewState};
 
 pub const NOT_DELETED: &str = "Couldn't delete the recording. Try again.";
 pub const SENT_NOT_DELETED: &str = "The recording was sent, but couldn't be deleted here.";
@@ -69,23 +69,35 @@ fn place(views: &[&ViewState], target: &RecordTarget) -> String {
     place
 }
 
-/// Said when the send of the recording of `target` failed with `why` while its message box was
-/// not on screen.
-pub fn send_failed_message(views: &[&ViewState], target: &RecordTarget, why: &str) -> String {
-    let place = place(views, target);
-    format!("Couldn't send the recording in {place}. {why}")
+/// The toast saying `text` of the composer of `target`. It offers "Open" only where that
+/// conversation can still be opened: not one you left or were removed from.
+fn toast(views: &[&ViewState], target: RecordTarget, text: String) -> Command {
+    let view = views.iter().find(|v| v.team_id == target.team);
+    if view.is_some_and(|v| v.has_conversation(target.channel())) {
+        Command::ShowOpenToast { text, target }
+    } else {
+        Command::ShowToast { text }
+    }
+}
+
+/// The toast for a send of the recording of `target` that failed with `why` while its message
+/// box was not on screen.
+pub fn send_failed_toast(views: &[&ViewState], target: RecordTarget, why: &str) -> Command {
+    let place = place(views, &target);
+    let text = format!("Couldn't send the recording in {place}. {why}");
+    toast(views, target, text)
 }
 
 impl Records {
     /// The launch message, once the conversations of the workspaces it speaks of are loaded.
     /// `active` is the view on screen, `views` are all. A workspace that is not signed in is not
-    /// waited for or counted: its recordings are named after the sign-in. With it comes the
-    /// composer it names.
+    /// waited for or counted: its recordings are named after the sign-in. With it comes its
+    /// toast.
     pub fn take_launch_message(
         &mut self,
         active: &ViewState,
         views: &[&ViewState],
-    ) -> Option<(String, Option<RecordTarget>)> {
+    ) -> Option<(String, Command)> {
         if self.unnamed.is_empty() && !self.unread {
             return None;
         }
@@ -111,6 +123,10 @@ impl Records {
         let named: Vec<String> = here.iter().map(|(r, _)| r.id.clone()).collect();
         self.unnamed.retain(|id| !named.contains(id));
         self.unread = false;
-        Some((text, newest))
+        let command = match newest {
+            Some(target) => toast(views, target, text.clone()),
+            None => Command::ShowToast { text: text.clone() },
+        };
+        Some((text, command))
     }
 }

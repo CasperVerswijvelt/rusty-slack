@@ -5,9 +5,7 @@
 use super::super::State;
 use super::super::motion::Motion;
 use rune::{LiveRegion, Tx};
-use slack_core::record::{
-    RecordTarget, RecordingStore, Restored, SignOutNote, send_failed_message,
-};
+use slack_core::record::{RecordTarget, RecordingStore, Restored, SignOutNote, send_failed_toast};
 use slack_core::{Command, ViewState};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,11 +13,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// Where the restore puts what it found.
 pub(super) type Restoring = Arc<Mutex<Option<Restored>>>;
 
-/// Reads the recordings of `dir` on a thread of its own, then calls `wake`.
-pub(super) fn restore(dir: PathBuf, wake: impl FnOnce() + Send + 'static) -> Restoring {
+/// Reads the recordings of `dir` on a thread of its own, after `before` there, then calls `wake`.
+pub(super) fn restore(
+    dir: PathBuf,
+    before: impl FnOnce() + Send + 'static,
+    wake: impl FnOnce() + Send + 'static,
+) -> Restoring {
     let slot = Restoring::default();
     let out = slot.clone();
     let read = move || {
+        before();
         let found = RecordingStore::new(dir).restore();
         *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
         wake();
@@ -74,13 +77,9 @@ impl State {
         };
         let views: Vec<&ViewState> = self.workspaces.iter().map(|w| &*w.ui.view).collect();
         let records = &mut self.recordings.records;
-        match records.take_launch_message(&active.ui.view, &views) {
-            Some((text, Some(target))) => {
-                tx.announce(text.clone(), LiveRegion::Polite);
-                self.command(Command::ShowOpenToast { text, target });
-            }
-            Some((text, None)) => self.tell(&text, tx),
-            None => {}
+        if let Some((text, toast)) = records.take_launch_message(&active.ui.view, &views) {
+            tx.announce(text, LiveRegion::Polite);
+            self.command(toast);
         }
     }
 
@@ -88,8 +87,8 @@ impl State {
     /// card is not on screen.
     pub(super) fn toast_failed_send(&mut self, target: RecordTarget, why: &str) {
         let views: Vec<&ViewState> = self.workspaces.iter().map(|w| &*w.ui.view).collect();
-        let text = send_failed_message(&views, &target, why);
-        self.command(Command::ShowOpenToast { text, target });
+        let toast = send_failed_toast(&views, target, why);
+        self.command(toast);
     }
 
     /// The toast's "Open": the composer of `target`, in its workspace.

@@ -14,14 +14,14 @@ mod support;
 use devices::Denied;
 use rune::{FakeMicrophone, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::{self, Devices, FakeDevices, State, theme::THREAD_MIN_W};
-use slack_core::Command;
 use slack_core::record::{UNSUPPORTED_HELP, VIDEO_HELP};
+use slack_core::{Command, Status};
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::{
     count, demo_state, focused_key, has_key, has_text, info, launch, press, settle, step,
     type_text, wait,
@@ -64,8 +64,24 @@ fn rig_on(mut state: State, devices: Box<dyn Devices>, dir: &Path) -> Runtime<St
 
 fn ready(rt: &mut Runtime<State>) {
     wait(rt, "the channel and the recordings", |s| {
-        !s.view_state().messages.is_empty() && s.recordings_restored()
+        let v = s.view_state();
+        !v.messages.is_empty() && v.status == Status::Ready && s.recordings_restored()
     });
+}
+
+/// Draws frames until core's toast shows. Core clears it after seconds of real time, so each
+/// frame looks for it: a second of frames on a busy machine could miss it.
+fn see_toast(rt: &mut Runtime<State>) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while rt.state.view_state().toast.is_none() {
+        assert!(Instant::now() < deadline, "no toast");
+        rt.invalidate();
+        step(rt, 0.0);
+        std::thread::sleep(Duration::from_millis(1));
+        rt.state.refresh();
+    }
+    rt.invalidate();
+    settle(rt);
 }
 
 /// A folder that is not there yet.
@@ -281,7 +297,8 @@ fn enter(rt: &mut Runtime<State>) {
 fn open_thread(rt: &mut Runtime<State>) {
     rt.click("CDEMOGEN");
     wait(rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+        let v = s.view_state();
+        v.selected.as_deref() == Some("CDEMOGEN") && v.messages.iter().any(|m| m.reply_count > 0)
     });
     let messages = &rt.state.view_state().messages;
     let root = messages.iter().find(|m| m.reply_count > 0);
