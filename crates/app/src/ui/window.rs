@@ -79,7 +79,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.window_title = title;
     }
     s.apply_edit_reveal(tx);
-    super::day_jump::poll(s, clock, tx)
+    let clip_moved = s.clip_poll(clock, tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved
 }
 
 impl State {
@@ -112,6 +113,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
     motion::Motion::sync(cx);
+    s.hoverless.set(cx.hover_none());
     let t = Theme::themed(
         dark,
         contrast,
@@ -287,6 +289,7 @@ fn main_window(
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(menu::view(s, t))
             .chain(day_jump::calendar(s, t, dark))
+            .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))
             .chain(profile::popover(s, t, window_h))

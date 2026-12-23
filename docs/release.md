@@ -33,6 +33,7 @@ The AppImage and the tar.gz are built on Ubuntu 22.04 (needs glibc 2.35 or newer
 - glibc, libgcc, libdbus, the Vulkan loader (`libvulkan1`) and a Vulkan driver (a GPU driver or Mesa `mesa-vulkan-drivers`).
 - WebKitGTK 4.1 and GTK 3, for sign-in only (the app itself starts without them): Debian and Ubuntu `libwebkit2gtk-4.1-0`, Fedora `webkit2gtk4.1`, Arch `webkit2gtk-4.1`. Without it the sign-in button says which package to install.
 - `libxkbcommon-x11-0` on an X11 session, a Secret Service keyring and an emoji font, as for the archive.
+- Optional, to play clips (also for the archive): GStreamer 1.0 (libgstreamer-1.0, libgstapp-1.0, libgstvideo-1.0) with the gst-plugins-base, gst-plugins-good, gst-plugins-bad and gst-libav plugins; distributions name the packages differently. It is loaded at run time: without it a clip shows "Can't play this here".
 
 WebKitGTK is not bundled: it starts its helper processes from paths compiled into the library, so a copy inside an AppImage breaks, and it is large.
 

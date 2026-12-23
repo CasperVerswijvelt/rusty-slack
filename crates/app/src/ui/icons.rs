@@ -30,6 +30,33 @@ macro_rules! strip_icon {
 }
 
 line_icon!(
+    PLAY,
+    "rs-play",
+    r#"<path d="M8 5v14l11-7z" fill="currentColor"/>"#
+);
+line_icon!(PAUSE, "rs-pause", r#"<path d="M8 5v14M16 5v14"/>"#, "3.6");
+line_icon!(
+    SOUND,
+    "rs-sound",
+    r#"<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/>"#
+);
+line_icon!(
+    SOUND_OFF,
+    "rs-sound-off",
+    r#"<path d="M4 9v6h4l5 4V5L8 9zM16 9.5l5 5M21 9.5l-5 5"/>"#
+);
+line_icon!(
+    EXPAND,
+    "rs-expand",
+    r#"<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>"#
+);
+line_icon!(
+    SPINNER,
+    "rs-spinner",
+    r#"<path d="M12 3a9 9 0 1 1-9 9"/>"#,
+    "2.6"
+);
+line_icon!(
     HOME,
     "rs-home",
     r#"<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>"#

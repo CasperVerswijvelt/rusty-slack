@@ -618,6 +618,8 @@ fn reaction_with_a_long_unloaded_emoji_name_keeps_its_count() {
             },
             count: 7,
             mine: false,
+            who: String::new(),
+            unnamed: false,
         }];
     });
     frames(&mut rt);

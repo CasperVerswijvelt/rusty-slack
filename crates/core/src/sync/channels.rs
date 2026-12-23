@@ -4,7 +4,8 @@
 
 use super::full::sync_fresh;
 use super::new_message;
-use super::serve::{open_recorded, send_outgoing, user_message};
+use super::serve::{open_recorded, user_message};
+use super::writes::send_outgoing;
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
     ADD_PEOPLE_LIMIT, CreateChannelState, NameError, match_people, normalize_channel_name,

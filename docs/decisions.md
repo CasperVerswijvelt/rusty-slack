@@ -45,6 +45,7 @@
 - 2026-12-22 · The Mac menu bar icon is the app icon's hash as a template image: a dot with a clear ring for unread, a bigger one with the count beside it for mentions and direct messages · Casper's pick over a speech bubble: it matches the app icon; Windows and Linux keep the coloured app icon
 - 2026-12-22 · Cmd+K (Ctrl+K elsewhere) and the bar open one search menu that replaces the Jump to window: Cmd+K preselects the best conversation (Enter jumps), a click on the bar selects the first row (Enter searches), Cmd+K again or Esc closes it and gives the focus back; the bar shows the shortcut as a muted hint.
 - 2026-12-23 · Off macOS, Home and the More menu are Alt+1 and Alt+0 (macOS keeps Ctrl+1 and Ctrl+0) · Ctrl is the primary modifier there, so Ctrl+1 is workspace 1 and Ctrl+0 resets the zoom (#82)
+- 2026-12-23 · The reaction tooltip follows Slack, but without the white tile behind the emoji · Casper's call
 - 2026-12-23 · Lato Black is embedded too, for unread sidebar rows and sender names (by LanderN's PR #117) · weight 900 was measured on the official Linux client; about 0.7 MB more binary
 - 2026-12-23 · App dialogs get the approved mockup look · Casper approved it on the mockup
 - 2026-12-23 · Clips are recorded inside the message box, voice and video, Mac first · Casper's call; a camera library is an accepted cost
@@ -55,3 +56,4 @@
 - 2026-12-23 · Bundle id `be.casperverswijvelt.rustyslack` for every build from now on, signed or not (replaces `be.verswijvelt.rusty-slack`, which stays only as the single-instance name so that Windows and Linux builds notice an older one running) · Casper confirmed; changed before users grant permissions to a signed build
 - 2026-12-23 · The live test tool may create, read back with hidden text and delete one draft in Casper's self-DM · an unsent draft is otherwise never touched by it
 - 2026-12-23 · After /collapse, pictures that arrive later start folded too · the command keeps meaning what was asked
+- 2026-12-23 · A clip is downloaded on play into the media cache and played from disk, never streamed · Rune gets no URL and no cookie, and a replay needs no network; a clip over the 300 MiB cap does not play

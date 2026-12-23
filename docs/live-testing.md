@@ -479,6 +479,12 @@ shows: take the two newest messages with `files`, and note it.
 - `ratelimited`: a fetch got a 429 and `media` stopped there. Wait a minute and rerun.
 - `too_large`: the clip is over 25 MB. He records a shorter one.
 
+Then in the app, in a real window, on the same two clips (before A9 removes them):
+
+- A clip sent while rusty-slack is open: an `mp4`, `aac` or waveform that arrives late shows up in the
+  message and plays without a restart.
+- Memory: the agent runs `footprint rusty-slack` before playing, during, and 10 s after it stops.
+
 ### A6. Did it arrive (#70, agent, 1 min)
 
 **Say** first: "Reading the arrived test message and deleting it."

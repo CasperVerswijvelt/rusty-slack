@@ -128,6 +128,7 @@ fn image(id: &str, w: u32, h: u32, largest: u32) -> FileRecord {
         original_w: Some(w),
         original_h: Some(h),
         permalink: None,
+        clip: Default::default(),
     }
 }
 

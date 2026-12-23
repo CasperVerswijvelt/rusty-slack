@@ -40,6 +40,8 @@ fn runtime_at(pick: fn(usize) -> usize) -> (Runtime<State>, Rows) {
             },
             count: 2,
             mine: false,
+            who: String::new(),
+            unnamed: false,
         }];
         own = m.ts.clone();
         v.last_own_ts = Some(own.clone());

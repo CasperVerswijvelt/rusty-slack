@@ -58,6 +58,8 @@ pub struct WsUi {
     pub(super) edit_within: Option<super::format_strip::Field>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
+    /// The reaction pill under the pointer, for its tooltip.
+    pub(super) reaction_tip: Option<super::reaction_tip::Hovered>,
     /// The open popover menu (a message's More menu, later the row menus).
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
@@ -66,6 +68,8 @@ pub struct WsUi {
     pub(super) viewer: Option<slack_core::ImageViewer>,
     /// The message list the open viewer was opened from.
     pub(super) viewer_pane: Pane,
+    /// The root of the thread it was opened in, for a video in the thread pane.
+    pub(super) viewer_thread: Option<String>,
     /// The link dialog (Cmd+Shift+U), while open.
     pub(super) link_dialog: Option<link_dialog::LinkDialog>,
     /// Set while the open form is the create channel one.
@@ -200,10 +204,12 @@ impl WsUi {
             composer_within: None,
             edit_within: None,
             picker: None,
+            reaction_tip: None,
             menu: None,
             form: None,
             viewer: None,
             viewer_pane: Pane::Channel,
+            viewer_thread: None,
             link_dialog: None,
             creating: None,
             browser: None,
@@ -349,6 +355,10 @@ pub struct State {
     pub(super) tz: chrono_tz::Tz,
     /// Today in `tz`, as chips word their days: it moves at local midnight (`day_jump.rs`).
     pub(super) today: chrono::NaiveDate,
+    /// The one clip that plays, whichever workspace it is in (`clip_player.rs`).
+    pub(super) clips: super::clip_player::Clips,
+    /// The primary pointer cannot hover, as the last build of the window saw.
+    pub(super) hoverless: std::cell::Cell<bool>,
     /// The daily release check: `None` in the demo, tests and with the check off.
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
@@ -422,6 +432,7 @@ impl State {
     pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
         if !self.folded.remove(key) {
             self.folded.insert(key.to_string());
+            self.pause_folded_clip(key);
         }
         let ts = key.split('|').next().unwrap_or_default();
         // Only this row glides, as a saved toggle's does.
@@ -510,6 +521,8 @@ impl State {
             window_title: String::new(),
             tz,
             today: slack_core::today_in(tz),
+            clips: Default::default(),
+            hoverless: Default::default(),
             updates: None,
             force_contrast: false,
             min_screen: None,
@@ -577,6 +590,7 @@ impl State {
             Source::Demo { .. } => demo_downloads,
             _ => downloads_dir(),
         };
+        self.stop_clip();
         let core = Core::start(dir, source, tz, downloads, self.wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);

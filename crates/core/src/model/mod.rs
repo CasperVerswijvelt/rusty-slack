@@ -80,10 +80,15 @@ pub(crate) struct Model {
     pub recent_posts: VecDeque<(String, String)>,
     /// When a message last asked for a sync for a conversation the sidebar lacks, by id.
     pub unknown_synced: HashMap<String, Instant>,
+    /// Unnamed reactors a tooltip already asked for: in flight, or `users.info` could not
+    /// answer. Cleared on reconnect.
+    pub reactors_asked: HashSet<String>,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
     /// Where each `Done` download was saved. Only these paths are ever opened.
     pub download_paths: HashMap<String, std::path::PathBuf>,
+    /// The clip loading or ready to play.
+    pub clips: crate::media::Clips,
     /// The team's custom emoji, and a count bumped when the list changes.
     pub emoji: Arc<CustomEmoji>,
     pub emoji_gen: u64,

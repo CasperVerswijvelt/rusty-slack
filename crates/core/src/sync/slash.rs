@@ -1,7 +1,8 @@
 //! Running slash commands (T6): the built-ins with documented calls, the rest through
 //! `chat.command`; their replies and errors as ephemeral rows (D6, D7).
 
-use super::serve::{Ctx, send_outgoing};
+use super::serve::Ctx;
+use super::writes::send_outgoing;
 use super::{Command, channels, dnd, mute, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
