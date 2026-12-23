@@ -128,6 +128,33 @@ async fn rate_limited_thread_in_catch_up_stays_connected() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_gone_by_the_catch_up_says_so_without_an_error_banner() {
+    let (f, gw) = fake();
+    f.threads.lock().unwrap().insert(
+        A.into(),
+        thread_page((A, "one"), &[("1700000150.000100", "r1")]),
+    );
+    let gone = f.replies_gone.clone();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: A.into(),
+    });
+    r.until(|v| v.thread.as_ref().is_some_and(|t| t.rows.len() == 2))
+        .await;
+    gone.store(true, Ordering::SeqCst);
+    reconnect(&r).await;
+    let v = r.until(|v| v.toast.is_some()).await;
+    r.settle().await;
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't find that message. It may be deleted."
+    );
+    assert_eq!(r.core.view().status, Status::Ready);
+}
+
+#[tokio::test(start_paused = true)]
 async fn rate_limited_sync_in_catch_up_retries() {
     let (f, gw) = fake();
     let (calls, limits) = (f.calls.clone(), f.boot_limits.clone());

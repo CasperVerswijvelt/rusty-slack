@@ -107,9 +107,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
             return clickable(
                 b,
                 hover,
-                Some(move |_: &mut State, tx: &mut Tx| {
-                    let _ = tx.open_url(&link);
-                }),
+                Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&link, tx)),
             )
             .press_on_return();
         }

@@ -67,10 +67,10 @@ fn a_failed_thread_fetch_still_opens_the_pane() {
         channel: "D1".into(),
         ts: SECOND.into(),
     });
-    // The pane shows, and the failure is said (not swallowed).
-    let v = wait_for(&core, &rx, |v| {
-        v.thread.is_some() && matches!(v.status, Status::Error(_))
-    });
+    // The pane shows, and the failure is said (not swallowed): in a toast, as a deleted thread
+    // is nothing wrong with the workspace.
+    let v = wait_for(&core, &rx, |v| v.thread.is_some() && v.toast.is_some());
+    assert_eq!(v.status, Status::Ready);
     assert_eq!(v.thread.as_ref().unwrap().root_ts, SECOND);
 }
 

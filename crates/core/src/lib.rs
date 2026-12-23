@@ -24,6 +24,7 @@ mod header;
 mod image_fold;
 pub mod interact;
 mod jump;
+mod link_route;
 mod media;
 mod min_window;
 mod model;
@@ -70,6 +71,7 @@ mod view_sidebar;
 mod viewer;
 mod views;
 mod window;
+mod words;
 mod workspaces;
 
 pub use a11y::rail_tile_label;
@@ -108,6 +110,9 @@ pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
+};
+pub use link_route::{
+    LinkRoute, LinkWorkspace, channel_link, is_mention_link, route_link, user_link,
 };
 pub use media::{
     ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
@@ -198,6 +203,7 @@ pub use views::{
     ViewKind, ViewStatus,
 };
 pub use window::{DayScroll, HighlightPane};
+pub use words::word_at;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
     signed_in_count, tile_badge,
