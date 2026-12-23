@@ -18,6 +18,7 @@ mod due;
 mod emoji_names;
 mod failed_edits;
 mod files;
+mod follows;
 mod gifs;
 mod header;
 mod image_fold;

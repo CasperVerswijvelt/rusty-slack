@@ -62,6 +62,10 @@ pub struct Message {
     pub is_ephemeral: bool,
     /// Ids of the channels the message is pinned to.
     pub pinned_to: Vec<String>,
+    /// On a thread parent: whether you follow the thread. `None` when Slack does not say.
+    pub subscribed: Option<bool>,
+    /// On a reply: who wrote the thread's parent.
+    pub parent_user_id: Option<String>,
 }
 
 /// A file attached to a message. All but `id` may be missing; a number or
@@ -217,6 +221,10 @@ struct RawMessage {
     client_msg_id: Option<String>,
     #[serde(default, deserialize_with = "nullable")]
     is_ephemeral: bool,
+    #[serde(default)]
+    subscribed: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "lenient_str")]
+    parent_user_id: Option<String>,
 }
 
 impl From<RawMessage> for Message {
@@ -273,6 +281,8 @@ impl From<RawMessage> for Message {
             pinned_to: raw.pinned_to.as_ref().map(strs_of).unwrap_or_default(),
             client_msg_id: raw.client_msg_id.filter(|id| !id.is_empty()),
             is_ephemeral: raw.is_ephemeral,
+            subscribed: raw.subscribed.and_then(|v| v.as_bool()),
+            parent_user_id: raw.parent_user_id,
         }
     }
 }

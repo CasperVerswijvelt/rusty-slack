@@ -1,0 +1,42 @@
+//! Which threads you follow, as far as the app knows, in memory only: what Slack said
+//! (`subscribed`, `thread_subscribed`) and what your own replies and mentions prove. A thread
+//! nothing was said about is not followed, unless its parent is yours.
+
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(crate) struct Follows(HashMap<(String, String), bool>);
+
+impl Follows {
+    /// Slack said you follow thread `root` of `channel`, or do not. Also your own reply: it
+    /// follows the thread, also one you left.
+    pub fn set(&mut self, channel: &str, root: &str, followed: bool) {
+        self.0
+            .insert((channel.to_string(), root.to_string()), followed);
+    }
+
+    /// You were mentioned in the thread: followed, unless Slack said otherwise.
+    pub fn mentioned(&mut self, channel: &str, root: &str) {
+        self.0
+            .entry((channel.to_string(), root.to_string()))
+            .or_insert(true);
+    }
+
+    /// Takes what fetched or changed messages of `channel` say about their threads.
+    pub fn seen(&mut self, channel: &str, msgs: &[slack_api::Message]) {
+        for m in msgs {
+            if let Some(followed) = m.subscribed {
+                self.set(channel, &m.ts, followed);
+            }
+        }
+    }
+
+    /// Whether you follow the thread. `parent_is_yours`: the thread's parent is yours or
+    /// mentions you, which counts only while nothing else is known.
+    pub fn follows(&self, channel: &str, root: &str, parent_is_yours: bool) -> bool {
+        self.0
+            .get(&(channel.to_string(), root.to_string()))
+            .copied()
+            .unwrap_or(parent_is_yours)
+    }
+}

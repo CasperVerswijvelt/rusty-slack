@@ -1,0 +1,237 @@
+//! Replies of followed threads notify: every way of following, and every reason to stay quiet.
+
+use crate::realtime_support::*;
+use slack_api::{DndInfo, ThreadSummary, ThreadsView};
+use std::collections::BTreeMap;
+
+const ROOT: &str = "1700000100.000100";
+
+/// A thread-only reply from U2 to `ROOT`, whose parent `parent` wrote.
+fn answer(ts: &str, parent: &str, text: &str) -> Message {
+    Message {
+        parent_user_id: Some(parent.into()),
+        ..reply(ts, ROOT, "U2", text)
+    }
+}
+
+async fn bodies(r: &Run) -> Vec<String> {
+    r.settle().await;
+    let got = r.core.take_notifications();
+    got.into_iter().map(|n| n.body).collect()
+}
+
+fn subscribed(active: bool) -> Event {
+    Event::ThreadSubscription {
+        channel: "C2".into(),
+        thread_ts: ROOT.into(),
+        active,
+    }
+}
+
+async fn run() -> Run {
+    let (f, gw) = fake();
+    start(f, gw).await
+}
+
+/// What a reply in C2 raises after `before` ran.
+async fn after(before: Vec<Event>, parent: &str) -> Vec<String> {
+    let r = run().await;
+    for e in before {
+        r.event(e);
+    }
+    r.settle().await;
+    r.core.take_notifications();
+    r.event(new_message("C2", answer(D, parent, "answer")));
+    bodies(&r).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_thread_stays_silent() {
+    assert_eq!(after(vec![], "U1").await, [""; 0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn your_own_parent_notifies() {
+    assert_eq!(after(vec![], ME).await, ["Peer U2: answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn your_reply_from_another_client_follows() {
+    let own = new_message("C2", reply(C, ROOT, ME, "me too"));
+    assert_eq!(after(vec![own], "U1").await, ["Peer U2: answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_you_send_follows() {
+    let r = run().await;
+    r.send(Command::Send {
+        channel: "C2".into(),
+        thread_ts: Some(ROOT.into()),
+        text: "me too".into(),
+        broadcast: false,
+    });
+    r.settle().await;
+    r.event(new_message("C2", answer(D, "U1", "answer")));
+    assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mention_in_the_thread_follows() {
+    let at = new_message("C2", answer(C, "U1", "<@U0> look"));
+    assert_eq!(after(vec![at], "U1").await, ["Peer U2: answer"]);
+    let root = new_message("C2", msg(ROOT, "U1", "<@U0> look"));
+    assert_eq!(after(vec![root], "U1").await, ["Peer U2: answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_server_following_and_unfollowing_wins() {
+    assert_eq!(
+        after(vec![subscribed(true)], "U1").await,
+        ["Peer U2: answer"]
+    );
+    // Unfollowed: not even your own thread.
+    assert_eq!(after(vec![subscribed(false)], ME).await, [""; 0]);
+    // Replying again follows again.
+    let own = new_message("C2", reply(C, ROOT, ME, "back"));
+    assert_eq!(
+        after(vec![subscribed(false), own], "U1").await,
+        ["Peer U2: answer"]
+    );
+}
+
+fn parent(followed: bool) -> Message {
+    Message {
+        thread_ts: Some(ROOT.into()),
+        reply_count: 1,
+        subscribed: Some(followed),
+        ..msg(ROOT, "U1", "question")
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_parent_fetched_with_the_history_tells() {
+    let (f, gw) = fake();
+    f.history.lock().unwrap().insert(
+        "C2".into(),
+        HistoryPage {
+            messages: vec![parent(true)],
+            ..empty_page()
+        },
+    );
+    let r = start(f, gw).await;
+    r.open("C2", 1).await;
+    r.open("C1", 2).await;
+    r.event(new_message("C2", answer(D, "U1", "answer")));
+    assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_parent_fetched_with_the_replies_tells() {
+    let (f, gw) = fake();
+    f.threads.lock().unwrap().insert(
+        ROOT.into(),
+        HistoryPage {
+            messages: vec![parent(true)],
+            ..empty_page()
+        },
+    );
+    let r = start(f, gw).await;
+    r.send(Command::OpenThread {
+        channel: "C2".into(),
+        ts: ROOT.into(),
+    });
+    r.settle().await;
+    r.event(new_message("C2", answer(D, "U1", "answer")));
+    assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_threads_list_tells() {
+    let (f, gw) = fake();
+    *f.threads_page.lock().unwrap() = Some(ThreadsView {
+        threads: vec![ThreadSummary {
+            channel: "C2".into(),
+            root: parent(true),
+            last_read: None,
+            subscribed: true,
+            latest_replies: vec![],
+            unread_replies: None,
+        }],
+        has_more: false,
+        max_ts: None,
+        total_unread_replies: 0,
+        new_threads_count: 0,
+    });
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    let asked = || {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| *c == "threads")
+            .count()
+    };
+    assert_eq!(asked(), 0, "no call of its own");
+    r.send(Command::OpenView(ViewKind::Threads));
+    r.settle().await;
+    r.event(new_message("C2", answer(D, "U1", "answer")));
+    assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
+    assert_eq!(asked(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn muted_dnd_and_nothing_stay_silent() {
+    let (f, gw) = fake();
+    f.boot.lock().unwrap().muted =
+        BTreeMap::from([("muted_channels".to_string(), vec!["C2".to_string()])]);
+    let r = start(f, gw).await;
+    r.event(new_message("C2", answer(D, ME, "muted")));
+    assert_eq!(bodies(&r).await, [""; 0]);
+
+    let dnd = Event::DndUpdated(DndInfo {
+        snooze_enabled: true,
+        snooze_end: Some(4_000_000_000),
+        ..Default::default()
+    });
+    assert_eq!(after(vec![dnd], ME).await, [""; 0]);
+
+    for prefs in [
+        r#"{"global":{"global_desktop":"nothing"}}"#,
+        r#"{"channels":{"C2":{"desktop":"nothing"}}}"#,
+    ] {
+        let off = Event::PrefChange {
+            name: "all_notifications_prefs".into(),
+            value: prefs.into(),
+        };
+        assert_eq!(after(vec![off], ME).await, [""; 0], "{prefs}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_open_focused_thread_stays_silent() {
+    let r = run().await;
+    r.open("C1", 2).await;
+    r.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: A.into(),
+    });
+    r.settle().await;
+    let to_a = |ts: &str| Message {
+        parent_user_id: Some(ME.into()),
+        ..reply(ts, A, "U2", "here")
+    };
+    r.event(new_message("C1", to_a(C)));
+    assert_eq!(bodies(&r).await, [""; 0]);
+    r.send(Command::WindowFocus(false));
+    r.event(new_message("C1", to_a(D)));
+    assert_eq!(bodies(&r).await, ["Peer U2: here"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_redelivered_reply_notifies_once() {
+    let r = run().await;
+    r.event(new_message("C2", answer(D, ME, "answer")));
+    r.event(new_message("C2", answer(D, ME, "answer")));
+    assert_eq!(bodies(&r).await.len(), 1);
+}

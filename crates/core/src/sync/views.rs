@@ -222,6 +222,11 @@ async fn unread_group<S: SlackSource + 'static>(
             )
             .await?;
         let mut more = page.has_more;
+        ctx.model
+            .lock()
+            .unwrap()
+            .follows
+            .seen(&channel, &page.messages);
         let mut recs = records(&channel, page.messages);
         // The first after the cursor, or the newest without one.
         if recs.len() > UNREAD_MESSAGES {
@@ -355,6 +360,16 @@ async fn load_threads<S: SlackSource + 'static>(
             .threads
             .last()
             .and_then(|t| t.root.latest_reply.clone());
+        {
+            let mut m = ctx.model.lock().unwrap();
+            for t in &page.threads {
+                m.follows.set(
+                    &t.channel,
+                    t.root.thread_ts.as_ref().unwrap_or(&t.root.ts),
+                    t.subscribed,
+                );
+            }
+        }
         let mut all = Vec::new();
         let entries: Vec<_> = page
             .threads

@@ -6,3 +6,4 @@ mod catch_up;
 mod connection;
 mod messages;
 mod presence;
+mod threads;

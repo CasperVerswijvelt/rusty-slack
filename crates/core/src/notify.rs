@@ -64,6 +64,8 @@ pub(crate) struct NotifyCtx<'a> {
     pub now: i64,
     /// Do Not Disturb holds notifications.
     pub dnd: bool,
+    /// The message is a reply in a thread you follow.
+    pub followed: bool,
 }
 
 /// Whether `text` names you, a group you are in, `@channel`, `@here` or `@everyone`.
@@ -83,7 +85,8 @@ fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
 /// or global one): Everything notifies every message (in a channel, thread replies only as
 /// Mentions does); Mentions notifies direct messages and messages naming you, your groups or a
 /// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
-/// messages included (D10). Never your own, never the open conversation while the window has
+/// messages included (D10). A reply only in its thread also notifies when you follow the thread
+/// (not at the Nothing level). Never your own, never the open conversation while the window has
 /// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
     if ctx.muted || ctx.dnd || msg.user.as_deref() == Some(ctx.me) {
@@ -99,18 +102,22 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     let text = plain(&msg.text, ctx.names);
     let reply = msg.thread_ts.as_ref().is_some_and(|t| *t != msg.ts)
         && msg.subtype.as_deref() != Some("thread_broadcast");
+    let follows = reply && ctx.followed;
     let named =
         || mentions_you(&msg.text, ctx) || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty();
     let own = ctx.prefs.channels.get(&msg.channel).and_then(|c| c.desktop);
-    let level = match ctx.prefs.level(&msg.channel, kind) {
+    let chosen = ctx.prefs.level(&msg.channel, kind);
+    // Quiet for a conversation set to Nothing, though Slack still sends its mentions.
+    let follows = follows && chosen != Level::Nothing;
+    let level = match chosen {
         // Slack reads a conversation's own `nothing` as mentions; only the global one is silent.
         Level::Nothing if own.is_some() => Level::Mentions,
         l => l,
     };
     let wanted = match level {
         Level::Nothing => false,
-        Level::Everything => kind != ConversationKind::Channel || !reply || named(),
-        Level::Mentions => kind == ConversationKind::Im || named(),
+        Level::Everything => kind != ConversationKind::Channel || !reply || follows || named(),
+        Level::Mentions => kind == ConversationKind::Im || follows || named(),
     };
     if !wanted {
         return None;
@@ -266,6 +273,7 @@ mod tests {
                 groups: &[],
                 now: 0,
                 dnd: false,
+                followed: false,
             },
         )
     }

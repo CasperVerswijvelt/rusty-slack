@@ -112,6 +112,8 @@ pub(crate) struct Model {
     /// The (channel, ts) of the latest notified messages: a message delivered again (after a
     /// reconnect) does not notify twice.
     pub notified: VecDeque<(String, String)>,
+    /// The threads you follow, as far as known.
+    pub follows: crate::follows::Follows,
     /// Known presence by user id, from `presence_change` events.
     pub presence: HashMap<String, Presence>,
     /// The ids this connection's last `presence_sub` named; `None` until one is sent.
@@ -461,11 +463,19 @@ impl Users {
 /// Whether `text` (mrkdwn as Slack sends it) mentions `me` or everyone: `<@me>`,
 /// `<!channel>`, `<!here>` or `<!everyone>`, each also with a `|label`.
 pub(crate) fn mentions(text: &str, me: &str) -> bool {
+    mentions_user(text, me)
+        || text.split('<').skip(1).any(|t| {
+            let token = t.split(['>', '|']).next().unwrap_or("");
+            matches!(token, "!channel" | "!here" | "!everyone")
+        })
+}
+
+/// Whether `text` names `me`: not only `@channel`, `@here` or `@everyone`.
+pub(crate) fn mentions_user(text: &str, me: &str) -> bool {
     let user = format!("@{me}");
-    text.split('<').skip(1).any(|t| {
-        let token = t.split(['>', '|']).next().unwrap_or("");
-        token == user || matches!(token, "!channel" | "!here" | "!everyone")
-    })
+    text.split('<')
+        .skip(1)
+        .any(|t| t.split(['>', '|']).next() == Some(user.as_str()))
 }
 
 /// Inserts `rec` in ts order unless a message with its ts is there. Returns whether it did.

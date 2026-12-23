@@ -156,6 +156,39 @@ async fn thread_marked_parses() {
 }
 
 #[tokio::test]
+async fn thread_subscriptions_and_reply_parents_parse() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    for (kind, active) in [("thread_subscribed", true), ("thread_unsubscribed", false)] {
+        conn.send(json!({"type": kind, "subscription": {"type": "thread",
+            "channel": "C1", "thread_ts": "1.000100"}}))
+            .await;
+        assert_eq!(
+            next_event(&mut gateway).await,
+            Event::ThreadSubscription {
+                channel: "C1".into(),
+                thread_ts: "1.000100".into(),
+                active,
+            }
+        );
+    }
+    conn.send(json!({"type": "message", "channel": "C1", "ts": "2.000200",
+        "thread_ts": "1.000100", "parent_user_id": "U1", "user": "U2", "text": "a"}))
+        .await;
+    let Event::Message { message, .. } = next_event(&mut gateway).await else {
+        panic!("not a message");
+    };
+    assert_eq!(message.parent_user_id.as_deref(), Some("U1"));
+    assert_eq!(message.subscribed, None);
+    conn.send(json!({"type": "message", "channel": "C1", "ts": "1.000100",
+        "user": "U1", "text": "q", "subscribed": false}))
+        .await;
+    let Event::Message { message, .. } = next_event(&mut gateway).await else {
+        panic!("not a message");
+    };
+    assert_eq!(message.subscribed, Some(false));
+}
+
+#[tokio::test]
 async fn gateway_parses_pin_bookmark_and_user_change_events() {
     let (_server, mut gateway, mut conn) = connected().await;
     // Pins: the channel is `channel_id`; the message ts is inside `item.message`.
