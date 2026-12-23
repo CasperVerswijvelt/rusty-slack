@@ -235,6 +235,8 @@ fn a_section_that_starts_shut_builds_no_rows_and_requests_no_images() {
     rt.invalidate();
     settle(&mut rt);
     assert!(!has_key(&rt, "DSHUT0") && !in_a11y(&rt, "DSHUT0"));
+    let folds = rt.elements().into_iter().filter_map(|e| e.key);
+    assert_eq!(folds.filter(|k| k.contains("DSHUT")).count(), 0);
     let requests = rt.state.media_requests();
     let asked = requests.iter();
     assert_eq!(asked.filter(|k| k.0.contains("shut-")).count(), 0);

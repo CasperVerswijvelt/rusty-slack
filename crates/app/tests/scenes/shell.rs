@@ -456,11 +456,20 @@ pub fn sidebar_mentions(rt: &mut Runtime<State>) {
     filtered(rt, "manage-filter-mentions", slack_core::Show::Mentions);
 }
 
-/// The Filter submenu of the Channels header.
+/// The Filter submenu of the Channels header, which shows its own filter.
 pub fn sidebar_section_filter(rt: &mut Runtime<State>) {
     sections_ready(rt);
-    right_click(rt, "section-header-LDEMOCHAN");
-    hover_key(rt, "section-menu-filter");
+    let open = |rt: &mut Runtime<State>| {
+        right_click(rt, "section-header-LDEMOCHAN");
+        hover_key(rt, "section-menu-filter");
+    };
+    open(rt);
+    rt.click("section-menu-filter-unreads");
+    wait(rt, "the filter", |s| {
+        let mut sections = s.view_state().sections.iter();
+        sections.any(|x| x.show == Some(slack_core::Show::Unreads))
+    });
+    open(rt);
 }
 
 /// The narrowest sidebar with a long workspace name.

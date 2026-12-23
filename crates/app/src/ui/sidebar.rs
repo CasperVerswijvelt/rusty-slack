@@ -19,6 +19,8 @@ pub(super) const MANAGE_MENU: &str = "manage-menu";
 /// The glyph column before a row's name (`CHANNEL_TEXT_INSET` less the row's own icon start).
 const GLYPH_W: f32 = z(18.0);
 const BADGE_H: f32 = z(16.0);
+/// The mark of a section with a filter of its own.
+const SECTION_FILTER_SIZE: f32 = z(13.0);
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
     if let Some(side) = super::views::side_column(s, t) {
@@ -298,38 +300,51 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
         )
 }
 
-/// The section's rows, each in a fold of its own that is there also while the row is not drawn:
-/// only a fold already in the tree can ease. A row is built only while it is drawn or moving, so
-/// one out of sight costs nothing and is not in the accessibility tree.
+/// The section's rows, each in a fold of its own. A row out of sight that is not moving builds
+/// nothing: its fold mounts as it was, one frame before it turns (`State::fold_mounts`).
 fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
-    let section_moving = s.fold_moving(&sec.id);
     let mut out: Vec<El> = sec
         .rows
         .iter()
-        .map(|r| {
-            let fold = row_fold(&sec.id, &r.id);
-            let drawn = s.row_drawn(r);
-            let built = drawn || section_moving || s.fold_moving(&fold);
-            let line = built.then(|| channel_row(s, r, selected == Some(r.id.as_str()), t));
-            super::switcher::fold(
-                format!("fold-row-{}-{}", sec.id, r.id),
-                drawn != s.fold_waits(&fold),
-                col().w_full().children(line),
-            )
+        .filter_map(|r| {
+            let selected = selected == Some(r.id.as_str());
+            sidebar_row(s, &sec.id, r, s.row_drawn(r), selected, t)
         })
         .collect();
+    // From the last: each place was taken with the rows before it still there.
+    for gone in s.hold.gone.iter().rev().filter(|g| g.section == sec.id) {
+        if let Some(row) = sidebar_row(s, &sec.id, &gone.row, false, false, t) {
+            out.insert(gone.at.min(out.len()), row.inert());
+        }
+    }
     // Slack ends the Channels section with its "Add channels" row, which folds too.
-    if sec.kind == SectionKind::Channels {
-        let built = !sec.collapsed || section_moving;
+    if sec.kind == SectionKind::Channels && (!sec.collapsed || s.fold_moving(&sec.id)) {
         out.push(super::switcher::fold(
             format!("fold-{}-add", sec.id),
-            !sec.collapsed,
-            col()
-                .w_full()
-                .children(built.then(|| add_channels_row(s, t))),
+            sec.collapsed == s.fold_waits(&sec.id),
+            add_channels_row(s, t),
         ));
     }
     out
+}
+
+/// Row `r` in its fold; none when it is neither drawn nor moving.
+fn sidebar_row(
+    s: &State,
+    section: &str,
+    r: &ChannelRow,
+    drawn: bool,
+    selected: bool,
+    t: &Theme,
+) -> Option<El> {
+    let fold = row_fold(section, &r.id);
+    (drawn || s.fold_moving(&fold)).then(|| {
+        super::switcher::fold(
+            format!("fold-row-{section}-{}", r.id),
+            drawn != s.fold_waits(&fold),
+            channel_row(s, r, selected, t),
+        )
+    })
 }
 
 /// "+ Add channels": opens the menu with Create a new channel and Browse channels.
@@ -381,11 +396,21 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());
     let (rest, hover) = if menu_open { (0.0, 1.0) } else { (1.0, 0.0) };
+    // Its own filter, not the sidebar's: that one shows on the Manage button.
+    let filter = match sec.show {
+        Some(Show::Unreads) => Some("unreads only"),
+        Some(Show::Mentions) => Some("mentions only"),
+        Some(Show::All) | None => None,
+    };
+    let label = match filter {
+        Some(f) => format!("{}, {f}", sec.title),
+        None => sec.title.clone(),
+    };
     let mut line = row()
         .hover_group_pointer()
         .key(format!("section-header-{}", sec.id))
         .role("button")
-        .label(sec.title.clone())
+        .label(label)
         .expanded(!collapsed)
         .w_full()
         .h(SECTION_HEADER_H)
@@ -403,7 +428,7 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                         .group_opacity(rest, hover),
                 )
                 .child(
-                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed)
+                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed != s.fold_waits(&sec.id))
                         .absolute(0.0, 0.0)
                         .color(t.sidebar_text)
                         .group_opacity(hover, rest),
@@ -413,7 +438,13 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
             sec.title.clone(),
             TextStyle::new(SIDEBAR_FONT, 400.0),
             t.sidebar_text,
-        ));
+        ))
+        .children(filter.map(|_| {
+            icon(&icons::FILTER, SECTION_FILTER_SIZE)
+                .key(format!("section-filtered-{}", sec.id))
+                .color(t.sidebar_text)
+                .ml(z(6.0))
+        }));
     if menu_open {
         line = line.fill(t.hover_sidebar);
     }

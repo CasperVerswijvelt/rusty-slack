@@ -322,6 +322,10 @@ impl DemoChannels {
         Ok(())
     }
 
+    pub fn resume(&self, channel: &str) {
+        self.closed.lock().unwrap().remove(channel);
+    }
+
     /// DM or group DM `c` was not closed since its latest message.
     pub fn is_open(&self, c: &ConversationRecord) -> bool {
         self.closed.lock().unwrap().get(&c.id) != Some(&c.latest_ts)

@@ -231,6 +231,9 @@ impl SlackSource for SessionClient {
     async fn open_conversation(&self, users: &[String]) -> Result<String> {
         self.client().open_conversation(users).await
     }
+    async fn resume_conversation(&self, channel: &str) -> Result<()> {
+        self.client().resume_conversation(channel).await
+    }
     async fn get_upload_url(&self, filename: &str, length: u64) -> Result<UploadSlot> {
         self.client().get_upload_url(filename, length).await
     }

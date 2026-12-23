@@ -24,7 +24,7 @@ const ECHO_WAIT: Duration = Duration::from_secs(60);
 /// The closed DMs. Only this file changes it, through [`change`], which also saves it.
 #[derive(Default)]
 pub(crate) struct ClosedDms {
-    /// The latest message ts when it was closed, by id; empty when unknown.
+    /// The latest message ts when it was closed, by id; the time it was closed when unknown.
     at: BTreeMap<String, String>,
     /// Ids with a close or open on its way to Slack.
     sending: HashSet<String>,
@@ -81,9 +81,7 @@ impl ClosedDms {
 
     /// Message `ts` came after `id` was closed.
     fn is_newer(&self, id: &str, ts: &str) -> bool {
-        self.at
-            .get(id)
-            .is_some_and(|at| at.is_empty() || ts_num(ts) > ts_num(at))
+        self.at.get(id).is_some_and(|at| ts_num(ts) > ts_num(at))
     }
 }
 
@@ -96,13 +94,15 @@ impl Model {
     /// Closes `id` with the latest message known; whether it was not closed before.
     fn close_dm(&mut self, id: &str) -> bool {
         let latest = self.convs.iter().find(|c| c.id == id);
-        let shown = (self.selected.as_deref() == Some(id)).then(|| self.messages.last());
+        // Not the last one of a jumped window: newer ones follow it.
+        let shown = self.shows_latest(id).then(|| self.messages.last());
         let at = latest
             .and_then(|c| c.latest_ts.clone())
             .into_iter()
             .chain(shown.flatten().map(|m| m.ts.clone()))
             .max_by_key(|ts| ts_num(ts))
-            .unwrap_or_default();
+            // An older message then does not bring it back, and one from now on does.
+            .unwrap_or_else(|| format!("{}.000000", chrono::Utc::now().timestamp()));
         self.closed.touch(id);
         // Its next message must not wait for the last one's sync to age.
         self.unknown_synced.remove(id);
@@ -177,19 +177,15 @@ async fn settle<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
     let mut on_slack = !close;
     let mut failed = None;
     while close != on_slack {
-        let users = {
-            let mut m = ctx.model.lock().unwrap();
-            if close {
+        let answer = if close {
+            {
+                let mut m = ctx.model.lock().unwrap();
                 m.closed.echo.insert(id.clone(), Instant::now());
             }
-            people(&m, &id)
-        };
-        let answer = if close {
             ctx.source.conversations_close(&id).await
-        } else if users.is_empty() {
-            Ok(())
         } else {
-            ctx.source.open_conversation(&users).await.map(drop)
+            // By its id: one gone from the sidebar has no known members.
+            ctx.source.resume_conversation(&id).await
         };
         let now = ctx.model.lock().unwrap().closed.contains(&id);
         match answer {
@@ -221,16 +217,6 @@ async fn settle<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
         None if !close && !listed => sync_fresh(ctx).await,
         None => {}
     }
-}
-
-/// Who `conversations.open` names for `id`; empty when not known.
-fn people(m: &Model, id: &str) -> Vec<String> {
-    m.convs
-        .iter()
-        .chain(&m.window.visiting)
-        .find(|c| c.id == id)
-        .map(|c| c.dm_peer.iter().chain(&c.mpim_members).cloned().collect())
-        .unwrap_or_default()
 }
 
 /// A message `ts` arrived in `id`: a DM closed before it shows again.
@@ -268,13 +254,7 @@ pub(crate) fn counts_arrived<S>(ctx: &Ctx<S>, counts: &Counts) -> bool {
     change(ctx, |m| {
         let mut lacks = false;
         for n in counts.all() {
-            let Some(latest) = n.latest.as_deref().filter(|_| m.closed.contains(&n.id)) else {
-                continue;
-            };
-            if m.closed.at[&n.id].is_empty() {
-                // Not known when it was closed: from here on only a newer one counts.
-                m.closed.at.insert(n.id.clone(), latest.into());
-            } else if m.closed.is_newer(&n.id, latest) {
+            if (n.latest.as_deref()).is_some_and(|latest| m.closed.is_newer(&n.id, latest)) {
                 m.closed.show(&n.id);
                 lacks |= !m.convs.iter().any(|c| c.id == n.id);
             }

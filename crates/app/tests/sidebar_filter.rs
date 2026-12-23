@@ -16,6 +16,8 @@ static MOTION: RwLock<()> = RwLock::new(());
 const ENG: &str = "CDEMOENG";
 /// Read, in Projects.
 const DSN: &str = HIDDEN;
+/// A DM, read.
+const DM: &str = "DDEMO2";
 const PROJECTS_HEADER: &str = "section-header-LDEMOPROJ";
 
 fn right_click(rt: &mut Runtime<State>, key: &str) {
@@ -80,7 +82,29 @@ fn read_eng(rt: &mut Runtime<State>, then: impl Fn(&mut Runtime<State>)) {
 
 /// The height of row `id`'s fold.
 fn height(rt: &Runtime<State>, id: &str) -> f32 {
-    info(rt, &format!("fold-row-LDEMOPROJ-{id}")).map_or(0.0, |e| e.rect[3])
+    let section = if id == DM { "LDEMODMS" } else { "LDEMOPROJ" };
+    info(rt, &format!("fold-row-{section}-{id}")).map_or(0.0, |e| e.rect[3])
+}
+
+/// Row `id` eases from nothing to whole.
+fn assert_folds_in(rt: &mut Runtime<State>, id: &str) {
+    let f = heights(rt, id, 30);
+    assert!(
+        f.iter().any(|h| *h > 2.0 && *h < 26.0),
+        "it eases in: {f:?}"
+    );
+    assert!(f[29] > 27.0, "{f:?}");
+}
+
+/// As if `ids` had no row at all before core's next view.
+fn without(rt: &mut Runtime<State>, ids: &[&str]) {
+    rt.state.edit_view(|v| {
+        for s in &mut v.sections {
+            s.rows.retain(|r| !ids.contains(&&*r.id));
+        }
+    });
+    rt.invalidate();
+    settle(rt);
 }
 
 fn heights(rt: &mut Runtime<State>, id: &str, n: usize) -> Vec<f32> {
@@ -222,12 +246,7 @@ fn a_new_mention_folds_its_row_in() {
     pretend(&mut rt, &id, true);
     assert!(!has_key(&rt, &id));
     wake(&mut rt);
-    let f = heights(&mut rt, &id, 30);
-    assert!(
-        f.iter().any(|h| *h > 2.0 && *h < 26.0),
-        "it eases in: {f:?}"
-    );
-    assert!(f[29] > 27.0, "{f:?}");
+    assert_folds_in(&mut rt, &id);
 }
 
 #[test]
@@ -268,6 +287,11 @@ fn no_fold_on_first_load() {
     rt.frame(FRAME);
     wake(&mut rt);
     assert!(!has_key(&rt, DSN), "lands at once");
+    without(&mut rt, &[DM]);
+    show_all_sidebar(&mut rt, "manage-filter-all", Show::All);
+    without(&mut rt, &[DM]);
+    wake(&mut rt);
+    assert!(height(&rt, DM) > 27.0, "a row that comes back too");
     rt.set_system_reduced_motion(false);
     rt.frame(FRAME);
 
@@ -299,4 +323,54 @@ fn menu_open_holds_the_row() {
     assert!(height(&rt, DSN) > 27.0, "held for the menu");
     press(&mut rt, Key::Escape, Mods::NONE);
     assert_folds_away(&mut rt, DSN);
+}
+
+/// Rows read while the Manage menu is open stay until it closes, as for a row's own menu.
+#[test]
+fn the_manage_menu_holds_the_row() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    rt.click("sidebar-manage");
+    pointer_away(&mut rt);
+    pretend(&mut rt, DSN, false);
+    wake(&mut rt);
+    settle(&mut rt);
+    assert!(has_key(&rt, "manage-filter"), "the menu is open");
+    assert!(height(&rt, DSN) > 27.0, "held for the menu");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_folds_away(&mut rt, DSN);
+}
+
+#[test]
+fn a_closed_conversation_folds_out_and_back_in() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    let has_row = |s: &State| {
+        let v = s.view_state();
+        v.sections.iter().flat_map(|s| &s.rows).any(|r| r.id == DM)
+    };
+    right_click(&mut rt, DM);
+    rt.click("row-menu-close");
+    rt.frame(FRAME);
+    pointer_away(&mut rt);
+    answered(&mut rt, "closed", |s| !has_row(s));
+    step(&mut rt, FRAME);
+    assert!(has_key(&rt, DM), "still leaving");
+    let r = info(&rt, DM).unwrap().rect;
+    rt.secondary_down(r[0] + 40.0, r[1] + 4.0);
+    rt.secondary_up(r[0] + 40.0, r[1] + 4.0);
+    rt.frame(0.0);
+    assert!(!has_key(&rt, "row-menu-close"), "it takes no input");
+    assert_folds_away(&mut rt, DM);
+
+    // Core has the other row; the view did not.
+    without(&mut rt, &[DSN]);
+    assert!(!has_key(&rt, DSN));
+    wake(&mut rt);
+    assert_folds_in(&mut rt, DSN);
+    // Several at once: a sync, not one conversation.
+    without(&mut rt, &[DSN, ENG]);
+    wake(&mut rt);
+    assert!(height(&rt, DSN) > 27.0 && height(&rt, ENG) > 27.0);
 }

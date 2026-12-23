@@ -184,6 +184,10 @@ impl SlackSource for DemoSource {
     async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
         self.channels.open(&self.store.lock().unwrap(), users)
     }
+    async fn resume_conversation(&self, channel: &str) -> slack_api::Result<()> {
+        self.channels.resume(channel);
+        Ok(())
+    }
     /// Kept in the demo's own user record, so a refetch of you shows it too.
     async fn users_profile_set_status(
         &self,

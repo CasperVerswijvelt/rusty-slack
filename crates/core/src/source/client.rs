@@ -255,6 +255,9 @@ impl SlackSource for Client {
     fn open_conversation(&self, users: &[String]) -> impl Future<Output = Result<String>> + Send {
         Client::open_conversation(self, users)
     }
+    fn resume_conversation(&self, channel: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::resume_conversation(self, channel)
+    }
     fn get_upload_url(
         &self,
         filename: &str,

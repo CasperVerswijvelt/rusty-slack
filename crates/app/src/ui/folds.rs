@@ -1,7 +1,7 @@
 //! Folds on the move: sidebar sections (by section id), single sidebar rows ([`row_fold`]) and
 //! Unreads groups (by conversation).
-//! The rows of a shut fold exist only until it has closed, so a shut one costs nothing and a
-//! screen reader finds none. Every sidebar row has a fold of its own.
+//! The rows of a shut fold exist only until it has closed, so a screen reader finds none. Every
+//! sidebar row in sight has a fold of its own; one out of sight has no element until it moves.
 //!
 //! Timed, not by Rune's completion callback: a fold that leaves the tree on the way (scrolled
 //! out of a virtual list, a side list over the sidebar) never completes.

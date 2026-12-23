@@ -125,6 +125,12 @@ impl Client {
         Ok(opened.channel.id)
     }
 
+    /// `conversations.open` of the closed DM or group DM `channel`, by its id.
+    pub async fn resume_conversation(&self, channel: &str) -> Result<()> {
+        self.call_ok("conversations.open", &[("channel", channel)])
+            .await
+    }
+
     /// One page of `files.list` (1-based).
     pub async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
         let (page, count) = (page.to_string(), count.to_string());

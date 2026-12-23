@@ -174,7 +174,7 @@ async fn a_message_during_the_close_wins_over_its_answer() {
     let v = r.core.view();
     assert!(has_row(&v, "D1") && v.toast.is_none());
     // Slack closed it after the message: it is opened there again.
-    assert_eq!(writes(&calls), ["close D1", "open U1"]);
+    assert_eq!(writes(&calls), ["close D1", "open D1"]);
 }
 
 /// Boot still lists the DM open while the close is on its way, or read it before the answer.
@@ -276,6 +276,26 @@ async fn a_message_missed_offline_brings_it_back() {
     r.until(|v| has_row(v, "D1")).await;
 }
 
+/// Closed before its latest message was known: one from before the close leaves it closed.
+#[tokio::test(start_paused = true)]
+async fn a_dm_closed_with_no_known_message_returns_for_a_new_one() {
+    for (latest, back) in [(C, false), ("9999999999.000100", true)] {
+        let (f, gw) = fake();
+        let live = f.counts.clone();
+        for c in &mut live.lock().unwrap().ims {
+            c.latest = None;
+        }
+        let r = start(f, gw).await;
+        r.send(close("D1"));
+        r.until(|v| !has_row(v, "D1")).await;
+        r.settle().await;
+        *live.lock().unwrap() = d1_counts(true, latest);
+        reconnect(&r).await;
+        r.settle().await;
+        assert_eq!(has_row(&r.core.view(), "D1"), back, "{latest}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn opened_elsewhere_or_by_boot_returns() {
     let (f, gw) = fake();
@@ -328,7 +348,7 @@ async fn opening_it_here_returns_it() {
     assert!(has_row(&r.core.view(), "D1"));
     refresh(&r).await;
     assert!(has_row(&r.core.view(), "D1"));
-    assert_eq!(writes(&calls), ["close D1", "open U1"]);
+    assert_eq!(writes(&calls), ["close D1", "open D1"]);
     // Gone from the list: from the person, while the close is still on its way.
     calls.lock().unwrap().clear();
     hold(&gate);
@@ -343,7 +363,30 @@ async fn opening_it_here_returns_it() {
     refresh(&r).await;
     assert!(has_row(&r.core.view(), "G1"));
     // Slack answered the close last, so it is opened there once more.
-    assert_eq!(writes(&calls), ["close G1", "open U1,U2", "open U1,U2"]);
+    assert_eq!(writes(&calls), ["close G1", "open U1,U2", "open G1"]);
+}
+
+/// Gone from the list, and its members with it: a message in it opens from a search result.
+#[tokio::test(start_paused = true)]
+async fn opening_a_message_in_a_closed_group_dm_returns_it() {
+    let (f, gw) = fake();
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    r.send(close("G1"));
+    r.until(|v| !has_row(v, "G1")).await;
+    refresh(&r).await;
+    r.send(Command::JumpToMessage {
+        channel: "G1".into(),
+        ts: B.into(),
+        thread_ts: None,
+    });
+    r.until(|v| v.selected.as_deref() == Some("G1")).await;
+    r.settle().await;
+    assert_eq!(writes(&calls), ["close G1", "open G1"]);
+    r.open("C1", 2).await;
+    assert!(has_row(&r.core.view(), "G1"));
+    refresh(&r).await;
+    assert!(has_row(&r.core.view(), "G1"));
 }
 
 /// Opened again while a sync waits with lists from when it was closed.

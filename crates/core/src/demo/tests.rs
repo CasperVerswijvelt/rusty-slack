@@ -522,6 +522,9 @@ async fn closed_dm_leaves_boot_until_opened() {
     assert_eq!(id.unwrap(), dm.id);
     assert!(is_open(&dm.id).await);
     src.conversations_close(&dm.id).await.unwrap();
+    src.resume_conversation(&dm.id).await.unwrap();
+    assert!(is_open(&dm.id).await);
+    src.conversations_close(&dm.id).await.unwrap();
     let newer = ConversationRecord {
         latest_ts: Some(src.next_ts()),
         ..dm.clone()

@@ -454,7 +454,7 @@ impl State {
         self.take_recording_outcomes(tx);
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
-        let folded = self.fold_sections(&before_view, &held, tx);
+        self.fold_sections(&before_view, &held, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -507,7 +507,6 @@ impl State {
             // Nothing may ease under the rows: the whole commit lands at once.
             tx.instant();
         } else if ((always_swap || swapped) && status_fades(tx))
-            || folded
             || folded_all
             || self.modal_kinds() != modals
             || list_swapped
@@ -520,29 +519,25 @@ impl State {
         }
     }
 
-    /// A section collapsed or expanded: its rows fold, and its caret turns. A closing one keeps
-    /// its rows while it moves. Otherwise a row that goes out of or comes into sight eases by
-    /// itself, unless the data is only now loading. `held` is the hold before this view.
-    fn fold_sections(
-        &mut self,
-        before: &ViewState,
-        held: &HashMap<String, String>,
-        tx: &mut Tx,
-    ) -> bool {
+    /// A row that goes out of or comes into sight folds, unless the data is only now loading; a
+    /// section collapsed or expanded folds those it hides or shows, and turns its caret with
+    /// them. `held` is the hold before this view.
+    fn fold_sections(&mut self, before: &ViewState, held: &HashMap<String, String>, tx: &mut Tx) {
         let after = self.view.clone();
-        let mut folded = false;
-        if before.team_id != after.team_id {
-            return folded;
+        self.drop_gone();
+        if std::ptr::eq(before, &*after) || before.team_id != after.team_id || Motion::reduced() {
+            return;
         }
         let loaded = before.status != Status::Loading && after.status != Status::Loading;
         for b in &before.sections {
             let Some(a) = after.sections.iter().find(|a| a.id == b.id) else {
                 continue;
             };
-            if a.collapsed != b.collapsed {
-                folded = true;
-                self.fold_turns(&a.id, tx);
-            } else if loaded && !Motion::reduced() {
+            let turned = a.collapsed != b.collapsed;
+            if turned {
+                self.fold_flips(&a.id, tx);
+            }
+            if turned || loaded {
                 let was: HashMap<&str, bool> = b
                     .rows
                     .iter()
@@ -559,7 +554,9 @@ impl State {
                 }
             }
         }
-        folded
+        if loaded {
+            self.fold_gone_or_new(before, held, tx);
+        }
     }
 
     /// Takes the latest published view from `Core`.

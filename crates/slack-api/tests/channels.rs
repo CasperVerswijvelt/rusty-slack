@@ -327,6 +327,14 @@ async fn open_conversation_joins_users_csv() {
     let sent = requests(&server, "conversations.open").await;
     assert_eq!(field(&sent[0], "users").as_deref(), Some("U0ALICE,U0BOB"));
     assert_eq!(field(&sent[0], "return_im").as_deref(), Some("true"));
+
+    client(&server)
+        .resume_conversation("G0GROUP")
+        .await
+        .unwrap();
+    let sent = requests(&server, "conversations.open").await;
+    assert_eq!(field(&sent[1], "channel").as_deref(), Some("G0GROUP"));
+    assert_eq!(field(&sent[1], "users"), None);
 }
 
 #[tokio::test]

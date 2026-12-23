@@ -298,6 +298,10 @@ pub trait SlackSource: Send + Sync {
     fn open_conversation(&self, _users: &[String]) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `conversations.open` of a closed DM or group DM by its id.
+    fn resume_conversation(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// `files.getUploadURLExternal`: where to POST a file of `length` bytes.
     fn get_upload_url(
         &self,

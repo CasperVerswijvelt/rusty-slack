@@ -246,6 +246,11 @@ impl SlackSource for Fake {
         list_open(&self.boot, id, true);
         Ok(id.into())
     }
+    async fn resume_conversation(&self, channel: &str) -> slack_api::Result<()> {
+        self.call(format!("open {channel}"));
+        list_open(&self.boot, channel, true);
+        Ok(())
+    }
     async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
         self.call(format!("prefs {name} {value}"));
         Ok(())
