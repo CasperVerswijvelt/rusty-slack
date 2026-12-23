@@ -188,7 +188,7 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
         team_name: p.name.into(),
         team_url: format!("https://{}.slack.com/", p.team_id.to_lowercase()),
         self_user_id: p.self_id().into(),
-        icon_url: Some(p.icon()),
+        icon_url: None,
     })?;
     store.replace_conversations(&data.convs)?;
     store.put_users(&data.users)?;

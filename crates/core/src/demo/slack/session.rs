@@ -54,7 +54,7 @@ impl DemoSource {
                 name: self.p.name.into(),
                 domain: None,
                 url: None,
-                icon: Some(self.p.icon()),
+                icon: None,
             },
             channels: Vec::new(),
             ims: Vec::new(),

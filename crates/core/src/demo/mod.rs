@@ -110,11 +110,6 @@ impl Profile {
     pub fn self_id(&self) -> &'static str {
         self.users[0].0
     }
-
-    /// The generated team icon (`demo_media`).
-    pub fn icon(&self) -> String {
-        format!("demo:team-{}", self.team_id)
-    }
 }
 
 pub(crate) const MAIN: Profile = Profile {

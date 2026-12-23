@@ -40,7 +40,8 @@ fn open_thread(rt: &mut Runtime<State>) -> String {
         .view_state()
         .messages
         .iter()
-        .find(|m| m.reply_count > 0)
+        // The newest thread: its row is in view at the bottom of the channel.
+        .rfind(|m| m.reply_count > 0)
         .expect("a thread root")
         .ts
         .clone();
