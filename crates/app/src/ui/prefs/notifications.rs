@@ -368,12 +368,12 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
     r
 }
 
-// Sound & appearance.
+// Sounds.
 
 /// The pane below the schedule: scrolling it into view shows the whole schedule above it
 /// (`scroll_to` is the one shot of "Set a notification schedule").
 fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
-    let mut c = section("Sound & appearance", t).key(SOUND_KEY);
+    let mut c = section("Sounds", t).key(SOUND_KEY);
     if scroll_to {
         c = c.on_layout_tx(|s: &mut State, _: [f32; 4], tx: &mut Tx| {
             if let Some(p) = &mut s.prefs

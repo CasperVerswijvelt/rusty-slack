@@ -222,6 +222,10 @@ const WHITE: Rgb = Rgb(255, 255, 255);
 const BLACK: Rgb = Rgb(0x1d, 0x1c, 0x1d);
 /// WCAG AA for body text.
 const MIN_CONTRAST: f64 = 4.5;
+/// A badge (and a loading shape or letter tile) against the sidebar, and against the white pane.
+/// The pane's is lower: no colour has 3:1 against both white and some dark greys.
+const BADGE_ON_SIDEBAR: f64 = 3.0;
+const BADGE_ON_PANE: f64 = 2.0;
 /// A source with less channel spread than this has no hue worth taking, and one with
 /// `GREY_FADE` more gives its hue in full.
 const GREY_CHROMA: f64 = 0.05;
@@ -255,10 +259,7 @@ const AUBERGINE: Palette = Palette {
 /// `p` with the colours Aubergine takes from its own ramp turned to the hue of `source`. The
 /// light underline is the frame, which reads on the white pane.
 fn tinted(p: Palette, source: Rgb) -> Palette {
-    let turn = |v: u32| {
-        let c = Rgb((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8);
-        c.in_hue_of(source).rgba(v as u8)
-    };
+    let turn = |v: u32| opaque(v).in_hue_of(source).rgba(v as u8);
     Palette {
         sidebar_bg_dark: turn(AUBERGINE.sidebar_bg_dark),
         sidebar_text_dark: turn(AUBERGINE.sidebar_text_dark),
@@ -269,6 +270,44 @@ fn tinted(p: Palette, source: Rgb) -> Palette {
         badge_bg_dark: turn(AUBERGINE.badge_bg_dark),
         badge_text: turn(AUBERGINE.badge_text),
         badge_text_dark: turn(AUBERGINE.badge_text_dark),
+        ..p
+    }
+}
+
+/// The colour of a `0xRRGGBBAA` value.
+fn opaque(v: u32) -> Rgb {
+    Rgb((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8)
+}
+
+/// `p` with a light badge that stands out from the sidebar `bg`: where it would not, the closest
+/// lightness of its hue that does, and text that reads on that.
+fn apart_from(p: Palette, bg: Rgb) -> Palette {
+    let badge = opaque(p.badge_bg);
+    if badge.contrast(bg) >= BADGE_ON_SIDEBAR {
+        return p;
+    }
+    let (h, s, l) = badge.hsl();
+    let badge = (1..=200)
+        .flat_map(|i| {
+            let d = f64::from(i) * 0.005;
+            [l - d, l + d]
+        })
+        .filter(|l| (0.0..=1.0).contains(l))
+        .map(|l| Rgb::from_hsl(h, s, l))
+        .find(|c| c.contrast(bg) >= BADGE_ON_SIDEBAR && c.contrast(WHITE) >= BADGE_ON_PANE)
+        .unwrap_or(badge);
+    let mut text = opaque(p.badge_text);
+    if text.contrast(badge) < MIN_CONTRAST {
+        let black = Rgb(0, 0, 0);
+        text = if black.contrast(badge) > WHITE.contrast(badge) {
+            black
+        } else {
+            WHITE
+        };
+    }
+    Palette {
+        badge_bg: badge.rgba(255),
+        badge_text: text.rgba(255),
         ..p
     }
 }
@@ -342,7 +381,7 @@ fn from_sidebar(bg: Rgb) -> Palette {
         rail_hover: 0xffffff26,
         ..AUBERGINE
     };
-    tinted(p, bg)
+    apart_from(tinted(p, bg), bg)
 }
 
 /// What the app shows for these settings: `Custom` with no colour is Aubergine.
@@ -485,6 +524,9 @@ mod tests {
             Rgb(255, 255, 0),
             Rgb(0, 0, 255),
             Rgb(128, 128, 128),
+            // Greys a badge tinted from them can land on.
+            Rgb(0x61, 0x61, 0x61),
+            Rgb(0x56, 0x56, 0x56),
         ];
         let mut all: Vec<_> = PRESETS
             .iter()
@@ -524,10 +566,33 @@ mod tests {
                 rgb(p.badge_bg_dark),
                 4.5,
             );
+            // Loading shapes and letter tiles stand out from the sidebar.
+            check("badge on sidebar", rgb(p.badge_bg), light, 3.0);
+            check("dark badge on sidebar", rgb(p.badge_bg_dark), dark, 3.0);
             check("rail", WHITE, rgb(p.frame), 4.5);
             check("dark rail", WHITE, rgb(p.frame_dark), 4.5);
             check("underline", rgb(p.underline), pane_light, 3.0);
             check("dark underline", rgb(p.underline_dark), pane_dark, 3.0);
+        }
+    }
+
+    #[test]
+    fn any_custom_sidebar_keeps_its_badges_visible() {
+        for r in 0..=15u8 {
+            for g in 0..=15u8 {
+                for b in 0..=15u8 {
+                    let c = Rgb(r * 17, g * 17, b * 17);
+                    let p = palette(ThemeId::Custom, Some(c));
+                    let badge = rgb(p.badge_bg);
+                    assert!(badge.contrast(c) >= 3.0, "sidebar {}", c.to_hex());
+                    assert!(badge.contrast(WHITE) >= 2.0, "pane {}", c.to_hex());
+                    assert!(
+                        rgb(p.badge_text).contrast(badge) >= 4.5,
+                        "text {}",
+                        c.to_hex()
+                    );
+                }
+            }
         }
     }
 

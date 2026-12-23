@@ -330,6 +330,11 @@ impl State {
             || self.modal_open()
     }
 
+    /// A dialog with a scrim is open: a modal that is not one of the small popovers.
+    pub(super) fn dialog_open(&self) -> bool {
+        self.modal_open() && !(self.ws_menu || self.recent_open || self.day_calendar_open())
+    }
+
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
     pub(super) fn modal_open(&self) -> bool {
         self.view.details.is_some() || self.stacked_modal_open()

@@ -24,7 +24,7 @@ pub fn settings_menu_item(enabled: bool) -> MenuItem<State> {
 impl State {
     /// Enables or disables the item when signing in or out changed it.
     pub(super) fn update_app_menu(&mut self) {
-        let wanted = self.has_workspace() && !self.shows_signin();
+        let wanted = self.signed_in();
         // Before the shell is up there is no menu bar to replace.
         if !self.tray_ready || wanted == self.app_menu_enabled {
             return;

@@ -309,6 +309,8 @@ pub const TOAST_GAP_ABOVE: f32 = 12.0;
 pub const TOAST_MAX_FRAC: f32 = 0.9;
 /// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
+/// The toast's distance from the window's bottom while a dialog is open.
+pub const TOAST_OVER_DIALOG_BOTTOM: f32 = z(24.0);
 
 // Reaction pills ("Reaction pill").
 /// Pill height 19.5, padding 6.5, emoji 12, count 9.6, gap emoji to count 3.2, gap between pills 3.2.

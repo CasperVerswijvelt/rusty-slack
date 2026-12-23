@@ -235,7 +235,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     surface = surface
         .child(item(
             "workspace-menu-prefs",
-            "Preferences…".into(),
+            "Preferences...".into(),
             t.text_strong,
             Some(preferences),
         ))

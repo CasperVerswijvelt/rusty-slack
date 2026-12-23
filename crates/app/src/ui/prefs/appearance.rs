@@ -1,5 +1,5 @@
-//! Preferences > Appearance: light or dark, the theme presets, the custom sidebar colour and
-//! the zoom. Which colours a theme has is `slack_core::palette`; this draws the choices, applies
+//! Preferences > Appearance: light or dark, the zoom, the theme presets and the custom sidebar
+//! colour. Which colours a theme has is `slack_core::palette`; this draws the choices, applies
 //! a pick at once and saves it.
 
 use super::{FIELD_H, FONT, Prefs, Section, heading, page, rows::radio_row};
@@ -34,6 +34,9 @@ const RING: f32 = 2.0;
 const SWATCH: f32 = 28.0;
 const SWATCH_GAP: f32 = 8.0;
 const FIELD_W: f32 = 140.0;
+/// The hex field's row: as tall as the saved colour's tile, with or without one, so a first
+/// pick moves nothing under the pointer.
+const CUSTOM_TOP_H: f32 = 90.0;
 /// Wide enough for "200%", so the buttons stay put.
 const PERCENT_W: f32 = 48.0;
 const GLYPH: f32 = 14.0;
@@ -92,23 +95,21 @@ fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
     page(12.0)
         .child(colour_mode(s.settings.appearance, t))
         .child(el().h(8.0))
+        .child(heading(t, "Zoom"))
+        .child(zoom(&s.settings, t))
+        .child(el().h(8.0))
         .child(heading(t, "Themes"))
-        // The tiles wrap to the width the section has. A saved custom colour has its own.
+        // The tiles wrap to the width the section has.
         .child(
-            row().w_full().gap(TILE_GAP).flex_wrap().children(
-                PRESETS
-                    .iter()
-                    .copied()
-                    .chain(s.settings.custom_sidebar.map(|_| ThemeId::Custom))
-                    .map(|id| tile(s, t, dark, id)),
-            ),
+            row()
+                .w_full()
+                .gap(TILE_GAP)
+                .flex_wrap()
+                .children(PRESETS.iter().map(|&id| tile(s, t, dark, id))),
         )
         .child(el().h(8.0))
         .child(heading(t, "Custom sidebar colour"))
-        .child(custom(s, p, t))
-        .child(el().h(8.0))
-        .child(heading(t, "Zoom"))
-        .child(zoom(&s.settings, t))
+        .child(custom(s, p, t, dark))
 }
 
 /// Spaced as the radio groups of Notifications are.
@@ -234,7 +235,7 @@ fn ring(on: bool, t: &Theme) -> Color {
     if on { t.accent_blue } else { t.popup_ring }
 }
 
-/// One preset: a preview and its name.
+/// One theme: a preview and its name.
 fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
     let p = palette(id, s.settings.custom_sidebar);
     let on = effective_theme(s.settings.theme, s.settings.custom_sidebar) == id;
@@ -265,8 +266,8 @@ fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
     )
 }
 
-/// The hex field and the 12 swatches.
-fn custom(s: &State, p: &Prefs, t: &Theme) -> El {
+/// The hex field beside the saved colour's tile, which picks it again, and the 12 swatches.
+fn custom(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
     let chosen = (s.settings.theme == ThemeId::Custom)
         .then_some(s.settings.custom_sidebar)
         .flatten();
@@ -326,14 +327,27 @@ fn custom(s: &State, p: &Prefs, t: &Theme) -> El {
                 Some(move |s: &mut State| s.pick_custom(c)),
             )
         }));
-    let mut c = col().w_full().gap(10.0).child(input);
+    let mut field = col().grow(1.0).min_w(0.0).gap(10.0).child(input);
     if p.error {
-        c = c.child(
+        field = field.child(
             text("Use six hex digits, like #4a154b.")
                 .key("prefs-hex-error")
                 .font(TextStyle::new(FONT - 1.0, 400.0))
-                .color(t.danger),
+                .color(t.danger)
+                .wrap(),
         );
     }
-    c.child(swatches)
+    // Empty without a saved colour: there is nothing to pick.
+    let saved = col().w(TILE_W).children(
+        s.settings
+            .custom_sidebar
+            .map(|_| tile(s, t, dark, ThemeId::Custom)),
+    );
+    let top = row()
+        .w_full()
+        .h(CUSTOM_TOP_H)
+        .gap(TILE_GAP)
+        .child(field)
+        .child(saved);
+    col().w_full().gap(10.0).child(top).child(swatches)
 }

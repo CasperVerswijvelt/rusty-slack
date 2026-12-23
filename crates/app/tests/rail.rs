@@ -144,6 +144,8 @@ fn other_workspace_unread_shows_dot() {
 #[test]
 fn sign_out_removes_tile_and_activates_next() {
     let mut rt = runtime();
+    // The app menu's "Settings…" and the tray's signed-in entries follow this.
+    assert!(rt.state.signed_in());
     rt.click("workspace-tile-TDEMO");
     frames(&mut rt, 2);
     assert!(find(&rt, "workspace-menu").is_some());
@@ -172,6 +174,7 @@ fn sign_out_removes_tile_and_activates_next() {
         s.workspace_teams().0 == ["TDEMO2"]
     });
     assert_eq!(active(&rt), 0);
+    assert!(rt.state.signed_in(), "one workspace left");
     assert_eq!(rt.state.view_state().team_id, "TDEMO2");
     assert!(find(&rt, "workspace-tile-TDEMO").is_none());
     assert!(find(&rt, "workspace-tile-TDEMO2").is_some());
@@ -186,6 +189,7 @@ fn sign_out_removes_tile_and_activates_next() {
         s.workspace_teams().0.is_empty()
     });
     assert!(find(&rt, "sign-in-screen").is_some());
+    assert!(!rt.state.signed_in());
 }
 
 #[test]

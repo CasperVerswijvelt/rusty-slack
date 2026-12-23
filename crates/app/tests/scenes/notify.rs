@@ -59,7 +59,7 @@ pub fn prefs_notifications(rt: &mut Runtime<State>) {
     frames(rt);
 }
 
-/// The same pane scrolled to the bottom: Sound & appearance.
+/// The same pane scrolled to the bottom: Sounds.
 pub fn prefs_notifications_sound(rt: &mut Runtime<State>) {
     prefs_notifications(rt);
     for _ in 0..5 {

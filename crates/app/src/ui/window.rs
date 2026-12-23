@@ -335,7 +335,9 @@ fn main_window(
             .chain(nav_bar::popover(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
-            .chain(prefs::modal(s, t, dark)),
+            .chain(prefs::modal(s, t, dark))
+            // Last: over every dialog.
+            .chain([toast::over_dialog(s, t)]),
     )
 }
 

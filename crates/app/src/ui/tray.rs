@@ -14,7 +14,7 @@ impl State {
         }
         let v = self.view_state();
         Some(tray_view(&TrayInput {
-            signed_in: self.has_workspace() && !self.shows_signin(),
+            signed_in: self.signed_in(),
             connected: v.status == Status::Ready,
             badge: self.dock_badge(),
             held: v.dnd_badge,

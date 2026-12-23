@@ -149,7 +149,7 @@ pub fn tray_view(i: &TrayInput) -> TrayView {
             }
         });
         entries.push(item(TrayCommand::SetStatus, "Set status...", i.connected));
-        entries.push(item(TrayCommand::Preferences, "Preferences…", true));
+        entries.push(item(TrayCommand::Preferences, "Preferences...", true));
     }
     entries.push(TrayEntry::Separator);
     entries.push(item(TrayCommand::Quit, "Quit", true));
@@ -250,7 +250,7 @@ mod tests {
                 "Open Rusty Slack",
                 "Pause notifications",
                 "Set status...",
-                "Preferences…",
+                "Preferences...",
                 "Quit"
             ]
         );
@@ -292,7 +292,7 @@ mod tests {
                 "Open Rusty Slack",
                 "Resume notifications",
                 "Set status...",
-                "Preferences…",
+                "Preferences...",
                 "Quit"
             ]
         );

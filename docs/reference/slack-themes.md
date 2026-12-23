@@ -27,7 +27,7 @@ Dark mode (the system's, or the choice in Preferences) also takes the theme's hu
 
 ## Turned to a theme's hue
 
-Aubergine keeps the app's own tokens. For the other themes, `sidebar_bg_dark`, `sidebar_text_dark`, `hover_dark`, `underline_dark` and the badge values are Aubergine's value in the theme's hue (the frame's for a preset, the chosen colour's for a custom one): the HSL saturation stays, and lightness is set so the relative luminance equals Aubergine's, so nothing gets brighter and contrast holds. A source whose channels spread by 5% or less (Gray, white, black, greys) gives a neutral grey, and the hue comes in fully at 15%. The light `underline` is the frame. Tests check 4.5 for the text roles and 3 for the underline on the pane.
+Aubergine keeps the app's own tokens. For the other themes, `sidebar_bg_dark`, `sidebar_text_dark`, `hover_dark`, `underline_dark` and the badge values are Aubergine's value in the theme's hue (the frame's for a preset, the chosen colour's for a custom one): the HSL saturation stays, and lightness is set so the relative luminance equals Aubergine's, so nothing gets brighter and contrast holds. A source whose channels spread by 5% or less (Gray, white, black, greys) gives a neutral grey, and the hue comes in fully at 15%. The light `underline` is the frame. A custom colour whose light `badge_bg` would be under 3:1 on its sidebar takes the closest lightness of the same hue that gives 3:1 there and 2:1 on the white pane, with black or white `badge_text` if the derived one no longer reads. Tests check 4.5 for the text roles and 3 for the underline on the pane.
 
 ## Aubergine (default): sourced
 
