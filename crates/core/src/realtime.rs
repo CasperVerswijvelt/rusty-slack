@@ -5,7 +5,7 @@ use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, List, SyncError, conv_record, dialogs, fetch_history_or_limit, fetch_thread,
-    refresh_activity_badge, sync_fresh, sync_or_limit, toggle,
+    refresh_activity_badge, spelled, sync_fresh, sync_or_limit, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -531,7 +531,10 @@ fn on_reaction<S: SlackSource + 'static>(
     let own = m.self_id.as_deref() == Some(user);
     let me = m.self_id.clone();
     let mut to_me = false;
+    let emoji = m.emoji.clone();
     m.update(channel, ts, |r| {
+        let local = spelled(&r.reactions, name, user, &emoji);
+        let name = local.as_str();
         let listed = r
             .reactions
             .iter()

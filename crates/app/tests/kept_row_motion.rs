@@ -7,7 +7,8 @@ use rusty_slack::ui::{self, State};
 use slack_core::Status;
 use std::sync::{PoisonError, RwLock};
 use support::folds::{
-    FRAME, HIDDEN, NEXT, answered, biggest, click, click_section, in_a11y, press, ready, rect,
+    FRAME, HIDDEN, NEXT, answered, answered_with, biggest, click, click_section, in_a11y, press,
+    ready, rect,
 };
 use support::{has_key, info, settle, step, wait};
 
@@ -143,10 +144,16 @@ fn a_row_that_stops_being_kept_while_loading_or_with_reduce_motion_leaves_at_onc
         if reduced {
             rt.set_system_reduced_motion(true);
             rt.frame(FRAME);
-        } else {
-            rt.state.edit_view(|v| v.status = Status::Loading);
         }
-        select(&mut rt, &other);
+        let loading = |s: &mut State| {
+            if !reduced {
+                s.edit_view(|v| v.status = Status::Loading);
+            }
+        };
+        loading(&mut rt.state);
+        press(&mut rt, &other);
+        let landed = |s: &State| s.view_state().selected.as_deref() == Some(&*other);
+        answered_with(&mut rt, &other, loading, landed);
         // No fold holds it. Under Loading what follows still moves as the status swap does.
         assert!(!has_key(&rt, HIDDEN), "reduced {reduced}");
         if reduced {

@@ -4,7 +4,9 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait};
+use support::{
+    demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait, wait_sent,
+};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -44,11 +46,7 @@ fn edit_own(rt: &mut Runtime<State>) {
     wait(rt, "messages", |s| !s.view_state().messages.is_empty());
     type_text(rt, "mine");
     press(rt, Key::Enter, Mods::NONE);
-    wait(rt, "it", |s| {
-        (rows(s).last())
-            .and_then(|m| m.edit_doc.as_ref())
-            .is_some_and(|d| d.to_draft().ends_with("mine"))
-    });
+    wait_sent(rt, "mine", rows);
     press(rt, Key::Up, Mods::CMD);
     settle(rt);
     assert_eq!(focused_key(rt).as_deref(), EDIT);

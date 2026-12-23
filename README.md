@@ -19,9 +19,9 @@
 
 ## Install
 
-Downloads are on the [releases page](https://github.com/CasperVerswijvelt/rusty-slack/releases). The builds are betas and are not signed.
+Downloads are on the [releases page](https://github.com/CasperVerswijvelt/rusty-slack/releases). The builds are betas. From 0.2.0-beta.4 the macOS app is signed and notarized. The Windows build is not signed.
 
-- **macOS (Apple silicon):** open the DMG and drag Rusty Slack to Applications. Gatekeeper blocks the first start: open the app once, then choose Open Anyway under System Settings, Privacy & Security. On macOS 14 and earlier, right-click the app and choose Open.
+- **macOS (Apple silicon):** open the DMG and drag Rusty Slack to Applications. Coming from an older beta, read [the upgrade steps](docs/release.md#install).
 - **Windows (x86_64):** unzip and run `rusty-slack.exe`. SmartScreen may warn. It needs the WebView2 runtime, which current Windows includes.
 - **Linux (x86_64):** unpack the tar.gz and run `rusty-slack`, or make the AppImage executable and run it. Both need [some system libraries](docs/release.md#linux-host-needs). Playing clips also needs GStreamer (optional).
 
@@ -31,7 +31,7 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 ### Messages and threads
 
-Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete and slash commands, and keeps a draft per channel and thread. You can edit, delete, forward, pin and save messages, or ask to be reminded of one.
+Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete and slash commands, and keeps a draft per channel and thread. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Hovering a reaction says who reacted.
 
 ### Search
 
@@ -70,7 +70,7 @@ The main actions have shortcuts, a focused message takes single keys (E to edit,
 ## What is missing
 
 - Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
-- Scheduled messages ([#70](https://github.com/CasperVerswijvelt/rusty-slack/issues/70)) and drafts synced with other Slack clients ([#104](https://github.com/CasperVerswijvelt/rusty-slack/issues/104))
+- Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
 - Recording video and voice clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 

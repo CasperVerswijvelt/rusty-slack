@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Regenerates crates/core/data/emoji_names.tsv, Slack's emoji names and their characters.
+
+Source: iamcal/emoji-data (MIT, crates/core/data/LICENSE-emoji-data), pinned below.
+Usage: scripts/gen-emoji-names [emoji.json]   (without a file it is downloaded)
+Lines are `name<TAB>characters`, sorted by name, with `<TAB>~` on all but an emoji's main name.
+"""
+
+import hashlib
+import json
+import pathlib
+import sys
+import urllib.request
+
+COMMIT = "e77759c296ed37beb0dbd63908b43d8619509c6d"
+SHA256 = "8736d721991e48c41c57acc46b65e5d32258a45e4bcdebcc6012f420f81e775d"
+URL = f"https://raw.githubusercontent.com/iamcal/emoji-data/{COMMIT}/emoji.json"
+# The Unicode version of the `emojis` crate: it makes the skin tones of what it knows, so only
+# newer ones are listed here, as `name::skin-tone-N`.
+CRATE_UNICODE = 16.0
+OUT = pathlib.Path(__file__).resolve().parent.parent / "crates/core/data/emoji_names.tsv"
+
+
+def chars(unified):
+    return "".join(chr(int(c, 16)) for c in unified.split("-"))
+
+
+def tones(key):
+    """`1F3FB-1F3FC` as [2, 3]."""
+    return [int(c, 16) - 0x1F3FB + 2 for c in key.split("-")]
+
+
+def new_tones(emoji):
+    """Suffix and characters of the skin tones newer than the crate."""
+    out = {}
+    variants = emoji.get("skin_variations", {})
+    for key, v in variants.items():
+        if float(v["added_in"]) <= CRATE_UNICODE:
+            continue
+        t = tones(key)
+        out["".join(f"::skin-tone-{n}" for n in t)] = chars(v["unified"])
+        # The same tone for both people is also written once.
+        if len(t) == 2 and t[0] == t[1] and key.split("-")[0] not in variants:
+            out[f"::skin-tone-{t[0]}"] = chars(v["unified"])
+    return out
+
+
+def main():
+    if len(sys.argv) > 1:
+        raw = pathlib.Path(sys.argv[1]).read_bytes()
+    else:
+        with urllib.request.urlopen(URL, timeout=60) as r:
+            raw = r.read()
+    if hashlib.sha256(raw).hexdigest() != SHA256:
+        sys.exit("emoji.json is not the pinned version")
+    lines = {}
+    for e in json.loads(raw):
+        for name in e["short_names"]:
+            mark = "" if name == e["short_name"] else "\t~"
+            lines[name] = chars(e["unified"]) + mark
+            for suffix, glyph in new_tones(e).items():
+                lines[name + suffix] = glyph + "\t~"
+    text = "".join(f"{n}\t{lines[n]}\n" for n in sorted(lines))
+    OUT.write_text(text, encoding="utf-8", newline="\n")
+    print(f"{len(lines)} names, {OUT.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()

@@ -107,13 +107,14 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     draft: Option<u64>,
     gifs: Vec<slack_api::Gif>,
 ) {
-    let text = out.wire_text();
+    let emoji = ctx.model.lock().unwrap().emoji.clone();
+    let text = out.wire_text(&emoji);
     if text.is_none() && gifs.is_empty() {
         return;
     }
     let rich = out.doc().map(|doc| RichSend {
         blocks: match text {
-            Some(_) => doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+            Some(_) => doc.to_blocks(&emoji),
             None => Vec::new(),
         },
         gifs,

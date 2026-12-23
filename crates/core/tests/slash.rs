@@ -398,6 +398,55 @@ async fn topic_sets_topic() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn commands_send_slack_emoji_names() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    run(&r, typed("/me :sleeping_bed: at 10:30:45 `:belgium:`"));
+    r.settle().await;
+    run(&r, typed("/topic :belgium: :not_one:"));
+    r.settle().await;
+    assert_eq!(
+        calls(&r),
+        [
+            "me C1 :sleeping_accommodation: at 10:30:45 `:belgium:`",
+            "topic C1 :flag-be: :not_one:",
+        ]
+    );
+    run(&r, typed("/status :belgium: in :thumbsup::skin-tone-2:"));
+    r.settle().await;
+    let status = r.s.status_calls.lock().unwrap().clone();
+    assert_eq!(
+        status,
+        [("in :+1::skin-tone-2:".into(), ":flag-be:".into(), 0)]
+    );
+    // A toned emoji in front is the status emoji, tone and all.
+    run(&r, typed("/status :wave::skin-tone-3: hi"));
+    r.settle().await;
+    assert_eq!(
+        r.s.status_calls.lock().unwrap()[1],
+        ("hi".into(), ":wave::skin-tone-3:".into(), 0)
+    );
+}
+
+/// An app gets what was typed, and so does `/shrug`.
+#[tokio::test(start_paused = true)]
+async fn other_commands_keep_typed_codes() {
+    let s = Shared::plain();
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    run(&r, typed("/poll :belgium: or :thumbsup:"));
+    r.settle().await;
+    run(&r, typed("/shrug :belgium:"));
+    r.until(|v| v.messages.len() == 5).await;
+    let sent = r.s.command_calls.lock().unwrap()[0].args.clone();
+    assert_eq!(sent, Some(blocks_of(&typed(":belgium: or :thumbsup:"))));
+    let posted = r.s.block_posts.lock().unwrap()[0].blocks.clone();
+    let typed_shrug = typed(":belgium: \u{af}\\_(\u{30c4})_/\u{af}");
+    assert_eq!(posted, blocks_of(&typed_shrug));
+}
+
+#[tokio::test(start_paused = true)]
 async fn remind_goes_remote() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;

@@ -3,6 +3,7 @@
 
 use super::Command;
 use super::serve::Ctx;
+use crate::emoji_names::{send_name, text_names};
 use crate::saved::now_secs;
 use crate::source::SlackSource;
 use crate::status::{ClearAfter, expiration_in, wire};
@@ -28,7 +29,11 @@ pub(super) fn set<S: SlackSource + 'static>(
     emoji: &str,
     clear: ClearAfter,
 ) -> Option<JoinHandle<bool>> {
-    let (text, emoji) = wire(text, emoji);
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    let (text, emoji) = wire(
+        &text_names(text, &custom),
+        &send_name(emoji.trim().trim_matches(':'), &custom),
+    );
     let clearing = text.is_empty() && emoji.is_empty();
     let prev = {
         let m = ctx.model.lock().unwrap();

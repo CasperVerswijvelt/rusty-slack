@@ -183,9 +183,10 @@ fn style_marks(s: Style) -> Vec<Mark> {
 /// The pill id and label of emoji `e`: its glyph when it is a standard one (with the tone), else
 /// `:name:` (D14). A name with a `::skin-tone-N` suffix carries the tone into the id.
 pub(super) fn emoji_pill(e: &EmojiRef) -> (String, String) {
+    // Two tones stay in the name.
     let (name, tone) = match e.name.split_once("::skin-tone-") {
-        Some((name, tone)) => (name, tone),
-        None => (e.name.as_str(), ""),
+        Some((name, tone)) if !tone.contains("::") => (name, tone),
+        _ => (e.name.as_str(), ""),
     };
     let label = e.unicode.clone().unwrap_or_else(|| format!(":{name}:"));
     (format!("{EMOJI}{name}:{tone}"), label)
@@ -498,6 +499,11 @@ mod tests {
                     Inline::Emoji {
                         name: "wave".into(),
                         skin_tone: Some(3),
+                        style: Default::default(),
+                    },
+                    Inline::Emoji {
+                        name: "handshake::skin-tone-2::skin-tone-3".into(),
+                        skin_tone: None,
                         style: Default::default(),
                     },
                     Inline::Emoji {

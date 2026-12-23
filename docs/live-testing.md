@@ -853,7 +853,7 @@ With the channel and `ts` of Casper's app message:
 ### After it (agent)
 
 Record in docs/reference/drafts-and-actions.md (and docs/reference/slack-web-api.md for the other
-methods) what each step showed, with the date. Note the outcome on #12, #29, #70, #72, #103, #104,
+methods) what each step showed, with the date. Note the outcome on #69, #72, #103,
 #105, #110 and #115, and tell Casper which rows of the table in "The picture check" the counts of B2
 match. The final report names what he still deletes: the GIF, `rusty-slack-test-upload.txt` under
 Files, any "pinned a message" notice, and any leftover. Then delete the output files:

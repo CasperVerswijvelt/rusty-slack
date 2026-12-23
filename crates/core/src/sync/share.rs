@@ -5,6 +5,7 @@ use super::serve::Ctx;
 use super::{Command, jump_items_of};
 use crate::autocomplete::parse_skin_tone;
 use crate::compose::encode_outgoing;
+use crate::emoji_names::text_names;
 use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::permalink::permalink;
@@ -86,7 +87,8 @@ async fn forward<S: SlackSource + 'static>(
     to: String,
     note: String,
 ) {
-    let note = encode_outgoing(&note).unwrap_or_default();
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    let note = text_names(&encode_outgoing(&note).unwrap_or_default(), &custom);
     let mut r = ctx
         .source
         .chat_share_message(&channel, &ts, &to, &note)

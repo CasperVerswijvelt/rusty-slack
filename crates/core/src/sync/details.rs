@@ -9,6 +9,7 @@ use crate::details::{
     DetailsTab, Loadable, PERMISSIONS, Slack, app_row, normalize_rename_name, rename_error,
     validate_rename_name,
 };
+use crate::emoji_names::text_names;
 use crate::source::SlackSource;
 use slack_api::EdgeFilter;
 use slack_store::ConversationKind;
@@ -375,6 +376,7 @@ fn set_note<S: SlackSource + 'static>(
     if !ctx.has_conversation(&conversation) {
         return;
     }
+    let text = text_names(&text, &ctx.model.lock().unwrap().emoji);
     let prev = {
         let mut m = ctx.model.lock().unwrap();
         let f = m.details.facts.entry(conversation.clone()).or_default();

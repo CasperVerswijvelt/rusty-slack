@@ -247,6 +247,28 @@ fn delete_writes_store_only_after_success() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+/// Search gives `thumbsup`; the reaction on the message is `+1`.
+#[test]
+fn an_alias_toggles_the_same_pill() {
+    let f = writes_fake();
+    let writes = writes_of(&f);
+    let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
+    let toggle = |name: &str| Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: HELLO.into(),
+        name: name.into(),
+    };
+    core.send(toggle("+1"));
+    wait_for(&core, &rx, |v| v.messages[0].reactions[0].count == 2);
+    core.send(toggle("thumbsup"));
+    let v = wait_for(&core, &rx, |v| !v.messages[0].reactions[0].mine);
+    assert_eq!(v.messages[0].reactions.len(), 1);
+    assert_eq!(v.messages[0].reactions[0].count, 1);
+    wait_for(&core, &rx, |_| writes.lock().unwrap().len() == 2);
+    let calls = writes.lock().unwrap().clone();
+    assert!(!calls.iter().any(|c| c.contains("thumbsup")), "{calls:?}");
+}
+
 #[test]
 fn toggle_reaction_adds_then_removes_own() {
     let f = writes_fake();

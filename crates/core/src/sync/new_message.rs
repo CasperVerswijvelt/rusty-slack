@@ -92,7 +92,7 @@ impl Uploads {
             too_many_files()
         } else {
             there.files.extend(pane.files);
-            if out.wire_text().is_some() {
+            if out.wire_text(&Default::default()).is_some() {
                 self.restore(key, out.clone());
             }
             return Delivery::HandedOver;
