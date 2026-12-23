@@ -193,6 +193,8 @@ fn a_picture_has_no_bar_and_its_caret_folds_the_image_and_back() {
 fn an_untitled_picture_and_the_images_in_a_card_fold_too() {
     let mut untitled = gif(1);
     untitled.picture.as_mut().unwrap().title = None;
+    let mut described = untitled.clone();
+    described.picture.as_mut().unwrap().alt = Some("A cat".into());
     let mut bare = card(1, AttachmentKind::Unfurl);
     bare.title = None;
     let mut with_block = card(1, AttachmentKind::Unfurl);
@@ -201,6 +203,7 @@ fn an_untitled_picture_and_the_images_in_a_card_fold_too() {
     let titled = card(1, AttachmentKind::Unfurl);
     for (a, image, name) in [
         (untitled, "preview-pic-", "Image"),
+        (described, "preview-pic-", "A cat"),
         (bare, "attachment-image-", "Image"),
         (with_block, "block-", "demo:image-square"),
         (titled, "attachment-image-", "Release 2.4"),
