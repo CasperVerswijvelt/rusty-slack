@@ -224,11 +224,13 @@ impl State {
                 rev, step, from, ..
             } => {
                 let replaced = *rev != d.rev;
-                if replaced && *step != d.step {
+                let wrong = d.first_error.as_ref();
+                let wrong = wrong.and_then(|id| field_target(d, Some(id)));
+                // Rune applies the offset last: it would undo the scroll to the error.
+                if replaced && *step != d.step && wrong.is_none() {
                     tx.scroll_to_instant(format!("app-dialog-body-{}", d.key), 0.0, 0.0);
                 }
-                let wrong = d.first_error.as_ref();
-                match wrong.and_then(|id| field_target(d, Some(id))) {
+                match wrong {
                     Some(wrong) => (Some(wrong), true),
                     // The app replaced the form: the same field if it is still there.
                     None if replaced => {

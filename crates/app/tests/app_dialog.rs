@@ -259,8 +259,19 @@ fn a_replaced_and_refused_form_focuses_and_shows_the_error() {
     refused_on_the_day(true);
 }
 
+/// A new step that arrives already refused: its error wins over the scroll to the top.
+#[test]
+fn a_new_refused_step_shows_the_error() {
+    refused_on_the_day_of(true, true);
+}
+
 /// Submits the form in the smallest window and refuses its day.
 fn refused_on_the_day(replaced: bool) {
+    refused_on_the_day_of(replaced, false);
+}
+
+/// `step`: the answer is the next step, with blocks of its own.
+fn refused_on_the_day_of(replaced: bool, step: bool) {
     let size = (732.0, 540.0);
     let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);
@@ -270,18 +281,32 @@ fn refused_on_the_day(replaced: bool) {
     });
     // The day is the last but one field: out of sight here.
     open(&mut rt, "dialog-form");
-    let day = field(&rt, "day");
+    let mut day = field(&rt, "day");
+    if step {
+        day = day.replace("-day-day", "-next-day-day");
+    }
     rt.click("app-dialog-submit");
     let before = rt.state.view_state().clone();
     let mut next = before.clone();
     let d = Arc::make_mut(next.dialog.as_mut().expect("a dialog"));
     d.answered += 1;
     d.rev += u64::from(replaced);
+    d.step += u64::from(step);
     for row in &mut d.rows {
+        if step && let DialogRow::Input(input) = row {
+            let id = match &mut input.field {
+                InputField::Text(f) => Some(&mut f.id),
+                InputField::Control(c) => c.id.as_mut(),
+                _ => None,
+            };
+            if let Some(ControlKey::Block { block, .. }) = id.map(|id| &mut id.key) {
+                *block = format!("next-{block}");
+            }
+        }
         if let DialogRow::Input(input) = row
             && let InputField::Control(c) = &input.field
             && let Some(id) = &c.id
-            && matches!(&id.key, ControlKey::Block { block, .. } if block == "day")
+            && matches!(&id.key, ControlKey::Block { block, .. } if block.ends_with("day"))
         {
             d.first_error = Some(id.clone());
             input.error = Some("Pick another day.".into());
