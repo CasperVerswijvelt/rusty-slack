@@ -1,6 +1,7 @@
 //! Running slash commands (T6): the built-ins with documented calls, the rest through
 //! `chat.command`; their replies and errors as ephemeral rows (D6, D7).
 
+use super::interact::{ANSWER_WAIT, Call, report, send};
 use super::serve::{Ctx, send_outgoing};
 use super::{Command, channels, dnd, mute, status};
 use crate::compose::{Outgoing, new_client_msg_id};
@@ -8,7 +9,7 @@ use crate::drafts::{self, composer_key};
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
-use slack_api::{AppRef, BlockAction, Bot, ClientToken, Container, ElementValue, Presence};
+use slack_api::{AppRef, Bot, Container, ElementValue, Presence};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 use tokio::time::Duration;
@@ -73,13 +74,11 @@ pub(crate) async fn bot<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -
 
 /// How long a press of a message without an app id waits for `bots.info` before it goes without the app id.
 const BOT_WAIT: Duration = Duration::from_secs(3);
-/// How long the buttons wait for the app's answer after Slack took a press.
-const ANSWER_WAIT: Duration = Duration::from_secs(5);
 
 /// `blocks.actions` of one button, as the row was at `rev`. The row's buttons wait until the
 /// app changes or removes the row, or [`ANSWER_WAIT`] passes: a second click sends nothing.
 fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button: usize) {
-    let mut press = {
+    let (mut app, container, action) = {
         let mut m = ctx.model.lock().unwrap();
         let team_id = m.team_key();
         let Some(row) = m
@@ -95,35 +94,37 @@ fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button:
         else {
             return;
         };
-        let press = BlockAction {
-            app: AppRef {
-                bot_id: bot_id.clone(),
-                app_id: row.rec.app_id.clone(),
-                team_id,
-                function_execution_id: None,
-            },
-            container: Container::Attachment {
-                channel: row.rec.channel.clone(),
-                ts: row.rec.ts.clone(),
-                attachment_id: *attachment_id,
-                ephemeral: true,
-            },
-            action: action.clone(),
-            state: ElementValue(r#"{"values":{}}"#.into()),
-            client_token: ClientToken(format!("web-{}", chrono::Utc::now().timestamp_millis())),
+        let app = AppRef {
+            bot_id: bot_id.clone(),
+            app_id: row.rec.app_id.clone(),
+            team_id,
+            function_execution_id: None,
         };
+        let container = Container::Attachment {
+            channel: row.rec.channel.clone(),
+            ts: row.rec.ts.clone(),
+            attachment_id: *attachment_id,
+            ephemeral: true,
+        };
+        let action = action.clone();
         row.busy = true;
         row.sending = true;
-        press
+        (app, container, action)
     };
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        if press.app.app_id.is_none() {
-            let app = tokio::time::timeout(BOT_WAIT, bot(&ctx, &press.app.bot_id)).await;
-            press.app.app_id = app.ok().flatten().and_then(|b| b.app_id);
+        if app.app_id.is_none() {
+            let known = tokio::time::timeout(BOT_WAIT, bot(&ctx, &app.bot_id)).await;
+            app.app_id = known.ok().flatten().and_then(|b| b.app_id);
         }
-        let r = ctx.source.block_action(&press).await;
+        let call = Call::Block {
+            app,
+            container,
+            action,
+            state: ElementValue(r#"{"values":{}}"#.into()),
+        };
+        let r = send(&ctx, call).await;
         // Still waiting for the app's answer: the row has not been edited since the press.
         let waiting = {
             let mut m = ctx.model.lock().unwrap();
@@ -137,11 +138,7 @@ fn press<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: u64, rev: u64, button:
                     row.busy
                 })
         };
-        match r {
-            Err(e @ slack_api::Error::InvalidAuth) => ctx.write_failed(e, None),
-            Err(_) => ctx.toast("The app didn't respond", None),
-            Ok(()) => ctx.publish(),
-        }
+        report(&ctx, r);
         if waiting {
             tokio::time::sleep(ANSWER_WAIT).await;
             let mut m = ctx.model.lock().unwrap();

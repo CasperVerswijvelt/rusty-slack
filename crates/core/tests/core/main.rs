@@ -76,6 +76,7 @@ fn rows_for(msgs: &[MessageRecord], cursor: Option<&str>) -> Vec<MessageRow> {
         self_id: Some("U0"),
         read_cursor: cursor,
         saved: None,
+        uses: None,
     };
     message_rows(msgs, &Names, chrono_tz::Europe::Brussels, ctx)
 }

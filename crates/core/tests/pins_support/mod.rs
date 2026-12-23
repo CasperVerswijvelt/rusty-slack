@@ -113,9 +113,13 @@ pub struct Shared {
     pub status_fail: AtomicBool,
     /// Each `blocks.actions`.
     pub presses: Mutex<Vec<slack_api::BlockAction>>,
+    /// The controls of ordinary messages work.
+    pub app_actions: AtomicBool,
+    /// Each `chat.attachmentAction`; the press gate and error count for it too.
+    pub legacy_presses: Mutex<Vec<slack_api::AttachmentAction>>,
     /// Held: a press waits for its answer.
     pub press_gate: tokio::sync::Mutex<()>,
-    /// A press fails with this code (`invalid_auth` is a dead session).
+    /// A press fails with this code (`invalid_auth` is a dead session, `stalled` a timeout).
     pub press_error: Mutex<Option<&'static str>>,
     /// `bots.info` never answers.
     pub bot_hangs: std::sync::atomic::AtomicBool,
@@ -681,12 +685,17 @@ impl SlackSource for Fake {
     }
     async fn block_action(&self, press: &slack_api::BlockAction) -> slack_api::Result<()> {
         self.s.presses.lock().unwrap().push(press.clone());
-        drop(self.s.press_gate.lock().await);
-        match *self.s.press_error.lock().unwrap() {
-            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
-            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
-            None => Ok(()),
-        }
+        self.pressed().await
+    }
+    async fn attachment_action(
+        &self,
+        press: &slack_api::AttachmentAction,
+    ) -> slack_api::Result<()> {
+        self.s.legacy_presses.lock().unwrap().push(press.clone());
+        self.pressed().await
+    }
+    fn app_actions(&self) -> bool {
+        self.s.app_actions.load(Ordering::SeqCst)
     }
     async fn chat_command(
         &self,
@@ -728,6 +737,16 @@ impl SlackSource for Fake {
 impl Fake {
     fn log(&self, call: String) {
         self.s.calls.lock().unwrap().push(call);
+    }
+
+    async fn pressed(&self) -> slack_api::Result<()> {
+        drop(self.s.press_gate.lock().await);
+        match *self.s.press_error.lock().unwrap() {
+            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
+            Some("stalled") => Err(slack_api::Error::Stalled),
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
     }
 
     async fn pin_write(&self, pinned: bool, ts: &str) -> slack_api::Result<()> {

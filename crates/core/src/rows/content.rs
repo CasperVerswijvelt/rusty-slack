@@ -1,8 +1,9 @@
 //! Rows of rich message content: link unfurls, bot attachments, forwarded cards and Block Kit
-//! blocks. Of the interactive controls only links work, and the buttons of an app's ephemeral
-//! message (`slash::Ephemeral`); the rest is disabled. Every image goes
+//! blocks. A control carries what to draw and send ([`Control`]). Every image goes
 //! through Slack's image proxy unless its host is already allowed (D5).
 
+use crate::interact::control::Control;
+use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
@@ -163,6 +164,8 @@ pub struct ControlRow {
     pub link: Option<String>,
     /// Set only on a button of an ephemeral message: a press goes to the app.
     pub press: Option<ControlPress>,
+    /// The control in full, with its choice and state. The fields above are its older look.
+    pub control: Box<Control>,
 }
 
 /// What [`crate::Command::PressEphemeral`] needs to press a button.
@@ -179,7 +182,7 @@ pub struct ControlPress {
 }
 
 impl ControlRow {
-    /// Whether a press does something: it goes to the app, or opens a link or a menu that has
+    /// Whether a press does something in the older look: it goes to the app, or opens a link or a menu that has
     /// one.
     pub fn enabled(&self) -> bool {
         self.link.is_some()
@@ -343,14 +346,15 @@ pub(crate) fn link_target(url: &str) -> Option<String> {
         .then(|| parsed.into())
 }
 
-fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
+fn control(e: &ElementRecord, names: &impl NameLookup, control: Box<Control>) -> ControlRow {
     let link = |url: &Option<String>| url.as_deref().and_then(link_target);
-    let row = |text: &BlockTextRecord, kind| ControlRow {
+    let row = move |text: &BlockTextRecord, kind| ControlRow {
         label: label(text, names),
         kind,
         style: ControlStyle::Default,
         link: None,
         press: None,
+        control: control.clone(),
     };
     // A control that is only shown, under its placeholder or its type.
     let shown = |placeholder: Option<&BlockTextRecord>, kind: &str| {
@@ -402,7 +406,20 @@ fn control(e: &ElementRecord, names: &impl NameLookup) -> ControlRow {
     }
 }
 
-pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec<BlockRow> {
+/// The rows of a message's `blocks`, or of those of its attachment `attachment`.
+pub(crate) fn block_rows(
+    blocks: &[BlockRecord],
+    names: &impl NameLookup,
+    controls: &Controls,
+    attachment: Option<i64>,
+) -> Vec<BlockRow> {
+    let control = |(i, e): (usize, &ElementRecord)| {
+        control(
+            e,
+            names,
+            Box::new(controls.control(attachment, i, e, names)),
+        )
+    };
     blocks
         .iter()
         .filter_map(|b| match b {
@@ -422,11 +439,11 @@ pub(crate) fn block_rows(blocks: &[BlockRecord], names: &impl NameLookup) -> Vec
                     spans: spans.unwrap_or_default(),
                     fields,
                     image,
-                    accessory: element.as_ref().map(|e| control(e, names)),
+                    accessory: element.as_ref().map(|e| control((0, e))),
                 })
             }
             BlockRecord::Actions { elements, .. } => Some(BlockRow::Actions(
-                elements.iter().map(|e| control(e, names)).collect(),
+                elements.iter().enumerate().map(control).collect(),
             )),
             BlockRecord::Header { text } => Some(BlockRow::Header(plain_spans(text, names))),
             BlockRecord::Context { elements } => {
@@ -554,7 +571,9 @@ fn attachment_row(
     own: bool,
     names: &impl NameLookup,
     tz: chrono_tz::Tz,
+    controls: &Controls,
 ) -> Option<AttachmentRow> {
+    let id = a.id.unwrap_or(index as i64 + 1);
     let kind = if a.is_share || a.is_msg_unfurl {
         AttachmentKind::Forward
     } else if a.from_url.is_some() {
@@ -571,7 +590,7 @@ fn attachment_row(
         })
     };
     let row = AttachmentRow {
-        id: a.id.unwrap_or(index as i64 + 1),
+        id,
         kind,
         bar_color: a.color.as_deref().and_then(color),
         pretext: non_empty(&a.pretext)
@@ -612,7 +631,7 @@ fn attachment_row(
         // Hiding goes by Slack's attachment id: without one the X would do nothing.
         can_hide: own && a.id.is_some() && a.from_url.is_some() && !a.is_share,
         forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz)),
-        blocks: block_rows(&a.blocks, names),
+        blocks: block_rows(&a.blocks, names, controls, Some(id)),
         picture: None,
     };
     let picture = picture_of(&row, a);
@@ -707,11 +726,12 @@ pub(crate) fn attachment_rows(
     own: bool,
     names: &impl NameLookup,
     tz: chrono_tz::Tz,
+    controls: &Controls,
 ) -> Vec<AttachmentRow> {
     m.attachments
         .iter()
         .enumerate()
-        .filter_map(|(i, a)| attachment_row(a, i, own, names, tz))
+        .filter_map(|(i, a)| attachment_row(a, i, own, names, tz, controls))
         .collect()
 }
 

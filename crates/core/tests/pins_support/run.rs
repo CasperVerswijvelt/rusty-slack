@@ -15,7 +15,11 @@ impl Run {
     }
 
     pub fn event(&self, e: Event) {
-        self.gw.send(GatewayEvent::Event(e)).unwrap();
+        self.gateway(GatewayEvent::Event(e));
+    }
+
+    pub fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
     }
 
     pub async fn until(&self, pred: impl Fn(&ViewState) -> bool) -> Arc<ViewState> {

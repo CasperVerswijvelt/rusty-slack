@@ -1,6 +1,7 @@
 //! Rows ready to draw.
 
 use crate::compose::{edit_doc, edit_text};
+use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
@@ -262,6 +263,8 @@ pub struct RowContext<'a> {
     pub read_cursor: Option<&'a str>,
     /// Saved messages (not completed), by channel then ts; `None`: none shows saved.
     pub saved: Option<&'a crate::saved::OpenSet>,
+    /// `None`: the controls of app messages cannot be used here.
+    pub uses: Option<&'a crate::interact::Uses>,
 }
 
 /// Mention badge text: the count, "99+" above 99.
@@ -440,8 +443,9 @@ pub(crate) fn build_row(
         .and_then(|t| t.get(&m.ts))
         .copied();
     let own = is_own(m, ctx);
-    let attachments = attachment_rows(m, own, names, tz);
-    let blocks = block_rows(&m.blocks, names);
+    let controls = Controls::new(m, ctx.uses, tz);
+    let attachments = attachment_rows(m, own, names, tz, &controls);
+    let blocks = block_rows(&m.blocks, names, &controls, None);
     let spans = body_spans(m, &blocks, &attachments, names);
     let reactions: Vec<ReactionRow> = m
         .reactions

@@ -1,6 +1,7 @@
 //! The commands the view sends to the sync thread.
 
 use super::FlushTicket;
+use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::MediaKey;
 use crate::richtext::Doc;
 use crate::window;
@@ -605,6 +606,16 @@ pub enum Command {
         id: u64,
         rev: u64,
         button: usize,
+    },
+    /// Uses a control of an app's message in the channel list or the thread pane: `choice` goes to
+    /// the app, once. `id` and `stamp` are of the [`crate::interact::control::Control`] it was
+    /// made on, and its `confirm` is asked before this is sent. Nothing happens while another use
+    /// of the message is on its way, when the control changed since, or when it has this choice
+    /// already. A failure puts the earlier choice back and shows a toast.
+    UseControl {
+        id: ControlId,
+        stamp: Stamp,
+        choice: Choice,
     },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
     /// left in the strips (once each), then acknowledges the ticket.

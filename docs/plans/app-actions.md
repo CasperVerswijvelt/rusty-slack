@@ -56,6 +56,8 @@ Tests (mock server): each request's exact form for each container and call; a 42
 
 ### T4 Message actions in core and demo. Model: opus
 - [x] T4a: choices, view data and builders in core `interact/`, nothing sent yet.
+- [x] T4b: sending and state for ordinary messages. `interact/uses.rs`, `sync/interact.rs`.
+- [ ] T4c: option search, demo.
 Files: new `crates/core/src/interact/{mod,control,action,options}.rs`, new `crates/core/src/sync/interact.rs`, `rows.rs`, `rows/content.rs`, `source.rs`, `sync/command.rs`, `sync/slash.rs` (share code), new `crates/core/src/demo/apps.rs`, `demo/slack/mod.rs`.
 Interface: `ControlId` (conversation, ts, attachment, block, action), `Choice { Press, Option, Options, User(s), Conversation(s), Channel(s), Date, Time, DateTime, Text }`, view data `Control { id, kind, label, selected, options, confirm, state: Idle|Busy|Failed, enabled }`; `Command::{UseControl { id, rev, choice }, SearchControlOptions { id, query }}`; option rows ready to draw. Pure builders `action_json(element, choice)` and `state_values(elements, choices)` used by messages and dialogs alike. A `RowKey` part so a busy row redraws, only that row.
 Demo: a channel with one message per control family, block and legacy, and one that fails, one that never answers, one with confirm. A press edits the message to say what was chosen.
@@ -148,3 +150,13 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T4a: a held option that is gone makes the whole state `None`, so nothing is sent. A repeated block id in two attachments: the entry of the used control's attachment counts.
 - T4a: a button's action also copies `third_party_auth`, as in the captures. The table leaves it out.
 - T4a: a time a clock change skips is an error, one that comes twice is the earlier.
+- T4b: `Command::UseControl { id, stamp, choice }`. `Stamp` is a hash of the element's raw JSON, on each `Control`.
+- T4b: `ControlRow.control` is the full `Control`; the fields beside it keep today's look until T5 drops them. The app shows no new live control yet, the demo neither.
+- T4b: an ephemeral's buttons still go by `ControlRow.press`; their `control` is disabled.
+- T4b: a choice the control already has sends nothing (order ignored), so a double command after the answer is no second call. This also covers decision 5's "changed choice".
+- T4b: a held choice goes when the message's blocks or those of an app attachment change, not on a new text alone. Any change of text, blocks or attachments ends a button's wait.
+- T4b: ephemeral presses share the send and R7's failure texts: a timeout there now says "No answer yet" too.
+- T4b: an ordinary message without `app_id` goes without it unless the bot is known already: no `bots.info` first.
+- T4b: `bot_user_id` of a legacy action is the message's author when that is the bot's user.
+- T4b: sent tokens are in `Uses::tokens` with their time, kept 10 s. Slash command tokens are not in it yet (T7).
+- T4b: a legacy action without `callback_id` is disabled.

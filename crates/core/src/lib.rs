@@ -18,7 +18,7 @@ mod failed_edits;
 mod files;
 mod header;
 mod image_fold;
-// The builders are unused until messages (T4b) and dialogs (T6) send with them.
+// Parts are unused until dialogs (T6, T7) send with them.
 #[allow(dead_code)]
 pub mod interact;
 mod jump;
@@ -160,6 +160,7 @@ pub use slash::{
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use status::{ClearAfter, SelfStatus};
+pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]

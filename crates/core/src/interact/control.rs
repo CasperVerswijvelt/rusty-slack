@@ -1,6 +1,6 @@
 //! A control of an app's message or dialog, ready to draw.
 
-use super::{Choice, ControlId, Field, Held, OptionKey, option, time};
+use super::{Choice, ControlId, Field, Held, OptionKey, Stamp, option, time};
 use crate::mrkdwn::{NameLookup, Span};
 use crate::rows::content::{ControlStyle, label, link_target, text_spans};
 use chrono_tz::Tz;
@@ -69,6 +69,8 @@ pub struct Confirm {
 pub struct Control {
     /// `None` when it cannot be used here: it is disabled, but for its links.
     pub id: Option<ControlId>,
+    /// Goes along with a use of it.
+    pub stamp: Option<Stamp>,
     pub kind: Kind,
     pub style: ControlStyle,
     /// A button's text, else what stands there without a choice.
@@ -146,6 +148,7 @@ pub(crate) fn control(
         };
     Control {
         id,
+        stamp: Stamp::of(e),
         kind,
         style,
         label: text,

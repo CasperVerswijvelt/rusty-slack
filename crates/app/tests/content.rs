@@ -4,6 +4,7 @@
 mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
+use slack_core::interact::control::{Control, Kind};
 use slack_core::{
     AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
     ControlStyle, EmojiRef, EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey,
@@ -365,6 +366,23 @@ fn the_senders_link_preview_that_is_only_a_picture_has_the_remove_x_on_it() {
     );
 }
 
+/// What the older look does not draw.
+fn full(kind: Kind) -> Box<Control> {
+    Box::new(Control {
+        id: None,
+        stamp: None,
+        kind,
+        style: ControlStyle::Default,
+        label: String::new(),
+        selected: None,
+        groups: vec![],
+        confirm: None,
+        link: None,
+        busy: false,
+        enabled: false,
+    })
+}
+
 fn button(label: &str, link: Option<&str>) -> ControlRow {
     ControlRow {
         label: label.into(),
@@ -372,6 +390,7 @@ fn button(label: &str, link: Option<&str>) -> ControlRow {
         style: ControlStyle::Default,
         link: link.map(str::to_string),
         press: None,
+        control: full(Kind::Button),
     }
 }
 
@@ -407,6 +426,7 @@ fn overflow() -> BlockRow {
         style: ControlStyle::Default,
         link: None,
         press: None,
+        control: full(Kind::Overflow),
     }])
 }
 

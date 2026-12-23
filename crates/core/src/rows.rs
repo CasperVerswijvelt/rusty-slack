@@ -103,6 +103,15 @@ impl Messages {
         found
     }
 
+    /// Builds the row of message `ts` again: something it shows besides its message changed.
+    pub fn redraw(&mut self, ts: &str) {
+        for (m, row) in self.recs.iter().zip(&mut self.rows) {
+            if m.ts == ts {
+                *row = None;
+            }
+        }
+    }
+
     /// The rows of the messages, then of `local` (messages not sent yet), equal to
     /// [`crate::view::rows_with_local`] over the same input. Builds only what changed.
     pub fn rows(

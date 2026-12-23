@@ -193,6 +193,8 @@ pub(crate) struct Model {
     pub ac_cache: ac::AcCache,
     /// The slash command list, and the ephemeral rows (T6).
     pub slash: crate::slash::State,
+    /// What was done with the controls of app messages.
+    pub uses: crate::interact::Uses,
     /// Notification levels, keywords and sound (T10a).
     pub notify: crate::notify_prefs::NotifyPrefs,
     /// Counts notification pref reads and changes: a sync that started before one keeps them.
