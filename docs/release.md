@@ -108,6 +108,14 @@ scripts/release-mac <tag>
 
 The same two variables work with `scripts/package`. It signs the sign-in helper, then the app, then the DMG (hardened runtime, secure timestamp), notarizes the DMG and staples it. Without `MACOS_NOTARY_PROFILE` it uses `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD`; without either `scripts/package` signs but does not notarize. `scripts/release-mac` refuses that, and notary settings without an identity, and checks the finished DMG and app before it uploads them. macOS may ask once to let `codesign` use the key.
 
+Keep the screen unlocked for the whole run: while it is locked, `notarytool` does not find the keychain profile (`No Keychain password item found for profile`), and the script stops after the build with nothing uploaded. It waits for Apple's answer with no time limit.
+
+To stop `codesign` prompting for the key (needed when nobody is there to answer), run once; it asks for the login keychain password:
+
+```sh
+security set-key-partition-list -S apple-tool:,apple: -s ~/Library/Keychains/login.keychain-db
+```
+
 To check the result:
 
 ```sh
