@@ -273,6 +273,9 @@ pub struct ViewState {
     pub autocomplete: Arc<crate::autocomplete::AcData>,
     /// The answer to the last [`Command::AutocompleteSearch`].
     pub autocomplete_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
+    /// The last `/collapse` or `/expand`: the app folds or opens every picture of its
+    /// conversation once per new `seq`.
+    pub fold_all: Option<crate::image_fold::FoldAll>,
     /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
     pub scheduled_count: usize,
     /// Scheduled messages in the selected conversation.

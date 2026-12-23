@@ -6,8 +6,8 @@ use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{
     AttachmentKind, AttachmentRow, BlockRow, Command, ControlKind, ControlOption, ControlRow,
-    ControlStyle, EmojiRef, EphemeralRow, FileRow, ForwardCard, IconLabel, ImagePreview, MediaKey,
-    Picture, Span, TextStyle,
+    ControlStyle, EmojiRef, EphemeralRow, FileRow, FoldAll, ForwardCard, IconLabel, ImagePreview,
+    MediaKey, MessageRow, Picture, Span, TextStyle,
 };
 use std::sync::Arc;
 use support::{channel, demo_state, has_text, hover, info, launch, settle, wait};
@@ -187,6 +187,76 @@ fn a_picture_has_no_bar_and_its_caret_folds_the_image_and_back() {
     rt.click(&caret);
     settle(&mut rt);
     assert!(info(&rt, &image).is_some(), "back");
+}
+
+#[test]
+fn an_untitled_picture_and_the_images_in_a_card_fold_too() {
+    let mut untitled = gif(1);
+    untitled.picture.as_mut().unwrap().title = None;
+    let mut bare = card(1, AttachmentKind::Unfurl);
+    bare.title = None;
+    let mut with_block = card(1, AttachmentKind::Unfurl);
+    with_block.image = None;
+    with_block.blocks = vec![block_image("demo:image-square")];
+    let titled = card(1, AttachmentKind::Unfurl);
+    for (a, image, name) in [
+        (untitled, "preview-pic-", "Image"),
+        (bare, "attachment-image-", "Image"),
+        (with_block, "block-", "demo:image-square"),
+        (titled, "attachment-image-", "Release 2.4"),
+    ] {
+        let (mut rt, _) = runtime(vec![vec![a]]);
+        let shown = |rt: &Runtime<State>| {
+            let mut found = keys(rt, image);
+            found.retain(|k| !image.starts_with("block") || k.ends_with("-image"));
+            found.len()
+        };
+        let caret = keys(&rt, "fold-").pop().expect("a caret");
+        assert_eq!(shown(&rt), 1, "{image}");
+        let label = info(&rt, &caret).unwrap().label;
+        assert_eq!(label, Some(format!("Collapse {name}")));
+        rt.click(&caret);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 0, "{image} folded");
+        rt.click(&caret);
+        settle(&mut rt);
+        assert_eq!(shown(&rt), 1, "{image} back");
+    }
+}
+
+#[test]
+fn collapse_folds_every_picture_of_its_conversation_until_expand() {
+    let (mut rt, ts) = runtime(vec![vec![gif(1)], vec![card(2, AttachmentKind::Unfurl)]]);
+    let images = [
+        format!("preview-pic-{}-a1", ts[0]),
+        format!("attachment-image-{}-2", ts[1]),
+    ];
+    let shown = |rt: &Runtime<State>| images.each_ref().map(|i| info(rt, i).is_some());
+    let fold_all = |rt: &mut Runtime<State>, seq: u64, channel: String, folded: bool| {
+        let all = FoldAll {
+            seq,
+            channel,
+            folded,
+        };
+        let mut v = rt.state.view_state().clone();
+        v.fold_all = Some(all);
+        rt.state.publish_view(Arc::new(v));
+        rt.invalidate();
+        settle(rt);
+    };
+    let here = channel(&rt);
+    fold_all(&mut rt, 1, "CDEMOGEN".into(), true);
+    assert_eq!(shown(&rt), [true, true], "another conversation's");
+
+    fold_all(&mut rt, 2, here.clone(), true);
+    assert_eq!(shown(&rt), [false, false]);
+    rt.click(&format!("fold-pic-{}-a1", ts[0]));
+    settle(&mut rt);
+    assert_eq!(shown(&rt), [true, false], "a caret still opens one");
+    fold_all(&mut rt, 3, here.clone(), true);
+    assert_eq!(shown(&rt), [false, false], "again folds that one too");
+    fold_all(&mut rt, 4, here, false);
+    assert_eq!(shown(&rt), [true, true]);
 }
 
 #[test]
@@ -411,8 +481,8 @@ fn overflow() -> BlockRow {
     }])
 }
 
-/// Opens #general and its thread; the root carries an overflow in both panes.
-fn thread_with_overflow() -> (rune::Runtime<State>, String) {
+/// Opens #general and its thread, the root changed by `f` in both panes.
+fn thread_with(f: impl Fn(&mut MessageRow)) -> (Runtime<State>, String) {
     let mut rt = launch(demo_state(), false);
     rt.click("CDEMOGEN");
     wait(&mut rt, "the channel", |s| {
@@ -430,24 +500,86 @@ fn thread_with_overflow() -> (rune::Runtime<State>, String) {
         .clone();
     rt.click(&format!("replies-{root}"));
     wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    change_root(&mut rt, &root, f);
+    (rt, root)
+}
+
+/// Publishes message `root` changed by `f`, in the channel and the open thread.
+fn change_root(rt: &mut Runtime<State>, root: &str, f: impl Fn(&mut MessageRow)) {
     let mut v = rt.state.view_state().clone();
-    for m in v.messages.iter_mut().filter(|m| m.ts == root) {
-        Arc::make_mut(m).blocks = vec![overflow()];
-    }
-    for m in v
-        .thread
-        .as_mut()
-        .unwrap()
-        .rows
-        .iter_mut()
-        .filter(|m| m.ts == root)
-    {
-        Arc::make_mut(m).blocks = vec![overflow()];
+    let thread = v.thread.as_mut().unwrap();
+    let rows = v.messages.iter_mut().chain(&mut thread.rows);
+    for m in rows.filter(|m| m.ts == root) {
+        f(Arc::make_mut(m));
     }
     rt.state.publish_view(Arc::new(v));
     rt.invalidate();
+    settle(rt);
+}
+
+fn thread_with_overflow() -> (Runtime<State>, String) {
+    thread_with(|m| m.blocks = vec![overflow()])
+}
+
+#[test]
+fn a_card_image_folds_in_both_panes_and_stays_folded() {
+    let image_card = |above: bool| {
+        let mut a = card(1, AttachmentKind::Unfurl);
+        a.image = None;
+        a.blocks = vec![block_image("demo:image-square")];
+        if above {
+            a.blocks.insert(0, BlockRow::Divider);
+        }
+        a
+    };
+    let (mut rt, root) = thread_with(|m| m.attachments = vec![image_card(false)]);
+    let shown = |rt: &Runtime<State>| {
+        let mut images = keys(rt, "block-");
+        images.retain(|k| k.ends_with("-image"));
+        images.len()
+    };
+    assert_eq!(shown(&rt), 2);
+    rt.click(&format!("fold-block-thread-a-{root}-1-0"));
     settle(&mut rt);
-    (rt, root)
+    assert_eq!(shown(&rt), 0, "folded in both");
+    change_root(&mut rt, &root, |m| m.attachments = vec![image_card(true)]);
+    assert_eq!(shown(&rt), 0, "a block came above it");
+
+    let mut v = rt.state.view_state().clone();
+    v.thread = None;
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert!(
+        !keys(&rt, "fold-block-thread-").is_empty(),
+        "the pane still closes"
+    );
+    assert_eq!(shown(&rt), 0, "while the thread closes");
+}
+
+#[test]
+fn a_collapse_answered_while_its_workspace_is_hidden_counts() {
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    support::wait_state(&mut state, "the demo", |s| {
+        s.view_state().selected.is_some()
+    });
+    let (teams, _) = state.workspace_teams();
+    let mut first = state.view_state().clone();
+    let channel = first.selected.clone().unwrap();
+    let last = Arc::make_mut(first.messages.last_mut().unwrap());
+    last.attachments = vec![gif(1)];
+    first.fold_all = Some(FoldAll {
+        seq: 1,
+        channel: channel.clone(),
+        folded: true,
+    });
+    state.notification_clicked_in(&teams[1], "CNWLGEN", None);
+    state.publish_view_in(&teams[0], Arc::new(first));
+    state.notification_clicked_in(&teams[0], &channel, None);
+    let mut rt = launch(state, false);
+    settle(&mut rt);
+    assert!(!keys(&rt, "fold-pic-").is_empty(), "the picture's caret");
+    assert!(keys(&rt, "preview-pic-").is_empty(), "folded");
 }
 
 #[test]

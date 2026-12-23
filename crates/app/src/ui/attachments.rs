@@ -425,6 +425,9 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
     if a.kind == AttachmentKind::Forward && a.forward.is_some() {
         body = body.children(forward_body(s, m, a, t));
     } else {
+        // The image's caret sits after the card's title.
+        let fold = format!("{}|i{}", m.ts, a.id);
+        let image_key = format!("card-{id}");
         if let Some(l) = &a.service {
             body = body.child(icon_label(s, &format!("service-{id}"), l, SMALL_ICON, t));
         }
@@ -433,13 +436,19 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
         }
         if let Some((title, url)) = &a.title {
             let key = format!("title-{id}");
-            body = body.child(match url {
+            let name = match url {
                 Some(url) => link(key, title, url.clone(), 700.0, BODY_FONT, t),
                 None => text(title.clone())
                     .key(key)
                     .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
                     .color(t.text_strong)
                     .wrap_anywhere(),
+            };
+            body = body.child(if a.image.is_some() {
+                let name = name.shrink().min_w(0.0);
+                super::picture::with_caret(s, pane, &fold, &image_key, (name, title), t)
+            } else {
+                name
             });
         }
         body = body.children(body_text(s, m, a, t));
@@ -454,7 +463,12 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
             t,
         ));
         if let Some(p) = &a.image {
-            body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
+            if a.title.is_none() {
+                body = body.child(super::picture::untitled(s, pane, &fold, &image_key, t));
+            }
+            if !s.is_folded(&fold, pane) {
+                body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
+            }
         }
         body = body.children(footer(s, a, t));
     }

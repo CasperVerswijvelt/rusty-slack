@@ -100,7 +100,7 @@ pub use due::{due_label, remind_options, remind_options_now};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
-pub use image_fold::{FILES_FOLD_ID, ImageFold, image_fold};
+pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };

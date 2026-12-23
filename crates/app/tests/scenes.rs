@@ -141,6 +141,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("names-status", profile::names),
     ("picture-gif", pictures::gif),
     ("picture-gif-folded", pictures::folded),
+    ("picture-collapsed", pictures::collapsed),
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
     ("t10-channel", pins::channel),

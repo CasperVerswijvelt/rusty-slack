@@ -6,6 +6,15 @@ use crate::FileRow;
 /// added or removed.
 pub const FILES_FOLD_ID: &str = "files";
 
+/// `/collapse` or `/expand` of a conversation's pictures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldAll {
+    /// Larger than every earlier one's: a new value is a new command.
+    pub seq: u64,
+    pub channel: String,
+    pub folded: bool,
+}
+
 /// The line over the image files of a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageFold {
