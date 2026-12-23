@@ -80,6 +80,7 @@ impl State {
         // The menu is the old workspace's: it does not wait for the way back.
         let menu_was_open = self.menu_closed();
         self.active = i;
+        self.folding.clear();
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
@@ -131,6 +132,7 @@ impl State {
         let was_active = i == self.active;
         self.active = active_after_remove(self.active, i, self.workspaces.len());
         if was_active {
+            self.folding.clear();
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();

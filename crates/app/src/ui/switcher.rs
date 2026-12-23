@@ -34,7 +34,8 @@ pub(super) fn fade_through_slot(content: Option<(String, El)>) -> El {
 
 /// Rows that fold shut beneath their header: laid out at an eased height and clipped to it, so
 /// what follows glides and nothing is drawn over it. Shut, they are out of reach. Only a change
-/// of `open` eases; a fold that mounts is whole at once. Keep it in the tree either way.
+/// of `open` eases; a fold that mounts is whole at once. So it is there before it turns, with its
+/// rows until it has closed (`folds.rs`).
 pub(super) fn fold(key: impl Into<String>, open: bool, content: El) -> El {
     let e = col()
         .key(key.into())

@@ -255,8 +255,9 @@ fn placeholder(i: usize, t: &Theme) -> El {
 }
 
 fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
+    // Section ids repeat between workspaces: a switch must not ease one into the other's.
     col()
-        .key(format!("section-{}", sec.id))
+        .key(format!("section-{}-{}", s.view_state().team_id, sec.id))
         .w_full()
         .child(section_header(s, sec, t))
         .child(
@@ -284,36 +285,41 @@ fn folds<'a>(
     })
 }
 
-/// The section's rows in their folds. The folds are there while the section is open too: only
-/// one already in the tree can ease shut.
+/// The section's rows in their folds. The folds are there while the section is open or shut too:
+/// only one already in the tree can ease. A shut one that has closed is empty.
 fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
     let open = s.view_state().selected.as_deref();
+    let shown = !sec.collapsed || s.fold_moving(&sec.id);
     let mut out = Vec::new();
     let mut run = Vec::new();
     let mut run_of = None;
     let close = |run: &mut Vec<El>, first: Option<&str>, out: &mut Vec<El>| {
-        if !run.is_empty() {
-            let key = format!("fold-{}-{}", sec.id, first.unwrap_or("add"));
-            let rows = col().w_full().children(std::mem::take(run));
-            out.push(super::switcher::fold(key, !sec.collapsed, rows));
-        }
+        let key = format!("fold-{}-{}", sec.id, first.unwrap_or("add"));
+        let rows = col().w_full().children(std::mem::take(run));
+        out.push(super::switcher::fold(key, !sec.collapsed, rows));
     };
     for (r, fold) in folds(sec, open) {
         if fold != run_of {
-            close(&mut run, run_of, &mut out);
+            if run_of.is_some() {
+                close(&mut run, run_of, &mut out);
+            }
             run_of = fold;
         }
-        let line = channel_row(s, r, selected == Some(r.id.as_str()), t);
+        let line = || channel_row(s, r, selected == Some(r.id.as_str()), t);
         match fold {
-            Some(_) => run.push(line),
-            None => out.push(line),
+            None => out.push(line()),
+            Some(_) if shown => run.push(line()),
+            Some(_) => {}
         }
     }
     // Slack ends the Channels section with its "Add channels" row, which folds too.
-    if sec.kind == SectionKind::Channels {
+    let adds = sec.kind == SectionKind::Channels;
+    if adds && shown {
         run.push(add_channels_row(s, t));
     }
-    close(&mut run, run_of, &mut out);
+    if adds || run_of.is_some() {
+        close(&mut run, run_of, &mut out);
+    }
     out
 }
 

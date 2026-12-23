@@ -400,6 +400,7 @@ impl State {
         let before_view = self.view.clone();
         self.refresh();
         super::sidebar::keep_focus(&before_view, &self.view, tx);
+        let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -440,13 +441,34 @@ impl State {
             // Nothing may ease under the rows: the whole commit lands at once.
             tx.instant();
         } else if ((always_swap || swapped) && status_fades(tx))
-            || section_toggled(&before_view, &self.view)
+            || folded
             || self.modal_kinds() != modals
             || list_swapped
             || saved.is_some()
         {
             tx.animated();
         }
+    }
+
+    /// A section collapsed or expanded: its rows fold, and its caret turns. A closing one keeps
+    /// its rows while it moves.
+    fn fold_sections(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        let after = self.view.clone();
+        let mut folded = false;
+        for b in &before.sections {
+            let Some(a) = after.sections.iter().find(|a| a.id == b.id) else {
+                continue;
+            };
+            if a.collapsed != b.collapsed {
+                folded = true;
+                if a.collapsed {
+                    self.fold_turns(&a.id, tx);
+                } else {
+                    self.folding.remove(&a.id);
+                }
+            }
+        }
+        folded
     }
 
     /// Takes the latest published view from `Core`.
@@ -640,14 +662,6 @@ impl State {
 /// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
 fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(a), Some(b)) if a != b)
-}
-
-/// A section collapsed or expanded: its rows fold, and its caret turns.
-fn section_toggled(before: &ViewState, after: &ViewState) -> bool {
-    before.sections.iter().any(|b| {
-        let same = after.sections.iter().find(|a| a.id == b.id);
-        same.is_some_and(|a| a.collapsed != b.collapsed)
-    })
 }
 
 /// A row of the open conversation or of its thread changed its saved state and no row came or

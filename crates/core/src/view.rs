@@ -44,8 +44,8 @@ pub struct ChannelRow {
     pub muted: bool,
     /// A direct message's person is active or away; `None` when unknown or not a DM.
     pub presence: Option<Presence>,
-    /// Its section is collapsed and the row is not unread, mentioned or open (D6): not drawn,
-    /// but kept for Cmd+K, the rail badge and the collapse animation.
+    /// Its section is collapsed and the row is not unread, mentioned or open (D6): not drawn
+    /// once the section has folded shut, but kept for Cmd+K and the rail badge.
     pub collapsed_hidden: bool,
     /// In the Starred section.
     pub starred: bool,

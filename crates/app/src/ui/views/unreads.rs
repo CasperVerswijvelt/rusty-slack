@@ -3,8 +3,8 @@
 //! Up and Down move the focused group, Esc marks it read, Left and Right fold it.
 
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
-use crate::ui::{clickable::clickable, fit, messages, switcher, theme::*};
-use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, row, text};
+use crate::ui::{clickable::clickable, fit, messages, motion::Motion, switcher, theme::*};
+use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
 use slack_core::{Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
 
@@ -12,26 +12,77 @@ use std::borrow::Cow;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Entry {
     Header(usize),
-    /// Everything under the header, in one piece so that it folds as one.
-    Body(usize),
+    Row(usize, usize),
+    Loading(usize),
+    Failed(usize),
+    Empty(usize),
+    /// Everything under the header in one piece, so that it folds as one. Only while it moves.
+    Block(usize),
 }
 
-/// A header and a body per group.
-fn entry(groups: &[UnreadGroup], i: usize) -> Option<Entry> {
-    let g = i / 2;
-    (g < groups.len()).then(|| {
-        if i.is_multiple_of(2) {
-            Entry::Header(g)
-        } else {
-            Entry::Body(g)
+/// Lines under an open group's header.
+fn lines(g: &UnreadGroup) -> usize {
+    match g.state {
+        ViewStatus::Ready => g.rows.len().max(1),
+        _ => 1,
+    }
+}
+
+/// Line `i` under group `gi`'s header.
+fn line_entry(groups: &[UnreadGroup], gi: usize, i: usize) -> Entry {
+    let g = &groups[gi];
+    match g.state {
+        ViewStatus::Loading => Entry::Loading(gi),
+        ViewStatus::Error(_) => Entry::Failed(gi),
+        ViewStatus::Ready if g.rows.is_empty() => Entry::Empty(gi),
+        ViewStatus::Ready => Entry::Row(gi, i),
+    }
+}
+
+/// Entries under group `g`'s header.
+fn body_len(s: &State, g: &UnreadGroup) -> usize {
+    if s.fold_moving(&g.channel) {
+        1
+    } else if s.view_ui.collapsed.contains(&g.channel) {
+        0
+    } else {
+        lines(g)
+    }
+}
+
+fn entry(s: &State, groups: &[UnreadGroup], mut i: usize) -> Option<Entry> {
+    for (gi, g) in groups.iter().enumerate() {
+        let body = body_len(s, g);
+        if i == 0 {
+            return Some(Entry::Header(gi));
         }
-    })
+        i -= 1;
+        if i < body {
+            return Some(if s.fold_moving(&g.channel) {
+                Entry::Block(gi)
+            } else {
+                line_entry(groups, gi, i)
+            });
+        }
+        i -= body;
+    }
+    None
+}
+
+/// Whether a moving group's block is open: until it has mounted, as the group was.
+fn block_open(s: &State, channel: &str) -> bool {
+    let open = !s.view_ui.collapsed.contains(channel);
+    open != (s.folding.get(channel) == Some(&None))
 }
 
 fn key(groups: &[UnreadGroup], e: Entry) -> String {
     match e {
         Entry::Header(g) => format!("unread-header-{}", groups[g].channel),
-        Entry::Body(g) => format!("unread-body-{}", groups[g].channel),
+        Entry::Row(g, r) => format!("unread-row-{}-{}", groups[g].channel, groups[g].rows[r].ts),
+        Entry::Loading(g) => format!("unread-loading-{}", groups[g].channel),
+        Entry::Failed(g) => format!("unread-failed-{}", groups[g].channel),
+        Entry::Empty(g) => format!("unread-empty-{}", groups[g].channel),
+        Entry::Block(g) => format!("unread-body-{}", groups[g].channel),
     }
 }
 
@@ -49,7 +100,7 @@ pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
 }
 
 /// The view's content and its id: another id fades through.
-pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
     let groups = data.unreads();
     if groups.is_empty() {
         // Slack's copy.
@@ -68,64 +119,63 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    let n = groups.len() * 2;
-    let list = super::list_scroll("view-list").child(
-        col()
-            .key("unread-rows")
-            .w_full()
-            .pb(LIST_BOTTOM_PAD)
-            .growth(growth)
-            .virtual_rows(
-                n,
-                VIEW_ROW_EST,
-                |s: &State, i| {
-                    let key = s.view_state().view.as_ref().and_then(|d| {
-                        let g = d.unreads();
-                        entry(g, i).map(|e| key(g, e))
-                    });
-                    Cow::Owned(key.unwrap_or_default())
-                },
-                move |s: &State, i| {
-                    let Some(d) = s.view_state().view.as_ref() else {
-                        return el();
-                    };
+    let n = groups.iter().map(|g| 1 + body_len(s, g)).sum();
+    let mut rows = col()
+        .key("unread-rows")
+        .w_full()
+        .pb(LIST_BOTTOM_PAD)
+        .growth(growth)
+        .virtual_rows(
+            n,
+            VIEW_ROW_EST,
+            |s: &State, i| {
+                let key = s.view_state().view.as_ref().and_then(|d| {
                     let g = d.unreads();
-                    match entry(g, i) {
-                        Some(e) => line(s, g, e, &t),
-                        None => el(),
-                    }
-                },
-            ),
-    );
+                    entry(s, g, i).map(|e| key(g, e))
+                });
+                Cow::Owned(key.unwrap_or_default())
+            },
+            move |s: &State, i| {
+                let Some(d) = s.view_state().view.as_ref() else {
+                    return el();
+                };
+                let g = d.unreads();
+                match entry(s, g, i) {
+                    Some(e) => line(s, g, e, &t),
+                    None => el(),
+                }
+            },
+        );
+    // A block holds a whole group: its estimate says so, or the list's length would jump.
+    if !s.folding.is_empty() {
+        rows = rows.virtual_row_estimates(|s: &State, i| {
+            let g = s.view_state().view.as_ref()?.unreads();
+            match entry(s, g, i)? {
+                Entry::Block(gi) if block_open(s, &g[gi].channel) => {
+                    Some(lines(&g[gi]) as f32 * VIEW_ROW_EST)
+                }
+                _ => None,
+            }
+        });
+    }
+    let list = super::list_scroll("view-list").child(rows);
     ("list", list)
 }
 
 fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
     match e {
         Entry::Header(g) => header(s, groups, g, t),
-        Entry::Body(g) => {
-            let open = !s.view_ui.collapsed.contains(&groups[g].channel);
-            switcher::fold(key(groups, e), open, rows(s, &groups[g], t))
+        Entry::Block(g) => {
+            let id = &groups[g].channel;
+            let open = block_open(s, id);
+            let rows = col().w_full().children(
+                (0..lines(&groups[g])).map(|i| line(s, groups, line_entry(groups, g, i), t)),
+            );
+            switcher::fold(key(groups, e), open, rows)
         }
-    }
-}
-
-/// The lines under a group's header.
-fn rows(s: &State, g: &UnreadGroup, t: &Theme) -> El {
-    let body = col().w_full();
-    let id = &g.channel;
-    match &g.state {
-        ViewStatus::Loading => body.child(loading_row(t)).child(loading_row(t)),
-        ViewStatus::Error(msg) => body.child(error_row(id, msg, t)),
-        ViewStatus::Ready if g.rows.is_empty() => body.child(
-            row().w_full().h(VIEW_MORE_H).px(GUTTER).center_y().child(
-                text("No new messages")
-                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.text_tertiary),
-            ),
-        ),
-        ViewStatus::Ready => body.children(g.rows.iter().map(|m| {
-            let (channel, ts) = (g.channel.clone(), m.ts.clone());
+        Entry::Row(g, r) => {
+            let (channel, m) = (groups[g].channel.clone(), &groups[g].rows[r]);
+            let ts = m.ts.clone();
             let thread = m.thread_ts.clone().filter(|root| *root != m.ts);
             // Opens its conversation on the message, as a search result does.
             clickable(
@@ -135,9 +185,20 @@ fn rows(s: &State, g: &UnreadGroup, t: &Theme) -> El {
                     s.jump_to_message(channel.clone(), ts.clone(), thread.clone())
                 }),
             )
-            .key(format!("unread-row-{id}-{}", m.ts))
             .w_full()
-        })),
+        }
+        Entry::Loading(_) => col().w_full().child(loading_row(t)).child(loading_row(t)),
+        Entry::Failed(g) => {
+            let ViewStatus::Error(msg) = &groups[g].state else {
+                return el();
+            };
+            error_row(&groups[g].channel, msg, t)
+        }
+        Entry::Empty(_) => row().w_full().h(VIEW_MORE_H).px(GUTTER).center_y().child(
+            text("No new messages")
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary),
+        ),
     }
 }
 
@@ -166,7 +227,8 @@ fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
 /// folds or opens the group.
 fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
     let g = &groups[gi];
-    let folded = s.view_ui.collapsed.contains(&g.channel);
+    // The caret turns with the block, not with the hand-over to it.
+    let folded = !block_open(s, &g.channel);
     let focused = s.view_ui.keyed && s.focused_group(groups) == Some(gi);
     let id = g.channel.clone();
     let mut left = fit::fit(row().w(0.0).grow(1.0).h(VIEW_GROUP_H))
@@ -200,7 +262,7 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         } else {
             t.row_hover
         },
-        Some(move |s: &mut State| s.toggle_group(&id)),
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_group(&id, tx)),
     );
     let mark = g.channel.clone();
     let mut line = row()
@@ -284,31 +346,44 @@ impl State {
     }
 
     /// Left folds the focused group, Right opens it.
-    pub(super) fn fold_focused_group(&mut self, data: &ViewData, fold: bool) -> bool {
+    pub(super) fn fold_focused_group(&mut self, data: &ViewData, fold: bool, tx: &mut Tx) -> bool {
         let groups = data.unreads();
         let Some(at) = self.focused_group(groups) else {
             return false;
         };
         let channel = groups[at].channel.clone();
         self.focus_group(groups, at);
-        if fold {
-            self.view_ui.collapsed.insert(channel);
-        } else {
-            self.view_ui.collapsed.remove(&channel);
-        }
+        self.set_folded(&channel, fold, tx);
         true
     }
 
     /// A click on a group's header: folds or opens it and focuses it.
-    pub(super) fn toggle_group(&mut self, channel: &str) {
+    pub(super) fn toggle_group(&mut self, channel: &str, tx: &mut Tx) {
         let Some(d) = self.view.view.clone() else {
             return;
         };
         if let Some(i) = d.unreads().iter().position(|g| g.channel == channel) {
             self.focus_group(d.unreads(), i);
         }
-        if !self.view_ui.collapsed.remove(channel) {
-            self.view_ui.collapsed.insert(channel.to_string());
+        let fold = !self.view_ui.collapsed.contains(channel);
+        self.set_folded(channel, fold, tx);
+    }
+
+    /// Folds or opens a group, which is one block while it moves. Reduce Motion needs none.
+    fn set_folded(&mut self, channel: &str, fold: bool, tx: &mut Tx) {
+        let changed = if fold {
+            self.view_ui.collapsed.insert(channel.to_string())
+        } else {
+            self.view_ui.collapsed.remove(channel)
+        };
+        if !changed || Motion::reduced() {
+            return;
+        }
+        match self.folding.get(channel) {
+            None => self.fold_mounts(channel, tx),
+            // Turning round: the block is there.
+            Some(Some(_)) => self.fold_turns(channel, tx),
+            Some(None) => {}
         }
     }
 }

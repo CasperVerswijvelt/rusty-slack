@@ -5,10 +5,10 @@
 mod support;
 use rune::{Env, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::ViewStatus;
+use slack_core::{ChannelKind, MediaKey, SectionKind, ViewStatus};
 use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
-use support::{demo_runtime_keys, focused_key, info, settle, step, wait};
+use support::{demo_runtime_keys, focused_key, has_key, info, settle, step, wait};
 
 const PROJECTS: &str = "LDEMOPROJ";
 const HEADER: &str = "section-header-LDEMOPROJ";
@@ -239,8 +239,12 @@ fn folding_an_unreads_group_eases_what_follows_beneath_its_header() {
         let mut ys = Vec::new();
         for _ in 0..frames {
             step(&mut rt, FRAME);
-            let (f, n) = (rect(&rt, &body), rect(&rt, &next));
-            assert!(n[1] >= f[1] + f[3] - 0.5, "drawn over: {f:?} {n:?}");
+            let n = rect(&rt, &next);
+            // The group is one block only while it moves.
+            if let Some(f) = info(&rt, &body) {
+                let f = f.rect;
+                assert!(n[1] >= f[1] + f[3] - 0.5, "drawn over: {f:?} {n:?}");
+            }
             assert!((rect(&rt, &head)[1] - at).abs() < 0.5, "the header stays");
             ys.push(n[1]);
         }
@@ -323,4 +327,156 @@ fn a_focused_row_keeps_the_focus_when_it_is_read() {
     step(&mut rt, FRAME);
     assert_eq!(before.as_deref(), Some("CDEMOENG"));
     assert_eq!(focused_key(&rt).as_deref(), Some("CDEMOENG"));
+}
+
+/// Projects rows that are not unread, mentioned or open: a shut section has none of them.
+const HIDDEN: &str = "CDEMODSN";
+
+fn in_a11y(rt: &Runtime<State>, k: &str) -> bool {
+    rt.accessibility_json()
+        .to_string()
+        .contains(&format!("\"{k}\""))
+}
+
+#[test]
+fn a_shut_section_has_no_rows_once_it_closed_and_opening_still_eases() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    let open = rect(&rt, NEXT)[1];
+    assert!(has_key(&rt, HIDDEN) && in_a11y(&rt, HIDDEN));
+    click(&mut rt);
+    settle(&mut rt);
+    assert!(!has_key(&rt, HIDDEN), "no element");
+    assert!(!in_a11y(&rt, HIDDEN), "nothing for a screen reader");
+    assert!(has_key(&rt, "CDEMOENG") && in_a11y(&rt, "CDEMOENG"));
+    let shut = rect(&rt, NEXT)[1];
+    click(&mut rt);
+    let f = frames(&mut rt, 30);
+    assert!((f[29] - open).abs() < 0.5, "opens again: {f:?}");
+    assert!(biggest(shut, &f) < (open - shut) * 0.5, "it eases: {f:?}");
+}
+
+/// Collapsed before it was ever drawn, as at launch: nothing is built, no picture asked for.
+#[test]
+fn a_section_that_starts_shut_builds_no_rows_and_requests_no_images() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    rt.state.edit_view(|v| {
+        let sec = v.sections.iter_mut();
+        let sec = sec
+            .into_iter()
+            .find(|s| s.kind == SectionKind::DirectMessages);
+        let sec = sec.unwrap();
+        let im = sec.rows.iter().find(|r| r.kind == ChannelKind::Im).unwrap();
+        let mut row = im.clone();
+        (row.unread, row.mentions) = (false, 0);
+        sec.collapsed = true;
+        sec.rows.clear();
+        for i in 0..50 {
+            row.id = format!("DSHUT{i}");
+            row.avatar = Some(MediaKey(format!("demo:shut-{i}")));
+            row.collapsed_hidden = true;
+            sec.rows.push(row.clone());
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(!has_key(&rt, "DSHUT0") && !in_a11y(&rt, "DSHUT0"));
+    let requests = rt.state.media_requests();
+    let asked = requests.iter();
+    assert_eq!(asked.filter(|k| k.0.contains("shut-")).count(), 0);
+}
+
+#[test]
+fn switching_workspace_folds_nothing() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    // Both on Slack's own sections, whose ids are the same in every workspace.
+    for (team, shut) in [("TDEMO", false), ("TDEMO2", true)] {
+        state.edit_view_in(team, |v| {
+            let sec = v.sections.iter_mut();
+            let sec = sec.into_iter().find(|s| s.kind == SectionKind::Channels);
+            let sec = sec.unwrap();
+            sec.id = "channels".into();
+            sec.collapsed = shut;
+            for r in &mut sec.rows {
+                r.collapsed_hidden = shut && !r.unread && r.mentions == 0;
+            }
+        });
+    }
+    let env = Env::new(true, 1.0);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), env);
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    settle(&mut rt);
+    let places = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("section-")))
+            .filter(|e| !e.exiting)
+            .map(|e| (e.key.unwrap(), e.rect))
+            .collect::<Vec<_>>()
+    };
+    let mut before = places(&rt);
+    for team in ["TDEMO2", "TDEMO", "TDEMO2"] {
+        rt.click(&format!("workspace-tile-{team}"));
+        rt.frame(0.0);
+        step(&mut rt, FRAME);
+        let first = places(&rt);
+        settle(&mut rt);
+        assert_eq!(first, places(&rt), "{team} lands whole");
+        assert_ne!(first, before, "{team} shows");
+        before = first;
+    }
+}
+
+/// At rest the Unreads list is its single rows, so its length is theirs, also after a group
+/// folded and opened again.
+#[test]
+fn the_unreads_list_at_rest_is_the_sum_of_its_rows() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    rt.click("top-unreads");
+    wait(&mut rt, "the unreads", |s| {
+        let v = s.view_state().view.as_ref();
+        v.is_some_and(|d| {
+            let g = d.unreads();
+            g.len() > 1 && g.iter().all(|g| g.state == ViewStatus::Ready)
+        })
+    });
+    settle(&mut rt);
+    let rows = |rt: &Runtime<State>| {
+        let of = |p: &str| {
+            rt.elements()
+                .into_iter()
+                .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with(p)) && !e.exiting)
+                .collect::<Vec<_>>()
+        };
+        assert!(of("unread-body-").is_empty(), "no block at rest");
+        let list = rect(rt, "unread-rows");
+        let all: Vec<_> = ["unread-header-", "unread-row-"]
+            .iter()
+            .flat_map(|p| of(p))
+            .collect();
+        let sum: f32 = all.iter().map(|e| e.rect[3]).sum();
+        let last = all.iter().fold(0.0f32, |m, e| m.max(e.rect[1] + e.rect[3]));
+        // The list's own bottom padding is all that follows the last row.
+        let pad = list[1] + list[3] - last;
+        assert!((list[3] - sum - pad).abs() < 1.0, "{list:?} {sum} {pad}");
+        (of("unread-row-").len(), list[3], pad)
+    };
+    let start = rows(&rt);
+    let v = rt.state.view_state().view.clone().unwrap();
+    let head = format!("unread-header-{}", v.unreads()[0].channel);
+    press(&mut rt, &head);
+    settle(&mut rt);
+    let shut = rows(&rt);
+    assert!(shut.0 < start.0 && shut.1 < start.1, "{start:?} {shut:?}");
+    assert!((shut.2 - start.2).abs() < 0.5);
+    press(&mut rt, &head);
+    settle(&mut rt);
+    let again = rows(&rt);
+    assert_eq!(again.0, start.0);
+    assert!((again.1 - start.1).abs() < 0.5, "{start:?} {again:?}");
 }
