@@ -1,5 +1,5 @@
 //! Recording: the devices behind it, the capture that runs and the poll that feeds core's state
-//! machine (`slack_core::record`), which decides. Only fake devices exist so far.
+//! machine (`slack_core::record`), which decides. The real devices are in `crate::microphone`.
 
 use super::{Pane, State, motion::Motion};
 use rune::{
@@ -69,37 +69,49 @@ impl Devices for FakeDevices {
     fn open_settings(&self, _: RecordKind) {}
 
     fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
-        Box::new(FakeMic(Recorder::to_file(path).fake(self.mic.clone())))
+        // A fake microphone writes a WAV whatever the path says.
+        let recorder = Recorder::to_file(path).fake(self.mic.clone());
+        Box::new(RecorderMic::new(recorder, "wav"))
     }
 }
 
-struct FakeMic(Recorder);
+/// Rune's recorder, on a fake microphone or the real one.
+pub(crate) struct RecorderMic {
+    recorder: Recorder,
+    ext: &'static str,
+}
 
-impl MicCapture for FakeMic {
+impl RecorderMic {
+    /// `ext`: the extension of the file `recorder` really writes.
+    pub(crate) fn new(recorder: Recorder, ext: &'static str) -> Self {
+        RecorderMic { recorder, ext }
+    }
+}
+
+impl MicCapture for RecorderMic {
     fn file_ext(&self) -> &str {
-        // A fake microphone writes a WAV whatever the path says.
-        "wav"
+        self.ext
     }
     fn start(&self) {
-        self.0.start();
+        self.recorder.start();
     }
     fn stop(&self) -> Result<Recording, String> {
-        self.0.stop()
+        self.recorder.stop()
     }
     fn cancel(&self) {
-        self.0.cancel();
+        self.recorder.cancel();
     }
     fn state(&self) -> RecorderState {
-        self.0.state()
+        self.recorder.state()
     }
     fn elapsed(&self) -> f64 {
-        self.0.elapsed()
+        self.recorder.elapsed()
     }
     fn level(&self) -> f32 {
-        self.0.level().meter()
+        self.recorder.level().meter()
     }
     fn set_waker(&self, waker: Waker) {
-        self.0.set_waker(waker);
+        self.recorder.set_waker(waker);
     }
 }
 
@@ -114,6 +126,14 @@ struct Capture {
     id: String,
     target: RecordTarget,
     mic: Box<dyn MicCapture>,
+}
+
+impl Drop for Capture {
+    /// However a capture goes, its device stops and keeps the file. After a stop or a cancel
+    /// this changes nothing.
+    fn drop(&mut self) {
+        let _ = self.mic.stop();
+    }
 }
 
 type Answers = Arc<Mutex<Vec<(String, RecordTarget, MicPermission)>>>;
@@ -149,6 +169,17 @@ fn capture_state(state: RecorderState) -> CaptureState {
     }
 }
 
+/// Where recordings are kept: with the demo's other media, which go at quit, or in the app's
+/// data folder. `None` without one: nothing is recorded that could not be kept.
+fn recordings_dir(demo: bool, data_dir: Option<&Path>) -> Option<PathBuf> {
+    let base = if demo {
+        slack_core::demo_media_dir()
+    } else {
+        data_dir?.to_path_buf()
+    };
+    Some(base.join("recordings"))
+}
+
 fn pane_of(target: &RecordTarget) -> Pane {
     if target.composer.contains(':') {
         Pane::Thread
@@ -166,6 +197,13 @@ impl State {
             dir,
             store,
         });
+    }
+
+    /// [`State::set_recording`] in this run's own folder.
+    pub fn set_devices(&mut self, devices: Box<dyn Devices>) {
+        if let Some(dir) = recordings_dir(self.demo, self.settings_dir.as_deref()) {
+            self.set_recording(devices, dir);
+        }
     }
 
     pub fn set_recording_supported(&mut self, supported: bool) {
@@ -240,13 +278,24 @@ impl State {
         Some(id)
     }
 
+    /// Reads the device and the permission answers on the UI thread, from any thread and also
+    /// while no window shows and no poll runs.
+    fn record_wake(&self) -> impl Fn() + Clone + Send + Sync + 'static {
+        let app = self.app.clone();
+        move || {
+            if let Some(app) = &app {
+                app.update_if(|s, tx| s.record_poll(tx.clock(), tx));
+            }
+        }
+    }
+
     fn ask_permission(&mut self, id: String, target: RecordTarget, tx: &mut Tx) {
         let Some(kit) = &self.recordings.kit else {
             return;
         };
         match kit.devices.permission(RecordKind::Voice) {
             MicPermission::Undetermined => {
-                let (answers, wake) = (self.recordings.answers.clone(), self.wake());
+                let (answers, wake) = (self.recordings.answers.clone(), self.record_wake());
                 let done = move |answer| {
                     let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
                     answers.push((id, target, answer));
@@ -386,7 +435,7 @@ impl State {
 
     /// Writes the sidecar, then starts capturing.
     fn open_mic(&mut self, id: &str, target: &RecordTarget, tx: &mut Tx) {
-        let waker: Waker = Arc::new(self.wake());
+        let waker: Waker = Arc::new(self.record_wake());
         let Some(kit) = &self.recordings.kit else {
             return;
         };
@@ -449,8 +498,8 @@ impl State {
         }
     }
 
-    /// Runs at every frame: takes permission answers, reads the capture and arms the next tick
-    /// while one runs. True when what is drawn moved.
+    /// Runs at every frame and when the device or a prompt wakes it: takes permission answers,
+    /// reads the capture and arms the next tick while one runs. True when what is drawn moved.
     pub(super) fn record_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let answers = std::mem::take(
             &mut *self
@@ -508,5 +557,23 @@ impl State {
             tx.animated();
         }
         swapped || ticked
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_real_account_records_into_its_data_folder_or_not_at_all() {
+        let data = Path::new("/data/rusty-slack");
+        assert_eq!(
+            recordings_dir(false, Some(data)),
+            Some(data.join("recordings"))
+        );
+        assert_eq!(recordings_dir(false, None), None);
+        // The demo never records there.
+        let demo = recordings_dir(true, Some(data)).unwrap();
+        assert!(demo.starts_with(slack_core::demo_media_dir()));
     }
 }

@@ -1,12 +1,15 @@
 //! Voice recording in the message box: the fake microphone, a temp folder of recordings and
 //! the virtual clock. Nothing here opens a device.
 
+mod devices;
+#[path = "../support/mod.rs"]
 mod support;
 
-use rune::{FakeMicrophone, Key, MicPermission, Mods, Runtime};
-use rusty_slack::ui::{self, Devices, FakeDevices, MicCapture, State, theme::THREAD_MIN_W};
+use devices::Denied;
+use rune::{FakeMicrophone, Key, Mods, Runtime};
+use rusty_slack::ui::{self, Devices, FakeDevices, State, theme::THREAD_MIN_W};
 use slack_core::Command;
-use slack_core::record::{RecordKind, UNSUPPORTED_HELP};
+use slack_core::record::UNSUPPORTED_HELP;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,11 +35,7 @@ const SAVE_FAILED: &str = "Couldn't save the recording properly. It is kept.";
 
 /// The demo's open channel with recording on `devices`, and its folder of recordings.
 fn rig(devices: Box<dyn Devices>) -> (Runtime<State>, PathBuf) {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = format!("rusty-slack-record-test-{}-{n}", std::process::id());
-    let dir = std::env::temp_dir().join(name);
-    let _ = fs::remove_dir_all(&dir);
+    let dir = temp_dir();
     let mut state = demo_state();
     state.set_recording(devices, dir.clone());
     let mut rt = launch(state, true);
@@ -45,6 +44,16 @@ fn rig(devices: Box<dyn Devices>) -> (Runtime<State>, PathBuf) {
         !s.view_state().messages.is_empty()
     });
     (rt, dir)
+}
+
+/// A folder that is not there yet.
+fn temp_dir() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("rusty-slack-record-test-{}-{n}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    let _ = fs::remove_dir_all(&dir);
+    dir
 }
 
 fn fake(mic: FakeMicrophone) -> (Runtime<State>, PathBuf) {
@@ -179,69 +188,6 @@ fn a_save_that_fails_keeps_the_recording_and_says_so() {
 }
 
 #[test]
-fn without_devices_the_record_button_is_disabled() {
-    // What a real account has until the device is wired.
-    let mut rt = launch(demo_state(), true);
-    wait(&mut rt, "the channel", |s| {
-        !s.view_state().messages.is_empty()
-    });
-    assert!(disabled(&rt, MIC));
-}
-
-type Answer = Box<dyn FnOnce(MicPermission) + Send>;
-
-/// A permission prompt that is answered when the test says.
-struct Prompt {
-    answer: Rc<RefCell<Option<Answer>>>,
-    mics: Rc<RefCell<usize>>,
-}
-
-impl Devices for Prompt {
-    fn permission(&self, _: RecordKind) -> MicPermission {
-        MicPermission::Undetermined
-    }
-    fn request(&self, _: RecordKind, done: Answer) {
-        *self.answer.borrow_mut() = Some(done);
-    }
-    fn open_settings(&self, _: RecordKind) {}
-    fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
-        *self.mics.borrow_mut() += 1;
-        FakeDevices::default().mic(path)
-    }
-}
-
-#[test]
-fn asking_shows_only_the_bin() {
-    let answer = Rc::new(RefCell::new(None::<Answer>));
-    let mics = Rc::new(RefCell::new(0));
-    let (mut rt, dir) = rig(Box::new(Prompt {
-        answer: answer.clone(),
-        mics: mics.clone(),
-    }));
-    click(&mut rt, MIC);
-    assert!(has_text(&rt, "Waiting for permission"));
-    assert!(has_key(&rt, BIN));
-    assert!(!has_key(&rt, STOP) && !has_key(&rt, PLAY));
-    assert!(disabled(&rt, MIC));
-    click(&mut rt, BIN);
-    assert!(!has_text(&rt, "Waiting for permission"));
-    // A yes after the bin starts nothing.
-    let late = answer.borrow_mut().take().unwrap();
-    late(MicPermission::Granted);
-    settle(&mut rt);
-    assert_eq!(*mics.borrow(), 0);
-    assert!(!has_key(&rt, STOP));
-    assert!(files(&dir, "json").is_empty());
-    // A yes while asking starts.
-    click(&mut rt, MIC);
-    let yes = answer.borrow_mut().take().unwrap();
-    yes(MicPermission::Granted);
-    settle(&mut rt);
-    assert_eq!(*mics.borrow(), 1);
-    assert!(has_key(&rt, STOP));
-}
-
-#[test]
 fn the_cap_stops_on_the_virtual_clock() {
     // A low rate keeps the file of five minutes small.
     let (mut rt, dir) = fake(FakeMicrophone::samples(8000, vec![0.3; 8000]));
@@ -291,44 +237,6 @@ fn no_wake_is_armed_when_not_recording() {
     click(&mut rt, MIC);
     click(&mut rt, BIN);
     assert!(!ticking(&rt), "discarded");
-}
-
-/// A microphone the system refuses; counts the trips to System Settings.
-struct Denied(Rc<RefCell<usize>>);
-
-impl Devices for Denied {
-    fn permission(&self, _: RecordKind) -> MicPermission {
-        MicPermission::Denied
-    }
-    fn request(&self, _: RecordKind, _: Answer) {
-        unreachable!("it was answered before");
-    }
-    fn open_settings(&self, _: RecordKind) {
-        *self.0.borrow_mut() += 1;
-    }
-    fn mic(&self, _: &Path) -> Box<dyn MicCapture> {
-        unreachable!("no microphone without permission");
-    }
-}
-
-#[test]
-fn a_denied_microphone_shows_the_card_and_opens_settings() {
-    let opened = Rc::new(RefCell::new(0));
-    let (mut rt, dir) = rig(Box::new(Denied(opened.clone())));
-    click(&mut rt, MIC);
-    assert!(has_text(&rt, DENIED));
-    assert!(has_text(
-        &rt,
-        "Allow it in System Settings, then try again."
-    ));
-    assert!(has_key(&rt, DISMISS) && !has_key(&rt, RETRY));
-    click(&mut rt, SETTINGS);
-    assert_eq!(*opened.borrow(), 1);
-    assert!(has_text(&rt, DENIED), "the card stays");
-    click(&mut rt, DISMISS);
-    assert!(!has_text(&rt, DENIED));
-    assert!(!disabled(&rt, MIC));
-    assert!(files(&dir, "json").is_empty());
 }
 
 fn sends(rt: &Runtime<State>) -> usize {
@@ -471,19 +379,6 @@ fn esc_stops_and_never_discards() {
     esc(&mut rt);
     assert!(has_key(&rt, PLAY));
     assert_eq!(reads(&rt), read);
-}
-
-#[test]
-fn esc_leaves_a_prompt_waiting() {
-    let answer = Rc::new(RefCell::new(None::<Answer>));
-    let (mut rt, dir) = rig(Box::new(Prompt {
-        answer,
-        mics: Rc::default(),
-    }));
-    click(&mut rt, MIC);
-    esc(&mut rt);
-    assert!(has_text(&rt, "Waiting for permission"));
-    assert!(files(&dir, "json").is_empty());
 }
 
 /// The names of the focusable controls under keys starting with `record-`.

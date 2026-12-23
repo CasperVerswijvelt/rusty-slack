@@ -198,7 +198,8 @@ Files: `ui/record.rs`, `ui/composer.rs` (`can_send`, `can_schedule` in `build`),
 Tests: `a_denied_microphone_shows_the_card_and_opens_settings`; `enter_does_not_send_while_recording`; `scheduling_is_off_while_a_recording_is_open`; `the_plus_menu_records_in_a_narrow_thread`; `esc_stops_and_never_discards`; `every_record_control_has_a_name`; `state_changes_are_announced_once`; `focus_moves_from_record_to_stop`; `video_controls_stay_disabled`; `without_recording_support_the_controls_are_disabled` (flag injected).
 Acceptance: demo snap of refused matches mockup 5.
 
-### [ ] A3b. Device wiring (35 min). Model: opus
+### [x] A3b. Device wiring (35 min). Model: opus
+Built: the real devices and their gate are in `src/microphone.rs` (`tests/ui_boundary.rs` keeps the real calls there). A real account records into `<data dir>/recordings` (`State::set_devices`); restore is A4b's. `tests/record.rs` is now `tests/record/main.rs` with `devices.rs` beside it: the later tasks' tests go there, by topic.
 Files: `ui/recorder.rs` (real `Devices`), `main.rs` (install the factory), `app/tests/record.rs`.
 `rune::Recorder` writing `.m4a`; `set_waker` so `poll` hears an interruption; `Recorder::permission`, `request_permission` (answer comes back through `State::wake`, `ui/intake.rs`) and `privacy::open_system_settings` inside the real factory only. Real also needs `lifecycle`-style gating as in `tray::sink_for`.
 Tests: `agents_headless_and_demo_get_fake_devices` (each condition of the factory); `a_late_yes_after_the_bin_never_starts_capture` (fake answers on demand); `a_start_that_fails_says_couldnt_start_and_leaves_no_files`.

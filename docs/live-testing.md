@@ -829,8 +829,8 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 
 ## Voice recording
 
-Casper's check of the real microphone in rusty-slack itself, without `slack-live`. It needs the real
-microphone wired in (A3b of docs/plans/record-clips.md), and the whole of voice for checks 3 to 6.
+Casper's check of the real microphone in rusty-slack itself, without `slack-live`. It needs
+the whole of voice (docs/plans/record-clips.md) for checks 3 to 6.
 
 **Build and open.** Quit every running Rusty Slack first, the installed one too: they share one bundle id.
 
@@ -845,7 +845,8 @@ there the microphone permission would belong to the terminal. Then open it as it
 open -n "target/debug/Rusty Slack.app"
 ```
 
-On demo data with the real microphone:
+On demo data with the real microphone (without `RUSTY_SLACK_DEMO_DEVICES=1` a demo records from a fake
+one):
 
 ```sh
 open -n "target/debug/Rusty Slack.app" --env RUSTY_SLACK_DEMO=1 --env RUSTY_SLACK_DEMO_DEVICES=1

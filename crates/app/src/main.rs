@@ -4,7 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use rune::{App, AppSpec};
-use rusty_slack::{badge, lifecycle, notify, startup, system_tz, tray, ui};
+use rusty_slack::{badge, lifecycle, microphone, notify, startup, system_tz, tray, ui};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
 
@@ -73,12 +73,18 @@ fn main() {
         let tray_handle = handle.clone();
         // The only place the real notifier can be built (never in tests or under Claude Code).
         let notifier = notify::notifier_for(|k| std::env::var_os(k), mode, handle.clone());
+        // The only place the real microphone can come from.
+        let devices = microphone::devices_for(|k| std::env::var_os(k), mode, handle.is_some());
         let mut state = match KeychainStore::new() {
             _ if demo => ui::State::demo(handle, live, tz, ui::demo_downloads(mode)),
             Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
             // No data directory: the sign-in screen.
             Err(_) => ui::State::new(handle, None, tz),
         };
+        // Without them a demo keeps its fake ones and a real account records nothing.
+        if let Some(devices) = devices {
+            state.set_devices(devices);
+        }
         // Demo only (a snap of a channel other than the first): `RUSTY_SLACK_DEMO_OPEN=<id>`.
         if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
             state.open_channel(&id);

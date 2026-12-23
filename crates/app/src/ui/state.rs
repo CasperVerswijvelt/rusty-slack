@@ -635,9 +635,7 @@ impl State {
     ) -> State {
         let mut s = State::new(app, None, tz);
         s.demo = true;
-        // Removed with the demo's other media at quit.
-        let recordings = slack_core::demo_media_dir().join("recordings");
-        s.set_recording(Box::new(super::FakeDevices::default()), recordings);
+        s.set_devices(Box::new(super::FakeDevices::default()));
         s.set_recording_supported(cfg!(target_os = "macos"));
         let cores = Core::demo_workspaces(live, tz, downloads, s.wake());
         s.add_cores(cores, None);
@@ -659,8 +657,7 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
-        // No `set_recording`: the record buttons stay disabled on a real account until the
-        // real devices are wired.
+        // The record buttons stay disabled until `main` gives it the real devices.
         s.set_recording_supported(cfg!(target_os = "macos"));
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();

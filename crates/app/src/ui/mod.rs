@@ -108,6 +108,7 @@ mod tray;
 mod window;
 pub use background::{on_close, on_close_request, on_quit, on_reopen};
 pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
+pub(crate) use recorder::RecorderMic;
 pub use recorder::{Devices, FakeDevices, MicCapture};
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
