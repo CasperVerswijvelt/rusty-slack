@@ -26,6 +26,12 @@ pub fn new_id() -> String {
     format!("{millis:013}-{}-{n:06}", std::process::id())
 }
 
+/// When the recording of a [`new_id`] was started.
+pub(crate) fn recorded_at(id: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let millis = id.split('-').next().filter(|m| m.len() == 13)?;
+    chrono::DateTime::from_timestamp_millis(millis.parse().ok()?)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Sidecar {
     team: String,

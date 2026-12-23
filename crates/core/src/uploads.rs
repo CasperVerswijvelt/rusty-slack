@@ -193,6 +193,38 @@ pub(crate) struct PendingFile {
 }
 
 impl PendingFile {
+    pub(crate) fn new(
+        local_id: u64,
+        name: String,
+        size: u64,
+        mime: Option<String>,
+        source: Source,
+    ) -> Self {
+        PendingFile {
+            local_id,
+            name,
+            size,
+            mime,
+            source,
+            state: UploadState::Queued,
+            task: None,
+            attempt: 0,
+            completed: None,
+            share_refused: false,
+            maybe_shared: false,
+            share_msg_id: None,
+            deleted: false,
+        }
+    }
+
+    /// Why its upload failed.
+    pub(crate) fn failure(&self) -> Option<&str> {
+        match &self.state {
+            UploadState::Failed(why) => Some(why),
+            _ => None,
+        }
+    }
+
     /// The id of the private file to delete when this file goes: completed without a channel,
     /// its share refused for sure (never when a share may have posted it), not deleted yet.
     pub(crate) fn orphan_id(&self) -> Option<String> {
@@ -214,6 +246,45 @@ pub(crate) struct SendJob {
     pub draft: Option<u64>,
     /// The complete call runs: the files are fixed.
     pub completing: bool,
+    /// The recording sent with them ([`Uploads::recordings`]).
+    pub recording: Option<String>,
+}
+
+/// A recording from its first Send until it is sent or discarded, so a retry knows what the
+/// attempts before it left on Slack. It never shows in the strip.
+pub(crate) struct KeptRecording {
+    /// Its composer.
+    pub key: String,
+    pub file: PendingFile,
+    pub doubt: Option<Doubt>,
+}
+
+/// Slack's answer to a send was lost, so a message may hold the recording.
+#[derive(Clone)]
+pub(crate) struct Doubt {
+    /// The recording's file id in each such attempt.
+    pub files: Vec<String>,
+    /// No such message is older than this ts.
+    pub since: String,
+    /// The text of the last such attempt.
+    pub out: Outgoing,
+}
+
+/// How a [`crate::Command::SendRecording`] ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordingOutcome {
+    /// Larger than every earlier outcome's.
+    pub seq: u64,
+    /// The recording.
+    pub id: String,
+    /// Its composer ([`crate::composer_key`]).
+    pub key: String,
+    /// `Ok` once the message with the recording is on Slack; else why not, in plain words:
+    /// no path, no file name.
+    pub result: Result<(), String>,
+    /// The text that was not sent: it goes back into the composer ([`merge_restore_doc`]).
+    /// With an `Ok` it was typed after an earlier attempt that turned out to be sent.
+    pub text: Option<Doc>,
 }
 
 #[derive(Default)]
@@ -228,6 +299,12 @@ impl Composer {
         self.files
             .iter()
             .find(|f| matches!(f.state, UploadState::Failed(_)))
+    }
+
+    /// How many files its next message holds, a recording being sent included.
+    pub fn sending_files(&self) -> usize {
+        let recording = self.send.as_ref().is_some_and(|j| j.recording.is_some());
+        self.files.len() + usize::from(recording)
     }
 
     fn strip(&self) -> PendingStrip {
@@ -247,6 +324,8 @@ impl Composer {
 #[derive(Default)]
 pub(crate) struct Uploads {
     pub composers: HashMap<String, Composer>,
+    /// By recording id.
+    pub recordings: HashMap<String, KeptRecording>,
     next_id: u64,
     /// The New message pane's Send waits for its conversation to open.
     pub opening: bool,
@@ -267,6 +346,35 @@ impl Uploads {
             .iter()
             .find(|(_, c)| c.files.iter().any(|f| f.local_id == local_id))
             .map(|(k, _)| k.clone())
+            .or_else(|| {
+                let mut kept = self.recordings.values();
+                kept.find(|r| r.file.local_id == local_id)
+                    .map(|r| r.key.clone())
+            })
+    }
+
+    /// Pending file or recording `local_id`, whichever composer holds it.
+    pub fn any_mut(&mut self, local_id: u64) -> Option<&mut PendingFile> {
+        let recordings = self.recordings.values_mut().map(|r| &mut r.file);
+        self.composers
+            .values_mut()
+            .flat_map(|c| &mut c.files)
+            .chain(recordings)
+            .find(|f| f.local_id == local_id)
+    }
+
+    pub fn is_recording(&self, local_id: u64) -> bool {
+        self.recordings
+            .values()
+            .any(|r| r.file.local_id == local_id)
+    }
+
+    /// A send with recording `id` runs.
+    pub fn sends_recording(&self, id: &str) -> bool {
+        self.composers
+            .values()
+            .filter_map(|c| c.send.as_ref())
+            .any(|j| j.recording.as_deref() == Some(id))
     }
 
     /// Ends the New message pane's Send: `opened` is where it went.
@@ -369,6 +477,25 @@ pub(crate) fn pasted_name(mime: &str, now: chrono::DateTime<chrono_tz::Tz>) -> S
     format!("Pasted image {}.{ext}", now.format("%Y-%m-%d at %H.%M.%S"))
 }
 
+/// The type of a recorded file by its extension.
+pub(crate) fn clip_mime(name: &str) -> Option<&'static str> {
+    match extension(name)?.as_str() {
+        "m4a" => Some("audio/mp4"),
+        "wav" => Some("audio/wav"),
+        "mov" => Some("video/quicktime"),
+        _ => None,
+    }
+}
+
+/// The name a recording is sent under: "Audio clip 2026-12-20 at 14.03.22.m4a", when it was
+/// made in the local zone. Of its own `file` name only the extension is used.
+pub(crate) fn clip_name(file: &str, made: chrono::DateTime<chrono_tz::Tz>) -> String {
+    let ext = extension(file).filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric()));
+    let ext = ext.unwrap_or_else(|| "m4a".into());
+    let kind = if ext == "mov" { "Video" } else { "Audio" };
+    format!("{kind} clip {}.{ext}", made.format("%Y-%m-%d at %H.%M.%S"))
+}
+
 /// A file Slack has not finished: size 0 and no type (the message came before processing).
 pub(crate) fn is_stub(f: &FileRecord) -> bool {
     f.size.unwrap_or(0) == 0 && f.mimetype.as_deref().unwrap_or("").is_empty()
@@ -446,6 +573,33 @@ mod tests {
             pasted_name("text/plain", now),
             "Pasted image 2026-12-20 at 14.03.22.png"
         );
+    }
+
+    #[test]
+    fn a_recording_is_sent_under_a_plain_name_with_its_type() {
+        let made = chrono_tz::Europe::Brussels
+            .with_ymd_and_hms(2026, 12, 20, 14, 3, 22)
+            .unwrap();
+        for (file, name, mime) in [
+            (
+                "1-2-3.m4a",
+                "Audio clip 2026-12-20 at 14.03.22.m4a",
+                "audio/mp4",
+            ),
+            (
+                "1-2-3.wav",
+                "Audio clip 2026-12-20 at 14.03.22.wav",
+                "audio/wav",
+            ),
+            (
+                "1-2-3.mov",
+                "Video clip 2026-12-20 at 14.03.22.mov",
+                "video/quicktime",
+            ),
+        ] {
+            assert_eq!(clip_name(file, made), name);
+            assert_eq!(clip_mime(name), Some(mime));
+        }
     }
 
     #[test]

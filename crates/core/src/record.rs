@@ -6,6 +6,7 @@ mod store;
 mod view;
 
 pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, launch_message};
+pub(crate) use store::recorded_at;
 pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
     CAMERA_PREVIEW_LABEL, CaptureState, Card, CardButton, DISMISS_LABEL, PLAY_LABEL,
