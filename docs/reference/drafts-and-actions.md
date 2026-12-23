@@ -50,25 +50,7 @@ A conversation holds one active draft: a second create gives `attached_draft_exi
 
 ## blocks.actions
 
-Sent when a button or menu in an app message is used.
-
-| Field | Value | Source |
-|---|---|---|
-| `service_id` | the message's `bot_id` | SLK, SUC, ES |
-| `app_id` | the message's `app_id` | SLK, SUC. ES leaves it out |
-| `service_team_id` | the team that installed the app (SL), or the signed-in team (SUC) | SLK, SUC |
-| `actions` | JSON array with one action: the element as the message has it (`type`, `action_id`, `text`, `value`, `style`) plus `block_id` | SLK, SUC, ES |
-| `container` | see below | SLK, SUC, ES |
-| `client_token` | `web-<unix ms>` | SLK, SUC |
-| `state` | `{"values":{}}` for a button | SLK, SUC |
-| `_x_reason` and other `_x_*` | tracking (`dispatch_action_to_developer`). ES works without | SLK, SUC |
-
-- Container, blocks of the message itself: `{"type":"message","message_ts","channel_id","is_ephemeral":false}` (SUC, ES). **No public capture of this form was found**, only code.
-- Container, blocks inside an attachment: `{"type":"message_attachment","message_ts","attachment_id":1,"channel_id","is_ephemeral"}` (SLK, captured on an ephemeral message).
-- SUC adds `action_ts` to the action. SLK's capture has none.
-- Menus add `selected_option`, `selected_user` and so on to the action, and SUC mirrors the choice in `state.values` (SL, SUC).
-- `confirm` on an element is shown by the client before the call, and is not sent (SL).
-- Reply: `{"ok":true}`. The result arrives over the gateway: `message_changed`, `message_deleted` or a `view_*` event (SL, SLKM).
+Shapes, statuses and what still needs a live check: "App actions and dialogs" in [slack-web-api.md](slack-web-api.md).
 
 ## What the app sends
 

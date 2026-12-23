@@ -18,6 +18,14 @@ impl SlackSource for DemoSource {
         self.realtime_stream()
     }
 
+    fn app_actions(&self) -> bool {
+        true
+    }
+
+    fn demo_dialogs(&self) -> bool {
+        true
+    }
+
     fn demo_live(&self) -> bool {
         self.live
     }
@@ -356,12 +364,44 @@ impl SlackSource for DemoSource {
         }
         Ok(super::slash::reply(command))
     }
-    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
-        Ok(super::slash::giphy_bot())
+    async fn bot_info(&self, id: &str) -> slack_api::Result<slack_api::Bot> {
+        Ok(super::dialogs::booker(id).unwrap_or_else(super::slash::giphy_bot))
     }
-    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
-        self.emit(super::slash::giphy_pressed(press));
-        Ok(())
+    /// Only the dialog that never loads asks.
+    async fn view_get(&self, _: &str) -> slack_api::Result<slack_api::View> {
+        std::future::pending().await
+    }
+    async fn view_submit(
+        &self,
+        s: &slack_api::ViewSubmit,
+    ) -> slack_api::Result<slack_api::SubmitReply> {
+        self.dialog_submitted(s).await
+    }
+    async fn block_action(&self, action: &slack_api::BlockAction) -> slack_api::Result<()> {
+        let event = super::slash::giphy_pressed(action).or_else(|| self.dialog_asked(action));
+        if let Some(event) = event {
+            self.emit(event);
+            return Ok(());
+        }
+        self.app_used(action).await
+    }
+    async fn attachment_action(
+        &self,
+        action: &slack_api::AttachmentAction,
+    ) -> slack_api::Result<()> {
+        self.legacy_app_used(action).await
+    }
+    async fn block_suggestions(
+        &self,
+        s: &slack_api::BlockSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.app_suggests(s).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        s: &slack_api::AttachmentSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.legacy_app_suggests(s).await
     }
     async fn chat_share_message(
         &self,

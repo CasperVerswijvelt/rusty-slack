@@ -1,7 +1,7 @@
 //! Slack mrkdwn to spans.
 
 use crate::custom_emoji::CustomTarget;
-use crate::emoji_alias;
+use crate::emoji_names;
 use crate::media::MediaKey;
 use std::ops::Range;
 
@@ -66,14 +66,16 @@ pub(crate) fn emoji_ref_with(
     name: &str,
     custom: impl FnOnce(&str) -> Option<CustomTarget>,
 ) -> EmojiRef {
-    let (base, tone) = match name.split_once("::") {
-        Some((base, tone)) => (base, skin_tone(tone)),
+    let (base, tones) = match name.split_once("::") {
+        Some((base, tones)) => (base, tones.split("::").map(skin_tone).collect()),
         None => (name, None),
     };
+    let tones: Vec<u8> = tones.unwrap_or_default();
+    let unicode = |name: &str| emoji_names::with_tones(name, &tones).map(str::to_string);
     let (unicode, custom) = match custom(base) {
         Some(CustomTarget::Image(key)) => (None, Some(key)),
-        Some(CustomTarget::Standard(target)) => (unicode(&target, tone), None),
-        None => (unicode(base, tone), None),
+        Some(CustomTarget::Standard(target)) => (unicode(&target), None),
+        None => (unicode(base), None),
     };
     EmojiRef {
         name: name.to_string(),
@@ -82,34 +84,19 @@ pub(crate) fn emoji_ref_with(
     }
 }
 
-/// `skin-tone-2` to `skin-tone-6`.
-fn skin_tone(s: &str) -> Option<emojis::SkinTone> {
-    Some(match s.strip_prefix("skin-tone-")? {
-        "2" => emojis::SkinTone::Light,
-        "3" => emojis::SkinTone::MediumLight,
-        "4" => emojis::SkinTone::Medium,
-        "5" => emojis::SkinTone::MediumDark,
-        "6" => emojis::SkinTone::Dark,
-        _ => return None,
-    })
-}
-
-/// The standard emoji `name` stands for, by shortcode or Slack alias.
-pub(crate) fn standard(name: &str) -> Option<&'static emojis::Emoji> {
-    emojis::get_by_shortcode(name)
-        .or_else(|| emojis::get_by_shortcode(emoji_alias::canonical(name)))
-        .or_else(|| emoji_alias::by_name(name))
-}
-
-fn unicode(base: &str, tone: Option<emojis::SkinTone>) -> Option<String> {
-    let e = standard(base)?;
-    let e = tone.and_then(|t| e.with_skin_tone(t)).unwrap_or(e);
-    Some(e.as_str().to_string())
+/// `skin-tone-2` to `skin-tone-6`, as its number.
+fn skin_tone(s: &str) -> Option<u8> {
+    let n = s.strip_prefix("skin-tone-")?.parse().ok()?;
+    (2..=6).contains(&n).then_some(n)
 }
 
 pub trait NameLookup {
     fn user(&self, id: &str) -> Option<String>;
     fn channel(&self, id: &str) -> Option<String>;
+    /// What a conversation of any kind is called, without `#`.
+    fn conversation(&self, id: &str) -> Option<String> {
+        self.channel(id)
+    }
     /// The signed-in user's id.
     fn me(&self) -> Option<&str> {
         None
@@ -444,19 +431,21 @@ fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
     }
     let base: String = rest[1..=name_len].iter().collect();
     let mut len = name_len + 2;
-    // A skin tone follows as `:skin-tone-N:`, which Slack names `base::skin-tone-N`.
-    let tail: String = rest[len..].iter().take(13).collect();
-    let tone = tail
-        .strip_prefix(':')
-        .and_then(|t| t.strip_suffix(':'))
-        .filter(|t| skin_tone(t).is_some());
-    let name = match tone {
-        Some(t) => {
-            len += 13;
-            format!("{base}::{t}")
-        }
-        None => base,
+    // Skin tones follow as `:skin-tone-N:`, which Slack names `base::skin-tone-N`.
+    let tone_at = |at: usize| {
+        let tail: String = rest.get(at..)?.iter().take(13).collect();
+        let tone = tail.strip_prefix(':')?.strip_suffix(':')?;
+        skin_tone(tone).map(|_| tone.to_string())
     };
+    let mut name = base.clone();
+    if let Some(first) = tone_at(len) {
+        name = format!("{base}::{first}");
+        len += 13;
+        if let Some(second) = tone_at(len).filter(|_| emoji_names::takes_two_tones(&base)) {
+            name = format!("{name}::{second}");
+            len += 13;
+        }
+    }
     let e = emoji_ref_with(&name, |base| names.custom_emoji(base));
     (e.unicode.is_some() || e.custom.is_some()).then_some((Span::Emoji(e), len))
 }

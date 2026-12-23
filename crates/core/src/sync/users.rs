@@ -2,6 +2,7 @@
 
 use super::USER_FETCHES;
 use super::content_records::{attachment_records, block_records};
+use crate::interact::{initial_users, message_controls};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::ts_num;
@@ -29,6 +30,8 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             bot: m.bot_id.is_some().then_some(BotRecord {
                 emoji: m.icons.emoji,
                 image: m.icons.image.map(super::content_records::drop_token),
+                team_id: m.bot_team_id,
+                function_execution_id: m.function_execution_id,
             }),
             author_name: m.username.or_else(|| m.bot_id.clone()),
             bot_id: m.bot_id,
@@ -191,8 +194,14 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
     }
 }
 
+/// The people `msgs` name: who wrote them, and whom an app preselected in their controls.
 pub(crate) fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
-    msgs.iter().filter_map(|m| m.user.clone()).collect()
+    let chosen = msgs
+        .iter()
+        .flat_map(message_controls)
+        .flat_map(|(_, e)| initial_users(e));
+    let wrote = msgs.iter().filter_map(|m| m.user.clone());
+    wrote.chain(chosen).collect()
 }
 
 /// DM peers and group DM members.

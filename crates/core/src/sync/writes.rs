@@ -3,10 +3,10 @@
 use super::VIEWED_DELAY;
 use super::serve::Ctx;
 use super::users::records;
-use super::{gifs, uploads};
-use crate::compose::{Outgoing, new_client_msg_id, rich_values};
+use crate::compose::{Outgoing, rich_values};
+use crate::custom_emoji::CustomEmoji;
 use crate::drafts::{self, composer_key};
-use crate::model::RichSend;
+use crate::emoji_names::send_name;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
 use slack_store::ReactionRecord;
@@ -16,84 +16,6 @@ use std::sync::Arc;
 pub(super) fn now_ts() -> String {
     let now = chrono::Utc::now();
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
-}
-
-/// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
-/// composer's pending files or GIFs, or alone.
-pub(super) fn send_composer<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    thread_ts: Option<String>,
-    out: Outgoing,
-    broadcast: bool,
-) {
-    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
-        && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
-    {
-        send_outgoing(ctx, channel, thread_ts, out, broadcast)
-    }
-}
-
-/// A send without files: the local message shows at once and posts in the background. A
-/// document gets its blocks and a new `client_msg_id` here, kept for a retry. Blank is
-/// ignored.
-pub(super) fn send_outgoing<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    thread_ts: Option<String>,
-    out: Outgoing,
-    broadcast: bool,
-) {
-    let draft = ctx
-        .drafts
-        .lock()
-        .unwrap()
-        .generation(&composer_key(&channel, thread_ts.as_deref()));
-    send_local(
-        ctx,
-        channel,
-        thread_ts,
-        out,
-        broadcast,
-        Some(draft),
-        Vec::new(),
-    )
-}
-
-/// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
-/// With `gifs` (of a document send) the text may be blank.
-pub(super) fn send_local<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    thread_ts: Option<String>,
-    out: Outgoing,
-    broadcast: bool,
-    draft: Option<u64>,
-    gifs: Vec<slack_api::Gif>,
-) {
-    let text = out.wire_text();
-    if text.is_none() && gifs.is_empty() {
-        return;
-    }
-    let rich = out.doc().map(|doc| RichSend {
-        blocks: match text {
-            Some(_) => doc.to_blocks(&ctx.model.lock().unwrap().emoji),
-            None => Vec::new(),
-        },
-        gifs,
-        client_msg_id: new_client_msg_id(),
-    });
-    let id = ctx.model.lock().unwrap().add_local(
-        channel,
-        thread_ts,
-        text.unwrap_or_default(),
-        broadcast,
-        now_ts(),
-        draft,
-        rich,
-    );
-    ctx.publish();
-    tokio::spawn(post(ctx.clone(), id));
 }
 
 /// Posts local message `id`: its text, or a document's blocks with its `client_msg_id`
@@ -200,10 +122,10 @@ pub(super) fn edit<S: SlackSource + 'static>(
     ts: String,
     out: Outgoing,
 ) {
-    let Some(text) = out.wire_text() else {
+    let emoji = ctx.model.lock().unwrap().emoji.clone();
+    let Some(text) = out.wire_text(&emoji) else {
         return;
     };
-    let emoji = ctx.model.lock().unwrap().emoji.clone();
     let blocks = out.doc().map(|d| d.to_blocks(&emoji));
     let rich = blocks.as_deref().map(rich_values).unwrap_or_default();
     let typed = out.doc().cloned();
@@ -297,18 +219,26 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
     ts: String,
     name: String,
 ) {
-    let (me, add) = {
+    // `name` goes to Slack; `local` is how the message spells the same emoji.
+    let (me, add, name, local) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(me) = m.self_id.clone() else { return };
-        let Some(add) = m.find(&channel, &ts).map(|r| {
-            !r.reactions
+        let emoji = m.emoji.clone();
+        let name = send_name(&name, &emoji);
+        let Some((add, local)) = m.find(&channel, &ts).map(|r| {
+            let local = spelled(&r.reactions, &name, &me, &emoji);
+            let mine = r
+                .reactions
                 .iter()
-                .any(|r| r.name == name && r.users.contains(&me))
+                .any(|r| r.name == local && r.users.contains(&me));
+            (!mine, local)
         }) else {
             return;
         };
-        m.update(&channel, &ts, |r| toggle(&mut r.reactions, &name, &me, add));
-        (me, add)
+        m.update(&channel, &ts, |r| {
+            toggle(&mut r.reactions, &local, &me, add)
+        });
+        (me, add, name, local)
     };
     ctx.publish();
     let ctx = ctx.clone();
@@ -331,9 +261,9 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                     let listed = r
                         .reactions
                         .iter()
-                        .any(|x| x.name == name && x.users.contains(&me));
+                        .any(|x| x.name == local && x.users.contains(&me));
                     if listed == add {
-                        toggle(&mut r.reactions, &name, &me, !add);
+                        toggle(&mut r.reactions, &local, &me, !add);
                     }
                 });
                 drop(m);
@@ -341,6 +271,26 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
             }
         }
     });
+}
+
+/// The name of the reaction that is emoji `name`, one with `user` first: an event or a stored
+/// row may carry an alias. None yet: the name to send.
+pub(crate) fn spelled(
+    reactions: &[ReactionRecord],
+    name: &str,
+    user: &str,
+    custom: &CustomEmoji,
+) -> String {
+    let name = send_name(name, custom);
+    let same = || {
+        reactions
+            .iter()
+            .filter(|r| send_name(&r.name, custom) == name)
+    };
+    let found = same()
+        .find(|r| r.users.iter().any(|u| u == user))
+        .or_else(|| same().next());
+    found.map_or(name, |r| r.name.clone())
 }
 
 /// Adds (`add`) or removes `me` from reaction `name`; a reaction nobody has left goes away.

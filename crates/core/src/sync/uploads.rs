@@ -1,8 +1,8 @@
 //! Pending files (D1 to D4): attach and upload at once, remove (cancels), retry, and the Send
 //! that posts them as one message. The state is `crate::uploads`.
 
+use super::outgoing::send_local;
 use super::serve::{Ctx, SyncError, user_message};
-use super::writes::send_local;
 use super::{Command, THREAD_CAP, THREAD_PAGE, records};
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
@@ -497,7 +497,8 @@ struct Ready {
 /// back to the composer.
 async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     // A document goes as its mrkdwn: the upload call takes text only.
-    let comment = post.out.wire_text();
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    let comment = post.out.wire_text(&custom);
     let r = if post.broadcast || post.files.iter().any(|f| f.completed.is_some()) {
         share(&ctx, &post, comment.clone()).await
     } else {

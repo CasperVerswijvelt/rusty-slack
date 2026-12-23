@@ -283,6 +283,7 @@ fn incremental_rows_match_full_rebuild() {
                 self_id: m.self_id.as_deref(),
                 read_cursor: m.divider_cursor.as_deref(),
                 saved: Some(m.views.saved.open()),
+                uses: None,
             };
             let full = rows_with_local(
                 &m.messages,
@@ -595,6 +596,7 @@ fn cached_view_rows_match_full_rebuild() {
             self_id: m.self_id.as_deref(),
             read_cursor: None,
             saved: Some(m.views.saved.open()),
+            uses: None,
         };
         let full = |r: &MessageRecord| Some(build_row(r, None, &names, TZ, ctx, false, None));
         let want_later: Vec<_> = m

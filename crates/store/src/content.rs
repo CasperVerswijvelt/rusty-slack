@@ -1,9 +1,11 @@
 //! Rich message content as cached: link unfurls, bot attachments, forwarded cards and Block
 //! Kit blocks. Plain serialisable copies of what the API crate reads (the store does not
 //! depend on it); one JSON column each. The only secret here can be a control's value, which is
-//! the posting app's own: see [`ElementValue`].
+//! the posting app's own: see [`crate::ElementValue`].
 
 use serde::{Deserialize, Serialize};
+
+use crate::ElementRecord;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentFieldRecord {
@@ -79,7 +81,15 @@ pub struct AttachmentRecord {
     /// The source message's blocks, on a forward.
     #[serde(default)]
     pub message_blocks: Vec<BlockRecord>,
-    /// Blocks inside the attachment (v2 cards).
+    /// The bot and the app that posted the attachment, when Slack names them.
+    #[serde(default)]
+    pub bot_id: Option<String>,
+    #[serde(default)]
+    pub app_id: Option<String>,
+    /// What the app calls the attachment, on one with legacy `actions`.
+    #[serde(default)]
+    pub callback_id: Option<String>,
+    /// Blocks inside the attachment (v2 cards), then its legacy `actions` as one more block.
     #[serde(default)]
     pub blocks: Vec<BlockRecord>,
 }
@@ -124,63 +134,6 @@ pub enum ContextElementRecord {
     Text(BlockTextRecord),
 }
 
-/// What an app gets back when a control is used. It can be the app's own secret, so `Debug`
-/// never prints it.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ElementValue(pub String);
-
-impl std::fmt::Debug for ElementValue {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("<redacted>")
-    }
-}
-
-/// The dialog an app asks for before a control acts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConfirmRecord {
-    pub title: Option<String>,
-    pub text: Option<BlockTextRecord>,
-    pub confirm: Option<String>,
-    pub deny: Option<String>,
-    pub style: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ElementOptionRecord {
-    pub text: BlockTextRecord,
-    pub value: Option<ElementValue>,
-    pub url: Option<String>,
-}
-
-/// An interactive element of an `actions` block or a section's accessory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ElementRecord {
-    Button {
-        action_id: Option<String>,
-        text: BlockTextRecord,
-        value: Option<ElementValue>,
-        url: Option<String>,
-        /// `primary` or `danger`.
-        style: Option<String>,
-        confirm: Option<Box<ConfirmRecord>>,
-    },
-    StaticSelect {
-        action_id: Option<String>,
-        placeholder: Option<BlockTextRecord>,
-        options: Vec<ElementOptionRecord>,
-        initial: Option<ElementOptionRecord>,
-        confirm: Option<Box<ConfirmRecord>>,
-    },
-    Overflow {
-        action_id: Option<String>,
-        options: Vec<ElementOptionRecord>,
-        confirm: Option<Box<ConfirmRecord>>,
-    },
-    Unsupported {
-        label: BlockTextRecord,
-    },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlockRecord {
     Section {
@@ -190,7 +143,6 @@ pub enum BlockRecord {
         accessory: Option<ElementRecord>,
     },
     Actions {
-        block_id: Option<String>,
         elements: Vec<ElementRecord>,
     },
     Header {

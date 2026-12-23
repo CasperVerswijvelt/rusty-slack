@@ -12,14 +12,16 @@ mod custom_emoji;
 mod day_chip;
 mod demo;
 mod details;
+pub mod dialogs;
 mod drafts;
 mod due;
-mod emoji_alias;
+mod emoji_names;
 mod failed_edits;
 mod files;
 mod gifs;
 mod header;
 mod image_fold;
+pub mod interact;
 mod jump;
 mod media;
 mod min_window;
@@ -132,8 +134,8 @@ pub use richtext::{
     markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlKind, ControlOption, ControlPress,
-    ControlRow, ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
+    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
+    FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::SavedItem;
 pub use schedule::{
@@ -163,6 +165,7 @@ pub use slash::{
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use status::{ClearAfter, SelfStatus};
+pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]

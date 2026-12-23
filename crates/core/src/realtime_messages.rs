@@ -288,7 +288,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     let rich = has_blocks.then_some(new.rich_text.as_slice());
     m.pending_edits
         .received(channel, &new.ts, &new.text, new.edited, rich);
-    m.update(channel, &new.ts, |r| {
+    let apply = |r: &mut MessageRecord| {
         // An unfurl arriving after the post changes attachments or blocks, not the text: not
         // an edit, and an earlier "edited" stays.
         let text_same = new.text.is_empty() || new.text == r.text;
@@ -319,6 +319,15 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         if new.app_id.is_some() {
             r.app_id = new.app_id.clone();
         }
+        if let Some(bot) = &new.bot {
+            let known = r.bot.get_or_insert_default();
+            if bot.team_id.is_some() {
+                known.team_id = bot.team_id.clone();
+            }
+            if bot.function_execution_id.is_some() {
+                known.function_execution_id = bot.function_execution_id.clone();
+            }
+        }
         // Reactions come as their own events; a version without them keeps the known ones.
         if !new.reactions.is_empty() {
             r.reactions = new.reactions.clone();
@@ -337,13 +346,22 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
             r.blocks.clear();
             r.rich_text.clear();
         }
+    };
+    m.uses.update(channel, &new.ts, apply);
+    m.update(channel, &new.ts, |r| {
+        apply(r);
         updated = Some(r.clone());
     });
     let updated = updated.map(|r| m.pending_edits.cached(r));
+    let mut people = authors(updated.as_slice());
+    people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
         return Ok(false);
     };
+    if !people.is_empty() {
+        tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));
+    }
     ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
     Ok(true)
 }

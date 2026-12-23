@@ -11,8 +11,8 @@ const DAY: i64 = 24 * 60 * MINUTE;
 const MORNING: u32 = 9;
 const AFTERNOON: u32 = 13;
 
-const BAD_DATE: &str = "Enter a date such as 2026-12-24, Dec 24 or tomorrow.";
-const BAD_TIME: &str = "That time does not exist on that day.";
+pub(crate) const BAD_DATE: &str = "Enter a date such as 2026-12-24, Dec 24 or tomorrow.";
+pub(crate) const BAD_TIME: &str = "That time does not exist on that day.";
 
 /// What a custom time is for: its limits differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,7 +283,7 @@ fn year_of(s: &str) -> Option<i32> {
     }
 }
 
-fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
+pub(crate) fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
     let t = text.trim().to_lowercase();
     match t.as_str() {
         "today" => return Some(today),

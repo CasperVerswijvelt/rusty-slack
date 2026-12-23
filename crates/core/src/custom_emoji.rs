@@ -1,7 +1,8 @@
 //! The team's custom emoji (`emoji.list`) and how a name resolves through aliases.
 
+use crate::emoji_names::standard;
 use crate::media::MediaKey;
-use crate::mrkdwn::{EmojiRef, emoji_ref_with, standard};
+use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use std::collections::HashMap;
 
 /// Alias hops followed before a name counts as unresolvable (cycles end here).
@@ -54,6 +55,11 @@ impl CustomEmoji {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// Whether `name` is a custom emoji, resolvable or not.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
     }
 
     /// What custom emoji `name` shows: its image, or the standard emoji an alias chain ends

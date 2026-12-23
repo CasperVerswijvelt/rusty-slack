@@ -1,0 +1,66 @@
+{
+  "ts": "1700000080.000100",
+  "text": "Pick",
+  "bot_id": "B0FORMS",
+  "bot_profile": {"app_id": "A0FORMS", "team_id": "T0FORMS"},
+  "function_execution_id": "Fx0STEP",
+  "blocks": [
+    {"type": "section", "block_id": "sec", "text": {"type": "mrkdwn", "text": "Owner"},
+      "accessory": {"type": "users_select", "action_id": "owner", "initial_user": "U1",
+        "placeholder": {"type": "plain_text", "text": "Choose"}}},
+    {"type": "actions", "block_id": "act", "elements": [
+      {"type": "static_select", "action_id": "static", "initial_option": {"text": {"type": "plain_text", "text": "High"}, "value": "h"},
+        "confirm": {"title": {"type": "plain_text", "text": "Sure?"}, "text": {"type": "plain_text", "text": "Really"}},
+        "option_groups": [
+          {"label": {"type": "plain_text", "text": "Loud"}, "options": [
+            {"text": {"type": "plain_text", "text": "High"}, "value": "h", "description": {"type": "plain_text", "text": "Pages"}},
+            {"text": {"type": "plain_text", "text": "Mid"}, "value": "m"}]},
+          {"label": {"type": "plain_text", "text": "Quiet"}, "options": [
+            {"text": {"type": "plain_text", "text": "Low"}, "value": "l"}]}]},
+      {"type": "external_select", "action_id": "external", "min_query_length": 1,
+        "initial_option": {"text": {"type": "plain_text", "text": "Ticket 7"}, "value": "7"}},
+      {"type": "conversations_select", "action_id": "conversation", "initial_conversation": "C1",
+        "filter": {"include": ["im", "public"], "exclude_bot_users": true}},
+      {"type": "channels_select", "action_id": "channel", "initial_channel": "C2"},
+      {"type": "multi_static_select", "action_id": "multi_static", "max_selected_items": 2,
+        "options": [{"text": {"type": "plain_text", "text": "A"}, "value": "a"}, {"text": {"type": "plain_text", "text": "B"}, "value": "b"}],
+        "initial_options": [{"text": {"type": "plain_text", "text": "B"}, "value": "b"}]},
+      {"type": "multi_external_select", "action_id": "multi_external",
+        "initial_options": [{"text": {"type": "plain_text", "text": "Ticket 8"}, "value": "8"}]},
+      {"type": "multi_users_select", "action_id": "multi_user", "initial_users": ["U1", "U2"]},
+      {"type": "multi_conversations_select", "action_id": "multi_conversation", "initial_conversations": ["C1", "D1"]},
+      {"type": "multi_channels_select", "action_id": "multi_channel", "initial_channels": ["C2"]},
+      {"type": "overflow", "action_id": "overflow", "options": [{"text": {"type": "plain_text", "text": "Mute"}, "value": "mute"}]},
+      {"type": "datepicker", "action_id": "date", "initial_date": "2026-12-24"},
+      {"type": "timepicker", "action_id": "time", "initial_time": "09:30"},
+      {"type": "datetimepicker", "action_id": "datetime", "initial_date_time": 1796000000},
+      {"type": "checkboxes", "action_id": "checks",
+        "options": [
+          {"text": {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
+            {"type": "text", "text": "Tell "}, {"type": "text", "text": "everyone", "style": {"bold": true}},
+            {"type": "emoji", "name": "wave"}]}]}, "value": "tell"},
+          {"text": {"type": "mrkdwn", "text": "*Log* it"}, "value": "log"}],
+        "initial_options": [{"text": {"type": "mrkdwn", "text": "*Log* it"}, "value": "log"}]},
+      {"type": "radio_buttons", "action_id": "radio",
+        "options": [{"text": {"type": "plain_text", "text": "Yes"}, "value": "y"}, {"text": {"type": "plain_text", "text": "No"}, "value": "n"}],
+        "initial_option": {"text": {"type": "plain_text", "text": "No"}, "value": "n"}},
+      {"type": "button", "action_id": "go", "text": {"type": "plain_text", "text": "Go"}, "value": "go"},
+      {"type": "button", "action_id": "docs", "text": {"type": "plain_text", "text": "Docs"}, "url": "https://example.com/docs"},
+      {"type": "workflow_button", "action_id": "flow", "text": {"type": "plain_text", "text": "Start"}}
+    ]}
+  ],
+  "attachments": [
+    {"text": "older", "callback_id": "ticket", "bot_id": "B0OLD", "app_id": "A0OLD", "actions": [
+      {"id": "1", "name": "close", "type": "button", "text": "Close", "value": "7", "style": "danger",
+        "confirm": {"title": "Close it?", "text": "For good.", "ok_text": "Close"}},
+      {"id": "2", "name": "who", "type": "select", "text": "Assign", "data_source": "users",
+        "selected_options": [{"text": "Ada", "value": "U1"}]},
+      {"id": "3", "name": "find", "type": "select", "text": "Search", "data_source": "external"},
+      {"id": "4", "name": "size", "type": "select", "text": "Size",
+        "option_groups": [{"text": "Small", "options": [{"text": "XS", "value": "xs"}]},
+          {"text": "Large", "options": [{"text": "XL", "value": "xl"}]}],
+        "selected_options": [{"text": "XL", "value": "xl"}]},
+      {"id": "5", "name": "open", "type": "button", "text": "Open", "url": "https://example.com/7"}
+    ]}
+  ]
+}

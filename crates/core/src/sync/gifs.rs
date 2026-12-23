@@ -1,8 +1,8 @@
 //! The GIF picker: its searches, and the GIFs a composer sends.
 
 use super::Command;
+use super::outgoing::send_local;
 use super::serve::Ctx;
-use super::writes::send_local;
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::gifs::{GifResults, GifStatus, tiles};
@@ -128,7 +128,10 @@ pub(super) fn send<S: SlackSource + 'static>(
     // GIFs go with blocks only, so typed text becomes a document.
     let doc = match out {
         Outgoing::Doc(doc) => doc.clone(),
-        Outgoing::Text(_) => Doc::from_mrkdwn(&out.wire_text().unwrap_or_default()),
+        Outgoing::Text(_) => {
+            let custom = ctx.model.lock().unwrap().emoji.clone();
+            Doc::from_mrkdwn(&out.wire_text(&custom).unwrap_or_default())
+        }
     };
     let draft = ctx.drafts.lock().unwrap().generation(&key);
     let gifs = gifs.into_iter().map(|g| g.tile.gif).collect();

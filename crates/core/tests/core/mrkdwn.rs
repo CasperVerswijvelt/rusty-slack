@@ -138,4 +138,11 @@ fn mrkdwn_emoji_shortcodes_aliases_and_unknown() {
     );
     assert_eq!(p(":+1::skin-tone-3:"), vec![e("+1::skin-tone-3", "👍🏼")]);
     assert_eq!(p(":nope_zzz: 12:30:45"), vec![t(":nope_zzz: 12:30:45")]);
+    assert_eq!(
+        p(":handshake::skin-tone-2::skin-tone-3:"),
+        vec![e(
+            "handshake::skin-tone-2::skin-tone-3",
+            "\u{1faf1}\u{1f3fb}\u{200d}\u{1faf2}\u{1f3fc}"
+        )]
+    );
 }

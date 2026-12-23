@@ -156,6 +156,18 @@ impl Client {
         self
     }
 
+    /// Test seam: replaces the API HTTP client (tests pass one with a short timeout).
+    ///
+    /// # Panics
+    /// If the API base is not loopback.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn with_http(mut self, http: reqwest::Client) -> Self {
+        assert!(self.loopback, "HTTP override needs a loopback API base");
+        self.http = http;
+        self
+    }
+
     /// Test seam: sends edge API calls to `base` instead of Slack's edge host. Calls refuse
     /// any base but Slack's edge host or, for a loopback API base, a loopback one.
     #[cfg(feature = "test-support")]
@@ -509,6 +521,12 @@ impl Client {
         method: &str,
         params: &[(&str, &str)],
     ) -> Result<T> {
+        self.send_once(method, params).await?.read()
+    }
+
+    /// One request, never repeated, for calls that must not run twice. An `ok: false` reply is
+    /// not an `Err` here: its body can say more than its code.
+    pub(crate) async fn send_once(&self, method: &str, params: &[(&str, &str)]) -> Result<Reply> {
         let url = self
             .api_base
             .join(method)
@@ -535,11 +553,40 @@ impl Client {
             #[serde(default)]
             error: Option<String>,
         }
-        let envelope: Envelope = serde_json::from_slice(&body)?;
-        if !envelope.ok {
-            return Err(Error::from_code(envelope.error, retry_after));
+        let envelope: Envelope = serde_json::from_slice(&body).map_err(|e| {
+            // A shape error quotes the reply, which may echo what was sent.
+            if e.is_data() {
+                serde::de::Error::custom("not a Slack reply")
+            } else {
+                e
+            }
+        })?;
+        Ok(Reply {
+            body: body.into(),
+            error: (!envelope.ok).then(|| Error::from_code(envelope.error, retry_after)),
+        })
+    }
+}
+
+/// What Slack answered.
+pub(crate) struct Reply {
+    body: Vec<u8>,
+    /// Of an `ok: false` reply.
+    error: Option<Error>,
+}
+
+impl Reply {
+    /// The body as `T`, or the reply's error.
+    pub(crate) fn read<T: DeserializeOwned>(self) -> Result<T> {
+        match self.error {
+            Some(e) => Err(e),
+            None => Ok(serde_json::from_slice(&self.body)?),
         }
-        Ok(serde_json::from_slice(&body)?)
+    }
+
+    /// The body, and the error of an `ok: false` reply.
+    pub(crate) fn into_parts(self) -> (Vec<u8>, Option<Error>) {
+        (self.body, self.error)
     }
 }
 

@@ -1,6 +1,7 @@
 //! Outgoing text (D26) and documents (phase 8 D1), and the emoji picker search (D19).
 
 use crate::custom_emoji::CustomEmoji;
+use crate::emoji_names::{names_of, standard, text_names};
 use crate::mrkdwn::EmojiRef;
 use crate::richtext::Doc;
 use serde_json::Value;
@@ -18,10 +19,10 @@ pub(crate) enum Outgoing {
 impl Outgoing {
     /// The text Slack shows for it: the escaped text, or the document's mrkdwn. `None` when
     /// blank.
-    pub fn wire_text(&self) -> Option<String> {
+    pub fn wire_text(&self, custom: &CustomEmoji) -> Option<String> {
         match self {
-            Self::Text(t) => encode_outgoing(t),
-            Self::Doc(d) => (!d.is_empty()).then(|| d.to_mrkdwn()),
+            Self::Text(t) => encode_outgoing(t).map(|t| text_names(&t, custom)),
+            Self::Doc(d) => (!d.is_empty()).then(|| d.with_slack_names(custom).to_mrkdwn()),
         }
     }
 
@@ -214,43 +215,68 @@ fn tier(name: &str, q: &str) -> Option<u8> {
     }
 }
 
-/// Custom and standard emoji whose shortcode contains `query` (case-insensitive, colons
+/// Custom and standard emoji whose name, Slack's or gemoji's, contains `query` (case-insensitive, colons
 /// ignored), ranked across both sets: exact, prefix, word start, contains; within a tier
-/// custom first, then alphabetical. Each standard emoji once, under its best matching
-/// shortcode. An empty query gives the standard emoji in the set's own order, then at most a
+/// custom first, then Slack's names before gemoji's, then alphabetical. Each standard emoji
+/// once, under its best matching Slack name, or its main one when only gemoji's matched. An empty query gives the standard emoji in the set's own order, then at most a
 /// third of `limit` custom ones.
 pub fn search_emoji(query: &str, limit: usize, custom: &CustomEmoji) -> Vec<EmojiRef> {
     let q = query.trim().trim_matches(':').to_lowercase();
-    let emoji = |name: &str, e: &emojis::Emoji| EmojiRef {
-        name: name.to_string(),
-        unicode: Some(e.as_str().to_string()),
-        custom: None,
-    };
     let found_custom = custom.search(&q);
     if q.is_empty() {
         let reserved = found_custom.len().min(limit / 3);
         let mut out: Vec<EmojiRef> = emojis::iter()
-            .filter_map(|e| Some(emoji(e.shortcode()?, e)))
+            .filter_map(|e| Some(standard_ref(names_of(e.as_str()).first()?, e.as_str())))
             .take(limit - reserved)
             .collect();
         out.extend(found_custom.into_iter().take(reserved).map(|(_, r)| r));
         return out;
     }
-    // (tier, standard, name, ref)
-    let mut found: Vec<(u8, bool, String, EmojiRef)> = found_custom
+    // (tier, standard, gemoji, name, ref)
+    let mut found: Vec<(u8, bool, bool, String, EmojiRef)> = found_custom
         .into_iter()
-        .filter_map(|(low, r)| Some((tier(low, &q)?, false, low.to_string(), r)))
+        .filter_map(|(low, r)| Some((tier(low, &q)?, false, false, low.to_string(), r)))
         .collect();
     found.extend(emojis::iter().filter_map(|e| {
-        let (t, best) = e
-            .shortcodes()
-            .filter_map(|s| Some((tier(s, &q)?, s)))
+        let slack = names_of(e.as_str());
+        let main = *slack.first()?;
+        let (t, gemoji, best) = slack
+            .iter()
+            .map(|n| (false, *n))
+            .chain(e.shortcodes().map(|n| (true, n)))
+            .filter_map(|(gemoji, n)| Some((tier(n, &q)?, gemoji, n)))
             .min()?;
-        Some((t, true, best.to_string(), emoji(best, e)))
+        let shown = if gemoji { main } else { best };
+        let shown = standard_ref(shown, e.as_str());
+        Some((t, true, gemoji, best.to_string(), shown))
     }));
-    found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
-    found.into_iter().take(limit).map(|f| f.3).collect()
+    found.extend(NEWER.iter().filter_map(|(name, _)| {
+        let shown = standard_ref(name, standard(name)?);
+        Some((tier(name, &q)?, true, false, name.to_string(), shown))
+    }));
+    found.sort_by(|a, b| (a.0, a.1, a.2, &a.3).cmp(&(b.0, b.1, b.2, &b.3)));
+    found.into_iter().take(limit).map(|f| f.4).collect()
 }
+
+fn standard_ref(name: &str, glyph: &str) -> EmojiRef {
+    EmojiRef {
+        name: name.to_string(),
+        unicode: Some(glyph.to_string()),
+        custom: None,
+    }
+}
+
+/// Slack's emoji that the `emojis` crate does not list yet, with their picker section.
+pub(crate) const NEWER: [(&str, &str); 8] = [
+    ("distorted_face", "Smileys & Emotion"),
+    ("fight_cloud", "Smileys & Emotion"),
+    ("hairy_creature", "People & Body"),
+    ("ballet_dancer", "People & Body"),
+    ("orca", "Animals & Nature"),
+    ("landslide", "Travel & Places"),
+    ("trombone", "Objects"),
+    ("treasure_chest", "Objects"),
+];
 
 /// One section of the emoji picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,7 +288,7 @@ pub struct EmojiGroup {
 }
 
 /// The picker's sections: "Custom" first (when there are custom emoji, alphabetical), then the
-/// standard groups in the set's own order. Each standard emoji once, under its first shortcode.
+/// standard groups in the set's own order. Each standard emoji once, under Slack's main name.
 pub fn emoji_groups(custom: &CustomEmoji) -> Vec<EmojiGroup> {
     static STANDARD: OnceLock<Vec<EmojiGroup>> = OnceLock::new();
     let standard = STANDARD.get_or_init(|| {
@@ -271,13 +297,13 @@ pub fn emoji_groups(custom: &CustomEmoji) -> Vec<EmojiGroup> {
             icon,
             emoji: g
                 .emojis()
-                .filter_map(|e| {
-                    Some(EmojiRef {
-                        name: e.shortcode()?.to_string(),
-                        unicode: Some(e.as_str().to_string()),
-                        custom: None,
-                    })
-                })
+                .filter_map(|e| Some(standard_ref(names_of(e.as_str()).first()?, e.as_str())))
+                .chain(
+                    NEWER
+                        .iter()
+                        .filter(|(_, section)| *section == name)
+                        .filter_map(|(n, _)| Some(standard_ref(n, standard(n)?))),
+                )
                 .collect(),
         };
         use emojis::Group::*;

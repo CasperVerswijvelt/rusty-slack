@@ -306,22 +306,16 @@ async fn message_changed_updates_row() {
 #[tokio::test(start_paused = true)]
 async fn edit_replaces_or_removes_controls() {
     let actions = |label: &str| slack_api::Block::Actions {
-        block_id: None,
-        elements: vec![slack_api::Element::Button {
-            action_id: None,
-            text: label.into(),
-            value: None,
-            url: None,
-            style: None,
-            confirm: None,
-            raw: None,
-        }],
+        elements: vec![slack_api::Element::from_value(
+            &serde_json::json!({"type": "button", "text": label}),
+            None,
+        )],
     };
     let labels = |v: &ViewState| -> Vec<String> {
         let blocks = v.messages[0].blocks.iter();
         blocks
             .flat_map(|b| match b {
-                BlockRow::Actions(c) => c.iter().map(|c| c.label.clone()).collect(),
+                BlockRow::Actions(c) => c.iter().map(|c| c.control.label.clone()).collect(),
                 _ => Vec::new(),
             })
             .collect()
@@ -423,6 +417,38 @@ async fn message_replied_keeps_files() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// An edit names the bot's team and workflow step, which a press sends; one without them keeps
+/// the known ones.
+#[tokio::test(start_paused = true)]
+async fn an_edit_updates_and_keeps_the_bots_team() {
+    let (r, path) = with_file("bot-team").await;
+    for (text, team, step, want) in [
+        ("two", Some("T1"), Some("Fx1"), ("T1", "Fx1")),
+        ("three", None, None, ("T1", "Fx1")),
+        ("four", Some("T2"), None, ("T2", "Fx1")),
+    ] {
+        let mut m = msg(A, "U1", text);
+        m.bot_id = Some("B1".into());
+        m.bot_team_id = team.map(Into::into);
+        m.function_execution_id = step.map(Into::into);
+        r.event(Event::MessageChanged {
+            channel: "C1".into(),
+            message: m,
+        });
+        r.settle().await;
+        let stored = Store::open(&path).unwrap().latest_messages("C1", 10);
+        let stored = stored.unwrap().remove(0);
+        let bot = stored.bot.unwrap();
+        let known = (bot.team_id.as_deref(), bot.function_execution_id.as_deref());
+        assert_eq!(
+            (stored.text.as_str(), known),
+            (text, (Some(want.0), Some(want.1)))
+        );
+    }
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Deleting the only file sends `files: [tombstone]`, which parses as an empty list.
 #[tokio::test(start_paused = true)]
 async fn deleted_only_file_clears_files() {
@@ -515,6 +541,30 @@ async fn reaction_events_update_counts_and_mine() {
     assert_eq!(v.messages[0].reactions.len(), 1);
     assert_eq!(v.messages[0].reactions[0].count, 1);
     assert!(v.messages[0].reactions[0].mine);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alias_reaction_and_its_echo_are_one_pill() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "thumbsup".into(),
+    });
+    r.until(|v| !v.messages[0].reactions.is_empty()).await;
+    r.event(Event::ReactionAdded {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "+1".into(),
+        user: ME.into(),
+    });
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(v.messages[0].reactions.len(), 1);
+    assert_eq!(v.messages[0].reactions[0].emoji.name, "+1");
+    assert_eq!(v.messages[0].reactions[0].count, 1);
 }
 
 #[tokio::test(start_paused = true)]
