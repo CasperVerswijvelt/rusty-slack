@@ -70,6 +70,12 @@ pub enum Command {
         ts: String,
         name: String,
     },
+    /// Loads the names [`crate::ReactionRow::who`] lacks for reaction `name` of message `ts`.
+    NameReactors {
+        channel: String,
+        ts: String,
+        name: String,
+    },
     /// Hides the link preview `attachment_id` of your own message `ts` (D6): removed at once,
     /// then on Slack, only if it still is the same link. A refusal puts it back with a toast.
     HideUnfurl {

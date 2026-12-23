@@ -115,6 +115,8 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 m.connecting_banner = false;
                 // A new connection subscribes afresh.
                 m.presence_sub = None;
+                // Names that failed while the link was down are asked for again.
+                m.reactors_asked.clear();
                 m.link_gen
             };
             presence::subscribe(ctx);
