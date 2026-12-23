@@ -3,10 +3,10 @@
 //! stays, a second click turns back from where it is, and Reduce Motion folds at once.
 
 mod support;
-use rune::{Env, Runtime, Tx};
+use rune::{Env, Key, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::{ChannelKind, MediaKey, SectionKind, ViewStatus};
-use std::sync::{PoisonError, RwLock};
+use slack_core::{ChannelKind, MediaKey, SectionKind, ViewBody, ViewStatus};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use support::{demo_runtime_keys, focused_key, has_key, info, settle, step, wait};
 
@@ -431,6 +431,34 @@ fn switching_workspace_folds_nothing() {
     }
 }
 
+/// A switch in the middle of a close: both workspaces land whole, and so does the way back.
+#[test]
+fn a_workspace_switch_in_the_middle_of_a_close_lands_whole() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let env = Env::new(true, 1.0);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), env);
+    rt.frame(0.0);
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let open = rect(&rt, NEXT)[1];
+    click(&mut rt);
+    for _ in 0..4 {
+        step(&mut rt, FRAME);
+    }
+    assert!(has_key(&rt, HIDDEN), "still closing");
+    rt.click("workspace-tile-TDEMO2");
+    rt.frame(0.0);
+    settle(&mut rt);
+    rt.click("workspace-tile-TDEMO");
+    rt.frame(0.0);
+    step(&mut rt, FRAME);
+    let shut = rect(&rt, NEXT)[1];
+    assert!(!has_key(&rt, HIDDEN) && open - shut > 20.0);
+    settle(&mut rt);
+    assert!((rect(&rt, NEXT)[1] - shut).abs() < 0.5);
+}
+
 /// At rest the Unreads list is its single rows, so its length is theirs, also after a group
 /// folded and opened again.
 #[test]
@@ -479,4 +507,193 @@ fn the_unreads_list_at_rest_is_the_sum_of_its_rows() {
     let again = rows(&rt);
     assert_eq!(again.0, start.0);
     assert!((again.1 - start.1).abs() < 0.5, "{start:?} {again:?}");
+}
+
+/// The Unreads view with five groups of `n` rows each, in a 1200x800 window.
+fn long_unreads(n: usize) -> Runtime<State> {
+    let mut rt = ready();
+    rt.click("top-unreads");
+    wait(&mut rt, "the unreads", |s| {
+        let v = s.view_state().view.as_ref();
+        v.is_some_and(|d| {
+            let g = d.unreads();
+            !g.is_empty() && g.iter().all(|g| g.state == ViewStatus::Ready)
+        })
+    });
+    rt.state.edit_view(|v| {
+        let data = Arc::make_mut(v.view.as_mut().unwrap());
+        let ViewBody::Unreads(groups) = &mut data.body else {
+            panic!("not the unreads");
+        };
+        let base = groups[0].clone();
+        *groups = (0..5)
+            .map(|g| {
+                let mut group = base.clone();
+                group.channel = format!("CFOLD{g}");
+                group.rows = (0..n)
+                    .map(|r| {
+                        let mut row = (*base.rows[0]).clone();
+                        row.ts = format!("{}.{r:06}", 1_700_000_000 + g);
+                        Arc::new(row)
+                    })
+                    .collect();
+                group
+            })
+            .collect();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt
+}
+
+/// Scrolls so that the top of `key` is `above` px over the top of the Unreads list, and gives
+/// that top.
+fn scroll_past(rt: &mut Runtime<State>, key: &str, above: f32) -> f32 {
+    // Not scrolled yet, the rows start at the viewport's top.
+    let top = rect(rt, "unread-rows")[1];
+    // Down a step at a time until it is drawn, then to its exact place.
+    let by = |rt: &mut Runtime<State>, y: f32| {
+        rt.update(|_, tx| tx.scroll_by_f64("unread-rows", None, Some(f64::from(y))));
+        settle(rt);
+    };
+    for _ in 0..40 {
+        if info(rt, key).is_some_and(|i| i.rect[1] < top + 600.0) {
+            break;
+        }
+        by(rt, 300.0);
+    }
+    let d = rect(rt, key)[1] - top + above;
+    by(rt, d);
+    top
+}
+
+/// The top of `key` in each of 30 frames, `None` while it is not drawn.
+fn tops(rt: &mut Runtime<State>, key: &str) -> Vec<Option<f32>> {
+    (0..30)
+        .map(|_| {
+            step(rt, FRAME);
+            info(rt, key).map(|i| i.rect[1])
+        })
+        .collect()
+}
+
+/// Left on a group whose header is scrolled off brings the folded header back into view.
+#[test]
+fn folding_by_key_brings_the_header_into_view() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let head = "unread-header-CFOLD2";
+    for rows in [14, 30] {
+        for above in [60.0, 200.0, 400.0, 700.0] {
+            let mut rt = long_unreads(rows);
+            for _ in 0..2 {
+                support::press(&mut rt, Key::Down, Mods::NONE);
+            }
+            let top = scroll_past(&mut rt, head, above);
+            support::press(&mut rt, Key::Left, Mods::NONE);
+            let ys = tops(&mut rt, head);
+            let end = ys[29];
+            assert!(
+                end.is_some_and(|y| y >= top - 0.5 && y < 780.0),
+                "{rows} rows, {above} above: {ys:?}"
+            );
+            // The block gives way to nothing after 250 ms: the header holds still through it.
+            for w in ys[14..].windows(2) {
+                let d = (w[1].unwrap() - w[0].unwrap()).abs();
+                assert!(d < 8.0, "{rows} rows, {above} above: a jump {ys:?}");
+            }
+        }
+    }
+}
+
+/// A click in the middle and at the end of a scrolled list: the hand-over between single rows
+/// and one block moves nothing by itself.
+#[test]
+fn folding_in_a_scrolled_unreads_list_never_jumps() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    for (group, above) in [(2, -100.0), (4, -300.0)] {
+        // Eight rows: the last header still shows with the list at its end.
+        let mut rt = long_unreads(8);
+        let head = format!("unread-header-CFOLD{group}");
+        let row = format!("unread-row-CFOLD{group}-{}.000000", 1_700_000_000 + group);
+        let top = scroll_past(&mut rt, &head, above);
+        if group == 4 {
+            rt.update(|_, tx| tx.scroll_by_f64("unread-rows", None, Some(1.0e6)));
+            settle(&mut rt);
+        }
+        for turn in ["folds", "opens"] {
+            let mut last = rect(&rt, &head)[1];
+            let start = last;
+            assert!(start > top && start < 750.0, "the header shows: {start}");
+            press(&mut rt, &head);
+            let ys = tops(&mut rt, &head);
+            let mut most = 0.0f32;
+            for y in &ys {
+                let y = y.unwrap_or_else(|| panic!("{turn} {group}: lost {ys:?}"));
+                most = most.max((y - last).abs());
+                last = y;
+            }
+            // In the middle the header stays; at the end it glides as the list shrinks.
+            let bound = if group == 2 { 0.5 } else { 130.0 };
+            assert!(most < bound, "{turn} {group} from {start}: {most} {ys:?}");
+            settle(&mut rt);
+            assert_eq!(has_key(&rt, &row), turn == "opens", "{turn} {group}");
+        }
+    }
+}
+
+/// Two clicks before the first frame is shown leave an open group as it was.
+#[test]
+fn a_second_click_before_the_first_frame_is_shown_changes_nothing() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = long_unreads(3);
+    let (head, next) = ("unread-header-CFOLD0", "unread-header-CFOLD1");
+    let open = rect(&rt, next)[1];
+    press(&mut rt, head);
+    press(&mut rt, head);
+    assert!((rect(&rt, next)[1] - open).abs() < 0.5, "snapped shut");
+    let ys = tops(&mut rt, next);
+    assert!(
+        ys.iter().all(|y| (y.unwrap() - open).abs() < 0.5),
+        "it moves: {ys:?}"
+    );
+    assert!(!has_key(&rt, "unread-body-CFOLD0"));
+}
+
+/// The window closes mid-fold: Rune discards the callbacks, and the fold is over.
+#[test]
+fn a_discarded_frame_ends_the_fold() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    click(&mut rt);
+    step(&mut rt, FRAME);
+    assert!(has_key(&rt, HIDDEN), "still closing");
+    rt.with_scoped_driver(|core, app| core.cancel_after_presented(app));
+    rt.frame(FRAME);
+    assert!(!has_key(&rt, HIDDEN), "its rows stay in the tree");
+}
+
+#[test]
+fn reduce_motion_folds_an_unreads_group_at_once() {
+    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = long_unreads(3);
+    rt.set_system_reduced_motion(true);
+    rt.frame(FRAME);
+    let next = "unread-header-CFOLD1";
+    let open = rect(&rt, next)[1];
+    press(&mut rt, "unread-header-CFOLD0");
+    rt.frame(FRAME);
+    // The rows fade out in place (a fade keeps its time), then what follows is there at once.
+    let mut last = open;
+    let moves = tops(&mut rt, next)
+        .into_iter()
+        .filter(|y| {
+            assert!(!has_key(&rt, "unread-body-CFOLD0"));
+            let moved = (y.unwrap() - last).abs() > 0.5;
+            last = y.unwrap();
+            moved
+        })
+        .count();
+    assert!(moves == 1 && open - last > 20.0, "{moves} {open} {last}");
+    rt.set_system_reduced_motion(false);
+    rt.frame(FRAME);
 }

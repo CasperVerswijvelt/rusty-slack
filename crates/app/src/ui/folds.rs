@@ -6,7 +6,7 @@
 //! out of a virtual list, a side list over the sidebar) never completes.
 
 use super::{State, motion::Motion};
-use rune::Tx;
+use rune::{PresentedOutcome, Tx};
 
 impl State {
     pub(super) fn fold_moving(&self, id: &str) -> bool {
@@ -26,8 +26,10 @@ impl State {
         self.folding.insert(id.clone(), None);
         // Rows and block change places unseen, so nothing may ease here.
         tx.instant();
-        tx.after_presented(move |s: &mut State, _, tx: &mut Tx| {
-            if s.folding.get(&id) == Some(&None) {
+        tx.after_presented(move |s: &mut State, outcome, tx: &mut Tx| {
+            if matches!(outcome, PresentedOutcome::Discarded) {
+                s.folding.remove(&id);
+            } else if s.folding.get(&id) == Some(&None) {
                 s.fold_turns(&id, tx);
                 tx.animated();
             }
@@ -35,10 +37,13 @@ impl State {
     }
 }
 
-/// Forgets fold `id` once `MEDIUM` has passed since it last turned.
+/// Forgets fold `id` once `MEDIUM` has passed since it last turned, or at once when nothing is
+/// shown any more (the window closed).
 fn settle(tx: &mut Tx, id: String) {
-    tx.after_presented(move |s: &mut State, _, tx: &mut Tx| {
-        if let Some(&Some(since)) = s.folding.get(&id) {
+    tx.after_presented(move |s: &mut State, outcome, tx: &mut Tx| {
+        if matches!(outcome, PresentedOutcome::Discarded) {
+            s.folding.remove(&id);
+        } else if let Some(&Some(since)) = s.folding.get(&id) {
             if tx.clock() - since < Motion::move_of(Motion::MEDIUM).as_secs_f64() {
                 settle(tx, id);
             } else {

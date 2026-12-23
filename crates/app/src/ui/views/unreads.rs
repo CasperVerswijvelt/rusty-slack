@@ -354,6 +354,10 @@ impl State {
         let channel = groups[at].channel.clone();
         self.focus_group(groups, at);
         self.set_folded(&channel, fold, tx);
+        if fold {
+            // Its header may be scrolled off above, where the folded group would stay.
+            tx.scroll_into_view(format!("unread-header-{channel}"));
+        }
         true
     }
 
@@ -383,7 +387,11 @@ impl State {
             None => self.fold_mounts(channel, tx),
             // Turning round: the block is there.
             Some(Some(_)) => self.fold_turns(channel, tx),
-            Some(None) => {}
+            // Back before the block was shown: the rows as they were.
+            Some(None) => {
+                self.folding.remove(channel);
+                tx.instant();
+            }
         }
     }
 }
