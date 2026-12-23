@@ -73,3 +73,8 @@ fn startup_does_not_block_on_session_load() {
     assert!(has_key(&rt, "sign-in-screen"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_instance_lock_keeps_the_name_earlier_releases_claim() {
+    assert_eq!(rusty_slack::INSTANCE_LOCK, "be.verswijvelt.rusty-slack");
+}

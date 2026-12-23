@@ -26,7 +26,7 @@ fn main() {
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     // A second launch shows the running app instead (never in a demo, a snap or a test).
     if lifecycle::real_shell_allowed(|k| std::env::var_os(k), mode)
-        && !rune::single_instance(rusty_slack::APP_ID)
+        && !rune::single_instance(rusty_slack::INSTANCE_LOCK)
     {
         return;
     }
