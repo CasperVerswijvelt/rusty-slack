@@ -7,6 +7,7 @@ mod apps;
 mod channels;
 mod decorate;
 mod details;
+mod dialogs;
 mod links;
 mod media;
 mod notify;
@@ -29,6 +30,7 @@ pub(crate) use decorate::{BROADCAST, decorate, fill, reaction};
 use decorate::{
     DESIGN, DESIGN_COUNT, DRAFT, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
 };
+pub(crate) use dialogs::open as open_dialog;
 pub(crate) use slack::api_message;
 pub(crate) use source::{DemoSource, ticker};
 

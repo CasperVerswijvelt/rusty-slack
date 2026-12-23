@@ -137,7 +137,11 @@ pub(super) fn use_control<S: SlackSource + 'static>(
     });
 }
 
-async fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, call: &BlockAction) -> Result<()> {
+/// Sends `call`, once. A session that ended meanwhile sends nothing.
+pub(crate) async fn send<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    call: &BlockAction,
+) -> Result<()> {
     leave(ctx, &call.client_token)?;
     ctx.source.block_action(call).await
 }
@@ -173,7 +177,7 @@ fn typed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: ControlId, text: Strin
     });
 }
 
-fn submit<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: u64) {
+pub(crate) fn submit<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: u64) {
     let submission = {
         let m = &mut *ctx.model.lock().unwrap();
         if m.dialogs.top() != Some(key) {

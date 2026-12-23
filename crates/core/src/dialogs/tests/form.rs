@@ -209,13 +209,14 @@ fn clearing_an_optional_field_sends_nothing_in_it() {
         vec![
             optional(typed("t", LINE, Some("Soup"))),
             optional(chosen("one", "static_select", one.clone())),
-            optional(chosen("many", "multi_static_select", many)),
+            optional(chosen("many", "multi_static_select", many.clone())),
             optional(chosen(
                 "day",
                 "datepicker",
                 json!({"initial_date": "2031-01-02"}),
             )),
             chosen("must", "static_select", one),
+            chosen("some", "multi_static_select", many.clone()),
         ],
     ));
     for (i, block) in ["t", "one", "many", "day"].iter().enumerate() {
@@ -225,6 +226,10 @@ fn clearing_an_optional_field_sends_nothing_in_it() {
     }
     assert!(!input(&d, 4).can_clear);
     assert!(!d.input(&id("V1", "must"), Choice::Cleared));
+    // The last pick of many can go: the submit then asks for one.
+    assert!(d.input(&id("V1", "some"), Choice::Cleared));
+    assert!(d.submit(token("s")).is_err());
+    d.input(&id("V1", "some"), own(&[0]));
     let sent = values(&send(&mut d));
     assert_eq!(sent["t"]["a"]["value"], Value::Null);
     assert_eq!(sent["one"]["a"]["selected_option"], Value::Null);

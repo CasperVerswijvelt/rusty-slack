@@ -81,6 +81,8 @@ Interface: pure state `Dialogs` with `opened`, `updated`, `input(block, action, 
 Tests: view to rows; required, optional, min and max length, number, email, url checks with texts; errors from the app land on their field, one for an unknown block shows on top; push, update, clear, close at each depth; 4th push refused; an unknown token opens nothing; an expired one opens nothing; a second submit while submitting is ignored; an app that fails to answer keeps the input; unsupported required input blocks submit and says so; nothing in `Debug` output shows typed text.
 
 ### T7 Dialog wiring in core and demo. Model: opus
+- [x] Done. `sync/dialogs.rs`, `model/dialog.rs`, `demo/dialogs.rs`; sends moved to `sync/outgoing.rs`.
+
 Files: `crates/core/src/sync/dialogs.rs`, `realtime.rs`, `source.rs`, `sync/command.rs`, demo. Commands for input, submit, close, in-dialog actions (container `view`) and suggestions; client tokens recorded at each press and slash command; events and replies fed to `Dialogs`; the demo opens each mockup state. Merged into `app-actions`. `slack-core` publishes the view data; the app does not draw it yet.
 Tests: press, `view_opened`, submit, errors, submit again, closed; switch off ignores events; nothing written to the store.
 
@@ -92,7 +94,7 @@ Live check steps in `docs/live-testing.md` Part A, one per assumption L1 to L17;
 
 ## Before the switch goes on
 
-The live check passes, and the dialog screen is approved and landed: with actions on and no dialog screen, a press that opens a dialog would show nothing.
+The live check passes, and the dialog screen is approved and landed: with actions on and no dialog screen, a press or slash command that opens a dialog would show nothing, and the app would wait on a form nobody sees. So the screen (T8) lands before `APP_ACTIONS_AVAILABLE` turns true.
 
 ## Open for Casper
 
@@ -183,3 +185,12 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T5a1: controls not live yet (searched and multi menus, pickers, checkboxes, radios) keep `ControlRow.label` and `.kind`: the seam is `Drawn::Later` in `ui/controls/mod.rs`.
 - T5a1: a confirm without a title says "Are you sure?". Picking the option a select already has asks and sends nothing.
 - T5a1: button and select labels are cut at 240 pt, a select's menu is 260 pt wide and 320 pt tall at most.
+- T7: `ViewState::dialog`. Commands `SetDialogText`, `EnterDialogText`, `SubmitDialog { key }`, `CloseDialog { key, all }`; controls and menus of a dialog take the commands of messages. The key keeps a late click from reaching a dialog that came on top.
+- T7: `Uses::tokens` is the one list: presses, slash commands, and the actions, submit and close of dialogs. Nothing is kept while the switch is off, and a slash command then still sends a UUID.
+- T7: without `dispatch_action_config` a text input with `dispatch_action` goes on Enter. The docs give no default.
+- T7: text sent on each character rests 200 ms first, as a menu search does. Enter sends at once and drops that wait. `TextField::enter_sends` tells the UI when Enter does this.
+- T7: a button in a dialog is busy until the app updates or opens a dialog, 5 s pass, or the call fails. Only that button waits. A failed action keeps the choice (R9 puts it back in messages): it is part of the form.
+- T7: a failed submit shows R7's texts in the dialog (`Phase::Failed`), a failed load "This form could not be loaded.", with no toast.
+- T7: the last pick of a multi menu can go in a required field too; the submit then refuses.
+- T7: an ended session and a sign-out drop the dialogs. A failed `views.close` shows nothing.
+- T7: demo dialogs open with `RUSTY_SLACK_DEMO_OPEN=dialog-form`, `dialog-errors`, `dialog-submitting`, `dialog-loading` or `dialog-failed`. In the form the room Harbour is taken, the others are free.

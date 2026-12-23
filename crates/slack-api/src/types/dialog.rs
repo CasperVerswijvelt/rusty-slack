@@ -168,7 +168,7 @@ pub struct ViewUpdated {
 
 impl View {
     /// `None` without an id.
-    pub(crate) fn from_value(v: &Value) -> Option<Self> {
+    pub fn from_value(v: &Value) -> Option<Self> {
         Some(Self {
             id: str_at(v, "id")?,
             root_id: str_at(v, "root_view_id"),

@@ -135,7 +135,7 @@ impl<S: SlackSource + 'static> Ctx<S> {
     }
 
     /// Spawns `load`, counted until it ends or is dropped.
-    pub(super) fn spawn_pending(
+    pub(crate) fn spawn_pending(
         self: &Arc<Self>,
         load: impl std::future::Future<Output = ()> + Send + 'static,
     ) {
@@ -361,7 +361,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     while let Some(cmd) = rx.recv().await {
         match cmd {
             Command::OpenChannel(id) => {
-                open_recorded(&ctx, id);
+                if !demo::open_dialog(&ctx, &id) {
+                    open_recorded(&ctx, id);
+                }
             }
             Command::Back | Command::Forward => back::step(&ctx, cmd == Command::Forward),
             Command::OpenView(_)
