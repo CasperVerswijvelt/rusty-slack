@@ -81,55 +81,55 @@ the feature is missing. In progress elsewhere and not repeated: clips (A/compose
 | Named: Slack's custom colours, share strings, per workspace theme | M | M | B | C/settings.rs:38 | 5 |
 | See misspelled words (Rune has `.spellcheck`, never turned on) | D | S | - | A/composer.rs:100 | 2 |
 | Click an @mention or #channel in a message | D | S | - | A/inline.rs:246 | 3 |
-| Open a Slack message link in the app (opens the browser) | D | M | - | A/inline.rs:44 | 3 |
 | Right-click a message for its menu | D | S | - | only A/sidebar.rs:557 | 3 |
-| Mute, set notifications, copy link from the sidebar row menu | W | S | - | A/section_menus.rs:57 | 4 |
-| Close a DM or group DM | W | S | C | A/section_menus.rs:57 | 4 |
-| Show only unread or mention conversations; hide muted or inactive | D | M | C | A/section_menus.rs:141 | 4 |
 | Follow or unfollow a thread, mute its replies | D | S | B | A/message_actions.rs:204 | 6 |
 | See "N new messages since..." with Mark as read above a channel | D | S | - | A/message_parts.rs:227 (line only) | 6 |
-| Choose where a channel opens and when it counts as read | D | M | C | A/prefs.rs:48 | 6 |
 | Sort search results by newest (relevance only) | D | S | - | API/client.rs:349 | 7 |
-| Filter search results with controls (from, in, date, type) | W | M | - | A/search_results.rs:158 | 7 |
 | Find a DM, or show unread only, in the DMs list | D | S | - | A/views/dms.rs:12 | 8 |
-| Later: In progress, Archived, Completed tabs | W | M | B | A/views/later.rs:25 | 8 |
+| 12 hour clock | D | S | - | C/schedule.rs:2 | 12 |
+| Open a Slack message link in the app (opens the browser) | D | M | - | A/inline.rs:44 | 3 |
+| Show only unread or mention conversations; hide muted or inactive | D | M | C | A/section_menus.rs:141 | 4 |
+| Choose where a channel opens and when it counts as read | D | M | C | A/prefs.rs:48 | 6 |
 | Activity: unread only, DMs, reminders, choose what shows | D | M | B | C/views/data.rs:10 | 8 |
-| Files: filter by type or person, search within | W | M | C | A/views/files.rs:16 | 14 |
+| Compact message layout; full or display names | D | M | - | C/settings.rs:38 | 12 |
+| Drafts synced with other clients (#104) | D | L | B | C/drafts.rs:239 | 15 |
+| Mute, set notifications, copy link from the sidebar row menu | W | S | - | A/section_menus.rs:57 | 4 |
+| Close a DM or group DM | W | S | C | A/section_menus.rs:57 | 4 |
 | Set yourself away or active from a menu (only `/away`) | W | S | C | C/sync/slash.rs:340 | 9 |
-| Pause notifications with a status; schedule a status | W | M | B | A/status_modal.rs:309 | 9 |
 | Workspace's suggested statuses | W | S | B | C/status.rs:61 | 9 |
-| Notifications: thread replies toggle, hide preview text, pick sounds | W | M | B | A/prefs/notifications.rs:76 | 10 |
-| Warning before @channel, or mentioning someone not in the channel | W | M | C | A/commands.rs:137 | 2 |
-| Paragraph styles and divider (drawn disabled) | R | S | - | A/format_strip.rs:104 | 2 |
 | Choose Enter sends or new line; emoticons to emoji | W | S | - | A/commands.rs:137 | 11 |
 | See the shortcut list (Cmd+/); Cmd+Shift+\ to react, Cmd+Shift+E | W | S | - | A/keys.rs:125 | 11 |
-| 12 hour clock | D | S | - | C/schedule.rs:2 | 12 |
-| Compact message layout; full or display names | D | M | - | C/settings.rs:38 | 12 |
-| Set link preview, image, GIF motion, jumbo emoji, skin tone choices | M | M | C | C/settings.rs:38 | 12 |
 | Open a profile from the member list or a DM header | W | S | - | A/details/members.rs:244 | 13 |
+| Filter search results with controls (from, in, date, type) | W | M | - | A/search_results.rs:158 | 7 |
+| Later: In progress, Archived, Completed tabs | W | M | B | A/views/later.rs:25 | 8 |
+| Files: filter by type or person, search within | W | M | C | A/views/files.rs:16 | 14 |
+| Pause notifications with a status; schedule a status | W | M | B | A/status_modal.rs:309 | 9 |
+| Notifications: thread replies toggle, hide preview text, pick sounds | W | M | B | A/prefs/notifications.rs:76 | 10 |
+| Warning before @channel, or mentioning someone not in the channel | W | M | C | A/commands.rs:137 | 2 |
 | Full profile (email, phone, fields); edit your own | W | M | C | C/profile.rs:11 | 13 |
-| People and user group directory; click a group mention | W | L | B | A/rail.rs:203 | 13 |
 | Channel's "Files and links" tab (drawn disabled) | W | M | C | A/channel_header.rs:481 | 14 |
-| Preview snippets, text and PDF files in the app | W | L | - | C/files.rs:14 | 14 |
-| Create a snippet (Cmd+Shift+Enter) | M | M | B | API (no call) | 14 |
 | Drafts & sent page | W | M | - | C/views/data.rs:19 | 15 |
-| Drafts synced with other clients (#104) | D | L | B | C/drafts.rs:239 | 15 |
 | Schedule a message (#70, off behind a constant) | W | M | B | A/composer.rs:626 | 15 |
+| VIP people: section, and notifications that pass a pause | W | M | B | A/prefs.rs:48 | 18 |
+| People and user group directory; click a group mention | W | L | B | A/rail.rs:203 | 13 |
+| Preview snippets, text and PDF files in the app | W | L | - | C/files.rs:14 | 14 |
 | Drag conversations and sections to reorder or move | W | L | B | A/sidebar.rs:396 | 16 |
-| Section emoji, per section sort and filter, bulk move, priority sort | M | M | B | C/view_sidebar.rs:21 | 16 |
-| Choose and reorder rail tabs; reorder workspaces | R | M | - | A/rail.rs:115 | 16 |
-| Unarchive, make private or public, posting permissions | M | M | B | API (no call) | 17 |
+| Open a conversation in its own window | W | L | - | one window, A/window.rs:110 | 20 |
 | Edit, remove or reorder bookmarks | M | S | B | API (add, list only) | 17 |
 | Browse channels with sort and type filters | M | S | - | A/channel_browser.rs:292 | 17 |
-| Add an app to a channel (drawn disabled) | R | L | B | A/details/integrations.rs:3 | 17 |
-| VIP people: section, and notifications that pass a pause | W | M | B | A/prefs.rs:48 | 18 |
+| Set link preview, image, GIF motion, jumbo emoji, skin tone choices | M | M | C | C/settings.rs:38 | 12 |
+| Create a snippet (Cmd+Shift+Enter) | M | M | B | API (no call) | 14 |
+| Section emoji, per section sort and filter, bulk move, priority sort | M | M | B | C/view_sidebar.rs:21 | 16 |
+| Unarchive, make private or public, posting permissions | M | M | B | API (no call) | 17 |
 | Add a custom emoji | M | M | B | API (emoji.list only) | 18 |
+| Paragraph styles and divider (drawn disabled) | R | S | - | A/format_strip.rs:104 | 2 |
 | Start at login; choose download folder | R | S | - | A/prefs/general.rs:59 | 19 |
-| Open a conversation in its own window | W | L | - | one window, A/window.rs:110 | 20 |
+| Choose and reorder rail tabs; reorder workspaces | R | M | - | A/rail.rs:115 | 16 |
 | Accessibility: underline links, reduce motion switch, announce messages | R | M | - | C/settings.rs:38 | 19 |
+| Hide a person | R | M | B | API (no call) | 21 |
+| Add an app to a channel (drawn disabled) | R | L | B | A/details/integrations.rs:3 | 17 |
 | Language of the app (English only) | R | L | - | C/settings.rs:38 | not planned |
 | Slack Connect: invite, accept, manage external people | R | L | B | API (no call) | 21 |
-| Hide a person | R | M | B | API (no call) | 21 |
 
 Unranked, out unless he asks: huddles (A/channel_header.rs:359, with its audio and video settings), canvases, lists,
 Slack AI, workflow builder, auto-update (#59).
