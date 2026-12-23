@@ -3,6 +3,7 @@
 //! with other picks. The caller names the element it hangs from and the message that owns it, so
 //! a dialog can use it too.
 
+use super::PendingUse;
 use crate::ui::{
     Pane, State, WsUi,
     attachments::spans,
@@ -59,6 +60,11 @@ fn highlighted(rows: &[&MenuRow], at: usize) -> Option<usize> {
     Some(at).filter(ok).or_else(|| (0..rows.len()).find(ok))
 }
 
+/// Closes core's menu, sending its picks or not.
+fn close(send: bool, confirmed: bool) -> Command {
+    Command::CloseControlMenu { send, confirmed }
+}
+
 fn row_key(i: usize) -> String {
     format!("control-pop-row-{i}")
 }
@@ -93,16 +99,23 @@ impl State {
         tx.focus(FIELD_KEY, true);
     }
 
-    /// Escape and a press outside: the picks of several go to the app when they changed.
+    /// Escape and a press outside: core sends the picks of several when they changed. With a
+    /// confirm, core's menu stays open until that is answered.
     fn close_control_popover(&mut self) {
         let Some(p) = self.control_popover.take() else {
             return;
         };
-        let choice = p.menu(&self.view).filter(|m| m.multi && m.changed);
-        let choice = choice.map(|m| m.choice.clone());
-        self.command(Command::CloseControlMenu);
-        if let Some(choice) = choice {
-            self.use_control(p.owner, &p.control, choice);
+        let changed = p.menu(&self.view).is_some_and(|m| m.multi && m.changed);
+        match &p.control.confirm {
+            Some(c) if changed => {
+                self.confirm_use = Some(PendingUse {
+                    owner: p.owner,
+                    confirm: c.clone(),
+                    command: close(true, true),
+                    cancel: Some(close(false, false)),
+                });
+            }
+            _ => self.command(close(true, false)),
         }
     }
 
@@ -121,7 +134,7 @@ impl State {
         let closed = p.seen && !there;
         p.seen |= there;
         if lost {
-            self.command(Command::CloseControlMenu);
+            self.command(close(false, false));
         }
         if lost || closed {
             self.control_popover = None;
@@ -146,7 +159,7 @@ impl State {
             let key = row.key.clone();
             self.command(Command::ToggleControlOption { id, key });
         } else if let Some(p) = self.control_popover.take() {
-            self.command(Command::CloseControlMenu);
+            self.command(close(false, false));
             // Picking what is chosen changes nothing.
             if !row.selected {
                 self.use_control(p.owner, &p.control, row.choice.clone());

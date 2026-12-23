@@ -197,3 +197,4 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T7: the last pick of a multi menu can go in a required field too; the submit then refuses.
 - T7: an ended session and a sign-out drop the dialogs. A failed `views.close` shows nothing.
 - T7: demo dialogs open with `RUSTY_SLACK_DEMO_OPEN=dialog-form`, `dialog-errors`, `dialog-submitting`, `dialog-loading` or `dialog-failed`. In the form the room Harbour is taken, the others are free.
+- T5b: core sends a multi menu's picks itself (`CloseControlMenu { send, confirmed }`), so a pick made just before the close is not lost. With a confirm, core's menu stays open until it is answered; replaces the T4c and T5a2 lines on `OpenMenu.choice`.

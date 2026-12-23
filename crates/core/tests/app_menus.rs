@@ -47,7 +47,9 @@ fn app_message(tag: &str) -> Message {
             {"type": "conversations_select", "action_id": "private",
                 "filter": {"include": ["im"]}},
             {"type": "multi_static_select", "action_id": "two", "max_selected_items": 2,
-                "options": [opt("a"), opt("b"), opt("c")]},
+                "options": [opt("a"), opt("b"), opt("c")],
+                "confirm": {"title": plain("Sure?"), "text": plain("Sure"),
+                    "confirm": plain("Yes"), "deny": plain("No")}},
         ]}],
         "attachments": [{"id": 1, "callback_id": "cb", "fallback": "f", "actions": [
             {"id": "1", "name": "old", "type": "select", "text": "Pick",
@@ -130,6 +132,11 @@ async fn send(r: &Run, m: &OpenMenu, choice: Choice) {
         stamp: m.stamp,
         choice,
     });
+    r.settle().await;
+}
+
+async fn close(r: &Run, send: bool, confirmed: bool) {
+    r.send(Command::CloseControlMenu { send, confirmed });
     r.settle().await;
 }
 
@@ -216,10 +223,41 @@ async fn a_late_answer_is_dropped_and_a_failure_can_be_asked_again() {
     let (late, gate) = oneshot::channel();
     r.s.suggest_gates.lock().unwrap().push_back(gate);
     search(&r, PROJECT, "alder").await;
-    r.send(Command::CloseControlMenu);
+    close(&r, false, false).await;
     late.send(true).unwrap();
     r.settle().await;
     assert!(r.core.view().control_menu.is_none());
+}
+
+/// The last toggle is in no view when the menu closes: core sends what it holds.
+#[tokio::test(start_paused = true)]
+async fn closing_sends_a_pick_made_just_before() {
+    let r = start_app(true, Shared::plain()).await;
+    search(&r, TAGS, "alp").await;
+    let m = menu(&r);
+    r.send(Command::ToggleControlOption {
+        id: m.id.clone(),
+        key: rows(&m)[0].key.clone(),
+    });
+    close(&r, true, false).await;
+    assert_eq!(sent(&r), ["Beta", "Alpha"]);
+    assert_eq!(r.s.presses.lock().unwrap().len(), 1);
+    assert!(r.core.view().control_menu.is_none());
+    // A closed menu sends nothing more.
+    close(&r, true, false).await;
+    assert_eq!(r.s.presses.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_sends_a_control_with_a_confirm_only_once_confirmed() {
+    let r = start_app(true, Shared::plain()).await;
+    for confirmed in [false, true] {
+        search(&r, TWO, "").await;
+        toggle(&r, "a").await;
+        close(&r, true, confirmed).await;
+        assert_eq!(r.s.presses.lock().unwrap().len(), usize::from(confirmed));
+    }
+    assert_eq!(sent(&r), ["a"]);
 }
 
 /// Each search gives its options other keys: the picks of all of them are kept and sent, and

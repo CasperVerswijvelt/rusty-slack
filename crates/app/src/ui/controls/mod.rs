@@ -240,6 +240,7 @@ impl State {
                     owner,
                     confirm: c.clone(),
                     command,
+                    cancel: None,
                 });
             }
             None => self.command(command),

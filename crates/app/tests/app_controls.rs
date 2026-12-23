@@ -66,9 +66,13 @@ fn alert_with_confirm() -> (Runtime<State>, String, ControlRow) {
 
 fn uses(rt: &Runtime<State>) -> Vec<Command> {
     let sent = rt.state.sent_commands().iter();
-    sent.filter(|c| matches!(c, Command::UseControl { .. }))
-        .cloned()
-        .collect()
+    let uses = |c: &&Command| {
+        matches!(
+            c,
+            Command::UseControl { .. } | Command::CloseControlMenu { send: true, .. }
+        )
+    };
+    sent.filter(uses).cloned().collect()
 }
 
 #[test]
@@ -167,7 +171,7 @@ fn ready(m: &OpenMenu) -> bool {
 
 #[test]
 fn several_picks_are_sent_once_when_the_menu_closes_and_not_when_unchanged() {
-    let (mut rt, key, c) = app_control("Toppings", None);
+    let (mut rt, key, _) = app_control("Toppings", None);
 
     // Picked and taken back: nothing changed, nothing goes.
     rt.click(&key);
@@ -179,7 +183,8 @@ fn several_picks_are_sent_once_when_the_menu_closes_and_not_when_unchanged() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert!(!has_key(&rt, "control-pop"));
-    assert!(uses(&rt).is_empty());
+    // Core has nothing to send for it.
+    let before = uses(&rt).len();
 
     // Two picks by keys: nothing goes before the menu closes.
     rt.click(&key);
@@ -191,17 +196,16 @@ fn several_picks_are_sent_once_when_the_menu_closes_and_not_when_unchanged() {
     press(&mut rt, Key::Down, Mods::NONE);
     press(&mut rt, Key::Enter, Mods::NONE);
     menu(&mut rt, "two picks", |m| m.picked.len() == 2);
-    assert!(uses(&rt).is_empty(), "sent before the menu closed");
+    assert_eq!(uses(&rt).len(), before, "sent before the menu closed");
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     let sent = uses(&rt);
-    let [Command::UseControl { id, stamp, choice }] = sent.as_slice() else {
-        panic!("one use: {sent:?}");
+    let close = Command::CloseControlMenu {
+        send: true,
+        confirmed: false,
     };
-    assert_eq!(Some(id), c.control.id.as_ref());
-    assert_eq!(Some(*stamp), c.control.stamp);
-    let two = vec![OptionKey::Own(0), OptionKey::Own(1)];
-    assert_eq!(*choice, Choice::Options(two));
+    assert_eq!(sent.len(), before + 1, "{sent:?}");
+    assert_eq!(format!("{:?}", sent[before]), format!("{close:?}"));
 }
 
 #[test]

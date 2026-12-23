@@ -1,9 +1,10 @@
-//! The menu of an app's control: opening it, searching in it, and its picks. Only reads; a
-//! choice goes out with [`Command::UseControl`].
+//! The menu of an app's control: opening it, searching in it, and its picks. Searches only read.
+//! A menu of one sends with [`Command::UseControl`], the picks of several when it closes.
 
 use super::Command;
 use super::channels::{load_channel_list, load_known};
 use super::element_records::option_groups;
+use super::interact::use_control;
 use super::serve::Ctx;
 use super::users::user_record;
 use crate::interact::ControlId;
@@ -42,11 +43,15 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             }
             ctx.publish();
         }
-        Command::CloseControlMenu => {
-            if let Some(menu) = &mut ctx.model.lock().unwrap().uses.menu {
-                menu.open = false;
+        Command::CloseControlMenu { send, confirmed } => {
+            let used = {
+                let mut m = ctx.model.lock().unwrap();
+                m.uses.menu.as_mut().and_then(|x| x.close(send, confirmed))
+            };
+            match used {
+                Some((id, stamp, choice)) => use_control(ctx, id, stamp, choice),
+                None => ctx.publish(),
             }
-            ctx.publish();
         }
         _ => {}
     }

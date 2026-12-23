@@ -20,6 +20,8 @@ pub(crate) struct PendingUse {
     pub owner: Option<(Pane, String)>,
     pub confirm: Confirm,
     pub command: Command,
+    /// What Cancel sends: a multi menu still open in core is closed without its picks.
+    pub cancel: Option<Command>,
 }
 
 pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
@@ -45,7 +47,11 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
             },
         },
         t,
-        |s: &mut State| s.confirm_use = None,
+        |s: &mut State| {
+            if let Some(c) = s.confirm_use.take().and_then(|p| p.cancel) {
+                s.command(c);
+            }
+        },
         |s: &mut State| {
             if let Some(p) = s.confirm_use.take() {
                 s.command(p.command);

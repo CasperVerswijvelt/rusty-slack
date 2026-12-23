@@ -130,6 +130,19 @@ impl Menu {
         })
     }
 
+    /// Closes the menu. With `send`, the use its picks make: `None` when the control has them
+    /// already, or it asks first and nobody was asked (`confirmed`), and for a menu that was
+    /// closed before or takes one pick.
+    pub fn close(&mut self, send: bool, confirmed: bool) -> Option<(ControlId, Stamp, Choice)> {
+        if !std::mem::take(&mut self.open) || !send || !self.select().multi {
+            return None;
+        }
+        let choice = self.choice(&self.picks);
+        let asks = self.element.info().is_some_and(|i| i.confirm.is_some());
+        let changed = !same_choice(self.base.as_ref(), Some(&choice));
+        (changed && (confirmed || !asks)).then(|| (self.id.clone(), self.stamp, choice))
+    }
+
     pub fn select(&self) -> &SelectRecord {
         match &self.element {
             ElementRecord::Select(s) => s,

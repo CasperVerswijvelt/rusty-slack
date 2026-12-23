@@ -389,7 +389,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::SearchControlOptions { .. }
             | Command::ToggleControlOption { .. }
-            | Command::CloseControlMenu => options::handle(&ctx, cmd),
+            | Command::CloseControlMenu { .. } => options::handle(&ctx, cmd),
             Command::SetDialogText { .. }
             | Command::EnterDialogText { .. }
             | Command::SubmitDialog { .. }

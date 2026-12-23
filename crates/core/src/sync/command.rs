@@ -639,15 +639,20 @@ pub enum Command {
         query: MenuQuery,
     },
     /// Adds a row to the picks of the open multi menu `id`, or takes it away. Nothing is sent:
-    /// when the menu closes and [`crate::interact::menu::OpenMenu::changed`], its `choice` goes
-    /// with [`Command::UseControl`]. A menu of one sends its row's `choice` at once.
+    /// [`Command::CloseControlMenu`] sends the picks. A menu of one sends its row's `choice` at
+    /// once, with [`Command::UseControl`].
     ToggleControlOption {
         id: ControlId,
         key: MenuKey,
     },
-    /// Closes the open menu and drops its picks. A [`Command::UseControl`] may still follow (a
-    /// confirm comes in between), and closes it too.
-    CloseControlMenu,
+    /// Closes the open menu. With `send`, the picks of a multi menu go to the app as a
+    /// [`Command::UseControl`] would, when they differ from what the control has; else they are
+    /// dropped. A control with a confirm is only sent with `confirmed`: the user said yes to it.
+    /// A [`Command::UseControl`] of a menu of one may still follow.
+    CloseControlMenu {
+        send: bool,
+        confirmed: bool,
+    },
     /// The text of field `id` ([`crate::dialogs::view_data::TextField`]) of the open dialog, at
     /// each change. An optional field is emptied with an empty text.
     SetDialogText {
