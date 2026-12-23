@@ -142,7 +142,10 @@ fn the_caret_of_a_card_stays_clear_of_the_remove_x() {
     for mut a in [plain, with_block] {
         a.can_hide = true;
         let (rt, ts) = runtime(vec![vec![a]]);
-        let caret = info(&rt, &keys(&rt, "fold-")[0]).unwrap().rect;
+        // Sidebar folds are keyed `fold-` too: the card's caret names its message.
+        let carets = keys(&rt, "fold-");
+        let caret = carets.iter().find(|k| k.contains(&ts[0])).expect("a caret");
+        let caret = info(&rt, caret).unwrap().rect;
         let x = info(&rt, &format!("hide-unfurl-{}-1", ts[0])).unwrap().rect;
         let card = info(&rt, &format!("attachment-{}-1", ts[0])).unwrap().rect;
         assert!(

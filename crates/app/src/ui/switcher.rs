@@ -1,8 +1,8 @@
 //! Fade-through content swap: the old content fades out over the first half of the swap, the new
 //! one fades in over the second half, and the size eases over the whole swap.
 
-use super::motion::Motion;
-use rune::{El, Transition, col};
+use super::{icons, motion::Motion};
+use rune::{El, Transition, col, icon};
 use std::time::Duration;
 
 const HALF: Duration = Motion::HALF_MEDIUM;
@@ -30,6 +30,31 @@ pub(super) fn fade_through_slot(content: Option<(String, El)>) -> El {
             )
             .enter_delay(Motion::fade_of(HALF).as_secs_f32()),
     )
+}
+
+/// Rows that fold shut beneath their header: laid out at an eased height and clipped to it, so
+/// what follows glides and nothing is drawn over it. Shut, they are out of reach. Only a change
+/// of `open` eases; a fold that mounts is whole at once. So it is there before it turns, with its
+/// rows until it has closed (`folds.rs`).
+pub(super) fn fold(key: impl Into<String>, open: bool, content: El) -> El {
+    let e = col()
+        .key(key.into())
+        .w_full()
+        .animated_height_auto(open, Motion::size(Motion::MEDIUM))
+        .child(content);
+    if open { e } else { e.inert() }
+}
+
+/// The disclosure caret: down when open, turned over `SHORT` to point right when shut.
+pub(super) fn caret(size: f32, shut: bool) -> El {
+    let turn = if shut {
+        -std::f32::consts::FRAC_PI_2
+    } else {
+        0.0
+    };
+    icon(&icons::CHEVRON_DOWN, size)
+        .rotate(turn)
+        .rotate_motion(Motion::size(Motion::SHORT))
 }
 
 /// A deliberate instant swap: the new content, and everything in it, shows whole the frame the id
