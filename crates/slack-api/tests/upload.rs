@@ -192,12 +192,9 @@ async fn upload_error_does_not_leak_url_query() {
         assert!(!text.contains(SIGNATURE), "{text}");
     }
 
-    // A transport failure: nothing listens on this port.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
+    // A transport failure: nothing listens on port 1.
     let dead = UploadSlot {
-        upload_url: format!("http://127.0.0.1:{port}{UPLOAD_PATH}?sig={SIGNATURE}"),
+        upload_url: format!("http://127.0.0.1:1{UPLOAD_PATH}?sig={SIGNATURE}"),
         file_id: "F0UPLOAD1".into(),
     };
     let err = c

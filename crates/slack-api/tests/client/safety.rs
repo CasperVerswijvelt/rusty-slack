@@ -126,15 +126,10 @@ async fn error_and_debug_output_never_contain_token_or_cookie() {
     assert!(matches!(errors[2], Error::Http(_)));
     assert!(matches!(errors[3], Error::Decode(_)));
 
-    // A transport error (connection refused) carries the URL; the token is in the body.
-    let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // A transport error (connection refused, nothing listens on port 1) carries the URL; the token is in the body.
     let gone = Client::new(
         Session::new(TOKEN, COOKIE),
-        api_base(&format!("http://127.0.0.1:{closed_port}")),
+        api_base("http://127.0.0.1:1"),
         UA,
     );
     let transport = gone.auth_test().await.unwrap_err();
