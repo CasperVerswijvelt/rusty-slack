@@ -3,6 +3,7 @@
 
 pub(crate) mod action;
 pub mod control;
+pub mod menu;
 pub mod time;
 pub(crate) mod uses;
 

@@ -384,6 +384,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::UseControl { id, stamp, choice } => {
                 interact::use_control(&ctx, id, stamp, choice)
             }
+            Command::SearchControlOptions { .. }
+            | Command::ToggleControlOption { .. }
+            | Command::CloseControlMenu => {}
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),

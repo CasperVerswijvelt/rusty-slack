@@ -281,6 +281,9 @@ pub struct ViewState {
     /// errors, and ephemeral messages from apps. Those with a `thread` belong to that
     /// thread's pane, the rest to the list. [`Command::DismissEphemeral`] removes one.
     pub ephemerals: Vec<crate::slash::EphemeralRow>,
+    /// The open menu of an app's control. It closes when that control changes or leaves the
+    /// screen. The same `Arc` until what it shows changes.
+    pub control_menu: Option<Arc<crate::interact::menu::OpenMenu>>,
     /// Counts `/status` without text: the app opens the Set status modal once per new value.
     pub open_status_seq: u64,
     /// The open conversation's topic for the header; empty until its facts were read.

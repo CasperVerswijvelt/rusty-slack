@@ -316,6 +316,7 @@ impl Model {
             scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),
             ephemerals,
+            control_menu: None,
             open_status_seq: self.slash.open_status_seq,
             channel_topic: self.channel_topic(),
             selected_kind: self.selected_kind(),

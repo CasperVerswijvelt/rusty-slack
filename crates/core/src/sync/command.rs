@@ -1,6 +1,7 @@
 //! The commands the view sends to the sync thread.
 
 use super::FlushTicket;
+use crate::interact::menu::{MenuKey, MenuQuery};
 use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::MediaKey;
 use crate::richtext::Doc;
@@ -617,6 +618,24 @@ pub enum Command {
         stamp: Stamp,
         choice: Choice,
     },
+    /// Opens the menu of control `id` ([`ViewState::control_menu`]) and lists what fits `query`,
+    /// empty at first; sent again at each change of its search field. One menu is open at a
+    /// time. Works for every [`crate::interact::control::Kind::Menu`], its own options included.
+    /// The same query again does nothing, but after a failure it asks again.
+    SearchControlOptions {
+        id: ControlId,
+        query: MenuQuery,
+    },
+    /// Adds a row to the picks of the open multi menu `id`, or takes it away. Nothing is sent:
+    /// when the menu closes and [`crate::interact::menu::OpenMenu::changed`], its `choice` goes
+    /// with [`Command::UseControl`]. A menu of one sends its row's `choice` at once.
+    ToggleControlOption {
+        id: ControlId,
+        key: MenuKey,
+    },
+    /// Closes the open menu and drops its picks. A [`Command::UseControl`] may still follow (a
+    /// confirm comes in between), and closes it too.
+    CloseControlMenu,
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
     /// left in the strips (once each), then acknowledges the ticket.
     /// Only the core can make a ticket.
