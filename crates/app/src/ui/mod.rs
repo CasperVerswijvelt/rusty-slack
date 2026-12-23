@@ -24,6 +24,7 @@ mod empty;
 mod ephemeral;
 mod files;
 mod fit;
+mod folds;
 mod form_modal;
 mod format_strip;
 mod forward;
