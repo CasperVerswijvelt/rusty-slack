@@ -5,7 +5,7 @@ use super::motion::Motion;
 use super::{Pane, State, pane_info};
 use rune::{Player, PlayerState, Tx, WakeKey, Waker};
 use slack_core::clip::{SEEK_STEP, clip_of, clip_still_shown, next_speed};
-use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, FILES_FOLD_ID, Status};
+use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, FILES_FOLD_ID, Status, ViewState};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -24,6 +24,10 @@ pub trait ClipPlayer {
     /// A video's moves only while an element draws it.
     fn time(&self) -> f64;
     fn duration(&self) -> Option<f64>;
+    /// A video's size in px, once known.
+    fn natural_size(&self) -> Option<(u32, u32)> {
+        None
+    }
     fn set_waker(&self, _: Waker) {}
     /// What `El::video` draws.
     fn handle(&self) -> Option<Player> {
@@ -55,6 +59,9 @@ impl ClipPlayer for Player {
     }
     fn duration(&self) -> Option<f64> {
         Player::duration(self)
+    }
+    fn natural_size(&self) -> Option<(u32, u32)> {
+        Player::natural_size(self)
     }
     fn set_waker(&self, waker: Waker) {
         Player::set_waker(self, waker);
@@ -194,6 +201,19 @@ impl Playing {
     }
 }
 
+/// Whether the clip `key` of `pane` is no longer there to play or show.
+pub(super) fn gone(view: &ViewState, pane: Pane, thread: Option<&str>, key: &ClipKey) -> bool {
+    let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+    let covered = pane == Pane::Channel && (view.view.is_some() || view.search.is_some());
+    signed_out || covered || !clip_still_shown(view, thread, key)
+}
+
+/// The key of control `part` of the video `file_id`, in the large view or inline in `pane`.
+pub(super) fn video_key(large: bool, pane: Pane, part: &str, file_id: &str) -> String {
+    let place = if large { "viewer-" } else { pane.prefix() };
+    format!("{place}clip-{part}-{file_id}")
+}
+
 /// What a video's fold is kept under. Each video folds on its own.
 pub(super) fn fold_key(ts: &str, file_id: &str) -> String {
     format!("{ts}|{FILES_FOLD_ID}-{file_id}")
@@ -206,6 +226,10 @@ pub(super) struct Clips {
     players: ClipPlayers,
     /// The clock of the next tick, while one is armed.
     tick: Option<f64>,
+    /// The video play button that has the keyboard focus: its key, and whether the ring shows.
+    focused: Option<(String, bool)>,
+    /// A play button to focus at the next frame, in place of the one that goes.
+    focus_next: Option<(String, bool)>,
     /// What the last poll saw, to redraw on a change.
     drawn: Option<(f64, Option<f64>, bool)>,
 }
@@ -217,6 +241,8 @@ impl Default for Clips {
             kept: HashMap::new(),
             players: Box::new(platform_player),
             tick: None,
+            focused: None,
+            focus_next: None,
             drawn: None,
         }
     }
@@ -283,7 +309,7 @@ impl State {
         if self.clips.kept.get(&at).is_some_and(|k| k.cant_play) {
             return;
         }
-        self.stop_clip();
+        self.free_clip();
         let mut kept = self.clips.kept.get(&at).copied().unwrap_or_default();
         kept.duration = kept.duration.or(duration);
         self.clips.playing = Some(Playing {
@@ -311,7 +337,7 @@ impl State {
                 p.paused = true;
                 p.clock = None;
             }
-            None => self.stop_clip(),
+            None => self.free_clip(),
         }
     }
 
@@ -363,9 +389,15 @@ impl State {
         });
     }
 
-    /// Stops the clip that plays or loads: pauses it, frees its player, then gives the file
-    /// back to core. Its position and speed stay.
+    /// Something takes the clip away: its large view closes and it stops.
     pub fn stop_clip(&mut self) {
+        self.close_clip_viewer();
+        self.free_clip();
+    }
+
+    /// Stops the clip that plays or loads: pauses it, frees its player, then gives the file
+    /// back to core. Its position and speed stay, and so does a large view of it.
+    pub(super) fn free_clip(&mut self) {
         let Some(mut p) = self.clips.playing.take() else {
             return;
         };
@@ -395,6 +427,10 @@ impl State {
 
     /// `team`'s channel changed, or the workspace goes: its clip stops and none is remembered.
     pub(super) fn forget_clips(&mut self, team: &str) {
+        // The large view may show a clip that ended.
+        if self.view.team_id == team {
+            self.close_clip_viewer();
+        }
         let playing = self.clips.playing.as_ref();
         if playing.is_some_and(|p| p.at.team == team) {
             self.stop_clip();
@@ -406,6 +442,7 @@ impl State {
     /// clip that is no longer shown, and follows core's load of it.
     pub(super) fn clip_view_taken(&mut self) {
         let view = self.view.clone();
+        self.clip_viewer_view_taken(&view);
         let Some(p) = self
             .clips
             .playing
@@ -414,9 +451,7 @@ impl State {
         else {
             return;
         };
-        let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
-        let covered = p.at.pane == Pane::Channel && (view.view.is_some() || view.search.is_some());
-        if signed_out || covered || !clip_still_shown(&view, p.thread.as_deref(), &p.at.key) {
+        if gone(&view, p.at.pane, p.thread.as_deref(), &p.at.key) {
             self.stop_clip();
             return;
         }
@@ -427,7 +462,7 @@ impl State {
         match answer.map(|l| &l.state) {
             Some(ClipLoadState::Ready(path)) => self.start_player(path),
             Some(ClipLoadState::Failed) => {
-                self.stop_clip();
+                self.free_clip();
                 let text = "Couldn't load the clip".to_string();
                 self.command(Command::ShowToast { text });
             }
@@ -452,6 +487,15 @@ impl State {
         player.play();
         p.time = player.time();
         p.player = Some(player);
+        // The big play button gives way to the bar's.
+        if p.kind == ClipKind::Video {
+            let key = |part| video_key(false, p.at.pane, part, &p.at.key.file_id);
+            if let Some((focused, ring)) = &self.clips.focused
+                && *focused == key("big")
+            {
+                self.clips.focus_next = Some((key("play"), *ring));
+            }
+        }
     }
 
     fn cant_play(&mut self) {
@@ -467,15 +511,26 @@ impl State {
     pub(super) fn clip_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         if let Some(p) = self.clips.playing.as_mut() {
             p.advance(clock);
-            match p.over() {
+            let size = p.player.as_ref().and_then(|p| p.natural_size());
+            let (at, over) = (p.at.clone(), p.over());
+            self.fit_clip_viewer(at.pane, &at.key, size);
+            match over {
                 Some(true) => self.cant_play(),
                 Some(false) => {
-                    let at = p.at.clone();
-                    self.stop_clip();
+                    let key = |part| video_key(false, at.pane, part, &at.key.file_id);
+                    if let Some((focused, ring)) = &self.clips.focused
+                        && *focused == key("play")
+                    {
+                        self.clips.focus_next = Some((key("big"), *ring));
+                    }
+                    self.free_clip();
                     self.clips.kept.entry(at).or_default().position = 0.0;
                 }
                 None => {}
             }
+        }
+        if let Some((key, ring)) = self.clips.focus_next.take() {
+            tx.focus(key, ring);
         }
         let playing = self.clips.playing.as_ref();
         if playing.is_some_and(|p| p.player.is_some() && !p.paused) {
@@ -489,6 +544,15 @@ impl State {
         let playing = self.clips.playing.as_ref();
         let drawn = playing.map(|p| (p.position(), p.kept.duration, p.player.is_some()));
         std::mem::replace(&mut self.clips.drawn, drawn) != drawn
+    }
+
+    /// The video play button keyed `key` got or lost the keyboard focus.
+    pub(super) fn clip_button_focus(&mut self, key: &str, focused: bool, ring: bool) {
+        if focused {
+            self.clips.focused = Some((key.to_string(), ring));
+        } else if self.clips.focused.as_ref().is_some_and(|(k, _)| k == key) {
+            self.clips.focused = None;
+        }
     }
 
     /// Where the players come from. For tests: the platform's need a media backend.

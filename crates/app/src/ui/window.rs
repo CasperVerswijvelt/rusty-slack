@@ -113,6 +113,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
     motion::Motion::sync(cx);
+    s.hoverless.set(cx.hover_none());
     let t = Theme::themed(
         dark,
         contrast,

@@ -2,7 +2,7 @@
 //! controls show. The clip's URL stays out of view data, like other file URLs.
 
 use crate::view::{PREVIEW_MAX, ts_num};
-use crate::{ClipKey, ImagePreview, MediaKey, MessageRow, ViewState};
+use crate::{ClipKey, ImagePreview, MediaKey, MessageRow, Status, ViewState};
 use slack_store::FileRecord;
 use std::sync::Arc;
 
@@ -25,6 +25,8 @@ pub struct ClipRow {
     pub wave: Option<Vec<u8>>,
     /// A video's still frame, in the box the video is drawn in.
     pub poster: Option<ImagePreview>,
+    /// A video's own size in px, when Slack gave one.
+    pub natural: Option<(u32, u32)>,
     /// Bytes.
     pub size: Option<u64>,
 }
@@ -92,6 +94,7 @@ pub(crate) fn clip_row(f: &FileRecord) -> Option<ClipRow> {
             .map(|ms| ms as f64 / 1000.0),
         wave: (kind == ClipKind::Audio && !f.clip.wave.is_empty()).then(|| f.clip.wave.clone()),
         poster: (kind == ClipKind::Video).then(|| poster(f)).flatten(),
+        natural: (kind == ClipKind::Video).then(|| natural(f)).flatten(),
         size: f.size,
     })
 }
@@ -100,15 +103,11 @@ pub(crate) fn clip_row(f: &FileRecord) -> Option<ClipRow> {
 /// upscaled. The box takes the video's size, else the picture's, else 16:9.
 fn poster(f: &FileRecord) -> Option<ImagePreview> {
     let thumb = f.thumbs.iter().max_by_key(|t| t.size);
-    let (url, dims) = match &f.clip.thumb_video {
-        Some(url) => (url, f.clip.thumb_video_w.zip(f.clip.thumb_video_h)),
-        None => thumb.map(|t| (&t.url, t.w.zip(t.h)))?,
+    let url = match &f.clip.thumb_video {
+        Some(url) => url,
+        None => &thumb?.url,
     };
-    let (w, h) = [f.original_w.zip(f.original_h), dims]
-        .into_iter()
-        .flatten()
-        .find(|(w, h)| *w > 0 && *h > 0)
-        .unwrap_or((PREVIEW_MAX, PREVIEW_MAX * 9 / 16));
+    let (w, h) = natural(f).unwrap_or((PREVIEW_MAX, PREVIEW_MAX * 9 / 16));
     let scale = (f64::from(PREVIEW_MAX) / f64::from(w.max(h))).min(1.0);
     let fit = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
     Some(ImagePreview {
@@ -116,6 +115,21 @@ fn poster(f: &FileRecord) -> Option<ImagePreview> {
         display_w: fit(w),
         display_h: fit(h),
     })
+}
+
+/// The video's size, else its still frame's.
+fn natural(f: &FileRecord) -> Option<(u32, u32)> {
+    let frame = match &f.clip.thumb_video {
+        Some(_) => f.clip.thumb_video_w.zip(f.clip.thumb_video_h),
+        None => {
+            let thumb = f.thumbs.iter().max_by_key(|t| t.size);
+            thumb.and_then(|t| t.w.zip(t.h))
+        }
+    };
+    [f.original_w.zip(f.original_h), frame]
+        .into_iter()
+        .flatten()
+        .find(|(w, h)| *w > 0 && *h > 0)
 }
 
 /// What to download to play `f`: Slack's transcode, else the file itself.
@@ -144,6 +158,11 @@ pub fn clip_of<'a>(rows: &'a [Arc<MessageRow>], ts: &str, file_id: &str) -> Opti
 pub fn clip_still_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> bool {
     let (rows, older, newer) = match thread_root {
         None if v.selected.as_deref() == Some(key.channel.as_str()) => {
+            // Loaded and empty, with nothing beyond: its last message is gone.
+            let loaded = v.status == Status::Ready && !v.has_older && !v.has_newer;
+            if v.messages.is_empty() && loaded {
+                return false;
+            }
             (&v.messages, v.has_older, v.has_newer)
         }
         None => return false,
@@ -237,6 +256,15 @@ pub fn audio_time(layout: &ClipLayout, position: f64, duration: Option<f64>) -> 
         Some(d) if *layout == ClipLayout::Bar => format!("{at} / {}", time_label(d)),
         _ => at,
     })
+}
+
+/// The large view's time: "0:12 / 0:42", or the position alone while the length is unknown.
+pub fn time_of(position: f64, duration: Option<f64>) -> String {
+    let at = time_label(position);
+    match duration {
+        Some(d) => format!("{at} / {}", time_label(d)),
+        None => at,
+    }
 }
 
 /// What a position bar is called.

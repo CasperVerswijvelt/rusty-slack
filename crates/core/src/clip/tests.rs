@@ -1,4 +1,5 @@
 use super::*;
+use crate::Status;
 use slack_store::{ClipRecord, FileRecord, ThumbRecord};
 
 fn record(mime: &str, filetype: &str) -> FileRecord {
@@ -202,6 +203,7 @@ fn of_kind(kind: ClipKind, wave: Option<Vec<u8>>) -> ClipRow {
         duration: None,
         wave,
         poster: None,
+        natural: None,
         size: None,
     }
 }
@@ -250,4 +252,47 @@ fn the_texts_of_the_controls() {
     assert_eq!(position_name(0.0, None), "Position, 0:00");
     assert_eq!(speed_label(1.0), "1x");
     assert_eq!(speed_label(1.5), "1.5x");
+}
+
+/// A channel view with no rows left, as after its only message was deleted.
+#[test]
+fn an_emptied_channel_is_not_a_loading_one() {
+    let key = ClipKey {
+        channel: "C1".into(),
+        ts: "5.0".into(),
+        file_id: "F1".into(),
+    };
+    let mut v = ViewState {
+        selected: Some("C1".into()),
+        status: Status::Ready,
+        ..ViewState::default()
+    };
+    assert!(!clip_still_shown(&v, None, &key));
+    v.has_newer = true;
+    assert!(
+        clip_still_shown(&v, None, &key),
+        "a jump's rows are loading"
+    );
+    v.has_newer = false;
+    v.status = Status::Loading;
+    assert!(clip_still_shown(&v, None, &key));
+}
+
+#[test]
+fn a_clip_row_keeps_the_videos_own_size() {
+    let mut f = record("video/mp4", "mp4");
+    assert_eq!(row(&f).unwrap().natural, None);
+    f.clip.thumb_video = Some("https://files/poster".into());
+    f.clip.thumb_video_w = Some(1280);
+    f.clip.thumb_video_h = Some(720);
+    assert_eq!(row(&f).unwrap().natural, Some((1280, 720)));
+    (f.original_w, f.original_h) = (Some(1920), Some(1080));
+    assert_eq!(row(&f).unwrap().natural, Some((1920, 1080)));
+}
+
+#[test]
+fn the_large_views_time_has_both() {
+    assert_eq!(time_of(0.0, Some(42.0)), "0:00 / 0:42");
+    assert_eq!(time_of(12.4, Some(42.0)), "0:12 / 0:42");
+    assert_eq!(time_of(12.0, None), "0:12");
 }

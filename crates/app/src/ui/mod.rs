@@ -11,6 +11,7 @@ mod channel_browser;
 mod channel_header;
 mod chrome;
 mod clickable;
+mod clip_large;
 mod clip_player;
 mod clips;
 mod composer;

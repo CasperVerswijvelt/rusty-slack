@@ -1,213 +1,15 @@
 //! Clips: the player's state, what stops it, and the controls in the message. Headless, on the
 //! demo's clips in #help-desk, with a fake player in place of the platform's.
 
+mod clip_rig;
 mod support;
-use rune::{Env, Key, Mods, PlayerState, Runtime};
-use rusty_slack::ui::{self, ClipPhase, ClipPlayer, ClipView, Pane, State};
-use slack_core::{
-    ClipKey, ClipKind, ClipLoad, ClipLoadState, Command, MessageRow, Status, ViewState,
-};
-use std::cell::RefCell;
-use std::path::Path;
-use std::rc::Rc;
+use clip_rig::*;
+use rune::{Key, Mods, PlayerState, Runtime};
+use rusty_slack::ui::{self, ClipPhase, Pane, State};
+use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, Status};
 use std::sync::Arc;
 use std::time::Duration;
-use support::{count, has_key, info, press, settle, step, wait};
-
-const HELP_DESK: &str = "CDEMOHLP";
-const VIDEO: &str = "FDEMOCLIP1";
-const VOICE: &str = "FDEMOCLIP2";
-const MP3: &str = "FDEMOCLIP3";
-/// A video with no length and no poster.
-const CAMERA: &str = "FDEMOCLIP4";
-/// In the video's thread.
-const REPLY: &str = "FDEMOCLIP5";
-
-/// What one fake player was told, and what it says.
-struct Made {
-    kind: ClipKind,
-    calls: Vec<String>,
-    state: PlayerState,
-    time: f64,
-    duration: Option<f64>,
-    rate: f32,
-    muted: bool,
-    dropped: bool,
-}
-
-struct Fake(Rc<RefCell<Made>>);
-
-impl Fake {
-    fn call(&self, what: &str) {
-        self.0.borrow_mut().calls.push(what.to_string());
-    }
-}
-
-impl ClipPlayer for Fake {
-    fn play(&self) {
-        self.call("play");
-    }
-    fn pause(&self) {
-        self.call("pause");
-    }
-    fn seek(&self, seconds: f64) {
-        self.call(&format!("seek {seconds:.0}"));
-        self.0.borrow_mut().time = seconds;
-    }
-    fn set_rate(&self, rate: f32) {
-        self.0.borrow_mut().rate = rate;
-    }
-    fn set_muted(&self, muted: bool) {
-        self.0.borrow_mut().muted = muted;
-    }
-    fn state(&self) -> PlayerState {
-        self.0.borrow().state.clone()
-    }
-    fn time(&self) -> f64 {
-        self.0.borrow().time
-    }
-    fn duration(&self) -> Option<f64> {
-        self.0.borrow().duration
-    }
-}
-
-impl Drop for Fake {
-    fn drop(&mut self) {
-        let mut made = self.0.borrow_mut();
-        made.calls.push("drop".to_string());
-        made.dropped = true;
-    }
-}
-
-type Players = Rc<RefCell<Vec<Rc<RefCell<Made>>>>>;
-
-/// Both demo workspaces, #help-desk open with its clips, and the players made so far.
-fn rig() -> (Runtime<State>, Players) {
-    rig_sized((1200.0, 800.0))
-}
-
-fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
-    let players = Players::default();
-    let made = players.clone();
-    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
-    state.record_commands();
-    state.set_clip_players(Box::new(move |_: &Path, kind| {
-        let player = Rc::new(RefCell::new(Made {
-            kind,
-            calls: Vec::new(),
-            state: PlayerState::Ready,
-            time: 0.0,
-            duration: None,
-            rate: 1.0,
-            muted: false,
-            dropped: false,
-        }));
-        made.borrow_mut().push(player.clone());
-        Box::new(Fake(player)) as Box<dyn ClipPlayer>
-    }));
-    let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
-    rt.on_key = Some(ui::on_key);
-    rt.frame(0.0);
-    rt.poll = Some(ui::poll);
-    wait(&mut rt, "sections", |s| !s.view_state().sections.is_empty());
-    open(&mut rt, HELP_DESK);
-    (rt, players)
-}
-
-fn open(rt: &mut Runtime<State>, channel: &str) {
-    rt.state.notification_clicked(channel, None);
-    wait(rt, "the channel", |s| {
-        let v = s.view_state();
-        v.selected.as_deref() == Some(channel) && !v.messages.is_empty()
-    });
-}
-
-fn open_thread(rt: &mut Runtime<State>) {
-    let ts = key(rt, Pane::Channel, VIDEO).ts;
-    rt.state.notification_clicked(HELP_DESK, Some(&ts));
-    wait(rt, "the thread", |s| {
-        s.view_state()
-            .thread
-            .as_ref()
-            .is_some_and(|t| t.rows.len() == 2)
-    });
-}
-
-fn key(rt: &Runtime<State>, pane: Pane, file: &str) -> ClipKey {
-    let v = rt.state.view_state();
-    let rows = match pane {
-        Pane::Channel => &v.messages,
-        Pane::Thread => &v.thread.as_ref().expect("a thread").rows,
-    };
-    let has = |m: &&Arc<MessageRow>| m.files.iter().any(|f| f.id == file);
-    ClipKey {
-        channel: HELP_DESK.into(),
-        ts: rows.iter().find(has).expect("the clip").ts.clone(),
-        file_id: file.into(),
-    }
-}
-
-fn view(rt: &Runtime<State>, pane: Pane, key: &ClipKey) -> ClipView {
-    rt.state.clip_view(pane, key)
-}
-
-/// Presses play and waits for core's file and the player.
-fn play_in(rt: &mut Runtime<State>, pane: Pane, file: &str) -> ClipKey {
-    let key = key(rt, pane, file);
-    rt.state.toggle_clip(pane, &key);
-    wait(rt, "the clip", |s| {
-        s.clip_view(pane, &key).phase == ClipPhase::Playing
-    });
-    key
-}
-
-fn play(rt: &mut Runtime<State>, file: &str) -> ClipKey {
-    play_in(rt, Pane::Channel, file)
-}
-
-fn run(rt: &mut Runtime<State>, seconds: f64) {
-    for _ in 0..(seconds / 0.05).round() as usize {
-        step(rt, 0.05);
-    }
-}
-
-fn player(players: &Players, n: usize) -> Rc<RefCell<Made>> {
-    players.borrow()[n].clone()
-}
-
-fn loads(rt: &Runtime<State>) -> usize {
-    count(rt, |c| matches!(c, Command::LoadClip(_)))
-}
-
-fn cancels(rt: &Runtime<State>, key: &ClipKey) -> usize {
-    count(rt, |c| *c == Command::CancelClip(key.clone()))
-}
-
-/// The player was paused, then freed, and its file given back.
-fn assert_stopped(rt: &Runtime<State>, players: &Players, key: &ClipKey) {
-    let made = player(players, 0);
-    let made = made.borrow();
-    assert!(made.dropped, "{:?}", made.calls);
-    assert_eq!(&made.calls[made.calls.len() - 2..], ["pause", "drop"]);
-    assert_eq!(cancels(rt, key), 1);
-}
-
-fn publish(rt: &mut Runtime<State>, change: impl FnOnce(&mut ViewState)) {
-    let mut v = rt.state.view_state().clone();
-    change(&mut v);
-    rt.state.publish_view(Arc::new(v));
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-}
-
-/// Core's answer to the last load of `key`, newer than any it gave.
-fn answer(rt: &mut Runtime<State>, key: &ClipKey, state: ClipLoadState) {
-    let key = key.clone();
-    publish(rt, |v| {
-        let seq = 1000 + v.clip_load.as_ref().map_or(0, |l| l.seq);
-        v.clip_load = Some(ClipLoad { key, state, seq });
-    });
-}
+use support::{count, has_key, info, press, settle, wait};
 
 #[test]
 fn nothing_loads_before_play() {
@@ -314,12 +116,6 @@ fn channel_switch_stops_and_frees() {
     assert_eq!(view(&rt, Pane::Channel, &video).position, 0.0, "forgotten");
 }
 
-fn other_channel(rt: &Runtime<State>) -> String {
-    let rows = rt.state.view_state().sections.iter().flat_map(|s| &s.rows);
-    let other = rows.into_iter().find(|r| r.id != HELP_DESK);
-    other.expect("another channel").id.clone()
-}
-
 #[test]
 fn opening_a_view_stops() {
     let (mut rt, players) = rig();
@@ -401,7 +197,11 @@ fn removing_the_file_stops() {
 fn rows_that_are_still_loading_keep_it_playing() {
     let (mut rt, players) = rig();
     play(&mut rt, VIDEO);
-    publish(&mut rt, |v| v.messages.clear());
+    // As in a jump: the rows around the target are not there yet.
+    publish(&mut rt, |v| {
+        v.messages.clear();
+        v.has_newer = true;
+    });
     assert!(!player(&players, 0).borrow().dropped);
 }
 
@@ -579,15 +379,6 @@ fn play_after_a_failed_load_retries() {
     assert_eq!(players.borrow().len(), 1);
 }
 
-/// Tall enough that every clip of #help-desk is drawn.
-fn tall() -> (Runtime<State>, Players) {
-    rig_sized((1200.0, 1800.0))
-}
-
-fn rect(rt: &Runtime<State>, k: &str) -> [f32; 4] {
-    info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect
-}
-
 /// A press at `from` of the element's width, moved to `to` and let go.
 fn drag(rt: &mut Runtime<State>, k: &str, from: f32, to: f32) {
     let r = rect(rt, k);
@@ -644,32 +435,6 @@ fn seek_by_key_and_click() {
     assert_eq!(player(&players, 1).borrow().calls, ["play"]);
 }
 
-/// The names of the controls inside the element keyed `root`, sorted.
-fn controls(rt: &Runtime<State>, root: &str) -> Vec<String> {
-    let all = rt.elements();
-    let root = info(rt, root).unwrap_or_else(|| panic!("{root} not shown"));
-    let inside = format!("{}/", root.path);
-    let mut names: Vec<String> = all
-        .into_iter()
-        .filter(|e| !e.exiting && e.path.starts_with(&inside))
-        // The video itself: pointer only, hidden from assistive technology.
-        .filter(|e| {
-            !e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("clip-frame-"))
-        })
-        .filter(|e| e.focusable || ["button", "slider", "progressbar"].contains(&e.role))
-        .map(|e| e.accessible_name.unwrap_or_default())
-        .collect();
-    names.sort();
-    names
-}
-
-fn redraw(rt: &mut Runtime<State>) {
-    rt.invalidate();
-    settle(rt);
-}
-
 #[test]
 fn every_control_has_a_name() {
     let (mut rt, players) = tall();
@@ -699,7 +464,7 @@ fn every_control_has_a_name() {
         "Turn sound off",
     ];
     assert_eq!(controls(&rt, &video_box), playing);
-    assert!(info(&rt, &format!("clip-large-{VIDEO}")).unwrap().disabled);
+    assert!(!info(&rt, &format!("clip-large-{VIDEO}")).unwrap().disabled);
     rt.click(&format!("clip-sound-{VIDEO}"));
     rt.click(&format!("clip-play-{VIDEO}"));
     rt.state.seek_clip(pane, &video, 0.0);

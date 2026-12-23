@@ -3,7 +3,7 @@
 //! Every duration the UI uses goes through [`Motion::fade_of`] or [`Motion::move_of`], so Reduce Motion
 //! (the macOS setting) is honoured in one place. A test forbids duration literals elsewhere.
 
-use rune::{Anim, Curve, Cx, Easing, Spring, SpringPair};
+use rune::{Anim, Curve, Cx, Easing, LoopSpec, Spring, SpringPair};
 use rune_kit::shell::PaneMotion;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -45,6 +45,9 @@ impl Motion {
 
     /// Not motion: how often a playing clip's position is redrawn.
     pub const CLIP_TICK: Duration = Duration::from_millis(100);
+
+    /// One turn of the loading ring.
+    pub const SPIN: Duration = Duration::from_millis(900);
 
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
@@ -102,6 +105,12 @@ impl Motion {
     /// A size change over `d` on [`Motion::CURVE`].
     pub fn size(d: Duration) -> Anim {
         Anim::new(Curve::tween(Self::move_of(d).as_secs_f32(), Self::CURVE))
+    }
+
+    /// The loading ring turning for as long as it is drawn. Rune holds it still under Reduce
+    /// Motion.
+    pub fn spin() -> LoopSpec {
+        LoopSpec::rotation(Self::SPIN.as_secs_f64())
     }
 
     /// The viewer image flying between the chat and the viewer.

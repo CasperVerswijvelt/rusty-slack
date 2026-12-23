@@ -50,7 +50,7 @@ Approved look: commit 8e1e011 (worktree `clips-mockup`, `crates/app/src/ui/clips
 - Click and drag on the position bar and waveform seek; Left and Right on a focused bar seek 5 s. Space and Enter work every button. Each control has a role, a name in words ("Play bench-run.mp4", "Position, 0:12 of 1:04") and a tooltip where it is an icon.
 - Tests: `nothing_loads_before_play`, `starting_another_clip_pauses_the_first`, `channel_switch_stops_and_frees`, `workspace_switch_stops`, `closing_the_thread_stops_its_clip`, `deleting_the_message_stops`, `sign_out_stops`, `closing_the_window_stops`, `a_load_that_ends_after_a_switch_stays_silent`, `no_wake_is_armed_when_paused_or_ended`, `an_undrawn_video_ends_at_its_duration`, `a_failed_player_shows_cant_play`, `seek_by_key_and_click`, `every_control_has_a_name`.
 
-### [ ] 4. The large view and motion (app)
+### [x] 4. The large view and motion (app)
 
 - `ImageViewer::open` takes pictures only (`full()` needs an `image/` type): a core constructor for clips, sized from the poster, then the player's natural size, then 16:9. Zoom and pan are off; a click on the video plays or pauses.
 - Focus goes to Play on opening and back to the inline Open large button on closing. Space on the layer plays or pauses only when no other button has focus.

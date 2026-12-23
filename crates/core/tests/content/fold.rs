@@ -66,6 +66,7 @@ fn videos_do_not_count_as_images_in_a_fold() {
         duration: None,
         wave: None,
         poster: None,
+        natural: None,
         size: None,
     });
     assert!(image_fold(std::slice::from_ref(&video)).is_none());

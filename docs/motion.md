@@ -28,6 +28,8 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 - The thread pane sits beside the channel while the channel keeps `CHANNEL_MIN_W` (what its header and composer need, zoomed); when it would not, the thread takes the whole message area (the sidebar stays) and its close button brings the channel back (`State::thread_full`). Opening or closing the thread fades through. A resize or sidebar drag across the threshold swaps the two layouts at once (live resizing never animates: the card's layout report calls `tx.instant()`). The channel stays mounted, hidden, under a covering thread, so its scroll position survives.
 - A bookmarks bar that lands (or goes) over messages already drawn takes its room from the top of the list at once: the list scrolls by the bar's height in the same instant commit, so no row moves (`bookmarks_late.rs`). A list at its bottom stays there when the bar goes, without a scroll, and a day jump in that commit places the list itself. A list too short to scroll, or less than the bar's height from its top when the bar goes, still moves. Your own "Add a bookmark" eases it with the closing form.
 - Dismissing a message only you see removes its row at once, on purpose (`ui/ephemeral.rs`).
+- A video's control bar fades out over `SHORT` while it plays and the pointer and keyboard are elsewhere, and in over `SHORT` for either, or on pause. It stays where the pointer cannot hover, and a hidden bar takes no clicks. In the large view the video and the bar count, not the whole viewer. A large view closed by a channel or workspace switch, or because the message or file went, goes without a flight.
+- A loading clip's ring turns once per `SPIN`, only while it loads. Reduce Motion holds it still.
 - Scrolling is native momentum only. Never add scroll animations; the auto-scroll question rule above still applies.
 - Live feel is judged on the Mac, not on a phone.
 
@@ -39,8 +41,11 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 | `SHORT` | 150 ms | hover, icons, enabling and disabling, fade-out of menus and tooltips |
 | `MEDIUM` | 250 ms | content swaps and size changes (panels) |
 | `HALF_MEDIUM` | 125 ms | one leg of a swap (out or in) |
+| `SPIN` | 900 ms | one turn of the loading ring (a loop, `Motion::spin()`) |
 
-`VIEWER` (300 ms) with `VIEWER_CURVE` is the image viewer: the image flies between its place in the chat and its fitted place in the panel (a matched element, `Motion::viewer_flight()`) while the backdrop fades. With the chat image scrolled away, closing is the fade alone. Zoom by button or click eases over `MEDIUM`; scroll, pinch and drag follow the pointer at once. The header and control groups fade over `SHORT` when the pointer enters or leaves the viewer.
+`VIEWER` (300 ms) with `VIEWER_CURVE` is the image viewer: the image flies between its place in the chat and its fitted place in the panel (a matched element, `Motion::viewer_flight()`) while the backdrop fades. With the chat image scrolled away, closing is the fade alone. A video opens the same way, its poster flying (the row keeps a still poster meanwhile); it does not zoom or pan. Zoom by button or click eases over `MEDIUM`; scroll, pinch and drag follow the pointer at once. The header and control groups fade over `SHORT` when the pointer enters or leaves the viewer.
+
+`CLIP_TICK` (100 ms) is how often a playing clip's position is redrawn: not motion either.
 
 `TOOLTIP_DELAY` (400 ms) and `TOOLTIP_SKIP` (300 ms) are holds, not motion. `DIALOG_SCALE` (0.96) is the start scale of a dialog panel, not a duration.
 
