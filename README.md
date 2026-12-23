@@ -31,7 +31,7 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 ### Messages and threads
 
-Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted.
+Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted. When the first unread message is above what you see, a bar says how many are new and since when, goes there on a click and marks the conversation as read.
 
 ### Search
 
@@ -57,7 +57,7 @@ Images and GIFs show in the conversation, can be folded away one by one or all a
 
 ### Notifications and tray
 
-System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
+System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. A reply in a thread you follow notifies you too, as far as the app knows that you follow it, and `@channel`, `@here` and `@everyone` in a thread reach only its followers. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
 
 ### Workspaces
 

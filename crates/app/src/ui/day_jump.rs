@@ -24,8 +24,9 @@ const MENU_W: f32 = z(300.0);
 pub struct DayJump {
     /// The last `DayScroll::seq` taken from the view.
     seen: u64,
-    /// A scroll to do on the next wake-up: the row (`None`: the bottom).
-    pending: Option<Option<String>>,
+    /// A scroll to do on the next wake-up: the ts (`None`: the bottom), and whether it is the
+    /// message's row and not its day's chip.
+    pending: Option<(Option<String>, bool)>,
     /// The calendar's month, focus and selection.
     calendar: DatePickerState,
     /// The key of the chip the open calendar hangs under.
@@ -42,7 +43,7 @@ impl State {
             .filter(|d| d.seq != self.day_jump.seen)
         {
             self.day_jump.seen = d.seq;
-            self.day_jump.pending = (!self.taking_hidden).then(|| d.to.clone());
+            self.day_jump.pending = (!self.taking_hidden).then(|| (d.to.clone(), d.row));
         }
     }
 
@@ -68,12 +69,18 @@ impl State {
         let pending = self.day_jump.pending.take();
         let jumped = pending.is_some();
         match pending {
-            Some(Some(ts)) => {
+            Some((Some(ts), row)) => {
                 // A list that sticks to its end would take the row back down.
                 tx.release_stick_bottom(LIST_KEY);
-                tx.scroll_key_to(day_chip::key(Pane::Channel, &ts), 0.0);
+                // The unread bar lies over the top of the list.
+                let cover = self.unread_bar_cover_at(&ts);
+                if row {
+                    tx.scroll_key_to(ts, day_chip::CLEAR_OF_CHIP + cover);
+                } else {
+                    tx.scroll_key_to(day_chip::key(Pane::Channel, &ts), cover);
+                }
             }
-            Some(None) => tx.scroll_to_bottom_instant(LIST_KEY),
+            Some((None, _)) => tx.scroll_to_bottom_instant(LIST_KEY),
             None => {}
         }
         jumped

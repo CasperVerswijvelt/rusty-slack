@@ -1,6 +1,6 @@
 //! Which new messages raise a desktop notification, and what it says.
 
-use crate::model::{Names, mentions};
+use crate::model::{Names, mentions, mentions_user};
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::view::conversation_name;
@@ -64,11 +64,15 @@ pub(crate) struct NotifyCtx<'a> {
     pub now: i64,
     /// Do Not Disturb holds notifications.
     pub dnd: bool,
+    /// Whether you follow the message's thread; `None`: not known, or no reply.
+    pub followed: Option<bool>,
 }
 
-/// Whether `text` names you, a group you are in, `@channel`, `@here` or `@everyone`.
-fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
-    mentions(text, ctx.me)
+/// Whether `text` names you, a group you are in, or (with `everyone`) `@channel`, `@here` or
+/// `@everyone`.
+fn mentions_you(text: &str, everyone: bool, ctx: &NotifyCtx) -> bool {
+    let me = if everyone { mentions } else { mentions_user };
+    me(text, ctx.me)
         || text.split('<').skip(1).any(|t| {
             let token = t.split(['>', '|']).next().unwrap_or("");
             token.strip_prefix("!subteam^").is_some_and(|id| {
@@ -83,7 +87,11 @@ fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
 /// or global one): Everything notifies every message (in a channel, thread replies only as
 /// Mentions does); Mentions notifies direct messages and messages naming you, your groups or a
 /// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
-/// messages included (D10). Never your own, never the open conversation while the window has
+/// messages included (D10). A reply only in its thread also notifies when you follow the thread
+/// (not at the Nothing level), and `@channel`, `@here` and `@everyone` in one count only then
+/// (https://slack.com/help/articles/202009646). With `threads_everything` off, following is
+/// no reason. An explicit unfollow also silences replies in direct and group messages, except a
+/// direct mention. Never your own, never the open conversation while the window has
 /// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
     if ctx.muted || ctx.dnd || msg.user.as_deref() == Some(ctx.me) {
@@ -99,18 +107,33 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     let text = plain(&msg.text, ctx.names);
     let reply = msg.thread_ts.as_ref().is_some_and(|t| *t != msg.ts)
         && msg.subtype.as_deref() != Some("thread_broadcast");
-    let named =
-        || mentions_you(&msg.text, ctx) || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty();
+    // Left the thread: in a direct or group message only a direct mention still notifies.
+    if reply
+        && ctx.followed == Some(false)
+        && kind != ConversationKind::Channel
+        && !mentions_user(&msg.text, ctx.me)
+    {
+        return None;
+    }
+    // `threads_everything` off takes following as a reason.
+    let follows = reply && ctx.followed == Some(true) && ctx.prefs.followed_threads;
+    let named = || {
+        mentions_you(&msg.text, !reply || follows, ctx)
+            || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty()
+    };
     let own = ctx.prefs.channels.get(&msg.channel).and_then(|c| c.desktop);
-    let level = match ctx.prefs.level(&msg.channel, kind) {
+    let chosen = ctx.prefs.level(&msg.channel, kind);
+    // Quiet for a conversation set to Nothing, though Slack still sends its mentions.
+    let follows = follows && chosen != Level::Nothing;
+    let level = match chosen {
         // Slack reads a conversation's own `nothing` as mentions; only the global one is silent.
         Level::Nothing if own.is_some() => Level::Mentions,
         l => l,
     };
     let wanted = match level {
         Level::Nothing => false,
-        Level::Everything => kind != ConversationKind::Channel || !reply || named(),
-        Level::Mentions => kind == ConversationKind::Im || named(),
+        Level::Everything => kind != ConversationKind::Channel || !reply || follows || named(),
+        Level::Mentions => kind == ConversationKind::Im || follows || named(),
     };
     if !wanted {
         return None;
@@ -266,6 +289,7 @@ mod tests {
                 groups: &[],
                 now: 0,
                 dnd: false,
+                followed: None,
             },
         )
     }

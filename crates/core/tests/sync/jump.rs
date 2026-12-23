@@ -466,7 +466,7 @@ fn jump_window_failure_falls_back_to_cached_latest() {
 }
 
 #[test]
-fn mark_read_stops_at_loaded_end_after_jump() {
+fn after_a_jump_only_mark_as_read_goes_past_the_loaded_end() {
     let mut f = fake(AuthResult::Ok);
     f.full.insert("C1".into(), history_of(100));
     f.counts = Counts {
@@ -505,7 +505,8 @@ fn mark_read_stops_at_loaded_end_after_jump() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(*writes.lock().unwrap(), [format!("mark C1 {}", ts_at(75))]);
+    // "Mark as read" means the channel: up to Slack's latest.
+    assert_eq!(*writes.lock().unwrap(), [format!("mark C1 {}", ts_at(99))]);
 }
 
 #[test]

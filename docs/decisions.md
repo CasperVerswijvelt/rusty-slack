@@ -68,3 +68,6 @@
 - 2026-12-23 · The settings page leaves out controls that do nothing yet, unlike the 2026-12-18 rule of showing them disabled · every control there works or is absent
 - 2026-12-23 · The light, dark or follow-the-system choice in Preferences wins over the system · a choice that the system could undo would not be one
 - 2026-12-23 · In dark a theme preset also tints the sidebar and rail · a theme that only changes a thin frame hardly shows
+- 2026-12-23 · Messages arriving in the open conversation while the window is not focused start the unread bar and the "New" line again, unless an unread stretch still shows · as Slack does
+- 2026-12-23 · The first page of followed threads is read once at connect · replies in older followed threads notify after a restart
+- 2026-12-23 · `threads_everything` explicitly false stops notifications for followed threads, not for mentions · Slack's own preference; its meaning is assumed, not checked on an account

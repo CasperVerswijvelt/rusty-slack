@@ -51,6 +51,7 @@ impl Model {
         if !self.raise_mark_all(channel, ts) && self.wished(channel) {
             return None;
         }
+        self.read_elsewhere(channel, Some(ts));
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
         c.last_read = Some(ts.to_string());
         c.unread = match unread_count {
@@ -81,6 +82,14 @@ impl Model {
             .filter(|(id, ts)| self.raise_mark_all(id, ts))
             .map(|(id, _)| id)
             .collect();
+        // The open conversation may have been read elsewhere while the socket was down.
+        if let Some(open) = self.selected.clone()
+            && let Some(n) = by_id.get(open.as_str())
+            && (raised.contains(open.as_str())
+                || !(self.wished(&open) || self.reads.touched_since(&open, since)))
+        {
+            self.read_elsewhere(&open, n.last_read.as_deref());
+        }
         let mut changed = Vec::new();
         let reads = &self.reads;
         for c in &mut self.convs {
@@ -160,6 +169,18 @@ impl Model {
             .find(|c| c.id == channel)?
             .latest_ts
             .clone()
+    }
+
+    /// Where marking `channel` read goes: the newest of `shown`, what [`Model::latest`] gives
+    /// and Slack's latest (a jumped window ends before it). `None`: nothing to mark.
+    pub(crate) fn read_target(&self, channel: &str, shown: Option<String>) -> Option<String> {
+        let slack = self.convs.iter().find(|c| c.id == channel);
+        let slack = slack.and_then(|c| c.latest_ts.clone());
+        [shown, self.latest(channel), slack]
+            .into_iter()
+            .flatten()
+            .max_by_key(|ts| ts_num(ts))
+            .filter(|ts| self.needs_mark(channel, ts))
     }
 
     /// Whether marking `channel` read at `ts` changes anything: it is unread, has mentions,

@@ -151,6 +151,8 @@ fn a_pill_says_who_reacted_on_hover() {
 fn a_tooltip_without_room_above_goes_below_with_its_arrow() {
     let (mut rt, _) = demo_runtime();
     rt.state.edit_view(|v| {
+        // The unread bar covers the list's top, where the pill under test sits.
+        v.unread_bar = None;
         let reactions = v.messages.last().unwrap().reactions.clone();
         for m in &mut v.messages {
             let m = Arc::make_mut(m);

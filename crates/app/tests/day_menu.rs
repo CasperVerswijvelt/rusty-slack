@@ -378,7 +378,11 @@ fn a_conversation_change_closes_the_calendar_and_the_sidebar_still_works() {
 fn a_day_scroll_waiting_for_its_page_is_dropped_when_the_channel_changes() {
     let mut rt = opened();
     let mut view = rt.state.view_state().clone();
-    view.day_scroll = Some(slack_core::DayScroll { seq: 9, to: None });
+    view.day_scroll = Some(slack_core::DayScroll {
+        seq: 9,
+        to: None,
+        row: false,
+    });
     rt.state.publish_view(std::sync::Arc::new(view));
     assert!(rt.state.day_scroll_pending());
     rt.state.notification_clicked("CDEMOGEN", None);

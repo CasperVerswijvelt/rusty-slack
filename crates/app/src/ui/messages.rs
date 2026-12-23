@@ -11,6 +11,7 @@ use super::{
     profile, reactions,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
+    unread_bar,
 };
 use crate::ui::empty;
 use rune::{
@@ -230,6 +231,13 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
 fn body(s: &State, v: &ViewState, t: &Theme) -> El {
     let (id, content) = body_content(s, v, t);
     let slot = fade_through(id, content).w_full().grow(1.0).min_h(0.0);
+    // The unread bar lies over the list and takes no room from it.
+    let slot = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(slot)
+        .children(unread_bar::bar(s, t));
     composer::under_box(slot, composer::note_height(v.scheduled_in_channel))
 }
 
@@ -261,12 +269,15 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     let items = Arc::new(list_items(&v.messages));
     let headers = header_items(&items);
     let (end_pad, clearance) = list_end(s);
+    // Only keyboard focus: a jump or an edit box keeps its place as without the bar.
+    let focus_cover = s.msg_focus.as_ref().map_or(0.0, |_| s.unread_bar_cover());
     let list = col()
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
-        // A row revealed by the keyboard stops below the stuck chip, not under it.
-        .scroll_margin(day_chip::CLEAR_OF_CHIP)
+        // A row revealed by the keyboard stops below the stuck chip (and the unread bar), not
+        // under it.
+        .scroll_margin(day_chip::CLEAR_OF_CHIP + focus_cover)
         // A jumped window with newer messages does not stick to its end: the pages loaded
         // there land below the reader without moving the view.
         .scroll(ScrollSpec {
@@ -324,6 +335,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                                 day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
+                                s.unread_bar_cover(),
                                 &t,
                             ),
                         }
@@ -331,8 +343,8 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 )
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
-                    s.shown_rows = shown_rows(&items, &s.view.messages, range);
-                    false
+                    let shown = shown_rows(&items, &s.view.messages, range);
+                    s.channel_rows_shown(shown)
                 }),
         )
         .children(clearance);

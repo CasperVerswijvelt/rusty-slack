@@ -18,6 +18,7 @@ mod due;
 mod emoji_names;
 mod failed_edits;
 mod files;
+mod follows;
 mod gifs;
 mod header;
 mod image_fold;
@@ -65,6 +66,7 @@ mod theme;
 mod tray;
 mod typing;
 mod tz;
+mod unread_bar;
 mod update;
 mod uploads;
 mod user_refresh;
@@ -191,6 +193,7 @@ pub use tray::{
 };
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
+pub use unread_bar::{BarSight, UnreadBar};
 #[cfg(feature = "test-support")]
 pub use update::{Clock, Fetch, Timing};
 pub use update::{UpdateChecker, UpdateNotice, newer};

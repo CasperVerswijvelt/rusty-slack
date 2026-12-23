@@ -268,6 +268,8 @@ impl State {
         }
         self.sync_focus();
         self.report_read();
+        // What came while away may be on screen already: no new rows report it.
+        self.see_unread();
     }
 
     /// Tells every core whether the window shows it: only the active workspace's core counts as

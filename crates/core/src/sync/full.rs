@@ -67,6 +67,7 @@ async fn sync_run<S: SlackSource + 'static>(
         activity::after_sync(&ctx);
         later::after_sync(&ctx);
         super::scheduled::after_sync(&ctx);
+        super::views::load_follows(&ctx);
         drop(sync_pending);
         ctx.publish();
         let selected = ctx.model.lock().unwrap().selected.clone();
@@ -158,6 +159,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.edge_scope = Some(boot.edge_scope_id().to_string());
         m.workspace_icon = icon;
         keep_last_read(&mut convs, &m, since);
+        for c in &convs {
+            m.read_elsewhere(&c.id, c.last_read.as_deref());
+        }
         m.apply_raises(&convs);
         let rewrite: Vec<_> = convs
             .iter()

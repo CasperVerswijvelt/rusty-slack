@@ -91,6 +91,7 @@ impl Model {
             insert_sorted(&mut self.messages, rec.clone());
         }
         let root = root?;
+        self.follows.set(&channel, &root, true);
         if let Some(t) = self.thread.as_mut().filter(|t| t.is(&channel, &root)) {
             insert_sorted(&mut t.messages, rec.clone());
         }

@@ -1,6 +1,6 @@
 //! Realtime message events: a new message and an edit, with the notification a message earns.
 
-use crate::model::{Model, Names, insert_sorted};
+use crate::model::{Model, Names, insert_sorted, mentions_user};
 use crate::mrkdwn::NameLookup;
 use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::reactors::NAMED_MAX;
@@ -30,6 +30,12 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         crate::sync::on_note_message(ctx, channel);
     }
     let client_msg_id = message.client_msg_id.clone();
+    let parent_user = message.parent_user_id.clone();
+    ctx.model
+        .lock()
+        .unwrap()
+        .follows
+        .seen(channel, std::slice::from_ref(&message));
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
@@ -40,7 +46,8 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         if !m.convs.iter().any(|c| c.id == channel) {
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
-            let note = notification(&mut m, &rec, ctx.source.demo_live(), ctx.tz());
+            let demo = ctx.source.demo_live();
+            let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz());
             let now = tokio::time::Instant::now();
             m.unknown_synced
                 .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
@@ -63,12 +70,16 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         m.arrived(&rec);
         m.preview_arrived(&rec);
         typing::message_from(&mut m, channel, rec.user.as_deref());
-        let note = notification(&mut m, &rec, ctx.source.demo_live(), ctx.tz());
+        let demo = ctx.source.demo_live();
+        let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz());
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
         let mut to_store = vec![rec.clone()];
         if in_channel && m.shows_latest(channel) {
+            if !own && !m.messages.iter().any(|r| r.ts == rec.ts) {
+                m.restart_unread(channel, &rec.ts);
+            }
             insert_sorted(&mut m.messages, rec.clone());
         }
         if let Some(root) = &root {
@@ -139,15 +150,37 @@ const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
 /// How many seen messages are remembered, so a redelivered one does not notify.
 const NOTIFIED_KEPT: usize = 256;
 
+/// Takes what `rec` proves about the threads you follow, and whether its own thread is one
+/// ([`crate::follows::Follows::follows`]).
+fn followed(m: &mut Model, rec: &MessageRecord, parent_user: Option<&str>) -> Option<bool> {
+    let me = m.self_id.clone()?;
+    let channel = rec.channel.as_str();
+    let root = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
+    if let Some(root) = root
+        && rec.user.as_deref() == Some(me.as_str())
+    {
+        m.follows.set(channel, root, true);
+    } else if mentions_user(&rec.text, &me) {
+        m.follows.mentioned(channel, root.unwrap_or(&rec.ts));
+    }
+    let root = root?;
+    let yours = parent_user == Some(me.as_str())
+        || m.find(channel, root)
+            .is_some_and(|p| p.user.as_ref() == Some(&me) || mentions_user(&p.text, &me));
+    m.follows.follows(channel, root, yours)
+}
+
 /// The notification for a new message, if it earns one. The demo's live events only notify
 /// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`]. `tz` is the zone Do Not
 /// Disturb reads in when the user has none.
 fn notification(
     m: &mut Model,
     rec: &MessageRecord,
+    parent_user: Option<&str>,
     demo: bool,
     tz: chrono_tz::Tz,
 ) -> Option<Notification> {
+    let followed = followed(m, rec, parent_user);
     // Every message seen is remembered, so a redelivery never notifies, whatever the first
     // arrival decided.
     if m.notified
@@ -184,6 +217,7 @@ fn notification(
         groups: &m.groups,
         now,
         dnd: crate::notify_prefs::dnd_active(m, now, tz),
+        followed,
     };
     let note = should_notify(rec, &ctx)?;
     if demo {
@@ -280,6 +314,11 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     let has_files = message.files.is_some();
     let has_attachments = message.attachments.is_some();
     let has_blocks = message.blocks.is_some();
+    ctx.model
+        .lock()
+        .unwrap()
+        .follows
+        .seen(channel, std::slice::from_ref(&message));
     let Some(new) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
