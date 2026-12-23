@@ -20,16 +20,19 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, el,
-    icon, row, spacer, text, text_input,
+    Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
+    edit_access_opt, el, icon, row, spacer, text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{BrowserRow, CHANNEL_NAME_MAX, Command, live_channel_name};
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Key of the search field: focused on open.
 pub(super) const INPUT_KEY: &str = "browser-input";
+/// Key of the scrolling list.
+const LIST_KEY: &str = "browser-list";
 
 // Derived, in plain points like the quick switcher (Slack's browser was not measured).
 const W: f32 = 640.0;
@@ -110,7 +113,7 @@ impl State {
         }
     }
 
-    /// The pointer entered row `i`: it takes the selection from the keyboard.
+    /// The pointer moved over row `i`: it takes the selection from the keyboard.
     fn browser_hover(&mut self, i: usize) {
         if let Some(b) = &mut self.browser {
             b.selected = i;
@@ -165,11 +168,12 @@ impl State {
         }
     }
 
-    /// The query changed: asks core for the new rows, the first one selected.
-    fn browser_query_changed(&mut self) {
+    /// The query changed: asks core for the new rows, the first one selected and at the top.
+    fn browser_query_changed(&mut self, tx: &mut Tx) {
         if let Some(b) = &mut self.browser {
             b.selected = 0;
         }
+        tx.scroll_to_y(LIST_KEY, 0.0);
         let query = self.browser_query();
         self.command(Command::BrowseChannels { query });
     }
@@ -291,7 +295,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.browser.as_mut().map(|b| &mut b.query)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.browser_query_changed())
+        .on_input_change(|s: &mut State, tx: &mut Tx| s.browser_query_changed(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -330,21 +334,16 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .center_y()
         .child(search)
         .child(create);
-    let selected = b.selected;
     let browser = s.view.browser.as_deref();
     let rows = s.browser_rows();
     let list = match browser {
         Some(v) if v.error.is_some() => error_state(v.error.as_deref().unwrap_or_default(), s, t),
         Some(v) if rows.is_empty() && !v.loading => empty_state(&v.query, t),
-        Some(_) if !rows.is_empty() => col().w_full().children(
-            rows.iter()
-                .enumerate()
-                .map(|(i, r)| channel_row(i, r, i == selected.min(rows.len() - 1), t)),
-        ),
+        Some(_) if !rows.is_empty() => channel_list(rows.len(), t),
         _ => placeholders(t),
     };
     let list = col()
-        .key("browser-list")
+        .key(LIST_KEY)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -464,6 +463,39 @@ pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
     info
 }
 
+/// The `len` rows of the open browser, built only as they come into view. The list stays mounted
+/// across queries, so a surviving row glides to its new place. No scroll anchoring: Rune would
+/// otherwise hold that row where it was, under the top.
+fn channel_list(len: usize, t: &Theme) -> El {
+    let t = *t;
+    // As the message list: Rune wants a growth stack under a virtual list.
+    let growth = GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    };
+    col()
+        .key("browser-rows")
+        .w_full()
+        .growth(growth)
+        .no_scroll_anchor()
+        .virtual_rows(
+            len,
+            ROW_H,
+            |s: &State, i| match s.browser_rows().get(i) {
+                Some(r) => Cow::Owned(format!("browse-{}", r.id)),
+                None => Cow::Borrowed(""),
+            },
+            move |s: &State, i| match s.browser_rows().get(i) {
+                Some(r) => {
+                    let selected = s.browser.as_ref().map_or(0, |b| b.selected);
+                    let last = s.browser_rows().len() - 1;
+                    channel_row(i, r, i == selected.min(last), &t)
+                }
+                None => el(),
+            },
+        )
+}
+
 fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     let info = channel_info(r, t);
     let id = r.id.clone();
@@ -514,11 +546,8 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
         .center_y()
         .child(info)
         .child(button)
-        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-            if inside {
-                s.browser_hover(i);
-            }
-        });
+        // Only a moving pointer chooses a row: a still one under changing rows does not.
+        .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));
     if selected {
         line = line.fill(t.hover_pane);
     }

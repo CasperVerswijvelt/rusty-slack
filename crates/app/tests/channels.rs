@@ -7,6 +7,7 @@ use rusty_slack::ui::State;
 use slack_core::{ChannelKind, Command};
 use support::{
     count, demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait,
+    wait_state,
 };
 
 const BOOK_CLUB: &str = "CDEMOBOOK";
@@ -168,6 +169,62 @@ fn browser_hover_moves_selection() {
     press(&mut rt, Key::Down, Mods::NONE);
     settle(&mut rt);
     assert_eq!(shown(&rt), [3], "an arrow moves on from the hovered row");
+}
+
+/// A reproduced bug: the rows that mounted under a resting pointer took the selection, so Enter
+/// after typing joined the channel under the mouse.
+#[test]
+fn browser_still_pointer_keeps_the_first_match() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    let ids = |rt: &Runtime<State>| -> Vec<String> {
+        let browser = rt.state.view_state().browser.as_ref().unwrap();
+        browser.rows.iter().map(|r| r.id.clone()).collect()
+    };
+    let (x, y) = centre(&rt, &format!("browse-{}", ids(&rt)[1]));
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    type_text(&mut rt, "o");
+    wait(&mut rt, "the filter", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.query == "o")
+    });
+    let matches = ids(&rt);
+    assert!(matches.len() > 1, "a row lands under the pointer");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::Join {
+            channel: matches[0].clone()
+        })
+    );
+}
+
+/// A row that survives a filter glides to its new place.
+#[test]
+fn browser_surviving_row_glides() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    let key = format!("browse-{BOOK_CLUB}");
+    let from = centre(&rt, &key).1;
+    type_text(&mut rt, "book");
+    wait_state(&mut rt.state, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    rt.invalidate();
+    // Past the fade of the rows that go.
+    for _ in 0..15 {
+        rt.frame(1.0 / 60.0);
+    }
+    let mid = centre(&rt, &key).1;
+    settle(&mut rt);
+    let to = centre(&rt, &key).1;
+    assert!(to < mid && mid < from, "{from} to {to}, {mid} on the way");
 }
 
 #[test]

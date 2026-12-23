@@ -232,6 +232,16 @@ pub(super) fn info(id: &str, name: &str, private: bool, joined: bool) -> Channel
     }
 }
 
+/// (id, name) of the channels of a large team, for timing and tests:
+/// `RUSTY_SLACK_DEMO_CHANNELS=<n>` adds n.
+fn extra() -> impl Iterator<Item = (String, String)> {
+    let n = std::env::var("RUSTY_SLACK_DEMO_CHANNELS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0usize);
+    (0..n).map(|n| (format!("CDEMOX{n:05}"), format!("project-{n:05}")))
+}
+
 fn store_err(_: slack_store::Error) -> slack_api::Error {
     slack_api::Error::Slack {
         code: "demo_store".into(),
@@ -261,6 +271,12 @@ impl DemoChannels {
                 out.push(info(id, name, false, false));
             }
         }
+        let joined: BTreeSet<&str> = convs.iter().map(|c| c.id.as_str()).collect();
+        out.extend(
+            extra()
+                .filter(|(id, _)| !joined.contains(id.as_str()))
+                .map(|(id, name)| info(&id, &name, false, false)),
+        );
         Ok(out)
     }
 
@@ -269,15 +285,17 @@ impl DemoChannels {
         if let Some(c) = convs.iter().find(|c| c.id == channel) {
             return Ok(info(&c.id, &c.name, c.is_private, true));
         }
-        let (id, name, _, _) = OTHERS
+        let (id, name) = OTHERS
             .into_iter()
             .chain(JOINED)
+            .map(|c| (c.0.to_string(), c.1.to_string()))
+            .chain(extra())
             .find(|c| c.0 == channel)
             .ok_or_else(|| slack("channel_not_found"))?;
-        let mut rec = conv(id, name, ConversationKind::Channel);
+        let mut rec = conv(&id, &name, ConversationKind::Channel);
         rec.is_private = false;
         store.put_conversations(&[rec]).map_err(store_err)?;
-        Ok(info(id, name, false, true))
+        Ok(info(&id, &name, false, true))
     }
 
     pub fn leave(&self, store: &Store, channel: &str) -> slack_api::Result<()> {
