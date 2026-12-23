@@ -227,7 +227,7 @@ requests, `help` and `methods` never read the Keychain and never call Slack.
 ## The sitting with Casper
 
 One rebuild, one Keychain prompt and one sitting for everything that waits on a real account, in two
-parts: A with Casper (20 minutes), B afterwards by the agent alone (about 15 minutes). Several
+parts: A with Casper (35 minutes), B afterwards by the agent alone (about 15 minutes). Several
 payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 
 | Step | Min | Casper's own min | What | Proves |
@@ -242,6 +242,7 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | A8 | 4 | 3 | The app message, one button press | #103, the message form of `blocks.actions` |
 | A9 | 2 | 2 | Cleanup | a clean self-DM |
 | A10 | 4 | 4 | The GIF picker in rusty-slack | #119 on a real account |
+| A11 | 15 | 15 | Controls of app messages, in a local build | #103, L1 to L8, L14, L17 |
 | B1 | 1 | 0 | Shape of the GIF | what Slack's picker posts |
 | B2 | 2 | 0 | `stars.list`, picture check | the stars shape; do search results carry avatars |
 | B3 | 2 | 0 | History with `oldest` | jump to "Beginning" and to a day gets the right page |
@@ -249,13 +250,14 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | B5 | 4 | 0 | Writes never tried: upload, pin, hide a preview | the upload flow, pin items, `chat.deleteAttachment` |
 | B6 | 3 | 0 | Reads never tried | file search, permissions, bookmarks, `messages.list` |
 
-Part A is 24 minutes at the Mac, about 16 of them his own doing. His command (the press) runs in his
+Part A is 39 minutes at the Mac, about 31 of them his own doing. His command (the press) runs in his
 own Terminal window, because the agent cannot talk to him while a command of its own runs. Its
 output is redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
 
 **Casper has ready:** rusty-slack signed in, the official Slack desktop app, a Terminal window, a camera
 and microphone allowed for Slack, **no unsent draft in his self-DM**, and the link of one app message
 in a real channel with a button that is harmless to press (ideally in a channel that has bookmarks).
+For A11 also the app described there, and Slack open in a browser.
 Every step uses the first workspace in the app's stored list. He has one, so that is the one. A2
 checks it.
 
@@ -303,7 +305,8 @@ shell forgets it between calls. `<ts>` is a value read from the previous output.
       > save for later, edit, pin, mark read and delete; maybe six filler messages; a message with a
       > link preview I hide; one small uploaded file.
       > **You make:** a video clip, a voice clip, maybe a GIF, a word typed and not sent, one
-      > button press on the app message you pick, and maybe a star you set and remove.
+      > button press on the app message you pick, the presses of A11 on the test app's messages, and
+      > maybe a star you set and remove.
       > **I remove:** my messages, scheduled messages, pin, saved item and reaction.
       > **You delete by hand:** the two clips (in the self-DM and under Files), your typed word, the
       > old `rusty-slack-test-a.txt` and `-b.txt` under Files, and after my final report the GIF and
@@ -610,6 +613,52 @@ In rusty-slack built from main, on a normal (not Enterprise Grid) workspace.
 He deletes these messages by hand before he says done, so the newest message of the self-DM is
 again what B1 expects.
 
+### A11. The message controls (#103, agent and Casper, 15 min)
+
+Assumptions L1 to L8, L14 and L17 of docs/reference/slack-web-api.md, "App actions and dialogs". L9 to
+L13, L15 and L16 follow with the dialog screen. This step may also be a sitting of its own: it does not
+use `slack-live`.
+
+**Before he sits down** (agent), in a clean checkout of the reviewed commit:
+
+- [ ] Set `APP_ACTIONS_AVAILABLE` in `crates/core/src/sync/interact.rs` to `true`. Never commit it.
+- [ ] Run `cargo build -p rusty-slack` through `heavy-slot`, so his start takes seconds.
+
+**The app.** Preferably one we own, in a test channel, that prints each payload it gets and edits its
+message after a press. Per row below it posts the controls named there. With someone else's app only
+the toast and the app's reaction show, which leaves L3 to L5 open: note them as not checked.
+
+**Say** first: "Every press is real. Skip a control whose effect you do not want, and any that opens a
+dialog: this build cannot show it."
+
+Casper quits Rusty Slack and runs `scripts/run` in his Terminal, in that checkout. The Keychain may ask
+for this new build of `rusty-slack`: here he clicks **Allow**, not Always Allow. He picks and presses,
+and says what he sees. He uses each control once.
+
+| Id | Casper does | Confirmed | Refuted |
+|---|---|---|---|
+| L1 | Presses a button in a message's own blocks | The app prints the press, no toast | "The app didn't respond" |
+| L2 | The same in a thread reply, in the thread pane | As L1: we send no `thread_ts` | L1 works and this one gives the toast |
+| L3 | Uses one of each: select, multi select (close it to send), overflow, date, time, date and time, checkboxes, radio buttons | `actions` in the payload has the choice made | A toast, or the choice is missing or different. Note which control |
+| L4 | In Slack in a browser: sets both selects of one message, and reads `state` of the second `blocks.actions` in the network tab. Then the same here, on a fresh message | Both selects are in `state` in the browser, and in `state.values` of our payload | The browser sends only one, or ours lacks one |
+| L5 | Unticks the last checkbox, and empties a multi select | The payload has `[]` | A toast, or no list. The `null` of a single choice waits for the dialogs: messages offer no clear |
+| L6 | Types three letters in an external select, one with groups and one without | The app prints the text, its options show, with their group names | No options, while the app prints nothing or did answer |
+| L7 | Picks in a menu of an old attachment (`actions`, not blocks) | The payload has the pick in `selected_options` | A toast, or no pick |
+| L8 | Types in an external menu of an old attachment | As L6 | As L6 |
+| L17 | In Slack in a browser: clicks a link button with the network tab open | No `blocks.actions` goes out: only opening the link is right | One goes out: we should send it too |
+| L14 | Last, in a second build: the L1 press again | As L1 | L1 worked and this one gives the toast |
+
+- For L14 the agent takes the `app_id` lines out of `push_app` in
+  `crates/slack-api/src/methods/apps.rs`, also not committed, and builds again. Casper quits the app and
+  starts it once more.
+- The network tab also shows his token. He says which blocks `state` names, and copies or shoots nothing.
+- "No answer yet. The app may still have run this" proves nothing: look at what the app printed, and do
+  not press again before that.
+- The app shows no error code, so on a toast note the control and what the app printed.
+
+Afterwards the agent restores both files (`git status` is clean), and Casper quits this build and deletes
+the test messages. A refuted row is fixed before the switch goes on.
+
 ### If there is time
 
 Only if he wants to stay longer. Neither is needed for the rest.
@@ -819,8 +868,8 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 
 - `attachments` on a post (#115), an unscheduled `drafts.create` and a read of a draft Casper typed
   (#104).
-- A press of a button inside an attachment, or on an ephemeral message (#110): `press` sends the
-  `message` container only.
+- A press on an ephemeral message (#110): `press` sends the `message` container only, and A11 uses
+  ordinary messages.
 - A `drafts.create` scheduled in the past.
 - `client_msg_id` on `chat.postMessage`, `files.share` and deleting files (#72).
 - Writes the app makes and the tool has no method for: `chat.command`, `chat.shareMessage`,

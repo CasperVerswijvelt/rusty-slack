@@ -3,11 +3,12 @@
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
-use super::writes::{delete, edit, mark, mark_after_delay, post, send_composer, toggle_reaction};
+use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, back, bookmarks, channels, details, dnd, files, gifs, later, notify, pins,
-    profile, read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
+    ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
+    notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections, share,
+    slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -135,7 +136,7 @@ impl<S: SlackSource + 'static> Ctx<S> {
     }
 
     /// Spawns `load`, counted until it ends or is dropped.
-    pub(super) fn spawn_pending(
+    pub(crate) fn spawn_pending(
         self: &Arc<Self>,
         load: impl std::future::Future<Output = ()> + Send + 'static,
     ) {
@@ -165,13 +166,17 @@ impl<S> Ctx<S> {
 
     pub(super) fn new(
         store: Store,
-        model: Model,
+        mut model: Model,
         source: S,
         shared: Arc<Shared>,
         tz: Tz,
-    ) -> Arc<Self> {
+    ) -> Arc<Self>
+    where
+        S: SlackSource,
+    {
         // `None` in memory (demo, a cache file that could not be opened).
         shared.unsaved.set_path(store.path());
+        model.uses.on = source.app_actions();
         Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),
@@ -359,7 +364,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     while let Some(cmd) = rx.recv().await {
         match cmd {
             Command::OpenChannel(id) => {
-                open_recorded(&ctx, id);
+                if !demo::open_dialog(&ctx, &id) {
+                    open_recorded(&ctx, id);
+                }
             }
             Command::Back | Command::Forward => back::step(&ctx, cmd == Command::Forward),
             Command::OpenView(_)
@@ -380,6 +387,16 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::RunSlash { .. }
             | Command::DismissEphemeral(_)
             | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
+            Command::UseControl { id, stamp, choice } => {
+                interact::use_control(&ctx, id, stamp, choice)
+            }
+            Command::SearchControlOptions { .. }
+            | Command::ToggleControlOption { .. }
+            | Command::CloseControlMenu { .. } => options::handle(&ctx, cmd),
+            Command::SetDialogText { .. }
+            | Command::EnterDialogText { .. }
+            | Command::SubmitDialog { .. }
+            | Command::CloseDialog { .. } => dialogs::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
@@ -462,44 +479,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 drop(m);
                 ctx.publish();
             }
-            Command::Send { channel, .. } if !ctx.has_conversation(&channel) => {}
-            Command::Send {
-                channel,
-                thread_ts,
-                text,
-                broadcast,
-            } => send_composer(&ctx, channel, thread_ts, Outgoing::Text(text), broadcast),
-            Command::SendDoc { conversation, .. } if !ctx.has_conversation(&conversation) => {}
-            Command::SendDoc {
-                conversation,
-                thread,
-                doc,
-                broadcast,
-            } => send_composer(&ctx, conversation, thread, Outgoing::Doc(doc), broadcast),
-            Command::RetrySend { local_id } => {
-                let retry = ctx
-                    .model
-                    .lock()
-                    .unwrap()
-                    .local_mut(local_id)
-                    .filter(|l| l.failed)
-                    .map(|l| l.failed = false)
-                    .is_some();
-                if retry {
-                    ctx.publish();
-                    tokio::spawn(post(ctx.clone(), local_id));
-                }
-            }
-            Command::DiscardFailed { local_id } => {
-                let mut m = ctx.model.lock().unwrap();
-                let before = m.local.len();
-                m.local.retain(|l| l.id != local_id || !l.failed);
-                let changed = m.local.len() != before;
-                drop(m);
-                if changed {
-                    ctx.publish();
-                }
-            }
+            Command::Send { .. }
+            | Command::SendDoc { .. }
+            | Command::RetrySend { .. }
+            | Command::DiscardFailed { .. } => outgoing::handle(&ctx, cmd),
             Command::Edit { channel, ts, text } => edit(&ctx, channel, ts, Outgoing::Text(text)),
             Command::EditDoc {
                 conversation,

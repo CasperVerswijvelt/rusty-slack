@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
-    Bot, ButtonPress, CommandReply, Gif, Message, PostedMessage, RichTextBlock, ScheduledMessage,
-    SlashCommand, UserGroup, bool_at, str_at,
+    Bot, CommandReply, Gif, Message, PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand,
+    UserGroup, bool_at, str_at,
 };
 
 /// GIFs asked for at once, as the web client does.
@@ -161,7 +161,8 @@ impl Client {
 
     /// `chat.command` (web-only): runs `command` (the matched name) as typed (`disp`). The
     /// arguments go as `blocks`; blank arguments send none. `client_token` lets a modal the
-    /// command opens be matched to this call. A Slack error keeps its code.
+    /// command opens be matched to this call. Never repeated: an app must not run twice, and the
+    /// token would be too old. A Slack error keeps its code.
     pub async fn chat_command(
         &self,
         channel: &str,
@@ -187,7 +188,7 @@ impl Client {
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
         }
-        let body: Value = self.call("chat.command", &params).await?;
+        let body: Value = self.send_once("chat.command", &params).await?.read()?;
         Ok(CommandReply {
             response: str_at(&body, "response"),
         })
@@ -211,32 +212,6 @@ impl Client {
         body.get("bot")
             .map(Bot::from_value)
             .ok_or_else(|| missing("bot"))
-    }
-
-    /// `blocks.actions` (web-only): presses a button in an attachment of an ephemeral message.
-    /// The app answers over the gateway: an edited, deleted or new message.
-    pub async fn press_button(&self, p: &ButtonPress) -> Result<()> {
-        let container = serde_json::json!({
-            "type": "message_attachment",
-            "message_ts": p.ts,
-            "attachment_id": p.attachment_id,
-            "channel_id": p.channel,
-            "is_ephemeral": true,
-        })
-        .to_string();
-        let actions = format!("[{}]", p.action.0);
-        let mut params = vec![
-            ("service_id", p.bot_id.as_str()),
-            ("service_team_id", p.team_id.as_str()),
-            ("actions", actions.as_str()),
-            ("container", container.as_str()),
-            ("client_token", p.client_token.as_str()),
-            ("state", r#"{"values":{}}"#),
-        ];
-        if let Some(app) = &p.app_id {
-            params.push(("app_id", app));
-        }
-        self.call_ok("blocks.actions", &params).await
     }
 
     /// `usergroups.list` of enabled groups with their counts, and their members when

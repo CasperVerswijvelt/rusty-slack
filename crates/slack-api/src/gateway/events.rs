@@ -5,8 +5,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::types::{
-    Conversation, DndInfo, Message, SectionKind, User, conversation_from_event, int_at,
-    str_at as text_at, strs_at, ts_at,
+    Conversation, DndInfo, Message, SectionKind, User, ViewOpened, ViewUpdated,
+    conversation_from_event, int_at, str_at as text_at, strs_at, ts_at,
 };
 
 /// A realtime event the client acts on.
@@ -194,6 +194,10 @@ pub enum Event {
     /// Any `subteam_*` event (created, updated, deleted, members changed, self added or
     /// removed): the user groups are refetched, the fields are not read.
     SubteamChanged,
+    /// An app opened a dialog (`view_opened`), for any of the user's clients.
+    ViewOpened(Box<ViewOpened>),
+    /// An app changed a dialog (`view_updated`).
+    ViewUpdated(Box<ViewUpdated>),
     /// Any other event type.
     Unknown,
 }
@@ -441,6 +445,8 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 Event::MemberLeft { channel, user }
             }
         }
+        "view_opened" => Event::ViewOpened(Box::new(ViewOpened::from_value(v)?)),
+        "view_updated" => Event::ViewUpdated(Box::new(ViewUpdated::from_value(v)?)),
         kind if kind.starts_with("subteam_") => Event::SubteamChanged,
         kind if kind.starts_with("star_") => Event::StarsChanged,
         kind if kind.starts_with("saved_") => Event::SavedChanged,

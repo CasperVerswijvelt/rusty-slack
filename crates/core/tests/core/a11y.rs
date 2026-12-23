@@ -77,6 +77,7 @@ fn row_of(m: &MessageRecord) -> MessageRow {
         self_id: Some("U0"),
         read_cursor: None,
         saved: None,
+        uses: None,
     };
     message_rows(std::slice::from_ref(m), &Names, chrono_tz::UTC, ctx).remove(0)
 }

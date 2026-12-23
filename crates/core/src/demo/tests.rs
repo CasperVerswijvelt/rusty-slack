@@ -162,7 +162,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         BlockRow::Actions(c) => c.as_slice(),
         _ => &[],
     });
-    let (live, off): (Vec<_>, Vec<_>) = controls.partition(|c| c.enabled());
+    let (live, off): (Vec<_>, Vec<_>) = controls.partition(|c| c.control.enabled);
     assert!(!live.is_empty() && !off.is_empty());
     assert!(kinds.contains(&AttachmentKind::Unfurl));
     assert!(kinds.contains(&AttachmentKind::Bot));

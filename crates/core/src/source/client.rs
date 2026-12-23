@@ -508,11 +508,41 @@ impl SlackSource for Client {
     fn bot_info(&self, bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
         Client::bot_info(self, bot)
     }
-    fn press_button(
+    fn block_action(
         &self,
-        press: &slack_api::ButtonPress,
+        action: &slack_api::BlockAction,
     ) -> impl Future<Output = Result<()>> + Send {
-        Client::press_button(self, press)
+        Client::block_action(self, action)
+    }
+    fn block_suggestions(
+        &self,
+        search: &slack_api::BlockSuggestions,
+    ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
+        Client::block_suggestions(self, search)
+    }
+    fn attachment_action(
+        &self,
+        action: &slack_api::AttachmentAction,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::attachment_action(self, action)
+    }
+    fn attachment_suggestions(
+        &self,
+        search: &slack_api::AttachmentSuggestions,
+    ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
+        Client::attachment_suggestions(self, search)
+    }
+    fn view_get(&self, id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
+        Client::view_get(self, id)
+    }
+    fn view_submit(
+        &self,
+        submit: &slack_api::ViewSubmit,
+    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
+        Client::view_submit(self, submit)
+    }
+    fn view_close(&self, close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
+        Client::view_close(self, close)
     }
     fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
         Client::app_commands(self)

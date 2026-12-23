@@ -232,6 +232,7 @@ impl Model {
             self_id: self.self_id.as_deref(),
             read_cursor: None,
             saved: Some(self.views.saved.open()),
+            uses: None,
         };
         let items = self
             .views

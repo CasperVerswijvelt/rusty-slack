@@ -1,6 +1,7 @@
 //! An app's ephemeral message: its content, buttons and presses.
 
 use super::*;
+use slack_api::Container;
 
 /// Giphy's preview: named by its bot only, its picture and buttons in an attachment.
 fn giphy_preview(title: &str) -> Message {
@@ -63,7 +64,6 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
             id: row.id,
             rev: row.rev,
             button,
-            busy: false,
         })
     };
     let shown: Vec<_> = controls(&row.message).iter().map(|c| c.press).collect();
@@ -77,12 +77,16 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
     });
     r.settle().await;
     let press = r.s.presses.lock().unwrap().pop().unwrap();
-    assert_eq!(
-        (press.channel.as_str(), press.ts.as_str()),
-        ("C1", "1700000700.000000")
-    );
-    assert_eq!((press.attachment_id, press.bot_id.as_str()), (1, "B1"));
-    assert_eq!(press.app_id.as_deref(), Some("A1"));
+    let place = Container::Attachment {
+        channel: "C1".into(),
+        ts: "1700000700.000000".into(),
+        attachment_id: 1,
+        ephemeral: true,
+    };
+    assert!(press.container == place);
+    assert_eq!(press.state.0, r#"{"values":{}}"#);
+    assert_eq!(press.app.bot_id, "B1");
+    assert_eq!(press.app.app_id.as_deref(), Some("A1"));
     let action: serde_json::Value = serde_json::from_str(&press.action.0).unwrap();
     assert_eq!(
         action,
@@ -91,7 +95,12 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
     );
     // Slack took it: the buttons wait for the app, then free themselves.
     let waiting = r.core.view().ephemerals[0].clone();
-    assert!(waiting.busy && controls(&waiting.message).iter().all(|c| !c.enabled()));
+    assert!(
+        waiting.busy
+            && controls(&waiting.message)
+                .iter()
+                .all(|c| !c.control.enabled)
+    );
     r.until(|v| !v.ephemerals[0].busy).await;
 
     // While Slack has a press, the app's edit does not free the buttons.
@@ -225,7 +234,7 @@ async fn press_goes_without_app_id_when_bots_info_hangs() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     let sent = r.s.presses.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].app_id, None);
+    assert_eq!(sent[0].app.app_id, None);
 }
 
 /// The app id on the message wins over what `bots.info` says (the fake says "A1").
@@ -244,7 +253,7 @@ async fn press_sends_the_app_id_of_the_message() {
     r.settle().await;
     let sent = r.s.presses.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].app_id.as_deref(), Some("A9"));
+    assert_eq!(sent[0].app.app_id.as_deref(), Some("A9"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -286,7 +295,7 @@ async fn message_without_a_bot_has_only_disabled_buttons() {
     });
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let shown = controls(&v.ephemerals[0].message);
-    assert!(shown.len() == 2 && shown.iter().all(|c| !c.enabled()));
+    assert!(shown.len() == 2 && shown.iter().all(|c| !c.control.enabled));
     press_now(&r, 0);
     r.settle().await;
     assert!(r.s.presses.lock().unwrap().is_empty());
@@ -319,7 +328,7 @@ async fn controls_we_cannot_press_are_shown_disabled() {
     let shown = controls(&row.message);
     let shown: Vec<_> = shown
         .iter()
-        .map(|c| (c.label.as_str(), c.enabled()))
+        .map(|c| (c.control.label.as_str(), c.control.enabled))
         .collect();
     assert_eq!(
         shown,
@@ -365,14 +374,20 @@ async fn press_sends_the_button_that_shows_it() {
     let v = r.until(|v| !v.ephemerals.is_empty()).await;
     let live: Vec<_> = controls(&v.ephemerals[0].message)
         .into_iter()
-        .filter(|c| c.enabled())
+        .filter(|c| c.control.enabled)
         .collect();
-    let labels: Vec<_> = live.iter().map(|c| c.label.as_str()).collect();
+    let labels: Vec<_> = live.iter().map(|c| c.control.label.as_str()).collect();
     assert_eq!(labels, ["One", "Two"]);
     press_now(&r, live[1].press.unwrap().button);
     r.settle().await;
     let sent = r.s.presses.lock().unwrap().pop().unwrap();
-    assert_eq!(sent.attachment_id, 9);
+    assert!(matches!(
+        sent.container,
+        Container::Attachment {
+            attachment_id: 9,
+            ..
+        }
+    ));
     let action: serde_json::Value = serde_json::from_str(&sent.action.0).unwrap();
     assert_eq!(
         (&action["action_id"], &action["block_id"]),
@@ -380,10 +395,10 @@ async fn press_sends_the_button_that_shows_it() {
     );
 }
 
-/// A button in a message for everyone draws disabled: no press exists for it, and what a press
-/// would send stays out of the cache.
+/// A button in a message for everyone draws disabled: no press exists for it. The cache keeps it
+/// as received.
 #[tokio::test(start_paused = true)]
-async fn button_of_a_normal_message_cannot_be_pressed_and_is_not_cached() {
+async fn button_of_a_normal_message_cannot_be_pressed_and_is_cached_whole() {
     let path = std::env::temp_dir().join(format!("slack-core-raw-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let r = start_with(Shared::plain(), slack_store::Store::open(&path).unwrap()).await;
@@ -409,7 +424,11 @@ async fn button_of_a_normal_message_cannot_be_pressed_and_is_not_cached() {
         .await;
     let shown = controls(v.messages.last().unwrap());
     assert_eq!(shown.len(), 2);
-    assert!(shown.iter().all(|c| c.press.is_none() && !c.enabled()));
+    assert!(
+        shown
+            .iter()
+            .all(|c| c.press.is_none() && !c.control.enabled)
+    );
     r.settle().await;
     assert!(r.s.presses.lock().unwrap().is_empty());
     let cached = slack_store::Store::open(&path)
@@ -417,10 +436,7 @@ async fn button_of_a_normal_message_cannot_be_pressed_and_is_not_cached() {
         .latest_messages("C1", 1)
         .unwrap();
     let cached = serde_json::to_string(&(&cached[0].blocks, &cached[0].attachments)).unwrap();
-    assert!(
-        cached.contains("Approve") && !cached.contains("raw-marker"),
-        "{cached}"
-    );
+    assert_eq!(cached.matches("raw-marker").count(), 2, "{cached}");
     let _ = std::fs::remove_file(&path);
 }
 
@@ -473,7 +489,7 @@ async fn plain_text_with_emoji_off_keeps_its_codes() {
     };
     assert_eq!(words(context), ":fire: context");
     assert_eq!(words(title.as_ref().unwrap()), ":fire: image");
-    let labels = [&c[0].label, &c[1].label, &c[3].label];
+    let labels = [0, 1, 3].map(|i| c[i].control.label.as_str());
     assert_eq!(labels, [":fire: button", ":fire: select", ":fire: date"]);
-    assert!(matches!(&c[2].kind, ControlKind::Overflow(o) if o[0].label == ":fire: option"));
+    assert_eq!(c[2].control.groups[0].options[0].name, ":fire: option");
 }

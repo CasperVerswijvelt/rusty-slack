@@ -7,8 +7,8 @@
 use slack_api::{
     AuthTest, Bookmark, CompletedUpload, Conversation, ConversationCounts,
     ConversationKind as ConvKind, Counts, Event, GatewayEvent, HistoryPage, Message, PinnedItem,
-    PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand, Team, ThreadCounts, UploadSlot,
-    User, UserBoot,
+    PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand, SubmitReply, Team, ThreadCounts,
+    UploadSlot, User, UserBoot, View, ViewClose, ViewSubmit,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -20,157 +20,18 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 mod builders;
 pub use builders::*;
+mod dialogs;
+pub use dialogs::*;
 mod run;
 pub use run::*;
+mod shared;
+pub use shared::*;
 
 pub const ME: &str = "U0";
 pub const T1: &str = "1700000100.000000";
 pub const T2: &str = "1700000200.000000";
 pub const T3: &str = "1700000300.000000";
 pub const T4: &str = "1700000400.000000";
-
-#[derive(Default)]
-pub struct Shared {
-    /// The messages every conversation's history holds (their `pinned_to` as set).
-    pub history: Mutex<Vec<Message>>,
-    pub pins: Mutex<Vec<PinnedItem>>,
-    pub pins_calls: AtomicUsize,
-    /// `pins_list` waits for `list_release` while set.
-    pub list_hold: AtomicBool,
-    pub list_release: Notify,
-    /// (pinned, ts) of each `pins.add` and `pins.remove`.
-    pub pin_writes: Mutex<Vec<(bool, String)>>,
-    pub pin_hold: AtomicBool,
-    pub pin_release: Notify,
-    pub pin_fail: AtomicBool,
-    pub bookmarks: Mutex<Vec<Bookmark>>,
-    pub bookmark_calls: AtomicUsize,
-    /// (channel, title, link) of each `bookmarks.add`.
-    pub bookmark_writes: Mutex<Vec<(String, String, String)>>,
-    pub add_hold: AtomicBool,
-    pub add_release: Notify,
-    pub add_fail: AtomicBool,
-    /// What `users.prefs.get` answers; `None` is unsupported. `prefs_calls` counts the calls.
-    pub prefs: Mutex<Option<serde_json::Map<String, serde_json::Value>>>,
-    pub prefs_calls: AtomicUsize,
-    /// The error code `chat.shareMessage` answers with; `None` shares.
-    pub share_error: Mutex<Option<&'static str>>,
-    /// (channel, ts, destination, note) of each `chat.shareMessage`.
-    pub shares: Mutex<Vec<(String, String, String, String)>>,
-    /// `chat.postMessage` works while set; (channel, text) of each post.
-    pub post_ok: AtomicBool,
-    pub posts: Mutex<Vec<(String, String)>>,
-    /// C1 has unread messages while set.
-    pub unread: AtomicBool,
-    /// What `chat.scheduledMessages.list` holds, `sched_page` per page (0: one page).
-    pub scheduled: Mutex<Vec<ScheduledMessage>>,
-    pub sched_page: AtomicUsize,
-    /// Each scheduled call in order: `list`, `schedule <channel> <text>`, `delete <id>`.
-    pub sched_log: Mutex<Vec<String>>,
-    /// The thread of each `chat.scheduleMessage` call, in order.
-    pub sched_threads: Mutex<Vec<Option<String>>>,
-    /// The error code `chat.scheduleMessage` answers with; `None` schedules.
-    pub sched_error: Mutex<Option<&'static str>>,
-    pub sched_delete_fail: AtomicBool,
-    /// While set, a schedule of blocks waits for `sched_release`.
-    pub sched_hold: AtomicBool,
-    pub sched_release: Notify,
-    /// Each `chat.postMessage` of blocks (`post_ok` and `post_hold` apply as for text).
-    pub block_posts: Mutex<Vec<BlockPost>>,
-    /// The GIFs of each `block_posts` entry that had some.
-    pub gif_posts: Mutex<Vec<Vec<Gif>>>,
-    /// What the GIF picker finds for any query; `None` fails. `gif_calls` has the queries.
-    pub gifs: Mutex<Option<Vec<Gif>>>,
-    pub gif_calls: Mutex<Vec<String>>,
-    /// The workspace has the GIF picker off.
-    pub gifs_off: AtomicBool,
-    /// While set, a post of blocks waits for `post_release`.
-    pub post_hold: AtomicBool,
-    pub post_release: Notify,
-    /// (channel, ts, blocks) of each `chat.update` of blocks; `update_fail` refuses them.
-    pub block_updates: Mutex<Vec<(String, String, Vec<RichTextBlock>)>>,
-    pub update_fail: AtomicBool,
-    /// One per coming `chat.update` of blocks: it waits for its verdict, `false` refuses it.
-    pub update_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
-    /// The same for each coming `conversations.history` and `.replies`: it waits.
-    pub history_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
-    /// The same for each coming `chat.delete`.
-    pub delete_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
-    /// `auth.test` fails: the sync never learns who is signed in.
-    pub auth_fail: AtomicBool,
-    /// (channel, blocks, thread) of each `chat.scheduleMessage` of blocks, answered without
-    /// text as Slack may.
-    pub sched_blocks: Mutex<Vec<SchedBlocks>>,
-    /// (channel, initial_comment) of each `files.completeUploadExternal`; `complete_fail`
-    /// refuses them.
-    pub completed: Mutex<Vec<(String, Option<String>)>>,
-    pub complete_fail: AtomicBool,
-    /// What `usergroups.list` answers.
-    pub groups: Mutex<Vec<slack_api::UserGroup>>,
-    /// What edge `users/search` answers; `None` is unsupported. `edge_calls` has (scope,
-    /// query, channel) of each call.
-    pub edge_users: Mutex<Option<Vec<User>>>,
-    pub edge_calls: Mutex<Vec<(String, String, Option<String>)>>,
-    /// What `client.appCommands` answers; `None` is unsupported.
-    pub commands: Mutex<Option<Vec<SlashCommand>>>,
-    /// Each `chat.command`, and what it answers: an error code, else the response text.
-    pub command_calls: Mutex<Vec<CommandCall>>,
-    pub command_error: Mutex<Option<&'static str>>,
-    /// `users.profile.set` of a status fails.
-    pub status_fail: AtomicBool,
-    /// Each `blocks.actions`.
-    pub presses: Mutex<Vec<slack_api::ButtonPress>>,
-    /// Held: a press waits for its answer.
-    pub press_gate: tokio::sync::Mutex<()>,
-    /// A press fails with this code (`invalid_auth` is a dead session).
-    pub press_error: Mutex<Option<&'static str>>,
-    /// `bots.info` never answers.
-    pub bot_hangs: std::sync::atomic::AtomicBool,
-    pub command_response: Mutex<Option<String>>,
-    /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
-    /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
-    pub calls: Mutex<Vec<String>>,
-    /// (text, emoji, expiration) of each status write.
-    pub status_calls: Mutex<Vec<(String, String, i64)>>,
-}
-
-/// One `chat.command`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CommandCall {
-    pub channel: String,
-    pub command: String,
-    pub disp: String,
-    pub args: Option<Vec<RichTextBlock>>,
-    pub thread_ts: Option<String>,
-    pub client_token: String,
-}
-
-/// (channel, blocks, thread) of one `chat.scheduleMessage` of blocks.
-pub type SchedBlocks = (String, Vec<RichTextBlock>, Option<String>);
-
-/// One `chat.postMessage` of blocks.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BlockPost {
-    pub channel: String,
-    pub blocks: Vec<RichTextBlock>,
-    pub client_msg_id: String,
-    pub thread_ts: Option<String>,
-    pub broadcast: bool,
-}
-
-impl Shared {
-    /// T1 and T3 by U1 (Ann), T2 and T4 by U2 (Bob); none pinned.
-    pub fn plain() -> Shared {
-        let s = Shared::default();
-        *s.history.lock().unwrap() = vec![
-            msg(T1, "U1", &[]),
-            msg(T2, "U2", &[]),
-            msg(T3, "U1", &[]),
-            msg(T4, "U2", &[]),
-        ];
-        s
-    }
-}
 
 struct Fake {
     s: Arc<Shared>,
@@ -634,6 +495,7 @@ impl SlackSource for Fake {
             query.into(),
             channel.map(Into::into),
         ));
+        self.pressed().await?;
         self.s
             .edge_users
             .lock()
@@ -706,14 +568,56 @@ impl SlackSource for Fake {
             image: Some("https://media.example/icon.png".into()),
         })
     }
-    async fn press_button(&self, press: &slack_api::ButtonPress) -> slack_api::Result<()> {
+    async fn block_action(&self, press: &slack_api::BlockAction) -> slack_api::Result<()> {
         self.s.presses.lock().unwrap().push(press.clone());
-        drop(self.s.press_gate.lock().await);
-        match *self.s.press_error.lock().unwrap() {
-            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
-            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
-            None => Ok(()),
+        self.pressed().await
+    }
+    async fn attachment_action(
+        &self,
+        press: &slack_api::AttachmentAction,
+    ) -> slack_api::Result<()> {
+        self.s.legacy_presses.lock().unwrap().push(press.clone());
+        self.pressed().await
+    }
+    async fn block_suggestions(
+        &self,
+        s: &slack_api::BlockSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.suggest(&s.query.0).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        s: &slack_api::AttachmentSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        let payload: serde_json::Value = serde_json::from_str(&s.payload.0).unwrap();
+        self.suggest(payload["value"].as_str().unwrap()).await
+    }
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+    ) -> slack_api::Result<slack_api::ChannelsPage> {
+        let channels = self.s.browse.lock().unwrap().clone();
+        if channels.is_empty() {
+            return Err(slack_api::Error::Unsupported);
         }
+        Ok(slack_api::ChannelsPage {
+            channels,
+            next_cursor: None,
+        })
+    }
+    fn app_actions(&self) -> bool {
+        self.s.app_actions.load(Ordering::SeqCst)
+    }
+    async fn view_get(&self, id: &str) -> slack_api::Result<View> {
+        self.s.views.get(id).await
+    }
+    async fn view_submit(&self, s: &ViewSubmit) -> slack_api::Result<SubmitReply> {
+        self.s.views.submit(s).await
+    }
+    async fn view_close(&self, c: &ViewClose) -> slack_api::Result<()> {
+        self.s.views.closed.lock().unwrap().push(c.clone());
+        Ok(())
     }
     async fn chat_command(
         &self,
@@ -755,6 +659,28 @@ impl SlackSource for Fake {
 impl Fake {
     fn log(&self, call: String) {
         self.s.calls.lock().unwrap().push(call);
+    }
+
+    async fn suggest(&self, query: &str) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.s.suggest_calls.lock().unwrap().push(query.into());
+        let gate = self.s.suggest_gates.lock().unwrap().pop_front();
+        if let Some(gate) = gate
+            && gate.await == Ok(false)
+        {
+            return Err(refused());
+        }
+        self.pressed().await?;
+        Ok(suggested(query))
+    }
+
+    async fn pressed(&self) -> slack_api::Result<()> {
+        drop(self.s.press_gate.lock().await);
+        match *self.s.press_error.lock().unwrap() {
+            Some("invalid_auth") => Err(slack_api::Error::InvalidAuth),
+            Some("stalled") => Err(slack_api::Error::Stalled),
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
     }
 
     async fn pin_write(&self, pinned: bool, ts: &str) -> slack_api::Result<()> {

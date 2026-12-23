@@ -179,7 +179,7 @@ pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
     let at = s.day_jump.calendar_at.as_deref()?;
     let today = value(s.today);
     let mut picker = DatePicker::new(&s.day_jump.calendar)
-        .first_day_of_week(first_weekday(system_locale().as_deref()))
+        .first_day_of_week(week_start())
         .key("day-calendar")
         .label("Jump to a date")
         .today(today)
@@ -211,6 +211,11 @@ pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
     ))
 }
 
+/// The calendar's first column here.
+pub(super) fn week_start() -> Weekday {
+    first_weekday(system_locale().as_deref())
+}
+
 /// The locale tag of the process environment, as POSIX ranks it. Empty on a macOS app started
 /// from the Finder: the calendar then starts on Monday.
 fn system_locale() -> Option<String> {
@@ -229,7 +234,7 @@ fn first_weekday(locale: Option<&str>) -> Weekday {
 }
 
 /// The calendar's colours from the app's theme (the kit's own are Rune's neutral ones).
-fn kit(t: &Theme, dark: bool) -> Kit {
+pub(super) fn kit(t: &Theme, dark: bool) -> Kit {
     let base = Kit::neutral(dark);
     let c = rune_kit::Palette {
         bg_base: t.popup_bg,
@@ -248,11 +253,11 @@ fn kit(t: &Theme, dark: bool) -> Kit {
     Kit { c, ..base }
 }
 
-fn value(d: NaiveDate) -> DateValue {
+pub(super) fn value(d: NaiveDate) -> DateValue {
     DateValue::new(d.year(), d.month() as u8, d.day() as u8).expect("a calendar date")
 }
 
-fn date(d: DateValue) -> Option<NaiveDate> {
+pub(super) fn date(d: DateValue) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(d.year(), u32::from(d.month()), u32::from(d.day()))
 }
 

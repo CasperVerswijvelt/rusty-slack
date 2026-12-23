@@ -306,22 +306,16 @@ async fn message_changed_updates_row() {
 #[tokio::test(start_paused = true)]
 async fn edit_replaces_or_removes_controls() {
     let actions = |label: &str| slack_api::Block::Actions {
-        block_id: None,
-        elements: vec![slack_api::Element::Button {
-            action_id: None,
-            text: label.into(),
-            value: None,
-            url: None,
-            style: None,
-            confirm: None,
-            raw: None,
-        }],
+        elements: vec![slack_api::Element::from_value(
+            &serde_json::json!({"type": "button", "text": label}),
+            None,
+        )],
     };
     let labels = |v: &ViewState| -> Vec<String> {
         let blocks = v.messages[0].blocks.iter();
         blocks
             .flat_map(|b| match b {
-                BlockRow::Actions(c) => c.iter().map(|c| c.label.clone()).collect(),
+                BlockRow::Actions(c) => c.iter().map(|c| c.control.label.clone()).collect(),
                 _ => Vec::new(),
             })
             .collect()
@@ -419,6 +413,38 @@ async fn message_replied_keeps_files() {
     r.settle().await;
     let check = Store::open(&path).unwrap();
     assert_eq!(check.latest_messages("C1", 10).unwrap()[0].files.len(), 1);
+    drop(r);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// An edit names the bot's team and workflow step, which a press sends; one without them keeps
+/// the known ones.
+#[tokio::test(start_paused = true)]
+async fn an_edit_updates_and_keeps_the_bots_team() {
+    let (r, path) = with_file("bot-team").await;
+    for (text, team, step, want) in [
+        ("two", Some("T1"), Some("Fx1"), ("T1", "Fx1")),
+        ("three", None, None, ("T1", "Fx1")),
+        ("four", Some("T2"), None, ("T2", "Fx1")),
+    ] {
+        let mut m = msg(A, "U1", text);
+        m.bot_id = Some("B1".into());
+        m.bot_team_id = team.map(Into::into);
+        m.function_execution_id = step.map(Into::into);
+        r.event(Event::MessageChanged {
+            channel: "C1".into(),
+            message: m,
+        });
+        r.settle().await;
+        let stored = Store::open(&path).unwrap().latest_messages("C1", 10);
+        let stored = stored.unwrap().remove(0);
+        let bot = stored.bot.unwrap();
+        let known = (bot.team_id.as_deref(), bot.function_execution_id.as_deref());
+        assert_eq!(
+            (stored.text.as_str(), known),
+            (text, (Some(want.0), Some(want.1)))
+        );
+    }
     drop(r);
     let _ = std::fs::remove_file(&path);
 }

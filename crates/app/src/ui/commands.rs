@@ -4,7 +4,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 18;
+const MODAL_KINDS: usize = 19;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -306,7 +306,11 @@ impl State {
 
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
     pub fn overlay_open(&self) -> bool {
-        self.menu.is_some() || self.picker.is_some() || self.modal_open()
+        self.menu.is_some()
+            || self.control_popover.is_some()
+            || self.app_picker.open.is_some()
+            || self.picker.is_some()
+            || self.modal_open()
     }
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
@@ -323,6 +327,7 @@ impl State {
             self.confirm_delete.is_some(),
             self.confirm_section.is_some(),
             self.confirm_scheduled.is_some(),
+            self.confirm_use.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),

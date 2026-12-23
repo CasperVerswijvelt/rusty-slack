@@ -2,9 +2,10 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CommandReply,
-    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage,
-    FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget, PeoplePage, PinnedItem,
+    ActivityEntry, ActivityPage, AttachmentAction, AttachmentSuggestions, AuthTest, BlockAction,
+    BlockSuggestions, Bookmark, ChannelInfo, ChannelsPage, CommandReply, CompletedUpload,
+    ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage, FilesShare, Gif,
+    HistoryPage, Media, MediaError, Message, NotifyTarget, OptionGroup, PeoplePage, PinnedItem,
     PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage,
     SearchPage, SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User, UserBoot,
     UserGroup,
@@ -595,11 +596,48 @@ pub trait SlackSource: Send + Sync {
     fn bot_info(&self, _bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `blocks.actions` (web-only): a button of an ephemeral message.
-    fn press_button(
+    /// Whether the controls of app messages can be used.
+    fn app_actions(&self) -> bool {
+        crate::sync::APP_ACTIONS_AVAILABLE
+    }
+    /// `blocks.actions` (web-only): a use of a control, sent once.
+    fn block_action(&self, _action: &BlockAction) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `blocks.suggestions` (web-only): an external menu's options.
+    fn block_suggestions(
         &self,
-        _press: &slack_api::ButtonPress,
+        _search: &BlockSuggestions,
+    ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.attachmentAction` (web-only): a use of a legacy control, sent once.
+    fn attachment_action(
+        &self,
+        _action: &AttachmentAction,
     ) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `chat.attachmentSuggestion` (web-only): a legacy external menu's options.
+    fn attachment_suggestions(
+        &self,
+        _search: &AttachmentSuggestions,
+    ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `views.get` (web-only): an app dialog.
+    fn view_get(&self, _id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `views.submit` (web-only), sent once.
+    fn view_submit(
+        &self,
+        _submit: &slack_api::ViewSubmit,
+    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `views.close` (web-only), sent once.
+    fn view_close(&self, _close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// The slash command list (`client.appCommands`, else `commands.list`), by name.
@@ -644,6 +682,10 @@ pub trait SlackSource: Send + Sync {
     }
     /// Demo only: simulated events run (D23).
     fn demo_live(&self) -> bool {
+        false
+    }
+    /// Demo only: some ids open a dialog of an invented app (`demo/dialogs.rs`).
+    fn demo_dialogs(&self) -> bool {
         false
     }
     /// Demo only: the gap between simulated events. The default is the main demo profile's.

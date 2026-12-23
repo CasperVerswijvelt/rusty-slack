@@ -235,6 +235,22 @@ pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>) -> PersonRo
     }
 }
 
+/// How well `names` fit `q` (trimmed, lower case): 0 when one starts with it, 1 when a word of
+/// one does, 2 when one holds it, `None` when none does.
+pub(crate) fn name_rank<'a>(names: impl IntoIterator<Item = &'a str>, q: &str) -> Option<u8> {
+    let rank = |n: &str| {
+        let n = n.to_lowercase();
+        if n.starts_with(q) {
+            Some(0)
+        } else if n.split([' ', '-', '_', '.']).any(|w| w.starts_with(q)) {
+            Some(1)
+        } else {
+            n.contains(q).then_some(2)
+        }
+    };
+    names.into_iter().filter_map(rank).min()
+}
+
 /// People of `users` matching `query` by handle, display name or real name, without bots,
 /// deleted accounts and `me`: a name starting with the query first, then a word of a name
 /// starting with it, then the rest; by shown name within each. At most [`PEOPLE_LIMIT`]. A
@@ -248,20 +264,9 @@ pub(crate) fn match_people<'a>(
     if q.is_empty() {
         return Vec::new();
     }
-    let rank = |u: &UserRecord| -> Option<u8> {
-        let names = [&u.display_name, &u.real_name, &u.name].map(|n| n.to_lowercase());
-        if names.iter().any(|n| n.starts_with(&q)) {
-            Some(0)
-        } else if names
-            .iter()
-            .any(|n| n.split([' ', '-', '_', '.']).any(|w| w.starts_with(&q)))
-        {
-            Some(1)
-        } else if names.iter().any(|n| n.contains(&q)) {
-            Some(2)
-        } else {
-            None
-        }
+    let rank = |u: &UserRecord| {
+        let names = [&u.display_name, &u.real_name, &u.name];
+        name_rank(names.into_iter().map(String::as_str), &q)
     };
     let mut hits: Vec<(u8, String, &UserRecord)> = users
         .into_iter()

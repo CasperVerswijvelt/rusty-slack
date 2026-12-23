@@ -1,8 +1,10 @@
+use slack_core::interact::control::{Control, Kind};
 use slack_core::*;
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    BotRecord, ContextElementRecord, ElementOptionRecord, ElementRecord, ElementValue,
-    MessageRecord,
+    BotRecord, ButtonRecord, ContextElementRecord, ControlRecord, ElementOptionRecord,
+    ElementRecord, ElementValue, MessageRecord, OverflowRecord, PicksRecord, SelectRecord,
+    SelectSourceRecord,
 };
 
 struct Names;
@@ -64,6 +66,7 @@ fn bot_message_has_its_avatar_and_badge() {
         m.bot = Some(BotRecord {
             emoji: emoji.map(str::to_string),
             image: image.map(str::to_string),
+            ..BotRecord::default()
         });
         row(&m, None)
     };
@@ -402,29 +405,54 @@ fn empty_and_unknown_blocks_are_skipped() {
 }
 
 fn button(text: &str, url: Option<&str>) -> ElementRecord {
-    ElementRecord::Button {
-        action_id: Some("a".into()),
+    ElementRecord::Button(ButtonRecord {
+        info: ControlRecord::default(),
         text: text.into(),
         value: Some(ElementValue("s3cret".into())),
         url: url.map(str::to_string),
         style: Some("danger".into()),
-        confirm: None,
+    })
+}
+
+fn option(text: &str, url: Option<&str>) -> ElementOptionRecord {
+    ElementOptionRecord {
+        text: text.into(),
+        description: None,
+        value: None,
+        url: url.map(str::to_string),
+        raw: ElementValue("{}".into()),
     }
+}
+
+fn overflow(options: Vec<ElementOptionRecord>) -> ElementRecord {
+    ElementRecord::Overflow(OverflowRecord {
+        info: ControlRecord::default(),
+        options,
+    })
+}
+
+fn select(placeholder: &str, initial: Option<ElementOptionRecord>) -> ElementRecord {
+    ElementRecord::Select(Box::new(SelectRecord {
+        info: ControlRecord::default(),
+        multi: false,
+        max_selected: None,
+        source: SelectSourceRecord::Static,
+        placeholder: Some(placeholder.into()),
+        groups: vec![],
+        initial: PicksRecord::Options(initial.into_iter().collect()),
+    }))
 }
 
 fn actions(elements: Vec<ElementRecord>) -> BlockRecord {
-    BlockRecord::Actions {
-        block_id: None,
-        elements,
-    }
+    BlockRecord::Actions { elements }
 }
 
 /// The controls drawn for `elements`.
-fn controls(elements: Vec<ElementRecord>) -> Vec<ControlRow> {
+fn controls(elements: Vec<ElementRecord>) -> Vec<Control> {
     let mut m = msg("alert");
     m.blocks = vec![actions(elements)];
     match row(&m, None).blocks.remove(0) {
-        BlockRow::Actions(c) => c,
+        BlockRow::Actions(c) => c.into_iter().map(|c| *c.control).collect(),
         b => panic!("{b:?}"),
     }
 }
@@ -441,19 +469,14 @@ fn link_button_carries_its_target() {
         button("Silence", None),
     ]);
     assert_eq!(c[0].label, "Runbook");
-    assert_eq!(c[0].kind, ControlKind::Button);
+    assert_eq!(c[0].kind, Kind::Button);
     assert_eq!(c[0].style, ControlStyle::Danger);
     assert_eq!(c[0].link.as_deref(), Some("https://example.com/runbook"));
     assert_eq!(c[1].link.as_deref(), Some("mailto:ops@example.com"));
     // Nothing is sent, so a button without a link is disabled.
-    assert!(c[0].enabled() && !c[2].enabled());
+    assert!(c[0].enabled && !c[2].enabled);
 
     // A section's button, and menus: an overflow opens when one of its options is a link.
-    let option = |text: &str, url: Option<&str>| ElementOptionRecord {
-        text: text.into(),
-        value: None,
-        url: url.map(str::to_string),
-    };
     let mut m = msg("alert");
     m.blocks = vec![BlockRecord::Section {
         text: Some(mrkdwn("CPU is high")),
@@ -462,68 +485,40 @@ fn link_button_carries_its_target() {
         accessory: Some(button("Open", Some("https://example.com/a"))),
     }];
     assert!(matches!(&row(&m, None).blocks[0],
-        BlockRow::Section { accessory: Some(c), .. } if c.enabled()));
-    let overflow = |options| ElementRecord::Overflow {
-        action_id: None,
-        options,
-        confirm: None,
-    };
+        BlockRow::Section { accessory: Some(c), .. } if c.control.enabled));
     let c = controls(vec![
         overflow(vec![
             option("Mute", None),
             option("Dashboard", Some("https://example.com/d")),
         ]),
         overflow(vec![option("Mute", None)]),
-        ElementRecord::StaticSelect {
-            action_id: None,
-            placeholder: Some("Severity".into()),
-            options: vec![option("High", None)],
-            initial: Some(option("High", None)),
-            confirm: None,
-        },
+        select("Severity", Some(option("High", None))),
         ElementRecord::Unsupported {
             label: "Pick a date".into(),
         },
     ]);
-    let ControlKind::Overflow(items) = &c[0].kind else {
-        panic!("overflow")
-    };
+    assert_eq!(c[0].kind, Kind::Overflow);
+    let items = &c[0].groups[0].options;
     assert_eq!(items[0].link, None);
     assert_eq!(items[1].link.as_deref(), Some("https://example.com/d"));
-    let enabled: Vec<bool> = c.iter().map(ControlRow::enabled).collect();
+    let enabled: Vec<bool> = c.iter().map(|c| c.enabled).collect();
     assert_eq!(enabled, [true, false, false, false]);
-    assert_eq!(c[2].label, "High");
+    assert_eq!(c[2].shown(), "High");
     assert_eq!(c[3].label, "Pick a date");
 }
 
 #[test]
 fn emoji_codes_resolve_in_labels_and_plain_text() {
-    let option = |text: &str| ElementOptionRecord {
-        text: text.into(),
-        value: None,
-        url: None,
-    };
-    let select = |initial| ElementRecord::StaticSelect {
-        action_id: None,
-        placeholder: Some(":eyes: Pick".into()),
-        options: vec![],
-        initial,
-        confirm: None,
-    };
     let c = controls(vec![
         button(":white_check_mark: Approve", None),
         button(":+1::skin-tone-2: at 10:30:00", None),
         // A label is a string: a custom emoji, an image, stays its code.
         button(":shipit: Ship", None),
-        select(None),
-        select(Some(option(":fire: High"))),
-        ElementRecord::Overflow {
-            action_id: None,
-            options: vec![option(":wave: Hi")],
-            confirm: None,
-        },
+        select(":eyes: Pick", None),
+        select(":eyes: Pick", Some(option(":fire: High", None))),
+        overflow(vec![option(":wave: Hi", None)]),
     ]);
-    let labels: Vec<&str> = c.iter().map(|c| c.label.as_str()).collect();
+    let labels: Vec<String> = c.iter().map(Control::shown).collect();
     assert_eq!(
         labels[..5],
         [
@@ -534,7 +529,7 @@ fn emoji_codes_resolve_in_labels_and_plain_text() {
             "\u{1f525} High",
         ]
     );
-    assert!(matches!(&c[5].kind, ControlKind::Overflow(o) if o[0].label == "\u{1f44b} Hi"));
+    assert_eq!(c[5].groups[0].options[0].name, "\u{1f44b} Hi");
 
     let mut m = msg("");
     m.blocks = vec![
@@ -578,10 +573,7 @@ fn unsafe_link_scheme_is_refused() {
         "example.com/no-scheme",
         "https://",
     ] {
-        assert!(
-            !controls(vec![button("x", Some(url))])[0].enabled(),
-            "{url}"
-        );
+        assert!(!controls(vec![button("x", Some(url))])[0].enabled, "{url}");
     }
     // The scheme is read from the parsed URL, and the parsed URL is what opens.
     let c = controls(vec![button("x", Some(" HTTPS://Example.com/a"))]);
