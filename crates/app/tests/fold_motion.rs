@@ -349,6 +349,30 @@ fn a_thread_list_that_returns_mid_fade_stays_scrolled_up() {
     assert_kept(&f, h0 - f[f.len() - 1][3], true, "after a return mid-fade");
 }
 
+/// The thread's first message, which shares its list row with the "N replies" line, eases as
+/// fast as any other.
+#[test]
+fn the_root_of_a_thread_eases_like_the_rest() {
+    let mut rt = demo_runtime();
+    thread_images(&mut rt, true);
+    let rows = &rt.state.view_state().thread.as_ref().unwrap().rows;
+    let (root, reply) = (rows[0].ts.clone(), format!("thread-{}", rows[1].ts));
+    let list = format!("thread-list-{root}");
+    rt.update(|_, tx| tx.scroll_to_instant(list.as_str(), 0.0, 0.0));
+    rt.settle_all();
+    settle(&mut rt);
+    let (row, caret) = (format!("thread-{root}"), format!("fold-file-{root}-files"));
+    let f = fold(&mut rt, &caret, &row, &row, Some(&reply));
+    let (from, to) = (f[0][1], f[f.len() - 1][1]);
+    assert!(from - to > 50.0, "the reply moves up: {from} to {to}");
+    let mid = |r: &&[f32; 5]| from - r[1] > 1.0 && r[1] - to > 1.0;
+    assert!(f.iter().filter(mid).count() >= 4, "it eases: {f:?}");
+    assert!(
+        f[20][1] - to < 2.0,
+        "it is done in a third of a second: {f:?}"
+    );
+}
+
 /// Scrolls the message list until row `k` starts `y` below its top. Rows that come into view on
 /// the way take their real height, so one scroll can land beside it.
 fn place(rt: &mut Runtime<State>, k: &str, y: f32) {
