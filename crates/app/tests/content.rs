@@ -119,6 +119,41 @@ fn hide_button_only_on_own_unfurl() {
     );
 }
 
+/// A title that fills its line, on the first line of your own card: the caret sits in the card's
+/// top right corner, the X in its top left one.
+#[test]
+fn the_caret_of_a_card_stays_clear_of_the_remove_x() {
+    let title = "A long title ".repeat(12);
+    let mut plain = card(1, AttachmentKind::Unfurl);
+    plain.service = None;
+    plain.title = Some((title.clone(), None));
+    let mut with_block = plain.clone();
+    with_block.title = None;
+    with_block.image = None;
+    with_block.text = Vec::new();
+    let mut image = block_image("demo:image-square");
+    if let BlockRow::Image { title: t, .. } = &mut image {
+        *t = Some(vec![Span::Text {
+            text: title,
+            style: TextStyle::default(),
+        }]);
+    }
+    with_block.blocks = vec![image];
+    for mut a in [plain, with_block] {
+        a.can_hide = true;
+        let (rt, ts) = runtime(vec![vec![a]]);
+        let caret = info(&rt, &keys(&rt, "fold-")[0]).unwrap().rect;
+        let x = info(&rt, &format!("hide-unfurl-{}-1", ts[0])).unwrap().rect;
+        let card = info(&rt, &format!("attachment-{}-1", ts[0])).unwrap().rect;
+        assert!(
+            card[0] + card[2] - caret[0] - caret[2] < 40.0,
+            "the title fills its line"
+        );
+        let apart = caret[0] >= x[0] + x[2] || caret[0] + caret[2] <= x[0];
+        assert!(apart, "{caret:?} under {x:?}");
+    }
+}
+
 #[test]
 fn forward_card_view_message_jumps() {
     let (mut rt, ts) = runtime(vec![vec![forward(Some("C1"))], vec![forward(None)]]);
