@@ -78,6 +78,11 @@ pub fn parse(doc: &Doc) -> Option<SlashInput> {
     })
 }
 
+/// The ordinary message that running `doc` as a command posts ([`SlashAction::PostDoc`]).
+pub(crate) fn posted_doc(doc: &Doc) -> Option<Doc> {
+    builtins::posted(&parse(doc)?)
+}
+
 /// Whether sending `doc` runs a command (the app sends [`crate::Command::RunSlash`] then).
 pub fn is_slash_command(doc: &Doc) -> bool {
     parse(doc).is_some()

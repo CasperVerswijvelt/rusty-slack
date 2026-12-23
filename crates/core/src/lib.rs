@@ -160,7 +160,7 @@ pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
-pub use send_check::{ASK_ABOVE, Audience, BroadcastAsk, Sending};
+pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::{Gif, Presence};
 pub use slash::{

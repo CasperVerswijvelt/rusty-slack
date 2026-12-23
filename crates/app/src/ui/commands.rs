@@ -1,6 +1,5 @@
 //! Commands to `Core` and the UI state around them: composers, drafts, settings, threads.
 
-use super::broadcast_confirm::Waiting;
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
 use slack_core::Sending;
@@ -161,16 +160,13 @@ impl State {
             _ => {}
         }
         let slash = !has_files && slack_core::is_slash_command(&doc);
-        if !slash {
-            let how = if pane == Pane::Thread && !self.thread_broadcast {
-                Sending::ThreadReply
-            } else {
-                Sending::Message
-            };
-            let waiting = Waiting::Composer(id.clone());
-            if self.ask_broadcast(pane, waiting, &channel, &doc, how) {
-                return;
-            }
+        let how = Sending {
+            thread: pane == Pane::Thread,
+            also_to_channel: self.thread_broadcast,
+            command: slash,
+        };
+        if self.ask_broadcast(pane, &id, &channel, &doc, how) {
+            return;
         }
         let edit = self.composer_mut(&id);
         let focused = edit.focused;
@@ -402,16 +398,6 @@ impl State {
             let mut edit = edit_from_doc(doc, &self.view.pill_names);
             edit.focused = true;
             self.composers.insert(id, edit);
-        }
-    }
-
-    /// Puts `doc` in the open inline edit field.
-    #[cfg(feature = "test-support")]
-    pub fn set_edit_doc(&mut self, doc: &Doc) {
-        let names = self.view.pill_names.clone();
-        if let Some(e) = &mut self.editing {
-            e.edit = edit_from_doc(doc, &names);
-            e.edit.focused = true;
         }
     }
 

@@ -66,9 +66,19 @@ pub(crate) struct NotifyCtx<'a> {
     pub dnd: bool,
 }
 
-/// Whether `text` names you, a group you are in, `@channel`, `@here` or `@everyone`.
-fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
-    mentions(text, ctx.me)
+/// Whether `text` names you or a group you are in, or `@channel`, `@here` or `@everyone`
+/// outside a thread reply, where Slack notifies nobody for them
+/// (slack.com/help/articles/202009646).
+fn mentions_you(text: &str, reply: bool, ctx: &NotifyCtx) -> bool {
+    let named = if reply {
+        text.split('<').skip(1).any(|t| {
+            let token = t.split(['>', '|']).next().unwrap_or("");
+            token.strip_prefix('@') == Some(ctx.me)
+        })
+    } else {
+        mentions(text, ctx.me)
+    };
+    named
         || text.split('<').skip(1).any(|t| {
             let token = t.split(['>', '|']).next().unwrap_or("");
             token.strip_prefix("!subteam^").is_some_and(|id| {
@@ -82,7 +92,7 @@ fn mentions_you(text: &str, ctx: &NotifyCtx) -> bool {
 /// A notification for `msg` of `ctx.conv` by its level (the conversation's, else the group DM
 /// or global one): Everything notifies every message (in a channel, thread replies only as
 /// Mentions does); Mentions notifies direct messages and messages naming you, your groups or a
-/// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
+/// broadcast (not in a thread reply), or holding a keyword (whole word, any case); Nothing never notifies, direct
 /// messages included (D10). Never your own, never the open conversation while the window has
 /// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
@@ -99,8 +109,10 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     let text = plain(&msg.text, ctx.names);
     let reply = msg.thread_ts.as_ref().is_some_and(|t| *t != msg.ts)
         && msg.subtype.as_deref() != Some("thread_broadcast");
-    let named =
-        || mentions_you(&msg.text, ctx) || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty();
+    let named = || {
+        mentions_you(&msg.text, reply, ctx)
+            || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty()
+    };
     let own = ctx.prefs.channels.get(&msg.channel).and_then(|c| c.desktop);
     let level = match ctx.prefs.level(&msg.channel, kind) {
         // Slack reads a conversation's own `nothing` as mentions; only the global one is silent.
@@ -305,6 +317,24 @@ mod tests {
             let n = run(&c, &msg("C1", "U1", t), true, None).unwrap();
             assert_eq!(n.title, "#general", "{t}");
         }
+    }
+
+    #[test]
+    fn a_broadcast_in_a_thread_reply_is_silent() {
+        let c = conv("C1", "general", ConversationKind::Channel);
+        let reply = |text| {
+            let mut m = msg("C1", "U1", text);
+            m.thread_ts = Some("5.000100".into());
+            m
+        };
+        for t in ["<!channel> all", "<!here>", "<!everyone|everyone> x"] {
+            assert!(run(&c, &reply(t), true, None).is_none(), "{t}");
+        }
+        assert!(run(&c, &reply("<!here> <@U0|me>"), true, None).is_some());
+        // Sent to the channel too, it notifies there.
+        let mut shared = reply("<!channel> all");
+        shared.subtype = Some("thread_broadcast".into());
+        assert!(run(&c, &shared, true, None).is_some());
     }
 
     #[test]

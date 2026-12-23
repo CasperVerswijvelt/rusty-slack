@@ -130,6 +130,21 @@ impl State {
                 self.focus_composer(e.pane);
             }
         }
+        // The box that waits for the broadcast confirm is gone: the confirm goes with it, and
+        // the box now in front gets the focus.
+        let box_gone = |p: &mut super::broadcast_confirm::PendingSend| {
+            pane_info(next, p.pane).is_none_or(|i| i.id != p.composer)
+        };
+        if self.confirm_broadcast.take_if(box_gone).is_some() {
+            let pane = if next.thread.is_some() {
+                Pane::Thread
+            } else {
+                Pane::Channel
+            };
+            if let Some(p) = pane_info(next, pane) {
+                self.composer_with(&p.id, next).focused = true;
+            }
+        }
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
             .msg_focus

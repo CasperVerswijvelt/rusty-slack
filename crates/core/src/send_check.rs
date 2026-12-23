@@ -3,8 +3,9 @@
 
 use crate::{Broadcast, Doc, DocBlock, Inline, ViewState};
 
-/// A channel with more people than this asks first.
-pub const ASK_ABOVE: u32 = 6;
+/// A channel with at least this many people asks first
+/// (slack.com/help/articles/202009646).
+pub const ASK_FROM: u32 = 6;
 
 /// A channel as a mention of everyone sees it. Direct and group messages have none.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -14,14 +15,15 @@ pub struct Audience {
     pub members: u32,
 }
 
-/// What is about to happen with the document.
-#[derive(Debug, Clone, Copy)]
-pub enum Sending<'a> {
-    Message,
-    /// A reply that stays in its thread.
-    ThreadReply,
-    /// A saved edit of the message that held this document: only a mention it adds asks.
-    Edit(&'a Doc),
+/// Where the document is being sent from.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sending {
+    /// From a thread's reply box.
+    pub thread: bool,
+    /// "Also send to channel" is checked there.
+    pub also_to_channel: bool,
+    /// It runs as a `/` command.
+    pub command: bool,
 }
 
 /// The question to ask.
@@ -49,50 +51,60 @@ fn mentions(doc: &Doc) -> Vec<Broadcast> {
         .collect()
 }
 
-fn ask(to: &Audience, doc: &Doc, how: Sending) -> Option<BroadcastAsk> {
-    if (1..=ASK_ABOVE).contains(&to.members) {
+/// The mention to ask about before `doc` goes out. A thread reply notifies nobody, so it only
+/// asks when it goes to the channel too, which a command never does.
+fn ask(to: &Audience, doc: &Doc, how: Sending) -> Option<Broadcast> {
+    if how.thread && (how.command || !how.also_to_channel) {
         return None;
     }
-    let mut found = mentions(doc);
-    if let Sending::Edit(old) = how {
-        let had = mentions(old);
-        found.retain(|b| !had.contains(b));
+    // 0 is an unknown count.
+    if (1..ASK_FROM).contains(&to.members) {
+        return None;
     }
+    // A command asks about the message it posts, when it posts one.
+    let posted;
+    let doc = if how.command {
+        posted = crate::slash::posted_doc(doc)?;
+        &posted
+    } else {
+        doc
+    };
+    let found = mentions(doc);
     // `@here` is the narrowest: any other one names the whole channel.
-    let widest = *found
+    found
         .iter()
         .find(|b| **b != Broadcast::Here)
-        .or_else(|| found.first())?;
+        .or_else(|| found.first())
+        .copied()
+}
+
+fn words(to: &Audience, mention: Broadcast) -> BroadcastAsk {
     let name = &to.name;
-    let (word, who) = match widest {
-        Broadcast::Here => ("@here", format!("the people in #{name} who are active now")),
-        Broadcast::Channel => ("@channel", format!("everyone in #{name}")),
-        Broadcast::Everyone => ("@everyone", format!("everyone in #{name}")),
-    };
-    let body = match how {
-        Sending::Message => format!("{word} notifies {who}."),
-        // slack.com/help/articles/202009646: no notification from a thread.
-        Sending::ThreadReply => {
-            format!("{word} is for {who}. Slack sends no notification for it from a thread.")
-        }
-        Sending::Edit(_) => format!("Your edit adds {word}, which is for {who}."),
+    let body = match mention {
+        Broadcast::Here => format!("@here notifies the people in #{name} who are active now."),
+        Broadcast::Channel => format!("@channel notifies everyone in #{name}."),
+        Broadcast::Everyone => format!("@everyone notifies everyone in #{name}."),
     };
     let title = match to.members {
         0 => format!("Send to #{name}?"),
         n => format!("Send to {n} people?"),
     };
-    Some(BroadcastAsk { title, body })
+    BroadcastAsk { title, body }
 }
 
 impl ViewState {
-    /// The question before `doc` goes to `conversation`, `None` when it goes at once.
-    pub fn broadcast_ask(
-        &self,
-        conversation: &str,
-        doc: &Doc,
-        how: Sending,
-    ) -> Option<BroadcastAsk> {
+    /// The mention to confirm before `doc` goes to `conversation`, `None` when it goes at once.
+    pub fn broadcast_ask(&self, conversation: &str, doc: &Doc, how: Sending) -> Option<Broadcast> {
         ask(self.audiences.get(conversation)?, doc, how)
+    }
+
+    /// The question's words, with the member count as known now.
+    pub fn broadcast_words(&self, conversation: &str, mention: Broadcast) -> BroadcastAsk {
+        let unknown = Audience::default();
+        words(
+            self.audiences.get(conversation).unwrap_or(&unknown),
+            mention,
+        )
     }
 }
 
@@ -117,28 +129,67 @@ mod tests {
         }
     }
 
+    /// `/word @channel`.
+    fn command(word: &str) -> Doc {
+        Doc {
+            blocks: vec![DocBlock::Paragraph(vec![
+                Inline::Text {
+                    text: format!("/{word} "),
+                    style: Style::default(),
+                },
+                Inline::Broadcast(Broadcast::Channel, Style::default()),
+            ])],
+        }
+    }
+
     #[test]
-    fn more_than_six_people_are_asked() {
+    fn six_people_or_more_are_asked() {
         let doc = mention(Broadcast::Channel);
-        assert_eq!(ask(&channel(1), &doc, Sending::Message), None);
-        assert_eq!(ask(&channel(6), &doc, Sending::Message), None);
-        let got = ask(&channel(7), &doc, Sending::Message).expect("7 people");
-        assert_eq!(got.title, "Send to 7 people?");
+        let how = Sending::default();
+        assert_eq!(ask(&channel(1), &doc, how), None);
+        assert_eq!(ask(&channel(5), &doc, how), None);
+        assert_eq!(ask(&channel(6), &doc, how), Some(Broadcast::Channel));
+        let got = words(&channel(6), Broadcast::Channel);
+        assert_eq!(got.title, "Send to 6 people?");
         assert_eq!(got.body, "@channel notifies everyone in #launch.");
     }
 
     #[test]
     fn an_unknown_count_asks_without_a_number() {
-        let got = ask(&channel(0), &mention(Broadcast::Here), Sending::Message).unwrap();
+        let doc = mention(Broadcast::Here);
+        assert!(ask(&channel(0), &doc, Sending::default()).is_some());
+        let got = words(&channel(0), Broadcast::Here);
         assert_eq!(got.title, "Send to #launch?");
         assert!(got.body.contains("active now"), "{}", got.body);
     }
 
     #[test]
-    fn a_thread_reply_asks_and_says_nobody_is_notified() {
+    fn a_thread_reply_asks_only_when_it_goes_to_the_channel_too() {
         let doc = mention(Broadcast::Everyone);
-        let got = ask(&channel(9), &doc, Sending::ThreadReply).unwrap();
-        assert!(got.body.contains("no notification"), "{}", got.body);
+        let mut how = Sending {
+            thread: true,
+            ..Sending::default()
+        };
+        assert_eq!(ask(&channel(9), &doc, how), None);
+        how.also_to_channel = true;
+        assert!(ask(&channel(9), &doc, how).is_some());
+    }
+
+    #[test]
+    fn a_command_asks_only_when_it_posts_the_mention_to_the_channel() {
+        let mut how = Sending {
+            command: true,
+            ..Sending::default()
+        };
+        assert_eq!(
+            ask(&channel(9), &command("shrug"), how),
+            Some(Broadcast::Channel)
+        );
+        assert_eq!(ask(&channel(9), &command("topic"), how), None);
+        // In a thread a command's message stays there, whatever the checkbox says.
+        how.thread = true;
+        how.also_to_channel = true;
+        assert_eq!(ask(&channel(9), &command("shrug"), how), None);
     }
 
     #[test]
@@ -155,7 +206,7 @@ mod tests {
                 }]),
             ],
         };
-        assert_eq!(ask(&channel(20), &doc, Sending::Message), None);
+        assert_eq!(ask(&channel(20), &doc, Sending::default()), None);
     }
 
     #[test]
@@ -174,17 +225,7 @@ mod tests {
                 },
             ],
         };
-        let got = ask(&channel(20), &doc, Sending::Message).unwrap();
-        assert!(got.body.starts_with("@channel "), "{}", got.body);
-    }
-
-    #[test]
-    fn an_edit_asks_only_for_a_mention_it_adds() {
-        let old = mention(Broadcast::Channel);
-        let plain = Doc::default();
-        assert_eq!(ask(&channel(20), &old, Sending::Edit(&old)), None);
-        assert!(ask(&channel(20), &old, Sending::Edit(&plain)).is_some());
-        let wider = mention(Broadcast::Here);
-        assert!(ask(&channel(20), &wider, Sending::Edit(&old)).is_some());
+        let got = ask(&channel(20), &doc, Sending::default());
+        assert_eq!(got, Some(Broadcast::Channel));
     }
 }

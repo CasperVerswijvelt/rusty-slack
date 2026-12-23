@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Broadcast, Command, Doc, DocBlock, Inline, Style};
+use slack_core::{Command, Doc};
 use std::sync::Arc;
 use support::{channel, count, demo_runtime, has_key, has_text, press, settle, type_text, wait};
 
@@ -20,10 +20,6 @@ fn audience(rt: &mut Runtime<State>, members: u32) {
 
 fn sends(rt: &Runtime<State>) -> usize {
     count(rt, |c| matches!(c, Command::SendDoc { .. }))
-}
-
-fn edits(rt: &Runtime<State>) -> usize {
-    count(rt, |c| matches!(c, Command::EditDoc { .. }))
 }
 
 fn asked(rt: &Runtime<State>) -> bool {
@@ -81,9 +77,9 @@ fn confirm_sends_once_also_on_a_double_enter() {
 }
 
 #[test]
-fn six_people_and_code_send_at_once() {
+fn five_people_and_code_send_at_once() {
     let mut rt = demo_runtime();
-    audience(&mut rt, 6);
+    audience(&mut rt, 5);
     type_mention(&mut rt);
     enter(&mut rt);
     assert!(!asked(&rt));
@@ -107,10 +103,35 @@ fn an_unknown_count_asks_without_a_number() {
 }
 
 #[test]
-fn a_thread_reply_asks_too() {
+fn the_count_that_arrives_shows_and_the_dialog_stays() {
     let mut rt = demo_runtime();
+    audience(&mut rt, 0);
+    type_mention(&mut rt);
+    enter(&mut rt);
+    audience(&mut rt, 12);
+    assert!(has_text(&rt, "Send to 12 people?"));
+    audience(&mut rt, 3);
+    assert!(asked(&rt) && has_text(&rt, "Send to 3 people?"));
+}
+
+#[test]
+fn shrug_asks_before_it_posts() {
+    let mut rt = demo_runtime();
+    audience(&mut rt, 12);
+    type_text(&mut rt, "/shrug ");
+    type_mention(&mut rt);
+    enter(&mut rt);
+    let runs = |rt: &Runtime<State>| count(rt, |c| matches!(c, Command::RunSlash { .. }));
+    assert!(asked(&rt));
+    assert_eq!(runs(&rt), 0);
+    enter(&mut rt);
+    assert_eq!(runs(&rt), 1);
+}
+
+/// Opens a thread of #general and types a mention in its reply box. Returns the root's ts.
+fn mention_in_thread(rt: &mut Runtime<State>) -> String {
     rt.click("CDEMOGEN");
-    wait(&mut rt, "the channel", |s| {
+    wait(rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
     });
     let root = rt
@@ -121,41 +142,40 @@ fn a_thread_reply_asks_too() {
         .find(|m| m.reply_count > 0);
     let ts = root.expect("a thread root").ts.clone();
     rt.click(&format!("replies-{ts}"));
-    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
-    audience(&mut rt, 12);
-    type_mention(&mut rt);
-    enter(&mut rt);
-    assert!(asked(&rt));
-    assert_eq!(sends(&rt), 0);
-    enter(&mut rt);
-    let broadcast = |c: &Command| matches!(c, Command::SendDoc { thread: Some(t), .. } if *t == ts);
-    assert_eq!(count(&rt, broadcast), 1);
+    wait(rt, "the thread", |s| s.view_state().thread.is_some());
+    audience(rt, 12);
+    type_mention(rt);
+    ts
 }
 
 #[test]
-fn an_edit_that_adds_a_mention_asks_before_saving() {
+fn a_thread_reply_sends_at_once() {
     let mut rt = demo_runtime();
-    audience(&mut rt, 12);
-    press(&mut rt, Key::Up, Mods::NONE);
-    settle(&mut rt);
-    let ts = rt.state.editing().expect("editing").to_string();
-    // The edit box has no mention list, so the mention is put in as a paste would.
-    rt.state.set_edit_doc(&Doc {
-        blocks: vec![DocBlock::Paragraph(vec![Inline::Broadcast(
-            Broadcast::Channel,
-            Style::default(),
-        )])],
-    });
-    rt.invalidate();
-    settle(&mut rt);
+    let ts = mention_in_thread(&mut rt);
+    enter(&mut rt);
+    assert!(!asked(&rt));
+    let reply = |c: &Command| matches!(c, Command::SendDoc { thread: Some(t), .. } if *t == ts);
+    assert_eq!(count(&rt, reply), 1);
+}
+
+#[test]
+fn a_reply_also_sent_to_the_channel_asks_and_closes_with_its_thread() {
+    let mut rt = demo_runtime();
+    mention_in_thread(&mut rt);
+    rt.click("thread-broadcast");
     enter(&mut rt);
     assert!(asked(&rt));
-    assert_eq!(edits(&rt), 0);
-    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(sends(&rt), 0);
+    let mut view = rt.state.view_state().clone();
+    view.thread = None;
+    rt.state.publish_view(Arc::new(view));
+    rt.invalidate();
     settle(&mut rt);
-    assert_eq!(rt.state.editing(), Some(ts.as_str()), "the box stays");
-    enter(&mut rt);
-    enter(&mut rt);
-    assert_eq!(edits(&rt), 1);
-    assert_eq!(rt.state.editing(), None);
+    assert!(!asked(&rt));
+    type_text(&mut rt, "back");
+    let text = rt.state.composer_doc().to_draft();
+    assert!(
+        text.ends_with("back"),
+        "the channel box has the focus: {text}"
+    );
 }

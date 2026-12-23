@@ -155,7 +155,7 @@ pub struct ViewState {
     /// The sidebar's row order (`channel_sort`).
     pub sort: crate::view_sidebar::Sort,
     pub selected: Option<String>,
-    /// The channels, by id, as a mention of everyone sees them.
+    /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,

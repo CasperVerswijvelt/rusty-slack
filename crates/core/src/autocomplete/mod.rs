@@ -110,7 +110,7 @@ pub fn trigger(field: &FieldText) -> Option<Trigger> {
     None
 }
 
-fn emoji_char(c: char) -> bool {
+pub(crate) fn emoji_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '+' | '-' | '\'')
 }
 

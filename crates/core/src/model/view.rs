@@ -233,18 +233,23 @@ impl Model {
             .filter(|r| self.selected.as_ref() == Some(&r.rec.channel))
             .map(|r| r.row(&self.slash.bots, &names, tz))
             .collect();
-        let audiences = self
-            .convs
-            .iter()
-            .filter(|c| c.kind == ConversationKind::Channel)
-            .map(|c| {
-                let audience = crate::send_check::Audience {
-                    name: c.name.clone(),
-                    members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
-                };
-                (c.id.clone(), audience)
-            })
-            .collect();
+        // Only the boxes on screen send: the open channel's and the open thread's.
+        let audiences = [
+            self.selected.as_deref(),
+            thread.as_ref().map(|t| t.channel.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|id| self.convs.iter().find(|c| c.id == id))
+        .filter(|c| c.kind == ConversationKind::Channel)
+        .map(|c| {
+            let audience = crate::send_check::Audience {
+                name: c.name.clone(),
+                members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+            };
+            (c.id.clone(), audience)
+        })
+        .collect();
         ViewState {
             audiences,
             status: self.status.clone(),
