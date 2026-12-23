@@ -11,8 +11,8 @@ use crate::mrkdwn::{NameLookup, Span};
 use chrono_tz::Tz;
 use serde_json::{Value, json};
 use slack_api::{
-    BlockText, ClientToken, Element, InputBlock, InputElement, Message, SubmitReply, TextInput,
-    TextInputKind, View, ViewBlock, ViewOpened, ViewUpdated,
+    BlockText, ClientToken, DispatchOn, Element, InputBlock, InputElement, Message, SubmitReply,
+    TextInput, TextInputKind, View, ViewBlock, ViewOpened, ViewUpdated,
 };
 
 struct Nobody;
@@ -61,6 +61,10 @@ fn typed(block: &str, kind: TextInputKind, initial: Option<&str>) -> InputBlock 
         kind,
         placeholder: None,
         initial: initial.map(|t| slack_api::ElementValue(t.into())),
+        dispatch_on: DispatchOn {
+            enter: true,
+            character: false,
+        },
     };
     field(block, InputElement::Text(input))
 }

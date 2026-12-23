@@ -276,6 +276,22 @@ async fn text_inputs_keep_their_limits_and_initial_values() {
 }
 
 #[tokio::test]
+async fn text_inputs_say_when_they_reach_the_app() {
+    let v = view().await;
+    let on: Vec<_> = inputs(&v)[..4]
+        .iter()
+        .map(|i| match &i.element {
+            InputElement::Text(t) => (t.dispatch_on.enter, t.dispatch_on.character),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        on,
+        [(true, false), (false, true), (true, true), (true, false)]
+    );
+}
+
+#[tokio::test]
 async fn control_inputs_and_unsupported_ones() {
     let v = view().await;
     let inputs = inputs(&v);

@@ -1,6 +1,7 @@
 //! The commands the view sends to the sync thread.
 
 use super::FlushTicket;
+use crate::dialogs::view_data::Typed;
 use crate::interact::menu::{MenuKey, MenuQuery};
 use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::MediaKey;
@@ -608,7 +609,11 @@ pub enum Command {
         rev: u64,
         button: usize,
     },
-    /// Uses a control of an app's message in the channel list or the thread pane: `choice` goes to
+    /// Uses a control. One of a dialog ([`ViewState::dialog`]) keeps its `choice` for the submit;
+    /// it goes to the app at once only when the app asked for that, and a failure then leaves the
+    /// choice and shows a toast.
+    ///
+    /// One of an app's message in the channel list or the thread pane: `choice` goes to
     /// the app, once. `id` and `stamp` are of the [`crate::interact::control::Control`] it was
     /// made on, and its `confirm` is asked before this is sent. Nothing happens while another use
     /// of the message is on its way, when the control changed since, or when it has this choice
@@ -636,6 +641,28 @@ pub enum Command {
     /// Closes the open menu and drops its picks. A [`Command::UseControl`] may still follow (a
     /// confirm comes in between), and closes it too.
     CloseControlMenu,
+    /// The text of field `id` ([`crate::dialogs::view_data::TextField`]) of the open dialog, at
+    /// each change. An optional field is emptied with an empty text.
+    SetDialogText {
+        id: ControlId,
+        text: Typed,
+    },
+    /// Enter was pressed in a field with `enter_sends`: its text goes to the app, once.
+    EnterDialogText {
+        id: ControlId,
+    },
+    /// Submits the dialog with this [`crate::dialogs::view_data::DialogView::key`]. Refused with
+    /// errors at the fields when they do not fit. Nothing happens when another one is on top.
+    SubmitDialog {
+        key: u64,
+    },
+    /// Closes the dialog with this `key` (Cancel, Esc), or with `all` every one below it that it
+    /// belongs to as well (the x). What is typed in it is lost. Nothing happens when another one
+    /// is on top.
+    CloseDialog {
+        key: u64,
+        all: bool,
+    },
     /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
     /// left in the strips (once each), then acknowledges the ticket.
     /// Only the core can make a ticket.

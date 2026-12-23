@@ -2,7 +2,8 @@
 //! `chat.command`; their replies and errors as ephemeral rows (D6, D7).
 
 use super::interact::{ANSWER_WAIT, Call, report, send};
-use super::serve::{Ctx, send_outgoing};
+use super::outgoing::send_outgoing;
+use super::serve::Ctx;
 use super::{Command, channels, dnd, mute, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};

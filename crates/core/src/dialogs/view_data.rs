@@ -14,6 +14,22 @@ use slack_api::{Bot, TextInputKind};
 use slack_store::{BlockRecord, BlockTextRecord, ElementRecord};
 use std::fmt;
 
+/// What is typed in a text field. Never logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Typed(pub String);
+
+impl fmt::Debug for Typed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl<T: Into<String>> From<T> for Typed {
+    fn from(s: T) -> Self {
+        Self(s.into())
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct DialogView {
     /// The same for as long as this dialog is open.
@@ -102,6 +118,8 @@ pub struct TextField {
     pub kind: TextKind,
     pub value: String,
     pub placeholder: Option<String>,
+    /// Enter sends the text to the app at once ([`crate::Command::EnterDialogText`]).
+    pub enter_sends: bool,
     pub enabled: bool,
 }
 
@@ -216,6 +234,7 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
         InputKind::Text {
             input,
             limits,
+            on,
             placeholder,
         } => InputField::Text(TextField {
             id: control_id(&d.id, (input.block_id.clone(), input.action_id.clone())),
@@ -232,6 +251,7 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
                 _ => String::new(),
             },
             placeholder: placeholder.as_ref().map(|p| label(p, names)),
+            enter_sends: i.dispatch && on.enter,
             enabled: d.phase != Phase::Submitting,
         }),
     };

@@ -3,7 +3,8 @@
 //! events that follow change nothing more.
 
 use super::full::sync_fresh;
-use super::serve::{open_recorded, send_outgoing, user_message};
+use super::outgoing::send_outgoing;
+use super::serve::{open_recorded, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
     ADD_PEOPLE_LIMIT, CreateChannelState, NameError, match_people, normalize_channel_name,

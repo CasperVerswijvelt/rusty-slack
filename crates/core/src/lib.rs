@@ -11,7 +11,7 @@ mod custom_emoji;
 mod day_chip;
 mod demo;
 mod details;
-// Unused until the commands and events of dialogs (T7).
+// The events that open one come next (T7).
 #[allow(dead_code)]
 pub mod dialogs;
 mod drafts;
