@@ -559,6 +559,17 @@ impl NameLookup for Names<'_> {
         let second = crate::display::second_name(u, self.display.names.of(u));
         Some(second.to_string()).filter(|s| !s.is_empty())
     }
+    fn aliases(&self, id: &str) -> Vec<String> {
+        let Some(u) = self.users.get(id) else {
+            return Vec::new();
+        };
+        let shown = self.display.names.of(u);
+        [&u.display_name, &u.real_name, &u.name]
+            .into_iter()
+            .filter(|n| !n.is_empty() && *n != shown)
+            .cloned()
+            .collect()
+    }
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()
     }

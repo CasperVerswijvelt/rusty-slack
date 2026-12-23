@@ -404,6 +404,7 @@ mod tests {
             real_name: String::new(),
             members: 0,
             last_message: String::new(),
+            aliases: Vec::new(),
         }
     }
 

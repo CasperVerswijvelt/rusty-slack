@@ -392,6 +392,7 @@ pub(crate) fn jump_items_of(sections: &[SidebarSection]) -> Vec<JumpItem> {
             real_name: r.real_name.clone(),
             members: r.member_count,
             last_message: r.last_message.clone(),
+            aliases: r.aliases.clone(),
         })
         .collect()
 }

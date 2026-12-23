@@ -26,6 +26,7 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         general: false,
         real_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
         status: None,
     }
 }

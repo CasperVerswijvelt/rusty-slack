@@ -225,6 +225,7 @@ mod tests {
             general: false,
             real_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
         };
         let view = ViewState {
             sections: vec![SidebarSection {

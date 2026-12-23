@@ -64,6 +64,8 @@ pub struct ChannelRow {
     pub real_name: String,
     /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
     pub last_message: String,
+    /// A direct message's person by every name besides the shown one, for matching.
+    pub aliases: Vec<String>,
 }
 
 /// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks

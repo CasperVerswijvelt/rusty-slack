@@ -221,6 +221,7 @@ mod tests {
             general: false,
             real_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
         }
     }
 

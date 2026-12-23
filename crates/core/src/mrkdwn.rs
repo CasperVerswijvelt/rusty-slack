@@ -91,6 +91,10 @@ fn skin_tone(s: &str) -> Option<u8> {
 }
 
 pub trait NameLookup {
+    /// The names of user `id` besides the one [`NameLookup::user`] gives.
+    fn aliases(&self, _id: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn user(&self, id: &str) -> Option<String>;
     fn channel(&self, id: &str) -> Option<String>;
     /// What a conversation of any kind is called, without `#`.

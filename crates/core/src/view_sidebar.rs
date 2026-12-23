@@ -304,6 +304,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         general: c.kind == ConversationKind::Channel && is_general(None, &c.id, &c.name),
         real_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {
@@ -322,6 +323,10 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
                 .as_deref()
                 .and_then(|p| names.second_name(p))
                 .unwrap_or_default(),
+            aliases: c
+                .dm_peer
+                .as_deref()
+                .map_or_else(Vec::new, |p| names.aliases(p)),
             ..row(conversation_name(c, names), ChannelKind::Im)
         },
         ConversationKind::Mpim => ChannelRow {

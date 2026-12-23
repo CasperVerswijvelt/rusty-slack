@@ -147,3 +147,33 @@ fn the_pick_relabels_rows_tooltips_typing_and_the_sidebar() {
         assert_eq!(group.unwrap().name, format!("{one}, {two}"));
     }
 }
+
+#[test]
+fn a_dm_is_found_by_every_name_in_both_modes() {
+    let mut m = Model {
+        self_id: Some("U0".into()),
+        convs: vec![conv("D1", ConversationKind::Im, &["U1"])],
+        ..Model::default()
+    };
+    let mut u = user("U1", "zoe", "Ann Archer");
+    u.name = "qbit".into();
+    m.users.insert(u.id.clone(), u);
+    for names in [NameForm::Display, NameForm::Full] {
+        m.set_display(Display {
+            names,
+            ..Display::default()
+        });
+        let v = m.view(chrono_tz::UTC);
+        for q in ["zoe", "ann arch", "qbit"] {
+            for text in [q.to_string(), format!("from:{q}")] {
+                let menu = v.search_menu(&text, text.len(), crate::MenuOpen::Shortcut);
+                assert!(
+                    menu.rows().any(
+                        |r| matches!(&r.lead, crate::MenuLead::Conversation(c) if c.id == "D1")
+                    ),
+                    "{names:?} {text}"
+                );
+            }
+        }
+    }
+}

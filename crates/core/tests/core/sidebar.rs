@@ -53,6 +53,7 @@ fn rail_badge_counts_unread_and_mentions() {
         general: false,
         real_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
         status: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
@@ -132,6 +133,7 @@ fn dm_row_uses_display_name() {
             general: false,
             real_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
             status: None,
         }
     );

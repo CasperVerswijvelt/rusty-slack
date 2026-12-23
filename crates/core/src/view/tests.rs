@@ -33,6 +33,7 @@ fn group_dm_tile_label() {
         general: false,
         real_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
     };
     assert_eq!(r.tile_label(), "3");
     r.kind = ChannelKind::Im;
@@ -59,6 +60,7 @@ fn can_leave_channels_but_not_general_or_dms() {
         general: false,
         real_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
     };
     assert!(r.can_leave());
     r.kind = ChannelKind::PrivateChannel;
@@ -91,6 +93,7 @@ fn default_section_follows_kind() {
         general: false,
         real_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
     };
     assert_eq!(r.default_section(), SectionKind::Channels);
     r.kind = ChannelKind::Mpim;
