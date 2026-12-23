@@ -105,6 +105,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         super::sections::fetch_sections(&**src),
     );
     let (boot, counts) = boot_counts?;
+    tokio::spawn(super::gifs::refresh_allowed(
+        ctx.clone(),
+        auth.team_id.clone(),
+        boot.enterprise_id.is_some(),
+    ));
     let (mut convs, unexplained) = merge(&boot, &counts, &auth.user_id);
     if convs.is_empty() && unexplained {
         return Err(SyncError::Unreadable);

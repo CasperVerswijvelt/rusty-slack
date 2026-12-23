@@ -68,6 +68,12 @@ line_icon!(
     r#"<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>"#
 );
 line_icon!(
+    GIF,
+    "rs-gif",
+    r#"<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M9.6 10.2A1.9 1.9 0 0 0 6.2 11.4v1.2a1.9 1.9 0 0 0 3.6.7v-1.1H8.6M12.6 9.6v4.8M18 9.6h-2.6v4.8M15.4 12.2h2.1"/>"#,
+    "1.5"
+);
+line_icon!(
     SEARCH,
     "rs-search",
     r#"<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>"#

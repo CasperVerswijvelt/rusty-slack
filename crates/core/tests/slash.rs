@@ -209,6 +209,25 @@ async fn status_forms() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn collapse_and_expand_name_their_conversation() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    for (seq, (typed_as, folded)) in [("/collapse", true), ("/expand", false)]
+        .into_iter()
+        .enumerate()
+    {
+        run(&r, typed(typed_as));
+        let all = FoldAll {
+            seq: seq as u64 + 1,
+            channel: "C1".into(),
+            folded,
+        };
+        r.until(|v| v.fold_all.as_ref() == Some(&all)).await;
+    }
+    assert!(r.s.command_calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn status_builtin_wins_over_list() {
     let s = with_apps();
     s.commands

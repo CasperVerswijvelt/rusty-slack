@@ -347,6 +347,21 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Footer | 48 tall (60), 0.8 `divider` rule on top, inset 14, the hovered emoji at 16 and its `:name:` at 12 `content-sec`; empty until a cell is hovered. Added below the 326.4 list | 60 | Sourced height: F `.p-emoji_picker__footer { min-height: 60px }`. Content derived (not measured) |
 | Scrollbar | overlay thumb 6 wide (as the message list) | 8 | Sourced: F `::-webkit-scrollbar { width: 8px }` |
 
+### GIF picker
+
+The popover of the emoji picker, opened from a composer, with a row of tabs on top. "Sourced" is the public client CSS; the look was checked against the official client.
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Tabs Emoji and GIFs | 40 tall, icon and a 12 bold label, underline on the active one | 50 tall, label 15 | Sourced |
+| Search field | the emoji picker's, in 9.6 padding, "Search all GIFs on Giphy" | padding 12 | Sourced |
+| Grid | 3 equal columns, tiles 80 tall, gap 9.6, radius 6.4, 1 px edge, the GIF covers the tile, 70% opacity on hover | tile 100 tall, row pitch 112, radius 8 | Sourced |
+| Height | the emoji picker's, list and footer together | 394 to 468 | Derived |
+| Nothing found | "No GIFs to show", "You've stumped the GIF search. Impressive.", "Clear Search" | | Sourced |
+| Picked GIF | a square thumbnail in the composer's strip (72, as a picture file), its X always shown | about 62 | Derived |
+
+The "+" menu's GIF item and `/gif [search]` open it too. The item is disabled in the New message pane, which has no conversation yet, and next to attached files. Enter in the search picks the first GIF it found. All three ways in are hidden when the workspace has GIFs off, and `/gif` is the workspace's when it has a command of that name.
+
 ### Composer send button
 
 | Item | Doc | 100% | Status |
@@ -517,7 +532,7 @@ Measured from one shot of ours next to Slack's, the same GIF, scaled by the avat
 
 Size rule (derived, we have no raw message of Slack's picker): the image is drawn at its reported px size times 0.8 doc units per px (reported size at 100% zoom, 1 px = 1 px), contained in 288 units (360 px at 100%) and never enlarged. Our old code drew the reported px as units, which is why ours was 1.25 times Slack's: the shot fits a reported size of 200 x 150 (ours 201 x 151 units, Slack 161 x 120 units). An unsized image keeps the fixed 288 x 160 box and does not open in the viewer.
 
-Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer.
+Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer. A picture without a title gets a muted "Image" line for its caret (derived: Slack shows the file size there, which we do not read); its label names the alt text. In a card, the caret sits after the card's title (or an image block's own title) and folds only the image. `/collapse` folds every picture and video of the open conversation (derived: also ones that arrive later; a playing video pauses) and `/expand` opens them; a caret still flips one picture. Kept while the app runs.
 
 Uploaded image files draw the same line: the file's name in muted text and the caret above the image, which the caret folds. Several image files in one message: nothing documented for Slack, so one line "N images" with one caret folds all of them (our choice). A file card (PDF, zip) has no title line.
 

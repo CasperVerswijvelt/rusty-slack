@@ -7,9 +7,12 @@ use serde_json::Value;
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
-    Bot, ButtonPress, CommandReply, Message, PostedMessage, RichTextBlock, ScheduledMessage,
-    SlashCommand, UserGroup, str_at,
+    Bot, ButtonPress, CommandReply, Gif, Message, PostedMessage, RichTextBlock, ScheduledMessage,
+    SlashCommand, UserGroup, bool_at, str_at,
 };
+
+/// GIFs asked for at once, as the web client does.
+const GIF_LIMIT: &str = "50";
 
 impl Client {
     /// `chat.postMessage` as the web client sends it: `blocks` and `client_msg_id`, no `text`
@@ -22,12 +25,32 @@ impl Client {
         thread_ts: Option<&str>,
         broadcast: bool,
     ) -> Result<PostedMessage> {
+        self.post_gifs(channel, blocks, &[], client_msg_id, thread_ts, broadcast)
+            .await
+    }
+
+    /// [`Client::post_blocks`] with GIFs from the picker, one attachment each. `blocks` may be
+    /// empty then.
+    pub async fn post_gifs(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        gifs: &[Gif],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> Result<PostedMessage> {
         let blocks = blocks_json(blocks)?;
+        let attachments = (!gifs.is_empty())
+            .then(|| Value::from_iter(gifs.iter().map(Gif::attachment)).to_string());
         let mut params = vec![
             ("channel", channel),
             ("blocks", blocks.as_str()),
             ("client_msg_id", client_msg_id),
         ];
+        if let Some(attachments) = &attachments {
+            params.push(("attachments", attachments.as_str()));
+        }
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
             if broadcast {
@@ -51,6 +74,42 @@ impl Client {
             ts,
             message: serde_json::from_value::<Message>(message)?,
         })
+    }
+
+    /// The GIF picker's results for `query` (`gif.search`), or the featured ones without a
+    /// query (`gif.featured`). Web-only. One page: neither method has a cursor.
+    pub async fn gifs(&self, query: &str) -> Result<Vec<Gif>> {
+        let body: Value = if query.is_empty() {
+            self.call("gif.featured", &[("limit", GIF_LIMIT)]).await?
+        } else {
+            self.call("gif.search", &[("query", query), ("limit", GIF_LIMIT)])
+                .await?
+        };
+        Gif::list_from(&body).ok_or_else(|| missing("gifs"))
+    }
+
+    /// Whether the workspace `team` lets its members use the GIF picker: its
+    /// `allow_native_gif_picker` pref (`client.extras`), or on Enterprise `grid` the one the
+    /// org locked (`enterprise.prefs.get`). Web-only. Off when Slack does not name it, as in
+    /// the web client.
+    pub async fn gif_picker_allowed(&self, team: &str, grid: bool) -> Result<bool> {
+        const PREF: &str = "allow_native_gif_picker";
+        if grid {
+            let body: Value = self.call("enterprise.prefs.get", &[]).await?;
+            let prefs = body.get("locked_prefs");
+            return Ok(prefs.is_some_and(|p| bool_at(p, PREF)));
+        }
+        let body: Value = self
+            .call("client.extras", &[("extras", r#"["team_prefs"]"#)])
+            .await?;
+        let prefs = body
+            .get("team_prefs")
+            .ok_or_else(|| missing("team_prefs"))?;
+        // A pref of the workspace wins over the shared ones.
+        let own = prefs.get("workspace_prefs").and_then(|w| w.get(team));
+        let named = [own, prefs.get("toplevel_prefs")];
+        let holder = named.into_iter().flatten().find(|p| p.get(PREF).is_some());
+        Ok(holder.is_some_and(|p| bool_at(p, PREF)))
     }
 
     /// `chat.update` with new `blocks` and no `text`.
