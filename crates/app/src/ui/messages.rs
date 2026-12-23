@@ -3,7 +3,7 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    day_chip, ephemeral, files, icons,
+    composer, day_chip, ephemeral, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
@@ -228,7 +228,8 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
 
 fn body(s: &State, v: &ViewState, t: &Theme) -> El {
     let (id, content) = body_content(s, v, t);
-    fade_through(id, content).w_full().grow(1.0).min_h(0.0)
+    let slot = fade_through(id, content).w_full().grow(1.0).min_h(0.0);
+    composer::under_box(slot, composer::note_height(v.scheduled_in_channel))
 }
 
 fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
