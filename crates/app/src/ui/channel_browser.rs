@@ -112,7 +112,7 @@ impl State {
         }
     }
 
-    /// The pointer entered row `i`: it takes the selection from the keyboard.
+    /// The pointer moved over row `i`: it takes the selection from the keyboard.
     fn browser_hover(&mut self, i: usize) {
         if let Some(b) = &mut self.browser {
             b.selected = i;
@@ -338,7 +338,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let list = match browser {
         Some(v) if v.error.is_some() => error_state(v.error.as_deref().unwrap_or_default(), s, t),
         Some(v) if rows.is_empty() && !v.loading => empty_state(&v.query, t),
-        Some(v) if !rows.is_empty() => channel_list(&v.query, rows.len(), t),
+        Some(_) if !rows.is_empty() => channel_list(rows.len(), t),
         _ => placeholders(t),
     };
     let list = col()
@@ -462,9 +462,10 @@ pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
     info
 }
 
-/// The `len` rows of the open browser for `query`, built only as they come into view. Another
-/// query mounts a fresh list: Rune would otherwise hold a surviving row in place, under the top.
-fn channel_list(query: &str, len: usize, t: &Theme) -> El {
+/// The `len` rows of the open browser, built only as they come into view. The list stays mounted
+/// across queries, so a surviving row glides to its new place. No scroll anchoring: Rune would
+/// otherwise hold that row where it was, under the top.
+fn channel_list(len: usize, t: &Theme) -> El {
     let t = *t;
     // As the message list: Rune wants a growth stack under a virtual list.
     let growth = GrowthSpec {
@@ -472,9 +473,10 @@ fn channel_list(query: &str, len: usize, t: &Theme) -> El {
         ..GrowthSpec::default()
     };
     col()
-        .key(format!("browser-rows-{query}"))
+        .key("browser-rows")
         .w_full()
         .growth(growth)
+        .no_scroll_anchor()
         .virtual_rows(
             len,
             ROW_H,
@@ -543,11 +545,8 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
         .center_y()
         .child(info)
         .child(button)
-        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-            if inside {
-                s.browser_hover(i);
-            }
-        });
+        // Only a moving pointer chooses a row: a still one under changing rows does not.
+        .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));
     if selected {
         line = line.fill(t.hover_pane);
     }

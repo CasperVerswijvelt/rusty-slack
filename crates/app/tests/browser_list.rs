@@ -113,6 +113,34 @@ fn browser_query_scrolls_back_to_the_top() {
     assert!(in_view(&rt, &first), "the first row shows again");
 }
 
+/// The channels `RUSTY_SLACK_DEMO_CHANNELS` adds can be joined like the others.
+#[test]
+fn browser_joins_an_added_channel() {
+    const ID: &str = "CDEMOX00003";
+    let mut rt = big_runtime();
+    open_browser(&mut rt);
+    type_text(&mut rt, "project-00003");
+    wait(&mut rt, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the joined channel", |s| {
+        s.view_state().selected.as_deref() == Some(ID) && s.view_state().browser.is_none()
+    });
+    // Listed once, as joined.
+    open_browser(&mut rt);
+    let rows = &rt.state.view_state().browser.as_ref().unwrap().rows;
+    let found: Vec<bool> = rows
+        .iter()
+        .filter(|r| r.id == ID)
+        .map(|r| r.joined)
+        .collect();
+    assert_eq!(found, [true]);
+}
+
 /// Wait for core, then time the UI frames that show its answer.
 fn timed(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) -> (f64, f64) {
     wait_state(&mut rt.state, "core", done);
