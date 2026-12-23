@@ -46,6 +46,7 @@ mod prefs;
 mod profile;
 mod rail;
 mod rail_icons;
+mod reaction_tip;
 mod reactions;
 mod read_keys;
 mod rich_input;

@@ -518,6 +518,29 @@ async fn reaction_events_update_counts_and_mine() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_unknown_reactor_is_named_when_asked() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.event(Event::ReactionAdded {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "eyes".into(),
+        user: "U77".into(),
+    });
+    let v = r.until(|v| !v.messages[0].reactions.is_empty()).await;
+    assert!(v.messages[0].reactions[0].unnamed);
+    r.send(Command::NameReactors {
+        channel: "C1".into(),
+        ts: A.into(),
+        name: "eyes".into(),
+    });
+    let v = r.until(|v| !v.messages[0].reactions[0].unnamed).await;
+    let tip = &v.messages[0].reactions[0].who;
+    assert_eq!(tip, "Peer U77");
+}
+
+#[tokio::test(start_paused = true)]
 async fn marked_event_clears_unread_from_another_client() {
     let (f, gw) = fake();
     let r = start(f, gw).await;

@@ -173,6 +173,10 @@ tokens! {
     tooltip_text: Tok::solid(0xffffff, 0xf8f8f8),
     tooltip_key_bg: Tok { light: 0xffffff33, dark: 0xffffff26 },
     tooltip_ring: Tok { light: 0x00000000, dark: 0xf8f8f833 },
+    /// Reaction tooltip: `base-inv-pry`, a thin edge in dark, and `content-inv-sec` for "reacted with".
+    reaction_tip_bg: Tok::solid(0x1d1c1d, 0x212428),
+    reaction_tip_edge: Tok { light: 0x00000000, dark: 0x797c81ff },
+    reaction_tip_quiet: Tok::solid(0xcbcccf, 0xb9babd),
     /// The toast's Undo: `link` lightened to read on the dark pill (derived).
     toast_action: Tok::solid(0x36c5f0, 0x36c5f0),
     /// Rail count, "Unread mentions" pill.

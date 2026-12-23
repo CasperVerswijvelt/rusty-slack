@@ -2,9 +2,10 @@
 //! highlighted, click toggles; an add pill at the end of a row that has reactions opens the picker.
 
 use super::{
-    Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion, theme::*,
+    Pane, State, clickable::clickable, emoji_picker::Target, icons, motion::Motion,
+    reaction_tip::Hovered, theme::*,
 };
-use rune::{Color, El, Pixels, SurfaceFit, TextStyle, Transition, el, icon, row, text};
+use rune::{Color, El, Pixels, SurfaceFit, TextStyle, Transition, Tx, el, icon, row, text};
 use slack_core::{Command, EmojiRef, MessageRow, ReactionRow};
 use std::time::Duration;
 
@@ -98,12 +99,6 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
         (t.text_strong, 400.0)
     };
     let mut body = pill_base(t)
-        .key(format!(
-            "{}reaction-{}-{}",
-            pane.prefix(),
-            m.ts,
-            rr.emoji.name
-        ))
         .role("button")
         .label(format!(
             "{} {}, {}",
@@ -135,11 +130,26 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
             .border(REACTION_RING, t.reaction_own_ring)
             .hover_border(t.reaction_own_ring);
     }
+    let hovered = Hovered {
+        pane,
+        ts: m.ts.clone(),
+        name: rr.emoji.name.clone(),
+    };
+    body = body
+        .key(hovered.key())
+        .hover_delays(Motion::TOOLTIP_DELAY, Duration::ZERO)
+        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+            s.hover_reaction(&hovered, inside)
+        });
     let (ts, name) = (m.ts.clone(), rr.emoji.name.clone());
     clickable(
         body,
         Color::TRANSPARENT,
-        Some(move |s: &mut State| s.toggle_reaction(&ts, &name)),
+        Some(move |s: &mut State| {
+            // A press hides a tooltip.
+            s.reaction_tip = None;
+            s.toggle_reaction(&ts, &name)
+        }),
     )
 }
 

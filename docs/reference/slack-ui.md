@@ -251,6 +251,18 @@ Slack's group holds quick reactions, Add reaction, Reply in thread, Forward, Sav
 | Own, dark | fill #0a77a7, no outline, text #f8f8f8 bold | | Sourced: F `.sk-client-theme--dark .c-reaction--reacted` (`base-inv-hgl-1`, `content-pry`) |
 | Add-reaction pill | 26 x 19.5, fill as a normal pill, smiley-plus glyph 16 wide (colour `content-pry` light, `content-ter` dark), hover outline `otl-pry` | 24 tall, padding 8, glyph 18 | Measured (channel-dark: x 361 to 387, glyph x 367.5 to 383.5) and sourced (F `.c-reaction_add`: 24 tall, padding 8, `.c-reaction_add__fg` colours). Shown only on hover of the message in Slack; D19 shows it at the end of a row that has reactions |
 
+### Reaction tooltip
+
+Wording and sizes from the client chunk `gantry-v2-async-client-boot-shared.188a79d6c7a01f59.min.js` (served from `https://a.slack-edge.com/bv1-13/`; look up `ReactionTip`) and the `c-tooltip__tip` rules in F.
+
+| Item | Doc | 100% | Status |
+|---|---|---|---|
+| Wording | "Ana, Ben, and you reacted with :tada:"; "You (click to remove)" when it is only yours. At most 50 names (and you), then "and others". A name that is not cached loads on hover; until then it is counted ("and 1 other") | | Sourced. The counted others are ours |
+| Box | padding 6.4 x 9.6, radius 6.4, at most 160 wide (320 with more than 9 reactions), 6.4 above the pill (below when there is no room), centred on it. Fill #1d1c1d light, #212428 dark; dark has a 1 px soft edge in `otl-pry` | 8 x 12, radius 8, 200 (400), 8 | Sourced |
+| Text | bold 10.4 centred, line height 1.25; "reacted with" regular in `content-inv-sec` (#cbcccf light, #b9babd dark) | 13 | Sourced |
+| Emoji tile | 51.2 square, white, radius 3.2, the emoji at 44.8, 3.2 above the text. A custom emoji without an image has none | 64, 4, 56, 4 | Sourced. The missing tile is ours |
+| Arrow | a square of 7.2 turned 45 degrees, centred on the pill | 9 | Sourced |
+
 ### "New" divider
 
 | Item | Doc | 100% | Status |
