@@ -65,13 +65,21 @@ pub(super) fn title_row(
 /// The title of a picture without one.
 const UNTITLED: &str = "Image";
 
-/// The title line of a picture without a title: a muted "Image" and the caret.
-pub(super) fn untitled(s: &State, pane: Pane, fold: &str, key: &str, t: &Theme) -> El {
+/// The title line of a picture without a title: a muted "Image" and the caret, which `alt` names.
+pub(super) fn untitled(
+    s: &State,
+    pane: Pane,
+    fold: &str,
+    key: &str,
+    alt: Option<&str>,
+    t: &Theme,
+) -> El {
     let name = [Span::Text {
         text: UNTITLED.into(),
         style: Default::default(),
     }];
-    title_row(s, pane, fold, key, (&name, UNTITLED), None, t)
+    let plain = alt.unwrap_or(UNTITLED);
+    title_row(s, pane, fold, key, (&name, plain), None, t)
 }
 
 /// `name` (`plain` in words) with the caret that folds the picture `fold` under it.
@@ -159,7 +167,7 @@ pub(super) fn picture(
             let link = p.link.as_deref();
             title_row(s, pane, &fold, &key, (title, &plain), link, t)
         }
-        None => untitled(s, pane, &fold, &key, t),
+        None => untitled(s, pane, &fold, &key, p.alt.as_deref(), t),
     });
     if s.is_folded(&fold, pane) {
         return c;

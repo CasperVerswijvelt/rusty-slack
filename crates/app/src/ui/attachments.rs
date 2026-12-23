@@ -464,7 +464,9 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
         ));
         if let Some(p) = &a.image {
             if a.title.is_none() {
-                body = body.child(super::picture::untitled(s, pane, &fold, &image_key, t));
+                body = body.child(super::picture::untitled(
+                    s, pane, &fold, &image_key, None, t,
+                ));
             }
             if !s.is_folded(&fold, pane) {
                 body = body.child(preview(s, format!("attachment-image-{id}"), p, t));

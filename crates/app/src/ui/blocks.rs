@@ -287,7 +287,7 @@ fn card_image(s: &State, p: &Picture, key: String, fold: &str, pane: Pane, t: &T
             let title = col().shrink().min_w(0.0).children(bold(s, title, font, t));
             super::picture::with_caret(s, pane, fold, &key, (title, &plain), t)
         }
-        None => super::picture::untitled(s, pane, fold, &key, t),
+        None => super::picture::untitled(s, pane, fold, &key, p.alt.as_deref(), t),
     };
     let image =
         (!s.is_folded(fold, pane)).then(|| preview(s, format!("{key}-image"), &p.preview, t));
