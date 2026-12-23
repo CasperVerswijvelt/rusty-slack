@@ -49,6 +49,12 @@ fn window_screen() -> Option<(f32, f32)> {
     Some(slack_core::screen_points(d.work_area().1, d.scale))
 }
 
+/// A zoom step, from a key or Preferences: saved, and the window's minimum follows.
+pub(super) fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) {
+    s.change_settings(step);
+    sync_min_size(s, tx);
+}
+
 /// Sets the window's minimum size for the zoom (`slack_core::min_window`), never past the visible
 /// area of the window's own screen, and grows the window to it when it is smaller. Where the cap
 /// bites, the layout degrades instead of growing. The growth is one resize that Rune clamps to the

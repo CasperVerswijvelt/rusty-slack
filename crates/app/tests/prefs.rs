@@ -4,7 +4,7 @@ mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, Days, Level, Rgb, Settings, ThemeId};
-use support::{count, demo_runtime_keys, has_key, press, settle, type_text, wait};
+use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("rs-prefs-{name}-{}", std::process::id()));
@@ -27,6 +27,66 @@ fn cmd_comma_opens_prefs() {
     press(&mut rt, Key::Command(','), Mods::CMD);
     press(&mut rt, Key::Command('k'), Mods::CMD);
     assert!(!has_key(&rt, "search-menu"));
+}
+
+#[test]
+fn cmd_comma_opens_appearance_first_then_the_last_section() {
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    assert!(has_key(&rt, "prefs-appearance"));
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    assert!(has_key(&rt, "prefs-general"));
+    assert!(!has_key(&rt, "prefs-appearance"));
+}
+
+#[test]
+fn zoom_control_changes_saves_and_stops_at_both_ends() {
+    let dir = temp_dir("zoom");
+    let mut rt = demo_runtime_keys();
+    rt.state.set_settings_dir(dir.clone());
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    let off = |rt: &rune::Runtime<State>, k: &str| info(rt, k).expect(k).disabled;
+    // Each press zooms the window, so the control moves: bring it back into view.
+    let click = |rt: &mut rune::Runtime<State>, k: &str| {
+        rt.update(|_, tx| tx.scroll_into_view(k.to_string()));
+        settle(rt);
+        rt.click(k);
+        settle(rt);
+    };
+    assert!(has_text(&rt, "100%"));
+    assert!(off(&rt, "prefs-zoom-reset"), "already the default");
+
+    click(&mut rt, "prefs-zoom-in");
+    assert_eq!(rt.state.zoom_percent(), 110);
+    assert_eq!(Settings::load(&dir).zoom_percent, 110);
+    assert!(has_text(&rt, "110%"));
+    // A zoom key while it is open.
+    press(&mut rt, Key::Command('='), Mods::CMD);
+    settle(&mut rt);
+    assert!(has_text(&rt, "125%"));
+
+    click(&mut rt, "prefs-zoom-reset");
+    assert_eq!(Settings::load(&dir).zoom_percent, 100);
+
+    for _ in 0..5 {
+        click(&mut rt, "prefs-zoom-in");
+    }
+    assert_eq!(rt.state.zoom_percent(), 200);
+    assert!(off(&rt, "prefs-zoom-in"));
+    assert!(!off(&rt, "prefs-zoom-out"));
+    for _ in 0..10 {
+        click(&mut rt, "prefs-zoom-out");
+    }
+    assert_eq!(rt.state.zoom_percent(), 50);
+    assert_eq!(Settings::load(&dir).zoom_percent, 50);
+    assert!(off(&rt, "prefs-zoom-out"));
+    assert!(!off(&rt, "prefs-zoom-in"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -104,7 +164,7 @@ fn last(rt: &rune::Runtime<State>) -> Option<&Command> {
 fn prefs_has_notifications_pane() {
     let mut rt = demo_runtime_keys();
     press(&mut rt, Key::Command(','), Mods::CMD);
-    assert!(has_key(&rt, "prefs-nav-themes"));
+    assert!(has_key(&rt, "prefs-nav-appearance"));
     assert!(has_key(&rt, "prefs-nav-notifications"));
     assert!(!has_key(&rt, "prefs-notifications"));
     rt.click("prefs-nav-notifications");
@@ -127,6 +187,9 @@ fn level_radio_sets_global_level() {
     assert_eq!(last(&rt), Some(&Command::SetGlobalLevel(Level::Everything)));
     rt.click("notif-level-nothing");
     assert_eq!(last(&rt), Some(&Command::SetGlobalLevel(Level::Nothing)));
+    wait(&mut rt, "the level applied", |s| {
+        s.view_state().notify_pane.global == Level::Nothing
+    });
 }
 
 #[test]

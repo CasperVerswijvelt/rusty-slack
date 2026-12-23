@@ -124,6 +124,21 @@ impl Settings {
             .unwrap_or(0)
     }
 
+    /// Whether [`Settings::zoom_in`] has a step left.
+    pub fn can_zoom_in(&self) -> bool {
+        self.zoom_percent < ZOOM_STEPS[ZOOM_STEPS.len() - 1]
+    }
+
+    /// Whether [`Settings::zoom_out`] has a step left.
+    pub fn can_zoom_out(&self) -> bool {
+        self.zoom_percent > ZOOM_STEPS[0]
+    }
+
+    /// Whether [`Settings::zoom_reset`] would change the zoom.
+    pub fn can_zoom_reset(&self) -> bool {
+        self.zoom_percent != Settings::default().zoom_percent
+    }
+
     pub fn zoom_in(&mut self) {
         let i = (self.step() + 1).min(ZOOM_STEPS.len() - 1);
         self.zoom_percent = ZOOM_STEPS[i];
@@ -134,7 +149,7 @@ impl Settings {
     }
 
     pub fn zoom_reset(&mut self) {
-        self.zoom_percent = 100;
+        self.zoom_percent = Settings::default().zoom_percent;
     }
 }
 
@@ -160,6 +175,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn zoom_can_move_only_while_a_step_is_left() {
+        let at = |zoom_percent| Settings {
+            zoom_percent,
+            ..Settings::default()
+        };
+        let can = |s: Settings| (s.can_zoom_out(), s.can_zoom_in(), s.can_zoom_reset());
+        assert_eq!(can(at(50)), (false, true, true));
+        assert_eq!(can(at(100)), (true, true, false));
+        assert_eq!(can(at(200)), (true, false, true));
     }
 
     #[test]

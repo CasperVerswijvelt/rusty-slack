@@ -375,6 +375,8 @@ pub struct State {
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
+    /// The Preferences section shown last in this run.
+    pub(super) prefs_last: Option<prefs::Section>,
     /// Zoom and theme: defaults until `launch` loads the file.
     pub(super) settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
@@ -619,6 +621,7 @@ impl State {
             flushes: std::cell::Cell::new(0),
             taking_hidden: false,
             prefs: None,
+            prefs_last: None,
             settings: Settings::default(),
             settings_dir: None,
             sent_drafts: Vec::new(),

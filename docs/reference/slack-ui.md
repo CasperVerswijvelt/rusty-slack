@@ -321,17 +321,18 @@ Built by Slack as `ConfirmationModal` (G): Cancel (outline) and the primary acti
 
 ### Preferences modal (derived)
 
-Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with one section, "Themes" (ruling 14).
+Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with "Appearance", "Notifications" and "General". Cmd+, opens the section shown last in the run.
 
 | Item | Value | Status |
 |---|---|---|
-| Surface | 720 x 460, radius 10, ring `popup_ring`, shadow as the switcher | Derived |
+| Surface | 860 x 620, never larger than the window less 8 all round, radius 10, ring `popup_ring`, shadow as the switcher | Derived |
 | Header | 56 tall, title 17.6 weight 900, close button 22.4 with the 12 glyph, 1 px divider under it | Derived (title and button as the delete confirm and thread pane) |
 | Left nav | 180 wide, `pane_bg_raised`, 12 padding, row 32 tall, radius 6, selected row `accent_blue` with white bold text | Derived |
 | Content | 24 padding, headings 15 bold, labels 13 | Derived |
 | Preset tile | 108 wide, 12 gap, 4 per row; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour; name under it; selected: 2 ring `accent_blue` | Derived |
 | Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it | Derived |
 | Custom swatches | 12 of 28 with 8 gap, radius 6, selected 2 ring `accent_blue` | Derived |
+| Zoom | out, percentage (48 wide), in, "Reset": buttons 32 tall, radius 6, 1 border `border_strong`, 8 gap; disabled when there is no step left | Derived |
 
 ### Emoji picker popover
 
