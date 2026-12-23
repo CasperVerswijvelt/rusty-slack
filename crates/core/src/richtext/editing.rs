@@ -54,16 +54,20 @@ pub fn pasted_url(text: &str) -> Option<String> {
         .flatten()
 }
 
-/// The first `http` or `https` address in `text` that starts a word. Punctuation after it is
-/// the sentence's, as is a closing bracket it did not open. A `,` before another address ends it.
+/// The first `http`, `https` or `www.` address in `text` that starts a word; a `www.` one needs
+/// a whole domain. Punctuation after it is the sentence's, as is a closing bracket it did not
+/// open. A `,` before another address ends it.
 pub(crate) fn find_url(text: &str) -> Option<Range<usize>> {
     let lower = text.to_ascii_lowercase();
-    lower.match_indices("http").find_map(|(start, _)| {
-        let scheme = ["https://", "http://"]
+    lower.char_indices().find_map(|(start, _)| {
+        let scheme = ["https://", "http://", "www."]
             .into_iter()
             .find(|p| lower[start..].starts_with(p))?;
+        let bare = scheme == "www.";
         let host = text[start + scheme.len()..].chars().next()?;
-        if text[..start].ends_with(|c: char| c.is_ascii_alphanumeric()) || !host.is_alphanumeric() {
+        let in_word = text[..start]
+            .ends_with(|c: char| c.is_ascii_alphanumeric() || (bare && "._-/@:".contains(c)));
+        if in_word || !host.is_alphanumeric() {
             return None;
         }
         let rest = &text[start..];
@@ -106,8 +110,19 @@ pub(crate) fn find_url(text: &str) -> Option<Range<usize>> {
             }
             url = &url[..url.len() - last.len_utf8()];
         }
-        Some(start..start + url.len())
+        (!bare || is_domain(url)).then(|| start..start + url.len())
     })
+}
+
+/// Whether the `www.` address `url` names a host: three or more labels, the last of letters.
+fn is_domain(url: &str) -> bool {
+    let host = url.split(['/', '?', '#', ':']).next().unwrap_or_default();
+    let mut labels = host.rsplit('.');
+    let top = labels.next().unwrap_or_default();
+    top.chars().count() >= 2
+        && top.chars().all(char::is_alphabetic)
+        && labels.clone().count() >= 2
+        && labels.all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
 }
 
 impl Doc {
@@ -122,6 +137,14 @@ impl Doc {
                     text: None,
                     style,
                 } if find_url(&url) == Some(0..url.len()) => Inline::Text { text: url, style },
+                // A typed `www.` address, as Slack links it.
+                Inline::Link {
+                    url,
+                    text: Some(t),
+                    style,
+                } if url.strip_prefix("http://") == Some(t.as_str()) => {
+                    Inline::Text { text: t, style }
+                }
                 i => i,
             }));
             // Sending must read the converted line back as the original: next to other text or
