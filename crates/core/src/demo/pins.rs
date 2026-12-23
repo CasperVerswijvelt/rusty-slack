@@ -127,11 +127,6 @@ impl DemoPins {
         all.get(channel).cloned().unwrap_or_default()
     }
 
-    #[cfg(feature = "test-support")]
-    pub fn remove_bookmarks(&self, channel: &str) {
-        self.bookmarks.lock().unwrap().remove(channel);
-    }
-
     pub fn add_bookmark(
         &self,
         channel: &str,

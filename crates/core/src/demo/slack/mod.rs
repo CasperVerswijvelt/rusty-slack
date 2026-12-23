@@ -30,14 +30,6 @@ impl SlackSource for DemoSource {
         self.typing_ahead(open);
     }
 
-    #[cfg(feature = "test-support")]
-    fn demo_unbookmark(&self, channel: &str) {
-        self.pin_state.remove_bookmarks(channel);
-        self.emit(slack_api::Event::BookmarkRemoved {
-            channel: channel.into(),
-        });
-    }
-
     fn demo_tick_every(&self) -> Duration {
         // Benchmarks only (`test-support`): a busier workspace than the profile's one event per few seconds.
         #[cfg(feature = "test-support")]

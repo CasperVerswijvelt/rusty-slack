@@ -5,9 +5,10 @@
 mod support;
 use rune::{Env, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::Command;
+use slack_core::{BookmarkRow, Command};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::{count, demo_runtime, demo_state, hover, info, message_rows, settle, step};
+use support::{demo_runtime, demo_state, hover, info, message_rows, settle, step};
 
 const LIST: &str = "message-list";
 
@@ -147,12 +148,19 @@ fn no_bookmarks_leaves_no_gap() {
     assert_eq!(info(&rt, LIST).unwrap().rect[1], top);
 }
 
-/// #general with its bar landed, then `from_end` points above the newest message.
+/// #general with a bar `Core` does not have (its own has not landed), so the next wake-up takes
+/// it away, then `from_end` points above the newest message.
 fn with_bar(from_end: f64) -> Runtime<State> {
     let mut rt = open_general(false);
-    wake_until(&mut rt, "the bookmarks landed", |rt| {
-        !rt.state.view_state().bookmarks.is_empty()
+    rt.state.edit_view(|v| {
+        v.bookmarks = Arc::new(vec![BookmarkRow {
+            id: "B".into(),
+            title: "Roadmap".into(),
+            link: None,
+            icon: None,
+        }]);
     });
+    rt.invalidate();
     rt.settle_all();
     settle(&mut rt);
     if from_end > 0.0 {
@@ -173,20 +181,19 @@ fn wake_until(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>
 }
 
 fn scrolled_away(rt: &Runtime<State>) -> usize {
-    count(rt, |c| matches!(c, Command::ScrolledAway { .. }))
+    let away = |c: &&Command| matches!(c, Command::ScrolledAway { .. });
+    rt.state.sent_reads().iter().filter(away).count()
 }
 
-/// The last bookmark removed by someone else, `from_end` points above the newest message.
+/// The last bookmark gone (someone else removed it), `from_end` points above the newest message.
 fn a_removed_bar_keeps_the_rows(from_end: f64) {
     let mut rt = with_bar(from_end);
     let list = info(&rt, LIST).unwrap().rect;
     let before = rows(&rt, list[1]);
     assert!(before.len() > 2);
     let away = scrolled_away(&rt);
-    rt.state.demo_unbookmark("CDEMOGEN");
-    wake_until(&mut rt, "the bookmarks went", |rt| {
-        rt.state.view_state().bookmarks.is_empty()
-    });
+    wake(&mut rt);
+    assert!(rt.state.view_state().bookmarks.is_empty());
     for i in 0..30 {
         step(&mut rt, 1.0 / 60.0);
         for (ts, y) in &before {
