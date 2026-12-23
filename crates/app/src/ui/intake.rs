@@ -467,6 +467,10 @@ impl State {
             let by = f64::from(BOOKMARKS_BAR_H);
             if jumped {
                 // The jump places the list itself.
+            } else if came && self.at_bottom != Some(false) && !self.view.has_newer {
+                // A list at its end goes to its new end. A step would let go of it when
+                // something else grows in this same commit, such as a saved line.
+                tx.scroll_to_bottom_instant(messages::LIST_KEY);
             } else if came {
                 tx.scroll_by_f64(messages::LIST_KEY, None, Some(by));
             } else if self.at_bottom == Some(false) {
@@ -507,6 +511,7 @@ impl State {
             };
             if a.collapsed != b.collapsed {
                 folded = true;
+                self.hold_runs(b, before.selected.as_deref());
                 self.fold_turns(&a.id, tx);
             } else if a.collapsed && loaded && !Motion::reduced() {
                 let was: HashMap<&str, bool> = b
@@ -518,6 +523,7 @@ impl State {
                     if was
                         .get(r.id.as_str())
                         .is_some_and(|h| *h != r.collapsed_hidden)
+                        && !self.held_in_run(&a.id, &r.id)
                     {
                         self.fold_flips(&row_fold(&a.id, &r.id), tx);
                     }

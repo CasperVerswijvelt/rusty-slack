@@ -8,6 +8,8 @@
 
 use super::{State, motion::Motion};
 use rune::{PresentedOutcome, Tx};
+use slack_core::{SidebarSection, Status};
+use std::collections::HashSet;
 
 impl State {
     pub(super) fn fold_moving(&self, id: &str) -> bool {
@@ -18,6 +20,57 @@ impl State {
     fn section_moving(&self, id: &str) -> bool {
         let row = id.strip_prefix("row:").and_then(|id| id.split_once(':'));
         row.is_some_and(|(section, _)| self.fold_moving(section))
+    }
+
+    /// `section` as it was before it turns, with `open` the conversation shown: which rows had a
+    /// fold of their own. A turn on the way keeps the first.
+    pub(super) fn hold_runs(&mut self, section: &SidebarSection, open: Option<&str>) {
+        let apart: HashSet<String> = section
+            .rows
+            .iter()
+            .filter(|r| {
+                !slack_core::hidden_when_collapsed(r, open)
+                    || self.fold_moving(&row_fold(&section.id, &r.id))
+            })
+            .map(|r| r.id.clone())
+            .collect();
+        self.kept_apart.entry(section.id.clone()).or_insert(apart);
+    }
+
+    /// Whether `row` stays in its run until `section` is at rest.
+    pub(super) fn held_in_run(&self, section: &str, row: &str) -> bool {
+        let apart = self.kept_apart.get(section);
+        apart.is_some_and(|apart| !apart.contains(row))
+    }
+
+    /// The section `id` is at rest: its rows regroup. One that started being kept on the way
+    /// eases into a shut section now.
+    fn regroup(&mut self, id: &str, tx: &mut Tx) {
+        // Turned again meanwhile: the runs stay until that ends.
+        if self.fold_moving(id) {
+            return;
+        }
+        let Some(apart) = self.kept_apart.remove(id) else {
+            return;
+        };
+        let view = self.view.clone();
+        let Some(section) = view.sections.iter().find(|s| s.id == id) else {
+            return;
+        };
+        let open = view.selected.as_deref();
+        // As in `fold_sections`: data that is only loading lands at once.
+        let eases = section.collapsed && view.status != Status::Loading && !Motion::reduced();
+        for r in &section.rows {
+            let kept = !slack_core::hidden_when_collapsed(r, open);
+            if kept && !apart.contains(&r.id) && eases {
+                self.fold_flips(&row_fold(id, &r.id), tx);
+            }
+        }
+        // A row that changes runs is a new element (`sidebar::keep_focus`).
+        let focused = tx.focused().map(str::to_string);
+        if let Some(row) = focused.filter(|f| section.rows.iter().any(|r| &r.id == f)) {
+            tx.focus(row, tx.focus_visible());
+        }
     }
 
     /// Whether fold `id` is still in the tree as it was, before it turns.
@@ -75,6 +128,7 @@ fn settle(tx: &mut Tx, id: String) {
     tx.after_presented(move |s: &mut State, outcome, tx: &mut Tx| {
         if matches!(outcome, PresentedOutcome::Discarded) {
             s.folding.remove(&id);
+            s.kept_apart.remove(&id);
         } else if let Some(&Some(since)) = s.folding.get(&id) {
             // Rows change runs when a row's fold goes, which may only happen with its section
             // at rest.
@@ -85,6 +139,12 @@ fn settle(tx: &mut Tx, id: String) {
             } else {
                 s.folding.remove(&id);
                 tx.instant();
+                // One frame on: Rune still holds the section's folds at a height in the last
+                // frame of their ease, and would ease the rows that leave them.
+                tx.after_presented(move |s: &mut State, _, tx: &mut Tx| {
+                    tx.instant();
+                    s.regroup(&id, tx);
+                });
             }
         }
     });

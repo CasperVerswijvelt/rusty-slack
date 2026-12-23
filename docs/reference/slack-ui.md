@@ -708,7 +708,7 @@ Order in Slack: Messaging defaults and About notifications, How to notify you (D
 
 ## Search menu (measured)
 
-The panel that opens from the title bar search field while typing. Measured from one Retina screenshot of the official client (dark; the shot is kept out of git, it holds real names). Unlike the sections above, every value here is **pt at 100% zoom**, the unit `theme.rs` and the mockup (`ui/search_menu.rs`) use. Axes: x from the panel's left edge, y from the panel's top edge, unless named otherwise. Tolerance about 1 px of the shot, which is 0.8 pt.
+The panel that opens from the title bar search field while typing. Measured from one Retina screenshot of the official client (dark; the shot is kept out of git, it holds real names). Unlike the sections above, every value here is **pt at 100% zoom**, the unit `theme.rs` and `ui/search_menu.rs` use. Axes: x from the panel's left edge, y from the panel's top edge, unless named otherwise. Tolerance about 1 px of the shot, which is 0.8 pt.
 
 Scale: the shot shows 1 pt = 1.2235 px. Three anchors the doc or the app already has agree on it: the rail's item pitch (68 pt at 100% = 54.4 x 1.25 above, 83.2 px in the shot, 1.2235), the sidebar row pitch (28.125 pt = 22.5 x 1.25, 34.4 px, 1.223) and our own title field next to it in the same shot (`TITLE_SEARCH_W` 370 pt, 453 px, 1.224). The rail's selected Home tile measures 43.5 x 44 px, which is 35.6 x 36 pt (the doc has 30 x 28 at 80% zoom, 37.5 x 35 at 100%). The prompt's "34.6 pt" tile is not in this doc and does not fit the pitches (it would give 1.27), so it was not used.
 
@@ -716,7 +716,7 @@ Scale: the shot shows 1 pt = 1.2235 px. Three anchors the doc or the app already
 |---|---|---|---|
 | Panel width | 817 (x 1090 to 1907) | 668 | 1.8 x the title field (370). Centred on the window (panel centre x 1498.5, window centre about 1499), not on the field |
 | Panel height | 902 with 12 results | content, 737 here | Field, rows, footer; capped by the window |
-| Panel top | about 2 | 2 | Overlaps the title bar: the field is in the panel |
+| Panel top | about 2 | 2 | Overlaps the title bar: the field is in the panel. Ours is 40 where the macOS window buttons are drawn over the content (see "Our bar") |
 | Corner radius | about 12 | 10 | Read from the bottom corners (the top ones sit under the window edge) |
 | Field row | 65 (y 2 to 67) | 53 | Includes the 1 px divider under it |
 | Field magnifier | 21 x 22 at x 27 | 18, 22 from the edge | Field text starts at x 70 px = 57 pt, same size as the rows (cap 14 px) |
@@ -737,5 +737,16 @@ Scale: the shot shows 1 pt = 1.2235 px. Three anchors the doc or the app already
 | Footer | 56 (y 847 to 903) | 45 | 1 px line on top. Two key caps (up, down) 25 px = 20 pt square, 4 apart, radius 4, then "Select" 13 muted. "Give feedback" on the right, in the link colour (not built) |
 | Rows in the shot | 2 "Show results", Ask Slackbot, divider, 12 conversations | | Order: people, channel, group DMs, private channels. Matched letters bold, also inside words |
 | Row copy | "Show results for: x" (x bold), "Show results in this channel for: x" | | The first row is selected on open |
+
+### Our bar (not Slack's)
+
+The field at rest is the closed form of the panel, unlike Slack's translucent pill. Window coordinates, pt at 100% zoom, y from the window's top.
+
+| Item | pt |
+|---|---|
+| Bar | 370 x 30 at y 5, centred; popup fill and ring, radius 10 |
+| Bar in a narrow window | starts 8 after the history buttons (x 208), then shrinks |
+| macOS window buttons, as this build links (SDK 15.5) | x 7 to 61, y 6 to 22 (measured from AppKit); x 9 to 69, y 9 to 23 with the macOS 26 SDK (Rune's figures) |
+| Panel top | 40, under the title bar, and never above y 25 in window points (below the buttons, which the zoom does not move); 2 in full screen and on Windows and Linux, where nothing native is drawn over the title bar |
 
 Not built: Ask Slackbot (Slack AI is out of scope), Give feedback, the filter icon.

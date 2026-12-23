@@ -187,6 +187,14 @@ pub fn count(rt: &Runtime<State>, f: impl Fn(&Command) -> bool) -> usize {
     rt.state.sent_commands().iter().filter(|c| f(c)).count()
 }
 
+/// Clicks the title bar's drag area at its right end, clear of the search bar and its panel.
+pub fn click_title_bar(rt: &mut Runtime<State>) {
+    let r = info(rt, "title-drag").expect("the title bar").rect;
+    let (x, y) = (r[0] + r[2] - 20.0, r[1] + r[3] / 2.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+}
+
 /// The message rows drawn (their key is the ts), as (ts, rect).
 pub fn message_rows(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
     rt.elements()
