@@ -187,6 +187,8 @@ fn media_stops_at_the_depth_of_a_real_mp4() {
 fn media_prints_only_known_codecs_and_few_of_them() {
     let odd = describe(&mp4(&["zeld", "mp4a", "a s3"]));
     assert_eq!(odd["codecs"], json!(["other", "mp4a", "other"]));
+    let dolby = describe(&mp4(&["ac-3", "ec-3"]));
+    assert_eq!(dolby["codecs"], json!(["ac-3", "ec-3"]));
     let many = describe(&mp4(&["avc1"; 30]));
     assert_eq!(many["codecs"].as_array().unwrap().len(), 8);
     let list = "#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"hvc1.1.6.L93.B0, zelda,avc1.zelda,mp4a.40.2\"\nv.m3u8\n";

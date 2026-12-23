@@ -299,12 +299,13 @@ shell forgets it between calls. `<ts>` is a value read from the previous output.
       > (one arrives in five minutes, the others are deleted before they send); messages I react to,
       > save for later, edit, pin, mark read and delete; maybe six filler messages; a message with a
       > link preview I hide; one small uploaded file.
-      > **You make:** a video clip, a voice clip, maybe a GIF, a word typed and not sent, and one
-      > button press on the app message you pick.
+      > **You make:** a video clip, a voice clip, maybe a GIF, a word typed and not sent, one
+      > button press on the app message you pick, and maybe a star you set and remove.
       > **I remove:** my messages, scheduled messages, pin, saved item and reaction.
       > **You delete by hand:** the two clips (in the self-DM and under Files), your typed word, the
       > old `rusty-slack-test-a.txt` and `-b.txt` under Files, and after my final report the GIF and
-      > `rusty-slack-test-upload.txt` under Files. If a delete of mine fails, I name what is left.
+      > `rusty-slack-test-upload.txt` under Files, and maybe a "pinned a message" notice my pin leaves
+      > in your self-DM, which I cannot delete. If a delete of mine fails, I name what is left.
 
 **Calls and time.** Without reruns about 190 of the day's 500 calls, media fetches included (A about 90,
 B about 100). Filler messages in B3 add about 30. Other runs of the same UTC day count too.
@@ -347,17 +348,25 @@ agent runs nothing else on the session. It asks which button he clicked at the f
 
 Casper sits at the Mac before this starts.
 
+Install, as a command of its own:
+
 ```sh
 PATH="$HOME/.cargo/bin:$PATH" scripts/install-live-tool
-"$live" methods
-"$live" call auth.test
 ```
 
 - Expect: `installed: ...` and `cdhash: ...`, the same cdhash as noted before he sat down. Another one:
   stop, before anything reads the session.
-- `unchanged: ...` means this build was installed before. If step 1 did not remove its approval, there
-  is no prompt.
+- `unchanged: ...` means this build was installed before. If A1 did not remove its approval, there is
+  no prompt.
 - `not installed: ...` or a build error: any old tool is still in place. Stop, the sitting is off.
+
+Only when the cdhash matches:
+
+```sh
+"$live" methods
+"$live" call auth.test
+```
+
 - `methods` must list `stars.list`, `media` and `press`. If not, stop.
 - Casper: a Keychain prompt names `slack-live`. He types his login password and clicks **Always
   Allow**, not Allow.
@@ -446,12 +455,14 @@ sound.
 
 He says when they are sent. Then the agent:
 
-At least a minute after they were sent, so the transcript is ready. The first two commands give the
-`ts`: the newest is the GIF, then the voice clip, then the video clip.
+At least a minute after they were sent, so the transcript is ready. The first two commands find the
+clips: the messages whose `files[].subtype` is `slack_video` and `slack_audio`. Go by that, not by
+position: the scheduled message may have arrived among them, and there may be no GIF. Neither subtype
+shows: take the two newest messages with `files`, and note it.
 
 ```sh
-"$live" --items 40 self conversations.history '{"channel": "self", "limit": 3}'
-"$live" --shape self conversations.history '{"channel": "self", "limit": 3}'
+"$live" --items 40 self conversations.history '{"channel": "self", "limit": 20}'
+"$live" --shape self conversations.history '{"channel": "self", "limit": 20}'
 "$live" media <video ts>
 "$live" media <voice ts>
 ```
@@ -473,7 +484,7 @@ At least a minute after they were sent, so the transcript is ready. The first tw
 Not before the time from A4: if it is early, the agent ends its turn and Casper says when it is past.
 
 ```sh
-"$live" self conversations.history '{"channel": "self", "limit": 3}'
+"$live" self conversations.history '{"channel": "self", "limit": 20}'
 "$live" self chat.delete '{"channel": "self", "ts": "<ts>"}'
 ```
 
@@ -577,6 +588,8 @@ The button must sit in the message's own blocks (`messages[].blocks`, not
 Only if he wants to stay longer. Neither is needed for the rest.
 
 **Star events (#29, Casper, 2 min).** He needs a conversation he can star.
+
+**Say** first: "You star one conversation and unstar it again."
 
 The tool cannot star, so he does it during a recording.
 
@@ -736,6 +749,8 @@ Hiding a link preview:
   `deleteAttachment`. No preview after a few seconds: note it and skip that call.
 - The tool cannot delete the uploaded file, only its message: `rusty-slack-test-upload.txt` stays
   under Files for him to delete.
+- `pins.add` may leave a "pinned a message" notice in the self-DM. The tool cannot delete it: name it
+  in the report.
 - The pin run fails after `pins.add`: unpin and delete with the message's `ts` (from the history):
 
   ```sh
@@ -765,7 +780,7 @@ Record in docs/reference/drafts-and-actions.md (and docs/reference/slack-web-api
 methods) what each step showed, with the date. Note the outcome on #12, #29, #70, #72, #103, #104,
 #105, #110 and #115, and tell Casper which rows of the table in "The picture check" the counts of B2
 match. The final report names what he still deletes: the GIF, `rusty-slack-test-upload.txt` under
-Files, and any leftover. Then delete the output files:
+Files, any "pinned a message" notice, and any leftover. Then delete the output files:
 
 ```sh
 rm -f /tmp/slack-live-stars.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json

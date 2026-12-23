@@ -113,7 +113,7 @@ pub fn describe(bytes: &[u8]) -> Value {
 
 fn fourcc(b: &[u8]) -> String {
     b.iter()
-        .filter(|c| c.is_ascii_alphanumeric() || **c == b'.')
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
         .map(|c| char::from(*c))
         .collect()
 }
