@@ -17,7 +17,7 @@ Source of the colour data in `crates/core/src/theme.rs` (ruling 13). Values are 
 | `rail_selected_tile` | `rail_selected_tile` | yes | no |
 | `rail_hover` | `hover_rail` | yes | no |
 
-Dark mode follows the system and keeps Slack's dark sidebar: a theme changes only the frame and the selected row there.
+Dark mode (the system's, or the choice in Preferences) keeps Slack's dark sidebar: a theme changes only the frame and the selected row there.
 
 ## Aubergine (default): sourced
 

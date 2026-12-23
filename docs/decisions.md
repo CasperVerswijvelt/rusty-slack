@@ -12,12 +12,12 @@
 - 2026-12-18 · Never call `users.list`; resolve users one by one with `users.info` and cache them · `users.list` with a session token can trigger logouts on Enterprise Grid
 - 2026-12-18 · Session format: Keychain item with service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team id, name and url (no secrets) in `<data dir>/sessions.json` (macOS `~/Library/Application Support/rusty-slack`), whose order is the session order · secrets stay in the Keychain, the list stays readable without a Keychain prompt
 - 2026-12-18 · Match the official Slack desktop client's UI and behaviour; differ only in being native, fast and light · users should feel at home with no relearning
-- 2026-12-18 · Phase 0 follows the system light/dark mode with Slack's default colours; custom themes come later · parity with Slack's defaults first
+- 2026-12-18 · Phase 0 follows the system light/dark mode with Slack's default colours; custom themes come later (superseded in part 2026-12-23: a saved choice wins over the system) · parity with Slack's defaults first
 - 2026-12-18 · Sizes match Slack desktop at its default 100% zoom · Casper uses the default zoom
 - 2026-12-18 · Motion follows docs/motion.md (Casper's motion rules, adapted to desktop) · subtle fades and size changes, one token module, enforced by a test
 - 2026-12-18 · App display name "Rusty Slack"; icon is an original Slack-inspired mark, never Slack's logo · Slack's logo is a registered trademark
 - 2026-12-18 · App icon: "Rust hash", an original rounded # of four rust-toned capsules (crates/app/assets/icon.svg)
-- 2026-12-18 · Unbuilt controls show as disabled (dimmed, no hover, arrow cursor) until they work · visible at a glance what is clickable
+- 2026-12-18 · Unbuilt controls show as disabled (dimmed, no hover, arrow cursor) until they work (not on the settings page, 2026-12-23) · visible at a glance what is clickable
 - 2026-12-18 · Realtime over the web client gateway: `wss://wss-primary.slack.com/` with `gateway_server=<TEAMID>-1`, the xoxc token in the query and the `d` cookie; ping every 10 s, reconnect with jittered backoff, lenient event parsing · the socket Slack's own clients use with a session token; web-only and undocumented, so it can change without notice
 - 2026-12-18 · Drafts are user-authored and live in the cache DB's `drafts` table, which a version bump never drops; any change to that table needs a real migration · one cache file per team, drafts survive a schema change
 - 2026-12-19 · One Core (and gateway) per workspace, rail tiles switch between them (supersedes "MVP scope: one workspace") · isolates state, sync and reconnects per team; a signed-out or failing workspace never takes down the others
@@ -61,3 +61,6 @@
 - 2026-12-23 · The GIF picker uses the web-only `gif.featured` and `gif.search`, and `client.extras` (`enterprise.prefs.get` on Enterprise Grid) for whether the workspace has it on; a message carries GIFs or files, not both · the documented API has no GIF search, and the upload call that posts files takes text only
 - 2026-12-23 · Casper accepted the GIF picker's undocumented `gif.featured` and `gif.search` and had it merged before the check on his real account · the check follows in the live sitting
 - 2026-12-23 · The title bar's search field at rest uses the search menu's own look (solid, centred), departing from Slack's translucent pill · Casper's choice: the bar is the menu closed, and grows into it
+- 2026-12-23 · The settings work does not wait for decisions: no mockup round for the settings page, headless snaps are judged afterwards · Casper's call
+- 2026-12-23 · The settings page leaves out controls that do nothing yet, unlike the 2026-12-18 rule of showing them disabled · every control there works or is absent
+- 2026-12-23 · The light, dark or follow-the-system choice in Preferences wins over the system · a choice that the system could undo would not be one
