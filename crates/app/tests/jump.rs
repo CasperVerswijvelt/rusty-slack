@@ -165,9 +165,11 @@ fn result_click_opens_channel_and_highlights() {
     // The row is in the middle of the list, and tinted.
     let list = channel_list(&rt);
     let row = rect(&rt, &r.ts).expect("the row is built");
-    // The stuck day chip (its row: 2.5 inset, 36 tall) covers the list's top: the row is centred
-    // in what it leaves.
-    let free = [list[0], list[1] + STUCK_CHIP, list[2], list[3] - STUCK_CHIP];
+    // The unread bar, and under it the stuck day chip (its row: 2.5 inset, 36 tall), cover the
+    // list's top: the row is centred in what they leave.
+    let bar = rect(&rt, "unread-bar").expect("the channel has unread above the window");
+    let top = bar[3] + STUCK_CHIP;
+    let free = [list[0], list[1] + top, list[2], list[3] - top];
     let off = mid(row) - mid(free);
     assert!(
         off.abs() <= 3.0,
