@@ -226,6 +226,50 @@ async fn a_live_message_before_the_catch_up_does_not_take_the_start() {
     starts_before_the_page(&r).await;
 }
 
+/// A day jump before the catch-up page lands replaces the rows: the newest row from before
+/// the disconnect no longer bounds what a later page must reach.
+#[tokio::test(start_paused = true)]
+async fn a_jump_forgets_where_the_rows_ended_before_it() {
+    let (mut f, gw) = fake();
+    let (history, gate) = (f.history.clone(), f.history_gate.clone());
+    history
+        .lock()
+        .unwrap()
+        .insert("C1".into(), page(&[(B, "U1", "two")], true));
+    f.older.insert(
+        ("C1".into(), "0.000001".into()),
+        page(&[(A, "U1", "one")], false),
+    );
+    let after = page(
+        &[(B, "U1", "two"), (C, "U1", "three"), (D, "U2", "four")],
+        false,
+    );
+    f.older.insert(("C1".into(), String::new()), after);
+    let r = start(f, gw).await;
+    r.open("C1", 1).await;
+    let hold = Arc::new(Semaphore::new(0));
+    *gate.lock().unwrap() = Some(hold.clone());
+    reconnect(&r).await;
+    r.settle().await;
+    r.send(Command::JumpToDate {
+        channel: "C1".into(),
+        target: JumpTarget::Beginning,
+        now: Default::default(),
+        tz: chrono_tz::Tz::UTC,
+    });
+    r.until(|v| v.messages.len() == 4).await;
+    hold.add_permits(1);
+    r.settle().await;
+    *gate.lock().unwrap() = None;
+    // More than a page later, the latest one starts after B.
+    let later = page(&[(D, "U2", "four"), (E, "U2", "later")], true);
+    history.lock().unwrap().insert("C1".into(), later);
+    reconnect(&r).await;
+    let v = r.until(|v| v.messages.iter().any(|m| m.ts == E)).await;
+    let rows: Vec<&str> = v.messages.iter().map(|m| m.ts.as_str()).collect();
+    assert_eq!(rows, [A, B, C, D, E]);
+}
+
 /// Read on the phone while asleep: `counts` says so.
 async fn read_on_the_phone(by: fn(&Run)) {
     let (f, gw) = fake();

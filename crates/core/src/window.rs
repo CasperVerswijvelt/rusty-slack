@@ -283,6 +283,10 @@ async fn window_page<S: SlackSource + 'static>(
     m.window.newer = newer;
     m.window.loading = false;
     m.window.jump = None;
+    m.gap = None;
+    if !m.connected {
+        m.note_gap();
+    }
     settle_channel(&mut m);
     if let Some((start, row)) = scroll {
         match m.first_from(start) {
