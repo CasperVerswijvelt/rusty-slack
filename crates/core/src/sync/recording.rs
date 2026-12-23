@@ -403,14 +403,13 @@ async fn deliver<S: SlackSource + 'static>(
 /// The answer does not say whether something was posted. Slack documents that these codes
 /// may come after part of the work was done.
 fn unclear(e: &Api) -> bool {
-    match e {
-        Api::Slack { code } => matches!(
-            code.as_str(),
+    let partly = |code: &str| {
+        matches!(
+            code,
             "internal_error" | "fatal_error" | "service_unavailable" | "request_timeout"
-        ),
-        Api::InvalidAuth | Api::RateLimited { .. } | Api::Unsupported => false,
-        _ => true,
-    }
+        )
+    };
+    e.may_have_run() || matches!(e, Api::Slack { code } if partly(code))
 }
 
 /// Slack refused the post. When it may be because the upload is gone, a retry uploads again.

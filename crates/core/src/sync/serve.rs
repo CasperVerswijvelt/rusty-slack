@@ -436,6 +436,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::EditScheduled { .. } => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
+            Command::ShowOpenToast { text, target } => {
+                ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
+            }
+            Command::OpenComposer(_) => {}
             Command::ForwardMessage { .. }
             | Command::ForwardQuery { .. }
             | Command::OpenForward => share::handle(&ctx, cmd),

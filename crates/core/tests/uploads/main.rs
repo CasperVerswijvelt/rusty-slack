@@ -34,6 +34,8 @@ enum Answer {
     Nowhere,
     /// Posted, but the reply is lost.
     LostPosted,
+    /// Never reached Slack.
+    Unreached,
     /// Lost before Slack posted it.
     Lost,
     Refused(&'static str),
@@ -73,6 +75,11 @@ struct Fake {
     answers: Mutex<VecDeque<Answer>>,
     /// The messages those made: (thread, also in the channel, message).
     posts: Posts,
+    /// Older messages: while there are any, `history_range` and `replies` answer these pages,
+    /// whatever is asked.
+    pages: Arc<Mutex<VecDeque<HistoryPage>>>,
+    /// Where each page of the channel was asked to end.
+    befores: Arc<Mutex<Vec<Option<String>>>>,
     /// `history_range` and `replies` fail.
     offline: Arc<AtomicBool>,
     /// How many `open_conversation` calls are refused before one works.
@@ -156,6 +163,8 @@ impl Fake {
             Posted => Ok(Some(ts.into())),
             Unnamed | Nowhere => Ok(None),
             LostPosted | Lost => Err(slack_api::Error::Stalled),
+            // Any error that says the call did not run, as a failed connect.
+            Unreached => Err(slack_api::Error::Status(400)),
             Refused(code) => Err(slack_api::Error::Slack { code: code.into() }),
         }
     }
@@ -164,6 +173,9 @@ impl Fake {
     fn posted(&self, root: Option<&str>) -> slack_api::Result<HistoryPage> {
         if self.offline.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Status(500));
+        }
+        if let Some(page) = self.pages.lock().unwrap().pop_front() {
+            return Ok(page);
         }
         let posts = self.posts.lock().unwrap();
         let there = posts.iter().filter(|(thread, in_channel, _)| match root {
@@ -259,11 +271,12 @@ impl SlackSource for Fake {
         &self,
         _: &str,
         oldest: Option<&str>,
-        _: Option<&str>,
+        latest: Option<&str>,
         _: bool,
         _: u32,
     ) -> slack_api::Result<HistoryPage> {
         if oldest.is_none() {
+            self.befores.lock().unwrap().push(latest.map(Into::into));
             return self.posted(None);
         }
         let messages = if oldest == Some(POSTED) {

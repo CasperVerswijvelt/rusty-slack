@@ -6,15 +6,16 @@ use rune::MicPermission;
 use rusty_slack::ui::MicCapture;
 use slack_auth::{SessionStore, StoredSession};
 use slack_core::Status;
-use slack_core::record::{NOT_DELETED, RecordKind, RecordTarget, RecordingStore, SignOutNote};
+#[cfg(unix)]
+use slack_core::record::NOT_DELETED;
+use slack_core::record::{RecordKind, RecordTarget, RecordingStore, SignOutNote};
 
 const SIGN_OUT: &str = "sign-out-confirm-signout";
 
 /// A recording an earlier run left in `dir`; `seconds`: it was finished.
 fn leave(dir: &Path, team: &str, composer: &str, n: u32, seconds: Option<f64>) -> String {
     let store = RecordingStore::new(dir.to_path_buf());
-    // No process has this number.
-    let id = format!("{n:013}-999999999-{n:06}");
+    let id = format!("{n:013}-1-{n:06}");
     let target = RecordTarget {
         team: team.into(),
         composer: composer.into(),
@@ -48,10 +49,10 @@ fn open_id() -> String {
     support::channel(&launch(demo_state(), true))
 }
 
-fn toasts(rt: &Runtime<State>) -> Vec<String> {
+pub fn toasts(rt: &Runtime<State>) -> Vec<String> {
     let sent = rt.state.sent_commands().iter();
     sent.filter_map(|c| match c {
-        Command::ShowToast { text } => Some(text.clone()),
+        Command::ShowToast { text } | Command::ShowOpenToast { text, .. } => Some(text.clone()),
         _ => None,
     })
     .collect()
@@ -89,7 +90,7 @@ fn stuck() -> (Runtime<State>, PathBuf) {
     let made = std::process::Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
     let mut state = demo_state();
-    state.set_recording(Box::new(FakeDevices::default()), dir);
+    set_recording(&mut state, Box::new(FakeDevices::default()), &dir);
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
     wait(&mut rt, "the channel", |s| {
@@ -163,7 +164,7 @@ fn one_launch_message_names_the_conversation() {
     // The newest one is a thread's.
     leave(&dir, "TDEMO", "CDEMOGEN:1.5", 3, Some(4.0));
     let mut state = demo_state();
-    state.set_recording(Box::new(FakeDevices::default()), dir.clone());
+    set_recording(&mut state, Box::new(FakeDevices::default()), &dir);
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
     let mut spoken = heard(&mut rt, 0.1);
@@ -173,10 +174,33 @@ fn one_launch_message_names_the_conversation() {
     rt.invalidate();
     spoken.extend(heard(&mut rt, 1.0));
     wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
-    let said = "Unsent recordings in #general and 2 more";
+    let said = "Unsent recordings in a thread in #general and 2 more";
     assert!(has_text(&rt, said));
     assert_eq!(spoken, [said]);
     assert_eq!(toasts(&rt), [said], "once");
+}
+
+/// "Open" goes to the thread, in another workspace too.
+#[test]
+fn the_launch_message_opens_its_composer() {
+    let dir = temp_dir();
+    leave(&dir, "TDEMO2", "CNWLGEN:1.5", 1, Some(4.0));
+    let mut rt = start(two_workspaces(), &dir);
+    wait(&mut rt, "the second workspace", |s| {
+        let second = s.view_in("TDEMO2");
+        second.is_some_and(|v| v.status == Status::Ready)
+    });
+    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    let name = rt.state.view_in("TDEMO2").unwrap().workspace_name.clone();
+    assert!(
+        toasts(&rt)[0].ends_with(&format!(" ({name})")),
+        "{:?}",
+        toasts(&rt)
+    );
+    click(&mut rt, "toast-undo");
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    let opened = |c: &Command| matches!(c, Command::OpenThread { channel, ts } if channel == "CNWLGEN" && ts == "1.5");
+    assert_eq!(count(&rt, opened), 1);
 }
 
 struct Full;
@@ -367,15 +391,14 @@ fn the_next_recording_of_a_composer_shows_once_the_first_is_gone() {
     settle(&mut rt);
     assert!(has_text(&rt, "0:07"));
     assert!(!holds(&dir, &first) && holds(&dir, &next));
-    // By keyboard the focus is on the next card, not on its bin.
+    // By keyboard the focus is on the next one's Play, not on its bin.
     let third = leave(&dir, "TDEMO", &open_id(), 3, Some(9.0));
     drop(rt);
     let mut rt = start(demo_state(), &dir);
     tab_to(&mut rt, BIN);
     enter(&mut rt);
     assert!(has_text(&rt, "0:09"));
-    assert_eq!(focused_key(&rt).as_deref(), Some(PREVIEW));
-    enter(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(PLAY));
     assert!(holds(&dir, &third));
 }
 

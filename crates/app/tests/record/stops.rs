@@ -288,8 +288,7 @@ fn the_image_viewer_stops_and_keeps() {
 fn the_large_clip_view_stops_and_keeps() {
     let (mut rt, _players) = clip_rig::tall();
     let dir = temp_dir();
-    rt.state
-        .set_recording(Box::new(FakeDevices::default()), dir.clone());
+    set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     rt.poll = Some(ui::poll);
     ready(&mut rt);
     let clip = clip_rig::VIDEO;

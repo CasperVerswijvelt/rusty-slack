@@ -5,6 +5,7 @@ use crate::dialogs::view_data::Typed;
 use crate::interact::menu::{MenuKey, MenuQuery};
 use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
+use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::window;
 use std::path::PathBuf;
@@ -503,6 +504,13 @@ pub enum Command {
     ShowToast {
         text: String,
     },
+    /// As [`Command::ShowToast`] with an "Open" action for the message box of `target`.
+    ShowOpenToast {
+        text: String,
+        target: RecordTarget,
+    },
+    /// That action. The app carries it out: it may be in another workspace.
+    OpenComposer(RecordTarget),
     /// The forward modal's destinations for `text`, in [`ViewState::forward_targets`]: the
     /// switcher's matcher and order. An empty text lists the recents.
     ForwardQuery {

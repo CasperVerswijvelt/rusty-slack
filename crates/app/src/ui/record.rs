@@ -94,7 +94,7 @@ fn card(
             "asking",
             shell
                 .child(
-                    text("Waiting for permission")
+                    text(view.label.clone())
                         .font(TextStyle::new(SECONDARY_FONT, 400.0))
                         .color(t.text_secondary)
                         .grow(1.0)
@@ -128,10 +128,7 @@ fn card(
             } else {
                 &view.preview_bars
             };
-            let shell = shell
-                // Takes the focus where Play cannot.
-                .key(format!("{pre}record-card"))
-                .focusable(true);
+            let shell = shell.key(format!("{pre}record-card"));
             let playable = !matches!(view.phase, P::Sending);
             let card = preview(s, t, shell, pane, view, heights, playable);
             (name, card.child(bin))
@@ -189,7 +186,9 @@ fn preview(
     let name = view.name.to_string();
     let clip = clips::Transport::new(s, t, pane, source, name, view.duration).enabled(playable);
     if clip.view.phase == ClipPhase::CantPlay {
-        return shell.child(clips::cant_play(view.label.as_str(), t));
+        return shell
+            .focusable(true)
+            .child(clips::cant_play(view.label.as_str(), t));
     }
     let play = clip.play_button(
         clips::PLAY,
@@ -201,6 +200,8 @@ fn preview(
     let layout = ClipLayout::Waveform(Vec::new());
     let at = audio_time(&layout, clip.view.position, clip.duration);
     shell
+        // Takes the focus where Play cannot.
+        .focusable(clip.press().is_none())
         .child(clip.tracked(play.shrink_by(0.0).press_on_return(), clip.id("play")))
         .child(clip.waveform(heights))
         .child(time(at.as_deref().unwrap_or(&view.time), t.text_tertiary))

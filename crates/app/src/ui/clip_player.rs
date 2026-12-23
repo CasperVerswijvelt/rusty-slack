@@ -216,9 +216,10 @@ impl State {
         if self.mic_busy() || self.toggle_playing(&at) {
             return;
         }
-        let Some((path, duration)) = self.recording_file(id) else {
+        let Some(path) = self.recording_file(id) else {
             return;
         };
+        let duration = self.recording_length(id);
         if self.start_clip(at, None, ClipKind::Audio, duration) {
             self.start_player(&path);
         }
@@ -366,7 +367,7 @@ impl State {
         let length = match source {
             ClipSource::Message(key) => pane_info(&self.view, pane)
                 .and_then(|i| clip_of(i.rows, &key.ts, &key.file_id)?.duration),
-            ClipSource::Recording(id) => self.recording_file(id).and_then(|(_, d)| d),
+            ClipSource::Recording(id) => self.recording_length(id),
         };
         self.with_clip(pane, source, |kept, playing| {
             kept.duration = kept.duration.or(length);

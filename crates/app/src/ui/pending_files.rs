@@ -19,7 +19,7 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
-use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL};
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, VIDEO_HELP};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
     merge_restore_doc,
@@ -120,7 +120,7 @@ impl State {
             });
         let video = Item::new("record-video", RECORD_VIDEO_LABEL)
             .icon(&icons::VIDEO)
-            .tip(self.record_help(RECORD_VIDEO_LABEL));
+            .tip(self.record_help(VIDEO_HELP));
         let mut audio = Item::new("record-audio", RECORD_AUDIO_LABEL)
             .icon(&icons::MIC)
             .tip(self.record_help(RECORD_AUDIO_LABEL));

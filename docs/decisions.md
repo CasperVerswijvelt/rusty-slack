@@ -63,3 +63,4 @@
 - 2026-12-23 · The title bar's search field at rest uses the search menu's own look (solid, centred), departing from Slack's translucent pill · Casper's choice: the bar is the menu closed, and grows into it
 - 2026-12-23 · The microphone stops whenever the recorder is not visible, also when the window is minimized or covered, and the recording is kept · never a hidden live microphone
 - 2026-12-23 · A crash or power loss while recording leaves a voice recording that is kept but does not play · an `.m4a` is only playable once it is finished
+- 2026-12-23 · Quitting while a recording is being sent can bring it back at the next launch though it did arrive · known limit: core cannot wait for Slack's answer at quit, and a double is better than a lost recording

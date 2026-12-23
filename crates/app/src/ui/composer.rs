@@ -21,7 +21,7 @@ use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
     auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
-use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL};
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, VIDEO_HELP};
 use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
@@ -663,7 +663,7 @@ fn bottom_row(
             .child(separator(t))
             .child(clip_button(
                 format!("{pre}composer-video"),
-                (RECORD_VIDEO_LABEL, s.record_help(RECORD_VIDEO_LABEL)),
+                (RECORD_VIDEO_LABEL, s.record_help(VIDEO_HELP)),
                 glyph(&icons::VIDEO),
                 DISABLED,
                 t,

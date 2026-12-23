@@ -236,11 +236,15 @@ impl State {
         self.recordings.records.active().is_some()
     }
 
-    /// The file of recording `id` and its length, where it was kept.
-    pub(super) fn recording_file(&self, id: &str) -> Option<(PathBuf, Option<f64>)> {
-        let entry = self.recordings.kit.as_ref()?.store.entry(id)?;
-        let duration = (entry.duration > 0.0).then_some(entry.duration);
-        Some((entry.path, duration))
+    /// The file of recording `id`.
+    pub(super) fn recording_file(&self, id: &str) -> Option<PathBuf> {
+        Some(self.recordings.kit.as_ref()?.store.entry(id)?.path)
+    }
+
+    /// The length of recording `id`, where it was kept.
+    pub(super) fn recording_length(&self, id: &str) -> Option<f64> {
+        let (seconds, _) = self.recordings.records.saved(id)?;
+        (seconds > 0.0).then_some(seconds)
     }
 
     /// Playback of a recording stops when its card goes: its composer is hidden, or the
@@ -252,10 +256,9 @@ impl State {
         let records = &self.recordings.records;
         let target = records.target_of(id).filter(|t| pane_of(t) == pane);
         let shown = target.is_some_and(|target| {
-            let preview = records.view(target).is_some_and(|v| {
-                v.id == id && matches!(v.phase, RecordPhase::Preview | RecordPhase::Failed(_))
-            });
-            preview && self.recorder_shown(target, known)
+            let view = records.view(target);
+            view.is_some_and(|v| v.id == id && v.phase.ready())
+                && self.recorder_shown(target, known)
         });
         if !shown {
             self.free_recording(|_, _| true);
@@ -337,11 +340,13 @@ impl State {
         let before = self.phase_of(target);
         self.record_event(id, event, tx);
         self.follow_focus(target, before, held, tx);
-        // The composer's next recording shows: its card, not its bin, has the focus.
+        // The composer's next recording shows: its Play, not its bin, has the focus, or its card
+        // while another composer records.
         let next = self.recordings.records.view(target);
         if held && next.is_some_and(|v| v.id != id) {
             let pre = pane_of(target).prefix();
-            tx.focus_when_shown(format!("{pre}record-card"), tx.focus_visible());
+            let part = if self.mic_busy() { "card" } else { "play" };
+            tx.focus_when_shown(format!("{pre}record-{part}"), tx.focus_visible());
         }
     }
 
@@ -459,7 +464,10 @@ impl State {
         }
         let kind = RecordKind::Voice;
         let fault = match answer {
-            MicPermission::Granted => return self.open_mic(id, target, tx),
+            MicPermission::Granted => {
+                self.record_event(id, RecordEvent::Granted, tx);
+                return self.open_mic(id, target, tx);
+            }
             MicPermission::Restricted => Fault::Restricted(kind),
             _ => Fault::Denied(kind),
         };
@@ -517,8 +525,6 @@ impl State {
                 }
                 RecordEffect::DeleteFiles => delete = true,
                 RecordEffect::Announce(text) => tx.announce(text, LiveRegion::Polite),
-                // The view carries it.
-                RecordEffect::Note(_) => {}
             }
         }
         // Last: a delete that failed has the last word.

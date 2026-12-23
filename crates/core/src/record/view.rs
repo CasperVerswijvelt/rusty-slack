@@ -9,9 +9,10 @@ pub const RECORD_AUDIO_LABEL: &str = "Record audio clip";
 pub const RECORD_VIDEO_LABEL: &str = "Record video clip";
 pub const STOP_LABEL: &str = "Stop recording";
 pub const DISMISS_LABEL: &str = "Dismiss";
-pub const CAMERA_PREVIEW_LABEL: &str = "Camera preview";
 /// Why the record buttons are off on a system without recording.
 pub const UNSUPPORTED_HELP: &str = "Recording isn't available on this system yet";
+/// Why the video buttons are off.
+pub const VIDEO_HELP: &str = "Video clips are not available yet";
 
 /// Free space a recording needs to start.
 const VOICE_FLOOR: u64 = 50_000_000;
@@ -30,7 +31,7 @@ pub struct RecordView {
     pub name: &'static str,
     /// Seconds; `None` when it was not kept (a crash), so the player's is the one to show.
     pub duration: Option<f64>,
-    /// What the panel is called: "Recording, 0:12".
+    /// What the panel is called: "Recording, 0:12". While asking it is also what it shows.
     pub label: String,
     /// What the bin is called.
     pub remove_label: &'static str,
@@ -53,6 +54,7 @@ impl Records {
             RecordKind::Video => ("Video clip", "video clip"),
         };
         let label = match &r.phase {
+            P::Asking if r.granted => "Starting".to_string(),
             P::Asking => "Waiting for permission".to_string(),
             P::Recording | P::Finishing => format!("Recording, {time}"),
             P::Preview | P::Failed(_) => format!("{clip}, {time}"),

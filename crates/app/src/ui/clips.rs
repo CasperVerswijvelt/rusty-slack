@@ -210,7 +210,7 @@ impl<'a> Transport<'a> {
     }
 
     /// The press of the play button, `None` while nothing may play.
-    fn press(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
+    pub(super) fn press(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
         let (pane, source) = (self.pane, self.source.clone());
         let free = self.enabled && !self.s.mic_busy();
         let press = move |s: &mut State| s.press_clip(pane, &source);

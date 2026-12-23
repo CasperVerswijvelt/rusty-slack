@@ -5,12 +5,12 @@ mod notice;
 mod store;
 mod view;
 
-pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, launch_message};
+pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, send_failed_message};
 pub(crate) use store::recorded_at;
 pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
-    CAMERA_PREVIEW_LABEL, CaptureState, Card, CardButton, DISMISS_LABEL, RECORD_AUDIO_LABEL,
-    RECORD_VIDEO_LABEL, RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP, capture_event, card,
+    CaptureState, Card, CardButton, DISMISS_LABEL, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL,
+    RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP, VIDEO_HELP, capture_event, card,
     enough_space, recorder_shown,
 };
 
@@ -70,9 +70,18 @@ pub enum RecordPhase {
     Refused(Fault),
 }
 
+impl RecordPhase {
+    /// Finished and still here: it plays and can be sent.
+    pub fn ready(&self) -> bool {
+        matches!(self, RecordPhase::Preview | RecordPhase::Failed(_))
+    }
+}
+
 /// What happened to a recording.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecordEvent {
+    /// Permission is there; the device starts.
+    Granted,
     /// The device captures now.
     Started,
     /// The input level, 0 to 1, once per tick.
@@ -91,9 +100,9 @@ pub enum RecordEvent {
     Interrupted {
         duration: f64,
     },
-    /// "Try again" after a failed start or a failed send.
+    /// "Try again" after a failed start. A failed send goes again with [`RecordEvent::Send`].
     Retry,
-    /// Closes a refusal card; after a send, goes back to the preview (the core was replaced).
+    /// Closes a refusal card.
     Dismiss,
     /// The device stopped with the file written. A stop that returned an error is 0, which
     /// keeps the last elapsed time.
@@ -120,8 +129,6 @@ pub enum RecordEffect {
     DeleteFiles,
     /// Say it to the screen reader, politely.
     Announce(String),
-    /// The recording shows this text from now on.
-    Note(String),
 }
 
 struct Record {
@@ -129,6 +136,8 @@ struct Record {
     target: RecordTarget,
     kind: RecordKind,
     phase: RecordPhase,
+    /// While asking: the answer was yes.
+    granted: bool,
     elapsed: f64,
     levels: Vec<u8>,
     note: Option<String>,
@@ -141,6 +150,7 @@ impl Record {
             target,
             kind,
             phase,
+            granted: false,
             elapsed: 0.0,
             levels: Vec::new(),
             note: None,
@@ -159,12 +169,10 @@ impl Record {
         }
     }
 
-    fn annotate(&mut self, note: String) -> [RecordEffect; 2] {
+    /// Shows `note` from now on, and says it.
+    fn annotate(&mut self, note: String) -> RecordEffect {
         self.note = Some(note.clone());
-        [
-            RecordEffect::Note(note.clone()),
-            RecordEffect::Announce(note),
-        ]
+        RecordEffect::Announce(note)
     }
 
     /// The effects of `event`, and whether the recording is gone.
@@ -181,6 +189,10 @@ impl Record {
                 (vec![DeleteFiles], true)
             }
             (P::Refused(_), E::Dismiss | E::Discard) => (Vec::new(), true),
+            (P::Asking, E::Granted) => {
+                self.granted = true;
+                none
+            }
             (P::Asking, E::Started) => {
                 self.phase = P::Recording;
                 (vec![announce("Recording started")], false)
@@ -201,9 +213,7 @@ impl Record {
                     return none;
                 }
                 self.phase = P::Finishing;
-                let mut effects = vec![StopCapture];
-                effects.extend(self.annotate(LIMIT_NOTE.into()));
-                (effects, false)
+                (vec![StopCapture, self.annotate(LIMIT_NOTE.into())], false)
             }
             (P::Recording, E::Stop | E::Hidden) => {
                 self.phase = P::Finishing;
@@ -212,9 +222,7 @@ impl Record {
             // Something was captured: it is kept, whatever went wrong.
             (P::Recording, E::Refused(fault)) => {
                 self.phase = P::Preview;
-                let mut effects = vec![StopCapture];
-                effects.extend(self.annotate(card(fault).title));
-                (effects, false)
+                (vec![StopCapture, self.annotate(card(fault).title)], false)
             }
             (P::Finishing, E::Refused(_)) => {
                 self.phase = P::Preview;
@@ -223,27 +231,24 @@ impl Record {
             (P::Asking | P::Recording, E::Interrupted { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
-                let mut effects = vec![StopCapture];
-                effects.extend(self.annotate(INTERRUPTED_NOTE.into()));
-                (effects, false)
+                (
+                    vec![StopCapture, self.annotate(INTERRUPTED_NOTE.into())],
+                    false,
+                )
             }
             (P::Finishing, E::Interrupted { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
-                (self.annotate(INTERRUPTED_NOTE.into()).to_vec(), false)
+                (vec![self.annotate(INTERRUPTED_NOTE.into())], false)
             }
             (P::Recording | P::Finishing, E::Finished { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
                 none
             }
-            (P::Preview, E::SaveFailed) => (self.annotate(SAVE_FAILED_NOTE.into()).to_vec(), false),
-            (P::Preview | P::Failed(_), E::Send) | (P::Failed(_), E::Retry) => {
+            (P::Preview, E::SaveFailed) => (vec![self.annotate(SAVE_FAILED_NOTE.into())], false),
+            (P::Preview | P::Failed(_), E::Send) => {
                 self.phase = P::Sending;
-                none
-            }
-            (P::Sending | P::Failed(_), E::Dismiss) => {
-                self.phase = P::Preview;
                 none
             }
             (P::Sending, E::Sent) => (vec![DeleteFiles, announce("Recording sent")], true),
@@ -393,8 +398,7 @@ impl Records {
     pub fn can_send(&self, target: &RecordTarget, files: Option<bool>, has_text: bool) -> bool {
         match self.open(target).map(|r| &r.phase) {
             None => files.unwrap_or(has_text),
-            Some(RecordPhase::Preview | RecordPhase::Failed(_)) => files.unwrap_or(true),
-            Some(_) => false,
+            Some(phase) => phase.ready() && files.unwrap_or(true),
         }
     }
 

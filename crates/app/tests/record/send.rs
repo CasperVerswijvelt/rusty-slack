@@ -2,7 +2,7 @@
 //! files go only once the message is on Slack.
 
 use super::clip_rig::{self, player};
-use super::kept::{NoSessions, two_workspaces};
+use super::kept::{NoSessions, toasts, two_workspaces};
 use super::*;
 use rune::{ClipboardContent, ClipboardImage};
 use slack_core::{Doc, MessageRow, Status};
@@ -120,8 +120,7 @@ fn enter_sends_a_recording_without_text() {
 fn success_reports_sent_then_the_files_are_deleted() {
     let (mut rt, players) = clip_rig::rig();
     let dir = temp_dir();
-    rt.state
-        .set_recording(Box::new(FakeDevices::default()), dir.clone());
+    set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     ready(&mut rt);
     record(&mut rt);
     click(&mut rt, PLAY);
@@ -156,6 +155,7 @@ fn a_failed_send_shows_retry_and_keeps_the_file() {
     let first = answered(&mut rt, 0);
     let why = format!("Couldn't send the recording: {EMPTY_WHY}");
     assert_eq!(said(&mut rt), [why]);
+    assert!(toasts(&rt).is_empty(), "the card says it");
     assert!(has_text(&rt, EMPTY_WHY) && !has_text(&rt, SENDING));
     assert!(has_key(&rt, RETRY) && !disabled(&rt, BIN) && !disabled(&rt, PLAY));
     let text = rt.state.composer_doc().to_draft();
@@ -242,7 +242,15 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
             && !s.view_state().recordings_sent.is_empty()
     });
     assert!(!has_key(&rt, PREVIEW) && !rt.state.composer_text().contains("notes"));
-    click(&mut rt, &home);
+    // Its card is not on screen: a toast says it, and goes there.
+    let all = toasts(&rt);
+    assert_eq!(all.len(), 1);
+    assert!(
+        all[0].contains('#') && all[0].ends_with(EMPTY_WHY),
+        "{all:?}"
+    );
+    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    click(&mut rt, "toast-undo");
     wait(&mut rt, "back", |s| {
         s.view_state().selected.as_deref() == Some(home.as_str())
     });
@@ -275,6 +283,20 @@ fn quit_during_send_restores_the_preview() {
     settle(&mut rt);
     assert!(has_key(&rt, PREVIEW) && !disabled(&rt, PLAY));
     assert!(!has_text(&rt, SENDING));
+}
+
+/// Core knows it was sent, the app has not looked yet: it does not come back.
+#[test]
+fn quit_takes_a_send_that_is_done() {
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    record(&mut rt);
+    click(&mut rt, SEND);
+    support::wait_state(&mut rt.state, "the outcome", |s| {
+        !s.view_state().recordings_sent.is_empty()
+    });
+    assert_eq!(files(&dir, "wav").len(), 1, "not looked yet");
+    rt.update(ui::on_quit);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
 }
 
 #[test]

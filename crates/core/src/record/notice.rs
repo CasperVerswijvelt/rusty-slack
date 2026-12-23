@@ -1,7 +1,7 @@
-//! What the app says of kept recordings: the launch message, the sign-out confirm and a delete
-//! that failed. The texts name conversations: never log them.
+//! What the app says of kept recordings: the launch message, the sign-out confirm, and a send or
+//! delete that failed. The texts name conversations: never log them.
 
-use super::{Record, Records};
+use super::{Record, RecordTarget, Records};
 use crate::{Status, ViewState};
 
 pub const NOT_DELETED: &str = "Couldn't delete the recording. Try again.";
@@ -34,7 +34,7 @@ impl SignOutNote {
 
 /// The message at launch. `newest` names the newest kept recording's conversation, of `count`;
 /// `unread`: some could not be read.
-pub fn launch_message(newest: Option<&str>, count: usize, unread: bool) -> String {
+fn launch_message(newest: Option<&str>, count: usize, unread: bool) -> String {
     let mut text = match (newest, count) {
         (None, _) => return "Couldn't read your unsent recordings. They are kept.".to_string(),
         (Some(newest), 0 | 1) => format!("Unsent recording in {newest}"),
@@ -46,28 +46,46 @@ pub fn launch_message(newest: Option<&str>, count: usize, unread: bool) -> Strin
     text
 }
 
-/// How the message names conversation `id` of `v`.
-fn place(v: &ViewState, id: &str) -> String {
-    let mut rows = v.sections.iter().flat_map(|s| &s.rows);
-    match rows.find(|r| r.id == id) {
-        Some(row) if row.kind.is_channel() => format!("#{}", row.name),
-        Some(row) => row.name.clone(),
-        None => match v.pill_names.channel(id) {
-            Some(name) => format!("#{name}"),
-            None => "a conversation outside your sidebar".to_string(),
-        },
+/// How a message names the composer of `target`: "a thread in #design (Acme)", with the workspace
+/// when `views`, all there are, has more than one signed in.
+fn place(views: &[&ViewState], target: &RecordTarget) -> String {
+    let id = target.channel();
+    let view = views.iter().find(|v| v.team_id == target.team);
+    let row = view.and_then(|v| v.sections.iter().flat_map(|s| &s.rows).find(|r| r.id == id));
+    let name = row.map(|r| r.name.as_str());
+    let mut place = match name.or_else(|| view?.pill_names.channel(id)) {
+        Some(name) if row.is_some_and(|r| !r.kind.is_channel()) => name.to_string(),
+        Some(name) => format!("#{name}"),
+        None => "a conversation outside your sidebar".to_string(),
+    };
+    if target.composer.contains(':') {
+        place.insert_str(0, "a thread in ");
     }
+    if let Some(v) = view
+        && views.iter().filter(|v| v.status.signed_in()).count() > 1
+    {
+        place.push_str(&format!(" ({})", v.workspace_name));
+    }
+    place
+}
+
+/// Said when the send of the recording of `target` failed with `why` while its message box was
+/// not on screen.
+pub fn send_failed_message(views: &[&ViewState], target: &RecordTarget, why: &str) -> String {
+    let place = place(views, target);
+    format!("Couldn't send the recording in {place}. {why}")
 }
 
 impl Records {
     /// The launch message, once the conversations of the workspaces it speaks of are loaded.
     /// `active` is the view on screen, `views` are all. A workspace that is not signed in is not
-    /// waited for or counted: its recordings are named after the sign-in.
+    /// waited for or counted: its recordings are named after the sign-in. With it comes the
+    /// composer it names.
     pub fn take_launch_message(
         &mut self,
         active: &ViewState,
         views: &[&ViewState],
-    ) -> Option<String> {
+    ) -> Option<(String, Option<RecordTarget>)> {
         if self.unnamed.is_empty() && !self.unread {
             return None;
         }
@@ -84,14 +102,15 @@ impl Records {
         if here.iter().any(|(_, v)| !loaded(v)) {
             return None;
         }
-        let newest = here.last().map(|(r, v)| place(v, r.target.channel()));
+        let newest = here.last().map(|(r, _)| r.target.clone());
         if newest.is_none() && !self.unread {
             return None;
         }
-        let text = launch_message(newest.as_deref(), here.len(), self.unread);
+        let named_place = newest.as_ref().map(|target| place(views, target));
+        let text = launch_message(named_place.as_deref(), here.len(), self.unread);
         let named: Vec<String> = here.iter().map(|(r, _)| r.id.clone()).collect();
         self.unnamed.retain(|id| !named.contains(id));
         self.unread = false;
-        Some(text)
+        Some((text, newest))
     }
 }

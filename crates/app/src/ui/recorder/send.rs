@@ -4,15 +4,14 @@
 use super::super::{Pane, State, pane_info};
 use super::pane_of;
 use rune::Tx;
-use slack_core::record::{RecordEvent, RecordPhase};
-use slack_core::{Command, Doc, RecordingOutcome, Status};
-use std::path::PathBuf;
+use slack_core::record::{RecordEvent, ScreenFlags};
+use slack_core::{Command, Doc, RecordingOutcome};
 
 impl State {
     /// The finished recording of `composer`, which Send takes along.
     pub(in crate::ui) fn ready_recording(&self, composer: &str) -> Option<String> {
         let view = self.recording_view(composer)?;
-        matches!(view.phase, RecordPhase::Preview | RecordPhase::Failed(_)).then_some(view.id)
+        view.phase.ready().then_some(view.id)
     }
 
     /// Sends recording `id` of `composer` with `doc` and the files attached there.
@@ -25,7 +24,7 @@ impl State {
     ) {
         self.free_recording(|_, playing| playing == id);
         // A file that is not there is core's to report.
-        let path = self.recording_file(&id).map_or_else(PathBuf::new, |f| f.0);
+        let path = self.recording_file(&id).unwrap_or_default();
         if broadcast {
             self.recordings.broadcast.insert(id.clone());
         } else {
@@ -60,12 +59,18 @@ impl State {
     pub(in crate::ui) fn take_recording_outcomes(&mut self, tx: &mut Tx) -> bool {
         let shown = self.active;
         let mut moved = false;
+        let mut failed = Vec::new();
         for i in 0..self.workspaces.len() {
             let w = &self.workspaces[i];
             let new: Vec<RecordingOutcome> = (w.ui.view.recordings_sent.iter())
                 .filter(|o| o.seq > w.ui.recording_seen)
                 .cloned()
                 .collect();
+            let records = &self.recordings.records;
+            failed.extend(new.iter().filter_map(|o| {
+                let target = records.target_of(&o.id)?.clone();
+                Some((target, o.result.clone().err()?))
+            }));
             if let Some(last) = new.iter().map(|o| o.seq).max() {
                 self.at(i, |s| {
                     for outcome in new {
@@ -78,9 +83,15 @@ impl State {
             }
             // A core that is signed out answers no more.
             let view = &self.workspaces[i].ui.view;
-            if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
+            if !view.status.signed_in() {
                 let team = view.team_id.clone();
                 self.release_sends(&team);
+            }
+        }
+        for (target, why) in failed {
+            // On screen the card says it.
+            if !self.recorder_shown(&target, ScreenFlags::default()) {
+                self.toast_failed_send(target, &why);
             }
         }
         if moved {

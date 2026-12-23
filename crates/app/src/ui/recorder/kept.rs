@@ -5,7 +5,9 @@
 use super::super::State;
 use super::super::motion::Motion;
 use rune::{LiveRegion, Tx};
-use slack_core::record::{RecordingStore, Restored, SignOutNote};
+use slack_core::record::{
+    RecordTarget, RecordingStore, Restored, SignOutNote, send_failed_message,
+};
 use slack_core::{Command, ViewState};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -72,9 +74,28 @@ impl State {
         };
         let views: Vec<&ViewState> = self.workspaces.iter().map(|w| &*w.ui.view).collect();
         let records = &mut self.recordings.records;
-        if let Some(text) = records.take_launch_message(&active.ui.view, &views) {
-            self.tell(&text, tx);
+        match records.take_launch_message(&active.ui.view, &views) {
+            Some((text, Some(target))) => {
+                tx.announce(text.clone(), LiveRegion::Polite);
+                self.command(Command::ShowOpenToast { text, target });
+            }
+            Some((text, None)) => self.tell(&text, tx),
+            None => {}
         }
+    }
+
+    /// The send of the recording of `target` failed with `why`, already announced, while its
+    /// card is not on screen.
+    pub(super) fn toast_failed_send(&mut self, target: RecordTarget, why: &str) {
+        let views: Vec<&ViewState> = self.workspaces.iter().map(|w| &*w.ui.view).collect();
+        let text = send_failed_message(&views, &target, why);
+        self.command(Command::ShowOpenToast { text, target });
+    }
+
+    /// The toast's "Open": the composer of `target`, in its workspace.
+    pub(in crate::ui) fn open_recording(&mut self, target: &RecordTarget) {
+        let thread = target.composer.split_once(':').map(|(_, root)| root);
+        self.notification_clicked_in(&target.team, target.channel(), thread);
     }
 
     /// This press is the second click of a double click on a card. The bin must not take it: the

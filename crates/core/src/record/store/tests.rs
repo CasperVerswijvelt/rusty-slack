@@ -29,10 +29,10 @@ fn target(team: &str) -> RecordTarget {
     }
 }
 
-/// A recording of `team` whose media file holds `data`.
+/// A recording of `team` whose media file holds `data`, of a run that is over.
 fn make(store: &RecordingStore, team: &str, data: &[u8]) -> Entry {
     let id = new_id();
-    let e = store
+    let e = RecordingStore::new(store.dir.clone())
         .create(&target(team), RecordKind::Voice, &format!("{id}.m4a"))
         .unwrap();
     fs::write(&e.path, data).unwrap();
@@ -77,7 +77,8 @@ fn an_empty_file_and_its_sidecar_are_removed() {
     let store = dir.store();
     let empty = make(&store, "T1", b"");
     let id = new_id();
-    let missing = store
+    let missing = dir
+        .store()
         .create(&target("T1"), RecordKind::Voice, &format!("{id}.m4a"))
         .unwrap();
     assert_eq!(store.restore().entries, []);
@@ -91,7 +92,8 @@ fn the_sidecar_names_the_real_file() {
     let dir = Dir::new();
     let store = dir.store();
     let id = new_id();
-    let e = store
+    let e = dir
+        .store()
         .create(&target("T1"), RecordKind::Voice, &format!("{id}.wav"))
         .unwrap();
     assert_eq!(e.id, id);
@@ -241,44 +243,30 @@ fn an_unreadable_folder_is_said_and_left_alone() {
 }
 
 /// Two copies of the app can run at once, also on macOS (`open -n`).
-#[cfg(unix)]
 #[test]
 fn what_another_running_copy_records_is_left_alone() {
     let dir = Dir::new();
-    let store = dir.store();
-    let start = |pid: u32, n: u32| {
-        let id = format!("{:013}-{pid}-{n:06}", 1);
-        store
-            .create(&target("T1"), RecordKind::Voice, &format!("{id}.m4a"))
-            .unwrap()
+    let (store, other) = (dir.store(), dir.store());
+    let start = |by: &RecordingStore, data: &[u8]| {
+        let file = format!("{}.m4a", new_id());
+        let e = by.create(&target("T1"), RecordKind::Voice, &file).unwrap();
+        fs::write(&e.path, data).unwrap();
+        e
     };
-    // The process that started this one runs.
-    let other = std::os::unix::process::parent_id();
-    let empty = start(other, 1);
-    fs::write(&empty.path, b"").unwrap();
-    let half = start(other, 2);
-    fs::write(&half.path, b"half").unwrap();
-    let done = start(other, 3);
-    fs::write(&done.path, b"sound").unwrap();
-    store.finish(&done.id, 1.0, &[]).unwrap();
-    // Its own from an earlier process with the same number, and one of a process that is gone.
-    let own = start(std::process::id(), 4);
-    let mut child = std::process::Command::new("true").spawn().unwrap();
-    child.wait().unwrap();
-    let dead = start(child.id(), 5);
-    let found = store.restore().entries;
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].id, done.id);
-    assert!(sidecar(&store, &empty.id).exists() && empty.path.exists());
-    assert!(!sidecar(&store, &own.id).exists() && !sidecar(&store, &dead.id).exists());
-    // One too old to be running comes back whatever now has that number.
-    let old = SystemTime::now() - MAKING * 2;
-    let file = fs::File::open(sidecar(&store, &half.id)).unwrap();
-    file.set_modified(old).unwrap();
-    let ids: Vec<String> = (store.restore().entries.into_iter())
-        .map(|e| e.id)
-        .collect();
-    assert_eq!(ids, [half.id, done.id]);
+    let empty = start(&other, b"");
+    assert_eq!(store.restore(), Restored::default());
+    // Signed out of here, still being recorded there.
+    store.delete_team("T1").unwrap();
+    assert!(empty.path.exists() && sidecar(&store, &empty.id).exists());
+    other.finish(&empty.id, 1.0, &[]).unwrap();
+    let half = start(&other, b"half");
+    assert_eq!(store.restore().entries, []);
+    assert!(half.path.exists());
+    // It dies: nothing hides its recording, whatever runs under its number now.
+    drop(other);
+    assert_eq!(store.restore().entries, [half]);
+    store.delete_team("T1").unwrap();
+    assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
 }
 
 #[test]

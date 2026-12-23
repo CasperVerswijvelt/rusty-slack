@@ -10,8 +10,7 @@ use slack_core::ClipKind;
 fn rig() -> (Runtime<State>, Players, PathBuf) {
     let (mut rt, players) = clip_rig::rig();
     let dir = temp_dir();
-    rt.state
-        .set_recording(Box::new(FakeDevices::default()), dir.clone());
+    set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     ready(&mut rt);
     (rt, players, dir)
 }
@@ -210,8 +209,7 @@ fn a_restored_preview_takes_its_length_from_the_player() {
     fs::write(&sidecar, json.to_string()).unwrap();
     drop(rt);
     let (mut rt, players) = clip_rig::rig();
-    rt.state
-        .set_recording(Box::new(FakeDevices::default()), dir.clone());
+    set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     ready(&mut rt);
     settle(&mut rt);
     assert!(has_text(&rt, "0:00"));

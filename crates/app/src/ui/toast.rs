@@ -5,6 +5,7 @@
 use super::{State, clickable::clickable, switcher::fade_in_out, theme::*};
 use rune::{El, TextStyle, Tx, row, text};
 use rune_kit::{FloatingPlacement, Placement};
+use slack_core::Command;
 
 /// Key of the action button.
 pub(super) const UNDO_KEY: &str = "toast-undo";
@@ -47,7 +48,10 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
                             .color(t.toast_action),
                     ),
                 t.hover_pane,
-                Some(move |s: &mut State, _: &mut Tx| s.command(undo.clone())),
+                Some(move |s: &mut State, _: &mut Tx| match &undo {
+                    Command::OpenComposer(target) => s.open_recording(target),
+                    undo => s.command(undo.clone()),
+                }),
             ));
         }
         fade_in_out(pill)

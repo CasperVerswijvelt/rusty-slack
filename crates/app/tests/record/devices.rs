@@ -207,7 +207,7 @@ fn an_interruption_is_heard_without_a_poll() {
     let mut rt = app
         .init(move || {
             let mut state = State::demo(Some(handle), false, chrono_tz::Tz::UTC, None);
-            state.set_recording(Box::new(devices), temp_dir());
+            set_recording(&mut state, Box::new(devices), &temp_dir());
             state
         })
         .headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
@@ -226,6 +226,7 @@ fn a_dropped_capture_stops_the_device() {
     let mic = ByHand::new();
     let (mut rt, _) = rig(Box::new(mic.clone()));
     click(&mut rt, MIC);
+    assert!(has_text(&rt, "Starting"), "no permission is waited for");
     mic.becomes(RecorderState::Recording);
     settle(&mut rt);
     assert!(has_key(&rt, STOP));

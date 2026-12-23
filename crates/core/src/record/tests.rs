@@ -48,7 +48,6 @@ fn elapsed_at_the_cap_stops_and_keeps() {
     assert_eq!(r.step("a", RecordEvent::Elapsed(299.9)), []);
     let effects = r.step("a", RecordEvent::Elapsed(MAX_RECORD_SECONDS));
     assert!(effects.contains(&RecordEffect::StopCapture));
-    assert!(effects.contains(&RecordEffect::Note("Reached the 5 minute limit".into())));
     assert!(!effects.contains(&RecordEffect::DeleteFiles));
     assert_eq!(phase(&r), Some(RecordPhase::Finishing));
     r.step("a", RecordEvent::Finished { duration: 300.0 });
@@ -71,6 +70,7 @@ fn files_are_deleted_only_by_the_deletion_rule() {
         r
     };
     let events = [
+        E::Granted,
         E::Started,
         E::Level(0.5),
         E::Elapsed(1.0),
@@ -154,14 +154,23 @@ fn a_failed_save_keeps_the_recording_and_says_so() {
     let said = "Couldn't save the recording properly. It is kept.".to_string();
     assert_eq!(
         r.step("a", RecordEvent::SaveFailed),
-        [
-            RecordEffect::Note(said.clone()),
-            RecordEffect::Announce(said.clone())
-        ]
+        [RecordEffect::Announce(said.clone())]
     );
     let view = r.view(&target("C1")).unwrap();
     assert_eq!(view.phase, RecordPhase::Preview);
     assert_eq!(view.note, Some(said));
+}
+
+#[test]
+fn it_waits_for_permission_only_until_the_answer() {
+    let label = |r: &Records| r.view(&target("C1")).unwrap().label;
+    assert_eq!(label(&asking()), "Waiting for permission");
+    let mut r = after(&[RecordEvent::Granted]);
+    assert_eq!(label(&r), "Starting");
+    assert!(r.is_asking("a"));
+    r.step("a", RecordEvent::Refused(START_FAILED));
+    r.step("a", RecordEvent::Retry);
+    assert_eq!(label(&r), "Waiting for permission", "it asks again");
 }
 
 #[test]
@@ -271,7 +280,6 @@ fn an_interruption_keeps_what_was_saved_with_its_text() {
     for mut r in [recording(), asking()] {
         let effects = r.step("a", RecordEvent::Interrupted { duration: 2.0 });
         assert!(effects.contains(&RecordEffect::StopCapture));
-        assert!(effects.contains(&RecordEffect::Note(text.into())));
         assert!(!effects.contains(&RecordEffect::DeleteFiles));
         let view = r.view(&target("C1")).unwrap();
         assert_eq!(view.phase, RecordPhase::Preview);
@@ -281,18 +289,14 @@ fn an_interruption_keeps_what_was_saved_with_its_text() {
 }
 
 #[test]
-fn a_failed_send_keeps_the_recording_and_retry_sends_again() {
+fn a_failed_send_keeps_the_recording_and_send_goes_again() {
     let mut r = preview();
     r.step("a", RecordEvent::Send);
     assert_eq!(phase(&r), Some(RecordPhase::Sending));
     r.step("a", RecordEvent::SendFailed("Offline".into()));
     assert_eq!(phase(&r), Some(RecordPhase::Failed("Offline".into())));
-    r.step("a", RecordEvent::Retry);
-    assert_eq!(phase(&r), Some(RecordPhase::Sending));
-    // The core was replaced: back to the preview.
-    r.step("a", RecordEvent::Dismiss);
-    assert_eq!(phase(&r), Some(RecordPhase::Preview));
     r.step("a", RecordEvent::Send);
+    assert_eq!(phase(&r), Some(RecordPhase::Sending));
     let effects = r.step("a", RecordEvent::Sent);
     assert!(effects.contains(&RecordEffect::DeleteFiles));
     assert!(effects.contains(&RecordEffect::Announce("Recording sent".into())));
@@ -550,59 +554,34 @@ fn capture_states_and_errors_map_to_events() {
 }
 
 #[test]
-fn each_fault_has_its_card() {
+fn each_fault_has_its_buttons() {
     use CardButton::{Dismiss, OpenSettings, Retry};
-    let c = card(DENIED);
-    assert_eq!(c.title, "Rusty Slack can't use the microphone");
-    assert_eq!(
-        c.detail,
-        Some("Allow it in System Settings, then try again.")
-    );
-    assert_eq!(c.buttons, [OpenSettings, Dismiss]);
-    let c = card(Fault::Restricted(RecordKind::Video));
-    assert_eq!(c.title, "Rusty Slack can't use the camera");
-    assert_eq!(c.detail, Some("This Mac doesn't allow it."));
-    assert_eq!(c.buttons, [Dismiss]);
-    let c = card(Fault::NoDevice(RecordKind::Voice));
-    assert_eq!((c.title.as_str(), c.detail), ("No microphone found", None));
-    let c = card(START_FAILED);
-    assert_eq!(c.title, "Couldn't start the microphone");
-    assert_eq!(c.buttons, [Retry, Dismiss]);
-    assert_eq!(Retry.label(), "Try again");
-    let c = card(Fault::DiskFull);
-    assert_eq!(c.title, "Not enough free space to record");
-    assert_eq!(c.buttons, [Dismiss]);
+    let voice = RecordKind::Voice;
+    let cases: [(Fault, &[CardButton]); 5] = [
+        (DENIED, &[OpenSettings, Dismiss]),
+        (Fault::Restricted(voice), &[Dismiss]),
+        (Fault::NoDevice(voice), &[Dismiss]),
+        (START_FAILED, &[Retry, Dismiss]),
+        (Fault::DiskFull, &[Dismiss]),
+    ];
+    for (fault, buttons) in cases {
+        assert_eq!(card(fault).buttons, buttons, "{fault:?}");
+    }
 }
 
 #[test]
-fn free_space_floors_and_the_launch_message() {
+fn free_space_floors() {
     assert!(enough_space(RecordKind::Voice, None));
     assert!(enough_space(RecordKind::Voice, Some(50_000_000)));
     assert!(!enough_space(RecordKind::Voice, Some(49_999_999)));
     assert!(!enough_space(RecordKind::Video, Some(499_999_999)));
-    let garden = Some("#garden");
-    assert_eq!(
-        launch_message(garden, 1, false),
-        "Unsent recording in #garden"
-    );
-    assert_eq!(
-        launch_message(garden, 3, false),
-        "Unsent recordings in #garden and 2 more"
-    );
-    assert_eq!(
-        launch_message(garden, 1, true),
-        "Unsent recording in #garden. Some couldn't be read."
-    );
-    assert_eq!(
-        launch_message(None, 0, true),
-        "Couldn't read your unsent recordings. They are kept."
-    );
     assert_eq!(target("C1:1.5").channel(), "C1");
 }
 
 fn view_of(team: &str, status: crate::Status) -> crate::ViewState {
     crate::ViewState {
         team_id: team.into(),
+        workspace_name: format!("Team {team}"),
         status,
         ..Default::default()
     }
@@ -629,13 +608,42 @@ fn the_launch_message_waits_and_counts_what_is_signed_in() {
     // One that went meanwhile is not counted, nor is a workspace that is signed out.
     r.step("a", RecordEvent::Discard);
     let other = view_of("T2", Ready);
-    let text = r.take_launch_message(&ready, &[&ready, &other, &out]);
-    assert_eq!(
-        text.unwrap(),
-        "Unsent recordings in a conversation outside your sidebar and 1 more"
+    let (text, at) = r
+        .take_launch_message(&ready, &[&ready, &other, &out])
+        .unwrap();
+    assert_eq!(at, Some(of("c", "T2").target), "the newest");
+    assert!(
+        text.contains("(Team T2)") && text.contains(" 1 more"),
+        "{text}"
     );
     assert_eq!(r.take_launch_message(&ready, &[&ready, &other, &out]), None);
     // Its own is named once it is signed in.
     let back = view_of("T3", Ready);
     assert!(r.take_launch_message(&ready, &[&ready, &back]).is_some());
+}
+
+#[test]
+fn a_message_names_the_thread_and_among_several_the_workspace() {
+    use crate::Status::{NoSession, Ready};
+    let design = crate::demo::conv("C1", "design", slack_store::ConversationKind::Channel);
+    let names = crate::PillNames::build(&Default::default(), &[design]);
+    let mut here = view_of("T1", Ready);
+    here.pill_names = std::sync::Arc::new(names);
+    let (other, out) = (view_of("T2", Ready), view_of("T3", NoSession));
+    let said = |views: &[&crate::ViewState], composer| {
+        send_failed_message(views, &target(composer), "It is empty.")
+    };
+    let failed = "Couldn't send the recording in";
+    assert_eq!(
+        said(&[&here], "C1"),
+        format!("{failed} #design. It is empty.")
+    );
+    assert_eq!(
+        said(&[&here, &out], "C1:1.5"),
+        format!("{failed} a thread in #design. It is empty.")
+    );
+    assert_eq!(
+        said(&[&here, &other], "C1:1.5"),
+        format!("{failed} a thread in #design (Team T1). It is empty.")
+    );
 }

@@ -4,17 +4,16 @@
 
 use super::{RecordKind, RecordTarget};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const SIDECAR: &str = "json";
 /// The extensions a recording may have, for a delete that cannot read its sidecar.
 const MEDIA: [&str; 3] = ["m4a", "mov", "wav"];
-/// Longer than a recording can take: an unfinished sidecar older than this is not being made.
-const MAKING: Duration = Duration::from_secs(600);
 
 /// A new recording id: unique, and later ids sort after earlier ones.
 pub fn new_id() -> String {
@@ -100,34 +99,21 @@ fn has_data(path: &Path) -> Option<bool> {
     }
 }
 
-/// Another process `pid` runs now. Where that cannot be asked it counts as running.
-fn running(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 0) else {
-            return false;
-        };
-        // SAFETY: signal 0 only asks whether the process exists.
-        let gone = unsafe { libc::kill(pid, 0) } == -1
-            && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
-        !gone
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        true
-    }
-}
-
 /// The folder of recordings.
 pub struct RecordingStore {
     dir: PathBuf,
+    /// The recording this store is making, by its lock. The system drops the lock with the
+    /// process, so another copy of the app can tell a recording that runs from one a crash left.
+    making: RefCell<Option<(String, fs::File)>>,
 }
 
 impl RecordingStore {
     /// Nothing is made on disk until the first [`RecordingStore::create`].
     pub fn new(dir: PathBuf) -> Self {
-        RecordingStore { dir }
+        RecordingStore {
+            dir,
+            making: RefCell::default(),
+        }
     }
 
     fn sidecar_path(&self, id: &str) -> PathBuf {
@@ -136,6 +122,37 @@ impl RecordingStore {
 
     fn temp_path(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.{SIDECAR}.tmp"))
+    }
+
+    fn lock_path(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.lock"))
+    }
+
+    fn lock(&self, id: &str) -> io::Result<()> {
+        let file = fs::File::create(self.lock_path(id))?;
+        // Where a folder has no locks the recording still goes on.
+        let _ = file.try_lock();
+        *self.making.borrow_mut() = Some((id.to_string(), file));
+        Ok(())
+    }
+
+    fn unlock(&self, id: &str) {
+        // Closed first: Windows removes no open file.
+        drop(self.making.borrow_mut().take_if(|(of, _)| of == id));
+        let _ = remove(&self.lock_path(id));
+    }
+
+    /// `id` is being recorded right now, here or by another running copy of the app; `None`
+    /// when that cannot be told.
+    fn being_made(&self, id: &str) -> Option<bool> {
+        match fs::File::open(self.lock_path(id)) {
+            Err(e) => (e.kind() == ErrorKind::NotFound).then_some(false),
+            Ok(file) => match file.try_lock_shared() {
+                Ok(()) => Some(false),
+                Err(fs::TryLockError::WouldBlock) => Some(true),
+                Err(fs::TryLockError::Error(_)) => None,
+            },
+        }
     }
 
     /// `id`'s sidecar, when it reads and names a file of this folder.
@@ -212,7 +229,9 @@ impl RecordingStore {
             levels: Vec::new(),
             finished: false,
         };
-        self.write(id, &sidecar)?;
+        // Before the sidecar, which is what another copy finds.
+        self.lock(id)?;
+        self.write(id, &sidecar).inspect_err(|_| self.unlock(id))?;
         Ok(self.to_entry(id, sidecar))
     }
 
@@ -230,11 +249,14 @@ impl RecordingStore {
         sidecar.duration = if duration.is_finite() { duration } else { 0.0 };
         sidecar.levels = levels.to_vec();
         sidecar.finished = true;
-        self.write(id, &sidecar)
+        let written = self.write(id, &sidecar);
+        self.unlock(id);
+        written
     }
 
     /// Removes `id`'s media file, then its sidecar.
     pub fn delete(&self, id: &str) -> io::Result<()> {
+        self.unlock(id);
         match self.read(id) {
             Some(s) => remove(&self.dir.join(s.file))?,
             None => {
@@ -251,11 +273,13 @@ impl RecordingStore {
     }
 
     /// Removes every recording of `team` (the user signed out), each tried even when another
-    /// fails. A broken sidecar names no team and stays.
+    /// fails. A broken sidecar names no team and stays, and so does what another copy of the
+    /// app records right now.
     pub fn delete_team(&self, team: &str) -> io::Result<()> {
         let mut first = Ok(());
         for id in self.ids()? {
-            if self.read(&id).is_some_and(|s| s.team == team) {
+            if self.read(&id).is_some_and(|s| s.team == team) && self.being_made(&id) != Some(true)
+            {
                 let deleted = self.delete(&id);
                 first = first.and(deleted);
             }
@@ -278,22 +302,9 @@ impl RecordingStore {
         })
     }
 
-    /// `id` is being recorded right now by another running copy of the app: its media file may
-    /// still be empty.
-    fn made_elsewhere(&self, id: &str) -> bool {
-        let pid = id.split('-').nth(1).and_then(|pid| pid.parse().ok());
-        let Some(pid) = pid.filter(|pid| *pid != std::process::id()) else {
-            return false;
-        };
-        let written = fs::metadata(self.sidecar_path(id)).and_then(|m| m.modified());
-        let age = written.ok().and_then(|at| at.elapsed().ok());
-        age.is_none_or(|age| age < MAKING) && running(pid)
-    }
-
     /// The recordings to show again. A sidecar whose media file is missing or empty is a start
-    /// that never happened and goes; anything unreadable stays untouched, and so does what
-    /// another copy of the app records right now. Call before any new recording: one just
-    /// created looks like a start that never happened too.
+    /// that never happened and goes; anything unreadable stays untouched, and so does what is
+    /// being recorded right now.
     pub fn restore(&self) -> Restored {
         let mut found = Restored::default();
         let Ok(ids) = self.ids() else {
@@ -305,14 +316,20 @@ impl RecordingStore {
                 found.unread |= self.holds(&id);
                 continue;
             };
-            if !sidecar.finished && self.made_elsewhere(&id) {
+            let making = match sidecar.finished {
+                true => Some(false),
+                false => self.being_made(&id),
+            };
+            if making == Some(true) {
                 continue;
             }
             match has_data(&self.dir.join(&sidecar.file)) {
                 Some(true) => found.entries.push(self.to_entry(&id, sidecar)),
-                Some(false) => {
+                Some(false) if making.is_some() => {
                     let _ = self.delete(&id);
                 }
+                // It may have just started.
+                Some(false) => {}
                 None => found.unread = true,
             }
         }

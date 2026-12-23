@@ -878,8 +878,7 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 
 ## Voice recording
 
-Casper's check of the real microphone in rusty-slack itself, without `slack-live`. It needs
-the whole of voice (docs/plans/record-clips.md) for checks 3 to 6.
+Casper's check of the real microphone in rusty-slack itself, without `slack-live`.
 
 **Build and open.** Run every command here from the root of a checkout that has voice recording. Quit
 every running Rusty Slack first, the installed one too: they share one bundle id.

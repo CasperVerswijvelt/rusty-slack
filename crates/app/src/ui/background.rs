@@ -30,6 +30,12 @@ pub fn on_close(s: &mut State, tx: &mut Tx) {
 /// a microphone that hangs is given up after 5 s.
 pub fn on_quit(s: &mut State, tx: &mut Tx) {
     s.flush_drafts();
+    // What core knows of its sends by now: a recording that was sent must not come back.
+    s.refresh();
+    if s.take_recording_outcomes(tx) {
+        // The text of a send that failed is a draft again.
+        s.flush_drafts();
+    }
     // Before the demo's clips and recordings are deleted.
     s.stop_clip();
     let quitting = ScreenFlags {

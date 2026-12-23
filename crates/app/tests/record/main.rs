@@ -15,7 +15,7 @@ use devices::Denied;
 use rune::{FakeMicrophone, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::{self, Devices, FakeDevices, State, theme::THREAD_MIN_W};
 use slack_core::Command;
-use slack_core::record::UNSUPPORTED_HELP;
+use slack_core::record::{UNSUPPORTED_HELP, VIDEO_HELP};
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,9 +47,15 @@ fn rig(devices: Box<dyn Devices>) -> (Runtime<State>, PathBuf) {
     (rt, dir)
 }
 
+/// Recording on `devices` into `dir`, on a system without it too: the demo has none there.
+fn set_recording(state: &mut State, devices: Box<dyn Devices>, dir: &Path) {
+    state.set_recording(devices, dir.to_path_buf());
+    state.set_recording_supported(true);
+}
+
 /// `state` with recording on `devices` into `dir`, its earlier recordings read.
 fn rig_on(mut state: State, devices: Box<dyn Devices>, dir: &Path) -> Runtime<State> {
-    state.set_recording(devices, dir.to_path_buf());
+    set_recording(&mut state, devices, dir);
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
     ready(&mut rt);
@@ -477,7 +483,6 @@ fn every_record_control_has_a_name() {
     named(
         &rt,
         &[
-            (PREVIEW, "Voice clip, 0:01"),
             (PLAY, "Play voice clip"),
             (SEEK, "Position, 0:00 of 0:01, voice clip"),
             (BIN, "Remove voice clip"),
@@ -565,9 +570,11 @@ fn focus_moves_from_record_to_stop() {
 }
 
 #[test]
-fn video_controls_stay_disabled() {
+fn video_controls_stay_disabled_and_say_why() {
     let (mut rt, _) = fake(FakeMicrophone::default());
     assert!(disabled(&rt, "composer-video"));
+    let help = info(&rt, "composer-video").unwrap().help;
+    assert_eq!(help.as_deref(), Some(VIDEO_HELP));
     click(&mut rt, "composer-plus");
     assert!(disabled(&rt, "record-video"));
 }
