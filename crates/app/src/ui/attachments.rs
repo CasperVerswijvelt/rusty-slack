@@ -226,7 +226,7 @@ fn footer(s: &State, a: &AttachmentRow, t: &Theme) -> Option<El> {
     )
 }
 
-/// The X at the card's top right: shown by the card's hover, sends `HideUnfurl`.
+/// The X at the card's top left: shown by the card's hover, sends `HideUnfurl`.
 pub(super) fn hide_button(m: &MessageRow, id: i64, t: &Theme, pane: Pane) -> El {
     let ts = m.ts.clone();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
