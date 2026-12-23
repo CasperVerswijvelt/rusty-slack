@@ -596,6 +596,14 @@ impl State {
         self.command(Command::DemoTick);
     }
 
+    /// Someone else removes every bookmark of `channel` in the demo.
+    #[cfg(feature = "test-support")]
+    pub fn demo_unbookmark(&mut self, channel: &str) {
+        self.command(Command::DemoUnbookmark {
+            channel: channel.into(),
+        });
+    }
+
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {

@@ -615,4 +615,9 @@ pub enum Command {
     /// Other sources ignore it.
     #[cfg(feature = "test-support")]
     DemoTick,
+    /// Demo only, for tests: someone removes every bookmark of `channel`.
+    #[cfg(feature = "test-support")]
+    DemoUnbookmark {
+        channel: String,
+    },
 }

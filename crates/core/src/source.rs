@@ -631,6 +631,9 @@ pub trait SlackSource: Send + Sync {
     /// Demo only, live: shortly before [`SlackSource::demo_tick`], the author of a coming
     /// message in `open` starts typing.
     fn demo_typing(&self, _open: Option<&str>) {}
+    /// Demo only, for tests: removes every bookmark of `channel` and says so.
+    #[cfg(feature = "test-support")]
+    fn demo_unbookmark(&self, _channel: &str) {}
 }
 
 mod client;

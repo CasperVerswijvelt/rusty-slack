@@ -283,6 +283,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         // lands the offset changes again, so a short page that leaves the list near the top
         // asks for the next one.
         .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+            s.list_from_end = f64::from(pos.max[1] - pos.offset[1]);
             s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
             s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
             tx.live_only();

@@ -1,12 +1,13 @@
-//! A channel's bookmarks can land after its messages: the bar takes its room from the top of the
-//! list and the rows stay where they are on screen. Its own test binary: the demo latency is
-//! process wide.
+//! A channel's bookmarks can land after its messages, or all be removed: the bar takes its room
+//! from (or gives it back to) the top of the list and the rows stay where they are on screen. Its
+//! own test binary: the demo latency is process wide.
 
 mod support;
 use rune::{Env, Runtime, Tx};
 use rusty_slack::ui::{self, State};
+use slack_core::Command;
 use std::time::{Duration, Instant};
-use support::{demo_runtime, demo_state, hover, info, message_rows, settle, step};
+use support::{count, demo_runtime, demo_state, hover, info, message_rows, settle, step};
 
 const LIST: &str = "message-list";
 
@@ -146,6 +147,107 @@ fn no_bookmarks_leaves_no_gap() {
     assert_eq!(info(&rt, LIST).unwrap().rect[1], top);
 }
 
+/// #general with its bar landed, then `from_end` points above the newest message.
+fn with_bar(from_end: f64) -> Runtime<State> {
+    let mut rt = open_general(false);
+    wake_until(&mut rt, "the bookmarks landed", |rt| {
+        !rt.state.view_state().bookmarks.is_empty()
+    });
+    rt.settle_all();
+    settle(&mut rt);
+    if from_end > 0.0 {
+        let to = rt.scroll_max_f64(LIST).unwrap().1 - from_end;
+        rt.update(|_, tx| tx.scroll_to_instant(LIST, 0.0, to as f32));
+        rt.settle_all();
+        settle(&mut rt);
+    }
+    rt
+}
+
+fn wake_until(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(rt) {
+        assert!(Instant::now() < deadline, "never: {what}");
+        wake(rt);
+    }
+}
+
+fn scrolled_away(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::ScrolledAway { .. }))
+}
+
+/// The last bookmark removed by someone else, `from_end` points above the newest message.
+fn a_removed_bar_keeps_the_rows(from_end: f64) {
+    let mut rt = with_bar(from_end);
+    let list = info(&rt, LIST).unwrap().rect;
+    let before = rows(&rt, list[1]);
+    assert!(before.len() > 2);
+    let away = scrolled_away(&rt);
+    rt.state.demo_unbookmark("CDEMOGEN");
+    wake_until(&mut rt, "the bookmarks went", |rt| {
+        rt.state.view_state().bookmarks.is_empty()
+    });
+    for i in 0..30 {
+        step(&mut rt, 1.0 / 60.0);
+        for (ts, y) in &before {
+            let now = info(&rt, ts).map(|e| e.rect[1]);
+            assert!(
+                now.is_some_and(|n| (n - y).abs() < 0.5),
+                "{from_end} from the end, frame {i}: row {ts} was at {y}, now at {now:?}"
+            );
+        }
+    }
+    let after = info(&rt, LIST).unwrap().rect;
+    println!(
+        "removed, {from_end} from the end: list {} to {}, row {} stays at {}",
+        list[1], after[1], before[0].0, before[0].1
+    );
+    assert!((list[1] - after[1] - 44.0).abs() < 0.5);
+    assert_eq!(scrolled_away(&rt), away, "{from_end} from the end");
+    if from_end == 0.0 {
+        the_next_message_is_followed(&mut rt);
+    }
+}
+
+fn the_next_message_is_followed(rt: &mut Runtime<State>) {
+    let newest = |rt: &Runtime<State>| rt.state.view_state().messages.last().unwrap().ts.clone();
+    let old = newest(rt);
+    // The demo's rhythm: one step in five is a message in the open channel.
+    for _ in 0..10 {
+        rt.state.demo_tick();
+    }
+    wake_until(rt, "a new message", |rt| newest(rt) != old);
+    settle(rt);
+    let (offset, max) = (
+        rt.scroll_offset_f64(LIST).unwrap().1,
+        rt.scroll_max_f64(LIST).unwrap().1,
+    );
+    assert!(max - offset < 1.0, "not followed: {offset} of {max}");
+    assert!(info(rt, &newest(rt)).is_some());
+}
+
+/// A day jump landing in the same wake-up as the bar goes where it goes.
+fn a_day_jump_with_a_late_bar_lands_on_its_day() {
+    let mut rt = open_general(false);
+    let chip = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key.clone())
+        .find(|k| k.starts_with("jump-day-"))
+        .expect("a day chip");
+    press(&mut rt, &chip);
+    settle(&mut rt);
+    press(&mut rt, "day-jump-beginning");
+    // Both answers are in before the UI wakes.
+    std::thread::sleep(Duration::from_millis(3500));
+    wake(&mut rt);
+    assert!(!rt.state.view_state().bookmarks.is_empty());
+    settle(&mut rt);
+    let offset = rt.scroll_offset_f64(LIST).unwrap().1;
+    println!("day jump with the bar: offset {offset}");
+    assert!(offset.abs() < 0.5, "the beginning is at {offset}");
+}
+
 /// A press that does not settle first (a list scrolled away from its end would glide home).
 fn press(rt: &mut Runtime<State>, key: &str) {
     let r = info(rt, key)
@@ -165,4 +267,8 @@ fn a_late_bookmarks_bar_keeps_the_rows_in_place() {
     late_bar_keeps_the_rows(true);
     late_bar_under_a_covering_thread_keeps_the_rows();
     no_bookmarks_leaves_no_gap();
+    for from_end in [0.0, 20.0, 600.0] {
+        a_removed_bar_keeps_the_rows(from_end);
+    }
+    a_day_jump_with_a_late_bar_lands_on_its_day();
 }

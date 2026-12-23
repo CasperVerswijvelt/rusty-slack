@@ -600,6 +600,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 }
             }
             #[cfg(feature = "test-support")]
+            Command::DemoUnbookmark { channel } => ctx.source.demo_unbookmark(&channel),
+            #[cfg(feature = "test-support")]
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
                 ctx.source.demo_tick(open.as_deref());
