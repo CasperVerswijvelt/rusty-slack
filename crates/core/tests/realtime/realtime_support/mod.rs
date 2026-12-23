@@ -54,6 +54,8 @@ pub struct Fake {
     pub boot_gate: Gate,
     /// When set, `user_info` waits for a permit.
     pub user_gate: Gate,
+    /// Ids `user_info` was asked for.
+    pub user_calls: Arc<Mutex<Vec<String>>>,
     pub posted: AtomicUsize,
     /// Handed out once, at the first `realtime` call.
     pub realtime: Mutex<Option<Realtime>>,
@@ -133,6 +135,7 @@ impl SlackSource for Fake {
         Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
     }
     async fn user_info(&self, user: &str) -> slack_api::Result<User> {
+        self.user_calls.lock().unwrap().push(user.to_string());
         pass(&self.user_gate).await;
         Ok(user_of(user, &format!("Peer {user}")))
     }
@@ -397,6 +400,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         replies_gate: Arc::default(),
         boot_gate: Arc::default(),
         user_gate: Arc::default(),
+        user_calls: Arc::default(),
         posted: AtomicUsize::new(0),
         realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),
         realtime_teams: Arc::default(),

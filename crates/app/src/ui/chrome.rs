@@ -28,8 +28,9 @@ pub const TOOLTIP_GAP: f32 = 6.0;
 /// (`docs/reference/chrome.md`, "Composer over the list").
 pub const COMPOSER_MARGIN: f32 = GUTTER;
 /// How far the message list runs under the top of the composer block (above the box, the
-/// scheduled note and the box itself): messages scroll behind the opaque box and vanish there
-/// instead of ending in a hard line. Less than the shortest box (input row plus bottom row).
+/// scheduled note and the box itself). Nothing is drawn there under the box: the list is clipped
+/// at the box's top edge (`composer::under_box`). The overlap is slack while the composer
+/// animates. Less than the shortest box (input row plus bottom row).
 pub const COMPOSER_OVERLAP: f32 = 40.0;
 
 /// The format strip's opacity while the composer is not focused (official: the icons draw

@@ -34,6 +34,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+mod reactors;
 mod read_state;
 mod realtime;
 mod realtime_messages;

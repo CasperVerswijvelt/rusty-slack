@@ -192,7 +192,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
             text(item.title.clone())
                 .font(TextStyle::new(
                     SIDEBAR_FONT,
-                    if bold { 700.0 } else { 400.0 },
+                    if bold { 900.0 } else { 400.0 },
                 ))
                 .color(color)
                 .truncate(),
@@ -401,6 +401,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         (false, true) => t.sidebar_text_unread,
         (false, false) => t.sidebar_text,
     };
+    let weight = if r.unread { 900.0 } else { 400.0 };
     let glyph_size = z(13.0);
     // A muted row's text is dimmed (not its avatar); a selected row keeps its white.
     let dim = if r.muted && !selected {
@@ -410,7 +411,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     };
     let glyph = match r.kind {
         ChannelKind::Channel => text("#")
-            .font(TextStyle::new(SIDEBAR_FONT, 400.0))
+            .font(TextStyle::new(SIDEBAR_FONT, weight))
             .color(color)
             .opacity(dim),
         ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color).opacity(dim),
@@ -464,10 +465,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         .child(slot)
         .child(
             text(r.name.clone())
-                .font(TextStyle::new(
-                    SIDEBAR_FONT,
-                    if r.unread { 700.0 } else { 400.0 },
-                ))
+                .font(TextStyle::new(SIDEBAR_FONT, weight))
                 .color(color)
                 .opacity(dim)
                 .truncate(),

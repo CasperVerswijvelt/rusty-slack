@@ -4,6 +4,7 @@ use crate::compose::{edit_doc, edit_text};
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
+use crate::reactors::reactors;
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
 use crate::viewer::FullImage;
 use chrono::{DateTime, Datelike, TimeZone};
@@ -181,6 +182,10 @@ pub struct ReactionRow {
     pub count: u32,
     /// The signed-in user reacted with it.
     pub mine: bool,
+    /// Who reacted, for the tooltip: "Ana, Ben, and you".
+    pub who: String,
+    /// `who` lacks names that [`crate::Command::NameReactors`] can load.
+    pub unnamed: bool,
 }
 
 /// A file attached to a message: an image preview, or a card with name, size and type.
@@ -450,12 +455,17 @@ pub(crate) fn build_row(
     let reactions: Vec<ReactionRow> = m
         .reactions
         .iter()
-        .map(|r| ReactionRow {
-            emoji: emoji_ref_with(&r.name, |base| names.custom_emoji(base)),
-            count: r.count,
-            mine: ctx
-                .self_id
-                .is_some_and(|me| r.users.iter().any(|u| u == me)),
+        .map(|r| {
+            let (who, unnamed) = reactors(r, ctx.self_id, names);
+            ReactionRow {
+                emoji: emoji_ref_with(&r.name, |base| names.custom_emoji(base)),
+                count: r.count,
+                mine: ctx
+                    .self_id
+                    .is_some_and(|me| r.users.iter().any(|u| u == me)),
+                who,
+                unnamed,
+            }
         })
         .collect();
     let time_label = clock_label(&m.ts, tz);

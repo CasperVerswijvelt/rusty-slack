@@ -234,12 +234,7 @@ fn run() -> Result<(), String> {
 
     let app = App::new(AppSpec {
         poll: Some(ui::poll),
-        fonts: &[
-            include_bytes!("../assets/fonts/Lato-Regular.ttf"),
-            include_bytes!("../assets/fonts/Lato-Bold.ttf"),
-            include_bytes!("../assets/fonts/Lato-Italic.ttf"),
-            include_bytes!("../assets/fonts/Lato-BoldItalic.ttf"),
-        ],
+        fonts: rusty_slack::FONTS,
         families: ("Lato, Inter", "ui-monospace"),
         setup: Some(|s: &mut State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),

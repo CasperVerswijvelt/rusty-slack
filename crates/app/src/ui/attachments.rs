@@ -339,7 +339,7 @@ fn forward_who(
         ))
         .child(
             text(author.to_string())
-                .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
+                .font(TextStyle::new(BODY_FONT, 900.0).lh(BODY_LINE_H))
                 .color(t.text_strong),
         )
         .children((!time.is_empty()).then(|| {

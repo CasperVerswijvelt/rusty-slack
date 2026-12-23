@@ -18,6 +18,7 @@ use crate::model::Model;
 use crate::nav::NavTarget;
 use crate::notify::Notification;
 use crate::realtime;
+use crate::realtime_messages::name_reactors;
 use crate::search_state;
 use crate::source::SlackSource;
 use crate::user_refresh::{self, UserRefresh};
@@ -499,6 +500,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             } => unfurl::hide(&ctx, channel, ts, attachment_id),
             Command::ToggleReaction { channel, ts, name } => {
                 toggle_reaction(&ctx, channel, ts, name)
+            }
+            Command::NameReactors { channel, ts, name } => {
+                name_reactors(&ctx, &channel, &ts, &name)
             }
             Command::MarkRead { channel } => {
                 let ts = {

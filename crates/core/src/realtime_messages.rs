@@ -3,6 +3,7 @@
 use crate::model::{Model, Names, insert_sorted};
 use crate::mrkdwn::NameLookup;
 use crate::notify::{Notification, NotifyCtx, should_notify};
+use crate::reactors::NAMED_MAX;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, authors, fetch_users, records, refresh_activity_badge, sync};
 use crate::typing;
@@ -225,6 +226,27 @@ fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::Conv
         mpim_members: Vec::new(),
         last_read: None,
     }
+}
+
+/// [`crate::Command::NameReactors`]: loads the people its tooltip would name, asking for each
+/// unknown one once per connection.
+pub(crate) fn name_reactors<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    ts: &str,
+    name: &str,
+) {
+    let ids: Vec<String> = {
+        let mut m = ctx.model.lock().unwrap();
+        let reactions = m.find(channel, ts).map(|r| r.reactions.as_slice());
+        let reaction = reactions.and_then(|l| l.iter().find(|r| r.name == name));
+        let users = reaction.map_or(&[][..], |r| &r.users);
+        let mut ids: Vec<String> = users.iter().take(NAMED_MAX).cloned().collect();
+        let m = &mut *m;
+        ids.retain(|id| m.users.contains_key(id) || m.reactors_asked.insert(id.clone()));
+        ids
+    };
+    tokio::spawn(fetch_authors(ctx.clone(), ids));
 }
 
 /// Names the authors of live messages that neither the model nor the cache knows.
