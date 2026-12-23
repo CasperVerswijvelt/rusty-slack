@@ -69,7 +69,9 @@ mod workspaces;
 pub use a11y::rail_tile_label;
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
-pub use bookmarks::{BookmarkAdd, BookmarkIcon, BookmarkRow, split_visible};
+pub use bookmarks::{
+    BookmarkAdd, BookmarkIcon, BookmarkRow, bar_change as bookmarks_bar_change, split_visible,
+};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,

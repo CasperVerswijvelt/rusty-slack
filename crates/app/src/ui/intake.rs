@@ -1,6 +1,7 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
 use super::motion::Motion;
+use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
 
@@ -393,7 +394,7 @@ impl State {
         let lists = (self.browser_list_id(), self.pins_list_id());
         let before_view = self.view.clone();
         self.refresh();
-        self.apply_day_scroll(tx);
+        let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         // The channel browser and the pinned list fade from loading to content, unless that
@@ -413,7 +414,26 @@ impl State {
             // the toggled row grows or shrinks upwards.
             tx.keep_on_screen(below.clone());
         }
-        if ((always_swap || swapped) && status_fades(tx))
+        // A bookmarks bar that lands late takes its room from the top of the list: the list
+        // scrolls by the bar's height in the same frame, so the rows stay where they show.
+        let bar = bookmarks_bar_change(&before_view, &self.view);
+        // With a dialog closing in the same commit (your own "Add a bookmark"), it eases as usual.
+        if let Some(came) = bar.filter(|_| self.modal_kinds() == modals) {
+            let by = f64::from(BOOKMARKS_BAR_H);
+            if jumped {
+                // The jump places the list itself.
+            } else if came {
+                tx.scroll_by_f64(messages::LIST_KEY, None, Some(by));
+            } else if self.at_bottom == Some(false) {
+                // The bar going gives its room back. A list at its end stays there by itself (a
+                // step would let go of it). Nearer the end than the bar's height, Rune has
+                // already clamped the list to its new end by the rest.
+                let step = by.min(self.list_from_end);
+                tx.scroll_by_f64(messages::LIST_KEY, None, Some(-step));
+            }
+            // Nothing may ease under the rows: the whole commit lands at once.
+            tx.instant();
+        } else if ((always_swap || swapped) && status_fades(tx))
             || self.modal_kinds() != modals
             || list_swapped
             || saved.is_some()

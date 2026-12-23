@@ -63,9 +63,11 @@ impl State {
     }
 
     /// Does the scroll the last view asked for. The jumped rows are in this commit, so the chip
-    /// lands at the top in the frame that first draws them, at once.
-    pub(super) fn apply_day_scroll(&mut self, tx: &mut Tx) {
-        match self.day_jump.pending.take() {
+    /// lands at the top in the frame that first draws them, at once. True when it scrolled.
+    pub(super) fn apply_day_scroll(&mut self, tx: &mut Tx) -> bool {
+        let pending = self.day_jump.pending.take();
+        let jumped = pending.is_some();
+        match pending {
             Some(Some(ts)) => {
                 // A list that sticks to its end would take the row back down.
                 tx.release_stick_bottom(LIST_KEY);
@@ -74,6 +76,7 @@ impl State {
             Some(None) => tx.scroll_to_bottom_instant(LIST_KEY),
             None => {}
         }
+        jumped
     }
 
     /// Opens the jump menu under the chip keyed `anchor`, the chip of `day`.

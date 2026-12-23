@@ -110,6 +110,8 @@ pub struct WsUi {
     pub(super) reported: Option<(String, Option<String>)>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
+    /// How far the message list is from its end, as it last reported it.
+    pub(super) list_from_end: f64,
     /// The row count an older page was last asked for: one request per page.
     pub(super) older_asked: Option<usize>,
     /// Avatars and previews: key to decoded image. Per workspace, so keys of two teams never mix.
@@ -224,6 +226,7 @@ impl WsUi {
             thread_bottoms: HashMap::new(),
             reported: None,
             near_top: false,
+            list_from_end: 0.0,
             older_asked: None,
             media: media::Media::new(cache),
             new_msg: None,
