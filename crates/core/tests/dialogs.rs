@@ -95,6 +95,7 @@ async fn typed(r: &Run, id: ControlId, text: &str) {
     r.send(Command::SetDialogText {
         id,
         text: text.into(),
+        count: 1,
     });
     r.settle().await;
 }
@@ -616,6 +617,7 @@ fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
         let text = Command::SetDialogText {
             id: in_dialog("VSECRET", "q"),
             text: "my secret".into(),
+            count: 1,
         };
         let mut seen = format!("{text:?}");
         r.send(text);

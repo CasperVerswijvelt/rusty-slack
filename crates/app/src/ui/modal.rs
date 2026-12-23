@@ -338,3 +338,27 @@ pub(super) fn layer(
     let surface = surface.max_w_full().max_h_full().min_w(0.0).min_h(0.0);
     dialog_scrim(l.child(dialog_panel(surface.modal(click_outside, close))))
 }
+
+/// The square glyph button of a modal's title line. The fields keep the focus a modal gives.
+pub(super) fn glyph_button(
+    key: &str,
+    label: &'static str,
+    glyph: &'static rune::Icon,
+    t: &Theme,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    clickable(
+        row()
+            .key(key.to_string())
+            .role("button")
+            .label(label)
+            .help(label)
+            .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
+            .radius(TOOLBAR_BUTTON_RADIUS)
+            .center()
+            .child(rune::icon(glyph, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(action),
+    )
+    .focusable(false)
+}

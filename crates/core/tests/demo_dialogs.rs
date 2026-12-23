@@ -76,6 +76,7 @@ async fn the_form_submits_after_the_app_refused_a_room() {
     core.send(Command::SetDialogText {
         id: title.id,
         text: "Planning".into(),
+        count: 1,
     });
     for (room, taken) in [(0, true), (1, false)] {
         wait().await;

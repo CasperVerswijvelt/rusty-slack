@@ -7,7 +7,8 @@ use crate::ui::{
     blocks::{self, Owner},
     clickable::{DISABLED, clickable, waiting},
     controls::{self, choice_group},
-    form_modal, icons,
+    form_modal::{self, error_line},
+    icons,
     motion::Motion,
     switcher::fade_through,
     theme::*,
@@ -21,17 +22,6 @@ use slack_core::dialogs::view_data::{
 };
 use slack_core::interact::control::{Control, Kind};
 use slack_core::{BlockRow, Command, ControlRow};
-
-pub(super) fn error_line(key: impl Into<String>, words: &str, t: &Theme) -> El {
-    text(words.to_string())
-        .key(key.into())
-        .role("alert")
-        .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
-        .color(t.danger)
-        .wrap()
-        .w_full()
-        .min_w(0.0)
-}
 
 /// The key of `c`, else one by its place for a control that cannot be named (it does nothing).
 fn control_key(d: &DialogView, c: &Control, place: &str) -> String {
@@ -51,7 +41,7 @@ fn row_content(s: &State, d: &DialogView, r: &DialogRow, i: usize, t: &Theme) ->
     let place = format!("app-dialog-{}-row-{i}", d.key);
     match r {
         DialogRow::Input(input) => input_row(s, d, input, i, t),
-        DialogRow::Block(b) => col().key(place).w_full().children(block(s, b, i, t)),
+        DialogRow::Block(b) => col().key(place).w_full().children(block(s, d, b, i, t)),
         DialogRow::Text(sp) => col().key(place).w_full().children(spans(s, sp, t)),
         DialogRow::Controls(list) => row()
             .key(place)
@@ -73,7 +63,7 @@ fn row_content(s: &State, d: &DialogView, r: &DialogRow, i: usize, t: &Theme) ->
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .children(block(s, section, i, t)),
+                    .children(block(s, d, section, i, t)),
             )
             .child({
                 let key = control_key(d, accessory, &format!("row-{i}-accessory"));
@@ -83,14 +73,16 @@ fn row_content(s: &State, d: &DialogView, r: &DialogRow, i: usize, t: &Theme) ->
 }
 
 /// A block without controls, as a message draws it.
-fn block(s: &State, b: &BlockRow, i: usize, t: &Theme) -> Vec<El> {
+fn block(s: &State, d: &DialogView, b: &BlockRow, i: usize, t: &Theme) -> Vec<El> {
     let owner = Owner {
         pane: Pane::Channel,
         ts: "dialog",
         menu: false,
     };
     let list = std::slice::from_ref(b);
-    blocks::blocks(s, list, &format!("dialog-{i}"), owner, None, t)
+    // The dialog's key: a picture folded here stays open in another dialog.
+    let scope = format!("dialog-{}-{i}", d.key);
+    blocks::blocks(s, list, &scope, owner, None, t)
 }
 
 fn label_line(input: &InputRow, t: &Theme) -> El {
@@ -118,7 +110,7 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
     let (key, field) = match &input.field {
         InputField::Text(f) => {
             let key = element_key(d, &f.id);
-            let field = text_box(s, d, f, &input.label, error, key.clone(), t);
+            let field = text_box(s, d, f, input, key.clone(), t);
             (key, field)
         }
         InputField::Control(c) => {
@@ -129,7 +121,7 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
                 }
                 _ => {
                     let clear = input.can_clear.then(|| clear_x(c, &input.label, &key, t));
-                    select_box(c, &input.label, error, key.clone(), clear, t)
+                    select_box(c, input, key.clone(), clear, t)
                 }
             };
             (key, field)
@@ -177,11 +169,11 @@ fn text_box(
     s: &State,
     d: &DialogView,
     f: &TextField,
-    label: &str,
-    error: bool,
+    input: &InputRow,
     key: String,
     t: &Theme,
 ) -> El {
+    let (error, label) = (input.error.is_some(), input.spoken());
     let Some(state) = s.app_dialog.fields.get(&f.id) else {
         return form_modal::field_frame(error, t);
     };
@@ -193,13 +185,22 @@ fn text_box(
         .min_w(0.0)
         .color(t.text_body)
         .no_focus_ring()
-        .label(label.to_string());
+        .label(label);
     if let Some(p) = &f.placeholder {
         input = input.placeholder(p.clone(), t.text_tertiary);
     }
+    // A focused field would take Escape to blur, also while it takes no text.
+    let dialog = d.key;
+    input = input.on_key_preview(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        let closes = ev.key == Key::Escape && ev.mods == Mods::NONE;
+        if closes {
+            s.dialog_close(dialog, false);
+        }
+        closes
+    });
     if f.enabled {
         let (edit_id, typed_id, enter_id) = (id.clone(), id.clone(), id);
-        let (enter_sends, dialog) = (f.enter_sends, d.key);
+        let enter_sends = f.enter_sends;
         input = input
             .on_edit_opt(edit_access_opt(move |s: &mut State| {
                 s.app_dialog.fields.get_mut(&edit_id).map(|f| &mut f.edit)
@@ -207,14 +208,6 @@ fn text_box(
             .on_input_change(move |s: &mut State, tx: &mut Tx| {
                 tx.instant();
                 s.dialog_typed(&typed_id);
-            })
-            // A focused field would take Escape to blur.
-            .on_key_preview(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
-                let closes = ev.key == Key::Escape && ev.mods == Mods::NONE;
-                if closes {
-                    s.dialog_close(dialog, false);
-                }
-                closes
             });
         if !multiline {
             input = input.on_submit(move |s: &mut State, _: &mut Tx| {
@@ -230,17 +223,7 @@ fn text_box(
     }
     let frame = if multiline {
         let grown = auto_grow(input.return_inserts_newline(true), 3, 8);
-        row()
-            .w_full()
-            .px(z(9.6))
-            .py(z(8.0))
-            .radius(MODAL_BUTTON_RADIUS)
-            .border(
-                if error { 1.0 } else { z(0.8) },
-                if error { t.danger } else { t.composer_border },
-            )
-            .focus_within_ring(z(0.8), 0.0, t.accent_blue)
-            .child(grown)
+        form_modal::field_box(error, t).py(z(8.0)).child(grown)
     } else {
         form_modal::field_frame(error, t).child(input.single_line())
     };
@@ -256,28 +239,20 @@ fn dimmed(e: El, enabled: bool) -> El {
 }
 
 /// A menu or a picker as a form box.
-fn select_box(
-    c: &Control,
-    label: &str,
-    error: bool,
-    key: String,
-    clear: Option<El>,
-    t: &Theme,
-) -> El {
-    let picked = c.selected.as_ref().filter(|s| !s.texts.is_empty());
-    let (words, color) = match picked {
-        Some(s) => (s.texts.join(", "), t.text_body),
-        None => (c.label.clone(), t.text_tertiary),
-    };
-    let frame = form_modal::field_frame(error, t)
+fn select_box(c: &Control, input: &InputRow, key: String, clear: Option<El>, t: &Theme) -> El {
+    let chosen = c.selected.as_ref().is_some_and(|s| !s.texts.is_empty());
+    let color = if chosen { t.text_body } else { t.text_tertiary };
+    let words = c.shown();
+    let frame = form_modal::field_frame(input.error.is_some(), t)
         .key(key.clone())
         .role("button")
-        .label(label.to_string())
+        .label(input.spoken())
         .child(
-            text(words)
+            text(words.clone())
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
                 .color(color)
                 .truncate()
+                .help_when_truncated(words)
                 .min_w(0.0)
                 .shrink(),
         )
@@ -294,7 +269,7 @@ fn select_box(
     clickable(
         frame,
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| s.open_dialog_choice(&key, &c, tx)),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_control(None, &key, &c, tx)),
     )
     .press_on_return()
 }

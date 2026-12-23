@@ -145,6 +145,8 @@ fn build<'a>(
     t: &Theme,
 ) -> Vec<El> {
     let mut out = Vec::new();
+    // A mention in a dialog is plain: its card would open under the dialog.
+    let mentions = s.view.dialog.is_none();
     for (span, hits) in spans {
         match span {
             Span::Text { text, style } => {
@@ -218,7 +220,9 @@ fn build<'a>(
                 };
                 let start = cur.text.len();
                 mention(&mut cur, format!("@{name}"), *style, bg, t);
-                press(&mut cur, start, slack_core::user_link(id), t);
+                if mentions {
+                    press(&mut cur, start, slack_core::user_link(id), t);
+                }
             }
             Span::Broadcast { name, style } => {
                 let bg = if flash {
@@ -238,7 +242,9 @@ fn build<'a>(
                 };
                 let start = cur.text.len();
                 mention(&mut cur, format!("#{name}"), *style, bg, t);
-                press(&mut cur, start, slack_core::channel_link(id), t);
+                if mentions {
+                    press(&mut cur, start, slack_core::channel_link(id), t);
+                }
             }
             Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
                 Some(px) => {

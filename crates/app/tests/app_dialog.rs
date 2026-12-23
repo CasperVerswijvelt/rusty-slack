@@ -2,9 +2,10 @@
 
 mod support;
 
-use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::State;
-use slack_core::dialogs::view_data::{DialogRow, InputField, Phase};
+use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, Phase};
+use slack_core::interact::ControlKey;
 use slack_core::{Command, demo_dialog_submits};
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,7 +52,10 @@ fn typed_text_and_the_caret_stay_under_a_view_that_lands_meanwhile() {
     let sent = texts(&rt);
     publish(&mut rt, |d| d.phase = Phase::Submitting);
     assert_eq!(texts(&rt), sent);
-    publish(&mut rt, |d| d.phase = Phase::Ready);
+    publish(&mut rt, |d| {
+        d.phase = Phase::Ready;
+        d.answered += 1;
+    });
     assert_eq!(texts(&rt), sent + 1);
 }
 
@@ -142,4 +146,117 @@ fn a_second_submit_before_the_answer_sends_one() {
     wake(&mut rt, "the dialog gone", |s| dialog(s).is_none());
     assert_eq!(demo_dialog_submits("dialog-long"), 1);
     assert_eq!(rt.state.dialog_field("question-0"), None);
+}
+
+/// Core answered before the UI saw the submit: what was typed meanwhile still goes again.
+#[test]
+fn a_text_typed_before_a_fast_answer_goes_again() {
+    let mut rt = open_on(demo_state(), "dialog-form");
+    type_text(&mut rt, "!");
+    let sent = texts(&rt);
+    publish(&mut rt, |d| d.answered += 1);
+    assert_eq!(texts(&rt), sent + 1);
+}
+
+/// What a submit asks of the focus is used up by its own outcome: not by an error that was
+/// there before, and not left for a later update of the app.
+#[test]
+fn only_the_outcome_of_a_submit_moves_the_focus() {
+    let mut rt = open_on(demo_state(), "dialog-errors");
+    // The demo sends it as it opens.
+    wake(&mut rt, "the errors", |s| {
+        dialog(s).is_some_and(|d| d.first_error.is_some() && d.phase == Phase::Ready)
+    });
+    let (title, room) = (field(&rt, "title"), field(&rt, "room"));
+    let submit_from_title = |rt: &mut Runtime<State>| {
+        let to = field(rt, "title");
+        rt.update(|_, tx| tx.focus(to, true));
+        settle(rt);
+        press(rt, Key::Enter, Mods::CMD);
+    };
+    // As a wake-up that takes this view.
+    let lands = |rt: &mut Runtime<State>, change: fn(&mut DialogView)| {
+        let before = rt.state.view_state().clone();
+        let mut next = before.clone();
+        change(Arc::make_mut(next.dialog.as_mut().expect("a dialog")));
+        rt.update(|s, tx| {
+            s.publish_view(Arc::new(next));
+            s.dialog_moved_from(&before, tx);
+        });
+        settle(rt);
+    };
+    submit_from_title(&mut rt);
+    lands(&mut rt, |_| {});
+    assert_eq!(focused_key(&rt), Some(title.clone()));
+    lands(&mut rt, |d| d.answered += 1);
+    assert_eq!(focused_key(&rt), Some(room));
+
+    submit_from_title(&mut rt);
+    lands(&mut rt, |d| {
+        d.answered += 1;
+        d.first_error = None;
+        d.phase = Phase::Failed("No answer.".into());
+    });
+    lands(&mut rt, |d| d.rev += 1);
+    assert_eq!(focused_key(&rt), Some(title));
+}
+
+/// Also with every field off.
+#[test]
+fn escape_in_a_field_closes_on_the_first_press_during_a_submit() {
+    let mut rt = open_on(demo_state(), "dialog-form");
+    publish(&mut rt, |d| {
+        d.phase = Phase::Submitting;
+        for row in &mut d.rows {
+            if let DialogRow::Input(input) = row
+                && let InputField::Text(f) = &mut input.field
+            {
+                f.enabled = false;
+            }
+        }
+    });
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(count(&rt, |c| matches!(c, Command::CloseDialog { .. })), 1);
+}
+
+/// The error comes into view with its field, also in the smallest window.
+#[test]
+fn a_refused_submit_shows_the_error_line() {
+    let size = (732.0, 540.0);
+    let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    wake(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    // The day is the last but one field: out of sight here.
+    open(&mut rt, "dialog-form");
+    let day = field(&rt, "day");
+    rt.click("app-dialog-submit");
+    let before = rt.state.view_state().clone();
+    let mut next = before.clone();
+    let d = Arc::make_mut(next.dialog.as_mut().expect("a dialog"));
+    d.answered += 1;
+    for row in &mut d.rows {
+        if let DialogRow::Input(input) = row
+            && let InputField::Control(c) = &input.field
+            && let Some(id) = &c.id
+            && matches!(&id.key, ControlKey::Block { block, .. } if block == "day")
+        {
+            d.first_error = Some(id.clone());
+            input.error = Some("Pick another day.".into());
+        }
+    }
+    let body = format!("app-dialog-body-{}", d.key);
+    rt.update(|s, tx| {
+        s.publish_view(Arc::new(next));
+        s.dialog_moved_from(&before, tx);
+    });
+    settle(&mut rt);
+    let rect = |key: &str| info(&rt, key).expect("shown").rect;
+    let (body, error) = (rect(&body), rect(&format!("{day}-error")));
+    assert!(
+        error[1] >= body[1] && error[1] + error[3] <= body[1] + body[3],
+        "{error:?} is outside {body:?}"
+    );
 }

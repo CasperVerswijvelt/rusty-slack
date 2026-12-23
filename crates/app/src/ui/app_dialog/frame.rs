@@ -1,12 +1,12 @@
 //! The dialog's surface: a header that stays, a body that scrolls and a footer that stays.
 
-use super::fields::{error_line, row_view};
-use super::{State, can_submit, content_id};
+use super::fields::row_view;
+use super::{State, content_id};
 use crate::ui::{
-    avatar, bounds, clickable::clickable, empty, icons, keys::primary, modal, motion::Motion,
+    avatar, bounds, empty, form_modal::error_line, icons, keys::primary, modal, motion::Motion,
     switcher::fade_through, theme::*,
 };
-use rune::{El, Key, KeyEvent, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{El, Key, KeyEvent, TextStyle, Tx, col, row, spacer, text};
 use slack_core::dialogs::view_data::{DialogView, Phase};
 use slack_core::initial;
 
@@ -74,30 +74,6 @@ fn foot_id(d: &DialogView) -> String {
     format!("app-dialog-foot-{}-{submit}-{}", d.key, d.close)
 }
 
-/// A square glyph button of the header. The fields keep the focus a modal gives.
-fn glyph_button(
-    key: &str,
-    label: &'static str,
-    glyph: &'static rune::Icon,
-    t: &Theme,
-    action: impl Fn(&mut State) + 'static,
-) -> El {
-    clickable(
-        row()
-            .key(key.to_string())
-            .role("button")
-            .label(label)
-            .help(label)
-            .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
-            .radius(TOOLBAR_BUTTON_RADIUS)
-            .center()
-            .child(icon(glyph, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
-        t.hover_pane,
-        Some(action),
-    )
-    .focusable(false)
-}
-
 fn header(s: &State, d: &DialogView, t: &Theme) -> El {
     let key = d.key;
     let mut head = row()
@@ -108,7 +84,7 @@ fn header(s: &State, d: &DialogView, t: &Theme) -> El {
         .pt(MODAL_TITLE_TOP)
         .pb(z(12.0));
     if d.depth > 1 {
-        head = head.child(glyph_button(
+        head = head.child(modal::glyph_button(
             "app-dialog-back",
             "Back",
             &icons::ARROW_LEFT,
@@ -136,7 +112,7 @@ fn header(s: &State, d: &DialogView, t: &Theme) -> El {
             .shrink(),
     )
     .child(spacer())
-    .child(glyph_button(
+    .child(modal::glyph_button(
         "app-dialog-x",
         "Close",
         &icons::CLOSE,
@@ -209,7 +185,9 @@ fn footer(d: &DialogView, t: &Theme) -> El {
         move |s: &mut State, _: &mut Tx| s.dialog_close(key, false),
     );
     let submit = d.submit.as_ref().map(|label| {
-        let action = can_submit(d).then_some(|s: &mut State, _: &mut Tx| s.dialog_submit());
+        let action = d
+            .submit_enabled
+            .then_some(|s: &mut State, _: &mut Tx| s.dialog_submit());
         modal::button_opt(
             "app-dialog-submit",
             label,

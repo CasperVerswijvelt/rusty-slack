@@ -56,9 +56,15 @@ enum Drawn {
 }
 
 fn drawn(c: &ControlRow) -> Drawn {
-    match c.control.kind {
-        // An ephemeral message's button has no control of its own that can be used.
-        _ if c.press.is_some() => Drawn::Button,
+    // An ephemeral message's button has no control of its own that can be used.
+    if c.press.is_some() {
+        return Drawn::Button;
+    }
+    drawn_kind(c.control.kind)
+}
+
+fn drawn_kind(kind: Kind) -> Drawn {
+    match kind {
         Kind::Button => Drawn::Button,
         Kind::Menu {
             multi: false,
@@ -129,33 +135,10 @@ pub(super) fn control(
         .press_on_return();
     }
     let ctl = ctl.clone();
-    if drawn == Drawn::Picker {
-        return clickable(
-            b,
-            hover,
-            Some(move |s: &mut State, tx: &mut Tx| {
-                s.open_app_picker(owner.clone(), &key, &ctl, tx);
-            }),
-        )
-        .press_on_return();
-    }
-    if drawn == Drawn::Popover {
-        return clickable(
-            b,
-            hover,
-            Some(move |s: &mut State, tx: &mut Tx| {
-                s.open_control_popover(owner.clone(), &key, &ctl, tx);
-            }),
-        )
-        .press_on_return();
-    }
     clickable(
         b,
         hover,
-        Some(move |s: &mut State, tx: &mut Tx| {
-            let owner = owner.as_ref().map(|(pane, ts)| (*pane, ts.as_str()));
-            s.open_control_menu(owner, &key, &ctl, tx.press_point().is_none());
-        }),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_control(owner.clone(), &key, &ctl, tx)),
     )
     .press_on_return()
 }
@@ -267,17 +250,23 @@ fn close_menu(send: bool, confirmed: bool) -> Command {
 }
 
 impl State {
-    /// Opens what a dialog's menu or picker box opens, as the same control of a message does.
-    pub(super) fn open_dialog_choice(&mut self, anchor: &str, c: &Control, tx: &mut Tx) {
-        match c.kind {
-            Kind::Menu {
-                multi: false,
-                search: None,
-                ..
-            } => self.open_control_menu(None, anchor, c, tx.press_point().is_none()),
-            Kind::Menu { .. } => self.open_control_popover(None, anchor, c, tx),
-            Kind::Date | Kind::Time | Kind::DateTime => self.open_app_picker(None, anchor, c, tx),
-            _ => {}
+    /// Opens what a press on `c` opens: its menu, popover or picker. `owner` is its message,
+    /// `None` in a dialog.
+    pub(super) fn open_control(
+        &mut self,
+        owner: PendingOwner,
+        anchor: &str,
+        c: &Control,
+        tx: &mut Tx,
+    ) {
+        match drawn_kind(c.kind) {
+            Drawn::Select | Drawn::Overflow => {
+                let owner = owner.as_ref().map(|(pane, ts)| (*pane, ts.as_str()));
+                self.open_control_menu(owner, anchor, c, tx.press_point().is_none());
+            }
+            Drawn::Popover => self.open_control_popover(owner, anchor, c, tx),
+            Drawn::Picker => self.open_app_picker(owner, anchor, c, tx),
+            Drawn::Button | Drawn::Choices | Drawn::Unsupported => {}
         }
     }
 

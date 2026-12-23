@@ -33,6 +33,7 @@ use super::edit_flow::Return;
 use super::motion::Motion;
 use super::{Pane, State};
 use rune::{TextEdit, Tx};
+use slack_core::dialogs::echo::Echo;
 use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, Phase};
 use slack_core::interact::control::{Control, Kind};
 use slack_core::interact::{Choice, ControlId, ControlKey, Stamp};
@@ -49,43 +50,36 @@ pub(super) struct DialogUi {
     from: Option<Return>,
     /// The focus still to be placed.
     focus: Option<Want>,
+    /// Numbers the texts sent ([`Echo`]).
+    count: u64,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone)]
 enum Want {
     /// On the first field, once the content is there and takes input.
     Open,
-    /// On the first field with an error, once a submit is refused.
-    Refused,
+    /// Where the outcome of a submit puts it. The rest is the view it was sent from, and
+    /// the text field that had the focus.
+    Answer {
+        answered: u64,
+        rev: u64,
+        step: u64,
+        from: Option<ControlId>,
+    },
 }
 
 /// One text field.
 struct Field {
     edit: TextEdit,
-    /// The last text taken from core.
-    core: String,
-    /// The last text sent, until core has it: until then what core says is older.
-    sent: Option<String>,
+    echo: Echo,
 }
 
 impl Field {
     fn new(value: &str) -> Self {
         Self {
             edit: edit_of(value),
-            core: value.into(),
-            sent: None,
+            echo: Echo::new(value),
         }
-    }
-
-    /// Core's text replaces the field's only where the writer has not moved on.
-    fn take(&mut self, value: &str) {
-        match &self.sent {
-            Some(sent) if sent != value => return,
-            Some(_) => self.sent = None,
-            None if self.core != value && self.edit.text != value => self.edit = edit_of(value),
-            None => {}
-        }
-        self.core = value.into();
     }
 }
 
@@ -124,34 +118,36 @@ fn moving(d: &DialogView) -> (String, Vec<String>) {
     (content_id(d), errors)
 }
 
-/// The field to focus: its id and the element that takes the focus. With `id`, that field's.
-fn field_target(d: &DialogView, id: Option<&ControlId>) -> Option<String> {
+/// The field to focus: the element that takes the focus, and the one that holds the field and
+/// its error. With `id`, that field's.
+fn field_target(d: &DialogView, id: Option<&ControlId>) -> Option<(String, String)> {
     d.rows.iter().find_map(|row| {
         let DialogRow::Input(input) = row else {
             return None;
         };
-        let (found, key) = match &input.field {
-            InputField::Text(f) if f.enabled => (&f.id, element_key(d, &f.id)),
+        let (found, key, focus) = match &input.field {
+            InputField::Text(f) if f.enabled => {
+                let key = element_key(d, &f.id);
+                (&f.id, key.clone(), key)
+            }
             InputField::Control(c) if c.enabled => {
                 let found = c.id.as_ref()?;
                 let key = element_key(d, found);
-                match c.kind {
+                let focus = match c.kind {
                     Kind::Checkboxes | Kind::Radios => {
                         let mut options = c.groups.iter().flat_map(|g| &g.options);
                         let chosen = options.position(|o| c.is_chosen(o.key));
-                        (found, format!("{key}-option-{}", chosen.unwrap_or(0)))
+                        format!("{key}-option-{}", chosen.unwrap_or(0))
                     }
-                    _ => (found, key),
-                }
+                    _ => key.clone(),
+                };
+                (found, key, focus)
             }
             _ => return None,
         };
-        id.is_none_or(|id| id == found).then_some(key)
+        id.is_none_or(|id| id == found)
+            .then(|| (focus, format!("{key}-field")))
     })
-}
-
-fn can_submit(d: &DialogView) -> bool {
-    d.submit_enabled && matches!(d.phase, Phase::Ready | Phase::Failed(_))
 }
 
 impl State {
@@ -181,8 +177,8 @@ impl State {
         let Some(new) = new else {
             return self.app_dialog.from.take();
         };
-        let sending = |d: &DialogView| d.phase == Phase::Submitting;
-        let sent = self.view.dialog.as_deref().is_some_and(sending) && !sending(new);
+        let before = self.view.dialog.as_deref().filter(|d| d.key == new.key);
+        let answered = before.is_some_and(|d| d.answered != new.answered);
         let mut refused = Vec::new();
         for row in &new.rows {
             let DialogRow::Input(input) = row else {
@@ -196,46 +192,64 @@ impl State {
                 .fields
                 .entry(f.id.clone())
                 .or_insert_with(|| Field::new(&f.value));
-            field.take(&f.value);
+            if let Some(value) = field.echo.take(f, &field.edit.text) {
+                field.edit = edit_of(value);
+            }
             // Core takes no text during a submit: what was typed then goes again.
-            if let Some(text) = field.sent.as_ref().filter(|_| sent) {
-                refused.push((f.id.clone(), text.clone()));
+            if let Some(count) = field.echo.again(f).filter(|_| answered) {
+                refused.push((f.id.clone(), field.edit.text.clone(), count));
             }
         }
-        for (id, text) in refused {
+        for (id, text, count) in refused {
             let text = text.into();
-            self.command(Command::SetDialogText { id, text });
+            self.command(Command::SetDialogText { id, text, count });
         }
         None
     }
 
-    /// Places the focus a dialog asked for. Called once a new view is taken: a second equal
-    /// refusal gives the same view, so this goes by the flag, not by a change.
-    pub(super) fn dialog_focus(&mut self, tx: &mut Tx) {
-        let (Some(want), Some(d)) = (self.app_dialog.focus, self.view.dialog.as_deref()) else {
-            return;
+    /// Places the focus a dialog asked for. Called once a new view is taken. Whether it did
+    /// so for the outcome of a submit.
+    pub(super) fn dialog_focus(&mut self, tx: &mut Tx) -> bool {
+        let (Some(want), Some(d)) = (&self.app_dialog.focus, self.view.dialog.as_deref()) else {
+            return false;
         };
-        let target = match want {
-            Want::Open if d.phase == Phase::Loading && d.rows.is_empty() => return,
+        let (target, reveal) = match want {
+            Want::Open if d.phase == Phase::Loading && d.rows.is_empty() => return false,
             // Nothing takes text during a submit: the first field waits for the answer.
-            Want::Open if d.phase == Phase::Submitting => return,
-            Want::Open => field_target(d, d.first_error.as_ref()),
-            Want::Refused => match &d.first_error {
-                Some(id) => field_target(d, Some(id)),
-                None => return,
-            },
+            Want::Open if d.phase == Phase::Submitting => return false,
+            Want::Open => (field_target(d, d.first_error.as_ref()), true),
+            Want::Answer { answered, .. } if *answered == d.answered => return false,
+            // The app replaced the form: the same field if it is still there.
+            Want::Answer {
+                rev, step, from, ..
+            } if *rev != d.rev => {
+                if *step != d.step {
+                    tx.scroll_to_instant(format!("app-dialog-body-{}", d.key), 0.0, 0.0);
+                }
+                let same = from.as_ref().and_then(|id| field_target(d, Some(id)));
+                (same.or_else(|| field_target(d, None)), false)
+            }
+            Want::Answer { .. } => {
+                let wrong = d.first_error.as_ref();
+                (wrong.and_then(|id| field_target(d, Some(id))), true)
+            }
         };
+        let answered = matches!(want, Want::Answer { .. });
         self.app_dialog.focus = None;
-        if let Some(key) = target {
-            tx.scroll_into_view(key.clone());
-            tx.focus(key, true);
+        if let Some((focus, field)) = target {
+            if reveal {
+                tx.scroll_into_view(field);
+            }
+            tx.focus(focus, true);
         }
+        answered
     }
 
     /// Whether the commit of a wake-up that took a new view must ask to animate: the dialog's
     /// content or an error changed. What lands while the dialog is appearing comes in with it.
-    /// An update keeps the focus on the text field that had it.
-    pub(super) fn dialog_moved(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+    /// An update keeps the focus on the text field that had it, unless it answered a submit
+    /// and the focus is `placed`.
+    pub(super) fn dialog_moved(&mut self, before: &ViewState, placed: bool, tx: &mut Tx) -> bool {
         let Some(d) = self.view.dialog.as_deref() else {
             return false;
         };
@@ -243,7 +257,7 @@ impl State {
             self.list_opened = tx.clock();
             return false;
         };
-        if was.key == d.key && content_id(was) != content_id(d) && self.app_dialog.focus.is_none() {
+        if was.key == d.key && content_id(was) != content_id(d) && !placed {
             let mut fields = self.app_dialog.fields.iter();
             if let Some((id, _)) = fields.find(|(_, f)| f.edit.focused) {
                 tx.focus(element_key(d, id), true);
@@ -253,23 +267,35 @@ impl State {
     }
 
     fn dialog_typed(&mut self, id: &ControlId) {
-        let Some(f) = self.app_dialog.fields.get_mut(id) else {
+        let ui = &mut self.app_dialog;
+        let Some(f) = ui.fields.get_mut(id) else {
             return;
         };
         let text = f.edit.text.clone();
-        f.sent = Some(text.clone());
+        ui.count += 1;
+        let count = ui.count;
+        f.echo.sent(count);
         self.command(Command::SetDialogText {
             id: id.clone(),
             text: text.into(),
+            count,
         });
     }
 
     fn dialog_submit(&mut self) {
-        let Some(d) = self.view.dialog.as_deref().filter(|d| can_submit(d)) else {
+        let Some(d) = self.view.dialog.as_deref().filter(|d| d.submit_enabled) else {
             return;
         };
         let key = d.key;
-        self.app_dialog.focus = Some(Want::Refused);
+        let mut fields = self.app_dialog.fields.iter();
+        self.app_dialog.focus = Some(Want::Answer {
+            answered: d.answered,
+            rev: d.rev,
+            step: d.step,
+            from: fields
+                .find(|(_, f)| f.edit.focused)
+                .map(|(id, _)| id.clone()),
+        });
         self.command(Command::SubmitDialog { key });
     }
 
@@ -286,7 +312,8 @@ impl State {
     /// What a wake-up asks after `before`. For tests that publish a view themselves.
     #[cfg(feature = "test-support")]
     pub fn dialog_moved_from(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
-        self.dialog_moved(before, tx)
+        let placed = self.dialog_focus(tx);
+        self.dialog_moved(before, placed, tx)
     }
 
     /// The text and caret of the open dialog's text field in block `block`.

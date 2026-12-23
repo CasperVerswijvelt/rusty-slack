@@ -446,8 +446,8 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
         self.refresh();
-        self.dialog_focus(tx);
-        let dialog_moved = self.dialog_moved(&before_view, tx);
+        let placed = self.dialog_focus(tx);
+        let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);

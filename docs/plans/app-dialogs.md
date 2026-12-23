@@ -86,3 +86,4 @@ Preflight (these win over the text above):
 - D2: a control outside a field is drawn and works as in a message, with no owner. What it opens stands as long as `app_dialog::stands` finds its control.
 - D2: `DialogView.rev` counts the app's replacements: R7's content id is key, loading, rev. Each dialog of a stack has its own scroll viewport and the content swaps inside it. The list that fades in mounts whole, so only the swap moves.
 - D2: the date and time popover scrolls its calendar and times where the window is short, and "Set" stays (messages too).
+- Review fixes: inside a dialog every link (also a link button or option) opens in the browser, so the form stays, and a mention is plain (default, `links.rs`, `inline.rs`). An update that answers a submit is a new step when it keeps none of the input blocks: then the body starts at the top. A dialog's picture fold is named by dialog and row: message block records keep no block id.

@@ -692,6 +692,8 @@ pub enum Command {
     SetDialogText {
         id: ControlId,
         text: Typed,
+        /// Higher with each one: [`crate::dialogs::view_data::TextField::taken`] gives it back.
+        count: u64,
     },
     /// Enter was pressed in a field with `enter_sends`: its text goes to the app, once.
     EnterDialogText {

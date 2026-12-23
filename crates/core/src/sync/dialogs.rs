@@ -18,7 +18,7 @@ const NOT_LOADED: &str = "This form could not be loaded.";
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
-        Command::SetDialogText { id, text } => typed(ctx, id, text.0),
+        Command::SetDialogText { id, text, count } => typed(ctx, id, text.0, count),
         Command::EnterDialogText { id } => {
             act(ctx, |d, team, token| d.entered(&id, team, token));
         }
@@ -170,8 +170,8 @@ fn act<S: SlackSource + 'static>(
     });
 }
 
-fn typed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: ControlId, text: String) {
-    let resting = ctx.model.lock().unwrap().dialogs.typed(&id, text);
+fn typed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: ControlId, text: String, count: u64) {
+    let resting = ctx.model.lock().unwrap().dialogs.typed(&id, text, count);
     ctx.publish();
     let Some(number) = resting else { return };
     let ctx = ctx.clone();
