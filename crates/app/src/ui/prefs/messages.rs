@@ -1,8 +1,8 @@
 //! Preferences > Messages: how messages are written.
 
 use super::{
-    Prefs, Section, heading,
-    notifications::note,
+    Prefs, Section,
+    notifications::{note, section},
     page,
     rows::{radio_row, switch_row},
 };
@@ -51,23 +51,21 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         radio_row(key, label, s.settings.enter == mode, pick, t)
     };
     let media = s.settings.show_media;
-    page(12.0)
-        .child(heading(t, "Names"))
+    let names = section("Names", t)
         .child(name("prefs-names-full", "Full names", NameForm::Full))
         .child(name(
             "prefs-names-display",
             "Display names",
             NameForm::Display,
-        ))
-        .child(heading(t, "Time"))
-        .child(switch_row(
-            "prefs-clock",
-            "Show times with a 24-hour clock",
-            on,
-            move |s: &mut State| s.set_display(|set| set.clock = other),
-            t,
-        ))
-        .child(heading(t, "When writing a message, press Enter to..."))
+        ));
+    let time = section("Time", t).child(switch_row(
+        "prefs-clock",
+        "Show times with a 24-hour clock",
+        on,
+        move |s: &mut State| s.set_display(|set| set.clock = other),
+        t,
+    ));
+    let keys = section("When writing a message, press Enter to...", t)
         .child(enter(
             "prefs-enter-send",
             "Send the message",
@@ -77,8 +75,8 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             "prefs-enter-newline",
             NEW_LINE_LABEL,
             EnterKey::NewLine,
-        ))
-        .child(heading(t, "Pictures"))
+        ));
+    let pictures = section("Pictures", t)
         .child(switch_row(
             "prefs-show-media",
             "Show pictures and previews",
@@ -86,5 +84,10 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx),
             t,
         ))
-        .child(note("/collapse and /expand still set one conversation.", t))
+        .child(note("/collapse and /expand still set one conversation.", t));
+    page(22.0)
+        .child(names)
+        .child(time)
+        .child(keys)
+        .child(pictures)
 }

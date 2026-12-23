@@ -1,5 +1,5 @@
 //! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names, the
-//! Enter key, pictures, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
+//! Enter key, pictures, pane widths, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
 use crate::display::{Display, HourClock, NameForm};
 use serde::{Deserialize, Serialize};
@@ -81,6 +81,10 @@ pub struct Settings {
     pub enter: EnterKey,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
+    /// Widths the sidebar and the thread pane were dragged to, in view points; `None` is the
+    /// default width.
+    pub sidebar_width: Option<u32>,
+    pub thread_width: Option<u32>,
 }
 
 impl Default for Settings {
@@ -96,6 +100,8 @@ impl Default for Settings {
             names: NameForm::default(),
             enter: EnterKey::default(),
             show_media: true,
+            sidebar_width: None,
+            thread_width: None,
         }
     }
 }
@@ -110,6 +116,10 @@ impl Settings {
         // Each field on its own: a bad value resets that field only.
         let field = |k: &str| file.get(k).cloned();
         let d = Settings::default();
+        let width = |k: &str| {
+            let w = field(k)?.as_f64()?.round();
+            (w >= 1.0 && w <= f64::from(u32::MAX)).then_some(w as u32)
+        };
         let mut s = Settings {
             zoom_percent: field("zoom_percent")
                 .and_then(|v| serde_json::from_value(v).ok())
@@ -139,6 +149,8 @@ impl Settings {
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
+            sidebar_width: width("sidebar_width"),
+            thread_width: width("thread_width"),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -254,6 +266,8 @@ mod tests {
             names: NameForm::Full,
             enter: EnterKey::NewLine,
             show_media: false,
+            sidebar_width: Some(300),
+            thread_width: Some(512),
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -391,6 +405,21 @@ mod tests {
         assert_eq!((s.enter, s.names), (EnterKey::Sends, NameForm::Full));
         std::fs::write(d.join(FILE), r#"{"enter":"new_line"}"#).unwrap();
         assert_eq!(Settings::load(&d).enter, EnterKey::NewLine);
+    }
+
+    #[test]
+    fn a_bad_pane_width_is_none_and_keeps_the_others() {
+        let d = dir("bad-width");
+        for bad in ["0", "-300", "0.2", r#""wide""#, "null", "1e12"] {
+            let file = format!(r#"{{"sidebar_width":{bad},"thread_width":500.4}}"#);
+            std::fs::write(d.join(FILE), file).unwrap();
+            let s = Settings::load(&d);
+            assert_eq!(
+                (s.sidebar_width, s.thread_width),
+                (None, Some(500)),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

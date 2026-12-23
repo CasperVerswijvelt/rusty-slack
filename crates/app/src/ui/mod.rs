@@ -52,6 +52,7 @@ pub mod motion;
 mod nav_bar;
 mod new_message;
 mod notify_menu;
+mod pane_widths;
 mod pending_files;
 mod pick_list;
 mod picture;

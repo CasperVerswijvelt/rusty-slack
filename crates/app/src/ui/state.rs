@@ -323,6 +323,8 @@ pub struct State {
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
     pub(super) sidebar: PaneState,
+    /// The sidebar, then the thread pane: resized by the user and not saved yet.
+    pub(super) pane_moved: [bool; 2],
     /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
     /// one for every workspace.
     pub(super) card_w: f32,
@@ -514,6 +516,7 @@ impl State {
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
             card_w: 0.0,
+            pane_moved: [false; 2],
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),
@@ -590,8 +593,7 @@ impl State {
         let mut s = State::new(app, None, tz);
         // Only a real-account run gets here: a headless run is demo only (`startup::run_mode`),
         // so it never reads the saved settings.
-        s.settings = Settings::load(&data_dir);
-        s.settings_dir = Some(data_dir.clone());
+        s.load_settings(&data_dir);
         s.apply_color_scheme();
         let (downloads, display) = (downloads_dir(), s.settings.display());
         let cores = Core::launch_all(data_dir, sessions, tz, downloads, display, s.wake());

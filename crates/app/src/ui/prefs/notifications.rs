@@ -94,7 +94,7 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
         .child(sound_section(pane.mute_sounds, p.show_schedule, t))
 }
 
-fn section(title: &str, t: &Theme) -> El {
+pub(super) fn section(title: &str, t: &Theme) -> El {
     col().w_full().gap(8.0).child(heading(t, title))
 }
 

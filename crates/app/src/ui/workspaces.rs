@@ -94,6 +94,7 @@ impl State {
         self.confirm_sign_out = None;
         self.sync_focus();
         // Its panes mount as the window is now: nothing to swap.
+        self.fit_panes();
         self.layout_full = self.thread_full();
         self.report_read();
         self.save_active_team();

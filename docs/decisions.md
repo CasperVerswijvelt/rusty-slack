@@ -65,3 +65,5 @@
 - 2026-12-23 · The settings page leaves out controls that do nothing yet, unlike the 2026-12-18 rule of showing them disabled · every control there works or is absent
 - 2026-12-23 · The light, dark or follow-the-system choice in Preferences wins over the system · a choice that the system could undo would not be one
 - 2026-12-23 · In dark a theme preset also tints the sidebar and rail · a theme that only changes a thin frame hardly shows
+- 2026-12-24 · The clock, names, Enter key, picture and pane width settings are saved on this computer only, never to Slack · the names of Slack's own preferences are not verified, and a wrong write would change the official client
+- 2026-12-24 · Cmd+Enter (Ctrl+Enter) sends in lists, quotes and code too, whatever plain Enter does · one chord that always sends

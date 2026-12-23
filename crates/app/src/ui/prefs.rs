@@ -13,6 +13,7 @@ mod general;
 mod messages;
 mod notifications;
 mod rows;
+mod sidebar;
 
 /// The largest size; a smaller window shrinks it (`modal::layer`).
 const W: f32 = 860.0;
@@ -42,6 +43,7 @@ const SECTIONS: &[Section] = &[
     appearance::SECTION,
     NOTIFICATIONS,
     messages::SECTION,
+    sidebar::SECTION,
     general::SECTION,
 ];
 

@@ -101,7 +101,12 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     s.apply_edit_reveal(tx);
     let clip_moved = s.clip_poll(clock, tx);
-    super::day_jump::poll(s, clock, tx) || clip_moved
+    // A pane edge let go of: its width is saved, and the other pane fits beside it.
+    let refit = s.save_widths() && s.layout_swapped();
+    if refit {
+        tx.instant();
+    }
+    super::day_jump::poll(s, clock, tx) || clip_moved || refit
 }
 
 impl State {
@@ -202,11 +207,13 @@ fn main_window(
     };
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
     let main = main.role("main").label(label);
-    let mut split = SplitView::new(main).sidebar(
-        &s.sidebar,
-        |s: &mut State| &mut s.sidebar,
-        edge_rule(sidebar::view(s, t), Edge::Right, t),
-    );
+    let mut split = SplitView::new(main)
+        .sidebar(
+            &s.sidebar,
+            |s: &mut State| &mut s.sidebar,
+            edge_rule(sidebar::view(s, t), Edge::Right, t),
+        )
+        .on_sidebar_width_change(|s: &mut State, _| s.sidebar_width_changed());
     if !full {
         split = split
             .inspector(

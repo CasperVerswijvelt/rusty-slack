@@ -33,6 +33,7 @@ mod mrkdwn;
 mod nav;
 mod notify;
 mod notify_prefs;
+mod pane_width;
 mod pending_edits;
 mod permalink;
 mod pins;
@@ -135,6 +136,7 @@ pub use notify_prefs::{
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use pane_width::{SidePane, pane_widths};
 pub use permalink::permalink;
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
