@@ -64,8 +64,8 @@ pub(crate) struct NotifyCtx<'a> {
     pub now: i64,
     /// Do Not Disturb holds notifications.
     pub dnd: bool,
-    /// The message is a reply in a thread you follow.
-    pub followed: bool,
+    /// Whether you follow the message's thread; `None`: not known, or no reply.
+    pub followed: Option<bool>,
 }
 
 /// Whether `text` names you, a group you are in, or (with `everyone`) `@channel`, `@here` or
@@ -89,7 +89,9 @@ fn mentions_you(text: &str, everyone: bool, ctx: &NotifyCtx) -> bool {
 /// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
 /// messages included (D10). A reply only in its thread also notifies when you follow the thread
 /// (not at the Nothing level), and `@channel`, `@here` and `@everyone` in one count only then
-/// (https://slack.com/help/articles/202009646). Never your own, never the open conversation while the window has
+/// (https://slack.com/help/articles/202009646). With `threads_everything` off, following is
+/// no reason. An explicit unfollow also silences replies in direct and group messages, except a
+/// direct mention. Never your own, never the open conversation while the window has
 /// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
     if ctx.muted || ctx.dnd || msg.user.as_deref() == Some(ctx.me) {
@@ -105,7 +107,16 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     let text = plain(&msg.text, ctx.names);
     let reply = msg.thread_ts.as_ref().is_some_and(|t| *t != msg.ts)
         && msg.subtype.as_deref() != Some("thread_broadcast");
-    let follows = reply && ctx.followed;
+    // Left the thread: in a direct or group message only a direct mention still notifies.
+    if reply
+        && ctx.followed == Some(false)
+        && kind != ConversationKind::Channel
+        && !mentions_user(&msg.text, ctx.me)
+    {
+        return None;
+    }
+    // `threads_everything` off takes following as a reason.
+    let follows = reply && ctx.followed == Some(true) && ctx.prefs.followed_threads;
     let named = || {
         mentions_you(&msg.text, !reply || follows, ctx)
             || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty()
@@ -278,7 +289,7 @@ mod tests {
                 groups: &[],
                 now: 0,
                 dnd: false,
-                followed: false,
+                followed: None,
             },
         )
     }

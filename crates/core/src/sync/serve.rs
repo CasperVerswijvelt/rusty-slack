@@ -99,6 +99,8 @@ pub(crate) struct Ctx<S> {
     realtime_started: AtomicBool,
     /// `emoji.list` was fetched this launch.
     pub(super) emoji_fetched: AtomicBool,
+    /// The threads list was read for what you follow.
+    pub(super) follows_loaded: AtomicBool,
     /// The starred conversations were read this launch.
     pub(super) starred_fetched: AtomicBool,
     /// Rereads of the stars and the saved messages, and our writes to them.
@@ -190,6 +192,7 @@ impl<S> Ctx<S> {
             sync_ok: AtomicBool::new(false),
             realtime_started: AtomicBool::new(false),
             emoji_fetched: AtomicBool::new(false),
+            follows_loaded: AtomicBool::new(false),
             starred_fetched: AtomicBool::new(false),
             rereads: reread::Rereads::default(),
             stop: watch::Sender::new(false),

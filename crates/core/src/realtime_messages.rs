@@ -150,11 +150,10 @@ const DEMO_NOTIFY_EVERY: Duration = Duration::from_secs(30);
 /// How many seen messages are remembered, so a redelivered one does not notify.
 const NOTIFIED_KEPT: usize = 256;
 
-/// Takes what `rec` proves about the threads you follow, and whether its own thread is one.
-fn followed(m: &mut Model, rec: &MessageRecord, parent_user: Option<&str>) -> bool {
-    let Some(me) = m.self_id.clone() else {
-        return false;
-    };
+/// Takes what `rec` proves about the threads you follow, and whether its own thread is one
+/// ([`crate::follows::Follows::follows`]).
+fn followed(m: &mut Model, rec: &MessageRecord, parent_user: Option<&str>) -> Option<bool> {
+    let me = m.self_id.clone()?;
     let channel = rec.channel.as_str();
     let root = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
     if let Some(root) = root
@@ -164,9 +163,7 @@ fn followed(m: &mut Model, rec: &MessageRecord, parent_user: Option<&str>) -> bo
     } else if mentions_user(&rec.text, &me) {
         m.follows.mentioned(channel, root.unwrap_or(&rec.ts));
     }
-    let Some(root) = root else {
-        return false;
-    };
+    let root = root?;
     let yours = parent_user == Some(me.as_str())
         || m.find(channel, root)
             .is_some_and(|p| p.user.as_ref() == Some(&me) || mentions_user(&p.text, &me));

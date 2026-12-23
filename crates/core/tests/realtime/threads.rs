@@ -145,10 +145,9 @@ async fn a_parent_fetched_with_the_replies_tells() {
     assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_threads_list_tells() {
-    let (f, gw) = fake();
-    *f.threads_page.lock().unwrap() = Some(ThreadsView {
+/// The threads list with `ROOT` of C2 followed.
+fn listed() -> ThreadsView {
+    ThreadsView {
         threads: vec![ThreadSummary {
             channel: "C2".into(),
             root: parent(true),
@@ -161,23 +160,72 @@ async fn the_threads_list_tells() {
         max_ts: None,
         total_unread_replies: 0,
         new_threads_count: 0,
-    });
+    }
+}
+
+fn asked(calls: &Mutex<Vec<String>>) -> usize {
+    let calls = calls.lock().unwrap();
+    calls.iter().filter(|c| *c == "threads").count()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_threads_list_is_read_once_at_connect() {
+    let (f, gw) = fake();
+    *f.threads_page.lock().unwrap() = Some(listed());
     let calls = f.calls.clone();
     let r = start(f, gw).await;
-    let asked = || {
-        calls
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|c| *c == "threads")
-            .count()
-    };
-    assert_eq!(asked(), 0, "no call of its own");
-    r.send(Command::OpenView(ViewKind::Threads));
+    r.send(Command::Refresh);
     r.settle().await;
+    assert_eq!(asked(&calls), 1);
     r.event(new_message("C2", answer(D, "U1", "answer")));
     assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
-    assert_eq!(asked(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_threads_list_is_not_asked_again() {
+    let (f, gw) = fake();
+    let calls = f.calls.clone();
+    let r = start(f, gw).await;
+    r.send(Command::Refresh);
+    r.settle().await;
+    assert_eq!(asked(&calls), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unfollowed_thread_of_a_dm_stays_silent() {
+    for channel in ["D1", "G1"] {
+        let unfollow = Event::ThreadSubscription {
+            channel: channel.into(),
+            thread_ts: ROOT.into(),
+            active: false,
+        };
+        let r = run().await;
+        r.event(new_message(channel, answer(B, "U1", "before")));
+        assert_eq!(bodies(&r).await.len(), 1, "{channel}: unknown");
+        r.event(unfollow);
+        r.event(new_message(channel, answer(C, ME, "answer")));
+        assert_eq!(bodies(&r).await, [""; 0], "{channel}: unfollowed");
+        r.event(new_message(channel, answer(D, "U1", "<@U0> you")));
+        assert_eq!(bodies(&r).await.len(), 1, "{channel}: a mention");
+        let mut both = answer(E, "U1", "all");
+        both.subtype = Some("thread_broadcast".into());
+        r.event(new_message(channel, both));
+        assert_eq!(bodies(&r).await.len(), 1, "{channel}: also sent");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn threads_everything_off_keeps_followed_threads_quiet() {
+    let off = |value: &str| Event::PrefChange {
+        name: "threads_everything".into(),
+        value: value.into(),
+    };
+    assert_eq!(after(vec![off("false")], ME).await, [""; 0]);
+    assert_eq!(after(vec![off("true")], ME).await.len(), 1);
+    let r = run().await;
+    r.event(off("false"));
+    r.event(new_message("C2", answer(D, ME, "<@U0> you")));
+    assert_eq!(bodies(&r).await.len(), 1, "a mention still does");
 }
 
 #[tokio::test(start_paused = true)]

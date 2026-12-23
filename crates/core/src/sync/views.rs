@@ -15,6 +15,7 @@ use slack_api::ThreadCounts;
 use slack_store::ConversationKind;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use tokio::task::JoinSet;
 
 /// Fetches a view runs at once.
@@ -341,6 +342,28 @@ fn thread_unread(t: &slack_api::ThreadSummary) -> u32 {
     newer.count() as u32
 }
 
+fn thread_root(t: &slack_api::ThreadSummary) -> &str {
+    t.root.thread_ts.as_deref().unwrap_or(&t.root.ts)
+}
+
+/// Reads the first page of followed threads once, so replies in older ones notify after a
+/// restart. Only what you follow is taken; a failure is not retried.
+pub(crate) fn load_follows<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    if ctx.follows_loaded.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let Ok(page) = ctx.source.threads_view(None, THREADS_PAGE).await else {
+            return;
+        };
+        let mut m = ctx.model.lock().unwrap();
+        for t in &page.threads {
+            m.follows.listed(&t.channel, thread_root(t), t.subscribed);
+        }
+    });
+}
+
 /// One page of followed threads: the first (`cursor` `None`) replaces the list.
 async fn load_threads<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
@@ -359,11 +382,7 @@ async fn load_threads<S: SlackSource + 'static>(
         {
             let mut m = ctx.model.lock().unwrap();
             for t in &page.threads {
-                m.follows.set(
-                    &t.channel,
-                    t.root.thread_ts.as_ref().unwrap_or(&t.root.ts),
-                    t.subscribed,
-                );
+                m.follows.set(&t.channel, thread_root(t), t.subscribed);
             }
         }
         let mut all = Vec::new();

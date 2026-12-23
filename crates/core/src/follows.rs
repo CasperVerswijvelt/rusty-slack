@@ -1,6 +1,6 @@
 //! Which threads you follow, as far as the app knows, in memory only: what Slack said
-//! (`subscribed`, `thread_subscribed`) and what your own replies and mentions prove. A thread
-//! nothing was said about is not followed, unless its parent is yours.
+//! (`subscribed`, `thread_subscribed`) and what your own replies and mentions prove. Nothing
+//! said about a thread is unknown, unless its parent is yours.
 
 use std::collections::HashMap;
 
@@ -31,12 +31,21 @@ impl Follows {
         }
     }
 
-    /// Whether you follow the thread. `parent_is_yours`: the thread's parent is yours or
-    /// mentions you, which counts only while nothing else is known.
-    pub fn follows(&self, channel: &str, root: &str, parent_is_yours: bool) -> bool {
+    /// Slack's threads list says you follow the thread. Anything known already is as new or
+    /// newer and stays.
+    pub fn listed(&mut self, channel: &str, root: &str, followed: bool) {
+        self.0
+            .entry((channel.to_string(), root.to_string()))
+            .or_insert(followed);
+    }
+
+    /// Whether you follow the thread; `Some(false)`: you do not (you left it), `None`: not
+    /// known. `parent_is_yours`: the thread's parent is yours or mentions you, which counts
+    /// only while nothing else is known.
+    pub fn follows(&self, channel: &str, root: &str, parent_is_yours: bool) -> Option<bool> {
         self.0
             .get(&(channel.to_string(), root.to_string()))
             .copied()
-            .unwrap_or(parent_is_yours)
+            .or(parent_is_yours.then_some(true))
     }
 }
