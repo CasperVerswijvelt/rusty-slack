@@ -4,7 +4,7 @@
 
 use super::{
     Pane, State, clickable::clickable, composer, day_chip, ephemeral, icons, messages,
-    pending_files, switcher::fade_through, theme::*,
+    motion::Motion, pending_files, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{ListItem, ThreadView, header_items, list_items, reply_label};
@@ -192,10 +192,16 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                                     let row = messages::message(s, &th.rows[r], &t, Pane::Thread);
                                     // The count of replies sits between the root and them.
                                     if r == 0 && th.rows.len() > 1 {
-                                        col()
+                                        let c = col()
                                             .w_full()
                                             .child(row)
-                                            .child(separator(th.rows.len() as u32 - 1, &t))
+                                            .child(separator(th.rows.len() as u32 - 1, &t));
+                                        // The list eases its own rows, not one inside them.
+                                        if s.saved_glide.contains(&th.rows[r].ts) {
+                                            c.fold_glide(Motion::row_growth())
+                                        } else {
+                                            c
+                                        }
                                     } else {
                                         row
                                     }
