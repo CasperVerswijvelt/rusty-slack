@@ -130,7 +130,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
         let window_w = cx.window_width();
-        main_window(s, &t, dark, (window_w, cx.window_height()), size)
+        let lights = cx.titlebar_inset();
+        main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
     };
     window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
@@ -139,7 +140,7 @@ fn main_window(
     s: &State,
     t: &Theme,
     dark: bool,
-    (window_w, window_h): (f32, f32),
+    (window_w, window_h, lights): (f32, f32, f32),
     size: Option<(f32, f32)>,
 ) -> El {
     let kit = Kit::neutral(dark);
@@ -255,7 +256,14 @@ fn main_window(
                 .h(TITLE_BAR_H)
                 .fill(t.frame)
                 .window_drag()
-                .children(search::title_bar_content(s, t)),
+                // Over the panes: the open search panel reaches down into them.
+                .paint_order(1)
+                .children(search::title_bar_content(s, t))
+                // Ahead of the field: see `workspace_mark`.
+                .child(search::workspace_mark(s))
+                // In the title bar's place in the tree, so Tab and F6 reach search where they
+                // always did.
+                .child(search_menu::surface(s, t, window_w, window_h, lights)),
         )
         .child(
             row()
@@ -276,9 +284,8 @@ fn main_window(
         );
     root(
         window,
-        // First, so every dialog and popover covers the bar at rest.
-        std::iter::once(search_menu::surface(s, t, window_w, window_h))
-            .chain(status_modal::view(s, t))
+        status_modal::view(s, t)
+            .into_iter()
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(details::view(s, t, window_h))

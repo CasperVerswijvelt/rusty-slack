@@ -432,8 +432,9 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
 /// sign-out): the input need not mount then. Ahead of the field, to run first. Unmarking the
 /// field is enough to hand Rune's focus to the one the workspace has marked focused; a blur
 /// would unmark that one instead. With none marked the channel composer gets it.
-fn workspace_mark(s: &State) -> El {
+pub(super) fn workspace_mark(s: &State) -> El {
     col()
+        .absolute(0.0, 0.0)
         .key(format!("search-workspace-{}", s.search.id))
         .on_mount(|s: &mut State, tx: &mut Tx| {
             if std::mem::take(&mut s.search.closing) {
@@ -487,21 +488,11 @@ pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
             "title-drag",
             TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
         ),
-        // Under the bar (a, b), or empty title bar that drags the window (c).
-        if search_menu::variant() == search_menu::BarVariant::C {
-            col()
-                .key("title-drag-end")
-                .grow(1.0)
-                .h_full()
-                .window_drag()
-                .child(workspace_mark(s))
-        } else {
-            col()
-                .w(TITLE_SEARCH_W)
-                .mr(CHROME_FRAME)
-                .shrink()
-                .min_w(0.0)
-                .child(workspace_mark(s))
-        },
+        col()
+            .key("title-drag-end")
+            .grow(1.0)
+            .mr(CHROME_FRAME)
+            .h_full()
+            .window_drag(),
     ]
 }

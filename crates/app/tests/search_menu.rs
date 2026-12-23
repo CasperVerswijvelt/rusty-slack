@@ -245,19 +245,42 @@ fn rows_never_overlap_while_results_change() {
     }
 }
 
-#[test]
-fn opening_does_not_move_the_field() {
+/// A runtime with the macOS window buttons drawn over the title bar.
+fn with_window_buttons() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
+    rt.set_titlebar_inset(67.0);
+    step(&mut rt, FRAME);
+    rt
+}
+
+#[test]
+fn opening_takes_the_field_down_once_and_typing_does_not_move_it() {
+    let mut rt = with_window_buttons();
+    let rest = rect(&rt, "search-box");
     cmd_k(&mut rt);
-    let first = rect(&rt, "search-field");
+    let mut last = rest;
     for f in 0..30 {
         step(&mut rt, FRAME);
-        assert_eq!(rect(&rt, "search-field"), first, "frame {f}");
+        // Down and wider all the way: no overshoot and no step back.
+        let now = rect(&rt, "search-box");
+        assert!(
+            now[1] >= last[1] && now[2] >= last[2],
+            "frame {f}: {last:?} to {now:?}"
+        );
+        last = now;
     }
+    // Under the title bar, clear of the window buttons.
+    assert_eq!(last[1], rect(&rt, "title-bar")[3], "{last:?}");
+    let field = rect(&rt, "search-field");
     // Nor does typing, which changes the panel's height under it.
     type_text(&mut rt, "gr");
     for f in 0..30 {
-        assert_eq!(rect(&rt, "search-field"), first, "typing, frame {f}");
+        // Its width gives way to "Clear".
+        assert_eq!(
+            rect(&rt, "search-field")[..2],
+            field[..2],
+            "typing, frame {f}"
+        );
         step(&mut rt, FRAME);
     }
 }
@@ -313,11 +336,11 @@ fn menu_matches_slack() {
             "{what}: {got} pt, reference {want} pt (+-{tol})"
         );
     };
-    let mut rt = demo_runtime_keys();
+    let mut rt = with_window_buttons();
     rt.click("search-box");
     type_text(&mut rt, "gr");
     settle(&mut rt);
-    let panel = rect(&rt, "search-menu");
+    let panel = rect(&rt, "search-box");
     near("panel width", panel[2], 668.0, 0.8);
     near("panel centred", panel[0] + panel[2] / 2.0 - 600.0, 0.0, 0.8);
     let mut convs: Vec<_> = rt
@@ -351,6 +374,7 @@ fn menu_matches_slack() {
         0.8,
     );
     let list = rect(&rt, "sm-list");
+    near("panel top", panel[1], 40.0, 0.8);
     near("field row", list[1] - panel[1], 53.0, 1.3);
 }
 

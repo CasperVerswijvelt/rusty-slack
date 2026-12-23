@@ -362,15 +362,10 @@ pub const NAV_GLYPH: f32 = z(16.0);
 pub const RECENT_W: f32 = z(260.0);
 pub const RECENT_ROW_H: f32 = z(32.0);
 pub const TITLE_SEARCH_W: f32 = z(296.0);
-pub const TITLE_SEARCH_H: f32 = z(22.0);
-pub const TITLE_SEARCH_TOP: f32 = z(5.0);
-/// Derived: the magnifier inside the field, and its inset.
+/// Derived: the command glyph in the shortcut hint.
 pub const TITLE_SEARCH_ICON: f32 = z(12.0);
-pub const TITLE_SEARCH_PAD: f32 = z(8.0);
 /// Derived: the corner radius of the people and channel dropdowns (8 in the plan).
 pub const SEARCH_DROPDOWN_RADIUS: f32 = z(8.0);
-/// Derived: the gap between the magnifier and the text in the field.
-pub const SEARCH_FIELD_GAP: f32 = TITLE_SEARCH_PAD - z(2.0);
 /// Derived: the results header's gap, the close button and its glyph.
 pub const SEARCH_HEADER_GAP: f32 = z(10.0);
 pub const SEARCH_CLOSE: f32 = z(28.0);
