@@ -4,7 +4,7 @@ The figures in the README's comparison with Slack desktop.
 
 | | Rusty Slack | Slack desktop |
 |---|---|---|
-| App size on disk | 46 MB app (both binaries, release bundle) | 312 MB (`Slack.app`) |
+| App size on disk | 51 MB app (both binaries, release bundle) | 312 MB (`Slack.app`) |
 | Memory | 180 MB peak at start, 181 MB after 20 channel opens (demo data, headless) | 674 MB across 7 processes, normal use |
 | Startup | 112 ms to first frame (headless demo, no cache) | Loads the web app |
 

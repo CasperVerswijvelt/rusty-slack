@@ -42,6 +42,15 @@ fn start_publishes_cache_then_network() {
     assert!((2..=4).contains(&max), "max in flight {max}");
 }
 
+#[test]
+fn workspace_icon_url_reaches_view() {
+    let url = "https://avatars.slack-edge.com/team_132.png";
+    let mut f = fake(AuthResult::Ok);
+    f.boot.team.icon = Some(url.into());
+    let (core, _rx) = ready(f);
+    assert_eq!(core.view().workspace_icon, Some(MediaKey(url.into())));
+}
+
 /// Slack's `is_general` flag picks #general (which cannot be left), whatever its name; without
 /// the flag the name decides.
 #[test]
