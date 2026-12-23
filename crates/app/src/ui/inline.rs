@@ -180,7 +180,12 @@ pub(super) fn content<'a>(
                 );
             }
             // Yours keeps the yellow highlight; anyone else's gets the link tint.
-            Span::UserMention { name, is_self, .. } => {
+            Span::UserMention {
+                name,
+                is_self,
+                style,
+                ..
+            } => {
                 let bg = if flash {
                     t.mention_flash
                 } else if *is_self && !in_search {
@@ -188,9 +193,9 @@ pub(super) fn content<'a>(
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("@{name}"), bg, t)
+                mention(&mut cur, format!("@{name}"), *style, bg, t)
             }
-            Span::Broadcast { name } => {
+            Span::Broadcast { name, style } => {
                 let bg = if flash {
                     t.mention_flash
                 } else if in_search {
@@ -198,15 +203,15 @@ pub(super) fn content<'a>(
                 } else {
                     t.highlight_yellow
                 };
-                mention(&mut cur, format!("@{name}"), bg, t)
+                mention(&mut cur, format!("@{name}"), *style, bg, t)
             }
-            Span::ChannelMention { name, .. } => {
+            Span::ChannelMention { name, style, .. } => {
                 let bg = if flash {
                     t.mention_flash
                 } else {
                     t.mention_tint
                 };
-                mention(&mut cur, format!("#{name}"), bg, t)
+                mention(&mut cur, format!("#{name}"), *style, bg, t)
             }
             Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
                 Some(px) => {
@@ -231,7 +236,20 @@ pub(super) fn content<'a>(
     out
 }
 
-fn mention(cur: &mut Inline, label: String, bg: Color, t: &Theme) {
-    let c = t.link;
-    cur.push(&label, |r| r.color(c).bg(bg, 2.0));
+fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {
+    // Struck through is dimmed, as for text.
+    let c = if style.strike {
+        t.text_tertiary
+    } else {
+        t.link
+    };
+    cur.push(&label, |mut r| {
+        if style.bold {
+            r = r.weight(700.0);
+        }
+        if style.italic {
+            r = r.italic();
+        }
+        r.color(c).bg(bg, 2.0)
+    });
 }

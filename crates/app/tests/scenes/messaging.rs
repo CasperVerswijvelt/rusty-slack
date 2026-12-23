@@ -55,7 +55,7 @@ pub fn composer_rich(rt: &mut Runtime<State>) {
                     style: plain(),
                 },
                 text(" cc ", plain()),
-                Inline::User("UDEMO1".into()),
+                Inline::User("UDEMO1".into(), Default::default()),
             ]),
             DocBlock::List {
                 ordered: false,

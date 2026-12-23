@@ -229,13 +229,14 @@ fn edit_keeps_what_the_user_did_not_touch() {
     let rest = vec![
         para(vec![
             text("hi ", Style::default()),
-            Inline::User("U1".into()),
+            Inline::User("U1".into(), Default::default()),
             text(" and ", bold()),
             Inline::Emoji {
                 name: "wave".into(),
                 skin_tone: Some(3),
+                style: Default::default(),
             },
-            Inline::Channel("C1".into()),
+            Inline::Channel("C1".into(), Default::default()),
             Inline::Other(unknown_inline),
         ]),
         code,

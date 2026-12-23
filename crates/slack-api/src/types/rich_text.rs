@@ -108,15 +108,23 @@ pub enum RichTextInline {
     },
     User {
         user_id: String,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     Usergroup {
         usergroup_id: String,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     Channel {
         channel_id: String,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     Broadcast {
         range: BroadcastRange,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     /// Build with [`RichTextInline::emoji`]: a standard emoji has `unicode` (toned form
     /// included), a custom one only `name`; `skin_tone` (2 to 6) only without `unicode`.
@@ -126,6 +134,8 @@ pub enum RichTextInline {
         unicode: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skin_tone: Option<u8>,
+        #[serde(default, skip_serializing_if = "TextStyle::is_plain")]
+        style: TextStyle,
     },
     /// Anything else (`date`, `message_mention`, a future type), as sent.
     #[serde(untagged)]
@@ -144,7 +154,23 @@ impl RichTextInline {
             name: name.to_owned(),
             unicode,
             skin_tone,
+            style: TextStyle::default(),
         }
+    }
+
+    /// The element with `new` as its style; `Other` is as it was.
+    pub fn styled(mut self, new: TextStyle) -> Self {
+        match &mut self {
+            Self::Text { style, .. }
+            | Self::Link { style, .. }
+            | Self::User { style, .. }
+            | Self::Usergroup { style, .. }
+            | Self::Channel { style, .. }
+            | Self::Broadcast { style, .. }
+            | Self::Emoji { style, .. } => *style = new,
+            Self::Other(_) => {}
+        }
+        self
     }
 
     fn is_blank(&self) -> bool {

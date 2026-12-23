@@ -40,6 +40,7 @@ fn hello_block() -> RichTextBlock {
                 text("hello "),
                 RichTextInline::User {
                     user_id: "U0BOB".into(),
+                    style: Default::default(),
                 },
             ],
         }],
@@ -87,6 +88,7 @@ fn rich_text_serialises_styles_only_when_set() {
                     },
                     RichTextInline::Broadcast {
                         range: BroadcastRange::Channel,
+                        style: Default::default(),
                     },
                 ],
             },
@@ -195,6 +197,7 @@ fn emoji_element_has_unicode_or_skin_tone() {
             name: "wave".into(),
             unicode: Some("1f44b-1f3fc".into()),
             skin_tone: None,
+            style: Default::default()
         }
     );
     assert_eq!(
@@ -203,6 +206,7 @@ fn emoji_element_has_unicode_or_skin_tone() {
             name: "partyparrot".into(),
             unicode: None,
             skin_tone: Some(3),
+            style: Default::default()
         }
     );
 }
@@ -222,7 +226,8 @@ fn message_keeps_rich_text_blocks() {
     assert_eq!(
         elements[1],
         RichTextInline::User {
-            user_id: "U0BOB".into()
+            user_id: "U0BOB".into(),
+            style: Default::default()
         }
     );
     assert_eq!(
@@ -238,19 +243,22 @@ fn message_keeps_rich_text_blocks() {
     assert_eq!(
         elements[3],
         RichTextInline::Usergroup {
-            usergroup_id: "S0DEVS".into()
+            usergroup_id: "S0DEVS".into(),
+            style: Default::default()
         }
     );
     assert_eq!(
         elements[4],
         RichTextInline::Channel {
-            channel_id: "C0RANDOM".into()
+            channel_id: "C0RANDOM".into(),
+            style: Default::default()
         }
     );
     assert_eq!(
         elements[5],
         RichTextInline::Broadcast {
-            range: BroadcastRange::Here
+            range: BroadcastRange::Here,
+            style: Default::default()
         }
     );
     assert_eq!(

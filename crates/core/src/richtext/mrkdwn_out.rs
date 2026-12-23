@@ -159,6 +159,11 @@ fn marks(s: Style) -> [bool; 4] {
     [s.bold, s.italic, s.strike, s.code]
 }
 
+/// A mention's or emoji's markers: no code, which would show its token as text.
+fn pill_marks(s: Style) -> [bool; 4] {
+    marks(Style { code: false, ..s })
+}
+
 enum Seg {
     /// Raw text, escaped when written.
     Text(String),
@@ -181,15 +186,21 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                 let token = format!("<{}{label}>", escape_token(url, mode));
                 (Seg::Atom(token), marks(*style))
             }
-            Inline::User(id) => (Seg::Atom(format!("<@{id}>")), plain),
-            Inline::Channel(id) => (Seg::Atom(format!("<#{id}>")), plain),
-            Inline::Group(id) => (Seg::Atom(format!("<!subteam^{id}>")), plain),
-            Inline::Broadcast(b) => (Seg::Atom(format!("<!{}>", b.word())), plain),
-            Inline::Emoji { name, skin_tone } => {
+            Inline::User(id, style) => (Seg::Atom(format!("<@{id}>")), pill_marks(*style)),
+            Inline::Channel(id, style) => (Seg::Atom(format!("<#{id}>")), pill_marks(*style)),
+            Inline::Group(id, style) => (Seg::Atom(format!("<!subteam^{id}>")), pill_marks(*style)),
+            Inline::Broadcast(b, style) => {
+                (Seg::Atom(format!("<!{}>", b.word())), pill_marks(*style))
+            }
+            Inline::Emoji {
+                name,
+                skin_tone,
+                style,
+            } => {
                 let tone = skin_tone
                     .map(|t| format!(":skin-tone-{t}:"))
                     .unwrap_or_default();
-                (Seg::Atom(format!(":{name}:{tone}")), plain)
+                (Seg::Atom(format!(":{name}:{tone}")), pill_marks(*style))
             }
             Inline::Other(v) => {
                 let text = ["fallback", "text"]

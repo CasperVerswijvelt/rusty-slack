@@ -52,6 +52,7 @@ fn emoji(name: &str, skin_tone: Option<u8>) -> Inline {
     Inline::Emoji {
         name: name.into(),
         skin_tone,
+        style: Default::default(),
     }
 }
 
@@ -173,13 +174,13 @@ fn doc_to_blocks_quote_and_code_block() {
 #[test]
 fn doc_to_blocks_mentions_and_broadcast() {
     let d = doc(vec![p(vec![
-        Inline::User("U1".into()),
+        Inline::User("U1".into(), Default::default()),
         t(" "),
-        Inline::Channel("C1".into()),
-        Inline::Group("S1".into()),
-        Inline::Broadcast(Broadcast::Here),
-        Inline::Broadcast(Broadcast::Channel),
-        Inline::Broadcast(Broadcast::Everyone),
+        Inline::Channel("C1".into(), Default::default()),
+        Inline::Group("S1".into(), Default::default()),
+        Inline::Broadcast(Broadcast::Here, Default::default()),
+        Inline::Broadcast(Broadcast::Channel, Default::default()),
+        Inline::Broadcast(Broadcast::Everyone, Default::default()),
         Inline::Link {
             url: "https://example.com".into(),
             text: Some("site".into()),
@@ -358,7 +359,7 @@ fn doc_from_blocks_round_trips() {
         [
             p(vec![
                 t("Hi "),
-                Inline::User("U1".into()),
+                Inline::User("U1".into(), Default::default()),
                 st(" bold", |s| s.bold = true),
             ]),
             p(vec![t("next line")]),
@@ -409,7 +410,7 @@ fn doc_to_mrkdwn_escapes_and_tokens() {
     let d = doc(vec![
         p(vec![
             t("Hi "),
-            Inline::User("U1".into()),
+            Inline::User("U1".into(), Default::default()),
             t(" & <tag> "),
             st("bold", |s| s.bold = true),
             t(" "),
@@ -439,11 +440,11 @@ fn doc_to_mrkdwn_escapes_and_tokens() {
                 style: Style::default(),
             },
             t(" "),
-            Inline::Channel("C1".into()),
+            Inline::Channel("C1".into(), Default::default()),
             t(" "),
-            Inline::Group("S1".into()),
+            Inline::Group("S1".into(), Default::default()),
             t(" "),
-            Inline::Broadcast(Broadcast::Here),
+            Inline::Broadcast(Broadcast::Here, Default::default()),
             t(" "),
             emoji("wave", Some(3)),
             emoji("smile", None),
@@ -484,13 +485,13 @@ fn doc_from_mrkdwn_parses_markup_lists_quote_code() {
             t(" "),
             st("c", |s| s.code = true),
             t(" & <x> "),
-            Inline::User("U1".into()),
+            Inline::User("U1".into(), Default::default()),
             t(" "),
-            Inline::Channel("C1".into()),
+            Inline::Channel("C1".into(), Default::default()),
             t(" "),
-            Inline::Group("S1".into()),
+            Inline::Group("S1".into(), Default::default()),
             t(" "),
-            Inline::Broadcast(Broadcast::Channel),
+            Inline::Broadcast(Broadcast::Channel, Default::default()),
             t(" "),
             Inline::Link {
                 url: "https://e.com".into(),
@@ -590,11 +591,11 @@ fn draft_keeps_mention_and_emoji_tokens() {
     let d = doc(vec![
         p(vec![
             t("hey "),
-            Inline::User("U1".into()),
+            Inline::User("U1".into(), Default::default()),
             t(" "),
-            Inline::Channel("C1".into()),
-            Inline::Group("S1".into()),
-            Inline::Broadcast(Broadcast::Everyone),
+            Inline::Channel("C1".into(), Default::default()),
+            Inline::Group("S1".into(), Default::default()),
+            Inline::Broadcast(Broadcast::Everyone, Default::default()),
             emoji("partyparrot", None),
             emoji("wave", Some(5)),
             t(" "),

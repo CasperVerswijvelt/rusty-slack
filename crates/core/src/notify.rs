@@ -155,7 +155,7 @@ pub(crate) fn plain(text: &str, names: &Names) -> String {
             }
             Span::UserMention { name, .. } => out.push_str(&format!("@{name}")),
             Span::ChannelMention { name, .. } => out.push_str(&format!("#{name}")),
-            Span::Broadcast { name } => out.push_str(&format!("@{name}")),
+            Span::Broadcast { name, .. } => out.push_str(&format!("@{name}")),
             Span::Emoji(e) => out.push_str(&emoji_text(e)),
         }
     }

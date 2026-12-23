@@ -124,8 +124,8 @@ fn pills(doc: &Doc) -> (Vec<String>, Option<String>, bool) {
         };
         for inline in inlines {
             match inline {
-                Inline::User(id) => users.push(id.clone()),
-                Inline::Channel(id) => channel = Some(id.clone()),
+                Inline::User(id, _) => users.push(id.clone()),
+                Inline::Channel(id, _) => channel = Some(id.clone()),
                 Inline::Text { text, .. }
                     if text
                         .trim_matches(|c: char| c.is_whitespace() || c == ',')
@@ -166,10 +166,11 @@ fn inlines_text(inlines: &[Inline]) -> String {
             Inline::Emoji {
                 name,
                 skin_tone: Some(t),
+                ..
             } => format!(":{name}::skin-tone-{t}:"),
             Inline::Emoji { name, .. } => format!(":{name}:"),
             other => Doc {
-                blocks: vec![DocBlock::Paragraph(vec![other.clone()])],
+                blocks: vec![DocBlock::Paragraph(vec![other.clone().unstyled()])],
             }
             .to_mrkdwn(),
         })

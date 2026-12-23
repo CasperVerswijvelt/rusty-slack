@@ -19,7 +19,7 @@ fn users(rt: &Runtime<State>) -> Vec<String> {
     inlines
         .iter()
         .filter_map(|i| match i {
-            Inline::User(id) => Some(id.clone()),
+            Inline::User(id, _) => Some(id.clone()),
             _ => None,
         })
         .collect()

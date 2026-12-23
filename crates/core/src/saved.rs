@@ -51,7 +51,7 @@ pub(crate) fn plain_line(spans: &[Span]) -> String {
                 out.push('#');
                 out.push_str(name);
             }
-            Span::Broadcast { name } => {
+            Span::Broadcast { name, .. } => {
                 out.push('@');
                 out.push_str(name);
             }
@@ -301,17 +301,20 @@ mod tests {
                 id: "U1".into(),
                 name: "ana".into(),
                 is_self: false,
+                style: Default::default(),
             },
             text(" ship it\n"),
             Span::ChannelMention {
                 id: "C1".into(),
                 name: "dev".into(),
+                style: Default::default(),
             },
             text("  "),
             Span::Emoji(emoji_ref("+1")),
             Span::Emoji(emoji_ref("no_such_emoji_zz")),
             Span::Broadcast {
                 name: "here".into(),
+                style: Default::default(),
             },
         ];
         assert_eq!(

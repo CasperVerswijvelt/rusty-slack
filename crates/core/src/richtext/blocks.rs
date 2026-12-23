@@ -241,6 +241,11 @@ fn style_out(s: Style) -> TextStyle {
     }
 }
 
+/// A mention's or emoji's style: Slack takes no `code` there.
+fn pill_style(s: Style) -> TextStyle {
+    style_out(Style { code: false, ..s })
+}
+
 fn style_in(s: TextStyle) -> Style {
     Style {
         bold: s.bold,
@@ -263,29 +268,37 @@ fn inline_out(inline: &Inline, custom: &CustomEmoji) -> RichTextInline {
             truncated: false,
             style: style_out(*style),
         },
-        Inline::User(id) => RichTextInline::User {
+        Inline::User(id, style) => RichTextInline::User {
             user_id: id.clone(),
+            style: pill_style(*style),
         },
-        Inline::Channel(id) => RichTextInline::Channel {
+        Inline::Channel(id, style) => RichTextInline::Channel {
             channel_id: id.clone(),
+            style: pill_style(*style),
         },
-        Inline::Group(id) => RichTextInline::Usergroup {
+        Inline::Group(id, style) => RichTextInline::Usergroup {
             usergroup_id: id.clone(),
+            style: pill_style(*style),
         },
-        Inline::Broadcast(b) => RichTextInline::Broadcast {
+        Inline::Broadcast(b, style) => RichTextInline::Broadcast {
             range: match b {
                 Broadcast::Here => BroadcastRange::Here,
                 Broadcast::Channel => BroadcastRange::Channel,
                 Broadcast::Everyone => BroadcastRange::Everyone,
             },
+            style: pill_style(*style),
         },
         // A custom emoji goes by name only; an unknown one keeps its tone.
-        Inline::Emoji { name, .. } if custom.resolve(name).is_some() => {
-            RichTextInline::emoji(name, None, None)
+        Inline::Emoji { name, style, .. } if custom.resolve(name).is_some() => {
+            RichTextInline::emoji(name, None, None).styled(pill_style(*style))
         }
-        Inline::Emoji { name, skin_tone } => {
+        Inline::Emoji {
+            name,
+            skin_tone,
+            style,
+        } => {
             let unicode = emoji_unicode(name, *skin_tone);
-            RichTextInline::emoji(name, unicode.as_deref(), *skin_tone)
+            RichTextInline::emoji(name, unicode.as_deref(), *skin_tone).styled(pill_style(*style))
         }
         Inline::Other(v) => RichTextInline::Other(v.clone()),
     }
@@ -304,18 +317,27 @@ pub(super) fn inline_in(inline: &RichTextInline) -> Inline {
             text: text.clone(),
             style: style_in(*style),
         },
-        RichTextInline::User { user_id } => Inline::User(user_id.clone()),
-        RichTextInline::Usergroup { usergroup_id } => Inline::Group(usergroup_id.clone()),
-        RichTextInline::Channel { channel_id } => Inline::Channel(channel_id.clone()),
-        RichTextInline::Broadcast { range } => Inline::Broadcast(match range {
-            BroadcastRange::Here => Broadcast::Here,
-            BroadcastRange::Channel => Broadcast::Channel,
-            BroadcastRange::Everyone => Broadcast::Everyone,
-        }),
+        RichTextInline::User { user_id, style } => Inline::User(user_id.clone(), style_in(*style)),
+        RichTextInline::Usergroup {
+            usergroup_id,
+            style,
+        } => Inline::Group(usergroup_id.clone(), style_in(*style)),
+        RichTextInline::Channel { channel_id, style } => {
+            Inline::Channel(channel_id.clone(), style_in(*style))
+        }
+        RichTextInline::Broadcast { range, style } => Inline::Broadcast(
+            match range {
+                BroadcastRange::Here => Broadcast::Here,
+                BroadcastRange::Channel => Broadcast::Channel,
+                BroadcastRange::Everyone => Broadcast::Everyone,
+            },
+            style_in(*style),
+        ),
         RichTextInline::Emoji {
             name,
             unicode,
             skin_tone,
+            style,
         } => {
             let (base, named_tone) = split_tone(name);
             let tone = skin_tone
@@ -325,6 +347,7 @@ pub(super) fn inline_in(inline: &RichTextInline) -> Inline {
             Inline::Emoji {
                 name: base.to_string(),
                 skin_tone: tone,
+                style: style_in(*style),
             }
         }
         RichTextInline::Other(v) => Inline::Other(v.clone()),
