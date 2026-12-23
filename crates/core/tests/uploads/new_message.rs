@@ -174,6 +174,35 @@ async fn over_the_file_limit_there_keeps_it_all_in_the_pane() {
 }
 
 #[tokio::test]
+async fn a_gif_waiting_there_keeps_it_all_in_the_pane() {
+    let f = Fake::default();
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    run.core.send(Command::AttachGif {
+        key: "D9".into(),
+        tile: GifTile {
+            gif: Gif {
+                url: "https://media0.giphy.example/1/200w.webp".into(),
+                alt: "a cat".into(),
+                width: 200,
+                height: 150,
+                bytes: 1000,
+            },
+            picture: MediaKey("demo:gif-1".into()),
+        },
+    });
+    attached(&run, NEW, "new-gif-there", &["new.txt"]).await;
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| outcome(v) == Some(None)).await;
+    assert_eq!(run.strip(NEW).unwrap().files[0].name, "new.txt");
+    let there = run.strip("D9").unwrap();
+    assert_eq!((there.gifs.len(), there.files.len()), (1, 0));
+    let toast = run.core.view().toast.clone().unwrap().text;
+    assert!(toast.contains("GIF waiting"), "{toast}");
+    assert!(completed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_send_running_there_takes_nothing_more() {
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -314,6 +343,7 @@ async fn discard_drops_the_files_and_cancels_uploads() {
 #[test]
 fn can_send_needs_someone_and_something() {
     let strip = |files: usize, ok: bool| PendingStrip {
+        gifs: Vec::new(),
         files: (0..files)
             .map(|i| PendingFileRow {
                 local_id: i as u64,

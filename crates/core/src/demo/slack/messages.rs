@@ -11,6 +11,7 @@ impl DemoSource {
         thread_ts: Option<&str>,
         reply_broadcast: bool,
         rich_text: Vec<serde_json::Value>,
+        attachments: Vec<slack_store::AttachmentRecord>,
     ) -> slack_api::Result<Message> {
         let rec = MessageRecord {
             channel: channel.into(),
@@ -28,7 +29,7 @@ impl DemoSource {
             latest_reply: None,
             reactions: Vec::new(),
             files: Vec::new(),
-            attachments: Vec::new(),
+            attachments,
             blocks: Vec::new(),
             pinned_to: Vec::new(),
             rich_text,

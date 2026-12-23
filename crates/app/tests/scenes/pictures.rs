@@ -1,8 +1,8 @@
 //! The picture scenes: a GIF message (title, caret, image) open and folded, an uploaded image
 //! with its file name and caret, and the GIF in the viewer after one click zoom.
 
-use super::{open_channel, wait};
-use rune::{ImageCache, Runtime};
+use super::{open_channel, type_text, wait};
+use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
 use std::sync::Arc;
 
@@ -50,6 +50,42 @@ pub fn folded(rt: &mut Runtime<State>) {
     let ts = gif_ts(rt);
     rt.click(&format!("fold-pic-{ts}-a1"));
     frames(rt);
+}
+
+/// Every picture of #links folded with `/collapse`.
+pub fn collapsed(rt: &mut Runtime<State>) {
+    gif(rt);
+    type_text(rt, "/collapse ");
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the fold", |s| s.view_state().fold_all.is_some());
+    settle(rt);
+}
+
+/// The composer's picker on its GIFs tab, the featured GIFs loaded.
+pub fn gif_picker(rt: &mut Runtime<State>) {
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(rt, "the GIF pref", |s| s.view_state().gifs_allowed);
+    rt.click("composer-emoji");
+    rt.click("picker-kind-gifs");
+    wait(rt, "the GIFs", |s| {
+        let gifs = s.view_state().gifs.as_ref();
+        gifs.is_some_and(|g| !g.tiles.is_empty())
+    });
+    settle(rt);
+}
+
+/// A GIF picked in [`gif_picker`], waiting in the composer.
+pub fn gif_picked(rt: &mut Runtime<State>) {
+    gif_picker(rt);
+    rt.click("gif-tile-1");
+    wait(rt, "the strip", |s| {
+        !s.view_state().pending_files.is_empty()
+    });
+    settle(rt);
 }
 
 /// An uploaded image of #design with its name and caret, the list scrolled a little up.

@@ -639,3 +639,14 @@ fn without_recording_support_the_controls_are_disabled() {
     click(&mut rt, "composer-plus");
     assert!(disabled(&rt, "record-audio") && disabled(&rt, "record-video"));
 }
+
+#[test]
+fn the_plus_menu_has_gifs_and_recording() {
+    let (mut rt, _) = fake(FakeMicrophone::default());
+    wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
+    click(&mut rt, "composer-plus");
+    assert!(has_key(&rt, "attach-gif") && has_key(&rt, "upload-computer"));
+    assert!(disabled(&rt, "record-video"));
+    click(&mut rt, "record-audio");
+    assert!(has_key(&rt, STOP));
+}

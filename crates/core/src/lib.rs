@@ -14,9 +14,10 @@ mod demo;
 mod details;
 mod drafts;
 mod due;
-mod emoji_alias;
+mod emoji_names;
 mod failed_edits;
 mod files;
+mod gifs;
 mod header;
 mod image_fold;
 mod jump;
@@ -101,8 +102,9 @@ pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem};
+pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
-pub use image_fold::{FILES_FOLD_ID, ImageFold, image_fold};
+pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
@@ -157,7 +159,7 @@ pub use search_tabs::{
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use settings::{Rgb, Settings, ThemeId, ZOOM_STEPS};
-pub use slack_api::Presence;
+pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
@@ -180,14 +182,14 @@ pub use update::{Clock, Fetch, Timing};
 pub use update::{UpdateChecker, UpdateNotice, newer};
 pub use uploads::{
     ComposerRestore, MAX_FILE_BYTES, MAX_FILES, NEW_MESSAGE_KEY, NewMessageOutcome, PendingFileRow,
-    PendingStrip, merge_restore, merge_restore_doc, new_message_can_send,
+    PendingGif, PendingStrip, merge_restore, merge_restore_doc, new_message_can_send,
 };
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
     SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,
     newest_message, reply_label, size_label,
 };
-pub use view_sidebar::{SectionKind, SidebarLayout, Sort, sidebar};
+pub use view_sidebar::{SectionKind, SidebarLayout, Sort, hidden_when_collapsed, sidebar};
 pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,

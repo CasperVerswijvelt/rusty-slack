@@ -146,6 +146,11 @@ impl State {
         );
         // Pending files decide whether it may go (text is optional then); else the text does.
         let gate = self.files_gate(&id);
+        let has_files = self
+            .view
+            .pending_files
+            .get(&id)
+            .is_some_and(|p| !p.files.is_empty());
         let edit = self.composer_mut(&id);
         let doc = doc_from_edit(edit);
         // Enter and the button both come here.
@@ -156,8 +161,9 @@ impl State {
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
-        // A `/` command runs; its reply comes back as an ephemeral row.
-        if gate.is_none() && slack_core::is_slash_command(&doc) {
+        // A `/` command runs; its reply comes back as an ephemeral row. With files the text is
+        // their comment; GIFs stay in the strip.
+        if !has_files && slack_core::is_slash_command(&doc) {
             self.command(Command::RunSlash {
                 conversation: channel,
                 thread: thread_ts,

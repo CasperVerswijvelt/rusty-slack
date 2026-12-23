@@ -9,6 +9,7 @@
 
 mod blocks;
 mod editing;
+pub(crate) use editing::find_url;
 mod markdown_typing;
 mod mrkdwn_in;
 mod mrkdwn_out;
@@ -68,7 +69,8 @@ pub enum Inline {
     Channel(String, Style),
     Group(String, Style),
     Broadcast(Broadcast, Style),
-    /// `name` without colons or tone; `skin_tone` 2 to 6.
+    /// `name` without colons or tone; `skin_tone` 2 to 6. Two people's tones stay in the
+    /// name (`handshake::skin-tone-2::skin-tone-3`) and `skin_tone` is `None`.
     Emoji {
         name: String,
         skin_tone: Option<u8>,

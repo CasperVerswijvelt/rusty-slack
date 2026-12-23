@@ -206,6 +206,11 @@ Acceptance: the factory test is green; no real backend call exists outside the r
 ### [ ] A4a. Stop rules (45 min). Model: opus
 Files: `ui/recorder.rs` (`check_capture`, which only calls core's `recorder_shown`), `ui/background.rs` (`on_close`, `on_quit`), `ui/window.rs` (`poll`, `on_visibility`), `ui/mod.rs` (export `on_power`), `src/main.rs` (`.on_power`, new), `tests/record.rs`.
 `on_quit` calls `stop()` directly, then `remove_demo_media`. `on_power` stops on `WillSleep`, `ScreenLocked`, `SessionInactive`. A dialog is `modal_kinds` (`ui/commands.rs`); the viewer and large clip view count as covering.
+Surfaces new on main (GIF picker, #119), measured headless in the channel composer:
+- The picker (Emoji and GIFs tabs, 361 x 518 px) opens over the recorder. From "+" it hides the dot, time, bars, bin and Stop; from the smiley Stop, the bin and most of the bars. It breaks "never on without a visible recorder". Default: a picker opened from the recording's own composer (`Target::Composer`) counts as covering, with a new flag in core's `ScreenFlags`: stop and keep. Cost: inserting an emoji ends the recording. Other popovers still keep it.
+- `/gif` cannot run while recording (Send is blocked), but its answer (`take_gif_open`) can open the picker just after a recording started: same rule.
+- The "+" menu hides the dot and the time but not Stop: it keeps recording. GIFs waiting in the strip and the sidebar folds hide nothing.
+Test for it: `the_composers_picker_stops_and_keeps`.
 Tests: `channel_switch_stops_and_keeps`; `workspace_switch_stops_and_keeps`; `closing_the_thread_stops_and_keeps`; `a_view_or_search_stops_and_keeps`; `the_new_message_pane_stops_and_keeps`; `the_sign_in_screen_stops_and_keeps`; `closing_the_window_stops_and_keeps`; `sleep_lock_and_user_switch_stop_and_keep`; `a_dialog_on_top_keeps_recording`; `a_hidden_window_stops_and_keeps` (`on_visibility(false)`); `the_image_viewer_stops_and_keeps`; `a_capture_core_no_longer_knows_is_stopped`; `quit_finalizes_the_file_before_demo_media_goes`.
 Acceptance: every row of the "not shown" list has a test.
 
@@ -221,6 +226,7 @@ Tests: `the_preview_plays_the_local_file_without_a_load`; `focus_moves_from_stop
 ### [ ] A5b1. Send as a file, core (35 min). Model: opus
 Files: `sync/command.rs`, new `sync/recording.rs`, `sync/uploads.rs` (`send`, `advance`), `sync/serve.rs` (dispatch), `sync/mod.rs` (`ViewState`), `uploads.rs` (`PendingFile`, strip view), `demo/uploads.rs`, tests.
 `Command::SendRecording { key, id, path, name, out, broadcast }` adds a `PendingFile` hidden from the strip and uses the existing pending send. Nothing uploads before Send. `ViewState.recordings_sent` (seq, id, ok) reports every outcome, including each case core drops today. A failed pending file is kept with its share state and reused by Retry; other attachments return to the strip.
+Since #119 a message carries GIFs or files, not both (`uploads::MIXED`), and a recording is a file. Default: with GIFs in the strip `SendRecording` answers failed with that text, and the recording and the GIFs both stay. Test: `a_recording_next_to_gifs_is_refused_and_kept`.
 Tests (mock server): `a_recording_uploads_only_on_send`; `a_failed_upload_keeps_the_text_and_leaves_no_strip_item`; `retry_reuses_the_upload_and_never_posts_twice`; `every_refused_send_reports_failed`; `a_second_send_while_one_runs_keeps_the_recording`; `a_reply_also_sent_to_channel_reports_sent_only_when_shared`.
 
 ### [ ] A5b2. Send as a file, app (25 min)

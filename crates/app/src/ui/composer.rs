@@ -639,7 +639,7 @@ fn bottom_row(
             .help(if !slack_core::SCHEDULING_AVAILABLE {
                 "Scheduling isn't available yet"
             } else if files {
-                "Scheduling isn't available for messages with files"
+                "Scheduling isn't available for messages with files or GIFs"
             } else {
                 "Schedule message"
             })

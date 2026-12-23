@@ -22,6 +22,7 @@ use slack_core::{
     reply_label,
 };
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -328,11 +329,31 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                         }
                     },
                 )
-                .virtual_sticky_headers(headers),
+                .virtual_sticky_headers(headers)
+                .on_visible_rows(move |s: &mut State, range| {
+                    s.shown_rows = shown_rows(&items, &s.view.messages, range);
+                    false
+                }),
         )
         .children(clearance);
     // The swap re-keys its content with this id: the list keeps its own key.
     (LIST_KEY, list)
+}
+
+/// The ts of the messages among the list items `range` of a list of `rows`.
+pub(super) fn shown_rows(
+    items: &[ListItem],
+    rows: &[Arc<MessageRow>],
+    range: Range<usize>,
+) -> Vec<String> {
+    let end = range.end.min(items.len());
+    let items = items.get(range.start..end).unwrap_or(&[]).iter();
+    items
+        .filter_map(|i| match i {
+            ListItem::Message(r) => rows.get(*r).map(|m| m.ts.clone()),
+            ListItem::Day { .. } => None,
+        })
+        .collect()
 }
 
 /// How a list under its composer ends: the growth stack's bottom padding, and what follows the
@@ -343,7 +364,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
 /// except from a saved toggle or a fold until an edit box opens or closes or another conversation
 /// opens. Anything else that ends a list is a row of it.
 pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
-    if s.saved_glide.is_some() {
+    if !s.saved_glide.is_empty() {
         (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)
     } else {
         let room = el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP);
@@ -391,9 +412,9 @@ pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
 fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
-    // Only the row whose saved toggle or fold plays carries the height glide (a view row sits in no
+    // Only the rows whose saved toggle or fold plays carry the height glide (a view row sits in no
     // growth stack). A row that changes in a commit that is not animated lands whole.
-    let glide = list.is_some() && s.saved_glide.as_deref() == Some(m.ts.as_str());
+    let glide = list.is_some() && s.saved_glide.contains(&m.ts);
     let mut c = col().w_full();
     if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
         c = c.child(day_chip::line(&label, t).key("day-line"));
@@ -412,7 +433,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .as_ref()
         .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     // The edit box opening or closing eases the row's height. Typing in it does not (the field
-    // asks for an instant commit). Of the other rows only the last saved or folded one has the glide.
+    // asks for an instant commit). Of the other rows only the last saved or folded ones have the glide.
     let editing_glide = list.is_some() && s.edit_glide.as_deref() == Some(m.ts.as_str());
     if editing.is_some() || editing_glide || glide {
         c = c.fold_glide(Motion::row_growth());

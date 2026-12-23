@@ -156,7 +156,7 @@ impl State {
                 self.move_group_focus(&data, ev.key == Key::Down)
             }
             (Key::Left | Key::Right, ViewKind::Unreads) => {
-                self.fold_focused_group(&data, ev.key == Key::Left)
+                self.fold_focused_group(&data, ev.key == Key::Left, tx)
             }
             _ => false,
         }

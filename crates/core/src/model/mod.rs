@@ -196,6 +196,12 @@ pub(crate) struct Model {
     /// The last composer people search answer.
     pub ac_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
     pub ac_cache: ac::AcCache,
+    /// The GIF picker's results, and a count of its searches: only the newest one's answer
+    /// shows.
+    pub gifs: Option<Arc<crate::gifs::GifResults>>,
+    pub gif_seq: u64,
+    /// The workspace has the GIF picker on; false until a sync says so.
+    pub gifs_allowed: bool,
     /// The slash command list, and the ephemeral rows (T6).
     pub slash: crate::slash::State,
     /// Notification levels, keywords and sound (T10a).
@@ -260,6 +266,8 @@ pub(crate) struct Local {
 /// made once, so a retry sends the same blocks with the same `client_msg_id`.
 pub(crate) struct RichSend {
     pub blocks: Vec<slack_api::RichTextBlock>,
+    /// GIFs from the picker, sent as attachments (also in `rec.attachments`).
+    pub gifs: Vec<slack_api::Gif>,
     pub client_msg_id: String,
 }
 

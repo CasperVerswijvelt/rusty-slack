@@ -1,7 +1,8 @@
 //! Demo media generated in code (no files, no network): avatars `demo:avatar-<n>`, images
 //! `demo:image-<landscape|wide|portrait|square>` (4:3, 16:9, 3:4, 1:1) and `demo:image-gif`
-//! (200 x 150, animated), custom emoji `demo:emoji-demo-dance` (animated GIF, 8 frames) and
-//! `demo:emoji-demo-ship`, the clips `demo:clip-<name>` (`demo/clips.rs`), and the files
+//! (200 x 150, animated), the GIF picker's `demo:gif-<n>` (200 wide, animated), custom emoji
+//! `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`, the clips
+//! `demo:clip-<name>` (`demo/clips.rs`), and the files
 //! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) so a demo download saves something.
 
 use std::borrow::Cow;
@@ -22,6 +23,19 @@ const COLOURS: [[u8; 3]; 8] = [
     [0xd9, 0x5f, 0x0e],
 ];
 
+/// Sky, floor, ball and the ball's shade of `demo:image-gif`.
+const BOUNCER_COLOURS: [[u8; 3]; 4] = [
+    [0x1f, 0x3a, 0x5f],
+    [0x2b, 0x4f, 0x7e],
+    [0xf2, 0xc1, 0x4e],
+    [0xc2, 0x78, 0x1c],
+];
+
+/// The size of `demo:gif-<n>`.
+pub(crate) fn gif_size(n: usize) -> (u32, u32) {
+    (200, [150, 200, 112, 260][n % 4])
+}
+
 /// The bytes and content type for a `demo:` key; `None` for any other key.
 pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     let name = key.strip_prefix("demo:")?;
@@ -30,7 +44,17 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     }
     // The picture-only GIF of #links: 200 x 150, 12 frames, looping.
     if name == "image-gif" {
-        return Some((bouncer(), "image/gif"));
+        return Some((bouncer(150, BOUNCER_COLOURS), "image/gif"));
+    }
+    // The GIF picker's: the same animation, each in another size and colour.
+    if let Some(n) = name.strip_prefix("gif-") {
+        let n: usize = n.parse().ok()?;
+        let [r, g, b] = COLOURS[n % COLOURS.len()];
+        let sky = [r / 3, g / 3, b / 3];
+        let floor = [r / 2, g / 2, b / 2];
+        let shade = [r / 4 * 3, g / 4 * 3, b / 4 * 3];
+        let (_, h) = gif_size(n);
+        return Some((bouncer(h, [sky, floor, [r, g, b], shade]), "image/gif"));
     }
     if let Some(img) = name.strip_prefix("image-") {
         let (w, h, seed) = match img {
@@ -200,14 +224,10 @@ fn dance() -> Vec<u8> {
 }
 
 /// A ball rolling across a striped floor: the demo's GIF (200 x 150, 12 frames, looping).
-fn bouncer() -> Vec<u8> {
-    let palette = [
-        0x1f, 0x3a, 0x5f, // sky
-        0x2b, 0x4f, 0x7e, // floor
-        0xf2, 0xc1, 0x4e, // ball
-        0xc2, 0x78, 0x1c, // ball shade
-    ];
-    let (w, h) = (200i32, 150i32);
+fn bouncer(h: u32, colours: [[u8; 3]; 4]) -> Vec<u8> {
+    let palette = colours.concat();
+    let (w, h) = (200i32, h as i32);
+    let ground = h - 26;
     let mut out = Vec::new();
     {
         let mut enc =
@@ -216,13 +236,13 @@ fn bouncer() -> Vec<u8> {
         for f in 0..12 {
             let t = f as f32 / 12.0;
             let cx = 30.0 + 140.0 * (0.5 - 0.5 * (t * std::f32::consts::TAU).cos());
-            let cy = 112.0 - 60.0 * (t * std::f32::consts::TAU * 2.0).sin().abs();
+            let cy = (h - 38) as f32 - 60.0 * (t * std::f32::consts::TAU * 2.0).sin().abs();
             let mut buf = vec![0u8; (w * h) as usize];
             for y in 0..h {
                 for x in 0..w {
                     let (xf, yf) = (x as f32 + 0.5, y as f32 + 0.5);
                     let i = (y * w + x) as usize;
-                    if y >= 124 && (x / 20) % 2 == 0 {
+                    if y >= ground && (x / 20) % 2 == 0 {
                         buf[i] = 1;
                     }
                     let d = (xf - cx).powi(2) + (yf - cy).powi(2);
