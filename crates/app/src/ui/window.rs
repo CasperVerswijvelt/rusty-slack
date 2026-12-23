@@ -1,6 +1,8 @@
 //! The window: `view`, the main layout and the status fades.
 
 use super::*;
+use rune::ColorScheme;
+use slack_core::Appearance;
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -47,6 +49,19 @@ fn window_screen() -> Option<(f32, f32)> {
     let own = WINDOW.with(|c| c.borrow().as_ref().and_then(rune::WindowHandle::display));
     let d = own.or_else(|| rune::displays().into_iter().find(|d| d.primary))?;
     Some(slack_core::screen_points(d.work_area().1, d.scale))
+}
+
+impl State {
+    /// Native menus, file panels and window buttons follow the light or dark choice.
+    /// System clears the override.
+    pub(super) fn apply_color_scheme(&self) {
+        let Some(app) = &self.app else { return };
+        app.set_color_scheme(match self.settings.appearance {
+            Appearance::System => ColorScheme::System,
+            Appearance::Light => ColorScheme::Light,
+            Appearance::Dark => ColorScheme::Dark,
+        });
+    }
 }
 
 /// A zoom step, from a key or Preferences: saved, and the window's minimum follows.
@@ -112,8 +127,9 @@ impl State {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    // Follows the macOS appearance; Rune re-runs the view when it changes.
-    let dark = cx.system_dark();
+    // The saved choice, or the system's appearance: Rune re-runs the view when that changes.
+    // On macOS it stays the real system value under `apply_color_scheme`'s override.
+    let dark = s.settings.appearance.is_dark(cx.system_dark());
     let contrast = cx.system_increased_contrast() || s.force_contrast;
     let zoom = f32::from(s.settings.zoom_percent) / 100.0;
     s.track_scale(cx.env().scale, zoom);

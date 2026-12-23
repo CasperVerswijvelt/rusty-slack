@@ -1,14 +1,16 @@
-//! Preferences > Appearance: the theme presets, the custom sidebar colour and the zoom. Which
-//! colours a theme has is `slack_core::palette`; this draws the choices, applies a pick at once
-//! and saves it.
+//! Preferences > Appearance: light or dark, the theme presets, the custom sidebar colour and
+//! the zoom. Which colours a theme has is `slack_core::palette`; this draws the choices, applies
+//! a pick at once and saves it.
 
-use super::{FIELD_H, FONT, Prefs, Section, heading, page};
+use super::{FIELD_H, FONT, Prefs, Section, heading, page, rows::radio_row};
 use crate::ui::{State, clickable::clickable, icons, theme::*, window};
 use rune::{
     Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon,
     row, text, text_input,
 };
-use slack_core::{CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette};
+use slack_core::{
+    Appearance, CUSTOM_SWATCHES, PRESETS, Rgb, Settings, ThemeId, effective_theme, palette,
+};
 
 pub(super) const SECTION: Section = Section {
     label: "Appearance",
@@ -32,8 +34,23 @@ const FIELD_W: f32 = 140.0;
 /// Wide enough for "200%", so the buttons stay put.
 const PERCENT_W: f32 = 48.0;
 const GLYPH: f32 = 14.0;
+const APPEARANCES: [(Appearance, &str, &str); 3] = [
+    (
+        Appearance::System,
+        "prefs-appearance-system",
+        "Follow the system",
+    ),
+    (Appearance::Light, "prefs-appearance-light", "Light"),
+    (Appearance::Dark, "prefs-appearance-dark", "Dark"),
+];
 
 impl State {
+    /// Light, dark or the system's: applied and saved.
+    fn pick_appearance(&mut self, choice: Appearance) {
+        self.change_settings(|s: &mut Settings| s.appearance = choice);
+        self.apply_color_scheme();
+    }
+
     /// A preset: applied and saved.
     fn pick_theme(&mut self, id: ThemeId) {
         self.change_settings(|s: &mut Settings| s.theme = id);
@@ -70,6 +87,8 @@ impl State {
 
 fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
     page(12.0)
+        .child(colour_mode(s.settings.appearance, t))
+        .child(el().h(8.0))
         .child(heading(t, "Themes"))
         // The tiles wrap to the width the section has.
         .child(
@@ -85,6 +104,23 @@ fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
         .child(el().h(8.0))
         .child(heading(t, "Zoom"))
         .child(zoom(&s.settings, t))
+}
+
+/// Spaced as the radio groups of Notifications are.
+fn colour_mode(current: Appearance, t: &Theme) -> El {
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(heading(t, "Colour mode"))
+        .children(APPEARANCES.map(|(choice, key, label)| {
+            radio_row(
+                key,
+                label,
+                choice == current,
+                move |s: &mut State| s.pick_appearance(choice),
+                t,
+            )
+        }))
 }
 
 /// Out, the percentage, in and reset: the steps of Cmd - and Cmd +. A button with no step left

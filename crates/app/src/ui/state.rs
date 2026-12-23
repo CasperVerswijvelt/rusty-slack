@@ -677,6 +677,7 @@ impl State {
         // so it never reads the saved settings.
         s.settings = Settings::load(&data_dir);
         s.settings_dir = Some(data_dir.clone());
+        s.apply_color_scheme();
         let cores = Core::launch_all(data_dir, sessions, tz, downloads_dir(), s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());

@@ -41,6 +41,17 @@ pub enum Appearance {
     Dark,
 }
 
+impl Appearance {
+    /// Whether to draw dark, given what the system says.
+    pub fn is_dark(self, system_dark: bool) -> bool {
+        match self {
+            Appearance::System => system_dark,
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        }
+    }
+}
+
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -300,6 +311,15 @@ mod tests {
                 (s.appearance, s.zoom_percent, s.theme),
                 (Appearance::System, 150, ThemeId::Jade)
             );
+        }
+    }
+
+    #[test]
+    fn the_choice_wins_over_the_system_and_system_follows_it() {
+        for system in [false, true] {
+            assert_eq!(Appearance::System.is_dark(system), system);
+            assert!(!Appearance::Light.is_dark(system));
+            assert!(Appearance::Dark.is_dark(system));
         }
     }
 
