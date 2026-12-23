@@ -93,6 +93,7 @@ fn primary_on(m: Mods, mac: bool) -> bool {
 
 /// The Home (`'1'`) and More (`'0'`) keys: Ctrl+1 and Ctrl+0 on macOS, Alt+1 and Alt+0
 /// elsewhere, where Ctrl is the primary modifier (Ctrl+1 is workspace 1, Ctrl+0 resets the zoom).
+/// Off macOS Shift may be held: French and Belgian layouts need it to type a digit.
 fn home_more_key(ev: &KeyEvent, mac: bool) -> Option<char> {
     let m = ev.mods;
     let digit = match &ev.key {
@@ -101,11 +102,11 @@ fn home_more_key(ev: &KeyEvent, mac: bool) -> Option<char> {
         _ => return None,
     };
     let held = if mac {
-        m.ctrl && !m.alt
+        m.ctrl && !m.alt && !m.shift
     } else {
         m.alt && !m.ctrl && !m.logo
     };
-    (matches!(digit, '0' | '1') && held && !m.cmd && !m.shift).then_some(digit)
+    (matches!(digit, '0' | '1') && held && !m.cmd).then_some(digit)
 }
 
 /// Cmd+. closes the thread pane.
@@ -290,7 +291,12 @@ mod tests {
             assert_eq!(key(text(d), Mods::CTRL, false), None);
             // AltGr on Windows is Ctrl+Alt: it types.
             assert_eq!(key(text(d), WIN_CTRL.union(Mods::ALT), false), None);
-            assert_eq!(key(text(d), Mods::ALT.union(Mods::SHIFT), false), None);
+            // French and Belgian layouts need Shift for a digit.
+            assert_eq!(
+                key(text(d), Mods::ALT.union(Mods::SHIFT), false),
+                Some(digit)
+            );
+            assert_eq!(key(text(d), Mods::CTRL.union(Mods::SHIFT), true), None);
             assert_eq!(key(text(d), Mods::ALT.union(Mods::LOGO), false), None);
             assert_eq!(key(text(d), Mods::NONE, false), None, "plain typing");
         }

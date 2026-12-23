@@ -7,12 +7,13 @@
 //! It writes a cache of [`CHANNELS`], [`DMS`], [`GROUPS`], [`USERS`] and [`MESSAGES`] into a new
 //! temp dir and starts the signed-in path (`State::launch`) on it, with a session store whose
 //! secret read never returns, like a Keychain prompt nobody answers. So the frame shows what the
-//! cache alone gives, and nothing syncs. It takes no data dir: [`outside`] refuses one that
-//! resolves into the app's own.
+//! cache alone gives, and nothing syncs. It takes no data dir, and [`in_temp`] keeps what it
+//! writes, the `--snap` file too, inside the system temp dir.
 //!
 //! The run waits for the sidebar rows before it hands the state to Rune, so `headless_ms` in
 //! Rune's `rune-first-pixels` line adds the cache load, the GPU setup and the frame one after the
-//! other. The app loads the cache beside the GPU setup, so it is an upper bound.
+//! other. The app loads the cache beside the GPU setup, so it is an upper bound. The clock starts
+//! with Rune's headless run, so process launch and app setup are not in it.
 
 use rune::{App, AppSpec};
 use rusty_slack::ui::{self, State};
@@ -57,6 +58,31 @@ fn outside(path: &Path, data_dir: &Path) -> Result<PathBuf, String> {
         .map(|(parent, name)| parent.join(name));
     if inside(&resolved, data_dir) || real_data.is_some_and(|d| inside(&resolved, &d)) {
         return refuse();
+    }
+    Ok(resolved)
+}
+
+/// Where the system keeps temp files. None of these is the data dir under another name.
+#[cfg(unix)]
+const TEMP_ROOTS: [&str; 4] = [
+    "/tmp",
+    "/private/tmp",
+    "/var/folders",
+    "/private/var/folders",
+];
+
+/// `path` resolved, only when it lands inside `temp`. An allow list, since the data dir has
+/// names that a comparison misses (`/System/Volumes/Data/...`, or a changed `HOME`). `temp`
+/// comes from `TMPDIR`, so on Unix it must be one of [`TEMP_ROOTS`].
+fn in_temp(path: &Path, temp: &Path, data_dir: &Path) -> Result<PathBuf, String> {
+    let temp = outside(temp, data_dir)?;
+    #[cfg(unix)]
+    if !TEMP_ROOTS.iter().any(|root| temp.starts_with(root)) {
+        return Err(format!("{} is not a system temp dir", temp.display()));
+    }
+    let resolved = outside(path, data_dir)?;
+    if !resolved.starts_with(&temp) {
+        return Err(format!("{} is not in {}", path.display(), temp.display()));
     }
     Ok(resolved)
 }
@@ -177,7 +203,9 @@ fn fill(dir: &Path) -> slack_store::Result<()> {
 fn check_args(args: &[String], data_dir: &Path) -> Result<(), String> {
     match args {
         [flag] if flag == "--first-pixels" => Ok(()),
-        [flag, png] if flag == "--snap" => outside(Path::new(png), data_dir).map(drop),
+        [flag, png] if flag == "--snap" => {
+            in_temp(Path::new(png), &std::env::temp_dir(), data_dir).map(drop)
+        }
         _ => Err("usage: first_frame --first-pixels | --snap <file.png>".into()),
     }
 }
@@ -190,7 +218,8 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     check_args(&args, &data_dir)?;
     let name = format!("rusty-slack-first-frame-{}", std::process::id());
-    let dir = outside(&std::env::temp_dir().join(name), &data_dir)?;
+    let temp = std::env::temp_dir();
+    let dir = in_temp(&temp.join(name), &temp, &data_dir)?;
     // Fails on an existing folder, so it only ever fills and removes its own.
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
     fill(&dir).map_err(|e| e.to_string())?;
@@ -294,6 +323,36 @@ mod tests {
         assert!(check_args(&["--snap".into(), snap], &data).is_err());
         assert!(check_args(&["--data-dir".into(), "x".into()], &data).is_err());
         assert!(check_args(&[], &data).is_err(), "it would open a window");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_a_path_in_the_temp_dir_is_allowed() {
+        let (root, data) = roots("temp");
+        let temp = std::env::temp_dir();
+        assert!(in_temp(&root.join("a.png"), &temp, &data).is_ok());
+        // Outside temp, whatever it is called: the data dir by another name, or the real one
+        // after `HOME` moved `data` elsewhere.
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let alias = Path::new("/System/Volumes/Data/Users/nobody/a.png");
+        for path in [&manifest.join("a.png"), alias] {
+            assert!(in_temp(path, &temp, &data).is_err(), "{}", path.display());
+            let snap = vec!["--snap".into(), path.display().to_string()];
+            assert!(check_args(&snap, &data).is_err(), "{}", path.display());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_temp_dir_itself_is_checked() {
+        let (root, data) = roots("tmpdir");
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(in_temp(&manifest.join("a.png"), manifest, &data).is_err());
+        assert!(in_temp(&data.join("a.png"), &data, &data).is_err());
+        let link = root.join("link");
+        std::os::unix::fs::symlink(manifest, &link).unwrap();
+        assert!(in_temp(&link.join("a.png"), &std::env::temp_dir(), &data).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
