@@ -175,8 +175,7 @@ fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
 async fn settle<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
     let mut close = ctx.model.lock().unwrap().closed.contains(&id);
     let mut on_slack = !close;
-    let mut failed = None;
-    while close != on_slack {
+    let (failed, listed) = loop {
         let answer = if close {
             {
                 let mut m = ctx.model.lock().unwrap();
@@ -187,27 +186,33 @@ async fn settle<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String) {
             // By its id: one gone from the sidebar has no known members.
             ctx.source.resume_conversation(&id).await
         };
-        let now = ctx.model.lock().unwrap().closed.contains(&id);
-        match answer {
-            Ok(()) => on_slack = close,
-            Err(e) if now == close => {
-                failed = Some(e);
-                break;
+        // One lock for the look and the end: a change in between would be sent by no one.
+        let ended = change(&ctx, |m| {
+            let now = m.closed.contains(&id);
+            let failed = match answer {
+                Ok(()) => {
+                    on_slack = close;
+                    None
+                }
+                Err(e) => (now == close).then_some(e),
+            };
+            close = now;
+            if failed.is_none() && close != on_slack {
+                return None;
             }
-            Err(_) => {}
+            m.closed.sending.remove(&id);
+            if failed.is_some() && close {
+                m.closed.echo.remove(&id);
+                m.closed.show(&id);
+            }
+            // A sync that read Slack's lists before the answer is older than it.
+            m.closed.touch(&id);
+            Some((failed, m.convs.iter().any(|c| c.id == id)))
+        });
+        if let Some(ended) = ended {
+            break ended;
         }
-        close = now;
-    }
-    let listed = change(&ctx, |m| {
-        m.closed.sending.remove(&id);
-        if failed.is_some() && close {
-            m.closed.echo.remove(&id);
-            m.closed.show(&id);
-        }
-        // A sync that read Slack's lists before the answer is older than it.
-        m.closed.touch(&id);
-        m.convs.iter().any(|c| c.id == id)
-    });
+    };
     match failed {
         Some(e) if close => {
             ctx.write_failed(e, Some("Couldn't close the conversation. Try again."))

@@ -374,3 +374,39 @@ fn a_closed_conversation_folds_out_and_back_in() {
     wake(&mut rt);
     assert!(height(&rt, DSN) > 27.0 && height(&rt, ENG) > 27.0);
 }
+
+/// Its place counts the rows a filter hides above it.
+#[test]
+fn a_leaving_row_keeps_its_place_under_a_filter() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    const LEAVING: &str = "CLEAVING";
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    pointer_away(&mut rt);
+    // Projects as a hidden row, the one core does not have, then ENG.
+    rt.state.edit_view(|v| {
+        let projects = v.sections.iter_mut().find(|s| s.id == "LDEMOPROJ");
+        let rows = &mut projects.unwrap().rows;
+        let hidden = rows.iter().position(|r| r.id == DSN).unwrap();
+        let hidden = rows.remove(hidden);
+        assert!(hidden.out_of_sight);
+        let eng = rows.iter().position(|r| r.id == ENG).unwrap();
+        let mut leaving = rows[eng].clone();
+        leaving.id = LEAVING.into();
+        rows.insert(eng, leaving);
+        rows.insert(eng, hidden);
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let top = |rt: &Runtime<State>, id: &str| info(rt, id).unwrap().rect[1];
+    let before = top(&rt, LEAVING);
+    assert!(before < top(&rt, ENG));
+    wake(&mut rt);
+    for _ in 0..4 {
+        step(&mut rt, FRAME);
+        assert!((top(&rt, LEAVING) - before).abs() < 1.0, "it moved");
+        assert!(before < top(&rt, ENG), "ENG went above it");
+    }
+    settle(&mut rt);
+    assert!(!has_key(&rt, LEAVING));
+}

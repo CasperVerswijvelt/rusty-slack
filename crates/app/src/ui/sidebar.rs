@@ -303,10 +303,11 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
 /// The section's rows, each in a fold of its own. A row out of sight that is not moving builds
 /// nothing: its fold mounts as it was, one frame before it turns (`State::fold_mounts`).
 fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
-    let mut out: Vec<El> = sec
+    // Each row's place, drawn or not.
+    let mut places: Vec<Option<El>> = sec
         .rows
         .iter()
-        .filter_map(|r| {
+        .map(|r| {
             let selected = selected == Some(r.id.as_str());
             sidebar_row(s, &sec.id, r, s.row_drawn(r), selected, t)
         })
@@ -314,9 +315,10 @@ fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &The
     // From the last: each place was taken with the rows before it still there.
     for gone in s.hold.gone.iter().rev().filter(|g| g.section == sec.id) {
         if let Some(row) = sidebar_row(s, &sec.id, &gone.row, false, false, t) {
-            out.insert(gone.at.min(out.len()), row.inert());
+            places.insert(gone.at.min(places.len()), Some(row.inert()));
         }
     }
+    let mut out: Vec<El> = places.into_iter().flatten().collect();
     // Slack ends the Channels section with its "Add channels" row, which folds too.
     if sec.kind == SectionKind::Channels && (!sec.collapsed || s.fold_moving(&sec.id)) {
         out.push(super::switcher::fold(
