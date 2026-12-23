@@ -330,13 +330,15 @@ fn copy_comes_first_while_text_of_the_message_is_selected() {
         ),
     ] {
         double_click(&mut rt, at);
-        assert_eq!(rt.selected_text().as_deref(), Some("Selectable"));
+        // Windows' double-click takes the space after the word along.
+        let selected = rt.selected_text().expect("a selection");
+        assert_eq!(selected.trim_end(), "Selectable");
         right_click(&mut rt, click);
         assert!(has_key(&rt, menu));
         let y = |k: &str| info(&rt, k).unwrap_or_else(|| panic!("no {k}")).rect[1];
         assert!(y("menu-copy") < y(next));
         rt.click("menu-copy");
-        assert_eq!(rt.take_copy_request().as_deref(), Some("Selectable"));
+        assert_eq!(rt.take_copy_request().as_deref(), Some(selected.as_str()));
         settle(&mut rt);
     }
 }
