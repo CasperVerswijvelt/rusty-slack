@@ -249,3 +249,27 @@ async fn find_reply_pages_older_until_found() {
         assert_eq!(posted(&run.core.view(), "Plain Text"), found);
     }
 }
+
+/// The text that goes with a file has Slack's names, as a message without one does.
+#[tokio::test]
+async fn a_file_comment_has_slack_emoji_names() {
+    let dir = temp_dir("emoji-comment");
+    let a = write(&dir, "a.txt", b"aaa");
+    let f = Fake::default();
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    run.attach("C1", vec![a]);
+    run.until(|v| uploaded_all(&v.pending_files.get("C1").cloned(), 1))
+        .await;
+    run.core.send(Command::SendDoc {
+        conversation: "C1".into(),
+        thread: None,
+        doc: Doc::from_mrkdwn("see :sleeping_bed:"),
+        broadcast: false,
+    });
+    run.until(|v| !v.pending_files.contains_key("C1")).await;
+    assert_eq!(
+        completed.lock().unwrap()[0].3.as_deref(),
+        Some("see :sleeping_accommodation:")
+    );
+}

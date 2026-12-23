@@ -35,7 +35,11 @@ impl Model {
                 latest_reply: None,
                 reactions: Vec::new(),
                 files: Vec::new(),
-                attachments: Vec::new(),
+                attachments: rich
+                    .iter()
+                    .flat_map(|r| &r.gifs)
+                    .map(crate::gifs::attachment)
+                    .collect(),
                 blocks: Vec::new(),
                 pinned_to: Vec::new(),
                 rich_text: rich
@@ -150,15 +154,17 @@ impl Model {
         // Both carry an id and they differ: another send.
         let here = |l: &Local| here(l) && !(client_msg_id.is_some() && id_of(l).is_some());
         let unsent = |l: &Local| !l.failed && here(l);
+        // A blank text (a GIF alone, files without a comment) tells no messages apart.
         let shown = unlinked(&rec.text);
+        let same_text = |l: &Local| !shown.is_empty() && unlinked(&l.rec.text) == shown;
         let by_text = self
             .local
             .iter()
-            .position(|l| unsent(l) && !l.echo_by_text && unlinked(&l.rec.text) == shown);
+            .position(|l| unsent(l) && !l.echo_by_text && same_text(l));
         let failed = self
             .local
             .iter()
-            .position(|l| l.failed && here(l) && unlinked(&l.rec.text) == shown);
+            .position(|l| l.failed && here(l) && same_text(l));
         if let (None, Some(i)) = (by_text, failed) {
             self.local.remove(i);
             return;

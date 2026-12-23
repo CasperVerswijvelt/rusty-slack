@@ -6,7 +6,10 @@
 # Env (all optional, macOS only):
 #   MACOS_SIGNING_IDENTITY  Developer ID identity: hardened-runtime signing of app and DMG.
 #                           Unset: ad-hoc signing.
-#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD  all three (and the identity): notarize and staple.
+# To notarize and staple (needs the identity), either:
+#   MACOS_NOTARY_PROFILE    a notarytool keychain profile (xcrun notarytool store-credentials).
+#   MACOS_NOTARY_KEYCHAIN   optional, with the profile: the keychain file that holds it.
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD  all three; used when no profile is set (CI).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -51,9 +54,17 @@ case "$(uname -s)" in
 
     if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
       codesign --force --timestamp -s "$MACOS_SIGNING_IDENTITY" "$dmg"
-      if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
-        xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-          --password "$APPLE_APP_PASSWORD" --wait
+      notary=()
+      if [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
+        notary=(--keychain-profile "$MACOS_NOTARY_PROFILE")
+        [ -z "${MACOS_NOTARY_KEYCHAIN:-}" ] || notary+=(--keychain "$MACOS_NOTARY_KEYCHAIN")
+      elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
+        notary=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
+      fi
+      # The ticket covers the app and the helper inside the DMG too. A rejected submission can
+      # still exit 0: stapling then fails and stops the script.
+      if [ ${#notary[@]} -gt 0 ]; then
+        xcrun notarytool submit "$dmg" "${notary[@]}" --wait
         xcrun stapler staple "$dmg"
       fi
     fi

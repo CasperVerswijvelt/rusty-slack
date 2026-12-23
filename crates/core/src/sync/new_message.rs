@@ -58,7 +58,7 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
         Delivery::Files => advance(ctx, &key),
         Delivery::HandedOver => ctx.toast("Check the files waiting here, then send.", None),
         // The conversation's own draft was not typed in the pane: it stays.
-        Delivery::Text => send_local(ctx, id, None, out, false, None),
+        Delivery::Text => send_local(ctx, id, None, out, false, None, Vec::new()),
         Delivery::Refused(_) => {}
     }
 }
@@ -86,11 +86,13 @@ impl Uploads {
         };
         let why = if there.send.is_some() {
             "That conversation is still sending. Try again in a moment.".to_string()
+        } else if !there.gifs.is_empty() {
+            "That conversation has a GIF waiting. Send or remove it first.".to_string()
         } else if there.files.len() + pane.files.len() > MAX_FILES {
             too_many_files()
         } else {
             there.files.extend(pane.files);
-            if out.wire_text().is_some() {
+            if out.wire_text(&Default::default()).is_some() {
                 self.restore(key, out.clone());
             }
             return Delivery::HandedOver;

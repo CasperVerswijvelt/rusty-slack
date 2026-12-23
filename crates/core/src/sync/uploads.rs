@@ -8,7 +8,7 @@ use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
 use crate::uploads::{
-    MAX_FILE_BYTES, MAX_FILES, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob, Source,
+    MAX_FILE_BYTES, MAX_FILES, MIXED, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob, Source,
     UploadState, image_mime, is_stub, pasted_name,
 };
 use slack_api::{Error as Api, File, FilesShare};
@@ -99,8 +99,11 @@ pub(super) fn too_many_files() -> String {
 fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<NewFile>) {
     let refused = {
         let m = ctx.model.lock().unwrap();
-        let have = m.uploads.composers.get(&key).map_or(0, |c| c.files.len());
-        if have + files.len() > MAX_FILES {
+        let c = m.uploads.composers.get(&key);
+        let have = c.map_or(0, |c| c.files.len());
+        if c.is_some_and(|c| !c.gifs.is_empty()) {
+            Some(MIXED.into())
+        } else if have + files.len() > MAX_FILES {
             Some(too_many_files())
         } else if let Some((name, ..)) = files.iter().find(|f| f.1 > MAX_FILE_BYTES) {
             Some(format!("Over 1 GB: {name}"))
@@ -284,11 +287,11 @@ fn progress<S: SlackSource + 'static>(
     }
 }
 
-/// Drops pending file `local_id` and cancels its upload, unless its message is being posted.
+/// Drops pending GIF or file `local_id` and cancels its upload, unless its message is being posted.
 /// A file completed without a channel whose share Slack refused is deleted (best effort), so
 /// it does not stay behind as a private file.
 fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) {
-    let orphan = {
+    let file = {
         let mut m = ctx.model.lock().unwrap();
         let Some(c) = m.uploads.composers.get_mut(key) else {
             return;
@@ -296,17 +299,16 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
         if c.send.as_ref().is_some_and(|s| s.completing) {
             return;
         }
-        let Some(at) = c.files.iter().position(|f| f.local_id == local_id) else {
-            return;
-        };
-        let f = c.files.remove(at);
-        let orphan = f.orphan_id();
-        if let Some(task) = f.task {
-            task.abort();
-        }
+        c.gifs.retain(|g| g.local_id != local_id);
+        let at = c.files.iter().position(|f| f.local_id == local_id);
+        let file = at.map(|at| c.files.remove(at));
         m.uploads.tidy(key);
-        orphan
+        file
     };
+    let orphan = file.as_ref().and_then(PendingFile::orphan_id);
+    if let Some(task) = file.and_then(|f| f.task) {
+        task.abort();
+    }
     if let Some(id) = orphan {
         let ctx = ctx.clone();
         tokio::spawn(async move {
@@ -432,6 +434,7 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
             job.out,
             job.broadcast,
             job.draft,
+            Vec::new(),
         );
     }
     let files: Option<Vec<Ready>> = c
@@ -494,7 +497,8 @@ struct Ready {
 /// back to the composer.
 async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     // A document goes as its mrkdwn: the upload call takes text only.
-    let comment = post.out.wire_text();
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    let comment = post.out.wire_text(&custom);
     let r = if post.broadcast || post.files.iter().any(|f| f.completed.is_some()) {
         share(&ctx, &post, comment.clone()).await
     } else {

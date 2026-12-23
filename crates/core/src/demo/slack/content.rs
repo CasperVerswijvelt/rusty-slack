@@ -2,6 +2,28 @@
 
 use super::*;
 
+/// What the demo's GIF picker finds: every GIF without a query, else those whose words hold it.
+pub(super) fn gifs(query: &str) -> Vec<slack_api::Gif> {
+    let query = query.to_lowercase();
+    ["bounce", "party", "slow clap", "thumbs up", "hello wave"]
+        .iter()
+        .cycle()
+        .take(30)
+        .enumerate()
+        .filter(|(_, alt)| alt.contains(&query))
+        .map(|(n, alt)| {
+            let (width, height) = super::media::gif_size(n);
+            slack_api::Gif {
+                url: format!("demo:gif-{n}"),
+                alt: alt.to_string(),
+                width,
+                height,
+                bytes: 0,
+            }
+        })
+        .collect()
+}
+
 impl DemoSource {
     pub(super) fn search_demo(
         &self,

@@ -32,7 +32,7 @@ const CARD_GAP: f32 = z(8.0);
 pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
     let line = image_fold(&m.files);
     let fold = format!("{}|{FILES_FOLD_ID}", m.ts);
-    let folded = line.is_some() && s.is_folded(&fold);
+    let folded = line.is_some() && s.is_folded(&fold, pane);
     let mut out = Vec::new();
     let mut after_image = false;
     for (i, f) in m.files.iter().enumerate() {

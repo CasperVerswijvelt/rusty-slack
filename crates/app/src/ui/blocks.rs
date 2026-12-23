@@ -17,7 +17,7 @@ use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
 use slack_core::{
     BlockRow, Command, ContextItem, ControlKind, ControlPress, ControlRow, ControlStyle,
-    MessageRow, Span,
+    MessageRow, Picture, Span,
 };
 use std::collections::HashMap;
 
@@ -79,8 +79,8 @@ pub(super) fn blocks(
         .enumerate()
         .map(|(i, b)| {
             let key = block_key(owner.pane, scope, i);
-            let e = match message.zip(b.picture()) {
-                Some((m, p)) => {
+            let e = match b.picture() {
+                Some(p) => {
                     let url = p.preview.key.0.clone();
                     let n = seen.entry(url.clone()).or_default();
                     let id = if *n == 0 {
@@ -89,7 +89,13 @@ pub(super) fn blocks(
                         format!("b{url}#{n}")
                     };
                     *n += 1;
-                    super::picture::picture(s, m, owner.pane, &id, &p, None, t)
+                    match message {
+                        Some(m) => super::picture::picture(s, m, owner.pane, &id, &p, None, t),
+                        None => {
+                            let fold = format!("{}|{scope}-{id}", owner.ts);
+                            card_image(s, &p, key, &fold, owner.pane, t)
+                        }
+                    }
                 }
                 None => block(s, b, key, owner, t),
             };
@@ -273,6 +279,21 @@ fn bold(s: &State, list: &[Span], font: TextStyle, t: &Theme) -> Vec<El> {
     lines.map(|e| e.font(font).color(t.text_strong)).collect()
 }
 
+/// The image `p` of a card: its title with the caret that folds it, over the image.
+fn card_image(s: &State, p: &Picture, key: String, fold: &str, pane: Pane, t: &Theme) -> El {
+    let line = match p.title.as_deref().zip(p.title_text()) {
+        Some((title, plain)) => {
+            let font = TextStyle::new(BODY_FONT, 700.0);
+            let title = col().shrink().min_w(0.0).children(bold(s, title, font, t));
+            super::picture::with_caret(s, pane, fold, &key, (title, &plain), t)
+        }
+        None => super::picture::untitled(s, pane, fold, &key, p.alt.as_deref(), t),
+    };
+    let image =
+        (!s.is_folded(fold, pane)).then(|| preview(s, format!("{key}-image"), &p.preview, t));
+    col().key(key).gap(z(3.2)).child(line).children(image)
+}
+
 fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
     match b {
         BlockRow::Actions(list) => row()
@@ -294,17 +315,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             t,
         )),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
-        BlockRow::Image {
-            preview: p, title, ..
-        } => col()
-            .key(key.clone())
-            .gap(z(3.2))
-            .children(
-                title
-                    .iter()
-                    .flat_map(|title| bold(s, title, TextStyle::new(BODY_FONT, 700.0), t)),
-            )
-            .child(preview(s, format!("{key}-image"), p, t)),
+        BlockRow::Image { .. } => unreachable!("`blocks` draws images: it names their fold"),
         BlockRow::Context(items) => {
             let mut r = row().key(key).gap(z(6.4)).center_y().w_full().min_w(0.0);
             for item in items {

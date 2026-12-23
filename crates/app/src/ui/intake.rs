@@ -1,5 +1,6 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
+use super::folds::row_fold;
 use super::motion::Motion;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
@@ -34,7 +35,7 @@ impl State {
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id);
             self.drop_new_message();
-            self.saved_glide = None;
+            self.saved_glide.clear();
             // An edit, menu or confirm belongs to the conversation it was opened in.
             self.editing = None;
             self.edit_glide = None;
@@ -76,6 +77,8 @@ impl State {
                 self.show_status_modal();
             }
         }
+        self.take_fold_all(&view);
+        self.take_gif_open(&view);
         self.apply_cleared(&view);
         self.ac_view_taken(&view);
         self.view_swapped(&view);
@@ -399,8 +402,12 @@ impl State {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
+        let gifs_id = self.gif_list_id();
         let before_view = self.view.clone();
+        let fold_seq = self.fold_seq;
         self.refresh();
+        super::sidebar::keep_focus(&before_view, &self.view, tx);
+        let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -410,17 +417,22 @@ impl State {
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
         let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
         // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
         // line, band and height; the same rows loading or a channel opening stay instant.
         let saved = saved_toggled(&before_view, &self.view);
         if let Some((ts, _)) = &saved {
-            self.saved_glide = Some(ts.clone());
+            self.saved_glide = HashSet::from([ts.clone()]);
         }
         for below in saved.iter().flat_map(|(_, below)| below) {
             // The rows below stay where they are on screen (a list at its bottom stays there):
             // the toggled row grows or shrinks upwards.
             tx.keep_on_screen(below.clone());
         }
+        let folded_all = match self.view.fold_all.clone() {
+            Some(all) if self.fold_seq != fold_seq => self.ease_fold_all(&all.channel, tx),
+            _ => false,
+        };
         // A bookmarks bar that lands late takes its room from the top of the list: the list
         // scrolls by the bar's height in the same frame, so the rows stay where they show.
         let bar = bookmarks_bar_change(&before_view, &self.view);
@@ -441,12 +453,51 @@ impl State {
             // Nothing may ease under the rows: the whole commit lands at once.
             tx.instant();
         } else if ((always_swap || swapped) && status_fades(tx))
+            || folded
+            || folded_all
             || self.modal_kinds() != modals
             || list_swapped
+            || gifs_swapped
             || saved.is_some()
         {
             tx.animated();
         }
+    }
+
+    /// A section collapsed or expanded: its rows fold, and its caret turns. A closing one keeps
+    /// its rows while it moves. In one that stays collapsed, a row that starts or stops being
+    /// kept eases by itself, unless the data is only now loading.
+    fn fold_sections(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        let after = self.view.clone();
+        let mut folded = false;
+        if before.team_id != after.team_id {
+            return folded;
+        }
+        let loaded = before.status != Status::Loading && after.status != Status::Loading;
+        for b in &before.sections {
+            let Some(a) = after.sections.iter().find(|a| a.id == b.id) else {
+                continue;
+            };
+            if a.collapsed != b.collapsed {
+                folded = true;
+                self.fold_turns(&a.id, tx);
+            } else if a.collapsed && loaded && !Motion::reduced() {
+                let was: HashMap<&str, bool> = b
+                    .rows
+                    .iter()
+                    .map(|r| (r.id.as_str(), r.collapsed_hidden))
+                    .collect();
+                for r in &a.rows {
+                    if was
+                        .get(r.id.as_str())
+                        .is_some_and(|h| *h != r.collapsed_hidden)
+                    {
+                        self.fold_flips(&row_fold(&a.id, &r.id), tx);
+                    }
+                }
+            }
+        }
+        folded
     }
 
     /// Takes the latest published view from `Core`.

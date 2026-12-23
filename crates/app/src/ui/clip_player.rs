@@ -439,6 +439,17 @@ impl State {
         }
     }
 
+    /// A playing video that `/collapse` just folded away with its conversation's pictures pauses.
+    pub(super) fn pause_collapsed_clip(&mut self) {
+        let Some(p) = self.clips.playing.as_ref() else {
+            return;
+        };
+        let fold = fold_key(&p.at.key.ts, &p.at.key.file_id);
+        if p.kind == ClipKind::Video && self.is_folded(&fold, p.at.pane) {
+            self.pause_folded_clip(&fold);
+        }
+    }
+
     /// Moves clip `key` to `seconds`, within its length; it need not be the one playing.
     pub fn seek_clip(&mut self, pane: Pane, key: &ClipKey, seconds: f64) {
         let length = pane_info(&self.view, pane)

@@ -88,6 +88,7 @@ fn publish(rt: &mut Runtime<State>, edit: impl FnOnce(&mut slack_core::ViewState
 fn strip(files: Vec<PendingFileRow>, can_send_files: bool) -> PendingStrip {
     PendingStrip {
         files,
+        gifs: Vec::new(),
         sending: false,
         can_send_files,
     }

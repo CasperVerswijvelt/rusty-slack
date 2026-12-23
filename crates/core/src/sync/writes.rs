@@ -2,10 +2,12 @@
 
 use super::VIEWED_DELAY;
 use super::serve::Ctx;
-use super::uploads;
 use super::users::records;
+use super::{gifs, uploads};
 use crate::compose::{Outgoing, new_client_msg_id, rich_values};
+use crate::custom_emoji::CustomEmoji;
 use crate::drafts::{self, composer_key};
+use crate::emoji_names::send_name;
 use crate::model::RichSend;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
@@ -19,7 +21,7 @@ pub(super) fn now_ts() -> String {
 }
 
 /// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
-/// composer's pending files, or alone.
+/// composer's pending files or GIFs, or alone.
 pub(super) fn send_composer<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -27,7 +29,9 @@ pub(super) fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
-    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast) {
+    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
+        && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
+    {
         send_outgoing(ctx, channel, thread_ts, out, broadcast)
     }
 }
@@ -47,10 +51,19 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
         .lock()
         .unwrap()
         .generation(&composer_key(&channel, thread_ts.as_deref()));
-    send_local(ctx, channel, thread_ts, out, broadcast, Some(draft))
+    send_local(
+        ctx,
+        channel,
+        thread_ts,
+        out,
+        broadcast,
+        Some(draft),
+        Vec::new(),
+    )
 }
 
 /// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
+/// With `gifs` (of a document send) the text may be blank.
 pub(super) fn send_local<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -58,18 +71,25 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
     draft: Option<u64>,
+    gifs: Vec<slack_api::Gif>,
 ) {
-    let Some(text) = out.wire_text() else {
+    let emoji = ctx.model.lock().unwrap().emoji.clone();
+    let text = out.wire_text(&emoji);
+    if text.is_none() && gifs.is_empty() {
         return;
-    };
+    }
     let rich = out.doc().map(|doc| RichSend {
-        blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+        blocks: match text {
+            Some(_) => doc.to_blocks(&emoji),
+            None => Vec::new(),
+        },
+        gifs,
         client_msg_id: new_client_msg_id(),
     });
     let id = ctx.model.lock().unwrap().add_local(
         channel,
         thread_ts,
-        text,
+        text.unwrap_or_default(),
         broadcast,
         now_ts(),
         draft,
@@ -95,30 +115,30 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.draft,
                 l.rich
                     .as_ref()
-                    .map(|r| (r.blocks.clone(), r.client_msg_id.clone())),
+                    .map(|r| (r.blocks.clone(), r.gifs.clone(), r.client_msg_id.clone())),
             )
         })
     }) else {
         return;
     };
+    let thread = thread_ts.as_deref();
     let r = match &rich {
-        Some((blocks, client_msg_id)) => ctx
-            .source
-            .post_blocks(
-                &channel,
-                blocks,
-                client_msg_id,
-                thread_ts.as_deref(),
-                broadcast,
-            )
-            .await
-            .map(|p| slack_api::Message {
-                ts: p.ts,
-                ..p.message
-            }),
+        Some((blocks, gifs, client_msg_id)) => if gifs.is_empty() {
+            ctx.source
+                .post_blocks(&channel, blocks, client_msg_id, thread, broadcast)
+                .await
+        } else {
+            ctx.source
+                .post_gifs(&channel, blocks, gifs, client_msg_id, thread, broadcast)
+                .await
+        }
+        .map(|p| slack_api::Message {
+            ts: p.ts,
+            ..p.message
+        }),
         None => {
             ctx.source
-                .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
+                .post_message(&channel, &text, thread, broadcast)
                 .await
         }
     };
@@ -155,7 +175,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
-    if let Some((blocks, _)) = rich.filter(|_| rec.rich_text.is_empty()) {
+    if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
     }
     let parent = ctx.model.lock().unwrap().posted(id, rec.clone());
@@ -183,10 +203,10 @@ pub(super) fn edit<S: SlackSource + 'static>(
     ts: String,
     out: Outgoing,
 ) {
-    let Some(text) = out.wire_text() else {
+    let emoji = ctx.model.lock().unwrap().emoji.clone();
+    let Some(text) = out.wire_text(&emoji) else {
         return;
     };
-    let emoji = ctx.model.lock().unwrap().emoji.clone();
     let blocks = out.doc().map(|d| d.to_blocks(&emoji));
     let rich = blocks.as_deref().map(rich_values).unwrap_or_default();
     let typed = out.doc().cloned();
@@ -280,18 +300,26 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
     ts: String,
     name: String,
 ) {
-    let (me, add) = {
+    // `name` goes to Slack; `local` is how the message spells the same emoji.
+    let (me, add, name, local) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(me) = m.self_id.clone() else { return };
-        let Some(add) = m.find(&channel, &ts).map(|r| {
-            !r.reactions
+        let emoji = m.emoji.clone();
+        let name = send_name(&name, &emoji);
+        let Some((add, local)) = m.find(&channel, &ts).map(|r| {
+            let local = spelled(&r.reactions, &name, &me, &emoji);
+            let mine = r
+                .reactions
                 .iter()
-                .any(|r| r.name == name && r.users.contains(&me))
+                .any(|r| r.name == local && r.users.contains(&me));
+            (!mine, local)
         }) else {
             return;
         };
-        m.update(&channel, &ts, |r| toggle(&mut r.reactions, &name, &me, add));
-        (me, add)
+        m.update(&channel, &ts, |r| {
+            toggle(&mut r.reactions, &local, &me, add)
+        });
+        (me, add, name, local)
     };
     ctx.publish();
     let ctx = ctx.clone();
@@ -314,9 +342,9 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                     let listed = r
                         .reactions
                         .iter()
-                        .any(|x| x.name == name && x.users.contains(&me));
+                        .any(|x| x.name == local && x.users.contains(&me));
                     if listed == add {
-                        toggle(&mut r.reactions, &name, &me, !add);
+                        toggle(&mut r.reactions, &local, &me, !add);
                     }
                 });
                 drop(m);
@@ -324,6 +352,26 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
             }
         }
     });
+}
+
+/// The name of the reaction that is emoji `name`, one with `user` first: an event or a stored
+/// row may carry an alias. None yet: the name to send.
+pub(crate) fn spelled(
+    reactions: &[ReactionRecord],
+    name: &str,
+    user: &str,
+    custom: &CustomEmoji,
+) -> String {
+    let name = send_name(name, custom);
+    let same = || {
+        reactions
+            .iter()
+            .filter(|r| send_name(&r.name, custom) == name)
+    };
+    let found = same()
+        .find(|r| r.users.iter().any(|u| u == user))
+        .or_else(|| same().next());
+    found.map_or(name, |r| r.name.clone())
 }
 
 /// Adds (`add`) or removes `me` from reaction `name`; a reaction nobody has left goes away.

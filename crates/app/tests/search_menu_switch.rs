@@ -6,7 +6,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Status, ViewKind};
 use std::sync::Arc;
-use support::{focused_key, has_key, launch, press, settle, type_text, wait};
+use support::{focused_key, has_key, launch, press, settle, type_text, wait, wait_sent};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -143,10 +143,7 @@ fn send_own(rt: &mut Runtime<State>) -> String {
     wait(rt, "messages", |s| !s.view_state().messages.is_empty());
     type_text(rt, "mine");
     press(rt, Key::Enter, Mods::NONE);
-    wait(rt, "it", |s| {
-        s.view_state().messages.last().is_some_and(|m| m.is_own)
-    });
-    rt.state.view_state().messages.last().unwrap().ts.clone()
+    wait_sent(rt, "mine", |s| &s.view_state().messages)
 }
 
 #[test]

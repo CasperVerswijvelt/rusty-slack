@@ -485,6 +485,17 @@ pub const PICKER_FOOTER_H: f32 = z(48.0);
 /// Footer emoji: 16 (20 at 100%).
 pub const PICKER_FOOTER_EMOJI: f32 = z(16.0);
 
+// GIF picker ("GIF picker"): the emoji picker's popover with the Emoji | GIFs row on top.
+pub const PICKER_KIND_H: f32 = z(40.0);
+pub const PICKER_KIND_FONT: f32 = z(12.0);
+pub const PICKER_KIND_ICON: f32 = z(16.0);
+pub const PICKER_KIND_GAP: f32 = z(6.4);
+pub const GIF_PICKER_PAD: f32 = z(9.6);
+pub const GIF_TILE_H: f32 = z(80.0);
+pub const GIF_TILE_GAP: f32 = z(9.6);
+pub const GIF_TILE_RADIUS: f32 = z(6.4);
+pub const GIF_TILE_HOVER_OPACITY: f32 = 0.7;
+
 /// Opacity of a pending (sending) message row (derived: Slack dims it by about half).
 pub const PENDING_OPACITY: f32 = 0.5;
 

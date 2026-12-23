@@ -586,7 +586,7 @@ pub enum Command {
     DiscardPending {
         key: String,
     },
-    /// Drops a pending file, cancelling its upload. Ignored while its message is being posted.
+    /// Drops a pending GIF or file, cancelling its upload. Ignored while its message is being posted.
     RemovePending {
         key: String,
         local_id: u64,
@@ -595,6 +595,19 @@ pub enum Command {
     RetryPending {
         key: String,
         local_id: u64,
+    },
+    /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
+    /// blank: [`ViewState::gifs`].
+    SearchGifs {
+        query: String,
+    },
+    /// The GIF picker closed: a search that has not answered is dropped.
+    StopGifSearch,
+    /// Adds a GIF of the picker to composer `key` ([`composer_key`], not the New message
+    /// pane's), sent with its next [`Command::Send`]; refused with a toast next to files.
+    AttachGif {
+        key: String,
+        tile: crate::gifs::GifTile,
     },
     /// A composer's people search (`@` query, sent when [`crate::autocomplete::Autocomplete`]
     /// asks): edge `users/search` in `channel`. The answer, whose `composer` and `seq` are

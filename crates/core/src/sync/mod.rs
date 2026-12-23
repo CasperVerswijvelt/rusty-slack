@@ -11,6 +11,7 @@ mod details;
 mod dnd;
 mod files;
 mod full;
+mod gifs;
 mod history;
 mod later;
 mod launch;
@@ -75,7 +76,7 @@ pub(crate) use uploads::{file_event, local_media};
 pub(crate) use users::{
     authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
 };
-pub(crate) use writes::toggle;
+pub(crate) use writes::{spelled, toggle};
 
 /// Messages fetched and shown per conversation.
 pub(crate) const HISTORY_LIMIT: usize = 100;
@@ -273,6 +274,15 @@ pub struct ViewState {
     pub autocomplete: Arc<crate::autocomplete::AcData>,
     /// The answer to the last [`Command::AutocompleteSearch`].
     pub autocomplete_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
+    /// The last `/collapse` or `/expand`: the app folds or opens every picture of its
+    /// conversation once per new `seq`.
+    pub fold_all: Option<crate::image_fold::FoldAll>,
+    /// What the GIF picker shows; `None` before the first [`Command::SearchGifs`].
+    pub gifs: Option<Arc<crate::gifs::GifResults>>,
+    /// The workspace has the GIF picker on: the app offers it only then.
+    pub gifs_allowed: bool,
+    /// The last `/gif`: the app opens the picker once per new `seq`.
+    pub gif_open: Option<crate::gifs::GifOpen>,
     /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
     pub scheduled_count: usize,
     /// Scheduled messages in the selected conversation.

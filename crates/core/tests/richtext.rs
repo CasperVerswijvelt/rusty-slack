@@ -324,11 +324,25 @@ fn doc_to_blocks_emoji_standard_custom_and_tone() {
     let expected = rich(json!([section(json!([
         {"type": "emoji", "name": "smile", "unicode": "1f604"},
         {"type": "emoji", "name": "wave", "unicode": "1f44b-1f3fc"},
-        {"type": "emoji", "name": "thumbsup", "unicode": "1f44d"},
+        {"type": "emoji", "name": "+1", "unicode": "1f44d"},
         {"type": "emoji", "name": "partyparrot"},
         {"type": "emoji", "name": "nosuchemoji", "skin_tone": 2},
     ]))]));
     assert_eq!(blocks_json(&d, &custom), expected);
+}
+
+/// An edit keeps both tones, through the draft text too.
+#[test]
+fn two_skin_tones_survive_an_edit() {
+    let raw = rich(json!([section(json!([
+        {"type": "emoji", "name": "handshake",
+         "unicode": "1faf1-1f3fb-200d-1faf2-1f3fc"},
+    ]))]));
+    let loaded = Doc::from_blocks(&parse_blocks(raw.clone()));
+    let d = Doc::from_draft(&loaded.to_draft());
+    assert_eq!(d, loaded);
+    assert_eq!(d.to_mrkdwn(), ":handshake::skin-tone-2::skin-tone-3:");
+    assert_eq!(blocks_json(&d, &Default::default()), raw);
 }
 
 #[test]

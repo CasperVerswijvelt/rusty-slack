@@ -186,7 +186,8 @@ async fn schedule<S: SlackSource + 'static>(
     out: Outgoing,
     post_at: i64,
 ) {
-    let Some(encoded) = out.wire_text() else {
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    let Some(encoded) = out.wire_text(&custom) else {
         return;
     };
     if let Err(why) = validate_custom(post_at, now_secs(), Purpose::Schedule) {
@@ -384,11 +385,12 @@ async fn edit<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, doc: crate
     if doc.is_empty() {
         return;
     }
-    let blocks = {
+    let (text, blocks) = {
         let mut m = ctx.model.lock().unwrap();
         m.scheduled.edit_reached(&id, EditOutcome::Saving);
         m.views.touch();
-        doc.to_blocks(&m.emoji)
+        let text = doc.with_slack_names(&m.emoji).to_mrkdwn();
+        (text, doc.to_blocks(&m.emoji))
     };
     // Refused as an attempt that failed, so the editor keeps the text and stops saving.
     let Some(thread) = thread else {
@@ -401,7 +403,7 @@ async fn edit<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: String, doc: crate
     };
     // At the same time, in the same thread.
     let mut want = old;
-    (want.text, want.blocks) = (doc.to_mrkdwn(), blocks);
+    (want.text, want.blocks) = (text, blocks);
     replace(ctx, &id, want, thread, true).await;
 }
 

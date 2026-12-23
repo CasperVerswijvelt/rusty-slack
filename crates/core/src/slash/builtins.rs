@@ -18,6 +18,9 @@ pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
         "me" => SlashAction::Me(text),
         "shrug" => SlashAction::PostDoc(shrug(args)),
         "status" => status(&text),
+        "collapse" => SlashAction::FoldAll(true),
+        "expand" => SlashAction::FoldAll(false),
+        "gif" if ctx.runs_gif => SlashAction::OpenGifs(text),
         "away" => SlashAction::Presence(if ctx.self_away {
             PresenceChange::Auto
         } else {
@@ -77,8 +80,18 @@ fn status(text: &str) -> SlashAction {
                     .chars()
                     .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+')) =>
         {
+            let (mut emoji, mut rest) = (name.to_string(), rest);
+            // Its skin tones follow as `:skin-tone-N:`.
+            while let Some((tone, after)) = rest
+                .strip_prefix(":skin-tone-")
+                .and_then(|t| t.split_once(':'))
+                .filter(|(tone, _)| matches!(*tone, "2" | "3" | "4" | "5" | "6"))
+            {
+                emoji = format!("{emoji}::skin-tone-{tone}");
+                rest = after;
+            }
             SlashAction::SetStatus {
-                emoji: name.into(),
+                emoji,
                 text: rest.trim().into(),
             }
         }
