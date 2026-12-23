@@ -62,6 +62,7 @@ impl DemoSource {
             is_open: Vec::new(),
             muted: self.notify.muted(),
             channel_sort: None,
+            sidebar_behavior: None,
             enterprise_id: None,
             notify_prefs: self.notify.prefs(),
         };

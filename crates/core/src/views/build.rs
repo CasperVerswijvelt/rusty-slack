@@ -118,7 +118,8 @@ impl Model {
 
     /// Unread for the sidebar: unread and not muted, or mentioned. A closed DM never is.
     fn draws_unread(&self, c: &slack_store::ConversationRecord) -> bool {
-        ((c.unread && !self.is_muted(&c.id)) || c.mentions > 0) && !self.closed_away(&c.id)
+        crate::view_sidebar::draws_unread(c.unread, self.is_muted(&c.id), c.mentions)
+            && !self.closed_away(&c.id)
     }
 
     /// The sidebar's top group.

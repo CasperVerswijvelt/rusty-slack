@@ -55,6 +55,22 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             drop(super::mute::set_muted(ctx, &channel, muted));
             return;
         }
+        Command::Unmute { channel } => {
+            let (muted, temporarily) = {
+                let m = ctx.model.lock().unwrap();
+                let now = crate::saved::now_secs();
+                let temporarily = m.notify.temp_muted_until(&channel, now).is_some();
+                (m.is_muted(&channel), temporarily)
+            };
+            if muted {
+                drop(super::mute::set_muted(ctx, &channel, false));
+            }
+            if temporarily {
+                let mute = crate::TempMuteFor::At(0);
+                handle(ctx, Command::TempMute { channel, mute });
+            }
+            return;
+        }
         Command::SetChannelLevel { channel, level } => {
             // Mobile follows desktop unless it was set to something else (`cannot_sync`).
             let sync = ctx

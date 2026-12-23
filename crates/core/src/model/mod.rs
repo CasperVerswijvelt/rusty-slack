@@ -21,7 +21,7 @@ use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
 use crate::view::{ChannelRow, RowContext, SendState, ThreadView, broadcast_label, title, ts_num};
-use crate::view_sidebar::{SidebarLayout, channel_row, hidden_when_collapsed, sidebar};
+use crate::view_sidebar::{SidebarLayout, channel_row, out_of_sight, sidebar};
 use crate::window::Window;
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
@@ -131,6 +131,8 @@ pub(crate) struct Model {
     pub closed: crate::sync::ClosedDms,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
+    /// What the layout's filters come from.
+    pub(crate) filters: crate::sync::FilterChoices,
     /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.
     pub sort_gen: u64,
     /// The shown toast (P1).

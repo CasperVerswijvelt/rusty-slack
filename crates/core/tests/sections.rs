@@ -75,6 +75,7 @@ fn layout(sections: Vec<SectionRecord>, sort: Sort) -> SidebarLayout {
         sections: Some(sections),
         sort,
         collapsed: HashSet::new(),
+        ..SidebarLayout::default()
     }
 }
 
@@ -295,14 +296,16 @@ fn collapsed_section_keeps_unread_selected_and_mentions() {
     let hidden: Vec<_> = s[0]
         .rows
         .iter()
-        .map(|r| (r.id.as_str(), r.collapsed_hidden))
+        .map(|r| {
+            let hidden = out_of_sight(r, Some("C2"), true, Show::All, false);
+            (r.id.as_str(), hidden)
+        })
         .collect();
     assert_eq!(
         hidden,
         [("C1", false), ("C2", false), ("C3", false), ("C4", true)],
         "every row stays in the data"
     );
-    assert!(!s[1].rows[0].collapsed_hidden);
 }
 
 #[test]
@@ -461,6 +464,7 @@ impl SlackSource for Fake {
             is_open: vec!["D1".into()],
             muted: Default::default(),
             channel_sort: self.channel_sort.clone(),
+            sidebar_behavior: None,
             enterprise_id: None,
             notify_prefs: Default::default(),
         })
@@ -703,7 +707,7 @@ async fn collapse_survives_restart() {
     let (core, v) = ready(Store::open(&path).unwrap(), Fake::default()).await;
     assert_eq!(v.sections[0].id, "CH");
     assert!(v.sections[0].collapsed);
-    assert!(v.sections[0].rows.iter().all(|r| r.collapsed_hidden));
+    assert!(v.sections[0].rows.iter().all(|r| r.out_of_sight));
     drop(core);
     let _ = std::fs::remove_file(&path);
 }

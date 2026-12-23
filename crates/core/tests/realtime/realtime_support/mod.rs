@@ -235,6 +235,27 @@ impl SlackSource for Fake {
         list_open(&self.boot, id, true);
         Ok(id.into())
     }
+    async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
+        self.call(format!("prefs {name} {value}"));
+        Ok(())
+    }
+    async fn prefs_set_many(
+        &self,
+        prefs: &serde_json::Map<String, serde_json::Value>,
+    ) -> slack_api::Result<()> {
+        self.call(format!("prefs {prefs:?}"));
+        Ok(())
+    }
+    async fn prefs_set_notification(
+        &self,
+        name: &str,
+        value: &str,
+        _: &slack_api::NotifyTarget,
+        _: bool,
+    ) -> slack_api::Result<()> {
+        self.call(format!("notify {name} {value}"));
+        Ok(())
+    }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
@@ -403,6 +424,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         is_open: vec!["D1".into(), "G1".into()],
         muted: Default::default(),
         channel_sort: None,
+        sidebar_behavior: None,
         enterprise_id: None,
         notify_prefs: Default::default(),
         ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],

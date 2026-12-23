@@ -7,3 +7,4 @@ mod close_dm;
 mod connection;
 mod messages;
 mod presence;
+mod sidebar_filter;

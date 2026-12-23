@@ -33,6 +33,8 @@ mod recording;
 mod reread;
 mod scheduled;
 mod sections;
+mod sidebar_filter;
+pub(crate) use sidebar_filter::FilterChoices;
 mod serve;
 mod share;
 pub(crate) mod slash;
@@ -84,7 +86,7 @@ pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -170,6 +172,10 @@ pub struct ViewState {
     pub sections_editable: bool,
     /// The sidebar's row order (`channel_sort`).
     pub sort: crate::view_sidebar::Sort,
+    /// The whole sidebar's filter.
+    pub show: crate::view_sidebar::Show,
+    /// Muted conversations without a mention are not drawn.
+    pub hide_muted: bool,
     pub selected: Option<String>,
     /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
@@ -440,6 +446,8 @@ struct Shared {
     /// [`ViewState::recordings_sent`]. Here, not in the model: a core with no session or
     /// signed out answers too. A leaf lock.
     recordings_sent: Mutex<SeqList<RecordingOutcome>>,
+    /// Behind [`Core::bell`]; unset without a session.
+    bells: OnceLock<Box<sidebar_filter::Bells>>,
 }
 
 impl Shared {
@@ -498,6 +506,7 @@ impl Core {
             signed_out: AtomicBool::new(false),
             pending_loads: AtomicU32::new(0),
             recordings_sent: Mutex::default(),
+            bells: OnceLock::new(),
         });
         (Core { shared, tx }, rx)
     }
@@ -508,6 +517,12 @@ impl Core {
     /// failed (`--snap --settle` waits for it). Read without a publish.
     pub fn pending_loads(&self) -> u32 {
         self.shared.pending_loads.load(Ordering::SeqCst)
+    }
+
+    /// The bell of any conversation, as the header's, without a publish; `None` without a
+    /// session.
+    pub fn bell(&self, channel: &str) -> Option<crate::ChannelBell> {
+        self.shared.bells.get()?(channel)
     }
 
     /// The latest published state. Cheap: clones an `Arc`.

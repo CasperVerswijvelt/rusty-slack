@@ -115,7 +115,7 @@ Snaps through the scenes harness: row menu (channel, DM), Manage menu, unreads o
 Merge origin/main, review to A- or better, delete this file, decisions log lines (D1, D2, D7, D8), README, land by the contract, CI once.
 
 - [x] T1
-- [ ] T2
+- [x] T2
 - [ ] T3
 - [ ] T4
 - [ ] Review

@@ -8,7 +8,7 @@ use super::{Command, FlushTicket, Shared, Status};
 use super::{
     ac, activity, back, bookmarks, channels, closed_dms, details, dialogs, dnd, files, gifs,
     interact, later, link_open, notify, options, outgoing, pins, profile, read_marks, recording,
-    reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
+    reread, scheduled, sections, share, sidebar_filter, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -172,12 +172,12 @@ impl<S> Ctx<S> {
         tz: Tz,
     ) -> Arc<Self>
     where
-        S: SlackSource,
+        S: SlackSource + 'static,
     {
         // `None` in memory (demo, a cache file that could not be opened).
         shared.unsaved.set_path(store.path());
         model.uses.on = source.app_actions();
-        Arc::new(Ctx {
+        let ctx = Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),
             model: Mutex::new(model),
@@ -198,7 +198,9 @@ impl<S> Ctx<S> {
             gateway: Mutex::default(),
             user_refresh: UserRefresh::default(),
             status_wake: tokio::sync::Notify::new(),
-        })
+        });
+        sidebar_filter::serve_bells(&ctx);
+        ctx
     }
 
     /// Queues `frame` for the live connection; false without one.
@@ -420,6 +422,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::Archive { .. } => details::handle(&ctx, cmd),
             Command::SetChannelLevel { .. }
             | Command::SetMuted { .. }
+            | Command::Unmute { .. }
             | Command::TempMute { .. }
             | Command::SetGlobalLevel(_)
             | Command::SetKeywords { .. }
@@ -607,6 +610,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::SetAllCollapsed(collapsed) => sections::set_all_collapsed(&ctx, collapsed),
             Command::SetSort(sort) => sections::set_sort(&ctx, sort),
+            Command::SetSidebarShow { .. }
+            | Command::SetSectionShow { .. }
+            | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

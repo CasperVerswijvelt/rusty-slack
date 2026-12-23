@@ -78,6 +78,7 @@ impl SlackSource for Fake {
             is_open: vec![],
             muted: Default::default(),
             channel_sort: None,
+            sidebar_behavior: None,
             enterprise_id: None,
             notify_prefs: Default::default(),
         })

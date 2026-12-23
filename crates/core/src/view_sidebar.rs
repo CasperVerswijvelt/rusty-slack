@@ -4,7 +4,7 @@ use crate::media::MediaKey;
 use crate::mrkdwn::NameLookup;
 use crate::view::{ChannelKind, ChannelRow, SidebarSection, conversation_name, is_general, ts_key};
 use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// How rows inside a section are ordered: Slack's `channel_sort` pref (D3).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,6 +32,61 @@ impl Sort {
             Sort::Recent => "recent",
         }
     }
+}
+
+/// Which conversations the sidebar, or one section of it, draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Show {
+    #[default]
+    All,
+    /// Those [`draws_unread`] marks.
+    Unreads,
+    /// Those with a badge; an unread DM or group DM counts.
+    Mentions,
+}
+
+impl Show {
+    /// The value the cache keeps.
+    pub(crate) fn pref(self) -> &'static str {
+        match self {
+            Show::All => "all",
+            Show::Unreads => "unreads",
+            Show::Mentions => "mentions",
+        }
+    }
+
+    pub(crate) fn from_pref(value: &str) -> Option<Show> {
+        [Show::All, Show::Unreads, Show::Mentions]
+            .into_iter()
+            .find(|s| s.pref() == value)
+    }
+}
+
+/// Unread for the sidebar, bold or with a badge: unread and not muted, or mentioned.
+pub(crate) fn draws_unread(unread: bool, muted: bool, mentions: u32) -> bool {
+    (unread && !muted) || mentions > 0
+}
+
+/// Whether row `r` of a section is not drawn: a collapsed section keeps only the unread ones,
+/// `show` only those that match it, and `hide_muted` drops muted ones without a mention. The
+/// open conversation is always drawn.
+pub fn out_of_sight(
+    r: &ChannelRow,
+    selected: Option<&str>,
+    collapsed: bool,
+    show: Show,
+    hide_muted: bool,
+) -> bool {
+    if selected == Some(&*r.id) {
+        return false;
+    }
+    let unread = draws_unread(r.unread, r.muted, r.mentions);
+    let matches = match show {
+        Show::All => true,
+        Show::Unreads => unread,
+        Show::Mentions => r.mentions > 0 || (unread && !r.kind.is_channel()),
+    };
+    !matches || (collapsed && !unread) || (hide_muted && r.muted && r.mentions == 0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +126,13 @@ pub struct SidebarLayout {
     pub sort: Sort,
     /// Collapsed section ids (client-local, D2).
     pub collapsed: HashSet<String>,
+    /// The whole sidebar's filter in force: the user's choice, else Slack's.
+    pub show: Show,
+    /// The sections with a filter of their own, by id.
+    pub section_show: BTreeMap<String, Show>,
+    pub hide_muted: bool,
+    /// The Starred section shows all: part of Slack's choice, until the user makes one.
+    pub starred_all: bool,
 }
 
 /// One section being filled.
@@ -82,8 +144,8 @@ struct Slot<'a> {
     convs: Vec<&'a ConversationRecord>,
 }
 
-/// The sidebar's sections in order. Every row is kept (a collapsed section marks rows
-/// [`ChannelRow::collapsed_hidden`]); a conversation in `hidden` is left out unless it is
+/// The sidebar's sections in order. Every row is kept ([`ChannelRow::out_of_sight`] is set
+/// later, where mute is known); a conversation in `hidden` is left out unless it is
 /// `selected`. Empty built-in and other sections are left out, empty custom ones stay.
 pub fn sidebar(
     convs: &[ConversationRecord],
@@ -161,16 +223,11 @@ pub fn sidebar(
     slots
         .into_iter()
         .filter(|s| s.kind == SectionKind::Custom || !s.convs.is_empty())
-        .map(|s| section(s, layout, selected, names))
+        .map(|s| section(s, layout, names))
         .collect()
 }
 
-fn section(
-    slot: Slot,
-    layout: &SidebarLayout,
-    selected: Option<&str>,
-    names: &impl NameLookup,
-) -> SidebarSection {
+fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> SidebarSection {
     let sort = match slot.kind {
         // Slack sorts direct messages by recent activity whatever the pref (D3).
         SectionKind::DirectMessages => Sort::Recent,
@@ -191,12 +248,18 @@ fn section(
         .into_iter()
         .map(|(mut r, _)| {
             r.starred = starred;
-            r.collapsed_hidden = collapsed && hidden_when_collapsed(&r, selected);
             r
         })
         .collect();
     let custom = slot.kind == SectionKind::Custom;
+    let show = layout
+        .section_show
+        .get(slot.id)
+        .copied()
+        .or((starred && layout.starred_all).then_some(Show::All));
     SidebarSection {
+        show,
+        effective_show: show.unwrap_or(layout.show),
         title: title(&slot),
         rows,
         id: slot.id.to_owned(),
@@ -297,7 +360,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         member_count: 0,
         muted: false,
         presence: None,
-        collapsed_hidden: false,
+        out_of_sight: false,
         starred: false,
         status: None,
         a11y_label: String::new(),

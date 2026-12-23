@@ -535,12 +535,10 @@ impl State {
                 let was: HashMap<&str, bool> = b
                     .rows
                     .iter()
-                    .map(|r| (r.id.as_str(), r.collapsed_hidden))
+                    .map(|r| (r.id.as_str(), r.out_of_sight))
                     .collect();
                 for r in &a.rows {
-                    if was
-                        .get(r.id.as_str())
-                        .is_some_and(|h| *h != r.collapsed_hidden)
+                    if was.get(r.id.as_str()).is_some_and(|h| *h != r.out_of_sight)
                         && !self.held_in_run(&a.id, &r.id)
                     {
                         self.fold_flips(&row_fold(&a.id, &r.id), tx);

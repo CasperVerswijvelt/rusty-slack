@@ -205,6 +205,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if let Some(ids) = muted {
         ctx.store.lock().unwrap().replace_muted(&ids)?;
     }
+    super::sidebar_filter::boot(ctx, boot.sidebar_behavior.as_deref());
     super::sections::apply(ctx, sections, boot.channel_sort.as_deref(), sort_gen)?;
     ctx.spawn_pending(super::sections::refresh_starred(ctx.clone()));
     presence::subscribe(ctx);

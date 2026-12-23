@@ -234,7 +234,7 @@ fn a_section_that_starts_shut_builds_no_rows_and_requests_no_images() {
         for i in 0..50 {
             row.id = format!("DSHUT{i}");
             row.avatar = Some(MediaKey(format!("demo:shut-{i}")));
-            row.collapsed_hidden = true;
+            row.out_of_sight = true;
             sec.rows.push(row.clone());
         }
     });
@@ -260,7 +260,7 @@ fn switching_workspace_folds_nothing() {
             sec.id = "channels".into();
             sec.collapsed = shut;
             for r in &mut sec.rows {
-                r.collapsed_hidden = shut && !r.unread && r.mentions == 0;
+                r.out_of_sight = shut && !r.unread && r.mentions == 0;
             }
         });
     }

@@ -35,7 +35,7 @@ impl ViewState {
             .sections
             .iter()
             .flat_map(|s| &s.rows)
-            .filter(|r| !r.collapsed_hidden)
+            .filter(|r| !r.out_of_sight)
             .map(|r| NavTarget::Conversation(r.id.clone()));
         top.chain(rows).collect()
     }
@@ -288,7 +288,7 @@ mod tests {
             member_count: 0,
             muted: false,
             presence: None,
-            collapsed_hidden: hidden,
+            out_of_sight: hidden,
             starred: false,
             a11y_label: String::new(),
             status: None,
@@ -305,6 +305,8 @@ mod tests {
             id: id.into(),
             kind: SectionKind::Custom,
             collapsed,
+            show: None,
+            effective_show: Default::default(),
             can_rename: true,
             can_delete: true,
         }
@@ -318,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn next_row_skips_collapsed_hidden() {
+    fn next_row_skips_rows_out_of_sight() {
         let v = view(vec![
             section("A", false, vec![row("C1", false, 0, false)]),
             section(
