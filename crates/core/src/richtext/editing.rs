@@ -151,32 +151,33 @@ impl Doc {
     pub fn for_editing(mut self) -> Doc {
         let open = |line: &mut Vec<Inline>| {
             let original = normalize(line.drain(..));
-            let converted = normalize(original.iter().cloned().map(|i| match i {
-                Inline::Link {
-                    url,
-                    text: None,
-                    style,
-                } if find_url(&url) == Some(0..url.len()) => Inline::Text { text: url, style },
-                // A typed `www.` address, as Slack links it.
-                Inline::Link {
-                    url,
-                    text: Some(t),
-                    style,
-                } if url.strip_prefix("http://") == Some(t.as_str())
-                    && find_url(&t) == Some(0..t.len()) =>
-                {
-                    Inline::Text { text: t, style }
-                }
-                i => i,
-            }));
             // Sending must read the converted line back as the original: next to other text or
             // in code, an address is no longer found whole, so the link stays.
-            let sent = normalize(converted.iter().flat_map(typed_links));
-            *line = if sent == original {
-                converted
-            } else {
-                original
+            let convert = |www: bool| {
+                let converted = normalize(original.iter().cloned().map(|i| match i {
+                    Inline::Link {
+                        url,
+                        text: None,
+                        style,
+                    } if find_url(&url) == Some(0..url.len()) => Inline::Text { text: url, style },
+                    // A typed `www.` address, as Slack links it.
+                    Inline::Link {
+                        url,
+                        text: Some(t),
+                        style,
+                    } if www
+                        && url.strip_prefix("http://") == Some(t.as_str())
+                        && find_url(&t) == Some(0..t.len()) =>
+                    {
+                        Inline::Text { text: t, style }
+                    }
+                    i => i,
+                }));
+                (normalize(converted.iter().flat_map(typed_links)) == original).then_some(converted)
             };
+            // A `www.` link that would not be found again keeps no other address from opening.
+            let read = convert(true).or_else(|| convert(false));
+            *line = read.unwrap_or(original);
         };
         for b in &mut self.blocks {
             match b {

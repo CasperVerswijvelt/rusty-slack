@@ -89,3 +89,22 @@ fn edit_opens_the_addresses_beside_a_link_labelled_with_its_host() {
     let back = edit_doc(&[sent[0].clone()], "");
     assert_eq!(back, doc(vec![labelled, t(" and https://foo.com/a")]));
 }
+
+/// A `www.` link that sending would not find again stays a link; the others still open.
+#[test]
+fn edit_opens_the_addresses_beside_a_www_link_with_text_against_it() {
+    let www = Inline::Link {
+        url: "http://www.e.com".into(),
+        text: Some("www.e.com".into()),
+        style: Style::default(),
+    };
+    let bare = Inline::Link {
+        url: "https://foo.com/a".into(),
+        text: None,
+        style: Style::default(),
+    };
+    let sent = blocks_json(&doc(vec![www.clone(), t("'s docs: "), bare]));
+    let back = edit_doc(&[sent[0].clone()], "");
+    assert_eq!(back, doc(vec![www, t("'s docs: https://foo.com/a")]));
+    assert_eq!(blocks_json(&back), sent);
+}
