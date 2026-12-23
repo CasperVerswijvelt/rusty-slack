@@ -51,7 +51,7 @@ pub(super) struct NewMessage {
     chips: Vec<Chip>,
     /// The highlighted row of the dropdown.
     selected: usize,
-    /// The composer's text: dropped when the pane closes.
+    /// The composer's text: dropped when the pane closes. Empty from a Send on.
     pub(super) text: TextEdit,
     /// The document a Send waits with, until core has the conversation or gives up.
     sent: Option<Doc>,
@@ -76,6 +76,11 @@ impl NewMessage {
     pub(super) fn blur(&mut self) {
         self.to.focused = false;
         self.text.focused = false;
+    }
+
+    /// A Send waits for its conversation.
+    pub(super) fn sending(&self) -> bool {
+        self.sent.is_some()
     }
 
     /// Whether the Send button works.
@@ -113,10 +118,6 @@ impl State {
         }
         self.uncover_thread();
         if self.new_msg.is_none() {
-            // A pane closed while its Send waited comes back as it was.
-            self.new_msg = self.new_msg_stash.take();
-        }
-        if self.new_msg.is_none() {
             self.menu = None;
             self.picker = None;
             self.msg_focus = None;
@@ -127,14 +128,16 @@ impl State {
             if let Some(e) = &mut self.editing {
                 e.edit.focused = false;
             }
-            self.new_msg = Some(NewMessage {
+            // A pane closed while its Send waited comes back as it was.
+            let stashed = self.new_msg_stash.take();
+            self.new_msg = Some(stashed.unwrap_or_else(|| NewMessage {
                 to: TextEdit::default(),
                 chips: Vec::new(),
                 selected: 0,
                 text: richtext_edit::empty_edit(),
                 sent: None,
                 field_w: 0.0,
-            });
+            }));
         }
         tx.focus(TO_KEY, true);
     }
@@ -173,40 +176,48 @@ impl State {
         true
     }
 
-    /// Core ended the pane's Send. Sent: the pane goes, what was typed since into the
-    /// conversation's composer. Not sent: the pane keeps it all.
-    pub(super) fn new_message_taken(&mut self, view: &ViewState) {
-        let Some(o) = &view.new_message else {
-            return;
-        };
+    /// Core ended the pane's Send. Sent: the pane goes; returns the conversation and what was
+    /// typed since, for its composer ([`State::append_typed`]). Not sent: the pane stays, what
+    /// was sent back before what was typed since.
+    pub(super) fn new_message_taken(&mut self, view: &ViewState) -> Option<(String, Doc)> {
+        let o = view.new_message.as_ref()?;
         if o.seq <= self.new_msg_seq {
-            return;
+            return None;
         }
         self.new_msg_seq = o.seq;
         let Some(id) = &o.opened else {
             let ws = &mut **self;
-            let waiting = ws.new_msg.iter_mut().chain(&mut ws.new_msg_stash);
-            waiting.for_each(|n| n.sent = None);
-            return;
+            for n in ws.new_msg.iter_mut().chain(&mut ws.new_msg_stash) {
+                if let Some(sent) = n.sent.take() {
+                    let typed = richtext_edit::doc_from_edit(&n.text);
+                    let all = merge_restore_doc(&sent, &typed);
+                    let focused = n.text.focused;
+                    n.text = richtext_edit::edit_from_doc(&all, &view.pill_names);
+                    n.text.focused = focused;
+                }
+            }
+            return None;
         };
         let open = self.new_msg.take_if(|n| n.sent.is_some());
         let was_open = open.is_some();
-        let Some(n) = open.or_else(|| self.new_msg_stash.take()) else {
-            return;
-        };
-        let typed = richtext_edit::doc_from_edit(&n.text);
-        if n.sent.is_some_and(|sent| sent != typed) {
-            let e = self.composer_with(id, view);
-            let all = merge_restore_doc(&richtext_edit::doc_from_edit(e), &typed);
-            let focused = e.focused;
-            *e = richtext_edit::edit_from_doc(&all, &view.pill_names);
-            e.focused = focused;
-            self.draft_edited(id);
-        }
+        let n = open.or_else(|| self.new_msg_stash.take())?;
         // A conversation that was open already gets the focus back here.
         if was_open && view.selected == self.view.selected {
             self.composer_with(id, view).focused = true;
         }
+        let typed = richtext_edit::doc_from_edit(&n.text);
+        (!typed.is_empty()).then(|| (id.clone(), typed))
+    }
+
+    /// What was typed in the pane while its Send waited goes after what composer `id` holds,
+    /// what core handed back to it included.
+    pub(super) fn append_typed(&mut self, id: &str, typed: &Doc, view: &ViewState) {
+        let e = self.composer_with(id, view);
+        let all = merge_restore_doc(&richtext_edit::doc_from_edit(e), typed);
+        let focused = e.focused;
+        *e = richtext_edit::edit_from_doc(&all, &view.pill_names);
+        e.focused = focused;
+        self.draft_edited(id);
     }
 
     /// The people the dropdown lists: core's matches for the typed query, minus the chips.
@@ -296,7 +307,8 @@ impl State {
     }
 
     /// Send, or Enter on the chips alone: core opens the DM (a group DM for several people)
-    /// and sends the text and files there. The pane stays until core has the conversation.
+    /// and sends the text and files there. The field empties at once, as any composer's; the
+    /// pane stays until core has the conversation.
     pub(super) fn new_message_send(&mut self, _tx: &mut Tx) {
         let files = self.files_gate(NEW_MESSAGE_KEY);
         let Some(n) = &mut self.new_msg else {
@@ -308,6 +320,9 @@ impl State {
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
         let doc = richtext_edit::doc_from_edit(&n.text);
         n.sent = Some(doc.clone());
+        let focused = n.text.focused;
+        n.text = richtext_edit::empty_edit();
+        n.text.focused = focused;
         self.command(Command::OpenDmAndSendDoc { users, doc });
     }
 

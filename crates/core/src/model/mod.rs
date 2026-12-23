@@ -240,7 +240,7 @@ pub(crate) struct Local {
     pub failed: bool,
     /// Its composer's draft generation at Send: a post, also a retry, deletes the draft only
     /// when the composer had no edit since.
-    pub draft: u64,
+    pub draft: Option<u64>,
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
     /// shown, so this one is hidden.
     pub echo: Option<String>,

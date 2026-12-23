@@ -123,18 +123,102 @@ async fn failed_upload_leaves_files_and_text_in_the_opened_composer() {
 }
 
 #[tokio::test]
-async fn a_conversation_with_waiting_files_refuses_the_new_ones() {
+async fn waiting_files_there_get_the_new_ones_without_sending() {
     let f = Fake::default();
     let completed = f.completed.clone();
     let run = Run::start(f).await;
     attached(&run, "D9", "new-taken-there", &["old.txt"]).await;
     attached(&run, NEW, "new-taken-here", &["new.txt"]).await;
     send_new(&run, &["U1"], "hello");
+    run.until(|v| v.selected.as_deref() == Some("D9")).await;
+    run.settle().await;
+    let v = run.core.view();
+    assert_eq!(outcome(&v), Some(Some("D9".into())));
+    let s = run.strip("D9").unwrap();
+    let names: Vec<&str> = s.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["old.txt", "new.txt"]);
+    assert!(!s.sending && s.can_send_files);
+    assert!(run.strip(NEW).is_none());
+    let r = v.composer_restores.last().unwrap();
+    assert_eq!(
+        (r.key.as_str(), &r.doc),
+        ("D9", &Some(Doc::from_mrkdwn("hello")))
+    );
+    assert_eq!(
+        v.toast.as_ref().map(|t| t.text.as_str()),
+        Some("Check the files waiting here, then send.")
+    );
+    assert!(completed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn over_the_file_limit_there_keeps_it_all_in_the_pane() {
+    let f = Fake::default();
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    let names: Vec<String> = (0..MAX_FILES).map(|i| format!("{i}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    attached(&run, "D9", "new-full-there", &names).await;
+    attached(&run, NEW, "new-full-here", &["new.txt"]).await;
+    send_new(&run, &["U1"], "hello");
     run.until(|v| outcome(v) == Some(None)).await;
     assert_eq!(run.strip(NEW).unwrap().files[0].name, "new.txt");
-    assert_eq!(run.strip("D9").unwrap().files[0].name, "old.txt");
-    assert!(run.core.view().toast.is_some());
+    assert_eq!(run.strip("D9").unwrap().files.len(), MAX_FILES);
+    let v = run.core.view();
+    assert!(v.composer_restores.is_empty());
+    assert_eq!(
+        v.toast.as_ref().map(|t| t.text.as_str()),
+        Some("You can attach up to 10 files to a message")
+    );
     assert!(completed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_send_running_there_takes_nothing_more() {
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    let dir = temp_dir("new-busy-there");
+    run.attach(NEW, vec![write(&dir, "first.txt", b"abc")]);
+    send_new(&run, &["U1"], "");
+    run.until(|v| v.selected.as_deref() == Some("D9")).await;
+    run.attach(NEW, vec![write(&dir, "late.txt", b"abc")]);
+    run.until(|v| v.pending_files.contains_key(NEW)).await;
+    send_new(&run, &["U1"], "too soon");
+    run.until(|v| v.new_message.as_ref().is_some_and(|o| o.seq == 2))
+        .await;
+    assert_eq!(outcome(&run.core.view()), Some(None));
+    assert_eq!(run.strip(NEW).unwrap().files[0].name, "late.txt");
+    gate.add_permits(10);
+    run.until(|v| !v.pending_files.contains_key("D9")).await;
+    let calls = completed.lock().unwrap().clone();
+    assert_eq!((calls.len(), calls[0].0.len()), (1, 1));
+}
+
+#[tokio::test]
+async fn a_text_only_new_message_keeps_that_conversations_draft() {
+    let run = Run::start(Fake::default()).await;
+    run.core.send(Command::SaveDraft {
+        key: "D9".into(),
+        text: "half written".into(),
+    });
+    run.until(|v| v.drafts.contains_key("D9")).await;
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| {
+        v.messages
+            .iter()
+            .any(|m| m.is_own && m.send_state == SendState::Sent)
+    })
+    .await;
+    run.settle().await;
+    assert_eq!(
+        run.core.view().drafts.get("D9").map(String::as_str),
+        Some("half written")
+    );
 }
 
 #[tokio::test]

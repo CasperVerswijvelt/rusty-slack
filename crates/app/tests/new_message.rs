@@ -2,9 +2,9 @@
 //! the main demo.
 
 mod support;
-use rune::{Key, Mods, Runtime};
+use rune::{ClipboardContent, ClipboardImage, Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Doc, NEW_MESSAGE_KEY, NewMessageOutcome};
+use slack_core::{Command, ComposerRestore, Doc, NEW_MESSAGE_KEY, NewMessageOutcome};
 use std::path::PathBuf;
 use std::sync::Arc;
 use support::{count, demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
@@ -297,9 +297,120 @@ fn a_failed_open_brings_the_closed_pane_back() {
 fn text_typed_while_opening_goes_to_the_opened_composer() {
     let mut rt = ready();
     send(&mut rt, "one");
-    type_text(&mut rt, " two");
+    type_text(&mut rt, "two");
     let channel = rt.state.view_state().selected.clone();
     answer(&mut rt, channel);
     assert!(!has_key(&rt, "new-message-header"));
-    assert_eq!(rt.state.composer_text(), "one two");
+    assert_eq!(rt.state.composer_text(), "two");
+}
+
+#[test]
+fn a_failed_open_puts_the_sent_text_back_before_what_was_typed() {
+    let mut rt = ready();
+    let id = send(&mut rt, "one");
+    type_text(&mut rt, "two");
+    answer(&mut rt, None);
+    rt.click("composer-send");
+    let sent = Command::OpenDmAndSendDoc {
+        users: vec![id],
+        doc: Doc::from_mrkdwn("one\n\ntwo"),
+    };
+    assert_eq!(count(&rt, |c| *c == sent), 1);
+}
+
+#[test]
+fn text_handed_over_comes_before_what_was_typed_since() {
+    let mut rt = ready();
+    send(&mut rt, "one");
+    type_text(&mut rt, "two");
+    let id = rt.state.view_state().selected.clone().unwrap();
+    let mut v = rt.state.view_state().clone();
+    v.new_message = Some(NewMessageOutcome {
+        seq: 1,
+        opened: Some(id.clone()),
+    });
+    v.composer_restores = Arc::new(vec![ComposerRestore {
+        key: id,
+        text: "one".into(),
+        doc: Some(Doc::from_mrkdwn("one")),
+        seq: 1,
+    }]);
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_text(), "one\n\ntwo");
+}
+
+#[test]
+fn a_text_only_send_shows_sending() {
+    let mut rt = ready();
+    open(&mut rt);
+    assert!(!has_key(&rt, "pending-sending"));
+    pick(&mut rt, "gr");
+    rt.click("composer-input");
+    type_text(&mut rt, "hi");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(has_key(&rt, "pending-sending"));
+}
+
+#[test]
+fn an_image_pastes_into_the_pane() {
+    let mut rt = ready();
+    open(&mut rt);
+    rt.click("composer-input");
+    rt.frame(1.0 / 60.0);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend([0, 0, 0, 13]);
+    png.extend(b"IHDR");
+    png.extend([0, 0, 0, 1, 0, 0, 0, 1]);
+    let image = ClipboardImage::from_png(png).expect("a valid png header");
+    rt.paste_content(ClipboardContent::new("").with_image(image));
+    rt.frame(1.0 / 60.0);
+    wait(&mut rt, "the image", |s| pending(s) == 1);
+}
+
+#[test]
+fn a_pane_brought_back_takes_cmd_o_from_a_thread_reply() {
+    let mut rt = ready();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let messages = &rt.state.view_state().messages;
+    let root = messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .unwrap()
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    send(&mut rt, "one");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    rt.click("thread-composer-input");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+    // A reply has the message focus, not the reply field.
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    assert_ne!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+    open(&mut rt);
+    assert_eq!(rt.state.new_message_people().map(|p| p.len()), Some(1));
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    rt.resolve_file_dialog_files(Some(vec![file("thread")]))
+        .unwrap();
+    rt.frame(1.0 / 60.0);
+    let keys: Vec<&str> = rt
+        .state
+        .sent_commands()
+        .iter()
+        .filter_map(|c| match c {
+            Command::AttachFiles { key, .. } => Some(key.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keys, [NEW_MESSAGE_KEY]);
 }

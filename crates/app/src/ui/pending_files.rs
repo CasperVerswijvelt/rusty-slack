@@ -227,11 +227,19 @@ impl State {
 
 /// The strip of composer `id`: a slot that grows and shrinks over `MEDIUM` as files come and go.
 pub(super) fn strip(s: &State, t: &Theme, pre: &str, id: &str) -> El {
+    // A New message's text waits for its conversation with no file to show it by.
+    let waiting = id == NEW_MESSAGE_KEY && s.new_msg.as_ref().is_some_and(|n| n.sending());
+    let bare = PendingStrip {
+        files: Vec::new(),
+        sending: true,
+        can_send_files: false,
+    };
     let content = s
         .view_state()
         .pending_files
         .get(id)
         .filter(|p| !p.files.is_empty())
+        .or(waiting.then_some(&bare))
         .map(|p| (format!("{pre}pending-strip"), tiles(s, t, pre, id, p)));
     fade_through_slot(content).w_full()
 }

@@ -89,15 +89,18 @@ fn from_paths(paths: Vec<PathBuf>) -> Result<Vec<NewFile>, String> {
         .collect()
 }
 
+/// Why a composer takes no more files (D4).
+pub(super) fn too_many_files() -> String {
+    format!("You can attach up to {MAX_FILES} files to a message")
+}
+
 /// Adds `files` to composer `key` and starts their uploads, or refuses them all (D4).
 fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<NewFile>) {
     let refused = {
         let m = ctx.model.lock().unwrap();
         let have = m.uploads.composers.get(&key).map_or(0, |c| c.files.len());
         if have + files.len() > MAX_FILES {
-            Some(format!(
-                "You can attach up to {MAX_FILES} files to a message"
-            ))
+            Some(too_many_files())
         } else if let Some((name, ..)) = files.iter().find(|f| f.1 > MAX_FILE_BYTES) {
             Some(format!("Over 1 GB: {name}"))
         } else {

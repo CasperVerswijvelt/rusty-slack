@@ -3,8 +3,8 @@
 
 use slack_api::{
     AuthTest, CompletedUpload, Conversation, ConversationCounts, ConversationKind as ApiKind,
-    Counts, Event, File, FilesShare, GatewayEvent, HistoryPage, Media, MediaError, Message, Team,
-    UploadSlot, User, UserBoot,
+    Counts, Event, File, FilesShare, GatewayEvent, HistoryPage, Media, MediaError, Message,
+    PostedMessage, RichTextBlock, Team, UploadSlot, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -265,6 +265,25 @@ impl SlackSource for Fake {
             user: Some(ME.into()),
             text: text.into(),
             ..Default::default()
+        })
+    }
+    async fn post_blocks(
+        &self,
+        channel: &str,
+        _: &[RichTextBlock],
+        _: &str,
+        _: Option<&str>,
+        _: bool,
+    ) -> slack_api::Result<PostedMessage> {
+        let message = Message {
+            ts: "1700000300.000100".into(),
+            user: Some(ME.into()),
+            ..Default::default()
+        };
+        Ok(PostedMessage {
+            channel: channel.into(),
+            ts: message.ts.clone(),
+            message,
         })
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {

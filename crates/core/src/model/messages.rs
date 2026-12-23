@@ -12,7 +12,7 @@ impl Model {
         text: String,
         broadcast: bool,
         ts: String,
-        draft: u64,
+        draft: Option<u64>,
         rich: Option<RichSend>,
     ) -> u64 {
         self.next_local += 1;

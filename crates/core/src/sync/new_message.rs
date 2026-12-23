@@ -2,12 +2,12 @@
 //! move there and go as any composer's do (`uploads.rs`).
 
 use super::Ctx;
-use super::serve::{open_recorded, send_outgoing};
-use super::uploads::advance;
+use super::serve::{open_recorded, send_local};
+use super::uploads::{advance, too_many_files};
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::source::SlackSource;
-use crate::uploads::{Composer, NEW_MESSAGE_KEY, SendJob};
+use crate::uploads::{Composer, MAX_FILES, NEW_MESSAGE_KEY, SendJob, Uploads};
 use std::sync::Arc;
 
 /// Marks the New message pane's Send as waiting for its conversation; false while one does.
@@ -22,53 +22,78 @@ pub(super) fn open_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     ctx.publish();
 }
 
+/// What becomes of the pane's Send once its conversation is there.
+enum Delivery {
+    /// No files: the text goes at once.
+    Text,
+    /// The files moved to the conversation's empty composer and go from there.
+    Files,
+    /// Files waited there: the new ones and the text joined them, nothing sent.
+    HandedOver,
+    /// That composer can't take them: it all stays in the pane.
+    Refused(String),
+}
+
 /// Conversation `id` is there for the New message pane's Send: its files move to `id`'s
 /// composer and go from there, so a failure ends as in any channel. A composer that already
-/// holds files would post them along: then nothing is sent.
+/// holds files would post them along: then files and text wait there for the user's Send.
 pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, out: Outgoing) {
     let key = composer_key(&id, None);
-    let files = {
+    let delivery = {
         let mut m = ctx.model.lock().unwrap();
-        let pane = m.uploads.composers.remove(NEW_MESSAGE_KEY);
-        match pane {
-            Some(c) if m.uploads.composers.contains_key(&key) => {
-                m.uploads.composers.insert(NEW_MESSAGE_KEY.into(), c);
-                m.uploads.end_opening(None);
-                drop(m);
-                return ctx.toast(
-                    "That conversation has files waiting. Send or remove them there first.",
-                    None,
-                );
-            }
-            Some(c) => {
-                let send = SendJob {
-                    channel: id.clone(),
-                    thread_ts: None,
-                    broadcast: false,
-                    out: out.clone(),
-                    draft: None,
-                    completing: false,
-                };
-                let c = Composer {
-                    send: Some(send),
-                    ..c
-                };
-                m.uploads.composers.insert(key.clone(), c);
-                true
-            }
-            None => false,
-        }
+        let delivery = m.uploads.move_pane(&key, &id, &out);
+        // In one lock with the text handed over: the view that ends the Send holds it.
+        let opened = (!matches!(delivery, Delivery::Refused(_))).then(|| id.clone());
+        m.uploads.end_opening(opened);
+        delivery
     };
-    ctx.model
-        .lock()
-        .unwrap()
-        .uploads
-        .end_opening(Some(id.clone()));
+    if let Delivery::Refused(why) = delivery {
+        return ctx.toast(why, None);
+    }
     open_recorded(ctx, id.clone());
     ctx.publish();
-    if files {
-        advance(ctx, &key);
-    } else {
-        send_outgoing(ctx, id, None, out, false);
+    match delivery {
+        Delivery::Files => advance(ctx, &key),
+        Delivery::HandedOver => ctx.toast("Check the files waiting here, then send.", None),
+        // The conversation's own draft was not typed in the pane: it stays.
+        Delivery::Text => send_local(ctx, id, None, out, false, None),
+        Delivery::Refused(_) => {}
+    }
+}
+
+impl Uploads {
+    /// Moves the pane's files to composer `key` of conversation `id`, under the limits of an
+    /// attach ([`MAX_FILES`]; each file's size was checked when it was attached).
+    fn move_pane(&mut self, key: &str, id: &str, out: &Outgoing) -> Delivery {
+        let Some(pane) = self.composers.remove(NEW_MESSAGE_KEY) else {
+            return Delivery::Text;
+        };
+        let Some(there) = self.composers.get_mut(key) else {
+            let send = SendJob {
+                channel: id.to_string(),
+                thread_ts: None,
+                broadcast: false,
+                out: out.clone(),
+                draft: None,
+                completing: false,
+            };
+            let send = Some(send);
+            self.composers
+                .insert(key.to_string(), Composer { send, ..pane });
+            return Delivery::Files;
+        };
+        let why = if there.send.is_some() {
+            "That conversation is still sending. Try again in a moment.".to_string()
+        } else if there.files.len() + pane.files.len() > MAX_FILES {
+            too_many_files()
+        } else {
+            there.files.extend(pane.files);
+            if out.wire_text().is_some() {
+                self.restore(key, out.clone());
+            }
+            return Delivery::HandedOver;
+        };
+        self.composers.insert(NEW_MESSAGE_KEY.into(), pane);
+        Delivery::Refused(why)
     }
 }
