@@ -1,0 +1,18 @@
+# LF in every checkout, also on Windows: tests read sources and fixtures with `include_str!`
+# and match on "\n".
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.gif binary
+*.webp binary
+*.m4a binary
+*.mp4 binary
+*.wav binary
+*.ttf binary
+*.db binary
+
+# The font licence as its authors ship it, CRLF and all.
+crates/app/assets/fonts/OFL.txt -text

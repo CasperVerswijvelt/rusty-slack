@@ -8,6 +8,7 @@ use rusty_slack::ui::State;
 use slack_core::dialogs::view_data::{DialogRow, InputField, Phase};
 use slack_core::interact::Choice;
 use slack_core::{BlockRow, Command, MessageRow};
+use std::time::{Duration, Instant};
 use support::dialog::{dialog, field, open_on, publish, runtime, wake};
 use support::{
     count, demo_state, focused_key, has_key, info, press, settle, topmost_in, type_text,
@@ -44,15 +45,25 @@ fn closes(rt: &Runtime<State>) -> Vec<bool> {
 
 /// Waits for `key` to show: core answers on its own thread.
 fn shown(rt: &mut Runtime<State>, key: &str) {
-    for _ in 0..400 {
+    wait_for_key(rt, key, true);
+}
+
+/// As [`shown`], for `key` to go.
+fn gone(rt: &mut Runtime<State>, key: &str) {
+    wait_for_key(rt, key, false);
+}
+
+fn wait_for_key(rt: &mut Runtime<State>, key: &str, there: bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
         rt.update(|s, tx| s.wake_refresh(tx, false));
         settle(rt);
-        if has_key(rt, key) {
+        if has_key(rt, key) == there {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(Instant::now() < deadline, "{key}: still waiting");
+        std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("no {key}");
 }
 
 /// A message of #app-controls with button `label`: the button's key.
@@ -278,8 +289,7 @@ fn an_optional_menu_picker_and_radios_can_be_emptied() {
         let key = field(&rt, block);
         let x = format!("{key}-clear");
         click(&mut rt, &x);
-        wake(&mut rt, "cleared", |_| true);
-        assert!(!has_key(&rt, &x), "{block}: still something to clear");
+        gone(&mut rt, &x);
         // The x opens nothing, and its box takes the focus.
         assert!(!has_key(&rt, "block-menu") && !has_key(&rt, "app-picker"));
         assert_eq!(focused_key(&rt), Some(key));
@@ -291,13 +301,13 @@ fn an_optional_menu_picker_and_radios_can_be_emptied() {
     click(&mut rt, &room);
     shown(&mut rt, "block-menu");
     rt.click(&format!("{room}-option-1"));
-    wake(&mut rt, "the pick", |_| true);
     let x = format!("{room}-clear");
+    shown(&mut rt, &x);
     rt.update(|_, tx| tx.focus(x.clone(), true));
     settle(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
-    wake(&mut rt, "cleared", |_| true);
-    assert!(!has_key(&rt, &x) && !has_key(&rt, "block-menu"));
+    gone(&mut rt, &x);
+    assert!(!has_key(&rt, "block-menu"));
     assert_eq!(chosen(&rt).last(), Some(&Choice::Cleared));
 
     let mut rt = open_on(demo_state(), "dialog-long");
@@ -307,8 +317,7 @@ fn an_optional_menu_picker_and_radios_can_be_emptied() {
     click(&mut rt, &format!("{travel}-option-1"));
     shown(&mut rt, &clear);
     click(&mut rt, &clear);
-    wake(&mut rt, "cleared", |_| true);
-    assert!(!has_key(&rt, &clear));
+    gone(&mut rt, &clear);
     assert_eq!(chosen(&rt).last(), Some(&Choice::Cleared));
     assert_eq!(focused_key(&rt), Some(format!("{travel}-option-0")));
 }
