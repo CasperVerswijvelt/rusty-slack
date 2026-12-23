@@ -141,7 +141,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     );
     let title = row().w_full().h(TITLE_H).px(PAD_X).center_y().child(
         text("Pinned")
-            .font(TextStyle::new(TITLE_FONT, 900.0))
+            .font(TextStyle::new(TITLE_FONT, 700.0))
             .color(t.text_strong),
     );
     let surface = bounds::surface(col().key("pins-popover"))

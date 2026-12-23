@@ -462,7 +462,7 @@ fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
             .center_y()
             .child(fit::name(
                 r.author.clone(),
-                TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H),
+                TextStyle::new(BODY_FONT, 900.0).lh(BODY_LINE_H),
                 t.text_strong,
             )),
     );

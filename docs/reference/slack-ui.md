@@ -83,7 +83,7 @@ Inner margin: rows and the search field run x 63 to 268 (205 wide), so 6.5 left 
 | "Find a conversation" field | x 63 to 268, y 78 to 100 (205 x 22), radius about 6, 0.5 border, icon x 67.5, placeholder size not measured (use 12 pt) |
 | Row height | 22.5 (pitch measured over 25 rows: 22.3 to 22.6) |
 | Selected row | x 63 to 268, 22.5 tall, radius about 5. Example rect y 359.5 to 382 |
-| Row text | 12 pt (cap height 8.5, x-height 6 to 6.5), regular. Unread rows bold, brighter colour |
+| Row text | 12 pt (cap height 8.5, x-height 6 to 6.5), regular. Unread rows weight 900 (the `#` too; measured by ink against Lato Bold and Black in the Linux client), brighter colour |
 | First-level icon (top items, section icons) | glyph x 70.5 to 80.5 (10.5 wide, approx), text starts x 89 |
 | Channel row | "#" or lock glyph x 83.5 to 93 (9.5 wide), text starts x 101.5 |
 | Direct message row | avatar about 13 x 13 at x 82 to 95 with a small presence dot (about 4) at its bottom right, text x 101.5. Group DM shows a 13 x 13 tile with the member count (you included), 9 bold |
@@ -124,7 +124,7 @@ Which top items show is a user preference (sourced below).
 | Left gutter | 12.5 (pane x). Avatar x 287.5 to 316.5 |
 | Avatar | 29 x 29, corner radius about 6 (squircle feel) |
 | Avatar to text gap | 6.5. Text and name start at x 323 |
-| Name | bold, cap height 9 (about 12.8 pt), same size as body. Baseline 36 px (18 pt) above the first body line baseline |
+| Name | weight 900 (F `.c-message__sender`; the slack6 refresh rule says 700, but the Linux client measures 900), cap height 9 (about 12.8 pt), same size as body. Baseline 36 px (18 pt) above the first body line baseline |
 | Timestamp | regular, digit height 7 (about 10 pt), 6.5 after the name, secondary colour |
 | Body text | cap height 9, x-height 6.5 (about 12.8 pt, so 13 pt), regular, line height 18 |
 | Secondary text (file title) | x-height 5.5, ascender 7.5 (about 10.5 pt), secondary colour |
@@ -172,7 +172,7 @@ The chip is a button with a chevron (not in the thread pane, where it stays a la
 | Item | Value |
 |---|---|
 | Header | back chevron x 296 to 302.5, "Thread" bold at x 320, the channel label in secondary colour after it, overflow icon at the right (x 709 to 711). Header centre y 51.5, same height as the channel header title row. No tab row, no divider under it |
-| Root message | avatar 29 x 29 at x 288, top y 87.5. Name bold, then the age ("12 minutes ago" style) in secondary colour, then body at line height 18 (first body line top y 109, next 127.5) |
+| Root message | avatar 29 x 29 at x 288, top y 87.5. Name weight 900, then the age ("12 minutes ago" style) in secondary colour, then body at line height 18 (first body line top y 109, next 127.5) |
 | Composer | x 288 to 718.5 (430.5 wide), y 151.5 to 264.5 (113 tall), 15.5 below the last body line. Strip with formatting icons, placeholder "Reply to thread...", a checkbox row "Also send as direct message" (11 pt secondary), then the bottom icon row and send |
 | Replies | none in the shot, so reply row heights are unmeasured. Use the channel message rules (header, continuation) |
 | Side panel | the shots do not show the side panel. In the normal layout the thread opens in a resizable panel on the right of the channel (sourced below). Phase 0 builds neither |
