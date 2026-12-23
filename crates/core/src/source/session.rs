@@ -351,6 +351,25 @@ impl SlackSource for SessionClient {
             .post_blocks(channel, blocks, client_msg_id, thread_ts, broadcast)
             .await
     }
+    async fn gifs(&self, query: &str) -> Result<Vec<Gif>> {
+        self.client().gifs(query).await
+    }
+    async fn gif_picker_allowed(&self, team: &str, grid: bool) -> Result<bool> {
+        self.client().gif_picker_allowed(team, grid).await
+    }
+    async fn post_gifs(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        gifs: &[Gif],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> Result<PostedMessage> {
+        self.client()
+            .post_gifs(channel, blocks, gifs, client_msg_id, thread_ts, broadcast)
+            .await
+    }
     async fn update_blocks(&self, channel: &str, ts: &str, blocks: &[RichTextBlock]) -> Result<()> {
         self.client().update_blocks(channel, ts, blocks).await
     }

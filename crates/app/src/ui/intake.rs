@@ -79,6 +79,7 @@ impl State {
                 self.show_status_modal();
             }
         }
+        self.take_gif_open(&view);
         self.apply_cleared(&view);
         self.ac_view_taken(&view);
         self.view_swapped(&view);
@@ -421,6 +422,7 @@ impl State {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
+        let gifs_id = self.gif_list_id();
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
         self.refresh();
@@ -438,6 +440,7 @@ impl State {
         // So does the body of an app control's menu.
         let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
         // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
         // line, band and height; the same rows loading or a channel opening stay instant.
         let saved = saved_toggled(&before_view, &self.view);
@@ -473,6 +476,7 @@ impl State {
             || self.modal_kinds() != modals
             || list_swapped
             || menu_swapped
+            || gifs_swapped
             || saved.is_some()
         {
             tx.animated();

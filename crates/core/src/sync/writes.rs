@@ -32,30 +32,30 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.draft,
                 l.rich
                     .as_ref()
-                    .map(|r| (r.blocks.clone(), r.client_msg_id.clone())),
+                    .map(|r| (r.blocks.clone(), r.gifs.clone(), r.client_msg_id.clone())),
             )
         })
     }) else {
         return;
     };
+    let thread = thread_ts.as_deref();
     let r = match &rich {
-        Some((blocks, client_msg_id)) => ctx
-            .source
-            .post_blocks(
-                &channel,
-                blocks,
-                client_msg_id,
-                thread_ts.as_deref(),
-                broadcast,
-            )
-            .await
-            .map(|p| slack_api::Message {
-                ts: p.ts,
-                ..p.message
-            }),
+        Some((blocks, gifs, client_msg_id)) => if gifs.is_empty() {
+            ctx.source
+                .post_blocks(&channel, blocks, client_msg_id, thread, broadcast)
+                .await
+        } else {
+            ctx.source
+                .post_gifs(&channel, blocks, gifs, client_msg_id, thread, broadcast)
+                .await
+        }
+        .map(|p| slack_api::Message {
+            ts: p.ts,
+            ..p.message
+        }),
         None => {
             ctx.source
-                .post_message(&channel, &text, thread_ts.as_deref(), broadcast)
+                .post_message(&channel, &text, thread, broadcast)
                 .await
         }
     };
@@ -92,7 +92,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
-    if let Some((blocks, _)) = rich.filter(|_| rec.rich_text.is_empty()) {
+    if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
     }
     let parent = ctx.model.lock().unwrap().posted(id, rec.clone());

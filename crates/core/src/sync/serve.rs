@@ -6,9 +6,9 @@ use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
-    ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, interact, later, notify,
-    options, outgoing, pins, profile, read_marks, reread, scheduled, sections, share, slash,
-    status, unfurl, uploads, views,
+    ac, activity, back, bookmarks, channels, details, dialogs, dnd, files, gifs, interact, later,
+    notify, options, outgoing, pins, profile, read_marks, reread, scheduled, sections, share,
+    slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -437,6 +437,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::RemovePending { .. }
             | Command::DiscardPending { .. }
             | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
+            Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
+                gifs::handle(&ctx, cmd)
+            }
             Command::BrowseChannels { .. }
             | Command::CloseBrowser
             | Command::Join { .. }

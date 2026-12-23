@@ -38,6 +38,7 @@ pub fn builtin_commands() -> Vec<AcCommand> {
     vec![
         c("away", "", "Toggle your away status"),
         c("dnd", "[some time]", "Pause notifications for a while"),
+        c("gif", "[search]", "Attach a GIF"),
         c("invite", "@user", "Invite people to this channel"),
         c("leave", "", "Leave this channel"),
         c("me", "[your message]", "Display action text"),
@@ -61,9 +62,11 @@ pub fn builtin_commands() -> Vec<AcCommand> {
     ]
 }
 
-/// The built-ins, then `source`'s commands that do not share a built-in's name.
-pub fn all_commands(source: &impl CommandSource) -> Vec<AcCommand> {
+/// The built-ins (`/gif` only when `runs_gif`), then `source`'s commands that do not share a
+/// built-in's name.
+pub fn all_commands(source: &impl CommandSource, runs_gif: bool) -> Vec<AcCommand> {
     let mut all = builtin_commands();
+    all.retain(|c| runs_gif || c.name != "gif");
     for c in source.loaded() {
         if !all.iter().any(|b| b.name.eq_ignore_ascii_case(&c.name)) {
             all.push(c);

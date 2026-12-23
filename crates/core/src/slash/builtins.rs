@@ -18,6 +18,7 @@ pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
         "me" => SlashAction::Me(text),
         "shrug" => SlashAction::PostDoc(shrug(args)),
         "status" => status(&text),
+        "gif" if ctx.runs_gif => SlashAction::OpenGifs(text),
         "away" => SlashAction::Presence(if ctx.self_away {
             PresenceChange::Auto
         } else {

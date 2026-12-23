@@ -1,4 +1,4 @@
-//! Files on their way into a message: the strip above a composer's text, the file dialog (Cmd+O
+//! Files and GIFs on their way into a message: the strip above a composer's text, the file dialog (Cmd+O
 //! and the "+" menu), drops on a pane and pastes. What is pending, its progress and whether Send
 //! may go come from `slack-core` (`ViewState::pending_files`); this draws it and sends commands.
 //! Sizes are in design units (slack-ui.md "Composer file preview strip and upload progress"):
@@ -20,7 +20,7 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingStrip, ViewState,
+    Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
     merge_restore_doc,
 };
 use std::path::PathBuf;
@@ -103,7 +103,8 @@ impl State {
         true
     }
 
-    /// The "+" button: a menu with the one item.
+    /// The "+" button's menu, with GIFs when the workspace has them on. That item is disabled in
+    /// the New message pane, which has no conversation to hold a GIF yet, and next to files.
     pub(super) fn open_upload_menu(&mut self, pane: Pane) {
         let anchor = Anchor::Element {
             key: format!("{}composer-plus", pane.prefix()),
@@ -115,7 +116,22 @@ impl State {
             .on(move |s: &mut State, tx: &mut Tx| {
                 s.open_upload_dialog(pane, tx);
             });
-        self.open_menu(Menu::new("upload-menu", anchor, vec![item]));
+        let mut items = vec![item];
+        if self.view.gifs_allowed {
+            let mut gif = Item::new("attach-gif", "GIF").icon(&icons::GIF);
+            let files = self
+                .upload_key(pane)
+                .and_then(|key| self.view.pending_files.get(&key))
+                .is_some_and(|p| !p.files.is_empty());
+            if (self.new_msg.is_none() || pane == Pane::Thread) && !files {
+                gif = gif.on(move |s: &mut State, _: &mut Tx| {
+                    let anchor = format!("{}composer-plus", pane.prefix());
+                    s.open_gif_picker(pane, anchor, String::new());
+                });
+            }
+            items.insert(0, gif);
+        }
+        self.open_menu(Menu::new("upload-menu", anchor, items));
     }
 
     fn attach_paths(&mut self, key: String, paths: Vec<PathBuf>) {
@@ -167,11 +183,11 @@ impl State {
         true
     }
 
-    /// What Send may do for composer `id`: `None` without pending files (text decides), else
-    /// whether the files may go.
+    /// What Send may do for composer `id`: `None` without pending files or GIFs (text
+    /// decides), else whether they may go.
     pub(super) fn files_gate(&self, id: &str) -> Option<bool> {
         let p = self.view.pending_files.get(id)?;
-        (!p.files.is_empty()).then_some(p.can_send_files)
+        (!p.is_empty()).then_some(p.can_send_files)
     }
 
     /// Empties the composer a scheduled message came from, once per `seq`, when it still holds
@@ -231,6 +247,7 @@ pub(super) fn strip(s: &State, t: &Theme, pre: &str, id: &str) -> El {
     let waiting = id == NEW_MESSAGE_KEY && s.new_msg.as_ref().is_some_and(|n| n.sending());
     let bare = PendingStrip {
         files: Vec::new(),
+        gifs: Vec::new(),
         sending: true,
         can_send_files: false,
     };
@@ -238,7 +255,7 @@ pub(super) fn strip(s: &State, t: &Theme, pre: &str, id: &str) -> El {
         .view_state()
         .pending_files
         .get(id)
-        .filter(|p| !p.files.is_empty())
+        .filter(|p| !p.is_empty())
         .or(waiting.then_some(&bare))
         .map(|p| (format!("{pre}pending-strip"), tiles(s, t, pre, id, p)));
     fade_through_slot(content).w_full()
@@ -255,6 +272,9 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
     for f in &p.files {
         r = r.child(tile(s, t, pre, id, f, p.sending));
     }
+    for g in &p.gifs {
+        r = r.child(gif_tile(s, t, pre, id, g));
+    }
     if p.sending {
         r = r.child(
             text("Sending")
@@ -264,6 +284,27 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
         );
     }
     r
+}
+
+/// A picked GIF: a square thumbnail, its remove button always there.
+fn gif_tile(s: &State, t: &Theme, pre: &str, id: &str, g: &PendingGif) -> El {
+    let fill = || {
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(PICTURE_RADIUS)
+    };
+    let picture = match s.image(&g.tile.picture) {
+        Some(img) => fill().pixels_fit(img.pixels(), SurfaceFit::Fill),
+        None => fill().fill(t.hover_pane),
+    };
+    let alt = &g.tile.gif.alt;
+    el().key(format!("{pre}pending-{}", g.local_id))
+        .label(alt.clone())
+        .size(TILE, TILE)
+        .radius(PICTURE_RADIUS)
+        .clip_rounded(PICTURE_RADIUS)
+        .child(picture)
+        .child(fill().border(1.0, t.composer_border))
+        .child(remove(pre, id, (g.local_id, alt), true, true))
 }
 
 /// One file: a square thumbnail for a picture, else a horizontal card. Both are `TILE` tall, with
@@ -329,7 +370,9 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
         );
     }
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
-    face = face.child(remove(pre, id, f));
+    // Hover-only, but always there on a failed file.
+    let named = (f.local_id, f.name.as_str());
+    face = face.child(remove(pre, id, named, failed, !f.completing));
     face.key(key)
         .label(f.name.clone())
         .hover_group()
@@ -403,24 +446,23 @@ fn error_mark(t: &Theme) -> El {
         )
 }
 
-/// The remove button at the tile's top right, shown while the pointer is over the tile: Slack's
-/// dark round button with a white X.
-fn remove(pre: &str, id: &str, f: &PendingFileRow) -> El {
-    let (key, local_id) = (id.to_string(), f.local_id);
+/// The remove button at the tile's top right, shown while the pointer is over the tile or, with
+/// `always`, at all times: Slack's dark round button with a white X.
+fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enabled: bool) -> El {
+    let key = id.to_string();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
     let button = row()
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
-        .label(format!("Remove {}", f.name))
-        .help(format!("Remove {}", f.name))
+        .label(format!("Remove {name}"))
+        .help(format!("Remove {name}"))
         .pin(None, Some(4.0), Some(4.0), None)
         .size(REMOVE, REMOVE)
         .radius(REMOVE / 2.0)
         .center()
         .fill(Color::srgba(REMOVE_FILL))
         .child(icon(&icons::CLOSE, REMOVE_GLYPH).color(Color::WHITE));
-    // Hover-only, but always there on a failed file.
-    let button = if f.failed.is_some() {
+    let button = if always {
         button
     } else {
         button
@@ -431,7 +473,7 @@ fn remove(pre: &str, id: &str, f: &PendingFileRow) -> El {
         button,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
-        (!f.completing).then_some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State| {
             s.command(Command::RemovePending {
                 key: key.clone(),
                 local_id,
@@ -512,7 +554,7 @@ fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
         )
 }
 
-/// Whether composer `pane` of the open conversation has files pending.
+/// Whether composer `pane` of the open conversation has files or GIFs pending.
 pub(super) fn has_files(v: &ViewState, id: &str) -> bool {
-    v.pending_files.get(id).is_some_and(|p| !p.files.is_empty())
+    v.pending_files.get(id).is_some_and(|p| !p.is_empty())
 }

@@ -599,7 +599,7 @@ fn commands_come_from_builtins_and_the_loaded_list() {
     }
     assert!(NoCommands.loaded().is_empty());
     let d = AcData {
-        commands: all_commands(&Loaded),
+        commands: all_commands(&Loaded, true),
         ..AcData::default()
     };
     let ac = opened("/po", &d);

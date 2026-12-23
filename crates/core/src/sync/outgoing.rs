@@ -2,8 +2,8 @@
 
 use super::Command;
 use super::serve::Ctx;
-use super::uploads;
 use super::writes::{now_ts, post};
+use super::{gifs, uploads};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::composer_key;
 use crate::model::RichSend;
@@ -55,7 +55,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 }
 
 /// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
-/// composer's pending files, or alone.
+/// composer's pending files or GIFs, or alone.
 fn send_composer<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -63,7 +63,9 @@ fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
-    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast) {
+    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
+        && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
+    {
         send_outgoing(ctx, channel, thread_ts, out, broadcast)
     }
 }
@@ -83,10 +85,19 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
         .lock()
         .unwrap()
         .generation(&composer_key(&channel, thread_ts.as_deref()));
-    send_local(ctx, channel, thread_ts, out, broadcast, Some(draft))
+    send_local(
+        ctx,
+        channel,
+        thread_ts,
+        out,
+        broadcast,
+        Some(draft),
+        Vec::new(),
+    )
 }
 
 /// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
+/// With `gifs` (of a document send) the text may be blank.
 pub(super) fn send_local<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -94,18 +105,24 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
     draft: Option<u64>,
+    gifs: Vec<slack_api::Gif>,
 ) {
-    let Some(text) = out.wire_text() else {
+    let text = out.wire_text();
+    if text.is_none() && gifs.is_empty() {
         return;
-    };
+    }
     let rich = out.doc().map(|doc| RichSend {
-        blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+        blocks: match text {
+            Some(_) => doc.to_blocks(&ctx.model.lock().unwrap().emoji),
+            None => Vec::new(),
+        },
+        gifs,
         client_msg_id: new_client_msg_id(),
     });
     let id = ctx.model.lock().unwrap().add_local(
         channel,
         thread_ts,
-        text,
+        text.unwrap_or_default(),
         broadcast,
         now_ts(),
         draft,

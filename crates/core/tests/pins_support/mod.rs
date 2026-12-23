@@ -79,6 +79,13 @@ pub struct Shared {
     pub sched_release: Notify,
     /// Each `chat.postMessage` of blocks (`post_ok` and `post_hold` apply as for text).
     pub block_posts: Mutex<Vec<BlockPost>>,
+    /// The GIFs of each `block_posts` entry that had some.
+    pub gif_posts: Mutex<Vec<Vec<Gif>>>,
+    /// What the GIF picker finds for any query; `None` fails. `gif_calls` has the queries.
+    pub gifs: Mutex<Option<Vec<Gif>>>,
+    pub gif_calls: Mutex<Vec<String>>,
+    /// The workspace has the GIF picker off.
+    pub gifs_off: AtomicBool,
     /// While set, a post of blocks waits for `post_release`.
     pub post_hold: AtomicBool,
     pub post_release: Notify,
@@ -340,6 +347,26 @@ impl SlackSource for Fake {
             ts,
             message,
         })
+    }
+    async fn gifs(&self, query: &str) -> slack_api::Result<Vec<Gif>> {
+        self.s.gif_calls.lock().unwrap().push(query.into());
+        self.s.gifs.lock().unwrap().clone().ok_or_else(refused)
+    }
+    async fn gif_picker_allowed(&self, _: &str, _: bool) -> slack_api::Result<bool> {
+        Ok(!self.s.gifs_off.load(Ordering::SeqCst))
+    }
+    async fn post_gifs(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        gifs: &[Gif],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> slack_api::Result<PostedMessage> {
+        self.s.gif_posts.lock().unwrap().push(gifs.to_vec());
+        self.post_blocks(channel, blocks, client_msg_id, thread_ts, broadcast)
+            .await
     }
     async fn update_blocks(
         &self,

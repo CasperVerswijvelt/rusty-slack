@@ -18,6 +18,7 @@ mod details;
 mod dialog;
 mod dnd;
 mod elements;
+mod gifs;
 mod message;
 mod pins;
 mod prefs;
@@ -53,6 +54,7 @@ pub use elements::{
     ElementOption, ElementValue, LegacyIds, OptionGroup, OverflowElement, PickerElement,
     PickerKind, Picks, SelectElement, SelectSource,
 };
+pub use gifs::Gif;
 pub use message::{File, HistoryPage, Message, Reaction};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};
@@ -64,7 +66,7 @@ pub use saved::{SavedItem, SavedPage, SavedUpdate};
 pub use search::{SearchMatch, SearchPage};
 pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};
-pub(crate) use value::{int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
+pub(crate) use value::{bool_at, int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
 pub use views::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, ThreadSummary, ThreadsView,
 };

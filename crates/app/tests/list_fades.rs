@@ -1,9 +1,10 @@
-//! The channel browser's list and the pinned list fade from loading to content, unless the data
+//! The channel browser's list, the pinned list and the GIFs fade from loading to content, unless the data
 //! lands while the surface is still appearing (docs/motion.md). Headless, on demo data.
 
 mod support;
 use rune::{Key, Mods, Runtime, Tx};
 use rusty_slack::ui::State;
+use slack_core::GifStatus;
 use support::{demo_state, has_key, launch, press, settle, step, wait_state};
 
 /// Wakes the UI as core does, a frame at a time, until `loaded`. Returns the frames drawn since.
@@ -174,4 +175,42 @@ fn rects(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
         .enumerate()
         .map(|(i, e)| (format!("{i}{:?}", e.key), e.rect))
         .collect()
+}
+
+fn picker_loading() -> Runtime<State> {
+    let mut rt = launch(demo_state(), true);
+    rt.core_mut().enable_motion_needs_cause();
+    wait_state(&mut rt.state, "the GIF pref", |s| {
+        s.view_state().gifs_allowed
+    });
+    rt.click("composer-emoji");
+    step(&mut rt, 1.0 / 60.0);
+    rt
+}
+
+fn gifs_loaded(s: &State) -> bool {
+    let gifs = s.view_state().gifs.as_ref();
+    gifs.is_some_and(|g| g.status == GifStatus::Ready)
+}
+
+#[test]
+fn emoji_picker_opens_with_its_content() {
+    let rt = picker_loading();
+    assert_eq!(row_opacity(&rt, "picker-emoji"), 1.0);
+}
+
+#[test]
+fn gifs_fade_in_after_the_tiles_and_out_on_typing() {
+    let mut rt = picker_loading();
+    rt.click("picker-kind-gifs");
+    for _ in 0..10 {
+        step(&mut rt, 0.05);
+    }
+    wake_until(&mut rt, gifs_loaded);
+    assert!(exiting(&rt, "gif-loading"), "the tiles fade out");
+    assert!(row_opacity(&rt, "gif-grid-") < 1.0, "the GIFs fade in");
+    settle(&mut rt);
+    press(&mut rt, Key::Text("c".into()), Mods::NONE);
+    step(&mut rt, 0.02);
+    assert!(exiting(&rt, "gif-grid-"), "the GIFs fade out");
 }

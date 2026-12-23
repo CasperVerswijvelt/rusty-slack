@@ -241,7 +241,8 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | A7 | 3 | 1 | Errors of `drafts.list` and `drafts.create` | #70, #104 |
 | A8 | 4 | 3 | The app message, one button press | #103, the message form of `blocks.actions` |
 | A9 | 2 | 2 | Cleanup | a clean self-DM |
-| A10 | 15 | 15 | Controls of app messages, in a local build | #103, L1 to L8, L14, L17 |
+| A10 | 4 | 4 | The GIF picker in rusty-slack | #119 on a real account |
+| A11 | 15 | 15 | Controls of app messages, in a local build | #103, L1 to L8, L14, L17 |
 | B1 | 1 | 0 | Shape of the GIF | what Slack's picker posts |
 | B2 | 2 | 0 | `stars.list`, picture check | the stars shape; do search results carry avatars |
 | B3 | 2 | 0 | History with `oldest` | jump to "Beginning" and to a day gets the right page |
@@ -249,14 +250,14 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | B5 | 4 | 0 | Writes never tried: upload, pin, hide a preview | the upload flow, pin items, `chat.deleteAttachment` |
 | B6 | 3 | 0 | Reads never tried | file search, permissions, bookmarks, `messages.list` |
 
-Part A is 35 minutes at the Mac, about 27 of them his own doing. His command (the press) runs in his
+Part A is 39 minutes at the Mac, about 31 of them his own doing. His command (the press) runs in his
 own Terminal window, because the agent cannot talk to him while a command of its own runs. Its
 output is redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
 
 **Casper has ready:** rusty-slack signed in, the official Slack desktop app, a Terminal window, a camera
 and microphone allowed for Slack, **no unsent draft in his self-DM**, and the link of one app message
 in a real channel with a button that is harmless to press (ideally in a channel that has bookmarks).
-For A10 also the app described there, and Slack open in a browser.
+For A11 also the app described there, and Slack open in a browser.
 Every step uses the first workspace in the app's stored list. He has one, so that is the one. A2
 checks it.
 
@@ -304,7 +305,7 @@ shell forgets it between calls. `<ts>` is a value read from the previous output.
       > save for later, edit, pin, mark read and delete; maybe six filler messages; a message with a
       > link preview I hide; one small uploaded file.
       > **You make:** a video clip, a voice clip, maybe a GIF, a word typed and not sent, one
-      > button press on the app message you pick, the presses of A10 on the test app's messages, and
+      > button press on the app message you pick, the presses of A11 on the test app's messages, and
       > maybe a star you set and remove.
       > **I remove:** my messages, scheduled messages, pin, saved item and reaction.
       > **You delete by hand:** the two clips (in the self-DM and under Files), your typed word, the
@@ -594,7 +595,25 @@ The button must sit in the message's own blocks (`messages[].blocks`, not
   - under Files: the two clips, and the older `rusty-slack-test-a.txt` and `-b.txt` (#72);
   - Drafts & sent and Scheduled: no `[rusty-slack test]` item.
 
-### A10. The message controls (#103, agent and Casper, 15 min)
+### A10. The GIF picker in rusty-slack (#119, Casper and agent, 4 min)
+
+In rusty-slack built from main, on a normal (not Enterprise Grid) workspace.
+
+**Say** first: "You send a few GIFs from rusty-slack into your self-DM and delete them right after."
+
+- The emoji picker has a GIFs tab and it shows GIFs. This proves `client.extras`: the tab is hidden
+  unless the workspace's setting was read as on.
+- A search gives results. A search that matches nothing (random letters) shows "No GIFs to show".
+- The GIFs still move (they load through Slack's image proxy).
+- In the self-DM send a GIF alone, one with text, two at once and one in a thread. Each shows once
+  in rusty-slack and looks right in the official client.
+- Memory: the agent runs `footprint rusty-slack` with the picker closed, with it full after
+  scrolling, and 10 s after closing it.
+
+He deletes these messages by hand before he says done, so the newest message of the self-DM is
+again what B1 expects.
+
+### A11. The message controls (#103, agent and Casper, 15 min)
 
 Assumptions L1 to L8, L14 and L17 of docs/reference/slack-web-api.md, "App actions and dialogs". L9 to
 L13, L15 and L16 follow with the dialog screen. This step may also be a sitting of its own: it does not
@@ -849,7 +868,7 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 
 - `attachments` on a post (#115), an unscheduled `drafts.create` and a read of a draft Casper typed
   (#104).
-- A press on an ephemeral message (#110): `press` sends the `message` container only, and A10 uses
+- A press on an ephemeral message (#110): `press` sends the `message` container only, and A11 uses
   ordinary messages.
 - A `drafts.create` scheduled in the past.
 - `client_msg_id` on `chat.postMessage`, `files.share` and deleting files (#72).

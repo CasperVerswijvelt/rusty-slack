@@ -13,6 +13,7 @@ mod dnd;
 mod element_records;
 mod files;
 mod full;
+mod gifs;
 mod history;
 mod interact;
 mod later;
@@ -279,6 +280,12 @@ pub struct ViewState {
     pub autocomplete: Arc<crate::autocomplete::AcData>,
     /// The answer to the last [`Command::AutocompleteSearch`].
     pub autocomplete_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
+    /// What the GIF picker shows; `None` before the first [`Command::SearchGifs`].
+    pub gifs: Option<Arc<crate::gifs::GifResults>>,
+    /// The workspace has the GIF picker on: the app offers it only then.
+    pub gifs_allowed: bool,
+    /// The last `/gif`: the app opens the picker once per new `seq`.
+    pub gif_open: Option<crate::gifs::GifOpen>,
     /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
     pub scheduled_count: usize,
     /// Scheduled messages in the selected conversation.

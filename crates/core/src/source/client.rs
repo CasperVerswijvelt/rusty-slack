@@ -367,6 +367,35 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<PostedMessage>> + Send {
         Client::post_blocks(self, channel, blocks, client_msg_id, thread_ts, broadcast)
     }
+    fn gifs(&self, query: &str) -> impl Future<Output = Result<Vec<Gif>>> + Send {
+        Client::gifs(self, query)
+    }
+    fn gif_picker_allowed(
+        &self,
+        team: &str,
+        grid: bool,
+    ) -> impl Future<Output = Result<bool>> + Send {
+        Client::gif_picker_allowed(self, team, grid)
+    }
+    fn post_gifs(
+        &self,
+        channel: &str,
+        blocks: &[RichTextBlock],
+        gifs: &[Gif],
+        client_msg_id: &str,
+        thread_ts: Option<&str>,
+        broadcast: bool,
+    ) -> impl Future<Output = Result<PostedMessage>> + Send {
+        Client::post_gifs(
+            self,
+            channel,
+            blocks,
+            gifs,
+            client_msg_id,
+            thread_ts,
+            broadcast,
+        )
+    }
     fn update_blocks(
         &self,
         channel: &str,

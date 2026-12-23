@@ -12,6 +12,7 @@ use super::{
     motion::Motion,
     profile,
     switcher::{fade_through, instant},
+    tabs,
     theme::*,
     views::files::file_row_with,
 };
@@ -20,7 +21,7 @@ use slack_core::{
     BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, TabState,
     initial,
 };
-use std::{borrow::Cow, time::Duration};
+use std::borrow::Cow;
 
 /// Key of the Messages list's scroll viewport.
 pub(super) const LIST_KEY: &str = "search-list";
@@ -183,25 +184,14 @@ fn tab_bar(v: &SearchView, t: &Theme) -> El {
                     .color(t.text_tertiary),
             );
         }
-        // The underline stays in the tree and fades in and out.
-        let underline = el()
-            .h(SEARCH_TAB_UNDERLINE)
-            .w_full()
-            .fill(t.tab_underline)
-            .opacity(if on { 1.0 } else { 0.0 })
-            .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
-        let button = col()
-            .key(format!("search-tab-{}", name(tab)))
-            .role("tab")
-            .label(name(tab))
-            .checked(on)
-            .h(SEARCH_TABS_H)
-            .child(label)
-            .child(underline);
-        bar = bar.child(clickable(
-            button,
-            t.hover_pane,
-            Some(move |s: &mut State| s.search_tab(tab)),
+        bar = bar.child(tabs::tab(
+            format!("search-tab-{}", name(tab)),
+            name(tab),
+            on,
+            SEARCH_TABS_H,
+            label,
+            move |s: &mut State| s.search_tab(tab),
+            t,
         ));
     }
     bar
