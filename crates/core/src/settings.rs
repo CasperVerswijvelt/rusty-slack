@@ -1,4 +1,5 @@
-//! App settings: zoom, theme, custom sidebar colour, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour, light or dark, the active workspace and the
+//! tray icon, in `<data dir>/settings.json`. No secrets.
 
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -30,6 +31,27 @@ impl ThemeId {
     }
 }
 
+/// Light or dark: what the system says, or a fixed choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    /// Whether to draw dark, given what the system says.
+    pub fn is_dark(self, system_dark: bool) -> bool {
+        match self {
+            Appearance::System => system_dark,
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        }
+    }
+}
+
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -43,6 +65,7 @@ pub struct Settings {
     pub active_team: Option<String>,
     /// The tray (menu bar) icon is shown.
     pub tray_icon: bool,
+    pub appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -53,6 +76,7 @@ impl Default for Settings {
             custom_sidebar: None,
             active_team: None,
             tray_icon: true,
+            appearance: Appearance::default(),
         }
     }
 }
@@ -81,6 +105,9 @@ impl Settings {
             tray_icon: field("tray_icon")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.tray_icon),
+            appearance: field("appearance")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.appearance),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -88,9 +115,11 @@ impl Settings {
         s
     }
 
-    /// Writes the file whole or not at all (temp file, then rename).
+    /// Writes the file whole or not at all (temp file, then rename). A file there that does not
+    /// read as settings is first copied to `settings.json.bad`; if that fails, nothing is written.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
+        keep_unreadable(dir)?;
         let tmp = dir.join(format!("{FILE}.tmp"));
         std::fs::write(
             &tmp,
@@ -106,6 +135,21 @@ impl Settings {
             .unwrap_or(0)
     }
 
+    /// Whether [`Settings::zoom_in`] has a step left.
+    pub fn can_zoom_in(&self) -> bool {
+        self.zoom_percent < ZOOM_STEPS[ZOOM_STEPS.len() - 1]
+    }
+
+    /// Whether [`Settings::zoom_out`] has a step left.
+    pub fn can_zoom_out(&self) -> bool {
+        self.zoom_percent > ZOOM_STEPS[0]
+    }
+
+    /// Whether [`Settings::zoom_reset`] would change the zoom.
+    pub fn can_zoom_reset(&self) -> bool {
+        self.zoom_percent != Settings::default().zoom_percent
+    }
+
     pub fn zoom_in(&mut self) {
         let i = (self.step() + 1).min(ZOOM_STEPS.len() - 1);
         self.zoom_percent = ZOOM_STEPS[i];
@@ -116,8 +160,21 @@ impl Settings {
     }
 
     pub fn zoom_reset(&mut self) {
-        self.zoom_percent = 100;
+        self.zoom_percent = Settings::default().zoom_percent;
     }
+}
+
+fn keep_unreadable(dir: &Path) -> io::Result<()> {
+    let path = dir.join(FILE);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if !serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|v| v.is_object()) {
+        std::fs::copy(&path, dir.join(format!("{FILE}.bad")))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -132,6 +189,18 @@ mod tests {
     }
 
     #[test]
+    fn zoom_can_move_only_while_a_step_is_left() {
+        let at = |zoom_percent| Settings {
+            zoom_percent,
+            ..Settings::default()
+        };
+        let can = |s: Settings| (s.can_zoom_out(), s.can_zoom_in(), s.can_zoom_reset());
+        assert_eq!(can(at(50)), (false, true, true));
+        assert_eq!(can(at(100)), (true, true, false));
+        assert_eq!(can(at(200)), (true, false, true));
+    }
+
+    #[test]
     fn settings_roundtrip() {
         let d = dir("roundtrip");
         assert_eq!(Settings::load(&d), Settings::default());
@@ -141,6 +210,7 @@ mod tests {
             custom_sidebar: Some(Rgb(1, 2, 3)),
             active_team: None,
             tray_icon: false,
+            appearance: Appearance::Dark,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -217,6 +287,86 @@ mod tests {
         std::fs::write(d.join("settings.json"), r#"{"theme":"jade","other":true}"#).unwrap();
         let s = Settings::load(&d);
         assert_eq!((s.theme, s.zoom_percent), (ThemeId::Jade, 100));
+    }
+
+    #[test]
+    fn a_file_without_appearance_follows_the_system() {
+        let d = dir("old-file");
+        std::fs::write(d.join(FILE), r#"{"zoom_percent":150,"theme":"jade"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(
+            (s.appearance, s.zoom_percent, s.theme),
+            (Appearance::System, 150, ThemeId::Jade)
+        );
+    }
+
+    #[test]
+    fn a_bad_appearance_keeps_the_other_fields() {
+        let d = dir("bad-appearance");
+        for bad in [r#""sepia""#, "7"] {
+            let file = format!(r#"{{"appearance":{bad},"zoom_percent":150,"theme":"jade"}}"#);
+            std::fs::write(d.join(FILE), file).unwrap();
+            let s = Settings::load(&d);
+            assert_eq!(
+                (s.appearance, s.zoom_percent, s.theme),
+                (Appearance::System, 150, ThemeId::Jade)
+            );
+        }
+    }
+
+    #[test]
+    fn the_choice_wins_over_the_system_and_system_follows_it() {
+        for system in [false, true] {
+            assert_eq!(Appearance::System.is_dark(system), system);
+            assert!(!Appearance::Light.is_dark(system));
+            assert!(Appearance::Dark.is_dark(system));
+        }
+    }
+
+    #[test]
+    fn each_appearance_round_trips() {
+        let d = dir("appearance");
+        for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
+            let s = Settings {
+                appearance,
+                ..Settings::default()
+            };
+            s.save(&d).unwrap();
+            assert_eq!(Settings::load(&d), s);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_beside_the_next_save() {
+        for (i, bad) in ["{ not json", "[1,2]", ""].into_iter().enumerate() {
+            let d = dir(&format!("kept-{i}"));
+            std::fs::write(d.join(FILE), bad).unwrap();
+            Settings::default().save(&d).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(d.join("settings.json.bad")).unwrap(),
+                bad
+            );
+            assert_eq!(Settings::load(&d), Settings::default());
+        }
+    }
+
+    #[test]
+    fn a_readable_or_missing_file_is_not_copied() {
+        let d = dir("not-copied");
+        Settings::default().save(&d).unwrap();
+        std::fs::write(d.join(FILE), r#"{"zoom_percent":"big"}"#).unwrap();
+        Settings::default().save(&d).unwrap();
+        assert!(!d.join("settings.json.bad").exists());
+    }
+
+    #[test]
+    fn a_save_that_cannot_keep_the_unreadable_file_fails() {
+        let d = dir("no-copy");
+        std::fs::write(d.join(FILE), "{ not json").unwrap();
+        // A folder in the way: the copy cannot be written.
+        std::fs::create_dir(d.join("settings.json.bad")).unwrap();
+        assert!(Settings::default().save(&d).is_err());
+        assert_eq!(std::fs::read_to_string(d.join(FILE)).unwrap(), "{ not json");
     }
 
     #[test]
