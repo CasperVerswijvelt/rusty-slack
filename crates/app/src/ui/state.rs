@@ -443,11 +443,12 @@ impl State {
     }
 
     /// "Show more" / "Show less" of an attachment's long text.
-    pub(super) fn toggle_show_more(&mut self, ts: &str, id: i64) {
+    pub(super) fn toggle_show_more(&mut self, ts: &str, id: i64, pane: Pane, tx: &mut Tx) {
         let k = (ts.to_string(), id);
         if !self.shown_more.remove(&k) {
             self.shown_more.insert(k);
         }
+        self.glide_row(ts, pane, tx);
     }
 
     /// Whether the picture `key` (`ts|id`) of `pane` is folded away: as `/collapse` left its
@@ -524,9 +525,7 @@ impl State {
         self.thread_bottoms.get(root).copied()
     }
 
-    /// Folds the picture `key` away, or brings it back. The row eases its height. The title row
-    /// stays under the pointer (the rows below move), except in a list at its bottom, where the
-    /// bottom stays: the row below holds, and with none the list's end does.
+    /// Folds the picture `key` away, or brings it back ([`State::glide_row`]).
     pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
         let own = fold_key(self.fold_channel(pane), key);
         if !self.folded.remove(&own) {
@@ -535,7 +534,13 @@ impl State {
         if self.is_folded(key, pane) {
             self.pause_folded_clip(key);
         }
-        let ts = key.split('|').next().unwrap_or_default();
+        self.glide_row(key.split('|').next().unwrap_or_default(), pane, tx);
+    }
+
+    /// The row of message `ts` in `pane` changes its height in this commit, and eases it. Its
+    /// top stays under the pointer (the rows below move), except in a list at its bottom, where
+    /// the bottom stays: the row below holds, and with none the list's end does.
+    fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
         self.saved_glide = HashSet::from([ts.to_string()]);
         let (pinned, own) = match pane {

@@ -178,7 +178,7 @@ fn fields(s: &State, list: &[FieldRow], t: &Theme) -> Vec<El> {
 }
 
 /// The text, clipped to five lines with "Show more" when core says it is long.
-fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El> {
+fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pane) -> Vec<El> {
     let lines = spans(s, &a.text, t);
     if !a.text_long {
         return lines;
@@ -193,7 +193,7 @@ fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme) -> Vec<El>
                 .color(t.link),
         ),
         t.hover_pane,
-        Some(move |s: &mut State| s.toggle_show_more(&ts, id)),
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_show_more(&ts, id, pane, tx)),
     );
     let shown: Vec<El> = if open {
         lines
@@ -451,7 +451,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, pane: Pan
                 name
             });
         }
-        body = body.children(body_text(s, m, a, t));
+        body = body.children(body_text(s, m, a, t, pane));
         body = body.children(fields(s, &a.fields, t));
         let owner = super::blocks::Owner { pane, ts: &m.ts };
         body = body.children(super::blocks::blocks(
