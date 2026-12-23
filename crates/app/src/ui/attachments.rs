@@ -106,9 +106,7 @@ pub(super) fn link(key: String, label: &str, url: String, weight: f32, size: f32
                 .shrink(),
         ),
         t.hover_pane,
-        Some(move |_: &mut State, tx: &mut Tx| {
-            let _ = tx.open_url(url.as_str());
-        }),
+        Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&url, tx)),
     )
 }
 

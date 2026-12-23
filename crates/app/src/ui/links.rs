@@ -2,13 +2,22 @@
 
 use super::State;
 use rune::Tx;
-use slack_core::{Command, LinkRoute};
+use slack_core::{Command, LinkRoute, LinkWorkspace};
 
 impl State {
     /// Follows the link `url` of a message: a profile beside it, a conversation or message in
     /// the app, else the browser.
     pub(super) fn follow_link(&mut self, url: &str, tx: &mut Tx) {
-        match slack_core::route_link(url, &[]) {
+        let workspaces: Vec<LinkWorkspace> = self
+            .workspaces
+            .iter()
+            .map(|w| LinkWorkspace {
+                team: &w.view.team_id,
+                url: &w.view.workspace_url,
+                status: &w.view.status,
+            })
+            .collect();
+        match slack_core::route_link(url, &workspaces, self.active) {
             LinkRoute::Profile(user) => {
                 // No element to follow: the card hangs from where the mention was.
                 let rect = tx.link_rect();
@@ -16,15 +25,24 @@ impl State {
                 self.profile_anchor_rect = rect;
             }
             LinkRoute::Open {
+                team,
                 channel,
                 ts,
                 thread_ts,
-                ..
-            } => self.command(Command::OpenLinked {
-                channel,
-                ts,
-                thread_ts,
-            }),
+            } => {
+                let other =
+                    team.and_then(|t| self.workspaces.iter().position(|w| w.view.team_id == t));
+                if let Some(i) = other
+                    && self.set_active(i)
+                {
+                    tx.blur();
+                }
+                self.command(Command::OpenLinked {
+                    channel,
+                    ts,
+                    thread_ts,
+                });
+            }
             LinkRoute::Browser => {
                 let _ = tx.open_url(url);
             }

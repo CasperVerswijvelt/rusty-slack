@@ -80,3 +80,64 @@ fn a_mention_opens_the_profile_and_a_channel_mention_the_channel() {
         s.view_state().selected.as_deref() == Some(ENGINEERING)
     });
 }
+
+#[test]
+fn a_message_link_to_another_channel_lands_on_the_message() {
+    let mut rt = open_announcements();
+    // A message of #engineering to aim at, by the link "Copy link" would give.
+    rt.click(ENGINEERING);
+    wait(&mut rt, "#engineering", |s| {
+        s.view_state().selected.as_deref() == Some(ENGINEERING)
+            && !s.view_state().messages.is_empty()
+    });
+    settle(&mut rt);
+    let v = rt.state.view_state();
+    let ts = v.messages[0].ts.clone();
+    let url = slack_core::permalink(&v.workspace_url, ENGINEERING, &ts, None);
+    rt.click(ANNOUNCEMENTS);
+    wait(&mut rt, "#announcements", |s| {
+        s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
+    });
+    settle(&mut rt);
+    put(
+        &mut rt,
+        vec![Span::Link {
+            url: url.clone(),
+            text: "that message".into(),
+            style: TextStyle::default(),
+        }],
+    );
+    rt.click(&url);
+    wait(&mut rt, "the message", |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some(ENGINEERING)
+            && v.highlight.as_ref().is_some_and(|h| h.1 == ts)
+    });
+    settle(&mut rt);
+    assert!(has_key(&rt, &ts));
+}
+
+#[test]
+fn a_link_of_another_workspace_switches_to_it() {
+    let mut rt = open_announcements();
+    rt.state.add_second_demo();
+    rt.invalidate();
+    wait(&mut rt, "the second workspace", |s| {
+        s.view_in("TDEMO2").is_some_and(|v| v.selected.is_some())
+    });
+    let there = rt.state.view_in("TDEMO2").unwrap();
+    let channel = there.selected.clone().unwrap();
+    let url = format!("https://{}/archives/{channel}", there.workspace_url);
+    put(
+        &mut rt,
+        vec![Span::Link {
+            url: url.clone(),
+            text: "over there".into(),
+            style: TextStyle::default(),
+        }],
+    );
+    rt.click(&url);
+    wait(&mut rt, "the other workspace", |s| {
+        s.view_state().team_id == "TDEMO2" && s.view_state().selected.as_deref() == Some(&channel)
+    });
+}
