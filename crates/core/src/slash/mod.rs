@@ -96,6 +96,8 @@ pub(crate) enum SlashAction {
     /// `/shrug`: the document to send.
     PostDoc(Doc),
     OpenStatus,
+    /// `/collapse` (true) and `/expand`: every picture of the conversation.
+    FoldAll(bool),
     /// `/gif`: the GIF picker on this query, the featured GIFs when empty.
     OpenGifs(String),
     ClearStatus,
@@ -330,6 +332,8 @@ pub(crate) struct State {
     unknown: Vec<(String, String, Instant)>,
     /// Bumped by each `/status` without arguments: the app opens the Set status modal.
     pub open_status_seq: u64,
+    /// The last `/collapse` or `/expand`.
+    pub fold_all: Option<crate::image_fold::FoldAll>,
     /// The last `/gif`.
     pub gif_open: Option<crate::gifs::GifOpen>,
 }

@@ -532,7 +532,7 @@ Measured from one shot of ours next to Slack's, the same GIF, scaled by the avat
 
 Size rule (derived, we have no raw message of Slack's picker): the image is drawn at its reported px size times 0.8 doc units per px (reported size at 100% zoom, 1 px = 1 px), contained in 288 units (360 px at 100%) and never enlarged. Our old code drew the reported px as units, which is why ours was 1.25 times Slack's: the shot fits a reported size of 200 x 150 (ours 201 x 151 units, Slack 161 x 120 units). An unsized image keeps the fixed 288 x 160 box and does not open in the viewer.
 
-Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer.
+Fold: the caret folds the image and keeps the title; the caret turns 90 degrees folded. Click on the image opens the viewer. A picture without a title gets a muted "Image" line for its caret (derived: Slack shows the file size there, which we do not read); its label names the alt text. In a card, the caret sits after the card's title (or an image block's own title) and folds only the image. `/collapse` folds every picture and video of the open conversation (derived: also ones that arrive later; a playing video pauses) and `/expand` opens them; a caret still flips one picture. Kept while the app runs.
 
 Uploaded image files draw the same line: the file's name in muted text and the caret above the image, which the caret folds. Several image files in one message: nothing documented for Slack, so one line "N images" with one caret folds all of them (our choice). A file card (PDF, zip) has no title line.
 
