@@ -14,6 +14,22 @@ use slack_api::{Bot, TextInputKind};
 use slack_store::{BlockRecord, BlockTextRecord, ElementRecord};
 use std::fmt;
 
+/// What is typed in a text field. Never logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Typed(pub String);
+
+impl fmt::Debug for Typed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl<T: Into<String>> From<T> for Typed {
+    fn from(s: T) -> Self {
+        Self(s.into())
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct DialogView {
     /// The same for as long as this dialog is open.
@@ -102,6 +118,8 @@ pub struct TextField {
     pub kind: TextKind,
     pub value: String,
     pub placeholder: Option<String>,
+    /// Enter sends the text to the app at once ([`crate::Command::EnterDialogText`]).
+    pub enter_sends: bool,
     pub enabled: bool,
 }
 
@@ -202,10 +220,17 @@ fn row(d: &Dialog, part: &Part, names: &impl NameLookup, tz: Tz) -> Option<Dialo
 /// `e`, at `index` in its block, with what is in it now.
 fn drawn(d: &Dialog, e: &ElementRecord, index: usize, names: &impl NameLookup, tz: Tz) -> Control {
     let id = ControlId::new(Place::View(d.id.clone()), None, e, index);
-    let held = crate::interact::Field::Element(e)
-        .key()
-        .and_then(|k| d.held.get(&k));
-    control(id, e, held, d.phase == Phase::Submitting, names, tz)
+    let key = crate::interact::Field::Element(e).key();
+    let held = key.as_ref().and_then(|k| d.held.get(k));
+    let waits = key.as_ref().is_some_and(|k| d.busy.contains_key(k));
+    control(
+        id,
+        e,
+        held,
+        waits || d.phase == Phase::Submitting,
+        names,
+        tz,
+    )
 }
 
 fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow {
@@ -216,6 +241,7 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
         InputKind::Text {
             input,
             limits,
+            on,
             placeholder,
         } => InputField::Text(TextField {
             id: control_id(&d.id, (input.block_id.clone(), input.action_id.clone())),
@@ -232,6 +258,7 @@ fn input_row(d: &Dialog, i: &Input, names: &impl NameLookup, tz: Tz) -> InputRow
                 _ => String::new(),
             },
             placeholder: placeholder.as_ref().map(|p| label(p, names)),
+            enter_sends: i.dispatch && on.enter,
             enabled: d.phase != Phase::Submitting,
         }),
     };

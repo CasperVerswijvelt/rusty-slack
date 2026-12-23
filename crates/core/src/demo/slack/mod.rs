@@ -22,6 +22,10 @@ impl SlackSource for DemoSource {
         true
     }
 
+    fn demo_dialogs(&self) -> bool {
+        true
+    }
+
     fn demo_live(&self) -> bool {
         self.live
     }
@@ -358,11 +362,22 @@ impl SlackSource for DemoSource {
         }
         Ok(super::slash::reply(command))
     }
-    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
-        Ok(super::slash::giphy_bot())
+    async fn bot_info(&self, id: &str) -> slack_api::Result<slack_api::Bot> {
+        Ok(super::dialogs::booker(id).unwrap_or_else(super::slash::giphy_bot))
+    }
+    /// Only the dialog that never loads asks.
+    async fn view_get(&self, _: &str) -> slack_api::Result<slack_api::View> {
+        std::future::pending().await
+    }
+    async fn view_submit(
+        &self,
+        s: &slack_api::ViewSubmit,
+    ) -> slack_api::Result<slack_api::SubmitReply> {
+        self.dialog_submitted(s).await
     }
     async fn block_action(&self, action: &slack_api::BlockAction) -> slack_api::Result<()> {
-        if let Some(event) = super::slash::giphy_pressed(action) {
+        let event = super::slash::giphy_pressed(action).or_else(|| self.dialog_asked(action));
+        if let Some(event) = event {
             self.emit(event);
             return Ok(());
         }

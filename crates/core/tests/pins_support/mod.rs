@@ -7,8 +7,8 @@
 use slack_api::{
     AuthTest, Bookmark, CompletedUpload, Conversation, ConversationCounts,
     ConversationKind as ConvKind, Counts, Event, GatewayEvent, HistoryPage, Message, PinnedItem,
-    PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand, Team, ThreadCounts, UploadSlot,
-    User, UserBoot,
+    PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand, SubmitReply, Team, ThreadCounts,
+    UploadSlot, User, UserBoot, View, ViewClose, ViewSubmit,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -20,6 +20,8 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 mod builders;
 pub use builders::*;
+mod dialogs;
+pub use dialogs::*;
 mod run;
 pub use run::*;
 
@@ -135,6 +137,7 @@ pub struct Shared {
     pub calls: Mutex<Vec<String>>,
     /// (text, emoji, expiration) of each status write.
     pub status_calls: Mutex<Vec<(String, String, i64)>>,
+    pub views: Views,
 }
 
 impl Shared {
@@ -705,6 +708,16 @@ impl SlackSource for Fake {
     }
     fn app_actions(&self) -> bool {
         self.s.app_actions.load(Ordering::SeqCst)
+    }
+    async fn view_get(&self, id: &str) -> slack_api::Result<View> {
+        self.s.views.get(id).await
+    }
+    async fn view_submit(&self, s: &ViewSubmit) -> slack_api::Result<SubmitReply> {
+        self.s.views.submit(s).await
+    }
+    async fn view_close(&self, c: &ViewClose) -> slack_api::Result<()> {
+        self.s.views.closed.lock().unwrap().push(c.clone());
+        Ok(())
     }
     async fn chat_command(
         &self,

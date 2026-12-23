@@ -5,8 +5,8 @@ use crate::interact::carry::carried;
 use crate::interact::{Choice, ControlId, ControlKey, Field, Held, Place, TextInput};
 use crate::richtext::Doc;
 use slack_api::{
-    Block, BlockText, Element, ElementValue, InputBlock, InputElement, Message, TextInputKind,
-    View, ViewBlock, ViewOpened,
+    Block, BlockText, DispatchOn, Element, ElementValue, InputBlock, InputElement, Message,
+    TextInputKind, View, ViewBlock, ViewOpened,
 };
 use slack_store::{BlockRecord, BlockTextRecord, ElementRecord};
 use std::collections::HashMap;
@@ -50,6 +50,8 @@ pub(super) enum InputKind {
     Text {
         input: TextInput,
         limits: TextInputKind,
+        /// When the text goes to the app; nothing without [`Input::dispatch`].
+        on: DispatchOn,
         placeholder: Option<BlockTextRecord>,
     },
     Unsupported,
@@ -171,7 +173,7 @@ impl Field<'_> {
     }
 
     /// Whether it holds a choice. Buttons and overflow menus only act.
-    fn stateful(self) -> bool {
+    pub(super) fn stateful(self) -> bool {
         !matches!(
             self,
             Field::Element(
@@ -258,6 +260,7 @@ fn input(b: InputBlock) -> Input {
                 initial: t.initial,
             },
             limits: t.kind,
+            on: t.dispatch_on,
             placeholder: t.placeholder.map(text),
         },
         InputElement::Control(e) => element(e).map_or(InputKind::Unsupported, InputKind::Element),

@@ -660,6 +660,10 @@ pub trait SlackSource: Send + Sync {
     fn demo_live(&self) -> bool {
         false
     }
+    /// Demo only: some ids open a dialog of an invented app (`demo/dialogs.rs`).
+    fn demo_dialogs(&self) -> bool {
+        false
+    }
     /// Demo only: the gap between simulated events. The default is the main demo profile's.
     fn demo_tick_every(&self) -> std::time::Duration {
         crate::demo::MAIN.tick

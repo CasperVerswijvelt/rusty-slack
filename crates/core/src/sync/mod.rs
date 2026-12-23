@@ -8,6 +8,7 @@ mod channels;
 mod command;
 mod content_records;
 mod details;
+pub(crate) mod dialogs;
 mod dnd;
 mod element_records;
 mod files;
@@ -19,6 +20,7 @@ mod launch;
 mod mute;
 mod notify;
 mod options;
+mod outgoing;
 mod pins;
 mod profile;
 mod read_marks;
@@ -285,6 +287,10 @@ pub struct ViewState {
     /// The open menu of an app's control. It closes when that control changes or leaves the
     /// screen. The same `Arc` until what it shows changes.
     pub control_menu: Option<Arc<crate::interact::menu::OpenMenu>>,
+    /// The dialog an app opened, the top one of a stack. The same `Arc` until it changes. Its
+    /// controls are used with [`Command::UseControl`] and their menus with
+    /// [`Command::SearchControlOptions`], as in messages.
+    pub dialog: Option<Arc<crate::dialogs::view_data::DialogView>>,
     /// Counts `/status` without text: the app opens the Set status modal once per new value.
     pub open_status_seq: u64,
     /// The open conversation's topic for the header; empty until its facts were read.

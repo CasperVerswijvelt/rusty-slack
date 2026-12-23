@@ -1,6 +1,7 @@
 //! In-memory state behind the view, and name lookup from it.
 
 mod ac;
+mod dialog;
 mod fetch;
 mod menu;
 mod messages;
@@ -198,6 +199,9 @@ pub(crate) struct Model {
     pub slash: crate::slash::State,
     /// What was done with the controls of app messages.
     pub uses: crate::interact::Uses,
+    pub dialogs: crate::dialogs::stack::Dialogs,
+    /// The dialog as published last.
+    pub dialog_view: Option<Arc<crate::dialogs::view_data::DialogView>>,
     /// Notification levels, keywords and sound (T10a).
     pub notify: crate::notify_prefs::NotifyPrefs,
     /// Counts notification pref reads and changes: a sync that started before one keeps them.

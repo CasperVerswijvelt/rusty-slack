@@ -75,6 +75,16 @@ pub struct TextInput {
     pub kind: TextInputKind,
     pub placeholder: Option<BlockText>,
     pub initial: Option<ElementValue>,
+    /// When its text goes to the app, in a block with [`InputBlock::dispatch_action`].
+    pub dispatch_on: DispatchOn,
+}
+
+/// `dispatch_action_config.trigger_actions_on`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DispatchOn {
+    pub enter: bool,
+    /// Each character entered or removed.
+    pub character: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,7 +168,7 @@ pub struct ViewUpdated {
 
 impl View {
     /// `None` without an id.
-    pub(crate) fn from_value(v: &Value) -> Option<Self> {
+    pub fn from_value(v: &Value) -> Option<Self> {
         Some(Self {
             id: str_at(v, "id")?,
             root_id: str_at(v, "root_view_id"),
@@ -237,7 +247,21 @@ fn input_element(v: &Value, block_id: &str) -> Option<InputElement> {
         kind,
         placeholder: label_at(v, "placeholder"),
         initial: ts_at(v, "initial_value").map(ElementValue),
+        dispatch_on: dispatch_on(v),
     }))
+}
+
+/// Enter alone when the app does not say.
+fn dispatch_on(v: &Value) -> DispatchOn {
+    let triggers = v
+        .get("dispatch_action_config")
+        .and_then(|c| c.get("trigger_actions_on"))
+        .and_then(Value::as_array);
+    let on = |name: &str| triggers.is_some_and(|t| t.iter().any(|v| v == name));
+    DispatchOn {
+        enter: triggers.is_none() || on("on_enter_pressed"),
+        character: on("on_character_entered"),
+    }
 }
 
 impl SubmitReply {

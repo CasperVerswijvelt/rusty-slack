@@ -101,10 +101,10 @@ impl Model {
         Some(app)
     }
 
-    /// The control a menu opens on. A dialog's (T7) comes from its dialog.
+    /// The control a menu opens on.
     pub fn menu_target(&self, id: &ControlId) -> Option<Target> {
         let Place::Message { conversation, ts } = &id.place else {
-            return None;
+            return self.dialogs.menu_target(id, &self.team_key());
         };
         let (rec, element) = self.copies(conversation, ts).find_map(|rec| {
             let mut all = message_controls(rec).into_iter();
@@ -123,7 +123,7 @@ impl Model {
     /// The control is still there, as the menu shows it.
     fn menu_stands(&self, id: &ControlId, stamp: Stamp) -> bool {
         let Place::Message { conversation, ts } = &id.place else {
-            return false;
+            return self.dialogs.stands(id, stamp);
         };
         self.copies(conversation, ts)
             .any(|rec| drawn(rec, id, stamp).is_some())

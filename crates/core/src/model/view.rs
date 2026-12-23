@@ -13,6 +13,7 @@ impl Model {
             self.pill_names = (gen_now, Arc::new(built));
         }
         let control_menu = self.menu_view();
+        let dialog = self.dialog_view(tz);
         let view = self.view_data(tz);
         let side = self.side_data(tz);
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
@@ -318,6 +319,7 @@ impl Model {
             composer_cleared: self.scheduled.cleared.clone(),
             ephemerals,
             control_menu,
+            dialog,
             open_status_seq: self.slash.open_status_seq,
             channel_topic: self.channel_topic(),
             selected_kind: self.selected_kind(),
