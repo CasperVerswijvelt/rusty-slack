@@ -18,6 +18,9 @@ mod failed_edits;
 mod files;
 mod header;
 mod image_fold;
+// The builders are unused until messages (T4b) and dialogs (T6) send with them.
+#[allow(dead_code)]
+pub mod interact;
 mod jump;
 mod media;
 mod min_window;
