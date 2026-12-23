@@ -39,6 +39,20 @@ fn words(command: &str) -> Vec<String> {
 fn every_command_of_the_sitting_passes_the_policy() {
     let doc = include_str!("../../../../docs/live-testing.md").replace("\r\n", "\n");
     let (_, sheet) = doc.split_once("## The sitting with Casper").unwrap();
+    let (with, alone) = sheet
+        .split_once("## Part B: afterwards, the agent alone")
+        .unwrap();
+    let (_, with) = with.split_once("## Part A: with Casper").unwrap();
+    // The press needs him, so it is never in the agent's part.
+    assert!(!alone.contains("\"$live\" press"));
+    for (part, least) in [(with, 20), (alone, 20)] {
+        let checked = check(part);
+        assert!(checked >= least, "only {checked} commands found");
+    }
+}
+
+/// Checks every command in the fenced blocks of `sheet`; how many there were.
+fn check(sheet: &str) -> usize {
     let mut checked = 0;
     // Every second piece between fences is a block.
     for block in sheet.split("```").skip(1).step_by(2) {
@@ -57,5 +71,5 @@ fn every_command_of_the_sitting_passes_the_policy() {
             checked += 1;
         }
     }
-    assert!(checked >= 40, "only {checked} commands found");
+    checked
 }

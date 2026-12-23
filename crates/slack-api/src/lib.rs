@@ -16,7 +16,7 @@ mod methods;
 mod releases;
 mod types;
 
-pub use client::{Client, Media, Session, is_html, is_media_host};
+pub use client::{Client, Media, Session, is_cookie_host, is_html, is_media_host};
 pub use error::{Error, MediaError, Result};
 #[doc(hidden)]
 pub use gateway::tls_config as gateway_tls_config;

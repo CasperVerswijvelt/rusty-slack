@@ -47,13 +47,17 @@ const IMAGE_PROXY_HOST: &str = "slack-imgs.com";
 /// The edge API host (web-only `users/search`, `users/list`).
 pub(crate) const EDGE_HOST: &str = "edgeapi.slack.com";
 
+/// Whether media from `host` gets the `d` cookie.
+pub fn is_cookie_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s))
+}
+
 /// Whether media from `host` may be fetched at all (with or without the cookie): what core
 /// leaves alone, and sends everything else through the image proxy.
 pub fn is_media_host(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
-    SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s))
-        || AVATAR_HOSTS.contains(&host.as_str())
-        || host == IMAGE_PROXY_HOST
+    is_cookie_host(&host) || AVATAR_HOSTS.contains(&host.as_str()) || host == IMAGE_PROXY_HOST
 }
 
 /// Slack web API client. Every call is a form POST to `<api_base><method>`
@@ -251,7 +255,7 @@ impl Client {
         match url.host() {
             Some(Host::Domain(host)) => {
                 let host = host.to_ascii_lowercase();
-                if SLACK_MEDIA_SUFFIXES.iter().any(|s| host.ends_with(s)) {
+                if is_cookie_host(&host) {
                     Ok(true)
                 } else if AVATAR_HOSTS.contains(&host.as_str())
                     || host == IMAGE_PROXY_HOST

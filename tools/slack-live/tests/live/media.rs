@@ -2,6 +2,7 @@
 
 use super::*;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use slack_live::media::describe;
 
 const TS: &str = "1700000005.000500";
 
@@ -38,6 +39,26 @@ fn mp4(codecs: &[&str]) -> Vec<u8> {
 async fn mount(s: &MockServer, at: &str, content_type: &str, body: Vec<u8>) {
     let reply = ResponseTemplate::new(200).set_body_raw(body, content_type);
     Mock::given(path(at)).respond_with(reply).mount(s).await;
+}
+
+/// A runner whose media requests reach the mock server, whatever host they name.
+fn media_runner(s: &MockServer) -> Runner {
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(std::sync::Arc::new(ToMock(*s.address())))
+        .build()
+        .unwrap();
+    let pacer = Pacer::new(pace_dir()).with_gap(Duration::ZERO);
+    Runner::new(client(s).with_media_http(http), Redactor::new(b"s"), pacer)
+}
+
+/// The self-DM message at [`TS`] with one file.
+async fn mount_file(s: &MockServer, file: Value) {
+    let message = json!({"type": "message", "ts": TS, "files": [file]});
+    Mock::given(path("/api/conversations.history"))
+        .respond_with(ok(json!({"ok": true, "messages": [message]})))
+        .mount(s)
+        .await;
 }
 
 #[tokio::test]
@@ -84,13 +105,7 @@ async fn media_reports_containers_and_codecs_and_no_content() {
     .await;
     mount(&s, "/hls/zelda/init.mp4", "video/mp4", mp4(&["hvc1"])).await;
 
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .dns_resolver(std::sync::Arc::new(ToMock(*s.address())))
-        .build()
-        .unwrap();
-    let pacer = Pacer::new(pace_dir()).with_gap(Duration::ZERO);
-    let mut r = Runner::new(client(&s).with_media_http(http), Redactor::new(b"s"), pacer);
+    let mut r = media_runner(&s);
     let out = r.media(TS).await.unwrap();
 
     let file = &out["files"][0];
@@ -147,6 +162,97 @@ async fn media_reports_containers_and_codecs_and_no_content() {
         assert!(q.headers.get("authorization").is_none());
         assert!(q.body.is_empty() && !q.url.as_str().contains("xoxc"));
     }
+}
+
+#[test]
+fn media_stops_at_the_depth_of_a_real_mp4() {
+    let ftyp = boxed("ftyp", b"isom\0\0\0\0");
+    // Headers alone, each holding the next: 200 000 deep.
+    const N: u32 = 200_000;
+    let mut bytes = ftyp.clone();
+    for left in (1..=N).rev() {
+        bytes.extend((left * 8).to_be_bytes());
+        bytes.extend(b"moov");
+    }
+    assert_eq!(describe(&bytes)["codecs"], json!([]));
+    // A sample entry one box deeper than `moov/trak/mdia/minf/stbl` is not read.
+    let stsd = [&[0, 0, 0, 0, 0, 0, 0, 1][..], &boxed("avc1", &[0; 8])].concat();
+    let deep = ["stsd", "stbl", "stbl", "minf", "mdia", "trak", "moov"]
+        .iter()
+        .fold(stsd, |inner, kind| boxed(kind, &inner));
+    assert_eq!(describe(&[ftyp, deep].concat())["codecs"], json!([]));
+}
+
+#[test]
+fn media_prints_only_known_codecs_and_few_of_them() {
+    let odd = describe(&mp4(&["zeld", "mp4a", "a s3"]));
+    assert_eq!(odd["codecs"], json!(["other", "mp4a", "other"]));
+    let many = describe(&mp4(&["avc1"; 30]));
+    assert_eq!(many["codecs"].as_array().unwrap().len(), 8);
+    let list = "#EXTM3U\n#EXT-X-STREAM-INF:CODECS=\"hvc1.1.6.L93.B0, zelda,avc1.zelda,mp4a.40.2\"\nv.m3u8\n";
+    let got = describe(list.as_bytes());
+    assert_eq!(
+        got["codecs"],
+        json!(["hvc1.1.6.L93.B0", "other", "avc1", "mp4a.40.2"])
+    );
+    let long = format!("#EXTM3U\nCODECS=\"{}\"\n", ["opus"; 30].join(","));
+    assert_eq!(
+        describe(long.as_bytes())["codecs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
+}
+
+#[tokio::test]
+async fn media_stops_at_a_rate_limit_and_records_it() {
+    let s = server().await;
+    let at = |p: &str| format!("http://files.slack.com:{}{p}", s.address().port());
+    let file = json!({"url_private": at("/a"), "mp4": at("/b"), "aac": at("/c")});
+    mount_file(&s, file).await;
+    Mock::given(path("/a"))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&s)
+        .await;
+    let mut r = media_runner(&s);
+    assert_eq!(api_error(r.media(TS).await), "ratelimited");
+    let asked: Vec<String> = s
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|q| q.url.path().to_owned())
+        .filter(|p| !p.starts_with("/api/"))
+        .collect();
+    assert_eq!(asked, ["/a"]);
+    assert_eq!(api_error(r.media(TS).await), "rate_limited_until");
+}
+
+#[tokio::test]
+async fn media_names_a_slack_host_only_where_the_cookie_goes() {
+    let s = server().await;
+    let at = |host: &str| format!("http://{host}:{}/x", s.address().port());
+    let file = json!({"url_private": at("files.slack.com"), "mp4": at("secure.gravatar.com"),
+        "aac": at("i0.wp.com"), "vtt": at("slack-imgs.com")});
+    mount_file(&s, file).await;
+    mount(&s, "/x", "text/vtt", b"WEBVTT\n".to_vec()).await;
+    let out = media_runner(&s).media(TS).await.unwrap();
+    let hosts: Vec<(&str, bool)> = out["files"][0]["fetched"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["field"].as_str().unwrap(), f["slack_host"] == true))
+        .collect();
+    assert_eq!(
+        hosts,
+        [
+            ("url_private", true),
+            ("mp4", false),
+            ("aac", false),
+            ("vtt", false)
+        ]
+    );
 }
 
 #[tokio::test]

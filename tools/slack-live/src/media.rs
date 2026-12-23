@@ -20,6 +20,32 @@ pub const MAX_FILES: usize = 4;
 pub const MAX_BYTES: usize = 25 * 1024 * 1024;
 /// How far a playlist is followed: a variant, then its init segment or first segment.
 pub const PLAYLIST_DEPTH: usize = 2;
+/// Most codecs reported for one fetch.
+pub const MAX_CODECS: usize = 8;
+/// Boxes around a sample description: `moov/trak/mdia/minf/stbl`.
+const MP4_DEPTH: usize = 5;
+/// The codec names a reply may show. The file picks its own bytes, so any other is `other`.
+const CODECS: [&str; 24] = [
+    "avc1", "avc3", "hvc1", "hev1", "av01", "vp08", "vp09", "mp4v", "mp4a", "Opus", "opus", "ac-3",
+    "ec-3", "fLaC", "flac", "alac", "sowt", "twos", "lpcm", "ulaw", "alaw", "samr", "tx3g", "wvtt",
+];
+
+/// A known codec with its profile (`mp4a.40.2`, `hvc1.1.6.L93.B0`), else `other`.
+fn codec(name: &str) -> String {
+    let (family, profile) = name.split_once('.').unwrap_or((name, ""));
+    if !CODECS.contains(&family) {
+        return "other".to_owned();
+    }
+    let plain = !profile.is_empty()
+        && profile.len() <= 20
+        && profile
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || matches!(c, '.' | 'L' | 'H' | 'M'));
+    match plain {
+        true => name.to_owned(),
+        false => family.to_owned(),
+    }
+}
 
 /// A short type name (`video/mp4`, `slack_audio`, `mp4a.40.2`), else only its length.
 pub fn token(s: &str) -> String {
@@ -55,7 +81,7 @@ pub fn describe(bytes: &[u8]) -> Value {
     if bytes.get(4..8) == Some(b"ftyp".as_slice()) {
         let brand = bytes.get(8..12).map(fourcc);
         let mut codecs = Vec::new();
-        sample_entries(bytes, &mut codecs);
+        sample_entries(bytes, 0, &mut codecs);
         return json!({"container": "mp4", "brand": brand, "codecs": codecs});
     }
     if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
@@ -93,7 +119,7 @@ fn fourcc(b: &[u8]) -> String {
 }
 
 /// The sample entry names under `moov/trak/mdia/minf/stbl/stsd`.
-fn sample_entries(mut data: &[u8], out: &mut Vec<String>) {
+fn sample_entries(mut data: &[u8], depth: usize, out: &mut Vec<String>) {
     while let Some(head) = data.get(..8) {
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         // 0 is "to the end"; a 64-bit size (1) only comes on `mdat`, which ends the walk.
@@ -102,10 +128,12 @@ fn sample_entries(mut data: &[u8], out: &mut Vec<String>) {
             return;
         };
         match &head[4..] {
-            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => sample_entries(body, out),
-            b"stsd" => {
+            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" if depth < MP4_DEPTH => {
+                sample_entries(body, depth + 1, out);
+            }
+            b"stsd" if out.len() < MAX_CODECS => {
                 if let Some(name) = body.get(12..16) {
-                    out.push(fourcc(name));
+                    out.push(codec(&fourcc(name)));
                 }
             }
             _ => {}
@@ -119,7 +147,10 @@ fn playlist(text: &str) -> Value {
         .split("CODECS=\"")
         .nth(1)
         .and_then(|s| s.split('"').next())
-        .map(|s| s.split(',').map(token).collect())
+        .map(|s| {
+            let names = s.split(',').take(MAX_CODECS);
+            names.map(|n| codec(n.trim())).collect()
+        })
         .unwrap_or_default();
     let uris = text
         .lines()

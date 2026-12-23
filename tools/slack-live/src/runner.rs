@@ -3,7 +3,7 @@
 //! test messages, paces calls across processes and redacts the reply.
 
 use crate::media;
-use crate::pace::Pacer;
+use crate::pace::{MAX_LIMIT, Pacer};
 use crate::pictures::{Letter, counts};
 use crate::policy::{self, Ctx, Mode, PREFIX, Refusal, Step, is_own_draft, own_message_key};
 use crate::press::{self, Approve, Button, CONFIRM_WAIT, DeviceOwner, Target};
@@ -11,7 +11,7 @@ use crate::redact::{Redactor, is_ts};
 use crate::shape::{error_code, shape};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use slack_api::{Client, EDGE_SEARCH_COUNT, Error, MediaError, is_media_host};
+use slack_api::{Client, EDGE_SEARCH_COUNT, Error, MediaError, is_cookie_host};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
@@ -555,7 +555,7 @@ impl Runner {
         loop {
             let slack_host = Url::parse(&url)
                 .ok()
-                .and_then(|u| u.host_str().map(is_media_host))
+                .and_then(|u| u.host_str().map(is_cookie_host))
                 .unwrap_or(false);
             // Paced and counted as an API call is.
             let admitted = self.pacer.admit(self.deadline).await?;
@@ -575,6 +575,11 @@ impl Runner {
                         .and_then(|u| Url::parse(&url).ok()?.join(u).ok())
                         .map(String::from);
                     v
+                }
+                // Its `Retry-After` is not passed on: hold every process for the longest.
+                Ok(Err(MediaError::Status(429))) => {
+                    let retry_after = MAX_LIMIT;
+                    return Err(self.failure(Error::RateLimited { retry_after }));
                 }
                 Ok(Err(e)) => json!({"ok": false, "error": media_error(&e)}),
                 Err(_) => json!({"ok": false, "error": "run_deadline"}),
