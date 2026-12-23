@@ -37,6 +37,7 @@ pub struct Made {
 thread_local! {
     /// The players made from now on are of a video no element draws: they stay loading.
     pub static UNDRAWN: Cell<bool> = const { Cell::new(false) };
+    static LAST: RefCell<Option<Rc<RefCell<Made>>>> = const { RefCell::new(None) };
 }
 
 pub struct Fake(Rc<RefCell<Made>>);
@@ -113,6 +114,7 @@ pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
             dropped: false,
         }));
         made.borrow_mut().push(player.clone());
+        LAST.set(Some(player.clone()));
         Box::new(Fake(player)) as Box<dyn ClipPlayer>
     }));
     (start(state, size), players)
@@ -167,13 +169,18 @@ pub fn view(rt: &Runtime<State>, pane: Pane, key: &ClipKey) -> ClipView {
     rt.state.clip_view(pane, key)
 }
 
-/// Presses play and waits for core's file and the player.
+/// Presses play and waits for core's file and the player; a drawn video starts, as a sound
+/// does by itself.
 pub fn play_in(rt: &mut Runtime<State>, pane: Pane, file: &str) -> ClipKey {
     let key = key(rt, pane, file);
     rt.state.toggle_clip(pane, &key);
     wait(rt, "the clip", |s| {
         s.clip_view(pane, &key).phase == ClipPhase::Playing
     });
+    let made = LAST.with_borrow(|p| p.clone()).expect("a player");
+    if !UNDRAWN.get() && made.borrow().kind == ClipKind::Video {
+        start_moving(rt, &made);
+    }
     key
 }
 
@@ -264,4 +271,14 @@ pub fn controls(rt: &Runtime<State>, root: &str) -> Vec<String> {
 pub fn redraw(rt: &mut Runtime<State>) {
     rt.invalidate();
     settle(rt);
+}
+
+/// Player `n`'s own time moves on: it has started.
+pub fn moves(rt: &mut Runtime<State>, players: &Players, n: usize) {
+    start_moving(rt, &player(players, n));
+}
+
+fn start_moving(rt: &mut Runtime<State>, made: &Rc<RefCell<Made>>) {
+    made.borrow_mut().time += 0.1;
+    redraw(rt);
 }

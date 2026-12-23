@@ -15,6 +15,8 @@ use std::sync::Arc;
 const TICK: WakeKey = WakeKey::new(2);
 /// A drag this close to the end holds the player, in seconds: it would end the clip.
 const DRAG_HOLD: f64 = 0.25;
+/// A video has started once its time is this far on, in seconds: a seek may land a frame off.
+const STARTED: f64 = 0.05;
 
 /// What the player needs of a platform player: [`Player`], or a test's fake.
 pub trait ClipPlayer {
@@ -154,16 +156,31 @@ struct Playing {
     /// `None` while core loads the file.
     player: Option<Box<dyn ClipPlayer>>,
     paused: bool,
-    /// The player plays for real. A video's starts only once an element draws it.
-    started: bool,
+    read: Read,
     /// Paused by a drag at the end, until let go.
     held: bool,
     kept: Kept,
     /// The load core showed when this one was asked: its answer is not ours.
     seen: Option<u64>,
-    /// The player's time as last read, and the clock then.
-    time: f64,
+    /// The clock at the last read, while it runs.
     clock: Option<f64>,
+}
+
+/// What was last read of the player's time.
+#[derive(Default)]
+struct Read {
+    time: f64,
+    /// Set until the player runs, to the time its own has to pass. A video's stands still
+    /// while no element draws it, and for up to seconds after a play or a seek.
+    waiting: Option<f64>,
+}
+
+impl Read {
+    /// After a play or a seek: waits for the time to move from where it is now.
+    fn wait(&mut self, player: &dyn ClipPlayer) {
+        self.time = player.time();
+        self.waiting = Some(self.time);
+    }
 }
 
 impl Playing {
@@ -171,7 +188,7 @@ impl Playing {
     fn position(&self) -> f64 {
         let moved = self.player.as_ref().map(|p| p.time());
         moved
-            .filter(|t| *t != self.time)
+            .filter(|t| *t != self.read.time)
             .unwrap_or(self.kept.position)
     }
 
@@ -181,11 +198,17 @@ impl Playing {
         let Some(player) = &self.player else { return };
         self.kept.duration = player.duration().or(self.kept.duration);
         let time = player.time();
-        let moved = time != self.time;
-        self.started |= moved || player.state() == PlayerState::Playing;
-        let running = self.started && !self.paused && !self.held;
+        let moved = time != self.read.time;
+        if let Some(from) = self.read.waiting {
+            let started = match self.kind {
+                ClipKind::Video => time > from + STARTED,
+                ClipKind::Audio => moved || player.state() == PlayerState::Playing,
+            };
+            self.read.waiting = (!started).then(|| from.min(time));
+        }
+        let running = self.runs();
         if moved {
-            self.time = time;
+            self.read.time = time;
             self.kept.position = time;
         } else if self.kind == ClipKind::Video
             && running
@@ -197,6 +220,11 @@ impl Playing {
         self.clock = running.then_some(clock);
     }
 
+    /// Whether the clip is under way, so the clock ticks.
+    fn runs(&self) -> bool {
+        self.read.waiting.is_none() && !self.paused && !self.held
+    }
+
     fn at_end(&self) -> bool {
         self.kept.duration.is_some_and(|d| self.kept.position >= d)
     }
@@ -204,7 +232,7 @@ impl Playing {
     /// How the clip ended by itself, if it did: `Some(true)` for one that cannot play.
     fn over(&self) -> Option<bool> {
         let player = self.player.as_ref()?;
-        let at_end = self.kind == ClipKind::Video && !self.paused && self.at_end();
+        let at_end = self.kind == ClipKind::Video && self.runs() && self.at_end();
         match player.state() {
             PlayerState::Failed(_) => Some(true),
             _ if self.held => None,
@@ -335,12 +363,12 @@ impl State {
             if !p.paused && at_end {
                 p.kept.position = 0.0;
                 player.seek(0.0);
-                p.time = player.time();
             }
             if p.paused {
                 player.pause();
             } else {
                 player.play();
+                p.read.wait(player.as_ref());
             }
             return;
         }
@@ -367,11 +395,10 @@ impl State {
             kind,
             player: None,
             paused: false,
-            started: false,
             held: false,
             kept,
             seen: self.view.clip_load.as_ref().map(|l| l.seq),
-            time: 0.0,
+            read: Read::default(),
             clock: None,
         });
         self.command(Command::LoadClip(key.clone()));
@@ -419,9 +446,9 @@ impl State {
         self.with_clip(pane, key, |kept, playing| {
             kept.duration = kept.duration.or(length);
             kept.seek(seconds);
-            if let Some((player, time)) = playing {
+            if let Some((player, read)) = playing {
                 player.seek(kept.position);
-                *time = player.time();
+                read.wait(player);
             }
         });
     }
@@ -439,6 +466,7 @@ impl State {
                 player.pause();
             } else if !hold && p.held {
                 player.play();
+                p.read.wait(player.as_ref());
             }
             p.held = hold;
         }
@@ -452,6 +480,7 @@ impl State {
             && let Some(player) = &p.player
         {
             player.play();
+            p.read.wait(player.as_ref());
         }
     }
 
@@ -577,7 +606,7 @@ impl State {
             player.seek(p.kept.position);
         }
         player.play();
-        p.time = player.time();
+        p.read.wait(player.as_ref());
         p.player = Some(player);
         // The big play button gives way to the bar's.
         if p.kind == ClipKind::Video {
@@ -622,7 +651,7 @@ impl State {
             tx.focus(key, ring);
         }
         let playing = self.clips.playing.as_ref();
-        let ticking = playing.is_some_and(|p| p.started && !p.paused && !p.held);
+        let ticking = playing.is_some_and(Playing::runs);
         let tick = Motion::CLIP_TICK.as_secs_f64();
         let now = playing.map(|p| Drawn {
             clock,
@@ -697,22 +726,22 @@ impl State {
         }
     }
 
-    /// Runs `f` on what clip `key` keeps, with its player and the time last read while it has
-    /// one.
+    /// Runs `f` on what clip `key` keeps, with its player and what was read of it while it
+    /// has one.
     fn with_clip(
         &mut self,
         pane: Pane,
         key: &ClipKey,
-        f: impl FnOnce(&mut Kept, Option<(&dyn ClipPlayer, &mut f64)>),
+        f: impl FnOnce(&mut Kept, Option<(&dyn ClipPlayer, &mut Read)>),
     ) {
         let at = self.clip_at(pane, key);
         match self.clips.playing.as_mut().filter(|p| p.at == at) {
             Some(p) => {
                 p.kept.position = p.position();
                 if let Some(player) = &p.player {
-                    p.time = player.time();
+                    p.read.time = player.time();
                 }
-                let playing = p.player.as_deref().map(|player| (player, &mut p.time));
+                let playing = p.player.as_deref().map(|player| (player, &mut p.read));
                 f(&mut p.kept, playing);
             }
             None => f(self.clips.kept.entry(at).or_default(), None),
