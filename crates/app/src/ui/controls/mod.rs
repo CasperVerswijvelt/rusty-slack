@@ -10,6 +10,7 @@ mod menu;
 mod picker;
 mod popover;
 
+pub(super) use choices::group as choice_group;
 pub(super) use confirm::{PendingUse, view as confirm_view};
 pub(super) use picker::{Pickers, view as picker_view};
 pub(super) use popover::{Popover, view as popover_view};
@@ -79,7 +80,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
     let drawn = drawn(c);
     if drawn == Drawn::Choices {
         let owner = Some((owner.pane, owner.ts.to_string()));
-        return choices::group(s, ctl, key, owner, t);
+        return choices::group(s, ctl, key, owner, true, t);
     }
     let (b, hover) = look(ctl, drawn, key.clone(), t);
     if ctl.busy && drawn != Drawn::Unsupported {
@@ -148,7 +149,8 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         b,
         hover,
         Some(move |s: &mut State, tx: &mut Tx| {
-            s.open_control_menu(pane, &ts, &key, &ctl, tx.press_point().is_none());
+            let owner = Some((pane, ts.as_str()));
+            s.open_control_menu(owner, &key, &ctl, tx.press_point().is_none());
         }),
     )
     .press_on_return()
@@ -225,7 +227,7 @@ fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
 impl State {
     /// Sends `choice` of `control`, after its confirm when it has one. The choice it has already
     /// asks and sends nothing. `anchor` is the key of the control's element.
-    fn use_control(
+    pub(super) fn use_control(
         &mut self,
         owner: PendingOwner,
         anchor: &str,
@@ -261,6 +263,20 @@ fn close_menu(send: bool, confirmed: bool) -> Command {
 }
 
 impl State {
+    /// Opens what a dialog's menu or picker box opens, as the same control of a message does.
+    pub(super) fn open_dialog_choice(&mut self, anchor: &str, c: &Control, tx: &mut Tx) {
+        match c.kind {
+            Kind::Menu {
+                multi: false,
+                search: None,
+                ..
+            } => self.open_control_menu(None, anchor, c, tx.press_point().is_none()),
+            Kind::Menu { .. } => self.open_control_popover(None, anchor, c, tx),
+            Kind::Date | Kind::Time | Kind::DateTime => self.open_app_picker(None, anchor, c, tx),
+            _ => {}
+        }
+    }
+
     /// Every popover, picker, menu and confirm of an app's control goes, not closed by the user:
     /// nothing is sent and core's menu closes too.
     pub(super) fn drop_app_popups(&mut self) {

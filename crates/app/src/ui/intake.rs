@@ -91,7 +91,11 @@ impl State {
         self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
+        let refocus = self.dialog_view_taken(&view);
         self.view = view;
+        if let Some(to) = refocus {
+            self.restore_focus(to);
+        }
         self.clip_view_taken();
         self.take_failed_edits();
         self.track_browser();
@@ -429,6 +433,7 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
         self.refresh();
+        self.dialog_focus(tx);
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
@@ -654,8 +659,10 @@ impl State {
             .iter()
             .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
         let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
-            self.ws()
-                .is_some_and(|w| w.view.selected.as_deref() == Some(id.as_str()))
+            self.ws().is_some_and(|w| {
+                w.view.selected.as_deref() == Some(id.as_str())
+                    || id.starts_with("dialog-") && w.view.dialog.is_some()
+            })
         });
         loaded && opened && self.images_settled()
     }

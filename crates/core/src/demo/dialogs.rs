@@ -54,6 +54,21 @@ fn opt(t: &str) -> Value {
     json!({"text": plain(t), "value": t.to_lowercase()})
 }
 
+/// The view of every submit that reached the demo.
+#[cfg(feature = "test-support")]
+static SUBMITS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// How many submits of dialog `view` reached the demo.
+#[cfg(feature = "test-support")]
+pub fn submits(view: &str) -> usize {
+    SUBMITS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|v| *v == view)
+        .count()
+}
+
 /// What the demo keeps of its dialogs.
 #[derive(Default)]
 pub(super) struct DemoDialogs {
@@ -321,6 +336,8 @@ impl DemoSource {
     }
 
     pub(super) async fn dialog_submitted(&self, s: &ViewSubmit) -> slack_api::Result<SubmitReply> {
+        #[cfg(feature = "test-support")]
+        SUBMITS.lock().unwrap().push(s.view_id.clone());
         if s.view_id == SUBMITTING {
             std::future::pending::<()>().await;
         }

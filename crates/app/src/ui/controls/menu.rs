@@ -15,8 +15,7 @@ impl State {
     /// highlighted.
     pub(super) fn open_control_menu(
         &mut self,
-        pane: Pane,
-        ts: &str,
+        owner: Option<(Pane, &str)>,
         key: &str,
         control: &Control,
         by_key: bool,
@@ -42,11 +41,11 @@ impl State {
                         let _ = tx.open_url(&url);
                     }),
                     None if o.enabled => {
-                        let (control, ts) = (control.clone(), ts.to_string());
+                        let control = control.clone();
+                        let owner = owner.map(|(pane, ts)| (pane, ts.to_string()));
                         let (choice, key) = (Choice::Options(vec![o.key]), key.to_string());
                         item.on(move |s, _| {
-                            let owner = Some((pane, ts.clone()));
-                            s.use_control(owner, &key, &control, choice.clone());
+                            s.use_control(owner.clone(), &key, &control, choice.clone());
                         })
                     }
                     None => item.tip(NOT_YET),
@@ -60,9 +59,11 @@ impl State {
             gap: MENU_GAP,
         };
         let mut menu = Menu::new(BLOCK_MENU, anchor, items)
-            .owned_by(pane, ts)
             .stamped(control.stamp)
             .max_height(CONTROL_MENU_MAX_H);
+        if let Some((pane, ts)) = owner {
+            menu = menu.owned_by(pane, ts);
+        }
         if !overflow {
             menu = menu.width(CONTROL_MENU_W);
         }

@@ -91,6 +91,8 @@ pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
     next_midnight, today_in,
 };
+#[cfg(feature = "test-support")]
+pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;

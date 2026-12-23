@@ -43,7 +43,7 @@ Loading, ready, submitting, failed (above the buttons), field errors, top error,
 Tests: core tests for `reports` and for no submit after a failed load; demo: press, submit, the message changed; a reporting control in a dialog gets an ok.
 
 ### D1 The screen
-- [ ] New `crates/app/src/ui/app_dialog/` (state, frame, fields), `window.rs`, `state.rs`, `intake.rs`, `commands.rs` (modal kinds), `demo/dialogs.rs` (the form comes filled in as in the pictures; a long form; a message-only dialog).
+- [x] New `crates/app/src/ui/app_dialog/` (state, frame, fields), `window.rs`, `state.rs`, `intake.rs`, `commands.rs` (modal kinds), `demo/dialogs.rs` (the form comes filled in as in the pictures; a long form; a message-only dialog).
 Text fields: the caret survives a view that lands while typing; core's text replaces a field's only where the writer has not moved on.
 Tests: typing sends `SetDialogText` and a view that lands meanwhile keeps the text and caret; a refused submit focuses the first error; close gives the focus back; a workspace switch and back keeps the text; a second press of submit sends one.
 Acceptance: the ten pictures, compared by script inside the dialog's rectangle (size, position, and pixel difference reported per picture), differences explained; the long form and the minimum window size looked at.
@@ -79,3 +79,7 @@ Preflight (these win over the text above):
 - R18 `intake.rs` and `state.rs` are near 800 lines: logic lives in `app_dialog/`, only calls there.
 - D0: demo ids `dialog-long`, `dialog-message`, `dialog-controls` ("Add a guest" opens the second), `dialog-second` (on the form), `dialog-no-load`. "Book a room" is the last message of #app-controls.
 - D0: the app passes "reports" to `choices::group` as `InputRow::reports` for a field and true outside one.
+- D1: `open_control_menu` and `owned_by` take an optional owner; `control()` still needs one (R3, D2). `app_dialog/fields.rs` `outside()` draws controls outside fields, with link buttons and overflow disabled, until D2 uses `controls::control`.
+- D1: a dialog first met mid submit focuses its body, and the first field once it takes input.
+- D1: the form and errors pictures are 18 px (9 pt) taller than the mockup code renders (b14d524, rebuilt: same rectangles as the screen). Other differences from the pictures: the title uses Lato Black, added since; the errors screen focuses the field with the error (default 4).
+- D1: never build another checkout into this worktree's `target`: workspace crates share names there and stale ones pass as fresh.

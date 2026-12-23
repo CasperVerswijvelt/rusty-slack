@@ -291,9 +291,6 @@ fn main_window(
             .chain(details::view(s, t, window_h))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
-            .chain(menu::view(s, t))
-            .chain(controls::popover_view(s, t))
-            .chain(controls::picker_view(s, t, dark))
             .chain(day_jump::calendar(s, t, dark))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t))
@@ -304,7 +301,6 @@ fn main_window(
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
-            .chain(controls::confirm_view(s, t))
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))
@@ -312,7 +308,13 @@ fn main_window(
             .chain(nav_bar::popover(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
-            .chain(prefs::modal(s, t, dark)),
+            .chain(prefs::modal(s, t, dark))
+            // An app's dialog goes over every other modal, and what it opens goes over it.
+            .chain(app_dialog::view(s, t))
+            .chain(menu::view(s, t))
+            .chain(controls::popover_view(s, t))
+            .chain(controls::picker_view(s, t, dark))
+            .chain(controls::confirm_view(s, t)),
     )
 }
 

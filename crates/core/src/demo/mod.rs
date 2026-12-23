@@ -34,6 +34,8 @@ use decorate::{
     DESIGN, DESIGN_COUNT, DRAFT, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
 };
 pub(crate) use dialogs::open as open_dialog;
+#[cfg(feature = "test-support")]
+pub use dialogs::submits as dialog_submits;
 pub(crate) use slack::api_message;
 pub(crate) use source::{DemoSource, ticker};
 

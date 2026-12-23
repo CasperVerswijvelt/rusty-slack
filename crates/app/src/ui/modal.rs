@@ -305,15 +305,16 @@ pub(super) fn scrim(
         .gap(f.gap)
         .scroll(ScrollSpec::default())
         .children(children);
-    layer(&f.scrim_key, None, t, surface, close)
+    layer(&f.scrim_key, None, true, t, surface, close)
 }
 
-/// A modal `surface` over a scrim, shown at once, centred or `top` from the top edge. Esc and a
-/// press outside call `close`. For a surface the shared frame does not fit (no padding, fixed
+/// A modal `surface` over a scrim, shown at once, centred or `top` from the top edge. Esc calls
+/// `close`, and so does a press outside when `click_outside`. For a surface the shared frame does not fit (no padding, fixed
 /// height).
 pub(super) fn layer(
     key: &str,
     top: Option<f32>,
+    click_outside: bool,
     t: &Theme,
     surface: El,
     close: impl Fn(&mut State) + 'static,
@@ -332,5 +333,5 @@ pub(super) fn layer(
     // A window smaller than the surface shrinks it, 8 px inside the window all round; its own
     // scroll areas or `scrim`'s scroll take the rest.
     let surface = surface.max_w_full().max_h_full().min_w(0.0).min_h(0.0);
-    dialog_scrim(l.child(dialog_panel(surface.modal(true, close))))
+    dialog_scrim(l.child(dialog_panel(surface.modal(click_outside, close))))
 }

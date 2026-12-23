@@ -192,7 +192,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .child(el().w_full().h(1.0).fill(t.divider))
         .child(members::sticky(s, d, t))
         .child(body);
-    Some(modal::layer("details-scrim", None, t, surface, |s| {
+    Some(modal::layer("details-scrim", None, true, t, surface, |s| {
         s.close_details()
     }))
 }
