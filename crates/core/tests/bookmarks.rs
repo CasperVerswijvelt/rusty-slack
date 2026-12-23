@@ -46,6 +46,9 @@ async fn bookmarks_load_once_per_channel_and_refresh_on_event() {
     r.until(|v| v.selected.as_deref() == Some("D1") && v.messages.len() == 4)
         .await;
     r.send(Command::OpenChannel("C1".into()));
+    // A channel seen this run has its bar in the first view of it.
+    let v = r.until(|v| v.selected.as_deref() == Some("C1")).await;
+    assert_eq!(titles(&v), ["Docs", "Site", "Plain"]);
     r.until(|v| v.selected.as_deref() == Some("C1") && v.messages.len() == 4)
         .await;
     r.settle().await;

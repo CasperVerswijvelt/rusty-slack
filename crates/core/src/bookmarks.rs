@@ -4,6 +4,7 @@
 use crate::custom_emoji::CustomTarget;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
+use crate::sync::ViewState;
 use slack_api::Bookmark;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -202,6 +203,21 @@ impl Bookmarks {
     }
 }
 
+/// The bar came (`Some(true)`) or went (`Some(false)`) in the conversation already open, over
+/// message rows that must hold their place. `None` otherwise: opening another conversation, or
+/// one still loading, has nothing to hold.
+pub fn bar_change(before: &ViewState, after: &ViewState) -> Option<bool> {
+    change(
+        before.selected == after.selected && !before.messages.is_empty(),
+        !before.bookmarks.is_empty(),
+        !after.bookmarks.is_empty(),
+    )
+}
+
+fn change(same_rows: bool, had: bool, has: bool) -> Option<bool> {
+    (same_rows && had != has).then_some(has)
+}
+
 /// How many chips of `widths` (each with its trailing gap) show in `avail`. All of them when they
 /// fit; else as many as fit beside the "More" chip of width `more_w`.
 pub fn split_visible(widths: &[f32], avail: f32, more_w: f32) -> usize {
@@ -221,7 +237,16 @@ pub fn split_visible(widths: &[f32], avail: f32, more_w: f32) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::split_visible;
+    use super::{change, split_visible};
+
+    #[test]
+    fn the_bar_changes_only_over_the_rows_already_open() {
+        assert_eq!(change(true, false, true), Some(true));
+        assert_eq!(change(true, true, false), Some(false));
+        assert_eq!(change(true, true, true), None);
+        assert_eq!(change(true, false, false), None);
+        assert_eq!(change(false, false, true), None);
+    }
 
     #[test]
     fn all_fit_shows_all() {

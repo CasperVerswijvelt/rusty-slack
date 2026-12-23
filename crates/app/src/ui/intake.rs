@@ -1,6 +1,7 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
 use super::motion::Motion;
+use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
 
@@ -413,7 +414,20 @@ impl State {
             // the toggled row grows or shrinks upwards.
             tx.keep_on_screen(below.clone());
         }
-        if ((always_swap || swapped) && status_fades(tx))
+        // A bookmarks bar that lands late takes its room from the top of the list: the list
+        // scrolls by the bar's height in the same frame, so the rows stay where they show.
+        let bar = bookmarks_bar_change(&before_view, &self.view);
+        // With a dialog closing in the same commit (your own "Add a bookmark"), it eases as usual.
+        if let Some(came) = bar.filter(|_| self.modal_kinds() == modals) {
+            let by = if came {
+                BOOKMARKS_BAR_H
+            } else {
+                -BOOKMARKS_BAR_H
+            };
+            tx.scroll_by_f64(messages::LIST_KEY, None, Some(f64::from(by)));
+            // Nothing may ease under the rows: the whole commit lands at once.
+            tx.instant();
+        } else if ((always_swap || swapped) && status_fades(tx))
             || self.modal_kinds() != modals
             || list_swapped
             || saved.is_some()

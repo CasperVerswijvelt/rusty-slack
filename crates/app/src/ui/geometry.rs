@@ -523,3 +523,6 @@ pub const SEARCH_TAB_FONT: f32 = 14.5;
 pub const SEARCH_TAB_UNDERLINE: f32 = 2.0;
 /// Space above the loading placeholders.
 pub const SEARCH_LOADING_PAD_TOP: f32 = z(8.0);
+
+/// The bookmarks bar, in pixels at 100% (slack-ui.md "Bookmarks bar").
+pub const BOOKMARKS_BAR_H: f32 = 44.0;

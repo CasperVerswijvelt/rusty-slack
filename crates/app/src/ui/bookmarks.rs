@@ -23,7 +23,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Pixels at 100% (slack-ui.md "Bookmarks bar").
-const BAR_H: f32 = 44.0;
 const CHIP_H: f32 = 28.0;
 const CHIP_RADIUS: f32 = 6.0;
 const CHIP_GAP: f32 = 8.0;
@@ -163,7 +162,8 @@ impl State {
 }
 
 /// The bar under the header divider. Opening another channel swaps it at once; the bar of one
-/// channel appearing or going changes the size over `MEDIUM`.
+/// channel appearing or going changes the size over `MEDIUM`, except over rows already drawn:
+/// that wake-up is instant, so they never move (`State::wake_refresh`).
 pub(super) fn bar(s: &State, t: &Theme) -> El {
     let v = s.view_state();
     let content = (!v.bookmarks.is_empty()).then(|| ("bookmarks-bar".to_string(), content(s, t)));
@@ -181,7 +181,7 @@ fn content(s: &State, t: &Theme) -> El {
     // The chips sit out of flow in a clipped box: their width never widens the pane.
     let chips = row()
         .absolute(0.0, 0.0)
-        .h(BAR_H)
+        .h(BOOKMARKS_BAR_H)
         .px(BAR_PAD_X)
         .gap(CHIP_GAP)
         .center_y()
@@ -193,7 +193,7 @@ fn content(s: &State, t: &Theme) -> El {
     row()
         .w_full()
         .min_w(0.0)
-        .h(BAR_H)
+        .h(BOOKMARKS_BAR_H)
         .clip_soft(0.0)
         .on_layout(|s: &mut State, r: [f32; 4]| s.bookmark_bar.bar_w = r[2])
         .child(chips)
