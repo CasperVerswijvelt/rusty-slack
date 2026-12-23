@@ -72,7 +72,7 @@ fn entry(s: &State, groups: &[UnreadGroup], mut i: usize) -> Option<Entry> {
 /// Whether a moving group's block is open: until it has mounted, as the group was.
 fn block_open(s: &State, channel: &str) -> bool {
     let open = !s.view_ui.collapsed.contains(channel);
-    open != (s.folding.get(channel) == Some(&None))
+    open != s.fold_waits(channel)
 }
 
 fn key(groups: &[UnreadGroup], e: Entry) -> String {
@@ -383,15 +383,6 @@ impl State {
         if !changed || Motion::reduced() {
             return;
         }
-        match self.folding.get(channel) {
-            None => self.fold_mounts(channel, tx),
-            // Turning round: the block is there.
-            Some(Some(_)) => self.fold_turns(channel, tx),
-            // Back before the block was shown: the rows as they were.
-            Some(None) => {
-                self.folding.remove(channel);
-                tx.instant();
-            }
-        }
+        self.fold_flips(channel, tx);
     }
 }

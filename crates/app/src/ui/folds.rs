@@ -1,4 +1,5 @@
-//! Folds on the move: sidebar sections (by section id) and Unreads groups (by conversation).
+//! Folds on the move: sidebar sections (by section id), single sidebar rows ([`row_fold`]) and
+//! Unreads groups (by conversation).
 //! The rows of a shut fold exist only until it has closed, so a shut one costs nothing and a
 //! screen reader finds none.
 //!
@@ -11,6 +12,28 @@ use rune::{PresentedOutcome, Tx};
 impl State {
     pub(super) fn fold_moving(&self, id: &str) -> bool {
         self.folding.contains_key(id)
+    }
+
+    /// Whether fold `id` is still in the tree as it was, before it turns.
+    pub(super) fn fold_waits(&self, id: &str) -> bool {
+        self.folding.get(id) == Some(&None)
+    }
+
+    /// What fold `id` shows opened or shut: eases it from wherever it is now.
+    pub(super) fn fold_flips(&mut self, id: &str, tx: &mut Tx) {
+        match self.folding.get(id) {
+            None => self.fold_mounts(id, tx),
+            // Turning round: it is on the move.
+            Some(Some(_)) => {
+                self.fold_turns(id, tx);
+                tx.animated();
+            }
+            // Back before it was shown: as it was.
+            Some(None) => {
+                self.folding.remove(id);
+                tx.instant();
+            }
+        }
     }
 
     /// Fold `id`, in the tree as it was, opens or shuts in this commit.
@@ -35,6 +58,11 @@ impl State {
             }
         });
     }
+}
+
+/// The fold of one row on its own, in section `section`.
+pub(super) fn row_fold(section: &str, row: &str) -> String {
+    format!("row:{section}:{row}")
 }
 
 /// Forgets fold `id` once `MEDIUM` has passed since it last turned, or at once when nothing is
