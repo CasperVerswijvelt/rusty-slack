@@ -13,6 +13,7 @@ use super::{
     motion::Motion,
     pending_files,
     richtext_edit::{doc_from_edit, empty_edit},
+    spelling,
     switcher::{appear_now, instant},
     theme::*,
 };
@@ -104,7 +105,7 @@ fn build(
         // A word with no break in it wraps at the edge too.
         .wrap_anywhere()
         .label(label);
-    let field = format_strip::rich_look(field, t);
+    let field = spelling::checked(format_strip::rich_look(field, t), edit);
     let field = if new {
         field
             .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {

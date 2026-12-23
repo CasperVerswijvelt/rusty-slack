@@ -105,6 +105,7 @@ mod background;
 mod commands;
 mod inline;
 mod intake;
+mod spelling;
 mod state;
 mod tray;
 mod window;

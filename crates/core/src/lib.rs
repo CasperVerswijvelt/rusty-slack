@@ -55,6 +55,7 @@ mod seq_list;
 mod settings;
 mod slash;
 mod source;
+mod spelling;
 pub mod status;
 mod sync;
 mod theme;
@@ -164,6 +165,7 @@ pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
+pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus};
 pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
