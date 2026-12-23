@@ -65,12 +65,13 @@ fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {
         .map(|e| e.rect)
 }
 
-/// The message list's viewport of the channel pane.
+/// The message list's viewport of the channel pane. Its `rect`: what is drawn of it ends at the
+/// composer box, while a jump centres in the whole viewport.
 fn channel_list(rt: &Runtime<State>) -> [f32; 4] {
     rt.elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some("message-list"))
-        .map(|e| e.visible)
+        .map(|e| e.rect)
         .expect("the channel list")
 }
 

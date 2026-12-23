@@ -102,7 +102,8 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
             list(s, &thread.root_ts, thread.rows.len(), t),
         )
     };
-    fade_through(id, content).w_full().grow(1.0).min_h(0.0)
+    let slot = fade_through(id, content).w_full().grow(1.0).min_h(0.0);
+    composer::under_box(slot, THREAD_COMPOSER_MARGIN_TOP)
 }
 
 /// Key of the pane: the scope the jump centres a reply in.
