@@ -228,7 +228,8 @@ fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::Conv
     }
 }
 
-/// [`crate::Command::NameReactors`]: loads the people its tooltip would name.
+/// [`crate::Command::NameReactors`]: loads the people its tooltip would name, asking for each
+/// unknown one once per connection.
 pub(crate) fn name_reactors<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
@@ -236,11 +237,14 @@ pub(crate) fn name_reactors<S: SlackSource + 'static>(
     name: &str,
 ) {
     let ids: Vec<String> = {
-        let m = ctx.model.lock().unwrap();
+        let mut m = ctx.model.lock().unwrap();
         let reactions = m.find(channel, ts).map(|r| r.reactions.as_slice());
         let reaction = reactions.and_then(|l| l.iter().find(|r| r.name == name));
         let users = reaction.map_or(&[][..], |r| &r.users);
-        users.iter().take(NAMED_MAX).cloned().collect()
+        let mut ids: Vec<String> = users.iter().take(NAMED_MAX).cloned().collect();
+        let m = &mut *m;
+        ids.retain(|id| m.users.contains_key(id) || m.reactors_asked.insert(id.clone()));
+        ids
     };
     tokio::spawn(fetch_authors(ctx.clone(), ids));
 }
