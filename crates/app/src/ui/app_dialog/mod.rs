@@ -7,12 +7,34 @@ mod frame;
 
 pub(super) use frame::view;
 
+/// Whether `next`'s dialog still has the control drawn at `anchor`, unchanged and usable: what
+/// it opened goes with it.
+pub(super) fn stands(next: &ViewState, anchor: &str, stamp: Option<Stamp>) -> bool {
+    let Some(d) = next.dialog.as_deref() else {
+        return false;
+    };
+    let mut controls = d.rows.iter().flat_map(|row| match row {
+        DialogRow::Controls(list) => list.as_slice(),
+        DialogRow::Section { accessory, .. } => std::slice::from_ref(&**accessory),
+        DialogRow::Input(input) => match &input.field {
+            InputField::Control(c) => std::slice::from_ref(&**c),
+            _ => &[],
+        },
+        DialogRow::Block(_) | DialogRow::Text(_) => &[],
+    });
+    controls.any(|c| {
+        c.enabled
+            && c.stamp == stamp
+            && c.id.as_ref().is_some_and(|id| element_key(d, id) == anchor)
+    })
+}
+
 use super::edit_flow::Return;
 use super::{Pane, State};
 use rune::{TextEdit, Tx};
 use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, Phase};
-use slack_core::interact::control::Kind;
-use slack_core::interact::{ControlId, ControlKey};
+use slack_core::interact::control::{Control, Kind};
+use slack_core::interact::{Choice, ControlId, ControlKey, Stamp};
 use slack_core::{Command, ViewState};
 use std::collections::HashMap;
 
@@ -207,6 +229,12 @@ impl State {
         let key = d.key;
         self.app_dialog.focus = Some(Want::Refused);
         self.command(Command::SubmitDialog { key });
+    }
+
+    /// Empties the optional field drawn at `anchor`; `focus` takes the focus its button had.
+    fn dialog_clear(&mut self, anchor: &str, focus: &str, c: &Control, tx: &mut Tx) {
+        self.use_control(None, anchor, c, Choice::Cleared);
+        tx.focus(focus.to_string(), true);
     }
 
     fn dialog_close(&mut self, key: u64, all: bool) {

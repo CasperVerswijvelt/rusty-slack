@@ -154,24 +154,21 @@ impl State {
                         .is_some_and(|c| c.control.stamp == stamp)
             })
         };
-        self.menu.take_if(|m| {
-            m.owner().is_some_and(|o| {
-                if m.is_block_menu() {
-                    m.anchor_key()
-                        .is_none_or(|k| !stands(o.0, &o.1, k, m.stamp()))
-                } else {
-                    gone(o.0, &o.1)
-                }
-            })
+        // The same for a control of a dialog (`None` as owner).
+        let lost = |owner: &Option<(Pane, String)>, key: &str, stamp| match owner {
+            Some((pane, ts)) => !stands(*pane, ts, key, stamp),
+            None => !app_dialog::stands(next, key, stamp),
+        };
+        self.menu.take_if(|m| match m.owner() {
+            Some(o) if !m.is_block_menu() => gone(o.0, &o.1),
+            owner if m.is_block_menu() => m
+                .anchor_key()
+                .is_none_or(|k| lost(&owner.cloned(), k, m.stamp())),
+            _ => false,
         });
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
-        let lost = |owner: &Option<(Pane, String)>, key: &str, stamp| {
-            owner
-                .as_ref()
-                .is_some_and(|(pane, ts)| !stands(*pane, ts, key, stamp))
-        };
         if self
             .confirm_use
             .as_ref()
@@ -182,7 +179,7 @@ impl State {
         self.app_picker
             .open
             .take_if(|p| lost(&p.owner, &p.anchor, p.control.stamp));
-        self.control_popover_view_taken(next, stands);
+        self.control_popover_view_taken(next, lost);
     }
 
     /// The thread pane follows the view's thread: it opens with one and closes without. A thread

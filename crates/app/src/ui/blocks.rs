@@ -187,7 +187,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             .children(
                 list.iter()
                     .enumerate()
-                    .map(|(i, c)| control(s, c, control_key(&key, i), owner, t)),
+                    .map(|(i, c)| control(s, c, control_key(&key, i), Some(owner), t)),
             ),
         BlockRow::Header(h) => col().key(key).mt(z(4.8)).children(bold(
             s,
@@ -230,7 +230,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
             match accessory {
                 Some(c) => {
                     // At most half the row, where a long label is cut and the text keeps its width.
-                    let c = control(s, c, accessory_key(&key), owner, t).max_w_frac(0.5);
+                    let c = control(s, c, accessory_key(&key), Some(owner), t).max_w_frac(0.5);
                     r.center_y().child(main).child(c)
                 }
                 None => r.items_start().child(main).children(

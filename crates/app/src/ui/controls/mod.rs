@@ -73,13 +73,25 @@ fn drawn(c: &ControlRow) -> Drawn {
     }
 }
 
-/// One control. A link opens through the opener, a use goes to the app; the
-/// rest are dimmed. A control that waits for its app is dimmed too, without the tooltip.
-pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &Theme) -> El {
+/// Opens the link of an app's button or option: the one place one is opened.
+fn open_app_link(url: &str, tx: &mut Tx) {
+    let _ = tx.open_url(url);
+}
+
+/// One control of message `owner`, `None` for one of a dialog. A link opens through the opener,
+/// a use goes to the app; the rest are dimmed. A control that waits for its app is dimmed too,
+/// without the tooltip.
+pub(super) fn control(
+    s: &State,
+    c: &ControlRow,
+    key: String,
+    owner: Option<Owner>,
+    t: &Theme,
+) -> El {
     let ctl = &c.control;
     let drawn = drawn(c);
+    let owner: PendingOwner = owner.map(|o| (o.pane, o.ts.to_string()));
     if drawn == Drawn::Choices {
-        let owner = Some((owner.pane, owner.ts.to_string()));
         return choices::group(s, ctl, key, owner, true, t);
     }
     let (b, hover) = look(ctl, drawn, key.clone(), t);
@@ -102,15 +114,12 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         )
         .press_on_return();
     }
-    let (pane, ts) = (owner.pane, owner.ts.to_string());
     if drawn == Drawn::Button {
         if let Some(link) = ctl.link.clone() {
             return clickable(
                 b,
                 hover,
-                Some(move |_: &mut State, tx: &mut Tx| {
-                    let _ = tx.open_url(&link);
-                }),
+                Some(move |_: &mut State, tx: &mut Tx| open_app_link(&link, tx)),
             )
             .press_on_return();
         }
@@ -119,7 +128,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
             b,
             hover,
             Some(move |s: &mut State| {
-                s.use_control(Some((pane, ts.clone())), &key, &ctl, Choice::Press);
+                s.use_control(owner.clone(), &key, &ctl, Choice::Press);
             }),
         )
         .press_on_return();
@@ -130,7 +139,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
             b,
             hover,
             Some(move |s: &mut State, tx: &mut Tx| {
-                s.open_app_picker(Some((pane, ts.clone())), &key, &ctl, tx);
+                s.open_app_picker(owner.clone(), &key, &ctl, tx);
             }),
         )
         .press_on_return();
@@ -140,7 +149,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
             b,
             hover,
             Some(move |s: &mut State, tx: &mut Tx| {
-                s.open_control_popover(Some((pane, ts.clone())), &key, &ctl, tx);
+                s.open_control_popover(owner.clone(), &key, &ctl, tx);
             }),
         )
         .press_on_return();
@@ -149,7 +158,7 @@ pub(super) fn control(s: &State, c: &ControlRow, key: String, owner: Owner, t: &
         b,
         hover,
         Some(move |s: &mut State, tx: &mut Tx| {
-            let owner = Some((pane, ts.as_str()));
+            let owner = owner.as_ref().map(|(pane, ts)| (*pane, ts.as_str()));
             s.open_control_menu(owner, &key, &ctl, tx.press_point().is_none());
         }),
     )

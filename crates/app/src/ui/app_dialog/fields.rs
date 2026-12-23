@@ -6,8 +6,8 @@ use crate::ui::{
     attachments::spans,
     blocks::{self, Owner},
     clickable::{DISABLED, clickable, waiting},
-    controls::choice_group,
-    form_modal, icons, modal,
+    controls::{self, choice_group},
+    form_modal, icons,
     theme::*,
 };
 use rune::{
@@ -17,9 +17,8 @@ use rune::{
 use slack_core::dialogs::view_data::{
     DialogRow, DialogView, InputField, InputRow, TextField, TextKind,
 };
-use slack_core::interact::Choice;
 use slack_core::interact::control::{Control, Kind};
-use slack_core::{BlockRow, Command, ControlStyle};
+use slack_core::{BlockRow, Command, ControlRow};
 
 pub(super) fn error_line(key: impl Into<String>, words: &str, t: &Theme) -> El {
     text(words.to_string())
@@ -120,7 +119,10 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
                 Kind::Checkboxes | Kind::Radios => {
                     choice_group(s, c, key.clone(), None, input.reports, t)
                 }
-                _ => select_box(c, &input.label, error, key.clone(), t),
+                _ => {
+                    let clear = input.can_clear.then(|| clear_x(c, &input.label, &key, t));
+                    select_box(c, &input.label, error, key.clone(), clear, t)
+                }
             };
             (key, field)
         }
@@ -142,6 +144,12 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
         .gap(z(6.0))
         .child(label_line(input, t))
         .child(field)
+        .children(match &input.field {
+            InputField::Control(c) if c.kind == Kind::Radios && input.can_clear && c.enabled => {
+                Some(clear_link(c, &key, t))
+            }
+            _ => None,
+        })
         .children(
             input
                 .error
@@ -239,7 +247,14 @@ fn dimmed(e: El, enabled: bool) -> El {
 }
 
 /// A menu or a picker as a form box.
-fn select_box(c: &Control, label: &str, error: bool, key: String, t: &Theme) -> El {
+fn select_box(
+    c: &Control,
+    label: &str,
+    error: bool,
+    key: String,
+    clear: Option<El>,
+    t: &Theme,
+) -> El {
     let picked = c.selected.as_ref().filter(|s| !s.texts.is_empty());
     let (words, color) = match picked {
         Some(s) => (s.texts.join(", "), t.text_body),
@@ -258,6 +273,7 @@ fn select_box(c: &Control, label: &str, error: bool, key: String, t: &Theme) -> 
                 .shrink(),
         )
         .child(spacer())
+        .children(clear.filter(|_| c.enabled))
         .child(icon(&icons::CHEVRON_DOWN, CONTROL_CHEVRON).color(t.text_secondary));
     if c.busy {
         return waiting(frame).opacity(CONTROL_DISABLED_OPACITY);
@@ -274,30 +290,54 @@ fn select_box(c: &Control, label: &str, error: bool, key: String, t: &Theme) -> 
     .press_on_return()
 }
 
-/// A control outside a form field. Buttons, checkboxes, radios, menus and pickers work; link
-/// buttons and overflow menus are drawn disabled.
+/// A control outside a form field, as a message draws it.
 fn outside(s: &State, c: &Control, key: String, t: &Theme) -> El {
-    match c.kind {
-        Kind::Checkboxes | Kind::Radios => choice_group(s, c, key, None, true, t),
-        Kind::Menu { .. } | Kind::Date | Kind::Time | Kind::DateTime => {
-            let label = c.label.clone();
-            select_box(c, &label, false, key, t).w(CONTROL_MAX_W)
-        }
-        Kind::Button | Kind::Overflow | Kind::Unsupported => {
-            let kind = match c.style {
-                ControlStyle::Default => modal::Kind::Outline,
-                ControlStyle::Primary => modal::Kind::Primary,
-                ControlStyle::Danger => modal::Kind::Danger,
-            };
-            let live = c.enabled && c.kind == Kind::Button && c.link.is_none();
-            let (ctl, anchor) = (c.clone(), key.clone());
-            let press = live.then_some(move |s: &mut State, _: &mut Tx| {
-                s.use_control(None, &anchor, &ctl, Choice::Press);
-            });
-            dimmed(
-                modal::button_opt(&key, &c.label, kind, modal::SMALL, t, press),
-                live,
-            )
-        }
-    }
+    let c = ControlRow {
+        press: None,
+        control: Box::new(c.clone()),
+    };
+    controls::control(s, &c, key, None, t)
+}
+
+/// The small x in a box that can be emptied.
+fn clear_x(c: &Control, label: &str, key: &str, t: &Theme) -> El {
+    let (c, anchor) = (c.clone(), key.to_string());
+    let words = format!("Clear {label}");
+    clickable(
+        row()
+            .key(format!("{key}-clear"))
+            .role("button")
+            .label(words.clone())
+            .help(words)
+            .size(z(16.0), z(16.0))
+            .radius(z(8.0))
+            .center()
+            .child(icon(&icons::CLOSE, z(9.0)).color(t.text_secondary)),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| s.dialog_clear(&anchor, &anchor, &c, tx)),
+    )
+    .press_on_return()
+}
+
+/// The "Clear" under radios with a choice.
+fn clear_link(c: &Control, key: &str, t: &Theme) -> El {
+    let (c, anchor) = (c.clone(), key.to_string());
+    // The first option takes the focus the link had.
+    let first = format!("{key}-option-0");
+    let link = clickable(
+        row()
+            .key(format!("{key}-clear"))
+            .role("button")
+            .label(format!("Clear {}", c.label))
+            .radius(CHECKBOX_RADIUS)
+            .child(
+                text("Clear")
+                    .font(TextStyle::new(SECONDARY_FONT + z(1.0), 700.0))
+                    .color(t.link),
+            ),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| s.dialog_clear(&anchor, &first, &c, tx)),
+    )
+    .press_on_return();
+    row().w_full().child(link)
 }
