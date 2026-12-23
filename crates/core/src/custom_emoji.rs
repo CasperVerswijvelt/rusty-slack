@@ -1,7 +1,8 @@
 //! The team's custom emoji (`emoji.list`) and how a name resolves through aliases.
 
+use crate::emoji_names::standard;
 use crate::media::MediaKey;
-use crate::mrkdwn::{EmojiRef, emoji_ref_with, standard};
+use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use std::collections::HashMap;
 
 /// Alias hops followed before a name counts as unresolvable (cycles end here).

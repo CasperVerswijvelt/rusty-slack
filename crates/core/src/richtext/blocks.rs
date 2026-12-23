@@ -4,7 +4,7 @@
 use super::editing::find_url;
 use super::{Broadcast, Doc, DocBlock, Inline, Out, Style, group_lists, normalize, split_lines};
 use crate::custom_emoji::CustomEmoji;
-use crate::mrkdwn::standard;
+use crate::emoji_names;
 use slack_api::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
 };
@@ -297,6 +297,7 @@ fn inline_out(inline: &Inline, custom: &CustomEmoji) -> RichTextInline {
             skin_tone,
             style,
         } => {
+            let name = emoji_names::slack_name(name);
             let unicode = emoji_unicode(name, *skin_tone);
             RichTextInline::emoji(name, unicode.as_deref(), *skin_tone, pill_style(*style))
         }
@@ -374,22 +375,7 @@ fn tone_of_unicode(unicode: &str) -> Option<u8> {
 
 /// Lowercase hex code points joined by `-`, the toned form when the emoji has one.
 fn emoji_unicode(name: &str, tone: Option<u8>) -> Option<String> {
-    let base = standard(name)?;
-    let tone = tone.and_then(|t| {
-        Some(match t {
-            2 => emojis::SkinTone::Light,
-            3 => emojis::SkinTone::MediumLight,
-            4 => emojis::SkinTone::Medium,
-            5 => emojis::SkinTone::MediumDark,
-            6 => emojis::SkinTone::Dark,
-            _ => return None,
-        })
-    });
-    let e = tone.and_then(|t| base.with_skin_tone(t)).unwrap_or(base);
-    let points: Vec<String> = e
-        .as_str()
-        .chars()
-        .map(|c| format!("{:x}", c as u32))
-        .collect();
+    let glyph = emoji_names::with_tones(name, tone.as_slice())?;
+    let points: Vec<String> = glyph.chars().map(|c| format!("{:x}", c as u32)).collect();
     Some(points.join("-"))
 }

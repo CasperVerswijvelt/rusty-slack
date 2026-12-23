@@ -13,7 +13,7 @@ mod demo;
 mod details;
 mod drafts;
 mod due;
-mod emoji_alias;
+mod emoji_names;
 mod failed_edits;
 mod files;
 mod header;

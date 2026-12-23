@@ -2,7 +2,8 @@
 
 use super::{AcData, AcIcon, AcKind, AcRow, Entry, Insertion, MAX_ROWS};
 use crate::compose::search_emoji;
-use crate::mrkdwn::{EmojiRef, standard};
+use crate::emoji_names::{self, standard};
+use crate::mrkdwn::EmojiRef;
 use serde_json::Value;
 
 /// The `preferred_skin_tone` pref as a tone from 2 (light) to 6 (dark), or `None` for the
@@ -29,26 +30,14 @@ pub fn parse_skin_tone(v: &Value) -> Option<u8> {
     (2..=6).contains(&tone).then_some(tone)
 }
 
-fn modifier(tone: u8) -> Option<emojis::SkinTone> {
-    Some(match tone {
-        2 => emojis::SkinTone::Light,
-        3 => emojis::SkinTone::MediumLight,
-        4 => emojis::SkinTone::Medium,
-        5 => emojis::SkinTone::MediumDark,
-        6 => emojis::SkinTone::Dark,
-        _ => return None,
-    })
-}
-
 /// `e`'s glyph in `tone` when it has tones, with the tone used.
 fn toned(e: &EmojiRef, tone: Option<u8>, custom: bool) -> (Option<String>, Option<u8>) {
     let glyph = e.unicode.clone();
-    let (Some(tone), Some(base), false) = (tone, glyph.as_deref().and_then(emojis::get), custom)
-    else {
+    let (Some(tone), Some(base), false) = (tone, glyph.as_deref(), custom) else {
         return (glyph, None);
     };
-    match modifier(tone).and_then(|m| base.with_skin_tone(m)) {
-        Some(t) => (Some(t.as_str().to_string()), Some(tone)),
+    match emoji_names::toned(base, &[tone]) {
+        Some(t) => (Some(t.to_string()), Some(tone)),
         None => (glyph, None),
     }
 }
@@ -60,7 +49,7 @@ pub(super) fn entries(query: &str, data: &AcData) -> Vec<Entry> {
     let frequent: Vec<_> = data
         .frequent_emoji
         .iter()
-        .map(|n| (n.as_str(), standard(n).map(|e| e.as_str())))
+        .map(|n| (n.as_str(), standard(n)))
         .collect();
     let rank = |r: &EmojiRef| {
         frequent

@@ -5,7 +5,7 @@
 use super::blocks::split_tone;
 use super::mrkdwn_out::{DRAFT_ESCAPED, DRAFT_MARK};
 use super::{Broadcast, Doc, DocBlock, Inline, Mode, Style, normalize};
-use crate::mrkdwn::standard;
+use crate::emoji_names::standard;
 
 /// A character and whether a backslash escaped it (drafts only).
 type Ch = (char, bool);
