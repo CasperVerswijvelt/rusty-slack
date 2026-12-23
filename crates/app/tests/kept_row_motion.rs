@@ -324,3 +324,28 @@ fn a_row_kept_while_its_section_folds_jumps_nothing() {
         );
     }
 }
+
+/// Data that is only loading lands at once, also when the row waited for its section to rest.
+#[test]
+fn a_row_kept_meanwhile_lands_at_once_while_loading() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    let id = hidden_channels(&rt)[1].clone();
+    select(&mut rt, &id);
+    select(&mut rt, HIDDEN);
+    click_section(&mut rt, CHANNELS);
+    for _ in 0..5 {
+        step(&mut rt, FRAME);
+    }
+    back(&mut rt, &id);
+    rt.state.edit_view(|v| v.status = Status::Loading);
+    let f: Vec<f32> = (0..60)
+        .map(|_| {
+            step(&mut rt, FRAME);
+            row_height(&rt, &id)
+        })
+        .collect();
+    assert!(f[59] > 27.0, "kept: {f:?}");
+    let eased = f.iter().any(|h| *h > 0.5 && *h < 27.0);
+    assert!(!eased, "it eases in: {f:?}");
+}

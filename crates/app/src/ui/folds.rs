@@ -8,7 +8,7 @@
 
 use super::{State, motion::Motion};
 use rune::{PresentedOutcome, Tx};
-use slack_core::SidebarSection;
+use slack_core::{SidebarSection, Status};
 use std::collections::HashSet;
 
 impl State {
@@ -58,9 +58,11 @@ impl State {
             return;
         };
         let open = view.selected.as_deref();
+        // As in `fold_sections`: data that is only loading lands at once.
+        let eases = section.collapsed && view.status != Status::Loading && !Motion::reduced();
         for r in &section.rows {
             let kept = !slack_core::hidden_when_collapsed(r, open);
-            if kept && !apart.contains(&r.id) && section.collapsed && !Motion::reduced() {
+            if kept && !apart.contains(&r.id) && eases {
                 self.fold_flips(&row_fold(id, &r.id), tx);
             }
         }
