@@ -31,7 +31,7 @@ pub use types::{
     ChannelSection, ChannelsPage, CommandKind, CommandReply, CompletedUpload, Confirm,
     ContextElement, Conversation, ConversationCounts, ConversationInfo, ConversationKind,
     ConversationNote, Counts, DndInfo, Element, ElementOption, ElementValue, EmojiList, EmojiValue,
-    File, FileEntry, FilePage, FilesPage, FilesShare, HistoryPage, ListStyle, Message,
+    File, FileEntry, FilePage, FilesPage, FilesShare, Gif, HistoryPage, ListStyle, Message,
     MessageIcons, NOTIFY_PREFS, NotifyTarget, PeoplePage, PinnedItem, PostedMessage, Reaction,
     RichTextBlock, RichTextElement, RichTextInline, SavedItem, SavedPage, SavedUpdate,
     ScheduledMessage, SearchMatch, SearchPage, SectionKind, SectionsPage, SlashCommand, StarsPage,

@@ -159,6 +159,8 @@ pub struct WsUi {
     pub(super) status_modal: Option<status_modal::StatusModal>,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
     pub(super) status_seq: u64,
+    /// The last `ViewState::gif_open` seen: a new one opens the GIF picker once.
+    pub(super) gif_seq: u64,
     /// The custom date and time modal (schedule, Remind me), while open.
     pub(super) schedule_modal: Option<schedule_modal::ScheduleModal>,
     /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
@@ -269,6 +271,7 @@ impl WsUi {
             restored: 0,
             status_modal: None,
             status_seq: 0,
+            gif_seq: 0,
             schedule_modal: None,
             cleared: None,
             profile_anchor: None,

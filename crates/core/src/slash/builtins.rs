@@ -20,6 +20,7 @@ pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
         "status" => status(&text),
         "collapse" => SlashAction::FoldAll(true),
         "expand" => SlashAction::FoldAll(false),
+        "gif" if ctx.runs_gif => SlashAction::OpenGifs(text),
         "away" => SlashAction::Presence(if ctx.self_away {
             PresenceChange::Auto
         } else {

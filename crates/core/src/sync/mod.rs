@@ -11,6 +11,7 @@ mod details;
 mod dnd;
 mod files;
 mod full;
+mod gifs;
 mod history;
 mod later;
 mod launch;
@@ -276,6 +277,12 @@ pub struct ViewState {
     /// The last `/collapse` or `/expand`: the app folds or opens every picture of its
     /// conversation once per new `seq`.
     pub fold_all: Option<crate::image_fold::FoldAll>,
+    /// What the GIF picker shows; `None` before the first [`Command::SearchGifs`].
+    pub gifs: Option<Arc<crate::gifs::GifResults>>,
+    /// The workspace has the GIF picker on: the app offers it only then.
+    pub gifs_allowed: bool,
+    /// The last `/gif`: the app opens the picker once per new `seq`.
+    pub gif_open: Option<crate::gifs::GifOpen>,
     /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
     pub scheduled_count: usize,
     /// Scheduled messages in the selected conversation.

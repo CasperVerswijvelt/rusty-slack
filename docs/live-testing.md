@@ -34,6 +34,8 @@ confirm (see "The press").
   no parameters and returns only the tool's own live drafts, with a count of the others. Update
   and delete work only on a draft in that list. The tool fills in the draft's version. Pass
   `"client_last_updated_ts": "now"` only after a `draft_has_conflict`.
+- Allowed by Casper (2026-12-23), not in the tool yet: create one unsent draft in the self-DM,
+  read it back with its text hidden, and delete it.
 - `gateway --seconds N [--self-only]`: connects to the realtime gateway, sends only pings, and
   records event counts by type and up to 200 redacted events. `--self-only` keeps self-DM events.
   `N` is at most 150 and the handshake counts against it. `--steps <steps>` also runs `self`
@@ -239,6 +241,7 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | A7 | 3 | 1 | Errors of `drafts.list` and `drafts.create` | #70, #104 |
 | A8 | 4 | 3 | The app message, one button press | #103, the message form of `blocks.actions` |
 | A9 | 2 | 2 | Cleanup | a clean self-DM |
+| A10 | 4 | 4 | The GIF picker in rusty-slack | #119 on a real account |
 | B1 | 1 | 0 | Shape of the GIF | what Slack's picker posts |
 | B2 | 2 | 0 | `stars.list`, picture check | the stars shape; do search results carry avatars |
 | B3 | 2 | 0 | History with `oldest` | jump to "Beginning" and to a day gets the right page |
@@ -246,7 +249,7 @@ payloads are unconfirmed (docs/reference/drafts-and-actions.md).
 | B5 | 4 | 0 | Writes never tried: upload, pin, hide a preview | the upload flow, pin items, `chat.deleteAttachment` |
 | B6 | 3 | 0 | Reads never tried | file search, permissions, bookmarks, `messages.list` |
 
-Part A is 20 minutes at the Mac, about 12 of them his own doing. His command (the press) runs in his
+Part A is 24 minutes at the Mac, about 16 of them his own doing. His command (the press) runs in his
 own Terminal window, because the agent cannot talk to him while a command of its own runs. Its
 output is redacted and goes to files in `/tmp`, which the agent reads once he says it is done.
 
@@ -588,6 +591,24 @@ The button must sit in the message's own blocks (`messages[].blocks`, not
     stays until the final report (B1 reads it);
   - under Files: the two clips, and the older `rusty-slack-test-a.txt` and `-b.txt` (#72);
   - Drafts & sent and Scheduled: no `[rusty-slack test]` item.
+
+### A10. The GIF picker in rusty-slack (#119, Casper and agent, 4 min)
+
+In rusty-slack built from main, on a normal (not Enterprise Grid) workspace.
+
+**Say** first: "You send a few GIFs from rusty-slack into your self-DM and delete them right after."
+
+- The emoji picker has a GIFs tab and it shows GIFs. This proves `client.extras`: the tab is hidden
+  unless the workspace's setting was read as on.
+- A search gives results. A search that matches nothing (random letters) shows "No GIFs to show".
+- The GIFs still move (they load through Slack's image proxy).
+- In the self-DM send a GIF alone, one with text, two at once and one in a thread. Each shows once
+  in rusty-slack and looks right in the official client.
+- Memory: the agent runs `footprint rusty-slack` with the picker closed, with it full after
+  scrolling, and 10 s after closing it.
+
+He deletes these messages by hand before he says done, so the newest message of the self-DM is
+again what B1 expects.
 
 ### If there is time
 

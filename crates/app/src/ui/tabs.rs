@@ -1,0 +1,33 @@
+//! One tab of a tab bar: its label over an underline that marks the open one.
+
+use super::{State, clickable::clickable, motion::Motion, theme::*};
+use rune::{El, col, el};
+use std::time::Duration;
+
+/// The tab `name`, `h` tall, drawn as `label`; `on` is the open one, a press runs `act`.
+pub(super) fn tab(
+    key: String,
+    name: &'static str,
+    on: bool,
+    h: f32,
+    label: El,
+    act: impl Fn(&mut State) + 'static,
+    t: &Theme,
+) -> El {
+    // The underline stays in the tree and fades in and out.
+    let underline = el()
+        .h(SEARCH_TAB_UNDERLINE)
+        .w_full()
+        .fill(t.tab_underline)
+        .opacity(if on { 1.0 } else { 0.0 })
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
+    let tab = col()
+        .key(key)
+        .role("tab")
+        .label(name)
+        .checked(on)
+        .h(h)
+        .child(label)
+        .child(underline);
+    clickable(tab, t.hover_pane, Some(act))
+}

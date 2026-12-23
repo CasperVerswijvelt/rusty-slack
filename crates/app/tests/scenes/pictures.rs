@@ -65,6 +65,29 @@ pub fn collapsed(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
+/// The composer's picker on its GIFs tab, the featured GIFs loaded.
+pub fn gif_picker(rt: &mut Runtime<State>) {
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    wait(rt, "the GIF pref", |s| s.view_state().gifs_allowed);
+    rt.click("composer-emoji");
+    rt.click("picker-kind-gifs");
+    wait(rt, "the GIFs", |s| {
+        let gifs = s.view_state().gifs.as_ref();
+        gifs.is_some_and(|g| !g.tiles.is_empty())
+    });
+    settle(rt);
+}
+
+/// A GIF picked in [`gif_picker`], waiting in the composer.
+pub fn gif_picked(rt: &mut Runtime<State>) {
+    gif_picker(rt);
+    rt.click("gif-tile-1");
+    wait(rt, "the strip", |s| {
+        !s.view_state().pending_files.is_empty()
+    });
+    settle(rt);
+}
+
 /// An uploaded image of #design with its name and caret, the list scrolled a little up.
 pub fn upload(rt: &mut Runtime<State>) {
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
