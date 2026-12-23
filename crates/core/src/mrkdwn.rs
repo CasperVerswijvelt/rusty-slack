@@ -396,6 +396,14 @@ fn token(inner: &str, names: &impl NameLookup) -> Option<Span> {
     None
 }
 
+/// Text as sent: no markup and no emoji codes, only Slack's escapes undone.
+pub(crate) fn parse_literal(text: &str) -> Vec<Span> {
+    let mut out = Out::default();
+    out.text(text, TextStyle::default());
+    out.flush(TextStyle::default());
+    out.spans
+}
+
 /// A Block Kit `plain_text`: no markup but `:name:` emoji.
 pub(crate) fn parse_plain(text: &str, names: &impl NameLookup) -> Vec<Span> {
     let chars: Vec<char> = text.chars().collect();

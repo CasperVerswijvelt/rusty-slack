@@ -251,6 +251,7 @@ fn attachments_survive_cache_round_trip() {
             text: Some(BlockTextRecord {
                 text: "*hi*".into(),
                 mrkdwn: true,
+                emoji: true,
             }),
             fields: vec![],
             accessory_image: Some(BlockImageRecord {
@@ -290,6 +291,7 @@ fn actions_block_round_trips_through_the_store() {
         text: Some(BlockTextRecord {
             text: "Pages *stop*".into(),
             mrkdwn: true,
+            emoji: true,
         }),
         confirm: Some("Yes".into()),
         deny: Some("No".into()),

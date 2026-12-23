@@ -584,7 +584,7 @@ fn buttons_with_confirm_or_url_are_not_pressable() {
     assert_eq!(
         list.iter()
             .map(|e| match e {
-                slack_api::Element::Button { text, raw, .. } => (text.as_str(), raw.is_some()),
+                slack_api::Element::Button { text, raw, .. } => (text.text.as_str(), raw.is_some()),
                 _ => ("menu", false),
             })
             .collect::<Vec<_>>(),

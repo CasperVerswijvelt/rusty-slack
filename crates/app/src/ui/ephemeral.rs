@@ -4,7 +4,7 @@
 //! "Dismiss message", which removes the row at once.
 
 use super::{Pane, State, attachments, clickable::clickable, icons, profile, theme::*};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
 use slack_core::{Command, EphemeralRow};
 
 /// The key of the list row that holds the ephemeral rows.
@@ -55,7 +55,10 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                     .color(t.link),
             ),
         t.hover_pane,
-        Some(move |s: &mut State| s.dismiss_ephemeral(id)),
+        Some(move |s: &mut State, tx: &mut Tx| {
+            s.dismiss_ephemeral(id);
+            tx.instant();
+        }),
     );
     let m = &r.message;
     let body = col()

@@ -11,6 +11,25 @@ use super::value::{int_at, str_at};
 pub struct BlockText {
     pub text: String,
     pub mrkdwn: bool,
+    /// False on a `plain_text` that wants its `:name:` codes left as text.
+    pub emoji: bool,
+}
+
+/// A `plain_text` of `text`, as one built in code or sent as a bare string.
+impl From<String> for BlockText {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            mrkdwn: false,
+            emoji: true,
+        }
+    }
+}
+
+impl From<&str> for BlockText {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
 }
 
 /// An image with its alt text.
@@ -51,7 +70,7 @@ pub struct Confirm {
 /// One entry of a select or an overflow menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementOption {
-    pub text: String,
+    pub text: BlockText,
     pub value: Option<ElementValue>,
     pub url: Option<String>,
 }
@@ -61,7 +80,7 @@ pub struct ElementOption {
 pub enum Element {
     Button {
         action_id: Option<String>,
-        text: String,
+        text: BlockText,
         value: Option<ElementValue>,
         url: Option<String>,
         /// `primary` or `danger`.
@@ -74,7 +93,7 @@ pub enum Element {
     },
     StaticSelect {
         action_id: Option<String>,
-        placeholder: Option<String>,
+        placeholder: Option<BlockText>,
         /// Grouped options are flattened.
         options: Vec<ElementOption>,
         initial: Option<ElementOption>,
@@ -86,7 +105,7 @@ pub enum Element {
         confirm: Option<Box<Confirm>>,
     },
     /// Pickers, legacy attachment actions, unknown and unreadable elements.
-    Unsupported { label: String },
+    Unsupported { label: BlockText },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +122,7 @@ pub enum Block {
         elements: Vec<Element>,
     },
     Header {
-        text: String,
+        text: BlockText,
     },
     Context {
         elements: Vec<ContextElement>,
@@ -112,7 +131,7 @@ pub enum Block {
     Image {
         url: String,
         alt: Option<String>,
-        title: Option<String>,
+        title: Option<BlockText>,
         width: Option<u32>,
         height: Option<u32>,
     },
@@ -156,7 +175,7 @@ fn parse_block(v: &Value) -> Option<Block> {
             _ => Block::Other,
         },
         Some("header") => match v.get("text").and_then(text_object) {
-            Some(t) => Block::Header { text: t.text },
+            Some(text) => Block::Header { text },
             None => Block::Other,
         },
         Some("context") => Block::Context {
@@ -171,7 +190,7 @@ fn parse_block(v: &Value) -> Option<Block> {
             Some(url) => Block::Image {
                 url,
                 alt: str_at(v, "alt_text"),
-                title: v.get("title").and_then(text_object).map(|t| t.text),
+                title: v.get("title").and_then(text_object),
                 width: int_at(v, "image_width").and_then(|n| u32::try_from(n).ok()),
                 height: int_at(v, "image_height").and_then(|n| u32::try_from(n).ok()),
             },
@@ -184,7 +203,12 @@ fn parse_block(v: &Value) -> Option<Block> {
 fn text_object(v: &Value) -> Option<BlockText> {
     let text = str_at(v, "text")?;
     let mrkdwn = v.get("type").and_then(Value::as_str) == Some("mrkdwn");
-    Some(BlockText { text, mrkdwn })
+    let emoji = v.get("emoji").and_then(Value::as_bool) != Some(false);
+    Some(BlockText {
+        text,
+        mrkdwn,
+        emoji,
+    })
 }
 
 fn is_image(v: &Value) -> bool {
@@ -253,15 +277,17 @@ pub(super) fn unsupported(v: &Value) -> Element {
     Element::Unsupported {
         label: label_at(v, "text")
             .or_else(|| label_at(v, "placeholder"))
-            .or_else(|| str_at(v, "alt_text"))
-            .or_else(of_type)
+            .or_else(|| str_at(v, "alt_text").map(Into::into))
+            .or_else(|| of_type().map(|t: String| t.into()))
             .unwrap_or_else(|| "Control".into()),
     }
 }
 
 /// The text at `key`: a text object, or a plain string in legacy attachment actions.
-fn label_at(v: &Value, key: &str) -> Option<String> {
-    str_at(v, key).or_else(|| str_at(v.get(key)?, "text"))
+fn label_at(v: &Value, key: &str) -> Option<BlockText> {
+    str_at(v, key)
+        .map(Into::into)
+        .or_else(|| text_object(v.get(key)?))
 }
 
 fn options(v: &Value) -> Option<Vec<ElementOption>> {
@@ -280,10 +306,10 @@ fn option(v: &Value) -> Option<ElementOption> {
 fn confirm(v: &Value) -> Option<Box<Confirm>> {
     v.is_object().then(|| {
         Box::new(Confirm {
-            title: label_at(v, "title"),
+            title: label_at(v, "title").map(|t| t.text),
             text: v.get("text").and_then(text_object),
-            confirm: label_at(v, "confirm"),
-            deny: label_at(v, "deny"),
+            confirm: label_at(v, "confirm").map(|t| t.text),
+            deny: label_at(v, "deny").map(|t| t.text),
             style: str_at(v, "style"),
         })
     })

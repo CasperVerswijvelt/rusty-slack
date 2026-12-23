@@ -23,6 +23,7 @@ fn text(t: &str) -> BlockTextRecord {
     BlockTextRecord {
         text: t.into(),
         mrkdwn: true,
+        emoji: true,
     }
 }
 
@@ -329,7 +330,7 @@ fn alert(end: i64) -> MessageRecord {
                 },
                 ElementRecord::StaticSelect {
                     action_id: some("assign"),
-                    placeholder: some("Assign to"),
+                    placeholder: Some("Assign to".into()),
                     options: vec![option("Platform", None), option("Payments", None)],
                     initial: None,
                     confirm: None,
@@ -427,12 +428,13 @@ fn api_text(t: BlockTextRecord) -> BlockText {
     BlockText {
         text: t.text,
         mrkdwn: t.mrkdwn,
+        emoji: t.emoji,
     }
 }
 
 fn api_option(o: ElementOptionRecord) -> ElementOption {
     ElementOption {
-        text: o.text,
+        text: api_text(o.text),
         value: o.value.map(|v| slack_api::ElementValue(v.0)),
         url: o.url,
     }
@@ -459,7 +461,7 @@ fn api_element(e: ElementRecord) -> Element {
             confirm,
         } => Element::Button {
             action_id,
-            text,
+            text: api_text(text),
             value: value.map(|v| slack_api::ElementValue(v.0)),
             url,
             style,
@@ -474,7 +476,7 @@ fn api_element(e: ElementRecord) -> Element {
             confirm,
         } => Element::StaticSelect {
             action_id,
-            placeholder,
+            placeholder: placeholder.map(api_text),
             options: options.into_iter().map(api_option).collect(),
             initial: initial.map(api_option),
             confirm: confirm.map(|c| Box::new(api_confirm(*c))),
@@ -488,7 +490,9 @@ fn api_element(e: ElementRecord) -> Element {
             options: options.into_iter().map(api_option).collect(),
             confirm: confirm.map(|c| Box::new(api_confirm(*c))),
         },
-        ElementRecord::Unsupported { label } => Element::Unsupported { label },
+        ElementRecord::Unsupported { label } => Element::Unsupported {
+            label: api_text(label),
+        },
     }
 }
 
@@ -513,7 +517,9 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
                 block_id,
                 elements: elements.into_iter().map(api_element).collect(),
             },
-            BlockRecord::Header { text } => Block::Header { text },
+            BlockRecord::Header { text } => Block::Header {
+                text: api_text(text),
+            },
             BlockRecord::Context { elements } => Block::Context {
                 elements: elements
                     .into_iter()
@@ -535,7 +541,7 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
             } => Block::Image {
                 url,
                 alt,
-                title,
+                title: title.map(api_text),
                 width,
                 height,
             },

@@ -423,3 +423,57 @@ async fn button_of_a_normal_message_cannot_be_pressed_and_is_not_cached() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+#[tokio::test(start_paused = true)]
+async fn plain_text_with_emoji_off_keeps_its_codes() {
+    let off = |t: &str| json!({"type": "plain_text", "text": t, "emoji": false});
+    let message: Message = serde_json::from_value(json!({
+        "type": "message", "subtype": "bot_message", "text": "", "bot_id": "B1",
+        "ts": "1700000700.000000", "is_ephemeral": true,
+        "blocks": [
+            {"type": "header", "text": off(":fire: header")},
+            {"type": "section", "text": off(":fire: section"), "fields": [off(":fire: field")]},
+            {"type": "context", "elements": [off(":fire: context")]},
+            {"type": "image", "image_url": "https://media.example/a.gif", "alt_text": "a",
+                "title": off(":fire: image")},
+            {"type": "actions", "block_id": "b", "elements": [
+                {"type": "button", "action_id": "a", "text": off(":fire: button")},
+                {"type": "static_select", "action_id": "s", "placeholder": off(":fire: select"),
+                    "options": []},
+                {"type": "overflow", "action_id": "o",
+                    "options": [{"value": "v", "text": off(":fire: option")}]},
+                {"type": "datepicker", "action_id": "d", "placeholder": off(":fire: date")},
+            ]},
+        ],
+    }))
+    .unwrap();
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message,
+    });
+    let v = r.until(|v| !v.ephemerals.is_empty()).await;
+    let blocks = &v.ephemerals[0].message.blocks;
+    let [
+        BlockRow::Header(header),
+        BlockRow::Section { spans, fields, .. },
+        BlockRow::Context(context),
+        BlockRow::Image { title, .. },
+        BlockRow::Actions(c),
+    ] = &blocks[..]
+    else {
+        panic!("{blocks:?}")
+    };
+    assert_eq!(words(header), ":fire: header");
+    assert_eq!(words(spans), ":fire: section");
+    assert_eq!(words(&fields[0]), ":fire: field");
+    let ContextItem::Text(context) = &context[0] else {
+        panic!("{context:?}")
+    };
+    assert_eq!(words(context), ":fire: context");
+    assert_eq!(words(title.as_ref().unwrap()), ":fire: image");
+    let labels = [&c[0].label, &c[1].label, &c[3].label];
+    assert_eq!(labels, [":fire: button", ":fire: select", ":fire: date"]);
+    assert!(matches!(&c[2].kind, ControlKind::Overflow(o) if o[0].label == ":fire: option"));
+}

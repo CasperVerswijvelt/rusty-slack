@@ -104,6 +104,7 @@ fn mrkdwn(t: &str) -> BlockTextRecord {
     BlockTextRecord {
         text: t.into(),
         mrkdwn: true,
+        emoji: true,
     }
 }
 
@@ -256,6 +257,57 @@ fn forward_card_uses_message_blocks() {
         s,
         Span::Text { text, .. } if text.contains("plain fallback")
     )));
+}
+
+#[test]
+fn forward_card_reads_each_block_as_its_own_kind_of_text() {
+    let plain = |t: &str, emoji| BlockTextRecord {
+        text: t.into(),
+        mrkdwn: false,
+        emoji,
+    };
+    let section = |text| BlockRecord::Section {
+        text: Some(text),
+        fields: vec![],
+        accessory_image: None,
+        accessory: None,
+    };
+    let mut m = msg("");
+    m.attachments = vec![AttachmentRecord {
+        is_share: true,
+        message_blocks: vec![
+            BlockRecord::Header {
+                text: plain(":fire: header", false),
+            },
+            section(plain("*section* :fire:", false)),
+            section(mrkdwn("*bold*")),
+            section(plain("*raw* :fire:", true)),
+        ],
+        ..AttachmentRecord::default()
+    }];
+    let f = row(&m, None).attachments.remove(0).forward.unwrap();
+    let drawn: Vec<(&str, bool)> = f
+        .spans
+        .iter()
+        .map(|s| match s {
+            Span::Text { text, style } => (text.as_str(), style.bold),
+            Span::Emoji(e) => (e.name.as_str(), false),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            (":fire: header", true),
+            ("\n", false),
+            ("*section* :fire:", false),
+            ("\n", false),
+            ("bold", true),
+            ("\n", false),
+            ("*raw* ", false),
+            ("fire", false),
+        ]
+    );
 }
 
 #[test]
@@ -493,6 +545,7 @@ fn emoji_codes_resolve_in_labels_and_plain_text() {
             text: Some(BlockTextRecord {
                 text: "*raw* :shipit:".into(),
                 mrkdwn: false,
+                emoji: true,
             }),
             fields: vec![],
             accessory_image: None,
