@@ -162,7 +162,7 @@ Interfaces: `NSMicrophoneUsageDescription` "Rusty Slack records voice and video 
 Tests: `the_plist_has_the_microphone_usage_string` (key and non-empty text); `only_the_app_signature_gets_the_microphone_entitlement` (the file names audio-input; the app line passes it, the helper line does not).
 Acceptance: a real prompt naming Rusty Slack, seen by Casper in (a) the `scripts/run` bundle opened with `open -n` and (b) a Developer ID build from `scripts/package`. The trigger is a throwaway, uncommitted `Recorder::request_permission` call at startup. Without the signing identity, (b) is reported as not done. Note whether the ad hoc and unsigned builds prompt at all (Rune warns they may be refused silently).
 
-### [ ] A2. State machine and recording files (60 min)
+### [x] A2. State machine and recording files (60 min)
 Files: `core/src/record.rs`, `record/store.rs`, tests beside them, `lib.rs` (`pub mod record`), `core/Cargo.toml`.
 ```rust
 pub enum RecordKind { Voice, Video }

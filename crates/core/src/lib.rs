@@ -38,6 +38,7 @@ mod read_state;
 mod realtime;
 mod realtime_messages;
 mod realtime_sections;
+pub mod record;
 mod richtext;
 mod rows;
 mod saved;
