@@ -467,11 +467,7 @@ impl State {
             };
             if a.collapsed != b.collapsed {
                 folded = true;
-                if a.collapsed {
-                    self.fold_turns(&a.id, tx);
-                } else {
-                    self.folding.remove(&a.id);
-                }
+                self.fold_turns(&a.id, tx);
             } else if a.collapsed && loaded && !Motion::reduced() {
                 let was: HashMap<&str, bool> = b
                     .rows

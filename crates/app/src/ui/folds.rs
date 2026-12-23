@@ -14,6 +14,12 @@ impl State {
         self.folding.contains_key(id)
     }
 
+    /// Whether `id` is a row's fold in a section that is itself on the move.
+    fn section_moving(&self, id: &str) -> bool {
+        let row = id.strip_prefix("row:").and_then(|id| id.split_once(':'));
+        row.is_some_and(|(section, _)| self.fold_moving(section))
+    }
+
     /// Whether fold `id` is still in the tree as it was, before it turns.
     pub(super) fn fold_waits(&self, id: &str) -> bool {
         self.folding.get(id) == Some(&None)
@@ -23,11 +29,9 @@ impl State {
     pub(super) fn fold_flips(&mut self, id: &str, tx: &mut Tx) {
         match self.folding.get(id) {
             None => self.fold_mounts(id, tx),
-            // Turning round: it is on the move.
-            Some(Some(_)) => {
-                self.fold_turns(id, tx);
-                tx.animated();
-            }
+            // Turning round: the turn gets a commit of its own, a frame later. With this one,
+            // which may open a conversation, the close would count as already seen.
+            Some(Some(_)) => self.fold_mounts(id, tx),
             // Back before it was shown: as it was.
             Some(None) => {
                 self.folding.remove(id);
@@ -72,7 +76,11 @@ fn settle(tx: &mut Tx, id: String) {
         if matches!(outcome, PresentedOutcome::Discarded) {
             s.folding.remove(&id);
         } else if let Some(&Some(since)) = s.folding.get(&id) {
-            if tx.clock() - since < Motion::move_of(Motion::MEDIUM).as_secs_f64() {
+            // Rows change runs when a row's fold goes, which may only happen with its section
+            // at rest.
+            if tx.clock() - since < Motion::move_of(Motion::MEDIUM).as_secs_f64()
+                || s.section_moving(&id)
+            {
                 settle(tx, id);
             } else {
                 s.folding.remove(&id);

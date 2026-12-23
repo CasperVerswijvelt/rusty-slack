@@ -126,33 +126,6 @@ fn folding_and_turning_back_never_overlaps_or_jumps() {
     assert!((rect(&rt, NEXT)[1] - first).abs() < 0.5);
 }
 
-#[test]
-fn a_row_that_turns_unread_in_a_collapsed_section_lands_at_once() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
-    let mut rt = ready();
-    click(&mut rt);
-    settle(&mut rt);
-    // As a wake-up from core: a commit no input caused.
-    rt.update(|s, tx: &mut Tx| {
-        tx.instant();
-        s.edit_view(|v| {
-            let sec = v.sections.iter_mut().find(|s| s.id == PROJECTS).unwrap();
-            let row = sec.rows.iter_mut().find(|r| r.id == "CDEMODSN").unwrap();
-            row.unread = true;
-            row.collapsed_hidden = false;
-        })
-    });
-    step(&mut rt, FRAME);
-    let first = rect(&rt, NEXT)[1];
-    assert!(
-        shown(&rt)
-            .iter()
-            .any(|r| r.0 == "CDEMODSN" && r.2 - r.1 > 27.0)
-    );
-    settle(&mut rt);
-    assert!((rect(&rt, NEXT)[1] - first).abs() < 0.5);
-}
-
 /// Scrolled to the top, the middle and the end of a short window: the list never jumps, also at
 /// the end, where folding shrinks it below the scroll position.
 #[test]

@@ -301,7 +301,7 @@ fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &The
         let rows = col().w_full().children(std::mem::take(run));
         out.push(super::switcher::fold(key, !sec.collapsed, rows));
     };
-    let moving = |row: &str| s.fold_moving(&row_fold(&sec.id, row));
+    let moving = |row: &str| !s.folding.is_empty() && s.fold_moving(&row_fold(&sec.id, row));
     for (r, fold) in folds(sec, open, moving) {
         if fold != run_of {
             if run_of.is_some() {

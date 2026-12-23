@@ -6,8 +6,10 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::Status;
 use std::sync::{PoisonError, RwLock};
-use support::folds::{FRAME, HIDDEN, NEXT, answered, biggest, click, in_a11y, press, ready, rect};
-use support::{has_key, settle, step, wait};
+use support::folds::{
+    FRAME, HIDDEN, NEXT, answered, biggest, click, click_section, in_a11y, press, ready, rect,
+};
+use support::{has_key, info, settle, step, wait};
 
 /// Reduce Motion is one global switch: the test that turns it on runs alone.
 static MOTION: RwLock<()> = RwLock::new(());
@@ -180,4 +182,98 @@ fn a_workspace_switch_eases_no_kept_row() {
     let f = follows(&mut rt, 10);
     assert!(f.iter().all(|y| (y - kept).abs() < 0.5), "{kept} {f:?}");
     assert!(has_key(&rt, HIDDEN));
+}
+
+const CHANNELS: &str = "LDEMOCHAN";
+const AFTER_CHANNELS: &str = "section-header-LDEMODMS";
+
+/// The rows of Channels a shut section hides.
+fn hidden_channels(rt: &Runtime<State>) -> Vec<String> {
+    let v = rt.state.view_state();
+    let sec = v.sections.iter().find(|s| s.id == CHANNELS).unwrap();
+    let rows = sec.rows.iter().filter(|r| !r.unread && r.mentions == 0);
+    rows.map(|r| r.id.clone()).collect()
+}
+
+/// How much of row `id`'s own fold shows.
+fn row_height(rt: &Runtime<State>, id: &str) -> f32 {
+    info(rt, &format!("fold-row-{CHANNELS}-{id}")).map_or(0.0, |e| e.rect[3])
+}
+
+#[test]
+fn a_kept_row_that_stops_being_kept_while_easing_in_turns_back() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    let h = hidden_channels(&rt);
+    let (first, second) = (h[0].clone(), h[1].clone());
+    select(&mut rt, HIDDEN);
+    for id in [&first, &second] {
+        select(&mut rt, id);
+        settle(&mut rt);
+    }
+    select(&mut rt, HIDDEN);
+    click_section(&mut rt, CHANNELS);
+    settle(&mut rt);
+    let shut = rect(&rt, AFTER_CHANNELS)[1];
+    back(&mut rt, &second);
+    follows(&mut rt, 4);
+    let mid = row_height(&rt, &second);
+    assert!(mid > 1.0 && mid < 27.0, "halfway in: {mid}");
+    back(&mut rt, &first);
+    let f: Vec<f32> = (0..30)
+        .map(|_| {
+            step(&mut rt, FRAME);
+            row_height(&rt, &second)
+        })
+        .collect();
+    assert!(f[29] < 0.5, "it leaves: {f:?}");
+    assert!(biggest(mid, &f) < 28.0 * 0.6, "a jump: {mid} {f:?}");
+    // One frame may still open while the turn waits for a commit of its own.
+    assert!(f[1..].windows(2).all(|w| w[1] <= w[0] + 0.5), "{mid} {f:?}");
+    // The first one took its place.
+    let end = rect(&rt, AFTER_CHANNELS)[1];
+    assert!((end - shut - 28.0).abs() < 1.0, "{shut} {end}");
+}
+
+#[test]
+fn expanding_while_a_kept_row_leaves_opens_without_a_jump() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    for (row, wait) in [(0, 4), (0, 11), (0, 13), (2, 4), (2, 8), (2, 11), (2, 13)] {
+        let mut rt = ready();
+        let id = hidden_channels(&rt)[row].clone();
+        let open = rect(&rt, AFTER_CHANNELS)[1];
+        select(&mut rt, HIDDEN);
+        settle(&mut rt);
+        select(&mut rt, &id);
+        click_section(&mut rt, CHANNELS);
+        settle(&mut rt);
+        select(&mut rt, HIDDEN);
+        let next = |rt: &mut Runtime<State>| {
+            step(rt, FRAME);
+            rect(rt, AFTER_CHANNELS)[1]
+        };
+        let mut from = rect(&rt, AFTER_CHANNELS)[1];
+        for _ in 0..wait {
+            from = next(&mut rt);
+        }
+        click_section(&mut rt, CHANNELS);
+        let at = rect(&rt, AFTER_CHANNELS)[1];
+        assert!(
+            (at - from).abs() < 0.5,
+            "row {row} wait {wait}: {from} {at}"
+        );
+        let f: Vec<f32> = (0..30).map(|_| next(&mut rt)).collect();
+        assert!(
+            (f[29] - open).abs() < 0.5,
+            "row {row} wait {wait}: {open} {f:?}"
+        );
+        assert!(
+            biggest(from, &f) < (open - from) * 0.35,
+            "row {row} wait {wait}: a jump: {from} {f:?}"
+        );
+        assert!(
+            f.windows(2).all(|w| w[1] >= w[0] - 0.5),
+            "row {row} wait {wait}: back: {from} {f:?}"
+        );
+    }
 }
