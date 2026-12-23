@@ -88,3 +88,50 @@ fn only_a_real_bundled_start_gives_way_to_a_running_old_copy() {
     assert!(!gives_way(false, true, || unreachable!()));
     assert!(!gives_way(true, false, || unreachable!()));
 }
+
+/// A file of the repo, by its path from the root.
+fn repo_file(path: &str) -> String {
+    let path = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// Without the text macOS ends the app when it asks for the microphone.
+#[test]
+fn the_plist_has_the_microphone_usage_string() {
+    let plist = repo_file("packaging/macos/Info.plist.in");
+    let (_, rest) = plist
+        .split_once("<key>NSMicrophoneUsageDescription</key><string>")
+        .expect("the usage string");
+    let (text, _) = rest.split_once("</string>").unwrap();
+    assert!(!text.trim().is_empty());
+    // Both bundles are made from this plist.
+    for script in ["scripts/run", "scripts/package"] {
+        assert!(repo_file(script).contains("packaging/macos/Info.plist.in >"));
+    }
+}
+
+#[test]
+fn only_the_app_signature_gets_the_microphone_entitlement() {
+    let entitlements = repo_file("packaging/macos/entitlements.plist");
+    let keys: Vec<&str> = entitlements
+        .lines()
+        .filter(|l| l.contains("<key>"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        keys,
+        ["<key>com.apple.security.device.audio-input</key><true/>"]
+    );
+    let package = repo_file("scripts/package");
+    let passes: Vec<&str> = package
+        .lines()
+        .filter(|l| l.contains("--entitlements"))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        passes,
+        [r#""${sign[@]}" --entitlements packaging/macos/entitlements.plist "$app""#]
+    );
+    let helper = r#""${sign[@]}" "$app/Contents/MacOS/rusty-slack-signin""#;
+    assert!(package.lines().any(|l| l.trim() == helper));
+}

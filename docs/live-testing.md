@@ -826,3 +826,70 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 - Writes the app makes and the tool has no method for: `chat.command`, `chat.shareMessage`,
   `users.prefs.set` and `setNotifications`, `users.profile.set`, channel section, bookmark and
   conversation management (#69), and edge `users/list`.
+
+## Voice recording
+
+Casper's check of the real microphone in rusty-slack itself, without `slack-live`. It needs the real
+microphone wired in (A3b of docs/plans/record-clips.md), and the whole of voice for checks 3 to 6.
+
+**Build and open.** Quit every running Rusty Slack first, the installed one too: they share one bundle id.
+
+```sh
+scripts/run
+```
+
+This builds the bundle and starts it from the terminal. Quit it (Cmd-Q) without recording, because
+there the microphone permission would belong to the terminal. Then open it as its own app:
+
+```sh
+open -n "target/debug/Rusty Slack.app"
+```
+
+On demo data with the real microphone:
+
+```sh
+open -n "target/debug/Rusty Slack.app" --env RUSTY_SLACK_DEMO=1 --env RUSTY_SLACK_DEMO_DEVICES=1
+```
+
+**Make macOS ask again.** Quit the app, run this, open the app. It also forgets the permission of
+the installed app. A rebuild may ask again by itself.
+
+```sh
+tccutil reset Microphone be.casperverswijvelt.rustyslack
+```
+
+**Checks.** The app asks by itself when Casper presses the record button.
+
+1. Record: the prompt names Rusty Slack and says why. The bars follow your voice and the preview
+   sounds right. Meanwhile the agent runs `footprint rusty-slack`.
+2. Make macOS ask again, record and refuse: the card says so. Press Open System Settings, allow it
+   and record. Note whether the app had to restart.
+3. Start a call in another app and record. Connect headphones while recording: it stops and says the
+   microphone changed.
+4. Minimize while recording: it has stopped and is there when you return. Close the lid while
+   recording and open it: the recording is there.
+5. On the real account (demo recordings go at quit): record, quit, open: the recording is there. Send
+   one to your self-DM.
+6. Judge the motion, where the focus goes, how Sending and Failed look, and a narrow thread.
+
+**Signed build.** The hardened runtime needs the entitlement, so check 1 once more on a Developer ID
+build. `scripts/package` without notary settings signs and does not notarize:
+
+```sh
+MACOS_SIGNING_IDENTITY="Developer ID Application: <name> (<team-id>)" scripts/package
+codesign -d --entitlements - "target/package/Rusty Slack.app"
+codesign -d --entitlements - "target/package/Rusty Slack.app/Contents/MacOS/rusty-slack-signin"
+```
+
+The app shows `com.apple.security.device.audio-input`, the helper shows no entitlements. Quit Rusty
+Slack, make macOS ask again as above, then:
+
+```sh
+open -n "target/package/Rusty Slack.app"
+```
+
+Record: the prompt appears and the preview has sound. No prompt, or silence, means the entitlement or
+the text is missing. The build is a new binary, so the Keychain may ask once too.
+
+If no prompt appears in the `scripts/run` build, note it: that build has only the linker's ad-hoc
+signature, and macOS may refuse it silently. The signed build then decides.

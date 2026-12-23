@@ -156,11 +156,12 @@ Tests never open a device, a settings pane or the network: `FakeMicrophone`, the
 
 Order: A1 and A2 in parallel (no shared files). Then A3a1, A3a2, A3b, A4a, A4b, A5a, A5b1, A5b2, A6 one after another (they share `ui/record.rs`, `ui/recorder.rs`, `state.rs`, `composer.rs`, `app/tests/record.rs`). Core paths are under `crates/core/src`, app paths under `crates/app`.
 
-### [ ] A1. Microphone plist string and entitlement (25 min plus Casper). Model: opus
+### [x] A1. Microphone plist string and entitlement (25 min plus Casper). Model: opus
+Built and tested. **Still open: the live prompt check, Casper's**, after A3b: steps in docs/live-testing.md, "Voice recording". The record button is the trigger, so no throwaway call is needed.
 Files: `packaging/macos/Info.plist.in`, new `packaging/macos/entitlements.plist`, `scripts/package`, `docs/release.md`, `app/tests/startup.rs`.
 Interfaces: `NSMicrophoneUsageDescription` "Rusty Slack records voice and video clips you choose to send."; `com.apple.security.device.audio-input`. `--entitlements` on the Developer ID app line only (`"${sign[@]}" "$app"` in `scripts/package`), not the sign-in helper line or `slack-live` (`scripts/sign-live-tool`). The ad hoc line (`codesign --force --deep -s -`) gets the usage string only.
 Tests: `the_plist_has_the_microphone_usage_string` (key and non-empty text); `only_the_app_signature_gets_the_microphone_entitlement` (the file names audio-input; the app line passes it, the helper line does not).
-Acceptance: a real prompt naming Rusty Slack, seen by Casper in (a) the `scripts/run` bundle opened with `open -n` and (b) a Developer ID build from `scripts/package`. The trigger is a throwaway, uncommitted `Recorder::request_permission` call at startup. Without the signing identity, (b) is reported as not done. Note whether the ad hoc and unsigned builds prompt at all (Rune warns they may be refused silently).
+Acceptance: a real prompt naming Rusty Slack, seen by Casper in (a) the `scripts/run` bundle opened with `open -n` and (b) a Developer ID build from `scripts/package`. The trigger is the record button. Without the signing identity, (b) is reported as not done. Note whether the ad hoc and unsigned builds prompt at all (Rune warns they may be refused silently).
 
 ### [x] A2. State machine and recording files (60 min)
 Files: `core/src/record.rs`, `record/store.rs`, tests beside them, `lib.rs` (`pub mod record`), `core/Cargo.toml`.
