@@ -4,11 +4,16 @@
 
 macOS: download `RustySlack-<version>-macos-<arch>.dmg` from the GitHub release, open it and drag Rusty Slack to Applications.
 
-Unsigned builds (no Developer ID yet) are blocked by Gatekeeper on the first open:
+Signed and notarized builds open as any app does. Unsigned builds (every release up to 0.2.0-beta.3, and local builds without a Developer ID) are blocked by Gatekeeper on the first open:
 
 - macOS 14 and earlier: right-click the app, Open, Open.
 - macOS 15 and later: open it once, then System Settings, Privacy & Security, Open Anyway.
 - Or remove the quarantine flag: `xattr -dr com.apple.quarantine "/Applications/Rusty Slack.app"`.
+
+Upgrading from 0.2.0-beta.3 or older to a signed build: quit Rusty Slack first (closing the window keeps it running), then replace the app. The bundle id changed, so sessions, drafts, the cache and settings stay, but macOS asks again:
+
+- Keychain: allow access to the `rusty-slack` item, once per workspace (Always Allow).
+- Notifications and other permissions: allow again, and redo any per-app notification or Focus setting.
 
 Windows: `RustySlack-<version>-windows-x86_64.zip` holds `rusty-slack.exe`, `rusty-slack-signin.exe`, the README and the license. Unzip it anywhere and run `rusty-slack.exe`. It is unsigned, so SmartScreen may warn. It needs the WebView2 runtime (preinstalled on current Windows).
 
@@ -62,7 +67,7 @@ A DMG from `scripts/release-mac` is signed and notarized when the variables unde
 
 ## Signing and notarization setup
 
-Needed once, for signed and notarized macOS builds. `scripts/release-mac` uses the local variables at the end of this section; the repo secrets apply when the workflow builds macOS. Without them the DMG is ad-hoc signed.
+Needed once, for signed and notarized macOS builds. A local release needs steps 1 and 2 and "Local signed release" below; the repo secrets (steps 3 to 7) apply only when the workflow builds macOS. Without them the DMG is ad-hoc signed.
 
 1. Join the Apple Developer Program.
 2. Create a Developer ID Application certificate in Xcode (Settings, Accounts, Manage Certificates) or at developer.apple.com.
@@ -78,9 +83,34 @@ Needed once, for signed and notarized macOS builds. `scripts/release-mac` uses t
    - `APPLE_TEAM_ID`: the team id.
    - `APPLE_APP_PASSWORD`: the app-specific password.
 
-The hardened runtime is signed with no entitlements. If the signed build's sign-in window or rendering fails, add `packaging/macos/entitlements.plist` and pass it to the app's `codesign` with `--entitlements`.
+The hardened runtime is signed with no entitlements: the app and the sign-in helper need none (the web view's JavaScript engine runs in Apple's own processes). If a later feature needs one (a microphone, a camera), add `packaging/macos/entitlements.plist` and pass it to that binary's `codesign` with `--entitlements`.
 
-Local signed builds read `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` from the environment (the certificate must be in your login keychain).
+### Local signed release
+
+The certificate and its private key must be in your login keychain. Store the notary credentials once as a keychain profile (it asks for the app-specific password):
+
+```sh
+xcrun notarytool store-credentials <profile> --apple-id <apple-id> --team-id <team-id>
+```
+
+Then, in a clean checkout of the tag:
+
+```sh
+MACOS_SIGNING_IDENTITY="Developer ID Application: <name> (<team-id>)" \
+MACOS_NOTARY_PROFILE=<profile> \
+scripts/release-mac <tag>
+```
+
+The same two variables work with `scripts/package`. It signs the sign-in helper, then the app, then the DMG (hardened runtime, secure timestamp), notarizes the DMG and staples it. Without `MACOS_NOTARY_PROFILE` it uses `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD`; without either it signs but does not notarize. macOS may ask once to let `codesign` use the key.
+
+To check the result:
+
+```sh
+xcrun stapler validate <dmg>
+spctl -a -vvv -t open --context context:primary-signature <dmg>
+codesign --verify --deep --strict --verbose=2 "target/package/Rusty Slack.app"
+spctl -a -vvv "target/package/Rusty Slack.app"
+```
 
 ## Not yet
 

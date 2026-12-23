@@ -603,7 +603,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 9 · DMG is for the build machine's arch (arm64 on macos-latest) · alt: universal via lipo · cost: double CI build time.
 - Phase 9 · Windows zip and Linux tar.gz, no MSI, AppImage or Flatpak, no Windows exe icon · alt: real installers · cost: packaging work per platform.
 - Phase 9 · release.yml makes a draft release on a `v*` tag; workflow_dispatch builds artifacts only · alt: publish directly · cost: one manual publish click.
-- Phase 9 · Bundle id `be.verswijvelt.rusty-slack` · alt: another id · cost: changing it later resets Keychain access and notification settings.
+- Phase 9 · Bundle id `be.verswijvelt.rusty-slack` · alt: another id · cost: changing it later resets Keychain access and notification settings. Changed to `be.casperverswijvelt.rustyslack` 2026-12-23 (docs/decisions.md).
 - Phase 9 · Hardened runtime signed with no entitlements · alt: add entitlements as needed · cost: a feature may need one later.
 - Phase 9 · Release job has no build cache and publishes SHA256SUMS · alt: cache the build · cost: slower release builds.
 - Phase 9 · New UI (bookmarks More, scheduled editor) built to Slack's pattern without a mockup round; Casper judges it at the live check · alt: mockup first · cost: possible rework.

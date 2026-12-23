@@ -46,3 +46,12 @@
 - 2026-12-22 · Cmd+K (Ctrl+K elsewhere) and the bar open one search menu that replaces the Jump to window: Cmd+K preselects the best conversation (Enter jumps), a click on the bar selects the first row (Enter searches), Cmd+K again or Esc closes it and gives the focus back; the bar shows the shortcut as a muted hint.
 - 2026-12-23 · Off macOS, Home and the More menu are Alt+1 and Alt+0 (macOS keeps Ctrl+1 and Ctrl+0) · Ctrl is the primary modifier there, so Ctrl+1 is workspace 1 and Ctrl+0 resets the zoom (#82)
 - 2026-12-23 · Lato Black is embedded too, for unread sidebar rows and sender names (by LanderN's PR #117) · weight 900 was measured on the official Linux client; about 0.7 MB more binary
+- 2026-12-23 · App dialogs get the approved mockup look · Casper approved it on the mockup
+- 2026-12-23 · Clips are recorded inside the message box, voice and video, Mac first · Casper's call; a camera library is an accepted cost
+- 2026-12-23 · Until the official voice clip format is checked live, a voice recording is sent as an ordinary audio file · Casper's call: sending does not wait for the check
+- 2026-12-23 · Unsent recordings are kept on disk after quit until sent or deleted · a recording is not lost by quitting
+- 2026-12-23 · Sidebar sections fold over 250 ms, and "Show more / less" and the formatting bar get the same motion · one motion for things that fold
+- 2026-12-23 · The GIF picker may use Slack's undocumented `gif.featured` and `gif.search` · web-only, so they can change without notice
+- 2026-12-23 · Bundle id `be.casperverswijvelt.rustyslack` from the first signed release on (replaces `be.verswijvelt.rusty-slack`) · Casper confirmed; changed before users grant permissions to a signed build
+- 2026-12-23 · The live test tool may create, read back with hidden text and delete one draft in Casper's self-DM · an unsent draft is otherwise never touched by it
+- 2026-12-23 · After /collapse, pictures that arrive later start folded too · the command keeps meaning what was asked
