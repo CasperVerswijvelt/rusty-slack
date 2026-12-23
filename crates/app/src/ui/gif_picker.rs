@@ -255,7 +255,7 @@ fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
         Some(img) => fill().pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => fill().fill(t.hover_pane),
     };
-    let fade = Motion::fade(Motion::INSTANT, Duration::ZERO);
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let picked = g.clone();
     clickable(
         tile_box()
