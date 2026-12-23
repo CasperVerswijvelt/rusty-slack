@@ -135,10 +135,19 @@ fn exit_error(code: Option<i32>) -> Option<Error> {
     }
 }
 
-/// The sentence the user sees for a failed sign-in. A missing system library names what to
-/// install; every other failure stays plain and never shows the error's detail.
+/// The sentence the user sees for a failed sign-in. A missing system library, and on Linux a
+/// secret store that fails, name what to install; every other failure stays plain. None shows
+/// the error's detail.
 pub fn failure_text(e: &Error) -> &'static str {
+    failure_text_on(e, cfg!(target_os = "linux"))
+}
+
+/// [`failure_text`] with the platform as an argument, so tests cover both everywhere.
+fn failure_text_on(e: &Error, linux: bool) -> &'static str {
     match e {
+        Error::Keychain(_) if linux => {
+            "No keyring found. Install and unlock GNOME Keyring or KWallet."
+        }
         Error::HelperLibrary => {
             "Sign-in needs WebKitGTK 4.1. Install libwebkit2gtk-4.1-0 (Debian, Ubuntu), webkit2gtk4.1 (Fedora) or webkit2gtk-4.1 (Arch)."
         }
@@ -185,6 +194,19 @@ mod tests {
         assert!(failure_text(&e).contains("libwebkit2gtk-4.1-0"));
         let plain = failure_text(&Error::HelperFailed("exit code 9".into()));
         assert_eq!(plain, SIGNIN_FAILED_TEXT);
+    }
+
+    /// A secret store that fails says so on Linux, and never quotes the error.
+    #[test]
+    fn store_failure_names_the_keyring_on_linux_only() {
+        let e = Error::Keychain("org.freedesktop.secrets was not provided".into());
+        assert_eq!(
+            failure_text_on(&e, true),
+            "No keyring found. Install and unlock GNOME Keyring or KWallet."
+        );
+        assert_eq!(failure_text_on(&e, false), SIGNIN_FAILED_TEXT);
+        let other = Error::HelperFailed("exit code 9".into());
+        assert_eq!(failure_text_on(&other, true), SIGNIN_FAILED_TEXT);
     }
 
     #[cfg(not(target_os = "linux"))]
