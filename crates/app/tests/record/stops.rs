@@ -292,10 +292,10 @@ fn the_large_clip_view_stops_and_keeps() {
         .set_recording(Box::new(FakeDevices::default()), dir.clone());
     rt.poll = Some(ui::poll);
     ready(&mut rt);
-    record(&mut rt, MIC);
     let clip = clip_rig::VIDEO;
     clip_rig::play(&mut rt, clip);
-    assert!(goes_on(&rt, &dir, STOP), "a clip that plays hides nothing");
+    record(&mut rt, MIC);
+    assert!(goes_on(&rt, &dir, STOP), "a paused clip hides nothing");
     click(&mut rt, &format!("clip-large-{clip}"));
     assert_eq!(rt.state.viewer_file(), Some(clip));
     assert!(finished(&dir));

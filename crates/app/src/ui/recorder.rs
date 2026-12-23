@@ -2,12 +2,15 @@
 //! machine (`slack_core::record`), which decides. The real devices are in `crate::microphone`,
 //! the files of earlier runs in `kept`.
 
+mod devices;
 mod kept;
+
+pub(crate) use devices::RecorderMic;
+pub use devices::{Devices, FakeDevices, MicCapture};
 
 use super::{Pane, State, motion::Motion};
 use rune::{
-    FakeMicrophone, Key, KeyEvent, LiveRegion, MicPermission, Mods, Picked, Recorder,
-    RecorderState, Recording, Tx, WakeKey, Waker,
+    Key, KeyEvent, LiveRegion, MicPermission, Mods, Picked, RecorderState, Tx, WakeKey, Waker,
 };
 use slack_core::NEW_MESSAGE_KEY;
 use slack_core::record::{
@@ -23,109 +26,6 @@ const TICK: WakeKey = WakeKey::new(3);
 /// Ticks a capture may run without its card in sight: a card that opens, or moves with its
 /// thread to another place, takes a few frames.
 const UNSEEN_TICKS: u32 = 5;
-
-/// A microphone recording into one file.
-pub trait MicCapture {
-    /// The extension of the file it really writes.
-    fn file_ext(&self) -> &str;
-    fn start(&self);
-    /// Keeps the file.
-    fn stop(&self) -> Result<Recording, String>;
-    /// Deletes the file: never to keep a recording.
-    fn cancel(&self);
-    fn state(&self) -> RecorderState;
-    /// Seconds.
-    fn elapsed(&self) -> f64;
-    /// The input level, 0 to 1.
-    fn level(&self) -> f32;
-    /// Hears a change of state.
-    fn set_waker(&self, waker: Waker);
-}
-
-/// What recording asks of the system.
-pub trait Devices {
-    /// Never prompts.
-    fn permission(&self, kind: RecordKind) -> MicPermission;
-    /// Prompts; `done` may be called from any thread.
-    fn request(&self, kind: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>);
-    fn open_settings(&self, kind: RecordKind);
-    /// A microphone for the file `path`; nothing is captured before [`MicCapture::start`].
-    fn mic(&self, path: &Path) -> Box<dyn MicCapture>;
-    /// Free space where `store` writes; `None` where it cannot be read.
-    fn free_bytes(&self, store: &RecordingStore) -> Option<u64> {
-        store.free_bytes()
-    }
-}
-
-/// Devices for the demo and tests: a [`FakeMicrophone`], no prompt, nothing opened.
-#[derive(Default)]
-pub struct FakeDevices {
-    mic: FakeMicrophone,
-}
-
-impl FakeDevices {
-    pub fn new(mic: FakeMicrophone) -> Self {
-        FakeDevices { mic }
-    }
-}
-
-impl Devices for FakeDevices {
-    fn permission(&self, _: RecordKind) -> MicPermission {
-        MicPermission::Granted
-    }
-
-    fn request(&self, _: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>) {
-        done(MicPermission::Granted);
-    }
-
-    fn open_settings(&self, _: RecordKind) {}
-
-    fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
-        // A fake microphone writes a WAV whatever the path says.
-        let recorder = Recorder::to_file(path).fake(self.mic.clone());
-        Box::new(RecorderMic::new(recorder, "wav"))
-    }
-}
-
-/// Rune's recorder, on a fake microphone or the real one.
-pub(crate) struct RecorderMic {
-    recorder: Recorder,
-    ext: &'static str,
-}
-
-impl RecorderMic {
-    /// `ext`: the extension of the file `recorder` really writes.
-    pub(crate) fn new(recorder: Recorder, ext: &'static str) -> Self {
-        RecorderMic { recorder, ext }
-    }
-}
-
-impl MicCapture for RecorderMic {
-    fn file_ext(&self) -> &str {
-        self.ext
-    }
-    fn start(&self) {
-        self.recorder.start();
-    }
-    fn stop(&self) -> Result<Recording, String> {
-        self.recorder.stop()
-    }
-    fn cancel(&self) {
-        self.recorder.cancel();
-    }
-    fn state(&self) -> RecorderState {
-        self.recorder.state()
-    }
-    fn elapsed(&self) -> f64 {
-        self.recorder.elapsed()
-    }
-    fn level(&self) -> f32 {
-        self.recorder.level().meter()
-    }
-    fn set_waker(&self, waker: Waker) {
-        self.recorder.set_waker(waker);
-    }
-}
 
 /// Devices and where their recordings go.
 struct Kit {
@@ -178,6 +78,8 @@ pub(super) struct Recordings {
     sign_out: SignOutNote,
     /// Spoken at the next poll.
     say: Option<&'static str>,
+    /// The last Esc stopped a recording: its repeats are spent.
+    esc_held: bool,
     /// When a control of a card was last clicked.
     clicked: Option<f64>,
 }
@@ -323,6 +225,37 @@ impl State {
         self.recordings.follow = id.filter(|_| follow);
     }
 
+    /// The microphone is on or about to be: nothing plays, or it would be recorded.
+    pub(super) fn mic_busy(&self) -> bool {
+        self.recordings.records.active().is_some()
+    }
+
+    /// The file of recording `id` and its length, where it was kept.
+    pub(super) fn recording_file(&self, id: &str) -> Option<(PathBuf, Option<f64>)> {
+        let entry = self.recordings.kit.as_ref()?.store.entry(id)?;
+        let duration = (entry.duration > 0.0).then_some(entry.duration);
+        Some((entry.path, duration))
+    }
+
+    /// Playback of a recording stops when its card goes: its composer is hidden, or the
+    /// recording is being sent or is gone. The recording stays.
+    fn check_playback(&mut self, known: ScreenFlags) {
+        let Some((pane, id)) = self.playing_recording() else {
+            return;
+        };
+        let records = &self.recordings.records;
+        let target = records.target_of(id).filter(|t| pane_of(t) == pane);
+        let shown = target.is_some_and(|target| {
+            let preview = records.view(target).is_some_and(|v| {
+                v.id == id && matches!(v.phase, RecordPhase::Preview | RecordPhase::Failed(_))
+            });
+            preview && self.recorder_shown(target, known)
+        });
+        if !shown {
+            self.free_recording(|_, _| true);
+        }
+    }
+
     /// Asks first, and starts only on a yes. The new recording's id.
     fn start_recording(&mut self, composer: &str, tx: &mut Tx) -> Option<String> {
         if !self.can_record(composer) {
@@ -350,6 +283,8 @@ impl State {
     }
 
     fn ask_permission(&mut self, id: String, target: RecordTarget, tx: &mut Tx) {
+        // It would be recorded.
+        self.pause_clip();
         let Some(kit) = &self.recordings.kit else {
             return;
         };
@@ -420,8 +355,15 @@ impl State {
     /// Esc stops the recording that runs, unless something open takes the key first. It never
     /// discards: a prompt still waiting is left alone.
     pub(super) fn esc_stops_recording(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        if ev.key != Key::Escape
-            || ev.mods != Mods::NONE
+        if ev.key != Key::Escape {
+            return false;
+        }
+        // The key that stopped a recording, held on, does nothing else.
+        if tx.key_repeat() && self.recordings.esc_held {
+            return true;
+        }
+        self.recordings.esc_held = false;
+        if ev.mods != Mods::NONE
             || self.overlay_open()
             || self.ac_showing().is_some()
             || self.search_menu_open()
@@ -436,6 +378,7 @@ impl State {
             return false;
         }
         self.record_step(&target, &id, RecordEvent::Stop, tx);
+        self.recordings.esc_held = true;
         true
     }
 
@@ -474,11 +417,11 @@ impl State {
                     tx.focus_when_shown(format!("{pre}record-stop"), ring);
                 }
             }
-            // The card, not its bin: a second Enter on Stop must not discard.
+            // Not the bin: a second Enter on Stop must not discard. A held key presses nothing.
             Some((P::Preview, _))
                 if held && matches!(before, Some(P::Recording | P::Finishing)) =>
             {
-                tx.focus_when_shown(format!("{pre}record-card"), ring);
+                tx.focus_when_shown(format!("{pre}record-play"), ring);
             }
             None if held && before.is_some() => self.focus_composer(pane),
             _ => {}
@@ -569,6 +512,7 @@ impl State {
         }
         // Last: a delete that failed has the last word.
         if delete {
+            self.free_recording(|_, playing| playing == id);
             self.delete_recording(id, failed, tx);
         }
     }
@@ -706,6 +650,7 @@ impl State {
             self.follow_focus(&target, before, held, tx);
         }
         swapped |= self.check_capture(known, tx);
+        self.check_playback(known);
 
         let answers = std::mem::take(
             &mut *self

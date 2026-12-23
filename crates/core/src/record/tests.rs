@@ -348,6 +348,11 @@ fn a_restored_entry_opens_in_preview() {
     assert_eq!(r.view(&target("C1")).unwrap().id, "b");
     r.step("b", RecordEvent::Discard);
     assert!(r.view(&target("C1")).is_none());
+    // After a crash no length was kept: not zero, unknown.
+    let mut crashed = entry("c", "C1");
+    crashed.duration = 0.0;
+    r.restore(crashed);
+    assert_eq!(r.view(&target("C1")).unwrap().duration, None);
 }
 
 #[test]

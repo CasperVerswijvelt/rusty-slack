@@ -5,12 +5,13 @@
 mod clip_rig;
 mod devices;
 mod kept;
+mod play;
 mod stops;
 #[path = "../support/mod.rs"]
 mod support;
 
 use devices::Denied;
-use rune::{FakeMicrophone, Key, Mods, Runtime};
+use rune::{FakeMicrophone, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::{self, Devices, FakeDevices, State, theme::THREAD_MIN_W};
 use slack_core::Command;
 use slack_core::record::UNSUPPORTED_HELP;
@@ -29,6 +30,7 @@ const MIC: &str = "composer-mic";
 const STOP: &str = "record-stop";
 const BIN: &str = "record-discard";
 const PLAY: &str = "record-play";
+const SEEK: &str = "record-seek";
 const DISMISS: &str = "record-dismiss";
 const RETRY: &str = "record-retry";
 const SETTINGS: &str = "record-settings";
@@ -119,7 +121,7 @@ fn record_then_stop_shows_a_preview_with_its_length() {
     click(&mut rt, STOP);
     assert!(!has_key(&rt, STOP));
     assert!(has_text(&rt, "0:12"), "the preview's length");
-    assert!(disabled(&rt, PLAY), "playing comes later");
+    assert!(!disabled(&rt, PLAY));
     assert!(disabled(&rt, MIC));
     let wav = files(&dir, "wav");
     assert_eq!(wav.len(), 1);
@@ -394,6 +396,41 @@ fn esc_stops_and_never_discards() {
     assert_eq!(reads(&rt), read);
 }
 
+/// A key held down: an auto-repeat of its press.
+fn repeat(rt: &mut Runtime<State>, key: Key, code: PhysicalKeyCode) {
+    let mods = Mods::NONE;
+    let input = PhysicalInput::Key {
+        key: code,
+        mods,
+        pressed: true,
+        repeat: true,
+        text: None,
+        consumed_mods: Default::default(),
+    };
+    rt.physical_key_input(input, KeyEvent { key, mods }, None);
+    settle(rt);
+}
+
+#[test]
+fn a_held_esc_does_nothing_more_after_it_stopped() {
+    let (mut rt, _) = fake(FakeMicrophone::default());
+    // An empty composer's Esc marks the conversation read.
+    click(&mut rt, INPUT);
+    click(&mut rt, MIC);
+    click(&mut rt, INPUT);
+    let read = reads(&rt);
+    esc(&mut rt);
+    assert!(!has_key(&rt, STOP));
+    for _ in 0..3 {
+        repeat(&mut rt, Key::Escape, PhysicalKeyCode::Escape);
+    }
+    assert_eq!(reads(&rt), read, "repeats mark nothing read");
+    // The next press is a press again.
+    click(&mut rt, INPUT);
+    esc(&mut rt);
+    assert!(reads(&rt) > read);
+}
+
 /// The names of the focusable controls under keys starting with `record-`.
 fn record_controls(rt: &Runtime<State>) -> Vec<(String, String)> {
     let all = rt.elements().into_iter().filter(|e| !e.exiting);
@@ -438,7 +475,12 @@ fn every_record_control_has_a_name() {
     settle(&mut rt);
     named(
         &rt,
-        &[(PREVIEW, "Voice clip, 0:01"), (BIN, "Remove voice clip")],
+        &[
+            (PREVIEW, "Voice clip, 0:01"),
+            (PLAY, "Play voice clip"),
+            (SEEK, "Position, 0:00 of 0:01, voice clip"),
+            (BIN, "Remove voice clip"),
+        ],
     );
     tab_to(&mut rt, BIN);
     enter(&mut rt);
@@ -503,9 +545,7 @@ fn focus_moves_from_record_to_stop() {
     assert_eq!(focused_key(&rt).as_deref(), Some(STOP));
     enter(&mut rt);
     // Not the bin: a second Enter must not discard.
-    assert_eq!(focused_key(&rt).as_deref(), Some(PREVIEW));
-    enter(&mut rt);
-    assert!(has_key(&rt, PLAY));
+    assert_eq!(focused_key(&rt).as_deref(), Some(PLAY));
     tab_to(&mut rt, BIN);
     enter(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some(INPUT));
@@ -514,7 +554,7 @@ fn focus_moves_from_record_to_stop() {
     tab_to(&mut rt, MIC);
     enter(&mut rt);
     run(&mut rt, 3.0, 0.05);
-    assert_eq!(focused_key(&rt).as_deref(), Some(PREVIEW));
+    assert_eq!(focused_key(&rt).as_deref(), Some(PLAY));
     // Typing is left alone.
     let (mut rt, _) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);

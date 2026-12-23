@@ -8,9 +8,9 @@ mod view;
 pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, launch_message};
 pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
-    CAMERA_PREVIEW_LABEL, CaptureState, Card, CardButton, DISMISS_LABEL, PLAY_LABEL,
-    RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP,
-    capture_event, card, enough_space, recorder_shown,
+    CAMERA_PREVIEW_LABEL, CaptureState, Card, CardButton, DISMISS_LABEL, RECORD_AUDIO_LABEL,
+    RECORD_VIDEO_LABEL, RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP, capture_event, card,
+    enough_space, recorder_shown,
 };
 
 use serde::{Deserialize, Serialize};
@@ -349,6 +349,12 @@ impl Records {
     pub fn active(&self) -> Option<(&str, &RecordTarget)> {
         let record = self.list.iter().find(|r| r.capturing())?;
         Some((&record.id, &record.target))
+    }
+
+    /// The composer of recording `id`; `None` once it is gone.
+    pub fn target_of(&self, id: &str) -> Option<&RecordTarget> {
+        let record = self.list.iter().find(|r| r.id == id)?;
+        Some(&record.target)
     }
 
     /// Recording `id` still waits for its answer: only then may a late "yes" start the device.

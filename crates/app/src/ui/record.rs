@@ -2,19 +2,14 @@
 //! is, drawn.
 
 use super::{
-    Pane, State,
-    clickable::{DISABLED, clickable},
-    clips,
-    files::card_button,
-    icons,
-    motion::Motion,
-    recorder, switcher,
-    theme::*,
+    ClipPhase, ClipSource, Pane, State, clickable::clickable, clips, files::card_button, icons,
+    motion::Motion, recorder, switcher, theme::*,
 };
 use rune::{Color, El, Icon, TextStyle, Tx, col, el, icon, row, text};
+use slack_core::clip::{ClipLayout, audio_time};
 use slack_core::record::{
-    self, CardButton, DISMISS_LABEL, Fault, PLAY_LABEL, RecordEvent, RecordKind, RecordPhase,
-    RecordView, STOP_LABEL,
+    self, CardButton, DISMISS_LABEL, Fault, RecordEvent, RecordKind, RecordPhase, RecordView,
+    STOP_LABEL,
 };
 
 const PANEL_PAD: f32 = 12.0;
@@ -39,7 +34,7 @@ pub(super) fn panel(s: &State, t: &Theme, pane: Pane, composer: &str) -> El {
     let Some(view) = s.recording_view(composer) else {
         return slot;
     };
-    let (state, card) = card(s, t, (pre, composer), &view);
+    let (state, card) = card(s, t, (pane, composer), &view);
     let body = col()
         .w_full()
         .items_start()
@@ -66,10 +61,11 @@ pub(super) fn panel(s: &State, t: &Theme, pane: Pane, composer: &str) -> El {
 fn card(
     s: &State,
     t: &Theme,
-    (pre, composer): (&str, &str),
+    (pane, composer): (Pane, &str),
     view: &RecordView,
 ) -> (&'static str, El) {
     use RecordPhase as P;
+    let pre = pane.prefix();
     let id = view.id.clone();
     let shell = row()
         .role("group")
@@ -127,23 +123,51 @@ fn card(
             } else {
                 &view.preview_bars
             };
-            (
-                "preview",
-                shell
-                    // Takes the focus from Stop.
-                    .key(format!("{pre}record-card"))
-                    .focusable(true)
-                    .child(play(t, pre))
-                    .child(clips::bars(heights, 0.0, t))
-                    .child(time(&view.time, t.text_tertiary))
-                    .child(bin),
-            )
+            let shell = shell
+                // Takes the focus where Play cannot.
+                .key(format!("{pre}record-card"))
+                .focusable(true);
+            let playable = !matches!(view.phase, P::Sending);
+            let card = preview(s, t, shell, pane, view, heights, playable);
+            ("preview", card.child(bin))
         }
         P::Refused(fault) => (
             "refused",
             refused(s, t, shell, (pre, composer), view, fault),
         ),
     }
+}
+
+/// The finished recording: play or pause, its waveform, which seeks, and the time, as a voice
+/// clip of a message.
+fn preview(
+    s: &State,
+    t: &Theme,
+    shell: El,
+    pane: Pane,
+    view: &RecordView,
+    heights: &[f32],
+    playable: bool,
+) -> El {
+    let source = ClipSource::Recording(view.id.clone());
+    let name = view.name.to_string();
+    let clip = clips::Transport::new(s, t, pane, source, name, view.duration).enabled(playable);
+    if clip.view.phase == ClipPhase::CantPlay {
+        return shell.child(clips::cant_play(view.label.as_str(), t));
+    }
+    let play = clip.play_button(
+        clips::PLAY,
+        GLYPH,
+        t.accent_blue,
+        t.hover_accent,
+        clip.id("play"),
+    );
+    let layout = ClipLayout::Waveform(Vec::new());
+    let at = audio_time(&layout, clip.view.position, clip.duration);
+    shell
+        .child(clip.tracked(play.shrink_by(0.0).press_on_return(), clip.id("play")))
+        .child(clip.waveform(heights))
+        .child(time(at.as_deref().unwrap_or(&view.time), t.text_tertiary))
 }
 
 /// The card of a refusal: why, what to do about it and Dismiss.
@@ -281,16 +305,4 @@ fn stop(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
     let action =
         (view.phase == RecordPhase::Recording).then(|| send(composer, &view.id, RecordEvent::Stop));
     clickable(b, t.hover_accent, action)
-}
-
-/// Disabled until the preview can play.
-fn play(t: &Theme, pre: &str) -> El {
-    let b = button(
-        format!("{pre}record-play"),
-        PLAY_LABEL,
-        &icons::PLAY,
-        Color::WHITE,
-    )
-    .fill(t.accent_blue);
-    clickable(b, t.hover_accent, DISABLED)
 }

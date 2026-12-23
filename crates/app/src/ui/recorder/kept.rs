@@ -137,6 +137,7 @@ impl State {
     /// The user signs out of `team`: its capture ends and its recordings go. False when some
     /// could not be deleted and the user has not heard yet: the confirm now says so.
     pub(in crate::ui) fn forget_recordings(&mut self, team: &str) -> bool {
+        self.free_recording(|of, _| of == team);
         let gone = self.recordings.records.sign_out(team);
         let capture = &mut self.recordings.capture;
         if let Some(c) = capture.take_if(|c| c.target.team == team) {

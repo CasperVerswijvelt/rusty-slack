@@ -8,7 +8,6 @@ use crate::header::APP_NAME;
 pub const RECORD_AUDIO_LABEL: &str = "Record audio clip";
 pub const RECORD_VIDEO_LABEL: &str = "Record video clip";
 pub const STOP_LABEL: &str = "Stop recording";
-pub const PLAY_LABEL: &str = "Play voice clip";
 pub const DISMISS_LABEL: &str = "Dismiss";
 pub const CAMERA_PREVIEW_LABEL: &str = "Camera preview";
 /// Why the record buttons are off on a system without recording.
@@ -27,6 +26,10 @@ pub struct RecordView {
     pub kind: RecordKind,
     /// "0:12".
     pub time: String,
+    /// "voice clip": what its play button and position bar are called after.
+    pub name: &'static str,
+    /// Seconds; `None` when it was not kept (a crash), so the player's is the one to show.
+    pub duration: Option<f64>,
     /// What the panel is called: "Recording, 0:12".
     pub label: String,
     /// What the bin is called.
@@ -45,15 +48,15 @@ impl Records {
         use RecordPhase as P;
         let r = self.of(target)?;
         let time = time_label(r.elapsed);
-        let clip = match r.kind {
-            RecordKind::Voice => "Voice clip",
-            RecordKind::Video => "Video clip",
+        let (clip, name) = match r.kind {
+            RecordKind::Voice => ("Voice clip", "voice clip"),
+            RecordKind::Video => ("Video clip", "video clip"),
         };
         let label = match &r.phase {
             P::Asking => "Waiting for permission".to_string(),
             P::Recording | P::Finishing => format!("Recording, {time}"),
             P::Preview | P::Failed(_) => format!("{clip}, {time}"),
-            P::Sending => format!("Sending {}, {time}", clip.to_lowercase()),
+            P::Sending => format!("Sending {name}, {time}"),
             P::Refused(fault) => card(*fault).title,
         };
         let remove_label = match (&r.phase, r.kind) {
@@ -70,6 +73,8 @@ impl Records {
             phase: r.phase.clone(),
             kind: r.kind,
             time,
+            name,
+            duration: (r.elapsed > 0.0).then_some(r.elapsed),
             label,
             remove_label,
             live_bars,

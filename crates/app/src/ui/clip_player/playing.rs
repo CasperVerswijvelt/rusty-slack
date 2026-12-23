@@ -1,0 +1,129 @@
+//! The clip under way: what was last read of its player and what it keeps once that is gone.
+
+use super::{At, ClipPlayer, STARTED};
+use rune::PlayerState;
+use slack_core::ClipKind;
+
+/// What a clip keeps without a player, until its channel changes.
+#[derive(Clone, Copy)]
+pub(super) struct Kept {
+    pub(super) position: f64,
+    pub(super) duration: Option<f64>,
+    pub(super) speed: f64,
+    pub(super) muted: bool,
+    pub(super) cant_play: bool,
+}
+
+impl Default for Kept {
+    fn default() -> Kept {
+        Kept {
+            position: 0.0,
+            duration: None,
+            speed: 1.0,
+            muted: false,
+            cant_play: false,
+        }
+    }
+}
+
+impl Kept {
+    pub(super) fn seek(&mut self, seconds: f64) {
+        // `max` reads NaN as 0.
+        let to = seconds.max(0.0);
+        self.position = self.duration.map_or(to, |d| to.min(d));
+    }
+}
+
+pub(super) struct Playing {
+    pub(super) at: At,
+    /// The thread's root, for a clip in the thread pane.
+    pub(super) thread: Option<String>,
+    pub(super) kind: ClipKind,
+    /// `None` while core loads the file.
+    pub(super) player: Option<Box<dyn ClipPlayer>>,
+    pub(super) paused: bool,
+    pub(super) read: Read,
+    /// Paused by a drag at the end, until let go.
+    pub(super) held: bool,
+    pub(super) kept: Kept,
+    /// The load core showed when this one was asked: its answer is not ours.
+    pub(super) seen: Option<u64>,
+    /// The clock at the last read, while it runs.
+    pub(super) clock: Option<f64>,
+}
+
+/// What was last read of the player's time.
+#[derive(Default)]
+pub(super) struct Read {
+    pub(super) time: f64,
+    /// Set until the player runs, to the time its own has to pass. A video's stands still
+    /// while no element draws it, and for up to seconds after a play or a seek.
+    pub(super) waiting: Option<f64>,
+}
+
+impl Read {
+    /// After a play or a seek: waits for the time to move from where it is now.
+    pub(super) fn wait(&mut self, player: &dyn ClipPlayer) {
+        self.time = player.time();
+        self.waiting = Some(self.time);
+    }
+}
+
+impl Playing {
+    /// The player's own position once it moved, else the one kept by the clock.
+    pub(super) fn position(&self) -> f64 {
+        let moved = self.player.as_ref().map(|p| p.time());
+        moved
+            .filter(|t| *t != self.read.time)
+            .unwrap_or(self.kept.position)
+    }
+
+    /// Reads the player at `clock`. The time of a video scrolled away stands still while it
+    /// plays: its position then follows the clock and the speed.
+    pub(super) fn advance(&mut self, clock: f64) {
+        let Some(player) = &self.player else { return };
+        self.kept.duration = player.duration().or(self.kept.duration);
+        let time = player.time();
+        let moved = time != self.read.time;
+        if let Some(from) = self.read.waiting {
+            let started = match self.kind {
+                ClipKind::Video => time > from + STARTED,
+                ClipKind::Audio => moved || player.state() == PlayerState::Playing,
+            };
+            self.read.waiting = (!started).then(|| from.min(time));
+        }
+        let running = self.runs();
+        if moved {
+            self.read.time = time;
+            self.kept.position = time;
+        } else if self.kind == ClipKind::Video
+            && running
+            && let Some(before) = self.clock
+        {
+            let by = (clock - before) * self.kept.speed;
+            self.kept.seek(self.kept.position + by);
+        }
+        self.clock = running.then_some(clock);
+    }
+
+    /// Whether the clip is under way, so the clock ticks.
+    pub(super) fn runs(&self) -> bool {
+        self.read.waiting.is_none() && !self.paused && !self.held
+    }
+
+    pub(super) fn at_end(&self) -> bool {
+        self.kept.duration.is_some_and(|d| self.kept.position >= d)
+    }
+
+    /// How the clip ended by itself, if it did: `Some(true)` for one that cannot play.
+    pub(super) fn over(&self) -> Option<bool> {
+        let player = self.player.as_ref()?;
+        let at_end = self.kind == ClipKind::Video && self.runs() && self.at_end();
+        match player.state() {
+            PlayerState::Failed(_) => Some(true),
+            _ if self.held => None,
+            PlayerState::Ended => Some(false),
+            _ => at_end.then_some(false),
+        }
+    }
+}
