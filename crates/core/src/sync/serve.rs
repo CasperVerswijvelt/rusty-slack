@@ -3,17 +3,17 @@
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
 use super::launch::Forget;
-use super::writes::{delete, edit, mark, mark_after_delay, now_ts, post, toggle_reaction};
+use super::writes::{delete, edit, mark, mark_after_delay, post, send_composer, toggle_reaction};
 use super::{Command, FlushTicket, Shared, Status};
 use super::{
     ac, activity, back, bookmarks, channels, details, dnd, files, later, notify, pins, profile,
     read_marks, reread, scheduled, sections, share, slash, status, unfurl, uploads, views,
 };
-use crate::compose::{Outgoing, new_client_msg_id};
+use crate::compose::Outgoing;
 use crate::demo;
-use crate::drafts::{self, Drafts, Unsaved, composer_key};
+use crate::drafts::{self, Drafts, Unsaved};
 use crate::media::{self, MediaCache};
-use crate::model::{Model, RichSend};
+use crate::model::Model;
 use crate::nav::NavTarget;
 use crate::notify::Notification;
 use crate::realtime;
@@ -645,67 +645,6 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
         }
     }
-}
-
-/// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
-/// composer's pending files, or alone.
-fn send_composer<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    thread_ts: Option<String>,
-    out: Outgoing,
-    broadcast: bool,
-) {
-    if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast) {
-        send_outgoing(ctx, channel, thread_ts, out, broadcast)
-    }
-}
-
-/// A send without files: the local message shows at once and posts in the background. A
-/// document gets its blocks and a new `client_msg_id` here, kept for a retry. Blank is
-/// ignored.
-pub(super) fn send_outgoing<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    thread_ts: Option<String>,
-    out: Outgoing,
-    broadcast: bool,
-) {
-    let draft = ctx
-        .drafts
-        .lock()
-        .unwrap()
-        .generation(&composer_key(&channel, thread_ts.as_deref()));
-    send_local(ctx, channel, thread_ts, out, broadcast, Some(draft))
-}
-
-/// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
-pub(super) fn send_local<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    thread_ts: Option<String>,
-    out: Outgoing,
-    broadcast: bool,
-    draft: Option<u64>,
-) {
-    let Some(text) = out.wire_text() else {
-        return;
-    };
-    let rich = out.doc().map(|doc| RichSend {
-        blocks: doc.to_blocks(&ctx.model.lock().unwrap().emoji),
-        client_msg_id: new_client_msg_id(),
-    });
-    let id = ctx.model.lock().unwrap().add_local(
-        channel,
-        thread_ts,
-        text,
-        broadcast,
-        now_ts(),
-        draft,
-        rich,
-    );
-    ctx.publish();
-    tokio::spawn(post(ctx.clone(), id));
 }
 
 /// [`Command::OpenChannel`]: records and opens `id`; false when this sidebar lacks it.
