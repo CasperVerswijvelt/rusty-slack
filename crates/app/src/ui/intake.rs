@@ -443,7 +443,7 @@ impl State {
         let gifs_id = self.gif_list_id();
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
-        let fold_seq = self.fold_seq;
+        let fold_seq = self.folds.seq();
         self.refresh();
         super::sidebar::keep_focus(&before_view, &self.view, tx);
         let folded = self.fold_sections(&before_view, tx);
@@ -472,7 +472,7 @@ impl State {
             tx.keep_on_screen(below.clone());
         }
         let folded_all = match self.view.fold_all.clone() {
-            Some(all) if self.fold_seq != fold_seq => self.ease_fold_all(&all.channel, tx),
+            Some(all) if self.folds.seq() != fold_seq => self.ease_folds(Some(&all.channel), tx),
             _ => false,
         };
         // A bookmarks bar that lands late takes its room from the top of the list: the list

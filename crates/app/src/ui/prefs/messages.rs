@@ -1,11 +1,13 @@
 //! Preferences > Messages: how messages are written.
 
 use super::{
-    Prefs, Section, heading, page,
+    Prefs, Section, heading,
+    notifications::note,
+    page,
     rows::{radio_row, switch_row},
 };
 use crate::ui::{State, theme::*};
-use rune::El;
+use rune::{El, Tx};
 use slack_core::{Command, EnterKey, HourClock, NameForm, Settings};
 
 /// The newline choice, naming the send chord as this platform does.
@@ -48,6 +50,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         let pick = move |s: &mut State| s.change_settings(|set| set.enter = mode);
         radio_row(key, label, s.settings.enter == mode, pick, t)
     };
+    let media = s.settings.show_media;
     page(12.0)
         .child(heading(t, "Names"))
         .child(name("prefs-names-full", "Full names", NameForm::Full))
@@ -75,4 +78,13 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             NEW_LINE_LABEL,
             EnterKey::NewLine,
         ))
+        .child(heading(t, "Pictures"))
+        .child(switch_row(
+            "prefs-show-media",
+            "Show pictures and previews",
+            media,
+            move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx),
+            t,
+        ))
+        .child(note("/collapse and /expand still set one conversation.", t))
 }

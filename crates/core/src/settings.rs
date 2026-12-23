@@ -1,5 +1,5 @@
 //! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names, the
-//! Enter key, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
+//! Enter key, pictures, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
 use crate::display::{Display, HourClock, NameForm};
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,8 @@ pub struct Settings {
     pub clock: HourClock,
     pub names: NameForm,
     pub enter: EnterKey,
+    /// Pictures and previews show; off, they start folded.
+    pub show_media: bool,
 }
 
 impl Default for Settings {
@@ -93,6 +95,7 @@ impl Default for Settings {
             clock: HourClock::default(),
             names: NameForm::default(),
             enter: EnterKey::default(),
+            show_media: true,
         }
     }
 }
@@ -133,6 +136,9 @@ impl Settings {
             enter: field("enter")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.enter),
+            show_media: field("show_media")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.show_media),
         };
         s.zoom_percent = s
             .zoom_percent
@@ -247,6 +253,7 @@ mod tests {
             clock: HourClock::Twelve,
             names: NameForm::Full,
             enter: EnterKey::NewLine,
+            show_media: false,
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -384,6 +391,16 @@ mod tests {
         assert_eq!((s.enter, s.names), (EnterKey::Sends, NameForm::Full));
         std::fs::write(d.join(FILE), r#"{"enter":"new_line"}"#).unwrap();
         assert_eq!(Settings::load(&d).enter, EnterKey::NewLine);
+    }
+
+    #[test]
+    fn pictures_show_unless_saved_off() {
+        let d = dir("media");
+        std::fs::write(d.join(FILE), r#"{"show_media":false}"#).unwrap();
+        assert!(!Settings::load(&d).show_media);
+        std::fs::write(d.join(FILE), r#"{"show_media":"no","enter":"new_line"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.show_media, s.enter), (true, EnterKey::NewLine));
     }
 
     #[test]

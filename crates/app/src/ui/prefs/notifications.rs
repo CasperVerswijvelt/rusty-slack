@@ -98,7 +98,7 @@ fn section(title: &str, t: &Theme) -> El {
     col().w_full().gap(8.0).child(heading(t, title))
 }
 
-fn note(label: &str, t: &Theme) -> El {
+pub(super) fn note(label: &str, t: &Theme) -> El {
     text(label.to_string())
         .font(TextStyle::new(FONT - 1.0, 400.0))
         .color(t.text_tertiary)

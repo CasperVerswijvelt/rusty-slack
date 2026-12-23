@@ -155,13 +155,8 @@ pub struct WsUi {
     pub(super) side_ui: views::ViewUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
-    /// Pictures whose caret was pressed ([`fold_key`]): folded, or open in a `collapsed`
-    /// conversation. Kept while the app runs, shared by channel and thread.
-    pub(super) folded: HashSet<String>,
-    /// Conversations whose last fold command was `/collapse`.
-    pub(super) collapsed: HashSet<String>,
-    /// The last `ViewState::fold_all` seen.
-    pub(super) fold_seq: u64,
+    /// Which pictures are folded away (`media_fold.rs`).
+    pub(super) folds: Folds,
     /// The pane a file drag hovers: its "Upload to" tint shows.
     pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
@@ -281,9 +276,7 @@ impl WsUi {
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
-            folded: HashSet::new(),
-            collapsed: HashSet::new(),
-            fold_seq: 0,
+            folds: Folds::default(),
             drop_hover: None,
             restored: 0,
             status_modal: None,
@@ -441,11 +434,6 @@ pub(super) struct Editing {
     pub(super) strays: usize,
 }
 
-/// The [`State::folded`] entry of picture `key` (`ts|id`) of conversation `channel`.
-fn fold_key(channel: &str, key: &str) -> String {
-    format!("{channel}|{key}")
-}
-
 impl State {
     /// Whether the long text of attachment `id` of message `ts` is expanded.
     pub(super) fn shows_more(&self, ts: &str, id: i64) -> bool {
@@ -461,73 +449,6 @@ impl State {
         self.glide_row(ts, pane, tx);
     }
 
-    /// Whether the picture `key` (`ts|id`) of `pane` is folded away: as `/collapse` left its
-    /// conversation, unless its caret was pressed since.
-    pub(super) fn is_folded(&self, key: &str, pane: Pane) -> bool {
-        let channel = self.fold_channel(pane);
-        self.collapsed.contains(channel) != self.folded.contains(&fold_key(channel, key))
-    }
-
-    /// The conversation `pane` shows; a thread pane that is closing still shows its own.
-    fn fold_channel(&self, pane: Pane) -> &str {
-        match pane {
-            Pane::Channel => self.pane_channel(pane),
-            Pane::Thread => self.thread_shown().map(|t| t.channel.as_str()),
-        }
-        .unwrap_or_default()
-    }
-
-    /// `/collapse` and `/expand`: folds or opens every picture of a conversation, once per
-    /// command.
-    pub(super) fn take_fold_all(&mut self, view: &ViewState) {
-        let Some(all) = view.fold_all.as_ref().filter(|a| a.seq != self.fold_seq) else {
-            return;
-        };
-        self.fold_seq = all.seq;
-        let own = fold_key(&all.channel, "");
-        self.folded.retain(|k| !k.starts_with(&own));
-        if all.folded {
-            self.collapsed.insert(all.channel.clone());
-            self.pause_collapsed_clip();
-        } else {
-            self.collapsed.remove(&all.channel);
-        }
-    }
-
-    /// A `/collapse` or `/expand` of `channel` that just landed, on screen: the rows in sight ease
-    /// as after a single fold ([`State::toggle_fold`]), and a list scrolled up keeps its place.
-    /// False when no list shows that conversation.
-    pub(super) fn ease_fold_all(&mut self, channel: &str, tx: &mut Tx) -> bool {
-        let mut glide = HashSet::new();
-        for (pane, pinned, rows) in [
-            (
-                Pane::Channel,
-                self.at_bottom != Some(false),
-                &self.shown_rows,
-            ),
-            (
-                Pane::Thread,
-                self.thread_at_bottom() != Some(false),
-                &self.shown_replies,
-            ),
-        ] {
-            if self.pane_channel(pane) != Some(channel) {
-                continue;
-            }
-            glide.extend(rows.iter().cloned());
-            // The second row: the first may start above the list, and its picture going would
-            // take what is being read with it.
-            if let Some(ts) = rows.get(1).or(rows.first()).filter(|_| !pinned) {
-                tx.keep_on_screen(format!("{}{ts}", pane.prefix()));
-            }
-        }
-        let shown = !glide.is_empty();
-        if shown {
-            self.saved_glide = glide;
-        }
-        shown
-    }
-
     /// As `at_bottom`, for the shown thread's list (`None` until it reports: a fresh list sits
     /// at its bottom).
     pub(super) fn thread_at_bottom(&self) -> Option<bool> {
@@ -535,22 +456,10 @@ impl State {
         self.thread_bottoms.get(root).copied()
     }
 
-    /// Folds the picture `key` away, or brings it back ([`State::glide_row`]).
-    pub(super) fn toggle_fold(&mut self, key: &str, pane: Pane, tx: &mut Tx) {
-        let own = fold_key(self.fold_channel(pane), key);
-        if !self.folded.remove(&own) {
-            self.folded.insert(own);
-        }
-        if self.is_folded(key, pane) {
-            self.pause_folded_clip(key);
-        }
-        self.glide_row(key.split('|').next().unwrap_or_default(), pane, tx);
-    }
-
     /// The row of message `ts` in `pane` changes its height in this commit, and eases it. Its
     /// top stays under the pointer (the rows below move), except in a list at its bottom, where
     /// the bottom stays: the row below holds, and with none the list's end does.
-    fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
+    pub(super) fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
         self.saved_glide = HashSet::from([ts.to_string()]);
         let (pinned, own) = match pane {
