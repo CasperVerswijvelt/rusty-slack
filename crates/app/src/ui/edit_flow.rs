@@ -12,6 +12,8 @@ pub(super) enum Return {
     Composer(Pane),
     /// The open message edit's box.
     Edit,
+    /// New message's To field. Its body is `Composer(Pane::Channel)`.
+    To,
 }
 
 impl State {
@@ -227,12 +229,15 @@ impl State {
         for c in self.composers.values_mut() {
             c.focused = false;
         }
+        let to_focused = self.new_msg.as_ref().is_some_and(|n| n.to_focused());
         if let Some(n) = &mut self.new_msg {
             n.blur();
         }
         let editor = self.editing.as_mut().map(|e| &mut e.edit.focused);
         Some(if editor.is_some_and(std::mem::take) {
             Return::Edit
+        } else if to_focused {
+            Return::To
         } else if thread_focused {
             Return::Composer(Pane::Thread)
         } else {
@@ -249,9 +254,16 @@ impl State {
         let covered = self.thread_full();
         let pane = match to {
             Return::Composer(pane) => pane,
+            Return::To => {
+                if let Some(n) = self.new_msg.as_mut().filter(|_| !covered) {
+                    n.focus_to();
+                    self.msg_focus = None;
+                    return;
+                }
+                if covered { Pane::Thread } else { Pane::Channel }
+            }
             Return::Edit => {
-                let behind = covered || self.new_msg.is_some();
-                let shown = |e: &&mut Editing| !(behind && e.pane == Pane::Channel);
+                let shown = |e: &&mut Editing| !(covered && e.pane == Pane::Channel);
                 if let Some(e) = self.editing.as_mut().filter(shown) {
                     e.edit.focused = true;
                     // Scrolled out of view, the box is not drawn and cannot take the focus.

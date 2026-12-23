@@ -2,6 +2,7 @@
 //! `slack-ui.md` ("Composer (channel)", "Composer send button"). The text lives in `State`, one
 //! `TextEdit` per conversation; what to send and whether Send is enabled come from `slack-core`.
 
+use super::edit_flow::Return;
 use super::{
     Pane, State,
     clickable::{DISABLED, clickable},
@@ -110,6 +111,11 @@ fn build(
     let field = format_strip::rich_look(field, t);
     let field = if new {
         field
+            .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
+                if focused {
+                    s.search.from = Return::Composer(Pane::Channel);
+                }
+            })
             .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
                 s.paste_rich(&Field::New, c)
             })

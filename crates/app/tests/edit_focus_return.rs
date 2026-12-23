@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use support::{demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
+use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -177,31 +177,92 @@ fn closing_the_details_returns_to_the_composer_they_were_opened_from() {
     }
 }
 
-/// New message hides the edit box: a dialog over it gives the focus back to its body.
+/// New message hides the edit box: a dialog over it gives the focus back to its field that had it.
 #[test]
-fn closing_a_dialog_over_new_message_returns_to_its_body_not_the_hidden_edit() {
-    for what in ["search-menu", "prefs", "search-box"] {
-        let mut rt = editing();
-        let before = edit_text(&rt).to_string();
-        press(&mut rt, Key::Command('n'), Mods::CMD);
-        settle(&mut rt);
-        match what {
-            "search-menu" => press(&mut rt, Key::Command('k'), Mods::CMD),
-            "prefs" => press(&mut rt, Key::Command(','), Mods::CMD),
-            _ => rt.click(what),
+fn closing_a_dialog_over_new_message_returns_to_its_field_not_the_hidden_edit() {
+    for field in ["new-message-to", "composer-input"] {
+        for what in ["search-menu", "prefs", "search-box"] {
+            let mut rt = editing();
+            let before = edit_text(&rt).to_string();
+            press(&mut rt, Key::Command('n'), Mods::CMD);
+            settle(&mut rt);
+            if field == "composer-input" {
+                rt.click(field);
+                settle(&mut rt);
+            }
+            match what {
+                "search-menu" => press(&mut rt, Key::Command('k'), Mods::CMD),
+                "prefs" => press(&mut rt, Key::Command(','), Mods::CMD),
+                _ => rt.click(what),
+            }
+            settle(&mut rt);
+            esc(&mut rt);
+            assert_eq!(focused_key(&rt).as_deref(), Some(field), "{what}");
+            type_text(&mut rt, "hello");
+            assert_eq!(edit_text(&rt), before, "{what}");
+            esc(&mut rt);
+            assert!(!has_key(&rt, "new-message-to"), "{what}");
         }
-        settle(&mut rt);
-        esc(&mut rt);
-        assert_eq!(
-            focused_key(&rt).as_deref(),
-            Some("composer-input"),
-            "{what}"
-        );
-        type_text(&mut rt, "hello");
-        assert_eq!(edit_text(&rt), before, "{what}");
-        esc(&mut rt);
-        assert!(!has_key(&rt, "new-message-to"), "{what}");
     }
+}
+
+/// An edit in a thread beside the channel, with New message open next to it.
+fn new_message_beside_a_thread_edit() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    open_thread(&mut rt);
+    edit_own(&mut rt);
+    press(&mut rt, Key::Command('n'), Mods::CMD);
+    settle(&mut rt);
+    assert!(has_key(&rt, "edit-input"), "the edit stays beside it");
+    rt
+}
+
+fn click_bar_and_esc(rt: &mut Runtime<State>) {
+    rt.click("search-box");
+    settle(rt);
+    assert!(has_key(rt, "search-menu"));
+    esc(rt);
+}
+
+#[test]
+fn the_search_bar_returns_to_the_new_message_body_not_the_thread_edit() {
+    let mut rt = new_message_beside_a_thread_edit();
+    let before = edit_text(&rt).to_string();
+    rt.click("composer-input");
+    settle(&mut rt);
+    type_text(&mut rt, "hello");
+    click_bar_and_esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, " there");
+    settle(&mut rt);
+    let body = info(&rt, "composer-input").and_then(|e| e.text);
+    assert_eq!(body.as_deref(), Some("hello there"));
+    assert_eq!(edit_text(&rt), before);
+    esc(&mut rt);
+    assert!(!has_key(&rt, "new-message-to"), "Esc closes New message");
+    assert_eq!(edit_text(&rt), before);
+}
+
+#[test]
+fn the_search_bar_returns_to_the_new_message_recipient_field() {
+    let mut rt = new_message_beside_a_thread_edit();
+    rt.click("composer-input");
+    settle(&mut rt);
+    rt.click("new-message-to");
+    settle(&mut rt);
+    click_bar_and_esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("new-message-to"));
+}
+
+#[test]
+fn a_thread_edit_clicked_again_beside_new_message_gets_the_focus_back() {
+    let mut rt = new_message_beside_a_thread_edit();
+    rt.click("composer-input");
+    settle(&mut rt);
+    rt.click("edit-input");
+    settle(&mut rt);
+    click_bar_and_esc(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), EDIT);
 }
 
 /// The edited row scrolled out of view is brought back with the focus.

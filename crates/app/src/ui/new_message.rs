@@ -5,8 +5,8 @@
 //! sends. The pane closes on send, on Esc, and when anything else opens.
 
 use super::{
-    State, avatar, clickable::clickable, composer, empty, fit, icons, switcher::appear_now,
-    theme::*,
+    State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
+    switcher::appear_now, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
@@ -59,6 +59,14 @@ impl NewMessage {
         self.to.focused || self.text.focused
     }
 
+    pub(super) fn to_focused(&self) -> bool {
+        self.to.focused
+    }
+
+    pub(super) fn focus_to(&mut self) {
+        self.to.focused = true;
+    }
+
     pub(super) fn blur(&mut self) {
         self.to.focused = false;
         self.text.focused = false;
@@ -99,6 +107,10 @@ impl State {
             self.msg_focus = None;
             for c in self.composers.values_mut() {
                 c.focused = false;
+            }
+            // The To field takes the focus, also from an edit the pane hides.
+            if let Some(e) = &mut self.editing {
+                e.edit.focused = false;
             }
             self.new_msg = Some(NewMessage {
                 to: TextEdit::default(),
@@ -273,6 +285,11 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.new_msg.as_mut().map(|n| &mut n.to)
         }))
+        .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
+            if focused {
+                s.search.from = Return::To;
+            }
+        })
         .on_input_change(|s: &mut State, _: &mut Tx| s.field_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.mods != Mods::NONE {
