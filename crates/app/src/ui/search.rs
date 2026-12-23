@@ -7,8 +7,8 @@ use super::{
     Pane, State, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging, theme::*,
 };
 use rune::{
-    Color, El, Icon, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
-    text, text_input,
+    Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
+    edit_access_opt, icon, row, text, text_input,
 };
 use slack_core::{Command, MenuOpen, SearchHint, SearchTab, Status, ViewKind, search_placeholder};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,7 +18,7 @@ use std::time::Duration;
 pub(super) const FIELD_KEY: &str = "search-field";
 /// Key of the channel composer's input.
 const COMPOSER_KEY: &str = "composer-input";
-/// Key of the field's box, the pill in the title bar.
+/// Key of the field's box: the bar, and the panel it grows into.
 pub(super) const BOX_KEY: &str = "search-box";
 
 /// What the field keeps, per workspace.
@@ -30,15 +30,15 @@ pub(super) struct SearchUi {
     pub(super) sel: Option<usize>,
     /// The field that last had the focus: it gets it back when the menu closes.
     pub(super) from: Return,
-    /// The menu's input is mounted and its menu not ended by us: a focus loss of the input
-    /// inside the window ends it. Set by the input mounting, whichever way the menu opened.
+    /// The input took the focus and we have not ended its menu: a focus loss inside the window
+    /// ends it. Set by the focus change, whichever way the menu opened.
     live: bool,
     /// The keys of the items the menu showed last, and whether the change to the ones it shows
     /// now keeps the items that stay in their order: only then do they glide.
     pub(super) shown: Vec<String>,
     pub(super) glide: bool,
-    /// The menu closed where nothing could blur its input: the input that mounts in its place
-    /// does, as the closing panel's still holds Rune's focus.
+    /// The menu closed where nothing could blur its input, which still holds Rune's focus: the
+    /// next of the workspace's mark and the input to mount blurs it.
     closing: bool,
     /// The menu was open when sign-in took over this workspace: one that takes its place on the
     /// rail must not keep the input's focus. Forgotten once the session is back.
@@ -98,7 +98,7 @@ impl State {
             String::new()
         };
         self.menu_opened(open, text);
-        // A reopened menu keeps its input mounted, so no mount sets this again.
+        // An open menu keeps the focus, so no focus change sets this again.
         self.search.live = was_live;
         // The start selection may sit below the fold: in view as the panel opens, no glide.
         self.menu_show_selected(tx);
@@ -156,13 +156,11 @@ impl State {
         f.set_caret(f.text.len());
     }
 
-    /// The bar was clicked outside its input: the input takes the focus, which opens the menu.
-    /// A click on the input itself opens it the same way (the mode is `Click` unless a shortcut
-    /// set it).
-    pub(super) fn bar_pressed(&mut self, tx: &mut Tx) {
+    /// The resting bar was pressed: the input takes the focus with the caret `at` that byte,
+    /// which opens the menu (the mode is `Click` unless a shortcut set it).
+    pub(super) fn bar_pressed(&mut self, at: usize, tx: &mut Tx) {
         tx.animated();
-        let end = self.search.field.text.len();
-        self.search.field.set_caret(end);
+        self.search.field.set_caret(at);
         self.raise_menu();
         tx.focus(FIELD_KEY, false);
     }
@@ -287,7 +285,7 @@ impl State {
             || main && scheduled && self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)
     }
 
-    /// The menu closed where no handler could blur the input of its closing panel.
+    /// The menu closed where no handler could blur its input.
     pub(super) fn blur_if_search_closed(&mut self, tx: &mut Tx) {
         if std::mem::take(&mut self.search.closing) {
             // Rune gives the focus it holds by key to whichever field draws next.
@@ -383,9 +381,11 @@ impl State {
     }
 }
 
-/// The text input of the search field: one element, in the bar's surface, never remounted.
+/// The text input of the search field: one element in the surface, remounted on opening and
+/// closing only with Reduce Motion.
 pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
+    let in_menu = s.search_menu_open();
     text_input(&s.search.field, TextStyle::new(font, 400.0))
         .key(FIELD_KEY)
         .single_line()
@@ -420,10 +420,23 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
             esc
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx))
-        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| {
+        // A press on the resting query. Left to Rune it would open the menu in an instant
+        // commit, without motion: the bar takes it, the caret where it landed.
+        .on_input_press(|s: &mut State, press: &InputPress, tx: &mut Tx| {
+            let at = press.offset().filter(|_| !s.search_menu_open());
+            if let Some(at) = at {
+                s.bar_pressed(at, tx);
+            }
+            at.is_some()
+        })
+        .on_focus_change(move |s: &mut State, focused: bool, tx: &mut Tx| {
             // A click into a text field commits at once: the growth needs this.
             tx.animated();
-            s.field_focus_changed(focused);
+            // With Reduce Motion the bar's input is replaced by the panel's: what it loses
+            // then ends no menu.
+            if focused || in_menu {
+                s.field_focus_changed(focused);
+            }
         })
 }
 
@@ -480,16 +493,12 @@ pub(super) fn shortcut_hint(hint: Color, open: bool) -> El {
 
 /// The title bar's content: drag stretches around the history buttons. The search bar itself is
 /// `search_menu::surface`, drawn over the window.
-pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 4] {
+pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 3] {
     [
         nav_bar::drag("title-drag-start", NAV_X),
         nav_bar::buttons(s, t),
-        nav_bar::drag(
-            "title-drag",
-            TITLE_SEARCH_X - NAV_X - 3.0 * NAV_BTN - 2.0 * z(2.0),
-        ),
         col()
-            .key("title-drag-end")
+            .key("title-drag")
             .grow(1.0)
             .mr(CHROME_FRAME)
             .h_full()

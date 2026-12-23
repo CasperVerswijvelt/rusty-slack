@@ -747,6 +747,6 @@ The field at rest is the closed form of the panel, unlike Slack's translucent pi
 | Bar | 370 x 30 at y 5, centred; popup fill and ring, radius 10 |
 | Bar in a narrow window | starts 8 after the history buttons (x 208), then shrinks |
 | macOS window buttons, as this build links (SDK 15.5) | x 7 to 61, y 6 to 22 (measured from AppKit); x 9 to 69, y 9 to 23 with the macOS 26 SDK (Rune's figures) |
-| Panel top | 40, under the title bar; 2 in full screen and on Windows and Linux, where nothing native is drawn over the title bar |
+| Panel top | 40, under the title bar, and never above y 25 in window points (below the buttons, which the zoom does not move); 2 in full screen and on Windows and Linux, where nothing native is drawn over the title bar |
 
 Not built: Ask Slackbot (Slack AI is out of scope), Give feedback, the filter icon.

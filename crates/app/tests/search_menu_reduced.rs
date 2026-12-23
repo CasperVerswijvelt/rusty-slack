@@ -45,3 +45,26 @@ fn reduce_motion_opens_in_place_and_keeps_the_focus() {
     assert_eq!(focused_key(&rt).as_deref(), Some("search-field"));
     assert!(has_key(&rt, "search-menu"));
 }
+
+/// With Reduce Motion, reaching the bar with the keys swaps its input for the panel's: the one
+/// that goes must not end the menu it opened.
+#[test]
+fn reduce_motion_tab_or_f6_onto_the_bar_keeps_the_menu() {
+    for key in [Key::Tab, Key::Function(6)] {
+        let mut rt = demo_runtime_keys();
+        rt.set_system_reduced_motion(true);
+        step(&mut rt, FRAME);
+        for _ in 0..100 {
+            press(&mut rt, key.clone(), Mods::NONE);
+            if has_key(&rt, "search-menu") {
+                break;
+            }
+        }
+        settle(&mut rt);
+        assert!(has_key(&rt, "search-menu"), "{key:?}");
+        assert_eq!(focused_key(&rt).as_deref(), Some("search-field"), "{key:?}");
+        type_text(&mut rt, "gr");
+        settle(&mut rt);
+        assert_eq!(rt.state.search_text(), "gr", "{key:?}");
+    }
+}

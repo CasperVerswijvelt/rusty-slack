@@ -408,3 +408,82 @@ fn a_long_label_reaches_the_enter_chip() {
         "{gap} pt between the label and the chip: {label:?} {chip:?}"
     );
 }
+
+/// The system draws the window buttons, so they end at the same y at any zoom: the panel stays
+/// under them where the title bar's edge would not.
+#[test]
+fn the_panel_clears_the_window_buttons_at_half_zoom() {
+    let mut rt = with_window_buttons();
+    while rt.state.zoom_percent() > 50 {
+        press(&mut rt, Key::Command('-'), Mods::CMD);
+    }
+    cmd_k(&mut rt);
+    settle(&mut rt);
+    let top = rect(&rt, "search-box")[1] * 0.5;
+    assert!(top >= 23.0, "{top} pt from the window's top");
+}
+
+/// The second click of a double click on the bar lands where the bar was, on the title bar once
+/// the panel has dropped below it: it neither closes the menu nor zooms the window.
+#[test]
+fn a_double_click_on_the_bar_keeps_the_menu() {
+    for wait_frames in [3, 15] {
+        let mut rt = with_window_buttons();
+        let [x, y, w, h] = rect(&rt, "search-box");
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        let click = |rt: &mut Runtime<State>| {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            step(rt, FRAME);
+        };
+        click(&mut rt);
+        for _ in 1..wait_frames {
+            step(&mut rt, FRAME);
+        }
+        click(&mut rt);
+        assert_eq!(rt.take_titlebar_action(), None, "frame {wait_frames}");
+        settle(&mut rt);
+        assert!(has_key(&rt, "search-menu"), "frame {wait_frames}");
+        assert_eq!(focused_key(&rt).as_deref(), Some("search-field"));
+    }
+}
+
+/// A press on the title bar beside the resting bar's place still ends the menu.
+#[test]
+fn a_press_on_the_title_bar_beside_the_bar_closes_the_menu() {
+    let mut rt = with_window_buttons();
+    let [x, y, w, h] = rect(&rt, "search-box");
+    rt.click("search-box");
+    settle(&mut rt);
+    rt.pointer_down(x + w + 30.0, y + h / 2.0);
+    rt.pointer_up(x + w + 30.0, y + h / 2.0);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"));
+}
+
+/// The query of an open results page stays in the resting bar: a click in it puts the caret
+/// there, and the panel still grows from the bar.
+#[test]
+fn a_click_in_the_resting_query_puts_the_caret_there() {
+    let mut rt = with_window_buttons();
+    rt.click("search-box");
+    type_text(&mut rt, "launch");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the results", |s| s.view_state().search.is_some());
+    let rest = rect(&rt, "search-box");
+    let [x, y, _, h] = rect(&rt, "search-field");
+    rt.pointer_down(x + 0.5, y + h / 2.0);
+    rt.pointer_up(x + 0.5, y + h / 2.0);
+    step(&mut rt, FRAME);
+    step(&mut rt, FRAME);
+    let early = rect(&rt, "search-box")[2];
+    settle(&mut rt);
+    let open = rect(&rt, "search-box")[2];
+    assert!(
+        rest[2] < early && early < open,
+        "grows: {} {early} {open}",
+        rest[2]
+    );
+    type_text(&mut rt, "x");
+    assert_eq!(rt.state.search_text(), "xlaunch");
+}

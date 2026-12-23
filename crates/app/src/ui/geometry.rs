@@ -352,8 +352,7 @@ pub const REACTION_BAR_TOP: f32 = z(5.1);
 pub const REACTION_ADD_W: f32 = z(26.0);
 pub const REACTION_ADD_GLYPH: f32 = z(16.0);
 
-// Title bar search field ("Title bar").
-pub const TITLE_SEARCH_X: f32 = z(228.5);
+// Title bar ("Title bar").
 /// The history buttons ("Title bar"): after the window buttons, each a square with its glyph.
 pub const NAV_X: f32 = z(84.0);
 pub const NAV_BTN: f32 = z(24.0);

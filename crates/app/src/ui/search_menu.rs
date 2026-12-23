@@ -154,7 +154,7 @@ impl State {
     }
 }
 
-/// The keys of the items of `m`, top to bottom, as `panel` gives them.
+/// The keys of the items of `m`, top to bottom, as `body` gives them.
 fn item_keys(m: &SearchMenu) -> Vec<String> {
     let mut d = 0;
     m.items
@@ -203,15 +203,9 @@ const BAR_ICON: f32 = 16.0;
 const HINT_W: f32 = 34.0;
 /// The clear space between the history buttons and a bar that is pushed against them.
 const BAR_CLEAR: f32 = 8.0;
-/// The clear space between the macOS window buttons and a panel that stays at the top.
-const LIGHTS_CLEAR: f32 = 8.0;
-
-/// MOCKUP: `RUSTY_SLACK_SEARCH_BAR=narrow` lowers the panel only where it would touch the
-/// window buttons. Goes once the choice is made.
-fn only_when_narrow() -> bool {
-    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *V.get_or_init(|| std::env::var("RUSTY_SLACK_SEARCH_BAR").as_deref() == Ok("narrow"))
-}
+/// Where the macOS window buttons end, from the window's top in window points: the system draws
+/// them, so the zoom does not move them.
+const LIGHTS_END_Y: f32 = 25.0;
 
 /// Where the bar rests in a window `window_w` wide, `[x, y, width]`: centred; in a narrow
 /// window it stops after the history buttons and then shrinks.
@@ -222,18 +216,14 @@ fn bar_rect(window_w: f32) -> [f32; 3] {
     [x, (TITLE_BAR_H - BAR_H) / 2.0, w.max(1.0)]
 }
 
-/// The open panel's top, its left edge being at `x`. `lights` is where the window buttons drawn
-/// over the content end (0 where there are none: other platforms, full screen); with them the
-/// panel starts under the title bar. With `only_narrow` it does so only near them, and eases
-/// down as the window narrows: a live resize never jumps.
-fn panel_top(x: f32, lights: f32, only_narrow: bool) -> f32 {
-    let drop = TITLE_BAR_H - TOP;
-    if lights <= 0.0 {
-        TOP
-    } else if only_narrow {
-        TOP + (lights + LIGHTS_CLEAR + drop - x).clamp(0.0, drop)
+/// The open panel's top. `lights` is where the window buttons drawn over the content end (0
+/// where there are none: other platforms, full screen); with them the panel starts under the
+/// title bar, or under the buttons where a small `zoom` brings the bar's edge up to them.
+fn panel_top(lights: f32, zoom: f32) -> f32 {
+    if lights > 0.0 {
+        TITLE_BAR_H.max(LIGHTS_END_Y / zoom)
     } else {
-        TITLE_BAR_H
+        TOP
     }
 }
 
@@ -247,7 +237,11 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
     let (x, y, w) = if open {
         let width = PANEL_W.min((window_w - 16.0).max(1.0));
         let x = ((window_w - width) / 2.0).max(8.0);
-        (x, panel_top(x, lights, only_when_narrow()), width)
+        (
+            x,
+            panel_top(lights, f32::from(s.settings.zoom_percent) / 100.0),
+            width,
+        )
     } else {
         (bar_x, bar_y, bar_w)
     };
@@ -273,34 +267,50 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
         )
         // Inside the title bar in the tree, but a press on it never drags the window.
         .no_window_drag()
+        // Nor does a press between its parts take the focus from the input.
+        .preserve_focus_on_press(true)
         .motion(Motion::row_growth())
-        .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(field_row(s, t, open));
+        .frame_motion(Motion::size(Motion::MEDIUM));
+    let line = field_row(s, t, open);
     if open {
         surface = surface
+            .child(line)
             .max_h((window_h - y - 8.0).max(ROW_H))
             .child(body(s, t));
     } else {
-        // A press on the input itself would open the menu in an instant commit, without motion:
-        // a cover takes the press at rest.
-        surface = surface.child(
-            el().key("search-cover")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(RADIUS)
-                .hover(t.row_hover)
-                .hover_motion(fade(Motion::SHORT), fade(Motion::SHORT))
-                .cursor(rune::Cursor::Text)
-                .transition(Transition::none())
-                .on_press(|s: &mut State, tx: &mut Tx| s.bar_pressed(tx)),
-        );
+        // What a press outside the input lands on. Over the field while it is empty, so the whole
+        // bar tints on hover; under it with a query, so a press on the text places the caret.
+        let cover = el()
+            .key("search-cover")
+            .role("presentation")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(RADIUS)
+            .hover(t.row_hover)
+            .hover_motion(fade(Motion::SHORT), fade(Motion::SHORT))
+            .cursor(rune::Cursor::Text)
+            .transition(Transition::none())
+            .on_press(|s: &mut State, tx: &mut Tx| s.bar_pressed(s.search.field.text.len(), tx));
+        surface = if s.search.field.text.is_empty() {
+            surface.child(line).child(cover)
+        } else {
+            surface.child(cover).child(line)
+        };
     }
     // A layer of no size at the window's origin: first in the tree, for F6 and Tab, and painted
     // over what follows it.
-    let layer = col()
-        .absolute(0.0, 0.0)
-        .size(0.0, 0.0)
-        .paint_order(1)
-        .child(surface);
+    let mut layer = col().absolute(0.0, 0.0).size(0.0, 0.0).paint_order(1);
+    // The panel dropped below the bar's place: the second click of a double click still lands
+    // there, and must neither drag or zoom the window nor end the menu.
+    if open && y > bar_y {
+        layer = layer.child(
+            el().key("search-rest")
+                .absolute(bar_x, bar_y)
+                .size(bar_w, BAR_H)
+                .no_window_drag()
+                .preserve_focus_on_press(true),
+        );
+    }
+    let layer = layer.child(surface);
     if Motion::reduced() {
         fade_in_out(layer.key(if open { "search-open" } else { "search-bar" }))
     } else {
@@ -671,31 +681,6 @@ pub(super) fn item_glyph(s: &State, t: &Theme, item: &JumpItem, ink: Color, ring
                 d,
                 t,
             )
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_panel_clears_the_window_buttons() {
-        let (lights, x) = (61.0, 32.0);
-        // Nothing drawn over the content: the panel stays at the top, however narrow.
-        assert_eq!(panel_top(x, 0.0, false), TOP);
-        assert_eq!(panel_top(x, 0.0, true), TOP);
-        // Under the title bar at every width, or only near the buttons.
-        assert_eq!(panel_top(400.0, lights, false), TITLE_BAR_H);
-        assert_eq!(panel_top(400.0, lights, true), TOP);
-        assert_eq!(panel_top(x, lights, true), TITLE_BAR_H);
-        assert_eq!(panel_top(lights + LIGHTS_CLEAR, lights, true), TITLE_BAR_H);
-        // Narrowing the window never moves it by more than the edge moved.
-        let mut last = panel_top(200.0, lights, true);
-        for px in (0..200).rev() {
-            let top = panel_top(px as f32, lights, true);
-            assert!(top >= last && top - last <= 1.0, "{px}: {last} to {top}");
-            last = top;
         }
     }
 }
