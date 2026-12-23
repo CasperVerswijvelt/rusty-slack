@@ -1,0 +1,254 @@
+//! Messages with their files and reactions, and the pages they come in.
+
+use serde::Deserialize;
+
+use super::{
+    Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, lenient_num, nullable,
+    opt_ts, rich_text, str_at,
+};
+
+/// One page of `conversations.history` (newest message first) or of
+/// `conversations.replies` (parent first, then replies oldest first).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawHistory")]
+pub struct HistoryPage {
+    pub messages: Vec<Message>,
+    pub has_more: bool,
+    /// Cursor for the next (older) page; `None` on the last page.
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "RawMessage")]
+pub struct Message {
+    pub ts: String,
+    /// Author. Bot messages in history carry their bot user here plus `bot_id`; a gateway
+    /// `bot_message` has none and carries `bot_id` and `username` instead.
+    pub user: Option<String>,
+    pub text: String,
+    pub edited: bool,
+    pub reply_count: u32,
+    pub thread_ts: Option<String>,
+    /// Ts of the newest reply, on a thread parent.
+    pub latest_reply: Option<String>,
+    /// `channel_join`, `bot_message` and so on. `None` for a plain message.
+    pub subtype: Option<String>,
+    pub bot_id: Option<String>,
+    /// The app that posted the message.
+    pub app_id: Option<String>,
+    pub username: Option<String>,
+    pub icons: MessageIcons,
+    pub reactions: Vec<Reaction>,
+    /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
+    /// and id-less entries are left out. `None` when the payload has no `files` key
+    /// (or null), so a partial update can keep the known files; `Some(empty)` when
+    /// every listed file was filtered out (the last file was deleted).
+    pub files: Option<Vec<File>>,
+    /// Attachments (unfurls, bot cards, forwards). `None` when the payload has no
+    /// `attachments` array (a `message_replied` parent has none), so a partial update keeps
+    /// the known ones; `Some(empty)` when the last one was removed.
+    pub attachments: Option<Vec<Attachment>>,
+    /// Block Kit blocks, `rich_text` left out. `None` like `attachments`.
+    pub blocks: Option<Vec<Block>>,
+    /// The `rich_text` blocks of `blocks` (what composers send); empty when none.
+    pub rich_text: Vec<RichTextBlock>,
+    /// The sender's id for the message, echoed back by the gateway.
+    pub client_msg_id: Option<String>,
+    /// Shown only to the viewer (a gateway ephemeral, never in history).
+    pub is_ephemeral: bool,
+    /// Ids of the channels the message is pinned to.
+    pub pinned_to: Vec<String>,
+}
+
+/// A file attached to a message. All but `id` may be missing; a number of
+/// the wrong type reads as missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct File {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub mimetype: Option<String>,
+    #[serde(default)]
+    pub filetype: Option<String>,
+    /// Bytes.
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub url_private: Option<String>,
+    #[serde(default)]
+    pub url_private_download: Option<String>,
+    #[serde(default)]
+    pub thumb_360: Option<String>,
+    #[serde(default)]
+    pub thumb_480: Option<String>,
+    #[serde(default)]
+    pub thumb_720: Option<String>,
+    /// Thumbnail and original sizes in px.
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_360_w: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_360_h: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_480_w: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_480_h: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_720_w: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub thumb_720_h: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub original_w: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub original_h: Option<u32>,
+    /// The file's page in the workspace.
+    #[serde(default)]
+    pub permalink: Option<String>,
+}
+
+/// One emoji reaction on a message. `users` may hold fewer ids than `count`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Reaction {
+    /// Emoji name without colons, such as `+1` or `wave::skin-tone-2`.
+    pub name: String,
+    #[serde(default, deserialize_with = "nullable")]
+    pub count: u32,
+    #[serde(default, deserialize_with = "nullable")]
+    pub users: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct RawHistory {
+    #[serde(default)]
+    messages: Vec<Message>,
+    #[serde(default)]
+    has_more: bool,
+    #[serde(default)]
+    response_metadata: Option<RawMetadata>,
+}
+
+#[derive(Deserialize)]
+struct RawMetadata {
+    #[serde(default)]
+    next_cursor: Option<String>,
+}
+
+impl From<RawHistory> for HistoryPage {
+    fn from(raw: RawHistory) -> Self {
+        Self {
+            messages: raw.messages,
+            has_more: raw.has_more,
+            next_cursor: raw
+                .response_metadata
+                .and_then(|m| m.next_cursor)
+                .filter(|c| !c.is_empty()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawMessage {
+    ts: String,
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    edited: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    reply_count: u32,
+    #[serde(default)]
+    thread_ts: Option<String>,
+    #[serde(default, deserialize_with = "opt_ts")]
+    latest_reply: Option<String>,
+    #[serde(default)]
+    subtype: Option<String>,
+    #[serde(default)]
+    bot_id: Option<String>,
+    #[serde(default)]
+    app_id: Option<serde_json::Value>,
+    #[serde(default)]
+    bot_profile: Option<serde_json::Value>,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    icons: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "nullable")]
+    reactions: Vec<Reaction>,
+    #[serde(default)]
+    files: Option<Vec<serde_json::Value>>,
+    #[serde(default)]
+    attachments: Option<serde_json::Value>,
+    #[serde(default)]
+    blocks: Option<serde_json::Value>,
+    #[serde(default)]
+    pinned_to: Option<serde_json::Value>,
+    #[serde(default)]
+    client_msg_id: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    is_ephemeral: bool,
+}
+
+impl From<RawMessage> for Message {
+    fn from(raw: RawMessage) -> Self {
+        Self {
+            ts: raw.ts,
+            user: raw.user,
+            text: raw.text,
+            edited: raw.edited.is_some(),
+            reply_count: raw.reply_count,
+            thread_ts: raw.thread_ts,
+            latest_reply: raw.latest_reply,
+            subtype: raw.subtype,
+            bot_id: raw.bot_id,
+            app_id: raw
+                .app_id
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .or_else(|| str_at(raw.bot_profile.as_ref()?, "app_id")),
+            username: raw.username,
+            icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
+            reactions: raw.reactions,
+            files: raw.files.map(|files| {
+                files
+                    .into_iter()
+                    .filter(|f| {
+                        let mode = f.get("mode").and_then(|m| m.as_str());
+                        !matches!(mode, Some("tombstone" | "hidden_by_limit"))
+                    })
+                    .filter_map(|f| File::deserialize(f).ok())
+                    .collect()
+            }),
+            attachments: raw
+                .attachments
+                .as_ref()
+                .and_then(attachments::parse_attachments),
+            blocks: raw
+                .blocks
+                .as_ref()
+                .filter(|b| b.is_array())
+                .map(blocks::parse_blocks),
+            rich_text: raw
+                .blocks
+                .as_ref()
+                .map(rich_text::parse_rich_text)
+                .unwrap_or_default(),
+            pinned_to: raw.pinned_to.as_ref().map(strs_of).unwrap_or_default(),
+            client_msg_id: raw.client_msg_id.filter(|id| !id.is_empty()),
+            is_ephemeral: raw.is_ephemeral,
+        }
+    }
+}
+
+fn strs_of(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
