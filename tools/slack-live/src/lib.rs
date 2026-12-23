@@ -4,6 +4,7 @@
 
 pub mod cli;
 pub mod gateway;
+pub mod media;
 pub mod pace;
 pub mod pictures;
 pub mod policy;
