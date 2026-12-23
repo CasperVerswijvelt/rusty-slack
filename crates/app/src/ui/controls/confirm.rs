@@ -16,9 +16,8 @@ const OK_KEY: &str = "app-use-confirm-ok";
 
 /// A use of a control that waits for its confirm.
 pub(crate) struct PendingUse {
-    /// The message it is in: the confirm goes with it.
-    pub pane: Pane,
-    pub ts: String,
+    /// The message it is in: the confirm goes with it. `None` for a dialog's.
+    pub owner: Option<(Pane, String)>,
     pub confirm: Confirm,
     pub command: Command,
 }

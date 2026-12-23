@@ -180,6 +180,7 @@ const OWN_MODAL: &[&str] = &[
     "emoji_picker.rs",
     "workspace_menu.rs",
     "nav_bar.rs",
+    "popover.rs",
     "viewer.rs",
 ];
 

@@ -65,7 +65,7 @@ Tests: action JSON for every element and choice; cleared choices; state values; 
 
 ### T5a Menus, buttons, overflow, confirm in the app
 - [x] T5a1: `ui/controls/`, buttons, overflow, single selects with own options, confirm.
-- [ ] T5a2: searchable and multi popover.
+- [x] T5a2: searchable and multi popover.
 Files: `crates/app/src/ui/blocks.rs` (split: new `ui/controls/` module), menu and popover code. Reuse `menu.rs`, `add_people.rs` and `forward.rs` list looks, `modal::dialog`, `modal::button`.
 What the user sees: buttons in the approved look, live; a select opens a list under it, with a search field for external, user, conversation and channel menus, loading, empty and failed lines; a multi select shows its picks and closes on Escape or a click outside; overflow items act; confirm asks first. Keyboard: Tab, Space or Return, arrows, Escape.
 
@@ -183,3 +183,6 @@ Split and order: T2, T3a (action and suggestion calls, `press_button` move), T3b
 - T5a1: controls not live yet (searched and multi menus, pickers, checkboxes, radios) keep `ControlRow.label` and `.kind`: the seam is `Drawn::Later` in `ui/controls/mod.rs`.
 - T5a1: a confirm without a title says "Are you sure?". Picking the option a select already has asks and sends nothing.
 - T5a1: button and select labels are cut at 240 pt, a select's menu is 260 pt wide and 320 pt tall at most.
+- T5a2: `ui/controls/popover.rs`, opened by `open_control_popover(owner, anchor, control, tx)`; a dialog passes no owner. `ui/pick_list.rs` holds the row, mark and chip shared with forward and add people.
+- T5a2: a popover whose message goes, or whose control changes, closes without sending, as does a channel switch. Picking the chosen row of a menu of one sends nothing.
+- T5a2: a multi menu sends what core's view holds when it closes, so a pick not yet echoed by core would be left out.

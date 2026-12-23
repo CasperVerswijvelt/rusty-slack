@@ -452,7 +452,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     Some(appear_now(placed))
 }
 
-fn surface(key: &str, t: &Theme) -> El {
+pub(super) fn surface(key: &str, t: &Theme) -> El {
     col()
         .key(key.to_string())
         .role("menu")
@@ -463,21 +463,26 @@ fn surface(key: &str, t: &Theme) -> El {
         .border(TOOLBAR_RING, t.popup_ring)
 }
 
+/// A heading over a group of items.
+pub(super) fn heading(label: &str, t: &Theme) -> El {
+    row()
+        .w_full()
+        .h(MENU_ITEM_H)
+        .px(MENU_ITEM_PAD_X)
+        .center_y()
+        .child(
+            text(label.to_string())
+                .font(TextStyle::new(SIDEBAR_FONT, 700.0))
+                .color(t.text_strong)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
+}
+
 fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El {
     if item.header {
-        return row()
-            .w_full()
-            .h(MENU_ITEM_H)
-            .px(MENU_ITEM_PAD_X)
-            .center_y()
-            .child(
-                text(item.label.clone())
-                    .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-                    .color(t.text_strong)
-                    .truncate()
-                    .min_w(0.0)
-                    .shrink(),
-            );
+        return heading(&item.label, t);
     }
     if item.separator {
         return col()

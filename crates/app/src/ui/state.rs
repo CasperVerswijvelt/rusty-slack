@@ -80,6 +80,8 @@ pub struct WsUi {
     pub(super) confirm_scheduled: Option<(String, String)>,
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
+    /// The menu of an app's control that searches or takes several picks, while open.
+    pub(super) control_popover: Option<super::controls::Popover>,
     /// The scheduled message being edited in place.
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
     /// The thread pane: right of the channel, opens with the thread and closes with it.
@@ -209,6 +211,7 @@ impl WsUi {
             confirm_section: None,
             confirm_scheduled: None,
             confirm_use: None,
+            control_popover: None,
             scheduled_edit: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
             // default (`thread_width_changed`).

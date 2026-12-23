@@ -1,0 +1,133 @@
+//! What the lists that pick people, places or options share: the row, its mark and the chip of a
+//! pick. Used by forward, add people and the menus of app controls.
+
+use super::{State, avatar, clickable::clickable, icons, theme::*};
+use rune::{Color, El, IntoPressHandler, TextStyle, icon, row, text};
+use slack_core::{JumpKind, MediaKey};
+
+pub(super) const ROW_H: f32 = 40.0;
+pub(super) const ROW_AVATAR: f32 = 28.0;
+pub(super) const CHIP_H: f32 = 28.0;
+pub(super) const CHIP_AVATAR: f32 = 20.0;
+pub(super) const TEXT_SIZE: f32 = 15.0;
+
+/// The frame of one row of a list.
+pub(super) fn row_line(key: String) -> El {
+    row()
+        .key(key)
+        .role("option")
+        .w_full()
+        .h(ROW_H)
+        .px(MENU_ITEM_PAD_X)
+        .gap(z(10.0))
+        .radius(MENU_ITEM_RADIUS)
+        .center_y()
+}
+
+/// A row under the list's field: `current` is the highlighted one, `None` disables it.
+pub(super) fn option<M>(
+    mut line: El,
+    current: bool,
+    action: Option<impl IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
+    if current {
+        line = line.fill(t.hover_pane);
+    }
+    let hover = if current {
+        Color::TRANSPARENT
+    } else {
+        t.hover_pane
+    };
+    // Not focusable: a press must not take the focus from the field.
+    clickable(line, hover, action).focusable(false)
+}
+
+/// A destination's mark, as the quick switcher draws it: `#` for a public channel, a lock for a
+/// private one, the picture (or tile text) for a person or a group.
+pub(super) fn mark(
+    s: &State,
+    kind: JumpKind,
+    avatar: Option<&MediaKey>,
+    label: &str,
+    // Names the mark's key: `{prefix}-hash-{id}`.
+    (prefix, id): (&str, &str),
+    size: f32,
+    t: &Theme,
+) -> El {
+    let boxed = |key: &str, inner: El| {
+        row()
+            .key(format!("{prefix}-{key}-{id}"))
+            .size(size, size)
+            .center()
+            .child(inner)
+    };
+    match kind {
+        JumpKind::Channel => boxed(
+            "hash",
+            text("#")
+                .font(TextStyle::new(size * 0.8, 400.0))
+                .color(t.text_secondary),
+        ),
+        JumpKind::PrivateChannel => boxed(
+            "lock",
+            icon(&icons::LOCK, size * 0.8).color(t.text_secondary),
+        ),
+        JumpKind::Dm | JumpKind::GroupDm => avatar::tile(
+            s,
+            avatar,
+            label.to_string(),
+            size,
+            4.0,
+            SECONDARY_FONT,
+            (t.badge_text, t.badge_bg),
+        ),
+    }
+}
+
+/// A pick: its mark when it has one, its name and a remove button. The field keeps the focus.
+pub(super) fn chip(
+    key: String,
+    remove_key: String,
+    name: &str,
+    lead: Option<El>,
+    remove: impl Fn(&mut State) + 'static,
+    t: &Theme,
+) -> El {
+    let pl = if lead.is_some() { 2.0 } else { 6.0 };
+    row()
+        .key(key)
+        .h(CHIP_H)
+        .max_w_full()
+        .pl(pl)
+        .pr(6.0)
+        .gap(6.0)
+        .radius(4.0)
+        .fill(t.tile_bg)
+        .center_y()
+        .children(lead)
+        .child(
+            text(name.to_string())
+                .font(TextStyle::new(TEXT_SIZE, 600.0))
+                .color(t.text_strong)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
+        .child(
+            clickable(
+                row()
+                    .key(remove_key)
+                    .role("button")
+                    .label(format!("Remove {name}"))
+                    .help(format!("Remove {name}"))
+                    .size(16.0, 16.0)
+                    .radius(8.0)
+                    .center()
+                    .child(icon(&icons::CLOSE, 9.0).color(t.text_secondary)),
+                t.hover_pane,
+                Some(remove),
+            )
+            .focusable(false),
+        )
+}

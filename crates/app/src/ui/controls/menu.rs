@@ -48,7 +48,7 @@ impl State {
                         item.on(move |s, _| {
                             // Picking what is chosen changes nothing, so nothing is asked.
                             if !checked || overflow {
-                                s.use_control(pane, &ts, &control, choice.clone());
+                                s.use_control(Some((pane, ts.clone())), &control, choice.clone());
                             }
                         })
                     }

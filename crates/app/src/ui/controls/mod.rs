@@ -1,12 +1,15 @@
-//! The controls of an app message: buttons, the overflow menu and single selects with their own
-//! options, drawn from [`slack_core::interact::control::Control`]. A button of an app's ephemeral
-//! message goes its own way ([`ControlRow::press`]). Every other control draws disabled with a
-//! tooltip and sends nothing.
+//! The controls of an app message: buttons, the overflow menu and selects, drawn from
+//! [`slack_core::interact::control::Control`]. A single select with its own options opens the
+//! shared menu, one that searches or takes several picks the popover. A button of an app's
+//! ephemeral message goes its own way ([`ControlRow::press`]). Every other control draws disabled
+//! with a tooltip and sends nothing.
 
 mod confirm;
 mod menu;
+mod popover;
 
 pub(super) use confirm::{PendingUse, view as confirm_view};
+pub(super) use popover::{Popover, view as popover_view};
 
 use super::{
     State,
@@ -35,8 +38,10 @@ enum Drawn {
     /// A single select with its own options.
     Select,
     Overflow,
-    /// Not usable yet: searched and multi menus, pickers, checkboxes and radios. It keeps the
-    /// look of [`ControlRow::kind`].
+    /// A select that searches or takes several picks.
+    Popover,
+    /// Not usable yet: pickers, checkboxes and radios. It keeps the look of
+    /// [`ControlRow::kind`].
     Later,
 }
 
@@ -50,6 +55,7 @@ fn drawn(c: &ControlRow) -> Drawn {
             search: None,
             ..
         } => Drawn::Select,
+        Kind::Menu { .. } => Drawn::Popover,
         Kind::Overflow => Drawn::Overflow,
         _ => Drawn::Later,
     }
@@ -69,7 +75,7 @@ pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> E
         _ if c.press.is_some() => c.enabled(),
         Drawn::Later => false,
         Drawn::Select => ctl.enabled && ctl.groups.iter().any(|g| !g.options.is_empty()),
-        Drawn::Button | Drawn::Overflow => ctl.enabled,
+        Drawn::Button | Drawn::Overflow | Drawn::Popover => ctl.enabled,
     };
     let label = match drawn {
         Drawn::Later => c.label.clone(),
@@ -79,6 +85,11 @@ pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> E
             .and_then(|s| s.texts.first())
             .unwrap_or(&ctl.label)
             .clone(),
+        // The picks on one line, cut to the button's width.
+        Drawn::Popover => match &ctl.selected {
+            Some(s) if !s.texts.is_empty() => s.texts.join(", "),
+            _ => ctl.label.clone(),
+        },
         Drawn::Button | Drawn::Overflow => ctl.label.clone(),
     };
     let (b, hover) = look(c, drawn, label, key.clone(), t);
@@ -117,11 +128,21 @@ pub(super) fn control(c: &ControlRow, key: String, owner: Owner, t: &Theme) -> E
         return clickable(
             b,
             hover,
-            Some(move |s: &mut State| s.use_control(pane, &ts, &ctl, Choice::Press)),
+            Some(move |s: &mut State| s.use_control(Some((pane, ts.clone())), &ctl, Choice::Press)),
         )
         .press_on_return();
     }
     let ctl = ctl.clone();
+    if drawn == Drawn::Popover {
+        return clickable(
+            b,
+            hover,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.open_control_popover(Some((pane, ts.clone())), &key, &ctl, tx);
+            }),
+        )
+        .press_on_return();
+    }
     clickable(
         b,
         hover,
@@ -153,8 +174,8 @@ fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> 
             .min_w(0.0)
             .shrink()
     };
-    let select =
-        drawn == Drawn::Select || (drawn == Drawn::Later && matches!(c.kind, ControlKind::Select));
+    let select = matches!(drawn, Drawn::Select | Drawn::Popover)
+        || (drawn == Drawn::Later && matches!(c.kind, ControlKind::Select));
     let b = if drawn == Drawn::Overflow {
         base.label(label.clone())
             .size(SMALL.h, SMALL.h)
@@ -203,7 +224,12 @@ fn look(c: &ControlRow, drawn: Drawn, label: String, key: String, t: &Theme) -> 
 
 impl State {
     /// Sends `choice` of `control`, after its confirm when it has one.
-    fn use_control(&mut self, pane: super::Pane, ts: &str, control: &Control, choice: Choice) {
+    fn use_control(
+        &mut self,
+        owner: Option<(super::Pane, String)>,
+        control: &Control,
+        choice: Choice,
+    ) {
         let (Some(id), Some(stamp)) = (control.id.clone(), control.stamp) else {
             return;
         };
@@ -211,8 +237,7 @@ impl State {
         match &control.confirm {
             Some(c) => {
                 self.confirm_use = Some(PendingUse {
-                    pane,
-                    ts: ts.to_string(),
+                    owner,
                     confirm: c.clone(),
                     command,
                 });

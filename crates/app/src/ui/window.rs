@@ -286,6 +286,7 @@ fn main_window(
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(menu::view(s, t))
+            .chain(controls::popover_view(s, t))
             .chain(day_jump::calendar(s, t, dark))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))

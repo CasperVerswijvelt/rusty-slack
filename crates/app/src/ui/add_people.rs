@@ -3,10 +3,11 @@
 //! them (`Command::Invite`) and closes. It stacks on the details modal, shows at once and fades
 //! out over `Motion::SHORT`, like every modal.
 
-use super::{State, avatar, clickable::clickable, icons, modal, switcher::appear_now, theme::*};
+use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, ROW_H, TEXT_SIZE};
+use super::{State, avatar, modal, switcher::appear_now, theme::*};
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer,
-    text, text_input,
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
+    text_input,
 };
 use slack_core::{ADD_PEOPLE_LIMIT, AddPersonRow, Command, MediaKey, PersonRow, initial};
 
@@ -19,11 +20,6 @@ const MODAL_WIDTH: f32 = 520.0;
 const FIELD_MIN_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_INSET: f32 = 12.0;
-const CHIP_H: f32 = 28.0;
-const CHIP_AVATAR: f32 = 20.0;
-const ROW_H: f32 = 40.0;
-const ROW_AVATAR: f32 = 28.0;
-const TEXT_SIZE: f32 = 15.0;
 /// The height of a full dropdown, kept free under the field.
 const DROPDOWN_ROOM: f32 = ROW_H * ADD_PEOPLE_LIMIT as f32 + 2.0 * MENU_PAD;
 
@@ -298,46 +294,23 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 /// A picked person: picture, name and a remove button.
 fn chip(s: &State, c: &Chip, t: &Theme) -> El {
     let id = c.id.clone();
-    row()
-        .key(format!("add-people-chip-{}", c.id))
-        .h(CHIP_H)
-        .pl(2.0)
-        .pr(6.0)
-        .gap(6.0)
-        .radius(4.0)
-        .fill(t.tile_bg)
-        .center_y()
-        .child(avatar::tile(
-            s,
-            c.avatar.as_ref(),
-            initial(&c.name),
-            CHIP_AVATAR,
-            4.0,
-            SECONDARY_FONT,
-            (t.badge_text, t.badge_bg),
-        ))
-        .child(
-            text(c.name.clone())
-                .font(TextStyle::new(TEXT_SIZE, 600.0))
-                .color(t.text_strong),
-        )
-        .child(
-            clickable(
-                row()
-                    .key(format!("add-people-chip-remove-{}", c.id))
-                    .role("button")
-                    .label(format!("Remove {}", c.name))
-                    .help(format!("Remove {}", c.name))
-                    .size(16.0, 16.0)
-                    .radius(8.0)
-                    .center()
-                    .child(icon(&icons::CLOSE, 9.0).color(t.text_secondary)),
-                t.hover_pane,
-                Some(move |s: &mut State| s.add_people_unpick(&id)),
-            )
-            // The field keeps the focus.
-            .focusable(false),
-        )
+    let lead = avatar::tile(
+        s,
+        c.avatar.as_ref(),
+        initial(&c.name),
+        CHIP_AVATAR,
+        4.0,
+        SECONDARY_FONT,
+        (t.badge_text, t.badge_bg),
+    );
+    pick_list::chip(
+        format!("add-people-chip-{}", c.id),
+        format!("add-people-chip-remove-{}", c.id),
+        &c.name,
+        Some(lead),
+        move |s: &mut State| s.add_people_unpick(&id),
+        t,
+    )
 }
 
 /// The matches under the field.
@@ -362,16 +335,8 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .shadow(6.0, 18.0, t.modal_shadow);
     for (i, r) in rows.iter().enumerate() {
         let p = &r.person;
-        let mut line = row()
-            .key(format!("add-people-person-{}", p.id))
-            .role("option")
+        let mut line = pick_list::row_line(format!("add-people-person-{}", p.id))
             .label(p.name.clone())
-            .w_full()
-            .h(ROW_H)
-            .px(MENU_ITEM_PAD_X)
-            .gap(z(10.0))
-            .radius(MENU_ITEM_RADIUS)
-            .center_y()
             .child(avatar::tile(
                 s,
                 p.avatar.as_ref(),
@@ -403,21 +368,12 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
             );
         }
         let current = i == selected && !r.already_member;
-        if current {
-            line = line.fill(t.hover_pane);
-        }
-        let hover = if current {
-            rune::Color::TRANSPARENT
-        } else {
-            t.hover_pane
-        };
         // A member has no action: it renders disabled.
         let action = (!r.already_member).then(|| {
             let person = p.clone();
             move |s: &mut State| s.add_people_pick(&person)
         });
-        // Not focusable: a press must not take the focus from the field.
-        surface = surface.child(clickable(line, hover, action).focusable(false));
+        surface = surface.child(pick_list::option(line, current, action, t));
     }
     Some(appear_now(surface))
 }

@@ -36,6 +36,7 @@ impl State {
             self.editing = None;
             self.edit_glide = None;
             self.menu = None;
+            self.control_popover = None;
             self.picker = None;
             self.close_day_calendar();
             self.day_scroll_dropped();
@@ -147,7 +148,9 @@ impl State {
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
-        self.confirm_use.take_if(|c| gone(c.pane, &c.ts));
+        self.confirm_use
+            .take_if(|c| c.owner.as_ref().is_some_and(|(p, ts)| gone(*p, ts)));
+        self.control_popover_view_taken(next, gone);
     }
 
     /// The thread pane follows the view's thread: it opens with one and closes without. A thread
@@ -394,6 +397,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         let before_view = self.view.clone();
+        let menu_body = self.control_popover_body();
         self.refresh();
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
@@ -403,6 +407,9 @@ impl State {
         // closing the pins with the channel must not animate the whole commit.
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
         let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        // So does the body of an app control's menu.
+        let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
         // line, band and height; the same rows loading or a channel opening stay instant.
@@ -437,6 +444,7 @@ impl State {
         } else if ((always_swap || swapped) && status_fades(tx))
             || self.modal_kinds() != modals
             || list_swapped
+            || menu_swapped
             || saved.is_some()
         {
             tx.animated();

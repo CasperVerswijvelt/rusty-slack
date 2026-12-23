@@ -300,7 +300,10 @@ impl State {
 
     /// Whether a menu or modal of the app is open (D36): Esc belongs to it, not to the list.
     pub fn overlay_open(&self) -> bool {
-        self.menu.is_some() || self.picker.is_some() || self.modal_open()
+        self.menu.is_some()
+            || self.control_popover.is_some()
+            || self.picker.is_some()
+            || self.modal_open()
     }
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
