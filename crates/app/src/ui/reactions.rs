@@ -35,7 +35,12 @@ pub(super) fn custom_pixels(s: &State, e: &EmojiRef, size: f32) -> Option<Option
     if s.image_failed(key) {
         return None;
     }
-    let img = s.image_sized(key, size);
+    // A custom emoji does not play under the pointer.
+    let img = if s.settings.play_animations {
+        s.image_sized(key, size)
+    } else {
+        s.still_sized(key, size)
+    };
     if img.is_none() && s.image_has_failed(key) {
         return None;
     }

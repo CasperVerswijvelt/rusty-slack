@@ -80,6 +80,10 @@ pub fn twelve_hour_full_names(rt: &mut Runtime<State>) {
 /// Pictures folded by the setting.
 pub fn pictures_folded(rt: &mut Runtime<State>) {
     prefs_messages(rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-show-media"));
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
     rt.click("prefs-show-media");
     close(rt);
     design_images(rt);

@@ -101,7 +101,7 @@ wrapped lines under the name, and a follow-up message shows its time on hover on
 - Tests in core: `only_emoji_*` table; own set, fallback, off; tone helper table; precedence of local over account tone. App: one test that a choice in the pane changes the toolbar.
 - Scenes: emoji-only message (one, several, mixed text) light and dark.
 
-## T4 Animations [ ]
+## T4 Animations [x]
 
 - Setting `play_animations: bool` (true), switch "Automatically play animations". Off: pictures and custom emoji in messages stand on
   their first frame; a GIF in a message plays while the pointer is over it and goes back to still when it leaves. The large view plays always (the user opened it). The GIF picker plays on hover.

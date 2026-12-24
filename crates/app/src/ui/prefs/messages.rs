@@ -51,6 +51,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         radio_row(key, label, s.settings.enter == mode, pick, t)
     };
     let media = s.settings.show_media;
+    let animations = s.settings.play_animations;
     let layout = |key, label, picked: MessageLayout| {
         let pick = move |s: &mut State, tx: &mut Tx| s.set_layout(picked, tx);
         radio_row(key, label, s.settings.layout == picked, pick, t)
@@ -93,6 +94,13 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             "Show pictures and previews",
             media,
             move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx),
+            t,
+        ))
+        .child(switch_row(
+            "prefs-animations",
+            "Automatically play animations",
+            animations,
+            move |s: &mut State| s.set_play_animations(!animations),
             t,
         ))
         .child(note(

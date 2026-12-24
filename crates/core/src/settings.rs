@@ -104,6 +104,8 @@ pub struct Settings {
     pub enter: EnterKey,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
+    /// Animated pictures and custom emoji move by themselves.
+    pub play_animations: bool,
     pub layout: MessageLayout,
     /// Where a viewed conversation starts, and what viewing it marks read.
     pub on_view: OnView,
@@ -143,6 +145,7 @@ impl Default for Settings {
             names: NameForm::default(),
             enter: EnterKey::default(),
             show_media: true,
+            play_animations: true,
             layout: MessageLayout::default(),
             on_view: OnView::default(),
             confirm_mark_all: false,
@@ -197,6 +200,9 @@ impl Settings {
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
+            play_animations: field("play_animations")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.play_animations),
             layout: field("layout")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.layout),
@@ -402,6 +408,7 @@ mod tests {
             names: NameForm::Full,
             enter: EnterKey::NewLine,
             show_media: false,
+            play_animations: false,
             layout: MessageLayout::Compact,
             on_view: OnView::NewestUnread,
             confirm_mark_all: true,
@@ -573,6 +580,16 @@ mod tests {
         std::fs::write(d.join(FILE), r#"{"show_media":"no","enter":"new_line"}"#).unwrap();
         let s = Settings::load(&d);
         assert_eq!((s.show_media, s.enter), (true, EnterKey::NewLine));
+    }
+
+    #[test]
+    fn animations_play_unless_saved_off() {
+        let d = dir("animations");
+        assert!(Settings::load(&d).play_animations);
+        std::fs::write(d.join(FILE), r#"{"play_animations":false}"#).unwrap();
+        assert!(!Settings::load(&d).play_animations);
+        std::fs::write(d.join(FILE), r#"{"play_animations":0}"#).unwrap();
+        assert!(Settings::load(&d).play_animations);
     }
 
     #[test]

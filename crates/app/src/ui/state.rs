@@ -169,6 +169,8 @@ pub struct WsUi {
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
     pub(super) folds: Folds,
+    /// The picture under the pointer, which plays while animations are off.
+    pub(super) hovered_picture: Option<MediaKey>,
     /// The pane a file drag hovers: its "Upload to" tint shows.
     pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
@@ -297,6 +299,7 @@ impl WsUi {
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
+            hovered_picture: None,
             drop_hover: None,
             restored: 0,
             status_modal: None,

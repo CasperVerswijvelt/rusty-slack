@@ -556,6 +556,15 @@ impl State {
     /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
     /// `pt` 0 is the image's own size.
     pub(super) fn image_in(&self, i: usize, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.decoded_in(i, key, pt, false)
+    }
+
+    /// As [`State::image_sized`], the first frame alone.
+    pub(super) fn still_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.decoded_in(self.active, key, pt, true)
+    }
+
+    fn decoded_in(&self, i: usize, key: &MediaKey, pt: f32, still: bool) -> Option<Image> {
         let w = self.workspaces.get(i)?;
         let px = if pt > 0.0 {
             (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
@@ -565,6 +574,7 @@ impl State {
         w.media.image(
             key,
             px,
+            still,
             || w.core.media(key),
             || {
                 w.core.send(Command::LoadMedia(key.clone()));

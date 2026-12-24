@@ -69,8 +69,8 @@ fn color_of(c: Rgb) -> Color {
 
 /// A decoded image of `key` filling `w` x `h`, an empty rounded box until it is decoded.
 pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, t: &Theme) -> El {
-    let b = el().size(w, h).radius(radius);
-    match s.image(key) {
+    let b = s.plays_on_hover(el().size(w, h).radius(radius), key);
+    match s.message_image(key) {
         Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => b.fill(t.pane_bg_raised),
     }
