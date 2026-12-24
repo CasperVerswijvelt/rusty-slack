@@ -60,7 +60,7 @@ fn header(s: &State, t: &Theme) -> El {
             TextStyle::new(WORKSPACE_NAME_FONT, 700.0),
             t.sidebar_text_unread,
         ))
-        .child(icon(&icons::CHEVRON_DOWN, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
+        .child(icon(&icons::CHEVRON_DOWN_14, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
     let name = clickable(
         name,
         t.hover_sidebar,
@@ -94,7 +94,7 @@ fn manage_button(s: &State, t: &Theme) -> El {
     let mut button = header_button(MANAGE_KEY, "Manage my sidebar")
         .has_popup(rune::HasPopup::Menu)
         .a11y_selected(on)
-        .child(icon(&icons::FILTER, COMPOSE_ICON_SIZE).color(color));
+        .child(icon(&icons::FILTER_20, COMPOSE_ICON_SIZE).color(color));
     if on {
         button = button.fill(t.sidebar_selected_bg);
     } else if s.menu_is_keyed(MANAGE_MENU) {
@@ -105,13 +105,12 @@ fn manage_button(s: &State, t: &Theme) -> El {
 
 /// An icon button of a sidebar header, with its name as the tooltip.
 pub(super) fn header_button(key: &str, name: &str) -> El {
-    let size = COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD;
     row()
         .key(key.to_string())
         .role("button")
         .label(name.to_string())
         .help(name.to_string())
-        .size(size, size)
+        .size(COMPOSE_BUTTON, COMPOSE_BUTTON)
         .radius(SIDEBAR_ROW_RADIUS)
         .center()
 }
@@ -121,7 +120,7 @@ pub(super) fn compose_button(t: &Theme) -> El {
     clickable(
         header_button("sidebar-compose", "New message")
             .help_keys(tooltip::keycaps("⌘N"))
-            .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
+            .child(icon(&icons::COMPOSE_20, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),
     )
@@ -207,11 +206,11 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
 /// The item's `count` is the red badge, its `plain` count plain text.
 fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     let (slug, glyph) = match item.kind {
-        ViewKind::Unreads => ("unreads", &icons::UNREADS),
-        ViewKind::Threads => ("threads", &icons::THREADS),
-        ViewKind::Later(_) => ("later", &icons::BOOKMARK),
-        ViewKind::Scheduled => ("scheduled", &icons::CLOCK),
-        _ => ("view", &icons::HOME),
+        ViewKind::Unreads => ("unreads", &icons::UNREADS_16),
+        ViewKind::Threads => ("threads", &icons::THREADS_16),
+        ViewKind::Later(_) => ("later", &icons::BOOKMARK_16),
+        ViewKind::Scheduled => ("scheduled", &icons::CLOCK_16),
+        _ => ("view", &icons::HOME_16),
     };
     // Bold with unread, white on the selection fill while its view is open.
     let kind = item.kind;
@@ -394,7 +393,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
                 .w(GLYPH_W)
                 .center_y()
                 .pl(z(1.5))
-                .child(icon(&icons::PLUS, z(11.0)).color(t.sidebar_text)),
+                .child(icon(&icons::PLUS_14, z(11.0)).color(t.sidebar_text)),
         )
         .child(
             text("Add channels")
@@ -417,10 +416,10 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
 fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let (id, collapsed) = (sec.id.clone(), sec.collapsed);
     let glyph = match sec.kind {
-        SectionKind::Starred => &icons::STAR,
-        SectionKind::Channels => &icons::CHANNELS,
-        SectionKind::DirectMessages => &icons::DMS,
-        SectionKind::Custom | SectionKind::Apps | SectionKind::Other => &icons::FOLDER,
+        SectionKind::Starred => &icons::STAR_16,
+        SectionKind::Channels => &icons::CHANNELS_16,
+        SectionKind::DirectMessages => &icons::DMS_16,
+        SectionKind::Custom | SectionKind::Apps | SectionKind::Other => &icons::FOLDER_16,
     };
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());
@@ -469,7 +468,7 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
             t.sidebar_text,
         ))
         .children(filter.map(|_| {
-            icon(&icons::FILTER, SECTION_FILTER_SIZE)
+            icon(&icons::FILTER_16, SECTION_FILTER_SIZE)
                 .key(format!("section-filtered-{}", sec.id))
                 .color(t.sidebar_text)
                 .ml(z(6.0))
@@ -517,7 +516,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             .font(TextStyle::new(SIDEBAR_FONT, weight))
             .color(color)
             .opacity(dim),
-        ChannelKind::PrivateChannel => icon(&icons::LOCK, glyph_size).color(color).opacity(dim),
+        ChannelKind::PrivateChannel => icon(&icons::LOCK_16, glyph_size).color(color).opacity(dim),
         ChannelKind::Im | ChannelKind::Mpim => {
             let label = r.tile_label();
             let colors = if selected {
@@ -602,8 +601,8 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     }
     // Slack's pencil at the right of the row, or the microphone.
     let marker = composer_marker(r.mentions, r.has_draft, recording).map(|m| match m {
-        Marker::Draft => (&icons::PENCIL, "draft"),
-        Marker::Recording => (&icons::MIC, "recording"),
+        Marker::Draft => (&icons::PENCIL_16, "draft"),
+        Marker::Recording => (&icons::MIC_16, "recording"),
     });
     if let Some((glyph, name)) = marker {
         line = line.child(

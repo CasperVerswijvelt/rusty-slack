@@ -489,7 +489,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
             avatar::with_presence(&format!("ac-{}", r.key), picture, AVATAR, *presence, dot, t)
         }
         AcIcon::Channel { private: true } => {
-            glyph_box(icon(&icons::LOCK, CHANNEL_GLYPH).color(ink))
+            glyph_box(icon(&icons::LOCK_16, CHANNEL_GLYPH).color(ink))
         }
         AcIcon::Channel { private: false } => glyph_box(
             text("#")
@@ -497,7 +497,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
                 .color(ink),
         ),
         AcIcon::Group | AcIcon::Broadcast => {
-            glyph_box(icon(&icons::MENTION, CHANNEL_GLYPH).color(ink))
+            glyph_box(icon(&icons::MENTION_16, CHANNEL_GLYPH).color(ink))
         }
         AcIcon::Emoji { unicode, image } => match (unicode, image) {
             (Some(u), _) => glyph_box(

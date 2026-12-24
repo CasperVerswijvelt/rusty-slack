@@ -182,7 +182,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .child(modal::glyph_button(
             "form-close",
             "Cancel",
-            &icons::CLOSE,
+            &icons::CLOSE_16,
             t,
             |s| s.close_form(),
         ));

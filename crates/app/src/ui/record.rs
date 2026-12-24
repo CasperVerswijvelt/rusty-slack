@@ -233,8 +233,8 @@ fn refused(
     let card = record::card(fault);
     let kind = view.kind;
     let glyph = match kind {
-        RecordKind::Voice => &icons::MIC,
-        RecordKind::Video => &icons::VIDEO,
+        RecordKind::Voice => &icons::MIC_22,
+        RecordKind::Video => &icons::VIDEO_22,
     };
     // A video needs the microphone too.
     let asks = fault.kind().unwrap_or(kind);
@@ -291,7 +291,7 @@ fn refused(
         .radius(CLOSE_RADIUS)
         .press_on_return()
         .center()
-        .child(icon(&icons::CLOSE, CLOSE_GLYPH).color(t.text_secondary));
+        .child(icon(&icons::CLOSE_16, CLOSE_GLYPH).color(t.text_secondary));
     let dismiss = send(composer, &view.id, RecordEvent::Dismiss);
     shell
         .py(clips::CARD_INSET)
@@ -335,7 +335,7 @@ fn send(
 
 fn bin((pre, composer): (&str, &str), view: &RecordView, color: Color, hover: Color) -> El {
     let key = format!("{pre}record-discard");
-    let b = button(key, view.remove_label, &icons::TRASH, color);
+    let b = button(key, view.remove_label, &icons::TRASH_20, color);
     // Not while it is being sent.
     let action = (view.phase != RecordPhase::Sending)
         .then(|| send(composer, &view.id, RecordEvent::Discard));

@@ -94,7 +94,7 @@ pub(super) fn pinned_label(m: &MessageRow, by: &str, list: Option<Pane>, t: &The
         .pt(z(2.0))
         .gap(z(4.0))
         .center_y()
-        .child(icon(&icons::PIN, SAVED_LABEL_GLYPH).color(t.danger))
+        .child(icon(&icons::PIN_14, SAVED_LABEL_GLYPH).color(t.danger))
         .child(
             text(by.to_string())
                 .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))

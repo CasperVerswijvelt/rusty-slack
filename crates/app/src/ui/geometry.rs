@@ -73,11 +73,12 @@ pub const WORKSPACE_NAME_FONT: f32 = z(14.0);
 pub const WORKSPACE_NAME_INSET: f32 = z(13.5);
 /// "Sidebar", Channel row: text at x 101.5, 38.5 after the row start at x 63.
 pub const CHANNEL_TEXT_INSET: f32 = z(38.5);
-/// "Sidebar", First-level icon: glyph at x 70.5, 7.5 after the row start at x 63.
-pub const SIDEBAR_ICON_INSET: f32 = z(7.5);
-/// "Sidebar", First-level icon: 13 px at 100% zoom (10.5 at the shot zoom), the top group's and
-/// the section headers' icons.
-pub const SIDEBAR_ICON_SIZE: f32 = 13.0;
+/// "Sidebar", First-level icon: glyph at x 70.5, 7.5 after the row start at x 63, less the 1.75 of
+/// empty box before the ink.
+pub const SIDEBAR_ICON_INSET: f32 = z(7.5) - 1.75;
+/// "Sidebar", First-level icon: the ink is 13 px at 100% zoom (10.5 at the shot zoom), so the box
+/// is 16.5. The top group's and the section headers' icons.
+pub const SIDEBAR_ICON_SIZE: f32 = 16.5;
 /// "Sidebar", First-level icon: text at x 89, 26 after the row start (top items, section headers).
 pub const TOP_TEXT_INSET: f32 = z(26.0);
 /// "Sidebar", Divider rule: x 66 to 265, so 3 in from each side of the rows (derived: 5 above and
@@ -90,9 +91,11 @@ pub const SIDEBAR_RULE_GAP_BELOW: f32 = 11.0 - SECTION_HEADER_GAP;
 /// "Sidebar", Divider rule: 0.5 thick, drawn as the sidebar text colour at this opacity (derived:
 /// the shots' rule #dad4db is that colour at about a quarter).
 pub const SIDEBAR_RULE_OPACITY: f32 = 0.25;
-/// "Sidebar", Workspace header row: compose icon x 250.5 to 263 (12.5, so 15.5 px at 100% zoom),
-/// its right edge 5 inside the margin (x 328 at 100%); the settings icon's place is left free.
-pub const COMPOSE_ICON_SIZE: f32 = 15.5;
+/// "Sidebar", Workspace header row: compose icon x 250.5 to 263 (ink 12.5, so 15.5 px at 100%
+/// zoom in a box of 20), its right edge 5 inside the margin (x 328 at 100%).
+pub const COMPOSE_ICON_SIZE: f32 = 20.0;
+/// The square button around it.
+pub const COMPOSE_BUTTON: f32 = 29.5;
 pub const COMPOSE_PAD_R: f32 = 0.0;
 /// "Sidebar", Workspace header row: chevron x 124.5 to 130.5 (6 wide), 4 after the name (derived).
 pub const WORKSPACE_CHEVRON_SIZE: f32 = z(10.0);

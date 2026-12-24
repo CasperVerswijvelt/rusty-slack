@@ -288,7 +288,7 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
                 .radius(CARD_TILE_RADIUS)
                 .fill(t.reaction_fill)
                 .center()
-                .child(icon(&icons::FILES, CARD_ICON).color(t.text_tertiary)),
+                .child(icon(&icons::FILE_22, CARD_ICON).color(t.text_tertiary)),
         )
         .child(body)
         .child(download_button(s, m, f, t, pane))

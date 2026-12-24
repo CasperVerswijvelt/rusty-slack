@@ -87,7 +87,7 @@ fn header(s: &State, d: &DialogView, t: &Theme) -> El {
         head = head.child(modal::glyph_button(
             "app-dialog-back",
             "Back",
-            &icons::ARROW_LEFT,
+            &icons::ARROW_LEFT_16,
             t,
             move |s| s.dialog_close(key, false),
         ));
@@ -115,7 +115,7 @@ fn header(s: &State, d: &DialogView, t: &Theme) -> El {
     .child(modal::glyph_button(
         "app-dialog-x",
         "Close",
-        &icons::CLOSE,
+        &icons::CLOSE_16,
         t,
         move |s| s.dialog_close(key, true),
     ))
