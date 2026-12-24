@@ -390,18 +390,13 @@ async fn left_off_without_a_history_marks_nothing() {
     assert_eq!(sent(&r, "C1"), [T3]);
 }
 
-/// Cached rows that were all read before show none of what the mark would read.
-#[tokio::test(start_paused = true)]
-async fn left_off_does_not_count_rows_already_read() {
-    let r = start_as(OnView::LeftOff).await;
-    r.open("C1").await;
-    read(&r, "C1");
-    r.open("C3").await;
-    // The cache lacks this one: the counts of a reconnect tell of it.
+/// The cache lacks the newest message of C1: the counts of a reconnect tell of it.
+async fn counts_tell_of(r: &Run, latest: &str, c: ConversationCounts) {
+    let mentions = c.mention_count;
     *r.s.counts_payload.lock().unwrap() = Some(Counts {
         channels: vec![ConversationCounts {
-            latest: Some(T4.into()),
-            ..counts("C1", true, 0, Some(T3))
+            latest: Some(latest.into()),
+            ..c
         }],
         mpims: vec![],
         ims: vec![],
@@ -412,8 +407,70 @@ async fn left_off_does_not_count_rows_already_read() {
     })
     .unwrap();
     r.gw.send(GatewayEvent::Connected).unwrap();
-    r.until(|v| row(v, "C1").unread).await;
+    r.until(|v| row(v, "C1").unread && row(v, "C1").mentions == mentions)
+        .await;
     r.settle().await;
+}
+
+/// Some unread rows are cached, the newest are not: the mark waits for the page that has them,
+/// and a page that does not come reads nothing.
+#[tokio::test(start_paused = true)]
+async fn left_off_waits_for_the_page_with_the_newest() {
+    const T9: &str = "1700009000.000000";
+    for fails in [true, false] {
+        let r = start_as(OnView::LeftOff).await;
+        r.open("C1").await;
+        r.open("C3").await;
+        counts_tell_of(&r, T9, counts("C1", true, 7, Some(T1))).await;
+        let gate = Arc::new(Semaphore::new(0));
+        *r.s.history_gate.lock().unwrap() = Some(gate.clone());
+        *r.s.history_newest.lock().unwrap() = Some(T9.into());
+        if fails {
+            r.s.history_fail.lock().unwrap().insert("C1".into());
+        }
+        r.open("C1").await;
+        assert_eq!(r.core.view().messages.len(), 3, "the cached rows");
+        seen(&r, Some("C1"));
+        ms(3000).await;
+        assert!(r.marks().is_empty(), "waiting: {:?}", r.marks());
+        gate.add_permits(9);
+        ms(900).await;
+        assert!(r.marks().is_empty(), "{:?}", r.marks());
+        ms(3000).await;
+        if fails {
+            assert!(r.marks().is_empty(), "failed: {:?}", r.marks());
+            assert_eq!(c1(&r), (true, 7));
+        } else {
+            assert_eq!(r.core.view().messages.len(), 4);
+            assert_eq!(sent(&r, "C1"), [T9]);
+            assert_eq!(c1(&r), (false, 0));
+        }
+    }
+}
+
+/// With the newest message in the cache nothing waits for Slack's history.
+#[tokio::test(start_paused = true)]
+async fn left_off_reads_a_cached_channel_without_its_history() {
+    let r = start_as(OnView::LeftOff).await;
+    r.open("C1").await;
+    r.open("C3").await;
+    *r.s.history_gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
+    r.open("C1").await;
+    seen(&r, Some("C1"));
+    ms(900).await;
+    assert!(r.marks().is_empty(), "{:?}", r.marks());
+    ms(200).await;
+    assert_eq!(sent(&r, "C1"), [T3]);
+}
+
+/// Cached rows that were all read before show none of what the mark would read.
+#[tokio::test(start_paused = true)]
+async fn left_off_does_not_count_rows_already_read() {
+    let r = start_as(OnView::LeftOff).await;
+    r.open("C1").await;
+    read(&r, "C1");
+    r.open("C3").await;
+    counts_tell_of(&r, T4, counts("C1", true, 0, Some(T3))).await;
     r.s.history_fail.lock().unwrap().insert("C1".into());
     let gate = Arc::new(Semaphore::new(0));
     *r.s.history_gate.lock().unwrap() = Some(gate.clone());

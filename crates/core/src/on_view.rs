@@ -1,7 +1,7 @@
 //! What viewing a conversation marks read ([`OnView`]). Every mark nobody asked for passes
 //! [`Model::auto_mark_allowed`], under the lock that marks. "Where I left off" also has the
 //! open mark: a second of the opened conversation in sight reads it up to the newest message
-//! known at its opening, wherever the list stands. It starts once rows it reads are shown.
+//! known at its opening, wherever the list stands. It starts once the rows up to it are loaded.
 
 use crate::display::Display;
 use crate::emoji_names::effective_tone;
@@ -59,7 +59,7 @@ pub(crate) struct OpenMark {
     ts: String,
     /// The mentions up to it.
     mentions: u32,
-    /// Something it reads is among the rows. Until then no second runs.
+    /// The rows reach `ts`, or the latest page is in. Until then no second runs.
     shown: bool,
 }
 
@@ -115,10 +115,9 @@ impl Model {
         let channel = self.selected.clone()?;
         let ts = self.read_target(&channel, None)?;
         let mentions = self.convs.iter().find(|c| c.id == channel)?.mentions;
-        // Cached rows all read before show nothing of it.
-        let cursor = self.divider_cursor.as_deref().map(ts_num);
+        // Cached rows that end before it: the page with the rest may not come.
         let newest = self.messages.last().map(|m| ts_num(&m.ts));
-        let shown = newest.is_some_and(|n| cursor.is_none_or(|c| n > c));
+        let shown = newest.is_some_and(|n| n >= ts_num(&ts));
         self.open_mark = Some(OpenMark {
             channel,
             ts,

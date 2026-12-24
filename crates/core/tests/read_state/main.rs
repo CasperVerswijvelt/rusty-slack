@@ -46,6 +46,8 @@ struct Shared {
     history_gate: Mutex<Option<Arc<Semaphore>>>,
     /// Channels whose history fails, rate limited.
     history_fail: Mutex<HashSet<String>>,
+    /// When set, the message every history has after the fixed ones.
+    history_newest: Mutex<Option<String>>,
     /// When set, `user_boot` waits for a permit after the first boot.
     boot_gate: Mutex<Option<Arc<Semaphore>>>,
     /// The next this many boots fail, after the gate.
@@ -205,7 +207,11 @@ impl SlackSource for Fake {
         }
         Ok(HistoryPage {
             // Newest first, as Slack returns them.
-            messages: [T3, T2, T1].iter().map(|ts| msg(ts, "U1")).collect(),
+            messages: (self.s.history_newest.lock().unwrap().iter())
+                .map(String::as_str)
+                .chain([T3, T2, T1])
+                .map(|ts| msg(ts, "U1"))
+                .collect(),
             has_more: false,
             next_cursor: None,
         })
