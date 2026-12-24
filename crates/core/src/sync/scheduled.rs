@@ -1,23 +1,10 @@
 //! Scheduled messages (D21, D23): the list, scheduling, deleting, sending now, rescheduling
 //! and editing. A message is never deleted before its replacement exists, and a composer is
 //! cleared only after Slack accepted the schedule.
-//!
-//! [`Command::Schedule`]: Schedules `text` as typed for `post_at` (unix seconds; 5 minutes to 120 days ahead, D22)
-//! in `channel` or its thread. Nothing changes until Slack accepts it: then the composer's
-//! draft goes, [`ViewState::composer_cleared`] tells the app to clear it, and a toast says
-//! "Message scheduled for ..." with a "See all" action opening [`ViewKind::Scheduled`]. A
-//! refusal keeps the text and shows a toast with the reason.
-//!
-//! [`Command::Reschedule`]: Moves scheduled message `id` to `post_at`: the new one is scheduled first, the old one
-//! deleted after, so a failure never loses the message.
-//!
-//! [`Command::EditScheduled`]: Replaces scheduled message `id` with `doc` at the same time, in the same conversation
-//! and thread: the new one is scheduled first, the old one deleted after, so a failure never
-//! loses the message (a failed delete leaves both). An edit starts from
-//! [`crate::ScheduledRow::edit_doc`]. A blank `doc` does nothing.
+//! The rules of each command are on [`ScheduledCommand`].
 
 use super::serve::{Ctx, SyncError, user_message};
-use super::{Command, views};
+use super::{Command, ScheduledCommand, views};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::saved::now_secs;
@@ -31,10 +18,10 @@ use std::sync::Arc;
 /// Most `chat.scheduledMessages.list` pages one load reads.
 const PAGES: usize = 20;
 
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ScheduledCommand) {
     let ctx = ctx.clone();
     match cmd {
-        Command::Schedule {
+        ScheduledCommand::Schedule {
             channel,
             thread_ts,
             text,
@@ -48,7 +35,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 post_at,
             ));
         }
-        Command::ScheduleDoc {
+        ScheduledCommand::ScheduleDoc {
             conversation,
             thread,
             doc,
@@ -62,24 +49,23 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 post_at,
             ));
         }
-        Command::LoadScheduled => start(&ctx),
-        Command::DeleteScheduled { channel, id } => {
+        ScheduledCommand::LoadScheduled => start(&ctx),
+        ScheduledCommand::DeleteScheduled { channel, id } => {
             tokio::spawn(delete(ctx, channel, id));
         }
-        Command::SendScheduledNow { channel, id } => {
+        ScheduledCommand::SendScheduledNow { channel, id } => {
             tokio::spawn(send_now(ctx, channel, id));
         }
-        Command::Reschedule {
+        ScheduledCommand::Reschedule {
             channel,
             id,
             post_at,
         } => {
             tokio::spawn(reschedule(ctx, channel, id, post_at));
         }
-        Command::EditScheduled { id, doc } => {
+        ScheduledCommand::EditScheduled { id, doc } => {
             tokio::spawn(edit(ctx, id, doc));
         }
-        _ => {}
     }
 }
 
@@ -99,7 +85,7 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     begin(ctx, true);
 }
 
-/// The Scheduled view opened or [`Command::LoadScheduled`]: loads again; the list shown stays
+/// The Scheduled view opened or [`ScheduledCommand::LoadScheduled`]: loads again; the list shown stays
 /// meanwhile.
 pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     {

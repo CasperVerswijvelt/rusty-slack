@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ComposerCleared, Doc, composer_key};
+use slack_core::{Command, ComposerCleared, Doc, ScheduledCommand, composer_key};
 use std::sync::Arc;
 use support::{channel, count, demo_runtime_keys, has_key, info, press, settle, type_text};
 
@@ -20,7 +20,7 @@ fn schedules(rt: &Runtime<State>) -> Vec<Command> {
     rt.state
         .sent_commands()
         .iter()
-        .filter(|c| matches!(c, Command::ScheduleDoc { .. }))
+        .filter(|c| matches!(c, Command::Scheduled(ScheduledCommand::ScheduleDoc { .. })))
         .cloned()
         .collect()
 }
@@ -138,12 +138,12 @@ fn schedule_row_sends_schedule() {
     rt.click("schedule-option-0");
     let sent = schedules(&rt);
     let [
-        Command::ScheduleDoc {
+        Command::Scheduled(ScheduledCommand::ScheduleDoc {
             conversation: c,
             thread: None,
             doc,
             post_at,
-        },
+        }),
     ] = sent.as_slice()
     else {
         panic!("one ScheduleDoc, got {sent:?}");
@@ -194,12 +194,12 @@ fn custom_time_modal_schedules() {
     rt.click("schedule-save");
     let sent = schedules(&rt);
     let [
-        Command::ScheduleDoc {
+        Command::Scheduled(ScheduledCommand::ScheduleDoc {
             conversation: c,
             thread: None,
             doc,
             post_at,
-        },
+        }),
     ] = sent.as_slice()
     else {
         panic!("one ScheduleDoc, got {sent:?}");
@@ -242,7 +242,13 @@ fn remind_custom_opens_modal_and_sets_due() {
     };
     assert_eq!((c, t), (&channel(&rt), &ts));
     assert!(*due > unix_now());
-    assert_eq!(count(&rt, |c| matches!(c, Command::ScheduleDoc { .. })), 0);
+    assert_eq!(
+        count(&rt, |c| matches!(
+            c,
+            Command::Scheduled(ScheduledCommand::ScheduleDoc { .. })
+        )),
+        0
+    );
     settle(&mut rt);
     assert!(!has_key(&rt, "schedule-modal"));
 }

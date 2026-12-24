@@ -156,6 +156,8 @@ pub(crate) struct Model {
     pub layout: SidebarLayout,
     /// What the layout's filters come from.
     pub(crate) filters: crate::sync::FilterChoices,
+    /// The DMs and Activity lists' filters.
+    pub(crate) side_choices: crate::views::SideChoices,
     /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.
     pub sort_gen: u64,
     /// The shown toast (P1).

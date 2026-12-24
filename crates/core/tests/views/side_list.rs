@@ -110,7 +110,7 @@ async fn closing_a_search_over_a_side_list_adds_no_entry() {
     for kind in [
         ViewKind::Dms,
         ViewKind::Activity(ActivityFilter::All),
-        ViewKind::Later,
+        ViewKind::Later(LaterTab::InProgress),
     ] {
         let r = start().await;
         r.open("C2").await;

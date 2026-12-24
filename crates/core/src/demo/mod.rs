@@ -51,6 +51,23 @@ pub fn set_latency(d: Duration) {
     LATENCY_MS.store(d.as_millis() as u64, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Older Activity pages the demo has after its first. Zero outside tests.
+#[cfg(feature = "test-support")]
+static OLDER_ACTIVITY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Gives the demo's Activity `pages` older pages. The last one ends with an unread item.
+#[cfg(feature = "test-support")]
+pub fn set_older_activity(pages: usize) {
+    OLDER_ACTIVITY.store(pages, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn older_activity() -> usize {
+    #[cfg(feature = "test-support")]
+    return OLDER_ACTIVITY.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(feature = "test-support"))]
+    0
+}
+
 /// Waits the test latency; nothing without `test-support`.
 async fn lag() {
     #[cfg(feature = "test-support")]

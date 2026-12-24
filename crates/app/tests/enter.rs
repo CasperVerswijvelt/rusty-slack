@@ -5,7 +5,8 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
-    Command, Doc, ScheduledRow, ScheduledView, ViewBody, ViewData, ViewKind, ViewStatus,
+    Command, Doc, ScheduledCommand, ScheduledRow, ScheduledView, ViewBody, ViewData, ViewKind,
+    ViewStatus,
 };
 use std::sync::Arc;
 use support::{
@@ -40,7 +41,7 @@ fn sends(rt: &Runtime<State>) -> usize {
             Command::SendDoc { .. }
                 | Command::OpenDmAndSendDoc { .. }
                 | Command::EditDoc { .. }
-                | Command::EditScheduled { .. }
+                | Command::Scheduled(ScheduledCommand::EditScheduled { .. })
         )
     })
 }

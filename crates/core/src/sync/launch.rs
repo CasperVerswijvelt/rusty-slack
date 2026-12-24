@@ -641,5 +641,6 @@ fn load_cache(store: &Store) -> Model {
     m.closed = ClosedDms::load(store);
     m.layout.collapsed = store.collapsed().unwrap_or_default().into_iter().collect();
     super::sidebar_filter::load(store, &mut m);
+    super::side_choices::load(store, &mut m);
     m
 }

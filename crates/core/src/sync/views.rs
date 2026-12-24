@@ -123,7 +123,7 @@ fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) {
         ViewKind::Threads => start_threads(ctx),
         ViewKind::Dms => start_previews(ctx),
         ViewKind::Activity(filter) => super::activity::start(ctx, filter),
-        ViewKind::Later => super::later::start(ctx),
+        ViewKind::Later(tab) => super::later::start(ctx, tab),
         ViewKind::Files => super::files::start(ctx),
         ViewKind::Scheduled => super::scheduled::start(ctx),
         ViewKind::Home => {}

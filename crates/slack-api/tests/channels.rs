@@ -4,7 +4,7 @@
 mod common;
 
 use common::{client, field, form, ok_body, ok_json, requests, slack_error};
-use slack_api::{Error, SavedUpdate};
+use slack_api::{Error, SavedFilter, SavedUpdate};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -21,7 +21,7 @@ async fn saved_list_parses_and_pages() {
     mount(&server, "saved.list", ok_json("saved_page1.json")).await;
     let c = client(&server);
 
-    let page = c.saved_list(None).await.unwrap();
+    let page = c.saved_list(SavedFilter::Saved, None).await.unwrap();
     // The item without an id is dropped.
     assert_eq!(page.items.len(), 2);
     assert_eq!(page.next_cursor.as_deref(), Some("sv2"));
@@ -50,11 +50,21 @@ async fn saved_list_parses_and_pages() {
 
     server.reset().await;
     mount(&server, "saved.list", ok_json("saved_page2.json")).await;
-    let last = c.saved_list(Some("sv2")).await.unwrap();
+    let last = c.saved_list(SavedFilter::Saved, Some("sv2")).await.unwrap();
     assert_eq!(last.items.len(), 1);
     assert_eq!(last.next_cursor, None);
     let sent = requests(&server, "saved.list").await;
     assert_eq!(field(&sent[0], "cursor").as_deref(), Some("sv2"));
+
+    for (filter, value) in [
+        (SavedFilter::Completed, "completed"),
+        (SavedFilter::Archived, "archived"),
+    ] {
+        c.saved_list(filter, None).await.unwrap();
+        let sent = requests(&server, "saved.list").await;
+        let last = sent.last().unwrap();
+        assert_eq!(field(last, "filter").as_deref(), Some(value));
+    }
 }
 
 #[tokio::test]

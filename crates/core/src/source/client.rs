@@ -220,8 +220,12 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<HashMap<String, Vec<Message>>>> + Send {
         Client::messages_list(self, ids)
     }
-    fn saved_list(&self, cursor: Option<&str>) -> impl Future<Output = Result<SavedPage>> + Send {
-        Client::saved_list(self, cursor)
+    fn saved_list(
+        &self,
+        filter: SavedFilter,
+        cursor: Option<&str>,
+    ) -> impl Future<Output = Result<SavedPage>> + Send {
+        Client::saved_list(self, filter, cursor)
     }
     fn saved_add(
         &self,

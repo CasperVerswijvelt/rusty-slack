@@ -104,7 +104,7 @@ fn manage_button(s: &State, t: &Theme) -> El {
 }
 
 /// An icon button of a sidebar header, with its name as the tooltip.
-fn header_button(key: &str, name: &str) -> El {
+pub(super) fn header_button(key: &str, name: &str) -> El {
     let size = COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD;
     row()
         .key(key.to_string())
@@ -209,7 +209,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     let (slug, glyph) = match item.kind {
         ViewKind::Unreads => ("unreads", &icons::UNREADS),
         ViewKind::Threads => ("threads", &icons::THREADS),
-        ViewKind::Later => ("later", &icons::BOOKMARK),
+        ViewKind::Later(_) => ("later", &icons::BOOKMARK),
         ViewKind::Scheduled => ("scheduled", &icons::CLOCK),
         _ => ("view", &icons::HOME),
     };

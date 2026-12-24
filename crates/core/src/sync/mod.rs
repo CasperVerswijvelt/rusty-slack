@@ -36,7 +36,9 @@ mod read_marks;
 mod recording;
 mod reread;
 mod scheduled;
+mod scheduled_command;
 mod sections;
+mod side_choices;
 mod sidebar_filter;
 pub(crate) use sidebar_filter::FilterChoices;
 mod serve;
@@ -86,6 +88,7 @@ pub(crate) use posted::file_event;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
+pub use scheduled_command::ScheduledCommand;
 pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section, starred,
 };
@@ -339,7 +342,7 @@ pub struct ViewState {
     pub scheduled_count: usize,
     /// Scheduled messages in the selected conversation.
     pub scheduled_in_channel: usize,
-    /// The last [`Command::Schedule`] that succeeded: the app clears that composer once per
+    /// The last [`ScheduledCommand::Schedule`] that succeeded: the app clears that composer once per
     /// new `seq`.
     pub composer_cleared: Option<crate::scheduled::ComposerCleared>,
     /// Lines only you see in the open conversation, oldest first: command replies and

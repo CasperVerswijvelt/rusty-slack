@@ -334,6 +334,13 @@ pub struct State {
     pub(super) confirm_sign_out: Option<String>,
     /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
     pub(super) hold: super::sidebar_hold::Hold,
+    /// The same for the DMs and Activity lists (`views/side_hold.rs`).
+    pub(super) side_hold: super::views::SideHold,
+    /// What "Find a DM" filters by; it clears when the list closes.
+    pub(super) dm_query: TextEdit,
+    /// A side list's Unreads switch as just pressed, until core's answer lands: the knob
+    /// moves with the press.
+    pub(super) side_flip: Option<bool>,
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
     pub(super) sidebar: PaneState,
@@ -541,6 +548,9 @@ impl State {
             recent_open: false,
             confirm_sign_out: None,
             hold: Default::default(),
+            side_hold: Default::default(),
+            dm_query: super::search::single_line(),
+            side_flip: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
             card_w: 0.0,

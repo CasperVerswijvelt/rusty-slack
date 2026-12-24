@@ -4,8 +4,11 @@
 
 mod build;
 mod data;
+mod side_lists;
 mod state;
 
 pub(crate) use build::dm_time_label;
 pub use data::*;
+pub(crate) use side_lists::SideChoices;
+pub use side_lists::{ActivityKinds, DmList, SideChoice, SideEmpty, Visible, name_matches};
 pub(crate) use state::{Group, UNREAD_GROUPS, UNREAD_MESSAGES, Views, thread_entry};

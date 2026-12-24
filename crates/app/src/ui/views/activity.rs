@@ -5,12 +5,14 @@
 //! per page).
 
 use super::side::{self, Line};
+use super::side_controls;
+use super::side_hold::{ACTIVITY, fold_key};
 use super::{State, footer_line, not_ready};
-use crate::ui::{avatar, clickable::clickable, icons, reactions, theme::*};
-use rune::{Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, row, text};
+use crate::ui::{avatar, icons, reactions, theme::*};
+use rune::{El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, text};
 use slack_core::{
-    ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, ViewData, ViewKind,
-    emoji_ref, initial,
+    ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, SideEmpty, ViewData,
+    ViewKind, emoji_ref, initial,
 };
 use std::borrow::Cow;
 
@@ -25,72 +27,14 @@ fn item_key(key: &str) -> String {
     format!("activity-item-{key}")
 }
 
-/// The filter tabs under the header, compact to fit the card: the shown one is underlined and
-/// bold.
+/// The filter tabs under the header.
 pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
-    let tabs = TABS.iter().map(|&(slug, label, filter)| {
-        let selected = filter == shown;
-        let ink = if selected {
-            t.sidebar_text_unread
-        } else {
-            t.sidebar_text
-        };
-        let mut tab = col()
-            .key(format!("activity-tab-{slug}"))
-            .role("tab")
-            .label(label)
-            .h_full()
-            .px(SIDE_TAB_PAD_X)
-            .items_center()
-            .child(
-                row().grow(1.0).center().child(
-                    text(label)
-                        .font(TextStyle::new(
-                            SIDE_TAB_FONT,
-                            if selected { 700.0 } else { 400.0 },
-                        ))
-                        .color(ink),
-                ),
-            )
-            .child(el().w_full().h(SIDE_TAB_UNDERLINE).fill(if selected {
-                t.sidebar_text_unread
-            } else {
-                Color::TRANSPARENT
-            }));
-        // The shown tab is the current place: nothing to press, and not dimmed like a disabled
-        // control (as the rail's selected item).
-        if selected {
-            return tab;
-        }
-        tab = clickable(
-            tab,
-            t.hover_sidebar,
-            Some(move |s: &mut State| {
-                s.open_view(ViewKind::Activity(filter));
-            }),
-        );
-        tab
-    });
-    col()
-        .w_full()
-        .child(
-            row()
-                .key("activity-tabs")
-                .w_full()
-                .h(SIDE_TABS_H)
-                .px(SIDE_ROW_PAD_X - SIDE_TAB_PAD_X)
-                .children(tabs),
-        )
-        .child(
-            el().w_full()
-                .h(HAIRLINE)
-                .fill(t.sidebar_text)
-                .opacity(SIDEBAR_RULE_OPACITY),
-        )
+    let tabs = TABS.map(|(slug, label, f)| (slug, label, ViewKind::Activity(f)));
+    side::tabs("activity", &tabs, ViewKind::Activity(shown), t)
 }
 
 /// The list and its id: another id fades through.
-pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
     let ViewKind::Activity(filter) = data.kind else {
         return side::not_listed(Some(&data.state), "", data.kind, t);
     };
@@ -102,8 +46,19 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    // The items, then a line while the next page loads.
-    let n = list.items.len() + usize::from(list.loading_more);
+    let visible = s.side_drawn(ACTIVITY, |keep| list.visible(keep));
+    if let Some(why) = visible.empty {
+        // The core is paging for items the filters leave in.
+        if list.loading_more {
+            return ("loading", side::loading(&t));
+        }
+        return ("list", nothing(list, filter, why, &t));
+    }
+    let shown: std::rc::Rc<[usize]> = visible.rows.into();
+    let keys = shown.clone();
+    let cursor = s.side_ui.keyed.then(|| s.focused_key()).flatten();
+    // The items, then a line while the next page loads or a row that asks for it.
+    let n = shown.len() + usize::from(list.loading_more || list.offers_older());
     let rows = col()
         .key("activity-rows")
         .w_full()
@@ -113,29 +68,59 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
         .virtual_rows(
             n,
             SIDE_ROW_TALL_H,
-            |s: &State, i| {
-                let key = s.activity_list().map(|l| match l.items.get(i) {
-                    Some(it) => item_key(&it.key),
-                    None => "activity-more".to_string(),
-                });
+            move |s: &State, n| {
+                let key =
+                    s.activity_list()
+                        .map(|l| match keys.get(n).and_then(|&i| l.items.get(i)) {
+                            Some(it) => fold_key(ACTIVITY, &it.key),
+                            None if l.offers_older() => "activity-older".to_string(),
+                            None => "activity-more".to_string(),
+                        });
                 Cow::Owned(key.unwrap_or_default())
             },
-            move |s: &State, i| {
+            move |s: &State, n| {
                 let Some(list) = s.activity_list() else {
                     return el();
                 };
-                match list.items.get(i) {
-                    Some(item) => line(
-                        s,
-                        item,
-                        s.side_ui.keyed && s.focused_item(list) == Some(i),
-                        &t,
-                    ),
+                match shown.get(n).and_then(|&i| list.items.get(i)) {
+                    Some(item) => {
+                        let focused = cursor.as_ref() == Some(&item.key);
+                        let row = line(s, item, focused, &t);
+                        s.side_fold(ACTIVITY, &item.key, item.out_of_sight, row)
+                    }
+                    None if list.offers_older() => side_controls::older_row(&t),
                     None => footer_line("activity-more-line".into(), "Loading more", &t),
                 }
             },
         );
     ("list", side::scroll("side-list").child(rows))
+}
+
+/// No item to draw: the Unreads switch first, else the kinds menu.
+fn nothing(list: &ActivityList, filter: ActivityFilter, why: SideEmpty, t: &Theme) -> El {
+    let older = list.offers_older().then(|| side_controls::older_row(t));
+    let kinds = why == SideEmpty::Kinds;
+    let line = match filter {
+        _ if kinds => "Nothing of the chosen kinds",
+        _ if why == SideEmpty::UnreadsOfKinds => "No unread activity of the chosen kinds",
+        ActivityFilter::All => "No unread activity",
+        ActivityFilter::Mentions => "No unread mentions",
+        ActivityFilter::Threads => "No unread thread replies",
+        ActivityFilter::Reactions => "No unread reactions",
+    };
+    let clear = move |s: &mut State| {
+        if kinds {
+            s.show_all_kinds();
+        } else {
+            s.set_side_unreads(false, false);
+        }
+    };
+    let button = if kinds {
+        "Show all kinds"
+    } else {
+        "Show read activity too"
+    };
+    side_controls::filtered(line.to_string(), button, clear, older, t)
 }
 
 fn empty_line(filter: ActivityFilter) -> &'static str {
@@ -191,6 +176,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             focused,
         },
         move |s: &mut State| {
+            s.side_hold.by_keys = false;
             s.focus_activity(&key);
             s.command(Command::OpenActivityItem { key: key.clone() });
         },
@@ -240,30 +226,51 @@ fn unread_dot(item: &ActivityItem, t: &Theme) -> Option<El> {
 
 impl State {
     /// The shown Activity list.
-    fn activity_list(&self) -> Option<&ActivityList> {
+    pub(super) fn activity_list(&self) -> Option<&ActivityList> {
         self.view.side.as_ref().and_then(|d| d.activity())
     }
 
-    /// The focused item: its key while it is there, else the one now at its index.
-    fn focused_item(&self, list: &ActivityList) -> Option<usize> {
+    /// The items the cursor moves over, as indices: those in sight and those held.
+    fn cursor_rows(&self, list: &ActivityList) -> Vec<usize> {
+        list.visible(&self.side_hold.held).rows
+    }
+
+    /// The focused item's place in `rows`: by its key while it is there, else the one now at its
+    /// place.
+    fn focused_item(&self, list: &ActivityList, rows: &[usize]) -> Option<usize> {
         let at = self
             .side_ui
             .focus_id
             .as_ref()
-            .and_then(|id| list.items.iter().position(|i| i.key == *id))
+            .and_then(|id| rows.iter().position(|&i| list.items[i].key == *id))
             .unwrap_or(self.side_ui.focus_idx);
-        (!list.items.is_empty()).then(|| at.min(list.items.len() - 1))
+        (!rows.is_empty()).then(|| at.min(rows.len() - 1))
+    }
+
+    fn focused_key(&self) -> Option<String> {
+        let list = self.activity_list()?;
+        let rows = self.cursor_rows(list);
+        let at = self.focused_item(list, &rows)?;
+        Some(list.items[rows[at]].key.clone())
+    }
+
+    /// The item a key moved the cursor to, which holds its row.
+    pub(super) fn cursor_key(&self) -> Option<String> {
+        (self.side_ui.keyed && self.side_hold.by_keys)
+            .then(|| self.focused_key())
+            .flatten()
     }
 
     fn focus_activity(&mut self, key: &str) {
-        let Some(i) = self
-            .activity_list()
-            .and_then(|l| l.items.iter().position(|i| i.key == key))
-        else {
+        let Some(list) = self.activity_list() else {
+            return;
+        };
+        let rows = self.cursor_rows(list);
+        let Some(at) = rows.iter().position(|&i| list.items[i].key == key) else {
             return;
         };
         self.side_ui.focus_id = Some(key.to_string());
-        self.side_ui.focus_idx = i;
+        self.side_ui.focus_idx = at;
     }
 
     /// Keys of the Activity list: Up and Down, R, C and Enter. None acts while a field has the
@@ -275,14 +282,12 @@ impl State {
         let Some(list) = self.activity_list() else {
             return false;
         };
-        let Some(at) = self.focused_item(list) else {
+        let rows = self.cursor_rows(list);
+        let Some(at) = self.focused_item(list, &rows) else {
             return false;
         };
-        let (key, unread, last) = (
-            list.items[at].key.clone(),
-            list.items[at].unread,
-            list.items.len() - 1,
-        );
+        let item = &list.items[rows[at]];
+        let (key, unread) = (item.key.clone(), item.unread);
         let letter = match &ev.key {
             Key::Text(t) => t.to_lowercase(),
             _ => String::new(),
@@ -290,20 +295,28 @@ impl State {
         match (&ev.key, letter.as_str()) {
             (Key::Up | Key::Down, _) => {
                 let to = if ev.key == Key::Down {
-                    (at + 1).min(last)
+                    (at + 1).min(rows.len() - 1)
                 } else {
                     at.saturating_sub(1)
                 };
-                let target = self.activity_list().map(|l| l.items[to].key.clone());
-                if let Some(target) = target {
-                    self.focus_activity(&target);
-                    tx.scroll_into_view(item_key(&target));
-                }
+                let target = list.items[rows[to]].key.clone();
+                self.move_cursor(&target);
+                // The row it left may go, which moves the places.
+                self.release_side_hold(tx);
+                self.focus_activity(&target);
+                tx.scroll_into_view(fold_key(ACTIVITY, &target));
             }
-            (Key::Enter, _) => self.command(Command::OpenActivityItem { key }),
-            (_, "r") => self.command(Command::ActivityMarkRead { key, read: unread }),
+            (Key::Enter, _) => {
+                self.move_cursor(&key);
+                self.command(Command::OpenActivityItem { key });
+            }
+            (_, "r") => {
+                self.move_cursor(&key);
+                self.command(Command::ActivityMarkRead { key, read: unread });
+            }
             (_, "c") => {
                 // The next item takes the focus.
+                self.side_hold.by_keys = true;
                 self.side_ui.focus_id = None;
                 self.side_ui.focus_idx = at;
                 self.command(Command::ActivityClear { key });
@@ -313,12 +326,23 @@ impl State {
         true
     }
 
+    /// A key puts the cursor on item `key`.
+    fn move_cursor(&mut self, key: &str) {
+        self.side_ui.keyed = true;
+        self.side_hold.by_keys = true;
+        self.focus_activity(key);
+    }
+
     /// Asks for the next Activity page when the end shows and one is waiting: once per page.
     pub(super) fn activity_page_if_needed(&mut self) {
         let Some(list) = self.activity_list() else {
             return;
         };
         let items = list.items.len();
+        // While a filter hides items the older pages are the core's to load.
+        if list.filtered() {
+            return;
+        }
         if self.side_ui.at_end
             && list.has_more
             && !list.loading_more

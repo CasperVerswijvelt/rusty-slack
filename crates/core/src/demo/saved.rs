@@ -4,12 +4,10 @@
 use crate::view::ts_num;
 use chrono::{Duration, NaiveTime, TimeZone};
 use chrono_tz::Tz;
-use slack_api::{File, FileEntry, FilesPage, SavedItem, SavedPage, SavedUpdate};
+use slack_api::{File, FileEntry, FilesPage, SavedFilter, SavedItem, SavedPage, SavedUpdate};
 use slack_store::{ConversationKind, FileRecord, MessageRecord, Store};
 use std::sync::Mutex;
 
-/// Saved messages the demo starts with.
-const SAVED: usize = 3;
 /// Files of each family (images, documents) the Files view lists.
 const FILES_EACH: usize = 4;
 
@@ -60,7 +58,8 @@ fn tomorrow_nine(tz: Tz) -> i64 {
 
 impl DemoSaved {
     /// Runs `f` on the list, made on first use: the newest three messages by others, one
-    /// overdue by 2 hours, one due tomorrow at 9:00, one without a reminder.
+    /// overdue by 2 hours, one due tomorrow at 9:00, one without a reminder; then one
+    /// completed and one archived.
     fn with<T>(
         &self,
         store: &Store,
@@ -72,20 +71,36 @@ impl DemoSaved {
         if items.is_none() {
             let t = now();
             let dues = [Some(t - 2 * 3600), Some(tomorrow_nine(tz)), None];
-            let list = channel_messages(store, me)?
+            let mut list: Vec<_> = channel_messages(store, me)?
                 .iter()
-                .take(SAVED)
-                .zip(dues)
+                .zip(dues.into_iter().chain([None, None]))
                 .enumerate()
                 .map(|(n, (m, due))| item(&m.channel, &m.ts, t - 86_400 * (n as i64 + 1), due))
                 .collect();
+            if let Some(i) = list.get_mut(3) {
+                i.date_completed = Some(t - 3600);
+            }
+            if let Some(i) = list.get_mut(4) {
+                i.is_archived = true;
+            }
             *items = Some(list);
         }
         Ok(f(items.as_mut().unwrap()))
     }
 
-    pub fn list(&self, store: &Store, me: &str, tz: Tz) -> slack_store::Result<SavedPage> {
-        let items = self.with(store, me, tz, |l| l.clone())?;
+    pub fn list(
+        &self,
+        store: &Store,
+        me: &str,
+        tz: Tz,
+        filter: SavedFilter,
+    ) -> slack_store::Result<SavedPage> {
+        let mut items = self.with(store, me, tz, |l| l.clone())?;
+        items.retain(|i| match filter {
+            SavedFilter::Saved => !i.is_archived && i.date_completed.is_none(),
+            SavedFilter::Completed => !i.is_archived && i.date_completed.is_some(),
+            SavedFilter::Archived => i.is_archived,
+        });
         Ok(SavedPage {
             items,
             next_cursor: None,

@@ -947,6 +947,19 @@ presence. It changes what others see of him. Keep the official client open besid
 **Probe.** What the web client sends is still unknown: the list is "What a probe must record" in
 docs/reference/slack-web-api.md under "Away, status and pause".
 
+## Side lists (pending)
+
+Tracked in #133. Nothing here has run, and `slack-live` is not widened for it. The request of an archive and an
+unarchive comes from the official client. A probe must record:
+
+- `saved.list` with `filter=completed` and `filter=archived`: which items come back, `state`,
+  `todo_state`, `is_archived`, `date_completed` and the keys of `counts`.
+- Whether `filter=saved` returns completed items.
+- From the official client: the request of Archive and Unarchive on a Later item (method, `mark`
+  or other field, value), and whether `mark=uncompleted` brings an archived item back.
+- `activity.feed` with `unread_only`: accepted, and paging with it.
+- The `saved_*` event shapes when an item changes state in another client.
+
 ## Voice recording
 
 Casper's check of the real microphone in rusty-slack itself, without `slack-live`.

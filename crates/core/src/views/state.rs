@@ -1,6 +1,6 @@
 //! Views state in the model: loaded groups, threads, previews and the build cache key.
 
-use super::{ViewData, ViewKind, ViewStatus};
+use super::{SideChoices, ViewData, ViewKind, ViewStatus};
 use crate::rows::Messages;
 use crate::view::{ChannelKind, ts_num};
 use slack_api::{Presence, ThreadCounts};
@@ -125,6 +125,10 @@ pub(super) struct BuildKey {
     pub(super) tz: chrono_tz::Tz,
     /// The DMs view only: each DM's (id, unread, mentions, latest, presence).
     pub(super) dms: Vec<DmKey>,
+    /// The DMs view with Unreads on only: the open conversation, which stays in sight.
+    pub(super) open: Option<String>,
+    /// The DMs and Activity lists' filters.
+    pub(super) choices: SideChoices,
     /// Side lists only: the minute, for their time and due labels.
     pub(super) minute: i64,
     /// Rows show the saved state.

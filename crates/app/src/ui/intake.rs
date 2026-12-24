@@ -24,6 +24,7 @@ impl State {
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
     pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
         self.hold_view_taken(&view);
+        self.side_hold_taken(&view);
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.drop_app_popups();
@@ -458,6 +459,7 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.folds.seq();
         let held = self.hold.rows.clone();
+        let side_held = self.side_held();
         self.refresh();
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
@@ -465,6 +467,7 @@ impl State {
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);
+        self.fold_side_rows(&before_view, &side_held, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;

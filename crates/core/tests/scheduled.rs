@@ -288,12 +288,12 @@ fn scheduled(id: &str, channel: &str, in_secs: i64, text: &str) -> ScheduledMess
 }
 
 fn schedule(channel: &str, thread_ts: Option<&str>, text: &str, post_at: i64) -> Command {
-    Command::Schedule {
+    Command::Scheduled(ScheduledCommand::Schedule {
         channel: channel.into(),
         thread_ts: thread_ts.map(Into::into),
         text: text.into(),
         post_at,
-    }
+    })
 }
 
 /// The scheduled calls so far, without list reads.
@@ -397,11 +397,11 @@ async fn reschedule_schedules_before_deleting() {
     let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
     let post_at = tomorrow_nine();
-    r.send(Command::Reschedule {
+    r.send(Command::Scheduled(ScheduledCommand::Reschedule {
         channel: "C1".into(),
         id: "Qold".into(),
         post_at,
-    });
+    }));
     let v = r
         .until(|v| {
             v.toast
@@ -422,11 +422,11 @@ async fn reschedule_schedules_before_deleting() {
     *s.sched_error.lock().unwrap() = Some("time_too_far");
     let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
-    r.send(Command::Reschedule {
+    r.send(Command::Scheduled(ScheduledCommand::Reschedule {
         channel: "C1".into(),
         id: "Qold".into(),
         post_at,
-    });
+    }));
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
@@ -444,10 +444,10 @@ async fn send_now_posts_before_deleting() {
     let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
     // The post fails (the fake's default): nothing is deleted, the schedule stays.
-    r.send(Command::SendScheduledNow {
+    r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qa".into(),
-    });
+    }));
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
@@ -459,10 +459,10 @@ async fn send_now_posts_before_deleting() {
     assert!(v.composer_restores.is_empty());
     // A good post sends the scheduled text, then deletes.
     r.s.post_ok.store(true, Ordering::SeqCst);
-    r.send(Command::SendScheduledNow {
+    r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qa".into(),
-    });
+    }));
     r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "Message sent"))
         .await;
     assert_eq!(writes(&r), ["delete Qa"]);
@@ -475,10 +475,10 @@ async fn send_now_posts_before_deleting() {
     s.post_ok.store(true, Ordering::SeqCst);
     let r = start_known(s).await;
     r.until(|v| v.scheduled_count == 1).await;
-    r.send(Command::SendScheduledNow {
+    r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qa".into(),
-    });
+    }));
     let v = r.until(|v| v.toast.is_some()).await;
     assert!(v.toast.as_ref().unwrap().text.starts_with("Sent, but"));
     assert_eq!(r.s.posts.lock().unwrap().len(), 1);
@@ -539,10 +539,10 @@ async fn scheduled_list_pages_and_counts_per_channel() {
             .any(|s| matches!(s, Span::Text { text, style } if text == "bold" && style.bold))
     );
     // Delete: the counts follow.
-    r.send(Command::DeleteScheduled {
+    r.send(Command::Scheduled(ScheduledCommand::DeleteScheduled {
         channel: "C1".into(),
         id: "Q4".into(),
-    });
+    }));
     let v = r.until(|v| v.scheduled_count == 4).await;
     assert_eq!(writes(&r), ["delete Q4"]);
     assert_eq!(v.view.as_ref().unwrap().scheduled().unwrap().rows.len(), 4);
@@ -593,11 +593,11 @@ async fn scheduled_reply_keeps_thread_after_reload() {
     *s.scheduled.lock().unwrap() = listed.clone();
     let r = start_with(s, slack_store::Store::open(&path).unwrap()).await;
     r.until(|v| v.scheduled_count == 1).await;
-    r.send(Command::Reschedule {
+    r.send(Command::Scheduled(ScheduledCommand::Reschedule {
         channel: "C1".into(),
         id: listed[0].id.clone(),
         post_at: tomorrow_nine() + 3600,
-    });
+    }));
     r.until(|v| {
         v.toast
             .as_ref()
@@ -623,17 +623,17 @@ async fn thread_after_lagging_list(lag_secs: i64) -> Result<Option<String>, Stri
     r.settle().await;
     let listed = std::mem::take(&mut *r.s.scheduled.lock().unwrap());
     slack_core::status::advance_test_clock(lag_secs);
-    r.send(Command::LoadScheduled);
+    r.send(Command::Scheduled(ScheduledCommand::LoadScheduled));
     r.until(|v| v.scheduled_count == 0).await;
     r.settle().await;
     *r.s.scheduled.lock().unwrap() = listed.clone();
-    r.send(Command::LoadScheduled);
+    r.send(Command::Scheduled(ScheduledCommand::LoadScheduled));
     r.until(|v| v.scheduled_count == 1).await;
-    r.send(Command::Reschedule {
+    r.send(Command::Scheduled(ScheduledCommand::Reschedule {
         channel: "C1".into(),
         id: listed[0].id.clone(),
         post_at: tomorrow_nine() + 3600,
-    });
+    }));
     let v = r
         .until(|v| {
             v.toast.as_ref().is_some_and(|t| {
@@ -674,11 +674,11 @@ async fn scheduled_reschedule_without_thread_info_refuses() {
     s.post_ok.store(true, Ordering::SeqCst);
     let r = start(s).await;
     r.until(|v| v.scheduled_count == 1).await;
-    r.send(Command::Reschedule {
+    r.send(Command::Scheduled(ScheduledCommand::Reschedule {
         channel: "C1".into(),
         id: "Qold".into(),
         post_at: tomorrow_nine(),
-    });
+    }));
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
@@ -688,10 +688,10 @@ async fn scheduled_reschedule_without_thread_info_refuses() {
     r.send(Command::ShowToast { text: "x".into() });
     r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "x"))
         .await;
-    r.send(Command::SendScheduledNow {
+    r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qold".into(),
-    });
+    }));
     let v = r
         .until(|v| v.toast.as_ref().is_some_and(|t| t.text != "x"))
         .await;

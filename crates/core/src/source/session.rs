@@ -217,8 +217,8 @@ impl SlackSource for SessionClient {
     ) -> Result<HashMap<String, Vec<Message>>> {
         self.client().messages_list(ids).await
     }
-    async fn saved_list(&self, cursor: Option<&str>) -> Result<SavedPage> {
-        self.client().saved_list(cursor).await
+    async fn saved_list(&self, filter: SavedFilter, cursor: Option<&str>) -> Result<SavedPage> {
+        self.client().saved_list(filter, cursor).await
     }
     async fn saved_add(&self, channel: &str, ts: &str, due: Option<i64>) -> Result<SavedItem> {
         self.client().saved_add(channel, ts, due).await
