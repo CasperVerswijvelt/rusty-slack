@@ -209,19 +209,6 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
     start(m, tab, 1)
 }
 
-/// [`begin`] for [`crate::Command::Search`].
-fn submit(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> {
-    // Also the retry of a failed first page: only [`press`] keeps what names meant.
-    let open = m
-        .search
-        .as_mut()
-        .filter(|s| s.query == query && s.tab == tab);
-    if let Some(s) = open.filter(|_| page == 1) {
-        s.pins.clear();
-    }
-    begin(m, query, tab, page)
-}
-
 /// Marks page `page` of `tab` as loading.
 fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
     pin_names(m);
@@ -348,7 +335,7 @@ pub(crate) fn search<S: SlackSource + 'static>(
         // What a name means is settled at page 1: the cached people count too.
         load_known(ctx);
     }
-    let load = submit(&mut ctx.model.lock().unwrap(), &query, tab, page);
+    let load = begin(&mut ctx.model.lock().unwrap(), &query, tab, page);
     if page == 1 && load.is_some() && !query.trim().is_empty() {
         remember(ctx, &query);
     }

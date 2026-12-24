@@ -37,6 +37,7 @@ Not documented on those pages. The app relies on them:
 - Dates written as `YYYY-MM-DD`.
 - `before:` and `after:` leaving their own day out.
 - A repeated modifier meaning either one (OR). The pickers never write one twice.
+- `from:@name` for a name that matches no user: a typed `from:botname` is sent in this form.
 - The sort names "Most relevant", "Newest", "Oldest" and the date presets, as in Slack's
   desktop client.
 

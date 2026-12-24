@@ -799,5 +799,5 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Has: Link, File, Reaction, Pin and "In a thread" (`is:thread`); on Files the chip shows only when set, so results are never narrowed unseen · alt: always on Files · cost: one condition.
 - Dates are written into the query as real dates, so "Today" is that day also tomorrow · alt: keep the preset · cost: state beside the query.
 - Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
-- People: bots are not in the From list (typed `from:botname` works) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
+- People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
 - Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.

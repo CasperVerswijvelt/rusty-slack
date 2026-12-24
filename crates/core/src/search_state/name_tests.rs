@@ -300,23 +300,21 @@ fn a_cached_person_shares_a_name_too() {
 }
 
 #[test]
-fn submitting_after_a_failed_page_starts_with_no_pins() {
+fn a_resubmit_after_a_failure_keeps_the_other_tabs_people() {
     let sam = person("U9", "sam.n", "Sam", "Sam Nine");
     let mut m = model(&[], &[sam], &[]);
     let q = "x from:@Sam";
-    submit(&mut m, q, SearchTab::Messages, 1);
+    let first = sent(begin(&mut m, q, SearchTab::Files, 1));
+    let files = &mut m.search.as_mut().unwrap().files.state;
+    files.status = SearchStatus::Done;
+    files.has_more = true;
+    files.page = 1;
+    begin(&mut m, q, SearchTab::Messages, 1);
+    let messages = &mut m.search.as_mut().unwrap().messages.state;
+    messages.status = SearchStatus::Error("no".into());
     let other = person("U3", "sam.t", "Sam", "Sam Three");
     m.users.insert(other.id.clone(), other);
-    let fail = |m: &mut Model| {
-        let state = &mut m.search.as_mut().unwrap().messages.state;
-        state.status = SearchStatus::Error("no".into());
-    };
-    fail(&mut m);
-    // The Retry button keeps the person.
-    assert_eq!(sent(press(&mut m, SearchTab::Messages)), "from:<@U9> x");
-    fail(&mut m);
-    assert_eq!(
-        sent(submit(&mut m, q, SearchTab::Messages, 1)),
-        "from:<@U3> x"
-    );
+    begin(&mut m, q, SearchTab::Messages, 1);
+    begin(&mut m, q, SearchTab::Files, 1);
+    assert_eq!(sent(begin(&mut m, q, SearchTab::Files, 2)), first);
 }
