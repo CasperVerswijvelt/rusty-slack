@@ -77,3 +77,6 @@
 - 2026-12-23 · The sidebar's filter and hide muted are in "Manage my sidebar" beside compose, a section's filter in its header menu; sort stays in the header menu only · where Slack puts them
 - 2026-12-23 · A row that stops matching because its state changed stays while the pointer is over the sidebar or a menu opened from it is open, then folds away; a changed filter applies at once; the open conversation always shows · rows do not move under the pointer
 - 2026-12-23 · Sidebar filters and hide muted are kept on this computer per workspace, never written to Slack · the server's prefs for them are unverified
+- 2026-12-24 · Video is captured by our own `slack-camera` crate over AVFoundation, with a swappable backend · no suitable library in Rune; an `AVAssetWriter` backend can replace the movie file output if it measures badly
+- 2026-12-24 · Video clips are `.mov` (H.264 and AAC, 720p) sent as ordinary files · what AVFoundation writes without a remux; the official clip format is later (#131)
+- 2026-12-24 · Video recording is off on real accounts until checked on a real camera, behind `VIDEO_CLIPS_AVAILABLE`; the demo has it · nobody has seen it on hardware

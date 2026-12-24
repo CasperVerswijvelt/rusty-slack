@@ -1003,3 +1003,54 @@ the text is missing. The build is a new binary, so the Keychain may ask once too
 
 If no prompt appears in the `scripts/run` build, note it: that build has only the linker's ad-hoc
 signature, and macOS may refuse it silently. The signed build then decides.
+
+## Video recording
+
+Casper's check of the real camera in rusty-slack itself. Nothing here has been run on a camera yet.
+Video is off on real accounts (`record::VIDEO_CLIPS_AVAILABLE`); a demo records from a fake camera.
+
+**Build and open** as under "Voice recording": run `scripts/run`, quit without recording, then open
+demo data with the real camera and microphone:
+
+```sh
+open -n "target/debug/Rusty Slack.app" --env RUSTY_SLACK_DEMO=1 --env RUSTY_SLACK_DEMO_DEVICES=1
+```
+
+**Make macOS ask again.** Quit the app, then:
+
+```sh
+tccutil reset Camera be.casperverswijvelt.rustyslack
+tccutil reset Microphone be.casperverswijvelt.rustyslack
+```
+
+**Checks.** There is no script for the measuring: the agent runs `footprint rusty-slack` and Casper
+reads the CPU in Activity Monitor, both before, during and after a recording.
+
+1. Record: the camera prompt names Rusty Slack. The light is on only while recording. The preview
+   plays with sound and the lips match. Stop and reconsider if recording adds over 80 MB or 25% of a
+   core, or stays over 20 MB above idle after stop. The fallback is two data outputs and an
+   `AVAssetWriter` behind `Backend`.
+2. The picture is mirrored while recording. The preview that plays, the file, is not.
+3. Make macOS ask again and refuse the camera, then only the microphone: each card says so.
+4. Record during a call. Close the lid while recording and open it: the recording is there.
+5. The bin of the preview sits where Stop was. Double click Stop, with mouse and trackpad: the
+   recording must not be deleted.
+6. Judge the motion, the preview, where the focus goes and a narrow thread.
+
+**Real account.** Set `VIDEO_CLIPS_AVAILABLE` to `true` in `crates/core/src/record.rs` without
+committing it, and build again.
+
+7. Quit while recording and reopen: the recording is there and plays.
+8. Kill the app while recording and relaunch: does the file play?
+9. Send one to your self-DM. It arrives as `Video clip <date> at <time>.mov` and plays on the Mac
+   and on a phone.
+
+**Signed build.** Package as under "Voice recording". The app, not the helper, also shows
+`com.apple.security.device.camera`. Run check 1 once more on it: both prompts appear, and there is
+picture and sound.
+
+**Not measured** until this check: memory; CPU; whether a killed process leaves a playable `.mov`;
+whether the camera's time and free disk limits end the file cleanly; the queue the finish callback
+arrives on (if the main one, quit takes 5 seconds); whether the movie output and the preview output
+run together on one session; whether the file plays in the app; whether the preview buffers are
+IOSurface backed; lips matching sound.
