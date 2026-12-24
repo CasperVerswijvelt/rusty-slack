@@ -206,15 +206,17 @@ impl<S> Ctx<S> {
     }
 
     pub fn publish(&self) {
-        let v = {
+        {
             let mut m = self.model.lock().unwrap();
             // A task still in flight at sign-out must not bring the workspace back.
             if self.shared.signed_out.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
-            m.view(self.tz)
-        };
-        self.shared.publish(v);
+            // Stored under the model lock: else another thread's newer view can be stored
+            // first and this older one stays.
+            self.shared.store_view(m.view(self.tz));
+        }
+        (self.shared.on_change)();
     }
 
     /// [`Command::SignOut`]: stops the live connection, closes the cache file before

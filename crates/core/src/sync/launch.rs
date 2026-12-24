@@ -644,3 +644,58 @@ fn load_cache(store: &Store) -> Model {
     super::side_choices::load(store, &mut m);
     m
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    /// A view built before a newer one is never stored after it, however the publishing threads
+    /// are scheduled.
+    #[test]
+    fn publishes_from_several_threads_never_go_back() {
+        let (core, ctx, _rx) = Core::demo(
+            false,
+            DemoWorkspace::Main,
+            chrono_tz::UTC,
+            None,
+            Display::default(),
+            || {},
+        );
+        let number = || core.view().workspace_name.parse::<u64>().unwrap_or(0);
+        // An empty model builds a view fast, so the threads meet often.
+        *ctx.model.lock().unwrap() = Model::default();
+        ctx.model.lock().unwrap().workspace_name = "0".into();
+        ctx.publish();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let writers: Vec<_> = (0..16)
+                .map(|_| {
+                    s.spawn(|| {
+                        for _ in 0..2000 {
+                            {
+                                let mut m = ctx.model.lock().unwrap();
+                                let n: u64 = m.workspace_name.parse().unwrap();
+                                m.workspace_name = (n + 1).to_string();
+                            }
+                            ctx.publish();
+                        }
+                    })
+                })
+                .collect();
+            s.spawn(|| {
+                let mut newest = 0;
+                while !done.load(Ordering::SeqCst) {
+                    let seen = number();
+                    assert!(seen >= newest, "view {seen} after view {newest}");
+                    newest = seen;
+                }
+            });
+            for w in writers {
+                w.join().unwrap();
+            }
+            done.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(number(), 16 * 2000);
+    }
+}
