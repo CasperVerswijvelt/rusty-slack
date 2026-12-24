@@ -21,6 +21,10 @@ pub trait PeopleSource: Send + Sync {
     ) -> impl Future<Output = Result<FullProfile>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// Whether `profile_set` may change custom fields.
+    fn fields_editable(&self) -> bool {
+        crate::profile::edit::profile_fields_available(false)
+    }
     /// `usergroups.users.list`.
     fn usergroup_users(&self, _id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {
         async { Err(slack_api::Error::Unsupported) }

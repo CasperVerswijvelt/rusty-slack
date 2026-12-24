@@ -361,7 +361,12 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         }
         Event::UserChange(user)
         | Event::UserStatusChanged(user)
-        | Event::UserProfileChanged(user) => on_user_change(ctx, user),
+        | Event::UserProfileChanged(user) => {
+            let id = user.id.clone();
+            let changed = on_user_change(ctx, user);
+            crate::sync::full_profile_changed(ctx, &id);
+            changed
+        }
         Event::ThreadSubscription {
             channel,
             thread_ts,

@@ -32,6 +32,7 @@ mod pins;
 mod posted;
 mod presence;
 mod profile;
+mod profile_full;
 mod read_marks;
 mod recording;
 mod reread;
@@ -86,6 +87,7 @@ pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
+pub(crate) use profile_full::changed as full_profile_changed;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
@@ -312,6 +314,9 @@ pub struct ViewState {
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,
+    /// The open full profile. Its edit form is taken from it once, with
+    /// [`crate::FullProfileView::edit_form`].
+    pub full_profile: Option<crate::FullProfileView>,
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,

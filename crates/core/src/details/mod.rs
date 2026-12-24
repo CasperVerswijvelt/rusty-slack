@@ -14,7 +14,7 @@ use crate::view_sidebar::channel_row;
 use slack_store::{ConversationKind, ConversationRecord};
 use std::collections::HashMap;
 
-pub(crate) use members::{app_row, person_rows};
+pub(crate) use members::{app_row, member_row, person_rows};
 pub(crate) use perms::{PERMISSIONS, Slack, rights};
 pub(crate) use rename::rename_error;
 pub use rename::{normalize_rename_name, validate_rename_name};

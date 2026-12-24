@@ -368,6 +368,15 @@ pub enum Command {
         user_id: String,
     },
     CloseProfile,
+    /// Opens the full profile of `user_id` ([`ViewState::full_profile`]), closing the popover
+    /// and the details; again for the same person it tries a failed load once more. Rules:
+    /// `sync/profile_full.rs`.
+    OpenFullProfile {
+        user_id: String,
+    },
+    CloseFullProfile,
+    /// Saves your own profile's changed fields; ignored while a save runs.
+    SaveProfile(crate::ProfileEdit),
     /// Pins message `ts` of `channel`, or unpins it when it is pinned there: the row and the
     /// list change at once, then Slack; a refusal puts it back with a toast. A toast says
     /// "Pinned to #channel" or "Unpinned from #channel" ("this conversation" in a DM). Only a

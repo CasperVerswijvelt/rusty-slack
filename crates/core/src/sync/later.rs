@@ -60,6 +60,7 @@ pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             new_day
                 || m.views.side.is_some()
                 || m.profile.is_some()
+                || m.full_profile.open.is_some()
                 || dnd != m.dnd_badge_shown
                 || unmuted
         };

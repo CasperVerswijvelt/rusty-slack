@@ -508,6 +508,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
         m.channels.known = None;
         // Message in a profile popover: it closes with the open.
         m.profile = None;
+        m.full_profile.open = None;
         let me = m.self_id.as_deref();
         let others: BTreeSet<&str> = users
             .iter()

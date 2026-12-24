@@ -40,26 +40,35 @@ pub(crate) fn person_rows(
             {
                 return None;
             }
-            let name = user
-                .map(|u| m.display.names.of(u))
-                .filter(|n| !n.is_empty())
-                .unwrap_or(id)
-                .to_string();
-            let second = user.map_or("", |u| second_name(u, &name));
             Some(MemberRow {
-                user: id.clone(),
-                second_name: second.to_string(),
-                name,
-                avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
-                presence: m.presence.get(id).copied(),
-                status: names.status(id),
-                is_self: id == me,
                 can_remove: !is_dm && can_remove(f, private, me, m.self_admin, id),
+                ..member_row(m, names, id)
             })
         })
         .collect();
     rows.sort_by_cached_key(|r| (!r.is_self, r.name.to_lowercase()));
     rows
+}
+
+/// The row of person `id`, by id until they are known; nothing to remove.
+pub(crate) fn member_row(m: &Model, names: &impl NameLookup, id: &str) -> MemberRow {
+    let user = m.users.get(id);
+    let name = user
+        .map(|u| m.display.names.of(u))
+        .filter(|n| !n.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    let second = user.map_or("", |u| second_name(u, &name));
+    MemberRow {
+        user: id.into(),
+        second_name: second.to_string(),
+        name,
+        avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
+        presence: m.presence.get(id).copied(),
+        status: names.status(id),
+        is_self: m.self_id.as_deref() == Some(id),
+        can_remove: false,
+    }
 }
 
 /// An app of the Integrations tab.

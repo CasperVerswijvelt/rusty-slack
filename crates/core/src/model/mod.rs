@@ -198,6 +198,8 @@ pub(crate) struct Model {
     pub pending_edits: crate::pending_edits::PendingEdits,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
+    /// The open full profile and the profiles read this run.
+    pub full_profile: crate::profile::full::State,
     /// Conversation facts and the open details modal (T8).
     pub details: crate::details::Details,
     /// You are a workspace admin or owner.

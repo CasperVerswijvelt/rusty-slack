@@ -1,5 +1,8 @@
 //! The profile popover's data (D12): who, their local time and status, and the DM to open.
 
+pub(crate) mod edit;
+pub(crate) mod full;
+
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use crate::status::{local_clock, self_status};

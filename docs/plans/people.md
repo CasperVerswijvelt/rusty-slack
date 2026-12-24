@@ -48,7 +48,7 @@ Files: `slack-api/src/methods/profile.rs`, `types/profile_full.rs`, `core/src/so
 - Tests (mock server): request bodies; `fields` null, `[]`, map; missing email; unknown field type kept as text; each error becomes its code; `debug_shows_no_private_value`.
 - Accept: tests green, no private value in any `Debug` or `Error`.
 
-### T2 (A) Core: full profile and edit
+### T2 (A) Core: full profile and edit done
 Files: `core/src/profile/full.rs`, `profile/edit.rs`, `sync/profile_full.rs`; commands `OpenFullProfile{user_id}`, `CloseFullProfile`, `SaveProfile(ProfileEdit)`.
 - `FullProfileView { user_id, name, real_name, display_name, title, pronouns, avatar, status, presence, local_time_label, is_self, is_bot, deleted, dm_available, contact: {email, phone}, fields: Vec<FieldView{label, kind, text, link, people}>, load: Loading|Ready|Error, }` in the order of sections and `ordering`, empty and hidden fields left out.
 - Edit: `edit_form(&self) -> EditForm`, `check(&EditForm) -> Vec<(FieldId, String)>` (limits, no name of only spaces, no `@` start, no URL in a name), `diff` -> `ProfileChange` with changed keys only, save state `Idle|Saving|Failed(words)|Saved`. A saved answer updates the user record (name, title) through the user store and never writes contact data.

@@ -156,6 +156,11 @@ pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
+pub use profile::edit::{
+    EditField, EditForm, FieldId, InputKind, PROFILE_FIELDS_AVAILABLE, ProfileEdit, SaveState,
+    profile_fields_available,
+};
+pub use profile::full::{Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
@@ -195,7 +200,7 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS};
 pub use slack_api::SearchSort;
-pub use slack_api::{Gif, Presence};
+pub use slack_api::{FieldKind, Gif, Presence, ProfileChange};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
