@@ -1,17 +1,17 @@
 //! One tab of a tab bar: its label over an underline that marks the open one.
 
-use super::{State, clickable::clickable, motion::Motion, theme::*};
-use rune::{El, col, el};
+use super::{clickable::clickable, motion::Motion, theme::*};
+use rune::{El, IntoPressHandler, col, el};
 use std::time::Duration;
 
 /// The tab `name`, `h` tall, drawn as `label`; `on` is the open one, a press runs `act`.
-pub(super) fn tab(
+pub(super) fn tab<M>(
     key: String,
     name: &'static str,
     on: bool,
     h: f32,
     label: El,
-    act: impl Fn(&mut State) + 'static,
+    act: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
     // The underline stays in the tree and fades in and out.

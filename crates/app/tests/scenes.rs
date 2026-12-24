@@ -25,6 +25,8 @@ mod messaging;
 mod new_message;
 #[path = "scenes/notify.rs"]
 mod notify;
+#[path = "scenes/people.rs"]
+mod people;
 #[path = "scenes/pictures.rs"]
 mod pictures;
 #[path = "scenes/pins.rs"]
@@ -46,6 +48,9 @@ mod support;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("people", people::everyone),
+    ("people-search", people::search),
+    ("people-groups", people::groups),
     ("composer-empty", |_| {}),
     ("composer-text", composer_text),
     ("composer_rich", composer_rich),
@@ -238,6 +243,9 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "people",
+    "people-search",
+    "people-groups",
     "picture-viewer",
     "t12-forward-dropdown",
     "t12-forward",

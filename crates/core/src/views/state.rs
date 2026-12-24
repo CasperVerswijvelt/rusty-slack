@@ -37,6 +37,7 @@ pub(crate) struct Views {
     pub activity: crate::activity::Activity,
     pub saved: crate::saved::Saved,
     pub files: crate::files::Files,
+    pub people: crate::people_view::PeopleState,
 }
 
 pub(crate) struct Group {
@@ -138,6 +139,8 @@ pub(super) struct BuildKey {
     pub(super) status: (u64, i64),
     /// Changes whenever the way times are written does.
     pub(super) display: u64,
+    /// People only: its rows show presence.
+    pub(super) presence: u64,
     /// Unreads only: its groups still unread. Read state changes in many places (marks here
     /// and elsewhere, leave, mute), so it is read here rather than counted.
     pub(super) unread: Vec<String>,

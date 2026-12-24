@@ -408,6 +408,11 @@ pub enum Command {
     DownloadViewFile {
         id: String,
     },
+    /// The People view's find text; known matches show at once, Slack's once typing rests.
+    SetPeopleQuery {
+        query: String,
+    },
+    SetPeopleTab(crate::PeopleTab),
     /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
     /// channels load once per run; [`ViewState::browser`] filters them here.
     BrowseChannels {

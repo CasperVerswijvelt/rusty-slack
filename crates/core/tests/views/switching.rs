@@ -121,7 +121,8 @@ async fn top_items_bold_from_counts() {
         [
             (ViewKind::Unreads, true),
             (ViewKind::Threads, true),
-            (ViewKind::Later(LaterTab::InProgress), false)
+            (ViewKind::Later(LaterTab::InProgress), false),
+            (ViewKind::People, false)
         ]
     );
     assert_eq!(v.top_items[1].count, 1);

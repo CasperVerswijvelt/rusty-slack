@@ -35,6 +35,8 @@ pub enum ViewKind {
     Threads,
     /// Messages scheduled to send later (D23).
     Scheduled,
+    /// Find people and user groups.
+    People,
 }
 
 impl ViewKind {
@@ -74,12 +76,20 @@ pub enum ViewBody {
     Later(crate::saved::LaterList),
     Files(Vec<crate::files::FileItem>),
     Scheduled(crate::scheduled::ScheduledView),
+    People(crate::people_view::PeopleView),
 }
 
 impl ViewData {
     pub fn scheduled(&self) -> Option<&crate::scheduled::ScheduledView> {
         match &self.body {
             ViewBody::Scheduled(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub fn people(&self) -> Option<&crate::people_view::PeopleView> {
+        match &self.body {
+            ViewBody::People(p) => Some(p),
             _ => None,
         }
     }

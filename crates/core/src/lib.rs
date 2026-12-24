@@ -40,6 +40,7 @@ mod notify;
 mod notify_prefs;
 mod pane_width;
 mod pending_edits;
+mod people_view;
 mod permalink;
 mod pins;
 mod presence;
@@ -159,6 +160,7 @@ pub use notify_prefs::{
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
 pub use pane_width::{SidePane, pane_widths, saved_width};
+pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
