@@ -706,3 +706,27 @@ Agents never touched your workspace, so everything live below is unverified agai
 - Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
 - People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
 - Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.
+
+## Reading and layout defaults
+
+What Slack documents and what is a guess: `docs/reference/preferences.md`.
+
+- D1 Compact has no photos and no option for them · alt: an option · cost: one setting.
+- D2 Compact keeps the font size, with less white space · alt: smaller text · cost: tokens in `geometry.rs`.
+- D3 Clean at first start · alt: Compact · cost: one default.
+- D4 At first start a channel opens at the newest message and is marked read, as before · alt: another choice · cost: one default.
+- D5 "Where I left off" marks read after a second in sight, though the newest is not on screen; messages that come later while scrolled up stay unread until the bottom · alt: mark at the bottom only · cost: one condition.
+- D6 "Leave unread" is ended only by what you do: Esc, Mark as read, mark all, the Unreads view · alt: also at the bottom · cost: one condition.
+- D7 Threads and Activity do not follow the choice · alt: they do · cost: the rule passed to both.
+- D8 Asking before marking everything read is off · alt: on · cost: one default.
+- D9 Large emoji are on, for 1 to 23 emoji and nothing else in the message · alt: another limit · cost: one constant.
+- D10 Animations are on; off, a GIF plays under the pointer and the large view always plays · alt: off, or no play on hover · cost: one default or condition.
+- D11 One-click reactions are your most used · alt: three of your own, or none, at first start · cost: one default.
+- D12 The skin tone is your account's until one is chosen here; the choice is never written to Slack · alt: write it · cost: one web-only call.
+- D13 The animation switch is in Messages, under Pictures · alt: an Accessibility pane, where Slack has it · cost: move one row.
+- Large emoji are 32 pt, a guess at Slack's size · alt: another size · cost: one token.
+- In Compact, large emoji stand on their own line under the name · alt: after the name · cost: the name in an emoji line.
+- An emoji typed as a Unicode character is text and is not enlarged, only `:name:` emoji are · alt: count both · cost: find emoji in text.
+- The skin tone goes on what the picker, `:` autocomplete and the one-click reactions insert; the chosen three are stored without it · alt: per emoji · cost: one more store.
+- With animations off, custom emoji stand still, also under the pointer · alt: play on hover · cost: a hover state per emoji.
+- The text of "Mark everything as read?" is ours: Slack's is not known · alt: Slack's · cost: copy.

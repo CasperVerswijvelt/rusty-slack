@@ -96,3 +96,8 @@
 - 2026-12-24 · Cmd+Shift+\ reacts to the focused message, else the newest one in sight in the pane with the focus, never the hovered one · the keyboard does not depend on the pointer
 - 2026-12-24 · Cmd+Shift+E stays unbound until there is a People view · Slack's key for something the app lacks
 - 2026-12-24 · Typed emoticons convert by default as in Slack, the switch saved on this computer; `8)`, `C:` and `D:` are left alone · they eat numbered points and drive letters
+- 2026-12-24 · The message layout, "Mark as read", emoji and animation choices are saved on this computer only, never written to Slack · their account prefs are unverified
+- 2026-12-24 · "Where I left off" reads an opened channel after a second in sight, wherever the list stands, up to the newest message known at the opening, and only once the rows up to it are loaded: a page that does not come marks nothing; the New line and bar stay · that is what its wording promises, and nothing is read that could not be seen
+- 2026-12-24 · "Leave unseen messages unread" marks only by what the user does: Esc, Mark as read, mark all, the Unreads view; never by opening, scrolling, focus or a reconnect · one function in core decides for every automatic mark
+- 2026-12-24 · "Mark as read" choices are about channels and direct messages; threads and Activity keep their own rule · the wording says "channel"
+- 2026-12-24 · Compact has no profile photos and no option for them · as Slack's help page describes it
