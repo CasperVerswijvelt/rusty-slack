@@ -167,7 +167,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let lights = cx.titlebar_inset();
         main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
     };
-    window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+    window
+        .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+        // The window in view points: it changes with the window's size and with the zoom.
+        .on_layout(|s: &mut State, r: [f32; 4]| s.view_resized([r[2], r[3]]))
 }
 
 fn main_window(

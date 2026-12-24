@@ -371,3 +371,41 @@ fn picker_stays_put_when_an_error_line_goes() {
 fn space() -> Key {
     Key::Text(" ".into())
 }
+
+/// The picker is gone, Preferences is not, and a well opens it again inside `size` view points.
+fn assert_closed_then_reopens(rt: &mut Runtime<State>, size: (f32, f32)) {
+    assert!(!has_key(rt, "theme-picker"));
+    assert!(has_key(rt, "prefs"));
+    click(rt, "theme-well-badge");
+    let [x, y, w, h] = info(rt, "theme-picker").expect("picker").rect;
+    assert!(
+        x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1,
+        "{:?} in {size:?}",
+        [x, y, w, h]
+    );
+}
+
+#[test]
+fn a_window_resize_closes_the_picker() {
+    let (mut rt, dir) = prefs("resize");
+    click(&mut rt, "theme-well-badge");
+    rt.set_viewport((1200.0, 650.0), 1.0);
+    settle(&mut rt);
+    assert_closed_then_reopens(&mut rt, (1200.0, 650.0));
+    // Going back to the old size does not bring a closed picker back.
+    rt.set_viewport((1200.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "theme-picker"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_zoom_change_closes_the_picker() {
+    let (mut rt, dir) = prefs("zoom");
+    click(&mut rt, "theme-well-badge");
+    press(&mut rt, Key::Command('='), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(rt.state.zoom_percent(), 110);
+    assert_closed_then_reopens(&mut rt, (1200.0 / 1.1, 800.0 / 1.1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

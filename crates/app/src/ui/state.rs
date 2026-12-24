@@ -333,6 +333,8 @@ pub struct State {
     /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
     /// one for every workspace.
     pub(super) card_w: f32,
+    /// The window as last laid out, in view points.
+    pub(super) view_size: [f32; 2],
     pub(super) signin: Signin,
     /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
     pub(super) signin_failed: bool,
@@ -524,6 +526,7 @@ impl State {
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.
             card_w: 0.0,
+            view_size: [0.0; 2],
             pane_moved: [false; 2],
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)

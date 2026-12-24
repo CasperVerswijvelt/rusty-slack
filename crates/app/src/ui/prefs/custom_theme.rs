@@ -168,6 +168,14 @@ impl State {
         }
     }
 
+    /// The picker is pinned where it opened, so a new window size or zoom closes it.
+    pub(in crate::ui) fn view_resized(&mut self, size: [f32; 2]) {
+        let resized = std::mem::replace(&mut self.view_size, size) != size;
+        if resized && self.picker().is_some() {
+            self.close_theme_picker();
+        }
+    }
+
     pub(super) fn close_theme_picker(&mut self) {
         if let Some(p) = &mut self.prefs {
             p.custom.picker = None;
