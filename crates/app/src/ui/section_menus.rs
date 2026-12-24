@@ -143,13 +143,16 @@ impl State {
             "Hide muted conversations"
         };
         let sorts = sort_items("manage-sort", Some(self.view.sort), Command::SetSort);
+        let mut bulk = Item::new("manage-bulk", "Bulk manage conversations");
+        if self.view.sections_editable {
+            bulk = bulk.on(|s, tx| s.open_bulk_manage(tx));
+        }
         let items = vec![
             Item::new("manage-filter", "Filter").submenu(filters),
             Item::new("manage-sort", "Sort").submenu(sorts),
             Item::new("manage-muted", label)
                 .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
-            Item::new("manage-bulk", "Bulk manage conversations")
-                .on(|s, tx| s.open_bulk_manage(tx)),
+            bulk,
         ];
         let anchor = Anchor::Element {
             key: MANAGE_KEY.into(),
@@ -349,13 +352,20 @@ impl State {
             section: section.clone(),
             sort,
         };
-        let same = own(None);
-        let mut sorts = vec![
-            Item::new("section-menu-sort-same", "Same as sidebar")
-                .checked(sec.sort.is_none())
-                .on(move |s, _| s.command(same.clone())),
-        ];
-        sorts.extend(sort_items("section-menu-sort", sec.sort, |sort| {
+        let mut sorts = Vec::new();
+        let mut ticked = sec.sort;
+        if sec.kind == SectionKind::DirectMessages {
+            // They do not follow the sidebar's sort: the start is Recent activity.
+            ticked = Some(sec.effective_sort);
+        } else {
+            let same = own(None);
+            sorts.push(
+                Item::new("section-menu-sort-same", "Same as sidebar")
+                    .checked(sec.sort.is_none())
+                    .on(move |s, _| s.command(same.clone())),
+            );
+        }
+        sorts.extend(sort_items("section-menu-sort", ticked, |sort| {
             own(Some(sort))
         }));
         items.push(Item::new("section-menu-sort", "Sort").submenu(sorts));

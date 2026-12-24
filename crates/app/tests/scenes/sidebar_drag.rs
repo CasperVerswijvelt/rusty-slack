@@ -3,7 +3,7 @@
 
 use crate::navigation;
 use crate::support::folds::{FRAME, rect};
-use crate::support::wait;
+use crate::support::{settle, wait};
 use rune::Runtime;
 use rusty_slack::ui::State;
 
@@ -31,6 +31,34 @@ pub fn section(rt: &mut Runtime<State>) {
         "section-TDEMO-LDEMOCHAN",
         0.8,
     );
+}
+
+/// A header over a section taller than the list: the line lies at the list's bottom edge.
+pub fn tall(rt: &mut Runtime<State>) {
+    wait(rt, "sections", |s| s.view_state().sections_editable);
+    rt.state.edit_view(|v| {
+        let rows = &mut v.sections[1].rows;
+        let row = rows[0].clone();
+        rows.extend((0..60).map(|i| {
+            let mut row = row.clone();
+            row.id = format!("CTALL{i}");
+            row.name = format!("tall-{i}");
+            row
+        }));
+    });
+    rt.invalidate();
+    settle(rt);
+    hold(
+        rt,
+        "section-header-LDEMOSTAR",
+        "section-TDEMO-LDEMOPROJ",
+        0.1,
+    );
+    rt.update(|_, tx| tx.scroll_by_f64("sidebar-rows", None, Some(900.0)));
+    rt.frame(FRAME);
+    let list = rect(rt, "sidebar-rows");
+    rt.pointer_move(list[0] + 80.0, list[1] + list[3] / 2.0);
+    rt.frame(FRAME);
 }
 
 /// Presses `key` `x` points in, drags it to `part` of the way down `onto` and holds it there,

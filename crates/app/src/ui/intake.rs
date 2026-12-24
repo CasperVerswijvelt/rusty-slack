@@ -389,6 +389,16 @@ impl State {
     /// success), ask for it. Content keyed through `switcher::instant`, such as a channel
     /// switch in the same commit (leaving from the details), stays instant.
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
+        self.wake_taking(tx, always_swap, State::refresh);
+    }
+
+    /// The wake-up that brings `view`: tests use it for one `Core` shows only in passing.
+    #[cfg(feature = "test-support")]
+    pub fn wake_with(&mut self, view: ViewState, tx: &mut Tx) {
+        self.wake_taking(tx, false, |s| s.take_view(Arc::new(view)));
+    }
+
+    fn wake_taking(&mut self, tx: &mut Tx, always_swap: bool, take: impl FnOnce(&mut State)) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
@@ -399,7 +409,7 @@ impl State {
         let fold_seq = self.folds.seq();
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
-        self.refresh();
+        take(self);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
@@ -491,12 +501,14 @@ impl State {
         }
         let loaded = before.status != Status::Loading && after.status != Status::Loading;
         for b in &before.sections {
-            let Some(a) = after.sections.iter().find(|a| a.id == b.id) else {
+            let id = self.drawn_as(&b.id).to_string();
+            let mut sections = after.sections.iter();
+            let Some(a) = sections.find(|a| self.drawn_as(&a.id) == id) else {
                 continue;
             };
             let turned = a.collapsed != b.collapsed;
             if turned {
-                self.fold_flips(&a.id, tx);
+                self.fold_flips(&id, tx);
             }
             if turned || loaded {
                 let was: HashMap<&str, bool> = b
@@ -510,7 +522,7 @@ impl State {
                 for r in &a.rows {
                     let now = self.row_drawn(r);
                     if was.get(r.id.as_str()).is_some_and(|d| *d != now) {
-                        self.fold_flips(&row_fold(&a.id, &r.id), tx);
+                        self.fold_flips(&row_fold(&id, &r.id), tx);
                     }
                 }
             }

@@ -2,8 +2,14 @@
 
 use super::{FONT, Prefs, Section, heading, notifications::note, page};
 use crate::ui::{
-    State, arrange_drag::ListDrag, checkbox::checkbox, clickable::clickable, icons, motion::Motion,
-    rail, theme::*,
+    State,
+    arrange_drag::ListDrag,
+    checkbox::checkbox,
+    clickable::{DISABLED, clickable},
+    icons,
+    motion::Motion,
+    rail,
+    theme::*,
 };
 use rune::{Color, El, Icon, TextStyle, col, icon, row, spacer, text};
 use slack_core::arrange::Side;
@@ -59,8 +65,7 @@ fn tabs() -> ListDrag {
 fn grabbed(s: &State, tab: RailTab, e: El) -> El {
     tabs().source(s, e, tab.id(), move |s, t| {
         let mut rows = nav_rows(&s.settings).into_iter();
-        let shown = rows.find(|r| r.tab == tab)?.shown;
-        let face = tab_face(tab, shown, t).w_full();
+        let face = tab_face(&rows.find(|r| r.tab == tab)?, t).w_full();
         Some(face.fill(t.pane_bg).border(1.0, t.popup_ring))
     })
 }
@@ -77,15 +82,31 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(col().key("prefs-nav-tabs").w_full().children(rows))
 }
 
-/// Check box, icon and name.
-fn tab_face(tab: RailTab, shown: bool, t: &Theme) -> El {
+/// `e` as the check box of `r`'s tab.
+fn as_checkbox(r: &NavRow, e: El) -> El {
+    e.key(format!("nav-tab-{}", r.tab.id()))
+        .role("checkbox")
+        .label(r.tab.label())
+        .checked(r.shown)
+}
+
+/// Check box, icon and name. Of a tab that cannot be hidden only the box is disabled: its row
+/// still moves.
+fn tab_face(r: &NavRow, t: &Theme) -> El {
+    let tab = r.tab;
+    let tick = checkbox(r.shown, BOX, t);
+    let tick = if r.can_hide {
+        tick
+    } else {
+        clickable(as_checkbox(r, tick), Color::TRANSPARENT, DISABLED)
+    };
     row()
         .h(ROW_H)
         .px(8.0)
         .gap(12.0)
         .center_y()
         .radius(6.0)
-        .child(checkbox(shown, BOX, t))
+        .child(tick)
         .child(icon(rail::glyph(tab).outline, GLYPH).color(t.text_strong))
         .child(
             text(tab.label())
@@ -98,15 +119,15 @@ fn tab_face(tab: RailTab, shown: bool, t: &Theme) -> El {
 fn tab_row(s: &State, r: NavRow, t: &Theme) -> El {
     let NavRow { tab, shown, .. } = r;
     let id = tab.id();
-    let toggle = tab_face(tab, shown, t)
-        .key(format!("nav-tab-{id}"))
-        .role("checkbox")
-        .label(tab.label())
-        .checked(shown)
-        .press_on_return();
-    let press = r
-        .can_hide
-        .then_some(move |s: &mut State| s.show_tab(tab, !shown));
+    let face = tab_face(&r, t);
+    let toggle = if r.can_hide {
+        let press = Some(move |s: &mut State| s.show_tab(tab, !shown));
+        let toggle = as_checkbox(&r, face).press_on_return();
+        grabbed(s, tab, clickable(toggle, Color::TRANSPARENT, press))
+    } else {
+        // Nothing in it takes the press: the row has it.
+        face
+    };
     let step = |way: &str, glyph: &'static Icon, to: Option<(RailTab, Side)>| {
         let words = format!("Move {} {way}", tab.label());
         let button = row()
@@ -121,13 +142,6 @@ fn tab_row(s: &State, r: NavRow, t: &Theme) -> El {
             .press_on_return();
         let press = to.map(|(anchor, side)| move |s: &mut State| s.move_tab(tab, anchor, side));
         clickable(button, t.hover_pane, press)
-    };
-    let toggle = clickable(toggle, Color::TRANSPARENT, press);
-    // A disabled one hands its press to the row, unless it takes the drag itself.
-    let toggle = if r.can_hide {
-        grabbed(s, tab, toggle)
-    } else {
-        toggle
     };
     row()
         .key(format!("nav-row-{id}"))

@@ -11,6 +11,7 @@ use super::{
     bounds,
     clickable::{DISABLED, clickable},
     icons,
+    rail::count_pill,
     switcher::appear_now,
     theme::*,
 };
@@ -580,19 +581,7 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
         );
     }
     if item.count > 0 {
-        let badge = row()
-            .key(format!("{}-badge", item.key))
-            .min_w(RAIL_BADGE_W)
-            .h(RAIL_BADGE_H)
-            .px(z(3.0))
-            .radius(RAIL_BADGE_H / 2.0)
-            .fill(t.count_bg)
-            .center()
-            .child(
-                text(slack_core::count_label(item.count))
-                    .font(TextStyle::new(RAIL_BADGE_FONT, 700.0))
-                    .color(t.count_text),
-            );
+        let badge = count_pill(format!("{}-badge", item.key), item.count, t);
         line = line.child(spacer()).child(badge);
     }
     if let Some(on) = item.checked {

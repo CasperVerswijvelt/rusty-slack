@@ -642,7 +642,7 @@ What Slack documents and what is a guess: `docs/reference/preferences.md`.
 
 - D4 Section order and per section sort are in a store table that survives a cache reset, per workspace · alt: `settings.json` · cost: a move of the values.
 - D6 Rail tabs and workspace order are in `settings.json` for all workspaces on this computer · alt: tabs per workspace · cost: a key per team.
-- A section's sort is "Same as sidebar", Alphabetical or Recent activity; Slack's Priority is left out · alt: guess what it means · cost: one sort and a menu item.
+- A section's sort is "Same as sidebar", Alphabetical or Recent activity (Direct messages: only the last two, starting at Recent activity); Slack's Priority is left out · alt: guess what it means · cost: one sort and a menu item.
 - Slack's "Active only" filter is left out · alt: build it · cost: a filter value and a rule for "active".
 - A row drag adds no empty Starred section as a target; star from the menu then · alt: show one while dragging · cost: the list shifts under the pointer.
 - Once sections are ordered here, an order changed in Slack's other clients is not followed · alt: a "use Slack's order" item · cost: a command that forgets the local order.
@@ -716,7 +716,7 @@ Agents never touched your workspace, so every web-only API shape phase 5 uses is
 
 1. Sections: create, rename, move a channel in, star, unstar and delete one. Each shows on the phone and web client, and a change made there shows here.
 2. Collapse a section, collapse all with Option-click on a header, restart: the collapse stays (it is local, so the phone is not changed). Unread rows stay in a collapsed section.
-3. Sort Alphabetical and Recent activity from the header menu; the choice shows in Slack's other clients.
+3. Sort Alphabetical and Recent activity from "Manage my sidebar": the choice shows in Slack's other clients. A section's own sort, from its header menu, stays on this computer.
 4. Unreads (Cmd+Shift+A): groups with the messages after your cursor, Esc on a group, Mark all read and Undo.
 5. Threads (Cmd+Shift+T): unread first; opening one marks it read on the phone.
 6. Activity (Cmd+Shift+M): the All, Mentions, Threads and Reactions filters, R toggles read (also on the phone), C clears; the rail badge.

@@ -15,6 +15,7 @@ use support::{
 const STARRED: &str = "LDEMOSTAR";
 const PROJECTS: &str = "LDEMOPROJ";
 const CHANNELS: &str = "LDEMOCHAN";
+const DMS: &str = "LDEMODMS";
 const DESIGN: &str = "CDEMODSN";
 const PICKER: &str = "emoji-picker";
 const EMOJI_BUTTON: &str = "form-emoji";
@@ -118,6 +119,44 @@ fn manage_menu_sort_is_the_sidebars() {
     assert!(!has_key(&rt, "manage-sort-same"));
     click(&mut rt, "manage-sort-recent");
     assert_eq!(rt.state.sent_commands(), [Command::SetSort(Sort::Recent)]);
+}
+
+#[test]
+fn bulk_manage_needs_sections_that_can_be_edited() {
+    let mut rt = ready();
+    rt.state.edit_view(|v| v.sections_editable = false);
+    rt.invalidate();
+    settle(&mut rt);
+    click(&mut rt, "sidebar-manage");
+    assert!(info(&rt, "manage-bulk").unwrap().disabled);
+    click(&mut rt, "manage-bulk");
+    assert!(!has_key(&rt, "bulk-manage"));
+}
+
+/// Direct messages do not follow the sidebar's sort: no "Same as sidebar", the one in force is
+/// ticked.
+#[test]
+fn direct_messages_have_two_sorts() {
+    let mut rt = ready();
+    let ticked = |rt: &Runtime<State>, label: &str| {
+        let tree = rt.accessibility_tree();
+        tree.nodes
+            .iter()
+            .any(|(_, n)| n.label() == Some(label) && format!("{:?}", n.toggled()) == "Some(True)")
+    };
+    let (alpha, recent) = ("Alphabetical", "Recent activity");
+    right_click(&mut rt, &header(DMS));
+    submenu(&mut rt, "section-menu-sort");
+    assert!(!has_key(&rt, "section-menu-sort-same"));
+    assert!(ticked(&rt, recent) && !ticked(&rt, alpha));
+    click(&mut rt, "section-menu-sort-alpha");
+    wait(&mut rt, "own sort", |s| {
+        let mut sections = s.view_state().sections.iter();
+        sections.any(|x| x.id == DMS && x.sort == Some(Sort::Alphabetical))
+    });
+    right_click(&mut rt, &header(DMS));
+    submenu(&mut rt, "section-menu-sort");
+    assert!(ticked(&rt, alpha) && !ticked(&rt, recent));
 }
 
 #[test]

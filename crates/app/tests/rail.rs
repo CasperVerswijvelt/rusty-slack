@@ -6,7 +6,11 @@ use rusty_slack::ui::{self, State};
 use slack_core::{ActivityFilter, Command, LaterTab, RailTab, Settings, Status, ViewKind};
 
 mod support;
+use std::sync::{PoisonError, RwLock};
 use support::{press, wait};
+
+/// Reduce Motion is one global switch: the test that turns it on runs alone.
+static MOTION: RwLock<()> = RwLock::new(());
 
 fn runtime() -> Runtime<State> {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
@@ -49,6 +53,7 @@ const CTRL_SHIFT: Mods = Mods {
 
 #[test]
 fn demo_shows_two_workspace_tiles() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let rt = runtime();
     let first = find(&rt, "workspace-tile-TDEMO").expect("first tile");
     let second = find(&rt, "workspace-tile-TDEMO2").expect("second tile");
@@ -65,6 +70,7 @@ fn demo_shows_two_workspace_tiles() {
 
 #[test]
 fn clicking_a_tile_switches_and_the_active_tile_opens_the_menu() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     rt.click("workspace-tile-TDEMO2");
     frames(&mut rt, 2);
@@ -81,6 +87,7 @@ fn clicking_a_tile_switches_and_the_active_tile_opens_the_menu() {
 
 #[test]
 fn cmd_number_switches_workspace() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let dir = std::env::temp_dir().join(format!("rusty-slack-rail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut rt = runtime();
@@ -100,6 +107,7 @@ fn cmd_number_switches_workspace() {
 
 #[test]
 fn ctrl_tab_cycles_workspaces() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     press(&mut rt, Key::Tab, CTRL);
     assert_eq!(active(&rt), 1);
@@ -113,6 +121,7 @@ fn ctrl_tab_cycles_workspaces() {
 
 #[test]
 fn other_workspace_unread_shows_dot() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     // The active one shows neither dot nor count. The other has mentions: the count wins.
     assert!(find(&rt, "rail-dot-TDEMO").is_none());
@@ -143,6 +152,7 @@ fn other_workspace_unread_shows_dot() {
 
 #[test]
 fn sign_out_removes_tile_and_activates_next() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     // The app menu's "Settings…" and the tray's signed-in entries follow this.
     assert!(rt.state.signed_in());
@@ -194,6 +204,7 @@ fn sign_out_removes_tile_and_activates_next() {
 
 #[test]
 fn auth_failure_in_one_workspace_keeps_others() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     press(&mut rt, Key::Command('2'), Mods::CMD);
     rt.state
@@ -228,6 +239,7 @@ fn auth_failure_in_one_workspace_keeps_others() {
 
 #[test]
 fn add_workspace_disabled_in_demo() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     let add = find(&rt, "rail-add").expect("add tile");
     assert!(add.disabled);
@@ -264,6 +276,7 @@ fn loaded() -> Runtime<State> {
 
 #[test]
 fn avatar_opens_profile_menu() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     let name = rt.state.view_state().self_name.clone();
     let avatar = find(&rt, "rail-self").expect("avatar");
@@ -291,6 +304,7 @@ fn avatar_opens_profile_menu() {
 
 #[test]
 fn each_menu_has_its_items() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.click("rail-self");
     frames(&mut rt, 30);
@@ -356,6 +370,7 @@ fn tab_to(rt: &mut Runtime<State>, key: &str, most: usize) {
 
 #[test]
 fn profile_menu_works_by_keyboard() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.on_key = Some(ui::on_key);
     tab_to(&mut rt, "rail-self", 300);
@@ -406,6 +421,7 @@ fn profile_menu_works_by_keyboard() {
 
 #[test]
 fn profile_menu_opens_own_profile() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.click("rail-self");
     frames(&mut rt, 2);
@@ -482,16 +498,16 @@ fn top(rt: &Runtime<State>, k: &str) -> f32 {
 
 #[test]
 fn a_hidden_tab_is_listed_under_more_and_skipped_by_the_keys() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let dir = std::env::temp_dir().join(format!("rusty-slack-nav-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut rt = runtime();
     rt.on_key = Some(ui::on_key);
     rt.state.set_settings_dir(dir.clone());
     navigation(&mut rt);
-    assert!(
-        find(&rt, "nav-tab-home").unwrap().disabled,
-        "Home stays on the rail"
-    );
+    // Home stays on the rail: its check box is disabled, not its row.
+    let home = find(&rt, "nav-tab-home").unwrap();
+    assert!(home.disabled && home.rect[2] < 20.0, "{:?}", home.rect);
     assert!(find(&rt, "nav-up-home").unwrap().disabled);
     assert!(find(&rt, "nav-down-files").unwrap().disabled);
     rt.click("nav-tab-dms");
@@ -537,6 +553,7 @@ fn a_hidden_tab_is_listed_under_more_and_skipped_by_the_keys() {
 
 #[test]
 fn a_hidden_activity_badge_shows_on_more_and_its_item() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     wait(&mut rt, "activity to count", |s| {
         s.view_state().activity_unread > 0
@@ -556,6 +573,7 @@ fn a_hidden_activity_badge_shows_on_more_and_its_item() {
 
 #[test]
 fn moved_tabs_glide_and_land_at_once_with_reduce_motion() {
+    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     for reduced in [false, true] {
         let mut rt = runtime();
         rt.set_system_reduced_motion(reduced);
@@ -576,6 +594,7 @@ fn moved_tabs_glide_and_land_at_once_with_reduce_motion() {
         frames(&mut rt, 30);
         assert!((top(&rt, "rail-Home") - dms).abs() < 0.5);
         assert!((top(&rt, "rail-DMs") - home).abs() < 0.5);
+        rt.set_system_reduced_motion(false);
     }
 }
 
@@ -588,6 +607,7 @@ fn menu_move(rt: &mut Runtime<State>, team: &str, way: &str) {
 
 #[test]
 fn a_moved_workspace_keeps_its_place_through_a_sign_out() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let dir = std::env::temp_dir().join(format!("rusty-slack-order-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut rt = runtime();
