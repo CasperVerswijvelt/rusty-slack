@@ -171,7 +171,7 @@ fn add_pill(m: &MessageRow, t: &Theme, pane: Pane) -> El {
             .w(REACTION_ADD_W)
             .px(0.0)
             .center()
-            .child(icon(&icons::EMOJI_ADD, REACTION_ADD_GLYPH).color(t.reaction_add_glyph)),
+            .child(icon(&icons::EMOJI_ADD_20, REACTION_ADD_GLYPH).color(t.reaction_add_glyph)),
         Color::TRANSPARENT,
         Some(move |s: &mut State, tx: &mut rune::Tx| {
             s.open_picker(

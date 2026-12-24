@@ -1,6 +1,7 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
 use super::edit_flow::Return;
+use super::workspace_menu::WhichMenu;
 use super::{Pane, State, emoji_picker, pane_info, saving, window};
 use rune::{Key, KeyEvent, PhysicalKeyCode, Tx};
 use slack_core::shortcuts::{
@@ -241,10 +242,14 @@ impl State {
         true
     }
 
-    /// Cmd+Shift+S. The search menu gives way to it; false when something else is open over
-    /// the window.
+    /// Cmd+Shift+S. The search menu and the profile menu give way to it; false when something
+    /// else is open over the window.
     fn toggle_workspace_menu(&mut self, tx: &mut Tx) -> bool {
-        if !self.ws_menu {
+        if self.rail_menu == Some(WhichMenu::Workspace) {
+            self.rail_menu = None;
+            return true;
+        }
+        if self.rail_menu.is_none() {
             if self.shows_signin() || self.overlay_open() {
                 return false;
             }
@@ -253,7 +258,7 @@ impl State {
                 self.close_menu(tx);
             }
         }
-        self.ws_menu = !self.ws_menu;
+        self.rail_menu = Some(WhichMenu::Workspace);
         true
     }
 

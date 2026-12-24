@@ -51,7 +51,7 @@ const MARK: f32 = 16.0;
 static SEARCH_LINES: Icon = Icon {
     name: "rs-search-lines",
     view: 24.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h11M3 11h5M3 16h5"/><circle cx="15" cy="14" r="4"/><path d="m18 17 3 3"/></g>"#,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M3.5 11h4.5M3.5 16.5h4.5"/><circle cx="14.7" cy="13.7" r="4"/><path d="m17.6 16.6 2.9 2.9"/></g>"#,
 };
 static TRI_UP: Icon = Icon {
     name: "rs-tri-up",
@@ -380,7 +380,7 @@ fn field_row(s: &State, t: &Theme, open: bool) -> El {
                 .key("search-glass")
                 .size(BAR_ICON, BAR_ICON)
                 .frame_motion(ease())
-                .child(icon(&icons::SEARCH, BAR_ICON).color(t.text_secondary)),
+                .child(icon(&icons::SEARCH_16, BAR_ICON).color(t.text_secondary)),
         )
         .child(
             row()
@@ -489,7 +489,7 @@ fn mark_tile(private: bool, t: &Theme) -> El {
         .fill(t.row_hover)
         .center();
     if private {
-        tile.child(icon(&icons::LOCK, 14.0).color(t.text_secondary))
+        tile.child(icon(&icons::LOCK_14, 14.0).color(t.text_secondary))
     } else {
         tile.child(
             text("#")
@@ -530,14 +530,14 @@ fn lead_el(s: &State, t: &Theme, key: &str, lead: &MenuLead) -> El {
     let cell = row().key(format!("sm-lead-{key}")).w(CELL).h(CELL).center();
     let glyph = |i: &'static Icon| cell_icon(i, t);
     match lead {
-        MenuLead::Search => cell.child(glyph(&icons::SEARCH)),
+        MenuLead::Search => cell.child(glyph(&icons::SEARCH_16)),
         MenuLead::SearchInConversation => cell.child(glyph(&SEARCH_LINES)),
-        MenuLead::Recent => cell.child(glyph(&icons::CLOCK)),
+        MenuLead::Recent => cell.child(glyph(&icons::CLOCK_16)),
         MenuLead::Modifier(m) => cell.child(glyph(match m {
-            MenuModifier::From => &icons::MENTION,
-            MenuModifier::In => &icons::CHANNELS,
-            MenuModifier::Has => &icons::LINK,
-            MenuModifier::Date => &icons::CLOCK,
+            MenuModifier::From => &icons::MENTION_16,
+            MenuModifier::In => &icons::CHANNELS_16,
+            MenuModifier::Has => &icons::LINK_LINE_16,
+            MenuModifier::Date => &icons::CLOCK_16,
         })),
         MenuLead::Conversation(i) => match i.kind {
             JumpKind::Channel => cell.child(mark_tile(false, t)),
@@ -656,7 +656,7 @@ pub(super) fn is_arrow(k: &Key) -> Option<bool> {
 pub(super) fn item_glyph(s: &State, t: &Theme, item: &JumpItem, ink: Color, ring: Color) -> El {
     match item.kind {
         JumpKind::Channel => text("#").font(TextStyle::new(MARK, 400.0)).color(ink),
-        JumpKind::PrivateChannel => icon(&icons::LOCK, MARK).color(ink),
+        JumpKind::PrivateChannel => icon(&icons::LOCK_16, MARK).color(ink),
         JumpKind::Dm | JumpKind::GroupDm => {
             let tile = avatar::tile(
                 s,

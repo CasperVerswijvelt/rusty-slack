@@ -2,6 +2,7 @@
 
 use super::edit_flow::Return;
 use super::shortcuts;
+use super::workspace_menu::WhichMenu;
 use super::*;
 
 /// One signed-in workspace: its `Core` and everything the UI keeps for it.
@@ -339,8 +340,8 @@ pub struct State {
     pub(super) image_cache: media::SharedCache,
     /// The demo: no account behind it, so nothing is added, saved or signed out for real.
     pub(super) demo: bool,
-    /// The workspace menu of the active tile is open.
-    pub(super) ws_menu: bool,
+    /// The rail menu that is open: the active tile's or your avatar's.
+    pub(super) rail_menu: Option<WhichMenu>,
     /// The list of shortcuts, while open.
     pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
@@ -560,7 +561,7 @@ impl State {
             idle: WsUi::new(image_cache.clone()),
             image_cache,
             demo: false,
-            ws_menu: false,
+            rail_menu: None,
             shortcut_list: None,
             recent_open: false,
             confirm_sign_out: None,

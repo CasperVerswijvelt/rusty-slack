@@ -184,7 +184,7 @@ fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
             .gap(CONTROL_GAP)
             .shrink()
             .child(words(400.0, t.text_strong))
-            .child(icon(&icons::CHEVRON_DOWN, CONTROL_CHEVRON).color(t.text_secondary))
+            .child(icon(&icons::CHEVRON_DOWN_11, CONTROL_CHEVRON).color(t.text_secondary))
     } else {
         let b = base
             .min_h(SMALL.h)

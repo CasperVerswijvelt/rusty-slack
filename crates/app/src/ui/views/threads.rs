@@ -107,7 +107,7 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
     let recording = s.recording_unsent(&composer_key(&item.channel, Some(&item.thread_ts)));
     if recording {
         title = title.child(
-            icon(&icons::MIC, z(13.0))
+            icon(&icons::MIC_16, z(13.0))
                 .key(format!(
                     "thread-recording-{}-{}",
                     item.channel, item.thread_ts

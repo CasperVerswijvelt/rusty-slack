@@ -4,9 +4,7 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 
 ## Live validation (2026-12-20)
 
-- For Casper: `chat.scheduleMessage` and `chat.scheduledMessages.list` answer `not_allowed_token_type` for the session token, so scheduling cannot work as built. The web client likely schedules through web-only `drafts.*`; verifying that needs those methods on the slack-live allowlist. Decision pending with Casper.
 - Thread load keeps the newest 1000 replies of a longer thread (Slack's first replies page is the newest, the cursor goes older) and drops every cached reply before storing them, so no older cached reply sits behind a gap · alt: keep older cached replies · cost: a lower bound on `Store::replace_thread` again.
-- Replies are never paged with `oldest` and a cursor: live, Slack then skips replies · alt: none · cost: none.
 
 ## Phase 1 defaults
 
@@ -21,7 +19,6 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 - Phase 1 · Group DM thread checkbox reads "Also send to the group" · alt: whatever Slack shows live · cost: copy only.
 - Phase 1 · Own-message echo matching (review escalation): an echo matches a pending send by shown text, else the oldest pending send; a send hidden by a non-text match shows "Not sent" if its post fails, never silently disappears · alt: send a client message id and match on it · cost: needs Slack's undocumented `client_msg_id` behaviour.
 - Phase 1 · Every read event from another client is applied as it is, older cursors (Mark unread) included, unless a local mark waits to be sent · alt: honour an older cursor only with an unread count above 0 · cost: small, depends on real event shapes. Not checkable with slack-live: no read event from another client was recorded.
-- Phase 1 · Dev builds compile dependencies at opt-level 3 (fixed the 30 fps scrolling); the first build after a clean is slower · alt: build `scripts/run` in release · cost: one script line.
 
 ## Phase 2 defaults
 
@@ -36,6 +33,7 @@ Defaults taken while Casper was away ("Even after phase 1, just keep going and t
 - Phase 2 · Pencil marker for channel rows with a draft only (not threads); a mention badge wins over the pencil · alt: pencil on thread drafts too · cost: small.
 - Phase 2 · Settings file `<data dir>/settings.json`, atomic write, unknown fields ignored, corrupt file gives defaults, failed writes dropped silently, nothing saved in demo or snap · alt: show an error · cost: small.
 - Phase 2 · Zoom steps 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200 % on Cmd = / - / 0 (Chromium steps, not Slack's measured ones) · alt: Slack's steps · cost: one array.
+- Phase 2 · Preferences is an in-window modal (Cmd ,); the theme hex fields take six digits only and apply live; 12 custom swatches · alt: a second window · cost: small.
 - Phase 2 · Emoji picker (#9): tabs per group (one representative emoji each, Custom first and only when the workspace has custom emoji), footer with the hovered `:name:` always present, tabs disabled while searching, no frequently used, each emoji once under its first shortcode, search results unchanged (max 288) · alt: usage tracking, hidden footer · cost: small.
 - Phase 2 · Tab jump is an instant scroll from fixed row heights (section header as tall as a cell row) · alt: sticky headers or measured offsets · cost: offsets must match layout constants.
 - Phase 2 · Scroll bench has a `#design` channel (avatars, an image every 3rd message, animated emoji); acceptance is p95 within 10% of #firehose and under 8.3 ms in release; decoded image budget 64 MB, memory LRU 64 MB of encoded bytes · alt: other budgets · cost: constants.
@@ -52,6 +50,7 @@ Taken while Casper was away, grouped by area.
 - Phase 3 · `during:<month>` without a year counts the current month as begun, later months are last year; `-before:`, `-after:`, `-on:`, `-during:` stay words; `has:` accepts any value and an unknown one matches nothing locally · alt: strictly past months · cost: one comparison.
 - Phase 3 · Highlights map onto spans by finding each highlighted word in the parsed text; a word only inside markup (link address, mention id) highlights nothing · alt: an offset map inside the mrkdwn parser · cost: a parser change.
 - Phase 3 · A result outside the sidebar is labelled from the match ("#name", the DM person, group handles from the `mpdm-` name); a later page is asked only after the last one finished; a failed search shows "Couldn't search. Try again." on the search only · alt: `conversations.info` · cost: a new source method.
+- Phase 3 · Result stamps follow the message clock and the 12 or 24 hour setting ("Dec 14th at 16:28"; rows "14:05" and "December 14, 2026") in the core zone · alt: Slack's "Today" and "Yesterday" · cost: call sites, a clock in the row builder.
 - Phase 3 · A result click sends `JumpToMessage` then `CloseSearch` and the field keeps its text; result rows hover with `row_hover` · alt: clear the field, a stronger hover or a "Jump" affordance · cost: one line, one token.
 
 ### Jump
@@ -71,7 +70,7 @@ Taken while Casper was away, grouped by area.
 - Phase 3 · Clicking the active tile opens the workspace menu (name, url, Sign out with confirm); a switch closes the menu and the confirm; rail keys do nothing under a modal; after a sign-out the workspace now at that index takes over · alt: a context menu · cost: small.
 - Phase 3 · Sign out is local only: the platform store item, `sessions.json` entry and cache file go, Slack's session is not revoked (`auth.signout` not called); a failed store delete still signs out and the session returns at next launch · alt: revoke too · cost: one API call, which also ends the browser session.
 - Phase 3 · A signed-out tile from an auth failure shows dimmed with "Sign in again", which runs the same helper as "+" (every team it returns is added, the first becomes active); "+" is disabled in demo, snap, under `CLAUDECODE` and while the helper runs · alt: a per-team re-sign-in · cost: helper arguments.
-- Phase 3 · A failed sign-in or add shows one fixed sentence, "Couldn't sign in. Try again.", as a red banner with Dismiss over the main view; a cancel is silent · alt: a toast, detail text · cost: one flag.
+- Phase 3 · A failed sign-in or add shows one sentence, "Couldn't sign in. Try again." unless the cause is known (no keyring, a missing library), as a red banner with Dismiss over the main view; a cancel is silent · alt: a toast, detail text · cost: one flag.
 - Phase 3 · With more than one workspace signed in, a notification body is `<workspace>: <body>` since `rune-notify` has no subtitle; a click switches workspace first · alt: a native subtitle in `rune-notify`, a title prefix · cost: one format in `notify.rs`.
 - Phase 3 · `SessionStore::load(team)` reads one team's secret; each core loads its own on its thread · alt: `load_all` per core · cost: one trait method.
 - Phase 3 · The team icon is cached in the workspace table (schema 7) and is None when only `image_34` exists (initials drawn) · alt: memory only, fall back to `image_34` · cost: one column, one key.
@@ -90,12 +89,13 @@ Taken while Casper was away, grouped by area.
 ### Platforms
 
 - Phase 3 · Windows downloads get no Mark of the Web (quarantine is a macOS-only no-op elsewhere) · alt: write the `Zone.Identifier` stream · cost: one cfg'd function.
-- Phase 3 · CI has no GPU skip switch (no test needed one, UI tests use the CPU painter), skips snaps with `RUSTY_SLACK_SKIP_SNAP=1`, and runs `scripts/gate full` with `cargo test --no-fail-fast`, on `workflow_dispatch` too, with `Swatinem/rust-cache` pinned to a commit and a 60 min timeout · alt: a skip helper, stop at the first failure · cost: a helper and an env line, one flag.
+- Phase 3 · CI has no GPU skip switch (no test needed one, UI tests use the CPU painter), runs `scripts/gate full` with `cargo test --no-fail-fast`, on `workflow_dispatch` too, with `Swatinem/rust-cache` pinned to a commit and a 60 min timeout · alt: a skip helper, stop at the first failure · cost: a helper, one flag.
 
 ### Look
 
 - Phase 3 · Self mentions, `@here`, `@channel` and `@everyone` (`Span::Broadcast`) keep the yellow tint, light fill `#fffae0`; other users' and channel mentions get the link colour at 15% alpha · alt: none · cost: tokens.
 - Phase 3 · The typing line row is always reserved under the composer (channel 19.5 px, thread 18.75 px, so the thread composer's bottom space is not the measured 9.6) and fades out over SHORT · alt: a tighter line that clips nothing · cost: a few px less reply list height.
+- Phase 3 · `search_hit` is Slack yellow `#f2c744` at 40% (25% dark), bold · alt: reuse `highlight_yellow` (too pale) · cost: one token.
 
 ## Phase 4 defaults
 
@@ -126,7 +126,6 @@ Taken while Casper was away, one heading per task of the backlog phase.
 
 ### Keyboard message actions (#10)
 
-- Phase 4 · Up in an empty composer edits your last message again (Slack's default, Casper's ask on the edit box; it had focused messages for #10), and Shift+Up focuses the newest message; in a focused message E edit, Delete or Backspace delete, R react, T thread, Up and Down move, Esc or Down past the newest back to the composer; it shows its hover look and toolbar · alt: Up focuses messages and Cmd+Up edits (the #10 choice, reversed) · cost: swap two key branches and their tests.
 - Phase 4 · Message keys are plain unmodified keys (E, R, T match either case; Shift or Cmd chords do nothing); the focus is dropped, not kept, when the message list is covered by an edit, menu, picker, modal or search results, and when the composer takes the focus; T on a thread reply opens its thread root; the thread pane has the same keys but T, which does nothing there (a reply has no thread of its own); the focus is also dropped on a conversation or thread change, and a live delete of the focused message gives the focus to its composer · alt: accept Shift chords; keep focus across a modal and restore it on close · cost: a few lines in `message_key` and `focused_ts`.
 
 ### Media retry (#17)
@@ -153,7 +152,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D7 Later uses web-only `saved.*`; Remind me sets `date_due` only (In 20 minutes, In 1 hour, In 3 hours, Tomorrow 9:00, Next week) and fires nothing · alt: documented `todos.*` (token scope unconfirmed) · cost: one source swap.
 - Phase 5 · D8 Activity uses web-only `activity.feed` plus `messages.list` for bodies; filters All, Mentions, Threads, Reactions; R toggles read, C clears (marks read and hides until the next run, no clear API found) · alt: C = read only · cost: a hidden-key set. `activity.feed` confirmed live 2026-12-20; `messages.list` inconclusive (empty reply, ids may not have substituted).
 - Phase 5 · D9 Threads uses web-only `subscriptions.thread.getView`, unread first then newest, root and up to 2 latest replies per item; opening marks it with `subscriptions.thread.mark` · alt: inline reply in the view · cost: a composer per item. Contradicted live 2026-12-20: threads carry no `unread_replies` key, so every unread count read 0; fixed in this change (latest replies newer than the root's `last_read`). `subscriptions.thread.mark` confirmed.
-- Phase 5 · D10 Unreads lists conversations with unread messages, mentions first then sidebar order, up to 20 messages per group and 25 groups; Esc marks a group read; Mark all read has Undo for 10 s · alt: Slack's sort options · cost: a menu. Confirmed live 2026-12-20: `oldest` = the read cursor answers the oldest 20 unread, as intended; more than 20 unread is not signalled (`has_more` is dropped).
+- Phase 5 · D10 Unreads lists conversations with unread messages, mentions first then sidebar order, up to 20 messages per group and 25 groups; Esc marks a group read; Mark all read has Undo for 10 s · alt: Slack's sort options · cost: a menu. Confirmed live 2026-12-20: `oldest` = the read cursor answers the oldest 20 unread, as intended; with more than 20 the group header says "Showing the first 20 unread".
 - Phase 5 · D11 Mark all read is optimistic, then `conversations.mark` per conversation, sequential, 1.2 s apart, honouring `Retry-After`; a failed one shows a toast and drops its wish, and the next server value corrects the display · alt: parallel calls · cost: one constant.
 - Phase 5 · D12 Mark unread sends `conversations.mark` with the message's ts minus 1 µs, so it and everything after are unread; the divider moves at once. Option-click and U work in the channel pane only: thread replies are not on the channel read cursor · alt: a thread-level mark · cost: a second cursor path.
 - Phase 5 · D13 Cmd+N finds people already known locally (cache, DM peers, message authors); no `users.list` (decision 2026-12-18) · alt: edge `users/search` · cost: people you never met are not findable.
@@ -162,6 +161,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D16 Option+Up/Down walk the visible sidebar rows (top items included, collapsed rows skipped); Option+Shift+Up/Down only unread rows, no wrapping; Cmd+J scrolls to the "New" divider message instantly, with no highlight hold (the divider marks the place), and does nothing without one · alt: wrap around, or highlight like a jump · cost: a flag.
 - Phase 5 · D17 Files uses documented `files.list`: the 50 newest files visible to you; a click downloads · alt: Files stays disabled · cost: one view.
 - Phase 5 · D18 Create channel: name normalised to lowercase with spaces as `-`, a Private toggle, the new channel opens; no invite step · alt: Slack's multi-step flow · cost: more screens.
+- Phase 5 · D19 Menus: a row menu has Mark as read (when unread), Star or Unstar, Move to (sections and New section), Mute, Notifications, Copy, then Leave channel or Close conversation; a section header menu has Rename and Delete (custom only), Create new section, Filter, Sort and Collapse all · alt: Slack's full menus · cost: more items.
 - Phase 5 · D20 Section collapse animates its rows' height over MEDIUM (a size change); views swap instantly like conversations · alt: no animation · cost: none.
 
 ### Extra logged costs
@@ -179,10 +179,10 @@ D21 is under "DMs and Activity views (T10)" below.
 
 ### Later and Files (T6b)
 
-- Phase 5 · Later lists open items only; a completed item leaves the list and its row stops showing Saved · alt: a Completed tab · cost: one filter and a tab. Superseded 2026-12-24: Later has In progress, Archived and Completed tabs.
 - Phase 5 · The saved set loads after the first sync and again on each Later open (10 pages of 50 at most); a list answer that crosses a local write is dropped and read again (#77), at once while no list has loaded yet, else within about a minute; a star list answer that crosses a local write or a live section event is dropped and read again within about a minute · alt: merge it · cost: a change made elsewhere can show up to a minute late.
 - Phase 5 · Live `saved_*` and `star_*` events (shape unconfirmed) only trigger a reread of the list, at most one a minute (#77) · alt: apply the event's fields · cost: a wrong shape clears reminders set elsewhere.
 - Phase 5 · Remind me on an unsaved message saves it with the time; Save on a completed item reopens it (`saved.update` uncompleted) · alt: refuse both · cost: none.
+- Phase 5 · Due labels follow the 12 or 24 hour setting, without a leading zero ("Due tomorrow at 9:00"), "Due in N hours" only for later today, and refresh when the view publishes (keyed by minute).
 - Phase 5 · Remind me labels: "In 20 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 9:00", "Next week (Monday at 9:00)" · alt: Slack's right-aligned times · cost: copy only.
 - Phase 5 · Complete shows "Marked as complete" with Undo (`Command::UncompleteSaved`, added for it) · alt: no undo · cost: one command.
 - Phase 5 · Files lists page 1 of `files.list` (50), loaded again on each open, with the first channel, then private channel, then DM it was shared in · alt: paging · cost: one load-more command.
@@ -247,7 +247,8 @@ D21 is under "DMs and Activity views (T10)" below.
 ### New message and browser fixes (T12b)
 
 - Phase 5 · Create channel uses a Make private checkbox · alt: Slack's switch or its multi-step Public/Private radio flow · cost: a switch component
-- Phase 5 · The New message pane is not a modal: Cmd+K and the browser open over it. It closes on Esc, on Send, when the open conversation changes and when a command shows something else (OpenChannel, a view, a search, a jump, Back or Forward); the draft text and chips are dropped, also when the open then fails (a toast) · alt: keep a draft per pane · cost: a stored draft and a rule for when it clears. Superseded: a closed pane whose Send waits is kept and comes back if the open fails; Send empties the field and the pane stays until the conversation opens; waiting files go with the pane like its text.
+- Phase 5 · The New message pane is not a modal: Cmd+K and the browser open over it. It closes on Esc, on Send, when the open conversation changes and when a command shows something else (OpenChannel, a view, a search, a jump, Back or Forward); the draft text, chips and waiting files are dropped, except that a closed pane whose Send waits is kept and comes back if the open fails · alt: keep a draft per pane · cost: a stored draft and a rule for when it clears.
+- Phase 5 · Send is core's `OpenDmAndSendDoc { users, doc }`; the field empties and the pane stays, showing "Sending", until core has the conversation. A conversation with files waiting gets the new files and text in its composer, unsent; past 10 files, or while it is sending, all stays in the pane. Such a refused pane is kept when the user leaves it, until Esc.
 - Phase 5 · Send is disabled without a chip. Enter in the To field picks the highlighted person, or with an empty query and chips opens the conversation (and sends the text, if any); a query with no match does nothing · alt: Enter opens at once · cost: none.
 - Phase 5 · At 8 people the dropdown stops listing and Enter adds no more (Slack's group DM limit) · alt: a message under the field · cost: a line of copy.
 - Phase 5 · The emoji button of the New message composer is disabled (the picker inserts into a conversation's composer); the formatting strip is drawn disabled as everywhere · alt: route the picker to the pane's text · cost: a picker target.
@@ -277,10 +278,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 6 · #32 Each badge reload starts 2 s after its trigger (`ACTIVITY_SETTLE`), so Slack's feed has the new item · alt: reload at once · cost: one constant.
 - Phase 6 · #32 A badge reload puts page 1 on top of the loaded All feed, replacing items by key; older items, loaded pages and the cursor stay, and items that left page 1 keep their state · alt: replace the list as opening the view does · cost: the open view can keep an item Slack dropped until it loads again.
 - Phase 6 · #33 Later rows are cached per (channel, ts) and Activity rows per item key, each with the message record they were built from; a hit moves the stored record and row to the next publish and is reused while the message equals the record and the `RowKey` is unchanged, a rebuild copies the message once; an unlisted entry leaves the cache at the next publish · alt: a body revision bumped at every write site (the plan's wording) · cost: one message copy per rebuilt entry, a compare per publish, no write site to miss.
-- Phase 6 · #26 Section collapse stays local: public research found no collapse field, param, pref or event, and the web client keeps it client-local; #26 stays open for a probe · alt: guess is_collapsed on users.channelSections.set · cost: a probe, then one field.
 - Phase 6 · #35 A refused mark touches the channel, so a fetch already in flight leaves it locally read until the next server value (reconnect or Refresh) · alt: a refusal does not touch · cost: one line in read_marks.rs
-
-Follow-up issues: #39
 
 ## Phase 7 defaults
 
@@ -305,6 +303,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T3b The optimistic removal renumbers the later attachments' ids down by one, as Slack does, so a second hide right after addresses the right one; a failed call restores the old list only if the message still equals the one this removal made · alt: no renumbering · cost: one helper.
 - Phase 7 · T3b `message_changed` is no edit when its text is the known text (or empty) and only attachments or blocks differ: `edited` is left as it was, even when Slack flags it; a present attachments or blocks list replaces the known one, an absent one keeps it, except that new text without blocks clears the blocks (as `chat.update` documents; attachments it keeps) · alt: trust Slack's flag · cost: one comparison.
 - Phase 7 · T4 "Show more" expansion is UI state (`WsUi::shown_more`, keyed by message ts and attachment id), kept while the app runs, with a "Show less" link once open · alt: a core command · cost: none; the state is lost on restart.
+- Phase 7 · T4 A card without a colour takes the `card_bar` token (values in the Fix wave `card_bar` line below).
 - Phase 7 · T4 Block Kit rows are capped at the card's 600 px width; the section's image accessory is 80 px and its fields use two equal columns; context text takes the 13 px secondary look on top of the span renderer · alt: no cap · cost: one constant.
 - Phase 7 · T4 The hide X shows on the card's hover through a nested hover group (opacity, SHORT in, instant out like the toolbar) and is built whenever `can_hide`; it has no keyboard focus path other than Tab · alt: build on hover only · cost: a hover state.
 - Phase 7 · T5 View data is `pending_files: Arc<HashMap<key, PendingStrip { files, sending, can_send_files }>>` (a struct per key, not a bare row list, to carry "Sending" and the core's send bool) and the text-restore signal `composer_restore: Option<ComposerRestore { key, text, seq }>` · alt: rows only, the app derives the rest · cost: none.
@@ -315,10 +314,10 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T5 The posted message shows from the complete answer (no extra fetch); unfinished files (size 0, no type, or none parsed) are fetched again after 7.5, 15 and 30 s, and at once on `file_shared` or `file_change` for a loaded message holding that file; a reply is found in its thread's first page (200) only · alt: `files.info` per file · cost: one call per file.
 - Phase 7 · T5 Upload progress publishes on the first report and then at most every 100 ms; a skipped value shows with the next report or the end · alt: a trailing timer · cost: a timer per file.
 - Phase 7 · T6 Strip sizes (72 tile, 8 gap, 20 remove button, 3 bar, 12 padding) are in design units without `z`: they are derived at 100%, not measured at 80% · alt: `z`-scaled (90 px tiles) · cost: constants in `ui/pending_files.rs`.
-- Phase 7 · T6 The file dialog's answer goes to the composer that had the focus when Cmd+O or the menu item was pressed, not the one focused when the dialog closes; Cmd+O does nothing in the New message pane or under a modal · alt: resolve at answer time · cost: one line. Superseded: Cmd+O attaches in the New message pane.
+- Phase 7 · T6 The file dialog's answer goes to the composer that had the focus when Cmd+O or the menu item was pressed, not the one focused when the dialog closes; Cmd+O attaches in the New message pane too and does nothing under a modal · alt: resolve at answer time · cost: one line.
 - Phase 7 · T6 A paste with files attaches them and ignores any image beside them (Finder puts a file icon there); an image alone attaches as `image/png` with core's pasted name; text pastes as before · alt: attach both · cost: one branch.
 - Phase 7 · T6 A failed tile is outlined `danger` with a centred Retry pill and its label dimmed (the reason is the pill's tooltip); the remove X is hidden while the send runs and the tiles dim with a "Sending" label · alt: a reason line under the tile · cost: a row.
-- Phase 7 · T6 The drop overlay is a blue tint with a border and an "Upload to #channel" / "Upload to thread" pill, always built and faded over SHORT; it is `inert` so the drop reaches the pane; a drop on the channel pane while the New message pane is open is ignored · alt: attach to the New message composer later · cost: files in that pane. Superseded: a drop on the New message pane attaches to it.
+- Phase 7 · T6 The drop overlay is a blue tint with a border and an "Upload to #channel" / "Upload to thread" pill, always built and faded over SHORT; it is `inert` so the drop reaches the pane; a drop on the New message pane attaches to it · alt: none · cost: none.
 - Phase 7 · T6 fix A non-image file is a 240 x 72 horizontal card with a 40 px icon coloured by core's `FileClass` (PDF red, Document and Code blue, Spreadsheet and Image green, Archive amber, other grey); `FileClass` gained Document and Spreadsheet, so the Files view shows them coloured too · alt: a separate pending-file enum · cost: two variants.
 - Phase 7 · T6 fix A failed tile keeps its name: danger outline, a red "!" mark on the icon or thumbnail corner, and Retry in the card's second line ("Failed" + Retry) or at a thumbnail's bottom edge · alt: Retry over the tile · cost: none.
 - Phase 7 · T6 fix Tiles are `pane_bg` with a 1 px `composer_border` (otl-sec) edge, the remove X is #1d1c1d with a white glyph in both themes, the progress bar sits inside the tile at its bottom edge, and the strip is drawn between the text and the bottom row · alt: strip above the text · cost: none.
@@ -339,7 +338,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T8 The status modal opens with your current text, emoji and end; Save is disabled until there is an emoji or text, and while a chosen end is in the past; the text is cut at 100 characters as typed, no counter · alt: a counter · cost: a view-data field.
 - Phase 7 · T8 Presets show only while the field is empty; the preset emoji are standard ones (no custom lookup) · alt: custom aware · cost: pass the custom map.
 - Phase 7 · T8 The modal, its menu and the emoji picker layer in that order (modal first, so the clear-after menu and the picker sit above it); `begin_modal` closes the workspace menu and picker first · alt: per-layer z order · cost: none.
-- Phase 7 · T8 The workspace menu shows "Set a status", or with a status its emoji, text and until label (opens the modal) above "Clear status" · alt: one row · cost: none.
+- Phase 7 · T8 The profile menu shows "Set a status", or with a status its emoji, text and until label (opens the modal) above "Clear status" · alt: one row · cost: none.
 - Phase 7 · T8 Sizes are plain pixels at 100% in `profile.rs` and `status_modal.rs` (not `z`), as T6; the modal reuses the delete confirm's padding, radius and buttons with a 520 width. · alt: `z` units · cost: sizes would scale with the 0.8 window zoom, off the measured Slack values.
 - Phase 7 · T8 fix The profile card is placed under the opener's reported rect (`on_layout`, only on the open profile's opener) with Rune's vertical clamp (Left side, no flip, no fit), so it shifts up over the opener where there is no room and is never shrunk; horizontally it starts at the opener's left edge with no right clamp · alt: Rune's BottomStart (flips and shrinks, cutting the padding) · cost: one State field.
 - Phase 7 · T8 fix A disabled primary button is grey: new token `primary_disabled_bg` (light #dddddd near `base-ter`, dark #35373b derived) with `text_secondary` text, in the shared `modal::button_opt` · alt: faded green · cost: one token.
@@ -366,7 +365,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T11 `Toast` gets `label` ("Undo" unless set through `Ctx::toast_action`); the field holding the command stays named `undo`. The forward toast's action is `OpenChannel(destination)` · alt: rename `undo` to `action` · cost: app edits.
 - Phase 7 · T11 Quick reactions: `frecency` entries count by `count` (else `visits` length), ids not starting with `E` or not a plain name (a unicode id) are skipped, ties keep Slack's order; a frecency list with entries wins whole over `emoji_use`; the model keeps names, the view resolves them (custom emoji win). Read once per sync, as its own task beside the emoji list; the app draws the defaults until then. · alt: read on every menu open · cost: a call per open.
 - Phase 7 · T10 fix: the pins button stays in the header (D13); Slack puts it at the bar's start or as a Pins tab · alt: move it into the bar · cost: a bar that exists without bookmarks.
-- Phase 7 · T10 fix: the bar's 1 px divider is a pinned child inside the 44 px bar (a sibling under the size-animated slot did not draw); the popover rows draw the row's spans with `max_lines(1)` (first paragraph only), so `plain_text` is unused there · alt: keep plain text · cost: none. (`plain_text` is now removed.)
+- Phase 7 · T10 fix: the bar's 1 px divider is a pinned child inside the 44 px bar (a sibling under the size-animated slot did not draw); the popover rows draw the row's spans with `max_lines(1)` (first paragraph only) · alt: a plain text line · cost: none.
 - Phase 7 · T10 fix: a chip without a link gets the file glyph and stays disabled; an image icon not yet decoded shows the link glyph. · alt: a blank chip until decoded · cost: none.
 - Phase 7 · T12 Copy link toasts through a new core `Command::ShowToast { text }` (no toast existed for the app's own notices) · alt: an app-side toast with its own timer · cost: one command.
 - Phase 7 · T12 The forward dropdown lists the first five of core's matches, shows while no destination is picked (not tied to the field's focus: a press on a row would hide it first), and Enter picks the highlighted row; Enter in the note forwards; a picked destination is a chip with an X, the field returns on remove · alt: more rows, a scroll list · cost: a constant.
@@ -381,6 +380,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T13 `Schedule` also deletes the composer's saved draft on success (unless edited since, as a send does) and reloads the list quietly after every write; a failed launch load leaves the count at 0 and shows nothing · alt: count locally only · cost: a call per write.
 - Phase 7 · T13 `SendScheduledNow` posts through `post_message` directly (no local row, so a failure can be handed back through `composer_restore`), then refetches the open conversation; the scheduled text is shown back as typed (`edit_text`) · alt: the normal send with its failed row · cost: no instant row.
 - Phase 7 · T13 `SetDue` is unchanged: a Custom reminder time reaches it as `due`, and the app checks `validate_custom(.., Purpose::Remind)` before sending · alt: core refuses an out-of-range due · cost: one check.
+- Phase 7 · T14a Once scheduling is on again (#69), the chevron is enabled with text and no pending files, in the channel and thread composers (not in New message); the menu uses the 24-hour clock · alt: Slack's AM/PM · cost: the T13 labels.
 - Phase 7 · T14a The dialog's "now" comes from new core wrappers (`schedule_options_now`, `custom_default_now`, `check_custom_now`) over the app's zone, so the app does no time math; the check runs on every frame, so the error and the primary button follow the clock · alt: check on edit only · cost: none
 - Phase 7 · T14a The time menu lists the 96 quarter hours in a 264 px scroll and does not scroll to the current value on open (motion rule: no unasked scrolling); a time that is not a quarter hour cannot be typed, the field is a menu only · alt: auto-scroll, a typed time · cost: a question for Casper, or a time parser
 - Phase 7 · T14a Cancel keeps the composer text; the menu and modal use no new motion tokens (modal appears at once, fades out over SHORT like the others); Remind me's modal shows "Time zone" too and its primary reads "Save" · alt: new motion tokens for the modal · cost: tokens and a motion-rules entry.
@@ -393,7 +393,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · c19 The date menu lists today and the next 13 days (14 rows) plus "Other date..."; the chevron stands in for a calendar icon · alt: a new icon · cost: one icon.
 - Phase 7 · c20 Schedule menu rows are one left-aligned label ("Monday at 9:00"); `ScheduleOption::parts` is removed. · alt: keep the day left and time right split · cost: a `parts` method and a two-column row.
 - Phase 7 · c21 The header close X reuses the thread pane's close button size; the primary button of a new schedule reads "Schedule Message". · alt: a smaller X · cost: none.
-- Phase 7 · c18/T14b The sidebar Scheduled row is now core's `top_items` entry (shown with a count above 0, count in the new `TopItem.plain`), so Option+Up/Down walks onto it; this supersedes the T14b line saying core's `top_items` is unchanged. · alt: keep the row app-drawn · cost: keyboard navigation skips it.
+- Phase 7 · c18/T14b The sidebar Scheduled row is now core's `top_items` entry (shown with a count above 0, count in the new `TopItem.plain`), so Option+Up/Down walks onto it. · alt: keep the row app-drawn · cost: keyboard navigation skips it.
 - Phase 7 · Fix wave `card_bar` is #dddddd light, #4a4d52 dark (was the sourced #eaeaea / #212428, near invisible in dark); it also serves link preview cards · alt: the sourced tokens · cost: two token values, no longer the exact Slack token.
 - Phase 7 · Fix wave The forward modal's preview stays a separate block below the note (the claim that Slack nests it inside the note box is unverified) · alt: nest it · cost: none.
 - Phase 7 · Fix wave Pinned rows draw their 1 px rule as an overlay at the row's top edge (a sibling rule between rows never drew); core adds `MessageRow::date_label` ("Nov 14, 2023") for the forward preview's footer · alt: format in the app · cost: one string per row.
@@ -425,7 +425,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T2a An ordered list's `offset` is worked out: it continues the last list at its indent since the run of lists began (a shallower list resets deeper counts), and a list that starts a count keeps its own offset · alt: pass the document's offset through · cost: one function.
 - Phase 8 · T2a `to_mrkdwn` writes quote lines as `&gt; `, nested items as `• ` or `N. ` after four spaces per indent, and puts a run's edge whitespace outside its markers; it takes no name lookup since every mention is an id token · alt: Slack's `◦` and `▪` for nested bullets, the plan's `names` parameter · cost: one line each.
 - Phase 8 · T2a `from_mrkdwn` reads `:name:` as an emoji when the name is standard or holds a letter (so `10:30:00` stays text), reads `• `, `◦ `, `▪ ` and `N. ` lines as lists and `>` or `&gt;` lines as quotes · alt: only names known locally · cost: a custom emoji parameter.
-- Phase 8 · D1 Send, edit, retry and schedule as `rich_text` blocks with `client_msg_id` and no `text`, as the web client does; this is the documented choice the scope asked for · alt: mrkdwn `text` with `<@U..>` tokens (documented, lossy: no underline, lists or skin tones) · cost: one converter swap in core. Partly confirmed live 2026-12-20: `chat.postMessage` and `chat.update` with blocks and no text are accepted; `client_msg_id` untested (slack-live refuses it); scheduling fails, see Live validation.
+- Phase 8 · D1 Send, edit, retry and schedule as `rich_text` blocks with `client_msg_id` and no `text`, as the web client does; this is the documented choice the scope asked for · alt: mrkdwn `text` with `<@U..>` tokens (documented, lossy: no underline, lists or skin tones) · cost: one converter swap in core. Partly confirmed live 2026-12-20: `chat.postMessage` and `chat.update` with blocks and no text are accepted; `client_msg_id` untested (slack-live refuses it); scheduling is off (#69).
 - Phase 8 · D2 Drafts keep storing text: the document is saved as its draft text (T2a: a U+0001 mark, mrkdwn with literal markers backslash-escaped) and parsed back, so a draft loses underline only; mentions and emoji survive as tokens · alt: a blocks JSON column (needs a real migration of the drafts table) · cost: a migration.
 - Phase 8 · T2b The text commands (`Send`, `Edit`, `Schedule`, `OpenDmAndSend`) keep sending text until T3a moves the app to the `Doc` ones; both share one send, edit, retry, files and schedule path that branches on text or document. Routing text through `Doc::from_mrkdwn` would change what the app sends today (blocks, and markup read differently) · alt: convert the text commands now · cost: deleting the text variants once the app has moved.
 - Phase 8 · T2b `client_msg_id` is a UUID v4 made from std's randomly keyed hasher, no new dependency · alt: the `uuid` crate · cost: one function.
@@ -436,7 +436,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T2a A custom emoji is sent by name only, its tone dropped (the reference; T1a's fixture shows a custom emoji with `skin_tone`) · alt: keep `skin_tone` on custom emoji · cost: one branch.
 - Phase 8 · T2a `plain_len` counts a mention, emoji or unknown element as one char, a link as its label, and one char between blocks and list items · alt: the length of `to_mrkdwn` · cost: one function.
 - Phase 8 · T3a D14 A standard emoji from the picker is a pill showing its glyph (id `emoji:<name>:<tone>`), a custom one a `:name:` pill · alt: insert `:name:` text · cost: the pill id carries the name so the document keeps `Inline::Emoji`.
-- Phase 8 · T3a Enter in a list or quote line is Rune's new line (Slack does the same); send is Enter on a plain line or the Send button · alt: Cmd+Enter always sends · cost: a key rule over Rune's own.
+- Phase 8 · T3a Enter in a list or quote line is Rune's new line (Slack does the same), not a send · alt: Enter sends there too · cost: a key rule over Rune's own.
 - Phase 8 · T3a A Shift+Enter line break is read as a new paragraph in the document (core joins paragraphs with a line break) · alt: keep soft breaks inside one paragraph · cost: a text node with a line break per soft break.
 - Phase 8 · T3a Elements this client does not edit (`Inline::Other`, `DocBlock::Other`) are pills with a JSON id and the label `[unsupported]` · alt: drop them · cost: none, an edit keeps them.
 - Phase 8 · T3b Cmd+Shift+F now reads only the plain runs as markdown (core `Doc::apply_markdown`): neighbouring plain lines are read as one text so lists, quotes and fences span lines; in a line that also holds a mark, link or mention each plain run converts alone, so a marker pair split by a mention stays as typed · alt: convert the whole field text as T3a did (loses marks and pills) · cost: none.
@@ -468,16 +468,15 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T7 "Dismiss message" stays on its own line under the text: the message content is block elements, so an inline end-of-text link needs a Rune inline child · alt: append it to the last paragraph's inline run · cost: a change in the shared content path.
 - Phase 8 · T7 Dismiss removes the row from the app's view at once and then sends `DismissEphemeral` · alt: wait for the core's next view · cost: a few lines in the app; the next publish agrees.
 - Phase 8 · T7 `/status` opens the Set status modal from the view's `open_status_seq`, and the modal field takes the focus when it mounts · alt: a command result channel · cost: a core API change.
-- Phase 8 · D4 (T8) Members: documented `conversations.members` with names from the users cache and `users.info`; on `enterprise_is_restricted` the web-only edge `users/list` (channel-scoped; not the banned `users.list`); Integrations: edge `users/list` with `filter=apps`, no `bots.info` fallback (a failure shows the inline error line) · alt: no Integrations tab and no fallback · cost: one call; flagged for Casper.
+- Phase 8 · D4 (T8) Members: documented `conversations.members` with names from the users cache and `users.info`; on `enterprise_is_restricted` the web-only edge `users/list` (channel-scoped; not the banned `users.list`); Integrations: edge `users/list` with `filter=apps`, no `bots.info` fallback (a failure shows the inline error line) · alt: no Integrations tab and no fallback · cost: one call.
 - Phase 8 · D5 (T8) Remove from channel is offered to workspace admins and owners, the channel creator, and in private channels to every member; never for yourself, in #general, in a DM or when archived (no kick permission name is known); a refusal toasts Slack's reason · alt: always offer and let Slack refuse · cost: one rule (`details/perms.rs`).
 - Phase 8 · D8 (T8) Rename checks the name locally (lowercase, no leading `#`, spaces to `-`, Slack's copy) and shows `name_taken` and the other codes from the save; the row changes once Slack accepts; no 500 ms server check (`validate=true` is unprobed and might rename) · alt: the live check · cost: one call.
 - Phase 8 · T8 Whether you are a workspace admin or owner comes from `client.userBoot`'s self user (`is_admin`, `is_owner`, new on `slack_api::User`, not cached), read at each sync · alt: `users.info` of yourself · cost: one call.
 - Phase 8 · T8 Facts (topic, description, creator, archived, you in it, people) are kept in memory per conversation; a channel's `conversations.info` is read once when it opens (the header topic) and again on each open of its details and on a `channel_topic` or `channel_purpose` message, which is refetched and not parsed · alt: parse the message text, or cache in SQLite · cost: one call per change, or a migration.
 - Phase 8 · T8 Permissions: `permissions.info` once per open for `RENAME_CHANNEL` and `ARCHIVE_CHANNEL`; no archive for a DM, #general, an org-required, an archived or a non-member (admins excepted) channel; if the call fails the creator and admins may rename and archive; leave is allowed unless #general, org-required or you are not in it (an archived channel can be left); topic edits need an unarchived channel you are in or admin · alt: trust Slack only · cost: none.
 - Phase 8 · T8 The member list loads on its tab (not on open), up to 50 pages, shows at once with the people known and names fill in; the query matches name, real name or handle (any case, trimmed) and the count stays the channel's; invite adds on success, remove and topic edits show at once and revert with a toast · alt: load with the details, filter in the app · cost: a call per open.
-- Phase 8 · T8 A rename or other refusal shows as `DetailsView::error` while the modal shows that conversation, else as a toast; `Command::Leave` is reused from the sidebar and closes the open details; `notify` is an empty `ChannelBell` until T10a fills it · alt: toasts only · cost: none.
+- Phase 8 · T8 A rename or other refusal shows as `DetailsView::error` while the modal shows that conversation, else as a toast; `Command::Leave` is reused from the sidebar and closes the open details · alt: toasts only · cost: none.
 - Phase 8 · T8 People the details loaded count as channel members in the composer lists (`ac_members`), so `@` shows them first before anyone posted · alt: posters only · cost: none.
-- For Casper: D10 adds a third global level, Nothing, which silences every desktop notification including DMs. Slack's current Preferences shows only Everything and Mentions and direct messages, and reads `nothing` as mentions for the desktop level.
 - Phase 8 · D9 Notification prefs are read from `client.userBoot` at boot and then from `users.prefs.get` at each sync (that read replaces the boot values; `pref_change` replaces one pref); written with web-only `users.prefs.setNotifications` (channel `desktop` with `sync=true` so mobile follows, as Slack does when mobile is unset; global level, keywords, mute), DND schedule with `users.prefs.set`; re-read after a write · alt: none documented · cost: none.
 - Phase 8 · D10 Three global levels as the scope asks: Everything, Mentions and direct messages, Nothing; Nothing silences every desktop notification including DMs (Slack's current Preferences shows only the first two) · alt: two levels, Nothing read as mentions · cost: one radio and one branch.
 - Phase 8 · D12 "Mute all sounds from Slack" (`mute_sounds`) turns the system notification sound off; no message sound choice · alt: a sound picker · cost: bundled sounds.
@@ -496,30 +495,20 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 8 · T10b `/dnd` runs through the same snooze and resume as the menu (shown at once, put back on a refusal) and keeps its error as an ephemeral row; the menu commands toast instead · alt: toasts for both · cost: none.
 - Phase 8 · T10b The minute tick also publishes when Do Not Disturb starts or ends, so the zzz badge follows the schedule without an event · alt: wait for the next publish · cost: one check a minute.
 - Phase 8 · T9a Settings has no Message history or permission sections, only Channel name, Notifications, Leave and Archive, and no Change to a private channel (out of scope) · alt: drawn disabled · cost: rows.
+- Phase 8 · T9a The details header buttons are Star (working) and the bell; no Huddle or Call button · alt: none · cost: none.
 - Phase 8 · T9a Notifications radios are All new posts, Just mentions and Mute and hide; Mute toggles, a level click on a muted channel unmutes first; `Level::Nothing` without mute checks no row · alt: a fourth row · cost: one row.
 - Phase 8 · T9a A DM's About shows only the person's local time (no View full profile, no Add people row, no topic) and core's `DetailsView.peer` carries its avatar, presence and local time · alt: build the rows when the picker exists (T9b) · cost: two rows.
 - Phase 8 · T9a Edit dialogs reuse `form_modal` (new `hint`, `allow_empty`, `require_change`) stacked on the details; Cmd+Shift+I and the header name replace the old header menu, whose Leave moved into About and Settings · alt: a separate dialog module · cost: a file.
 - Phase 8 · T9a The rename form closes when the title changes and shows core's refusal under the field; the details modal is 580 wide at a fixed height (window less 136, up to 765) with a scrolling body · alt: height from content · cost: a measure pass.
 - Phase 8 · Bell menu level rows have no description line (Slack shows one under Just mentions) · alt: a two-line menu row in menu.rs · cost: a menu row variant
 - Phase 8 · Bell menu marks the level with a check, not a radio · alt: a radio glyph in menu.rs · cost: a menu row variant
-- Phase 8 · T3a critique inline code in the composer has no border and a Rune default corner radius (reference: 1 border #1d1c1d21, radius 3); message rows keep radius 3 and no border · alt: draw it ourselves · cost: a Rune change (a code border and radius in `RichStyle`).
-- Phase 8 · T3a critique composer quote bar keeps Rune's fixed 3 px width (reference 4) · alt: none in the app · cost: a Rune change (a quote bar width in `RichStyle`).
-- Phase 8 · T3a critique composer code block has no 1 px side and top borders and no first-line radius 4, and one vertical padding (4) for top and bottom instead of 8 top and 0 bottom; dark fill is the "+" tile grey (#2e3034) because the box grey would hide it · alt: none in the app · cost: a Rune change (borders, per-side padding, radius in `CodeBlockStyle`).
-- Phase 8 · T3b critique Code block text in the composer uses the inline code colour (Rune's `RichStyle.code_fg` colours both) · alt: body colour as Slack · cost: a Rune change to split the two
-- Phase 8 · T5 The popover is a fixed 480 wide (`/`: 512), inside Slack's min and max, not sized to its content · alt: content width between the min and max · cost: Rune has no max width on a box found yet, so a measured text width in app.
-- Phase 8 · T5 The `@` and `/` buttons put a space before the character when the caret follows text, so the trigger rules see it; `/` opens a list only at the field start (core's rule) · alt: disable `/` unless the field is empty · cost: one condition.
-- Phase 8 · T5 The list follows text edits only: moving the caret with the arrow keys or a click does not reopen or close it · alt: update on caret moves too · cost: a Rune hook for caret changes.
-- Phase 8 · T5 Selected row uses `accent_blue` (dark #0a77a7) and the `/` menu shows the same key help bar; the help bar sits on top, as its bottom rule says · alt: a dedicated token, no bar on `/` · cost: one token or one condition.
-- Phase 8 · T9a critique The DM About tab has no Topic row · alt: Slack's DM topic row with Edit · cost: one row and a setTopic on an IM
-- Phase 8 · Add people searches cached users only · alt: edge users/search as the @ popover · cost: one search request path in the picker
-- Phase 8 · D13 No Advanced settings modal behind the bell menu; More options holds the temporary mutes and Edit default preferences · alt: the modal of switches · cost: a modal.
-- Phase 8 · Notification schedule has an "Any time" option that turns it off (dnd_enabled false) · alt: Slack's current pane, which has no visible off · cost: one option row
 
 ## Phase 9 defaults
 
 Casper: "Even after phase 1, just keep going and take defaults for your decisions, we can then go over them when i get back."
 
 - Phase 9 · DMG is for the build machine's arch (arm64 on macos-latest) · alt: universal via lipo · cost: double CI build time.
+- Phase 9 · Windows zip and Linux tar.gz, no MSI or Flatpak, no Windows exe icon · alt: real installers · cost: packaging work per platform.
 - Phase 9 · Release job has no build cache and publishes SHA256SUMS · alt: cache the build · cost: slower release builds.
 - Phase 9 · New UI (bookmarks More, scheduled editor) built to Slack's pattern without a mockup round; Casper judges it at the live check · alt: mockup first · cost: possible rework.
 - Phase 9 · #47 grace window 120 s kept in memory · alt: a store column · cost: a schema bump.
@@ -545,8 +534,6 @@ Casper was away: defaults taken, to go over when he is back.
 - Phase 10 · D8 Increase Contrast raises borders, secondary text and focus rings only (WCAG 4.5:1 text, 3:1 borders); disabled opacity and custom sidebar palettes unchanged · alt: a full high-contrast theme · cost: some tokens stay low contrast.
 - Phase 10 · D9 Scheduled messages whose thread is unknown show Edit, Reschedule and Send now disabled, with the refusal toast as a backstop · alt: toast only · cost: none.
 - Phase 10 · D10 Sidebar and thread are Rune SplitView `region` landmarks (Rune fixes the pane role), not navigation and complementary; F6 order unchanged · alt: patch Rune · cost: VoiceOver reads them as regions.
-- Phase 10 · Rune element pool: per-frame growth in headless runs comes from Rune's `ElPool`, which is bounded and trimmed at rest, not a leak; real-window behaviour at rest not measured.
-- Phase 10 · `rt.elements()` (ElementInfo) exposes neither the live-region setting nor `has_popup`, so those are unchecked headlessly.
 
 ## App actions defaults (#103)
 
@@ -560,6 +547,101 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - App actions · A people menu leaves out bots; a conversation menu lists no people without a DM and does not hide shared channels when the app asks · alt: Slack's full lists · cost: core must learn which channels are shared.
 - App actions · A date or time is sent at the pick, a date-time at "Set"; a typed date without a year that has passed means next year · alt: always confirm with a button · cost: small.
 - App actions · A rate-limited slash command is not sent again: it fails and the draft comes back · alt: wait and resend, as before · cost: one call, but an app may run twice.
+
+## Phase 8 follow-up defaults
+
+- Phase 8 · T3a critique inline code in the composer has no border and a Rune default corner radius (reference: 1 border #1d1c1d21, radius 3); message rows keep radius 3 and no border · alt: draw it ourselves · cost: a Rune change (a code border and radius in `RichStyle`).
+- Phase 8 · T3a critique composer quote bar keeps Rune's fixed 3 px width (reference 4) · alt: none in the app · cost: a Rune change (a quote bar width in `RichStyle`).
+- Phase 8 · T3a critique composer code block has no 1 px side and top borders and no first-line radius 4, and one vertical padding (4) for top and bottom instead of 8 top and 0 bottom; dark fill is the "+" tile grey (#2e3034) because the box grey would hide it · alt: none in the app · cost: a Rune change (borders, per-side padding, radius in `CodeBlockStyle`).
+- Phase 8 · T3b critique Code block text in the composer uses the inline code colour (Rune's `RichStyle.code_fg` colours both) · alt: body colour as Slack · cost: a Rune change to split the two
+- Phase 8 · T5 The popover is a fixed 480 wide (`/`: 512), inside Slack's min and max, not sized to its content · alt: content width between the min and max · cost: Rune has no max width on a box found yet, so a measured text width in app.
+- Phase 8 · T5 The `@` and `/` buttons put a space before the character when the caret follows text, so the trigger rules see it; `/` opens a list only at the field start (core's rule) · alt: disable `/` unless the field is empty · cost: one condition.
+- Phase 8 · T5 The list follows text edits only: moving the caret with the arrow keys or a click does not reopen or close it · alt: update on caret moves too · cost: a Rune hook for caret changes.
+- Phase 8 · T5 Selected row uses `accent_blue` (dark #0a77a7) and the `/` menu shows the same key help bar; the help bar sits on top, as its bottom rule says · alt: a dedicated token, no bar on `/` · cost: one token or one condition.
+- Phase 8 · T9a critique The DM About tab has no Topic row · alt: Slack's DM topic row with Edit · cost: one row and a setTopic on an IM
+- Phase 8 · Add people searches cached users only · alt: edge users/search as the @ popover · cost: one search request path in the picker
+- Phase 8 · D13 No Advanced settings modal behind the bell menu; More options holds the temporary mutes and Edit default preferences · alt: the modal of switches · cost: a modal.
+- Phase 8 · Notification schedule has an "Any time" option that turns it off (dnd_enabled false) · alt: Slack's current pane, which has no visible off · cost: one option row
+
+## Navigation history defaults
+
+- Navigation history · Back and Forward skip conversations you left; the Recent dropdown lists the last visited conversations, newest first, from the same visit list as the Cmd+K switcher; Cmd+[ and Cmd+] (Alt+Left and Alt+Right off macOS) and mouse buttons 4 and 5 step · alt: a full history list · cost: one more popover
+
+## Memory defaults
+
+- Memory · The decoded image budget (64 MB) counts `Image::decoded_bytes()` (every animation frame and mip), floored at width x height x 4; it counted only the first frame, so animated emoji and GIFs held up to their frame count times the budget (120 animated 128 px emoji of 30 frames: 236 MB held, 63 MB after) Animations over 4 MB decoded stream (two frames held), so one huge GIF stays bounded; stills keep Rune's 256 MiB decode limit so a large photo still shows; handles sharing a decode count once · alt: first-frame-only decode for emoji · cost: no animation. Bench: `memory_bench` `scroll_growth` (live heap by `malloc_zone_statistics`): a 10,000-message channel adds about 55 MB live while open and is freed on leaving; no growth per channel switch.
+- Memory · Rune's element pool grows per frame in headless runs; it is bounded and trimmed at rest, not a leak. Real-window behaviour at rest not measured · alt: measure the app at rest on a real window · cost: a small probe task.
+
+## App dialog defaults
+
+- App dialogs · Escape, Back and Cancel close the top dialog, the x the whole stack of that app · alt: the x closes one · cost: one flag.
+- App dialogs · A click beside a dialog does nothing, so typed text stays · alt: close, as other modals · cost: one flag.
+- App dialogs · Closing a filled-in form asks nothing · alt: a confirm · cost: one confirm.
+- App dialogs · Focus goes to the first field, or to the first one with an error after a refused submit · alt: no focus on open · cost: small.
+- App dialogs · Return in a one-line field submits (or sends the text when the app asks for that); in a long text it is a new line and Cmd+Return submits · alt: only Cmd+Return · cost: one condition.
+- App dialogs · Radios that report each choice: arrows only move, Space chooses · alt: arrows choose, one press per step · cost: one flag.
+- App dialogs · An optional field can be emptied: an x in the box of a menu or picker, "Clear" under radios. Not in the approved pictures · alt: no way back to empty · cost: remove two controls.
+- App dialogs · Every link in a dialog opens in the browser, so the form stays, and mentions are plain · alt: open in the app and hide the dialog · cost: a way back to it.
+- App dialogs · The space above the footer buttons is 9 pt less in the form than in the approved picture, the same in all states · alt: add the 9 pt · cost: one padding.
+
+## Availability defaults
+
+- Availability · D1 "Pause notifications" uses `dnd.setSnooze` for the minutes left until the status ends · alt: the unverified `status_is_dnd` on the status itself · cost: one field.
+- Availability · D2 With "Don't clear" the pause is not offered, so "Vacationing" does not pause notifications as in Slack · alt: pause without an end · cost: an endless snooze call.
+- Availability · D3 Clearing a status here ends the pause it started; clearing it in another client leaves the pause running · alt: end it on the event too · cost: one event branch.
+- Availability · D4 The menu's words follow whether you set yourself away by hand, the dot follows what others see · alt: both follow the dot · cost: one condition.
+- Availability · D5 Three recent statuses, so that "Pause notifications" stays in sight at 1200x800, kept on this computer, a chosen end stored as "Don't clear", no remove button · alt: Slack's own recents list · cost: web-only calls.
+- Availability · D6 Hovering a status emoji shows plain text in our normal tooltip, no large emoji · alt: Slack's card with the emoji · cost: a tooltip of our own.
+- Availability · D7 `/status` never pauses notifications · alt: a way to ask for it in the command · cost: syntax of our own.
+
+## Search controls defaults
+
+- Sort: shared by Messages and Files, kept while results are open, Most relevant again when they close; Oldest is offered · alt: one per tab, or remembered · cost: a field per tab or a setting.
+- Chips: one person or place per chip, picking another replaces it (OR for repeats is undocumented) · alt: several · cost: a multi select, after the live check of two values.
+- Date: presets Any time, Today, Yesterday, Last 7 days, Last 30 days, Last 3 months, plus On, Before and After · alt: also Last 12 months · cost: one line.
+- Has: Link, File, Reaction, Pin and "In a thread" (`is:thread`); on Files the chip shows only when set, so results are never narrowed unseen · alt: always on Files · cost: one condition.
+- Dates are written into the query as real dates, so "Today" is that day also tomorrow · alt: keep the preset · cost: state beside the query.
+- Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
+- People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
+- Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.
+
+## Issue batch 4 defaults
+
+- Batch 4 · Preferences and Sign out are in both the profile menu (avatar) and the workspace menu; status, away and pause only in the profile menu · alt: each item in one menu · cost: a few lines.
+- Batch 4 · The rail menus are used with Tab and Enter, no arrow keys · alt: arrow keys as in other menus · cost: focus handling in the shared menu code.
+- Batch 4 · The pause menu opens beside the avatar · alt: replace the profile menu's content in place · cost: small.
+- Batch 4 · The profile menu says "You" until your profile loads · alt: an empty line or a placeholder bar · cost: one line.
+- Batch 4 · Status emoji next to names are added in search, pins and @ only, not in Later, the switcher, forward and other pickers · alt: everywhere a name shows · cost: a field per row type and its cache key.
+- Batch 4 · #84 · The icon restyle was judged by a reviewer without Casper's own look (sidebar icons 13 to 16.5 pt, compose is a page with a pencil, the Messages tab a single bubble, DMs two bubbles) · alt: a mockup round first · cost: redrawn shapes, one source each.
+
+## Reading and layout defaults
+
+What Slack documents and what is a guess: `docs/reference/preferences.md`.
+
+- D1 Compact has no photos and no option for them · alt: an option · cost: one setting.
+- D2 Compact keeps the font size, with less white space · alt: smaller text · cost: tokens in `geometry.rs`.
+- D3 Clean at first start · alt: Compact · cost: one default.
+- D4 At first start a channel opens at the newest message and is marked read, as before · alt: another choice · cost: one default.
+- D5 "Where I left off" marks read after a second in sight, though the newest is not on screen; messages that come later while scrolled up stay unread until the bottom · alt: mark at the bottom only · cost: one condition.
+- D6 "Leave unread" is ended only by what you do: Esc, Mark as read, mark all, the Unreads view · alt: also at the bottom · cost: one condition.
+- D7 Threads and Activity do not follow the choice · alt: they do · cost: the rule passed to both.
+- D8 Asking before marking everything read is off · alt: on · cost: one default.
+- D9 Large emoji are on, for 1 to 23 emoji and nothing else in the message · alt: another limit · cost: one constant.
+- D10 Animations are on; off, a GIF plays under the pointer and the large view always plays · alt: off, or no play on hover · cost: one default or condition.
+- D11 One-click reactions are your most used · alt: three of your own, or none, at first start · cost: one default.
+- D12 The skin tone is your account's until one is chosen here; the choice is never written to Slack · alt: write it · cost: one web-only call.
+- D13 The animation switch is in Messages, under Pictures · alt: an Accessibility pane, where Slack has it · cost: move one row.
+- Large emoji are 32 pt, a guess at Slack's size · alt: another size · cost: one token.
+- In Compact, large emoji stand on their own line under the name · alt: after the name · cost: the name in an emoji line.
+- An emoji typed as a Unicode character is text and is not enlarged, only `:name:` emoji are · alt: count both · cost: find emoji in text.
+- The skin tone goes on what the picker, `:` autocomplete and the one-click reactions insert; the chosen three are stored without it · alt: per emoji · cost: one more store.
+- With animations off, custom emoji stand still, also under the pointer · alt: play on hover · cost: a hover state per emoji.
+- The text of "Mark everything as read?" is ours: Slack's is not known · alt: Slack's · cost: copy.
+
+## Issue batch 4 live check
+
+1. Tab to the avatar and use its menu with a real keyboard.
+2. On a non-Retina display, look for the 0.5 pt menu separators: 1x snaps drop some.
 
 ## Phase 10 live check
 
@@ -609,8 +691,8 @@ Agents never touched your workspace, so the web-only shapes phase 7 uses are unp
 10. Forward: focus a message and press F. Pick a destination (a DM with yourself) and add a note. Send. A toast offers "Open". The forwarded message shows as a card in the destination.
 11. Copy link: More, Copy link. A toast confirms, and pasting gives a working Slack permalink (a reply's link opens the thread).
 12. Quick reactions: hover a message. The three or more reactions you use most show first, then More. Click one: it adds. Click again: it removes.
-13. Schedule: type text, click the chevron beside Send. Pick a menu row (for example Tomorrow at 9:00), or Custom time. The composer clears, the "1 scheduled message" note shows above it and the sidebar gets a Scheduled row with the count.
-14. Scheduled list: open Scheduled. The row shows your name, the destination and the time. Reschedule (clock) moves it to a new time. Send now (send glyph) posts it and the row goes. Delete (trash) asks first, then removes it. Check the phone agrees.
+13. Schedule: type text, click the chevron beside Send. Pick a menu row (for example Tomorrow at 9:00), or Custom time. The composer clears, the "1 scheduled message" note shows above it and the sidebar gets a Scheduled row with the count. (Scheduling is off: this check waits for #69.)
+14. Scheduled list: open Scheduled. The row shows your name, the destination and the time. Reschedule (clock) moves it to a new time. Send now (send glyph) posts it and the row goes. Delete (trash) asks first, then removes it. Check the phone agrees. (Scheduling is off: this check waits for #69.)
 15. Remind me: focus a message and press M, pick a time. It shows in Later with a "Due in ..." label and you get the reminder in Slack at that time.
 
 ## Phase 5 live check
@@ -654,7 +736,7 @@ On your real account, with `scripts/run`:
 2. Custom emoji and an animated GIF show in text and reactions. The animation pauses when the window is hidden.
 3. Unfocused, a DM and an @mention notify (the first post raises the macOS permission prompt; an unbundled build may post nothing). The open focused conversation does not. Clicking one opens its conversation.
 4. Type a draft, quit, relaunch: the text is back and the channel row shows the pencil.
-5. Cmd+K jumps to a conversation or person, recents first.
+5. Cmd+K opens the search menu with the best conversation preselected; Enter jumps to it.
 6. Cmd = / Cmd - / Cmd 0 zoom, and the zoom survives a restart.
 7. Cmd , opens Preferences. Try each theme and a custom colour; the choice survives a restart.
 8. Emoji picker: tabs jump to sections, the custom section shows, hovering shows the name.
@@ -671,62 +753,3 @@ Agents never touched your workspace, so everything live below is unverified agai
 5. Typing both ways.
 6. A muted channel: dimmed, no notification.
 7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).
-
-## Later defaults
-
-- Navigation history · Back and Forward skip conversations you left; the Recent dropdown lists the last visited conversations, newest first, from the same visit list as the Cmd+K switcher; Cmd+[ and Cmd+] (Alt+Left and Alt+Right off macOS) and mouse buttons 4 and 5 step · alt: a full history list · cost: one more popover
-- Memory · The decoded image budget (64 MB) counts `Image::decoded_bytes()` (every animation frame and mip), floored at width x height x 4; it counted only the first frame, so animated emoji and GIFs held up to their frame count times the budget (120 animated 128 px emoji of 30 frames: 236 MB held, 63 MB after) Animations over 4 MB decoded stream (two frames held), so one huge GIF stays bounded; stills keep Rune's 256 MiB decode limit so a large photo still shows; handles sharing a decode count once · alt: first-frame-only decode for emoji · cost: no animation. Bench: `memory_bench` `scroll_growth` (live heap by `malloc_zone_statistics`): a 10,000-message channel adds about 55 MB live while open and is freed on leaving; no growth per channel switch.
-- App dialogs · Escape, Back and Cancel close the top dialog, the x the whole stack of that app · alt: the x closes one · cost: one flag.
-- App dialogs · A click beside a dialog does nothing, so typed text stays · alt: close, as other modals · cost: one flag.
-- App dialogs · Closing a filled-in form asks nothing · alt: a confirm · cost: one confirm.
-- App dialogs · Focus goes to the first field, or to the first one with an error after a refused submit · alt: no focus on open · cost: small.
-- App dialogs · Return in a one-line field submits (or sends the text when the app asks for that); in a long text it is a new line and Cmd+Return submits · alt: only Cmd+Return · cost: one condition.
-- App dialogs · Radios that report each choice: arrows only move, Space chooses · alt: arrows choose, one press per step · cost: one flag.
-- App dialogs · An optional field can be emptied: an x in the box of a menu or picker, "Clear" under radios. Not in the approved pictures · alt: no way back to empty · cost: remove two controls.
-- App dialogs · Every link in a dialog opens in the browser, so the form stays, and mentions are plain · alt: open in the app and hide the dialog · cost: a way back to it.
-- App dialogs · The space above the footer buttons is 9 pt less in the form than in the approved picture, the same in all states · alt: add the 9 pt · cost: one padding.
-
-## Availability defaults
-
-- Availability · D1 "Pause notifications" uses `dnd.setSnooze` for the minutes left until the status ends · alt: the unverified `status_is_dnd` on the status itself · cost: one field.
-- Availability · D2 With "Don't clear" the pause is not offered, so "Vacationing" does not pause notifications as in Slack · alt: pause without an end · cost: an endless snooze call.
-- Availability · D3 Clearing a status here ends the pause it started; clearing it in another client leaves the pause running · alt: end it on the event too · cost: one event branch.
-- Availability · D4 The menu's words follow whether you set yourself away by hand, the dot follows what others see · alt: both follow the dot · cost: one condition.
-- Availability · D5 Three recent statuses, so that "Pause notifications" stays in sight at 1200x800, kept on this computer, a chosen end stored as "Don't clear", no remove button · alt: Slack's own recents list · cost: web-only calls.
-- Availability · D6 Hovering a status emoji shows plain text in our normal tooltip, no large emoji · alt: Slack's card with the emoji · cost: a tooltip of our own.
-- Availability · D7 `/status` never pauses notifications · alt: a way to ask for it in the command · cost: syntax of our own.
-
-## Search controls defaults
-
-- Sort: shared by Messages and Files, kept while results are open, Most relevant again when they close; Oldest is offered · alt: one per tab, or remembered · cost: a field per tab or a setting.
-- Chips: one person or place per chip, picking another replaces it (OR for repeats is undocumented) · alt: several · cost: a multi select, after the live check of two values.
-- Date: presets Any time, Today, Yesterday, Last 7 days, Last 30 days, Last 3 months, plus On, Before and After · alt: also Last 12 months · cost: one line.
-- Has: Link, File, Reaction, Pin and "In a thread" (`is:thread`); on Files the chip shows only when set, so results are never narrowed unseen · alt: always on Files · cost: one condition.
-- Dates are written into the query as real dates, so "Today" is that day also tomorrow · alt: keep the preset · cost: state beside the query.
-- Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
-- People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
-- Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.
-
-## Reading and layout defaults
-
-What Slack documents and what is a guess: `docs/reference/preferences.md`.
-
-- D1 Compact has no photos and no option for them · alt: an option · cost: one setting.
-- D2 Compact keeps the font size, with less white space · alt: smaller text · cost: tokens in `geometry.rs`.
-- D3 Clean at first start · alt: Compact · cost: one default.
-- D4 At first start a channel opens at the newest message and is marked read, as before · alt: another choice · cost: one default.
-- D5 "Where I left off" marks read after a second in sight, though the newest is not on screen; messages that come later while scrolled up stay unread until the bottom · alt: mark at the bottom only · cost: one condition.
-- D6 "Leave unread" is ended only by what you do: Esc, Mark as read, mark all, the Unreads view · alt: also at the bottom · cost: one condition.
-- D7 Threads and Activity do not follow the choice · alt: they do · cost: the rule passed to both.
-- D8 Asking before marking everything read is off · alt: on · cost: one default.
-- D9 Large emoji are on, for 1 to 23 emoji and nothing else in the message · alt: another limit · cost: one constant.
-- D10 Animations are on; off, a GIF plays under the pointer and the large view always plays · alt: off, or no play on hover · cost: one default or condition.
-- D11 One-click reactions are your most used · alt: three of your own, or none, at first start · cost: one default.
-- D12 The skin tone is your account's until one is chosen here; the choice is never written to Slack · alt: write it · cost: one web-only call.
-- D13 The animation switch is in Messages, under Pictures · alt: an Accessibility pane, where Slack has it · cost: move one row.
-- Large emoji are 32 pt, a guess at Slack's size · alt: another size · cost: one token.
-- In Compact, large emoji stand on their own line under the name · alt: after the name · cost: the name in an emoji line.
-- An emoji typed as a Unicode character is text and is not enlarged, only `:name:` emoji are · alt: count both · cost: find emoji in text.
-- The skin tone goes on what the picker, `:` autocomplete and the one-click reactions insert; the chosen three are stored without it · alt: per emoji · cost: one more store.
-- With animations off, custom emoji stand still, also under the pointer · alt: play on hover · cost: a hover state per emoji.
-- The text of "Mark everything as read?" is ours: Slack's is not known · alt: Slack's · cost: copy.

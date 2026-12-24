@@ -123,6 +123,8 @@ fn counts(id: &str, unread: bool, mentions: u32, last_read: Option<&str>) -> Con
     }
 }
 
+impl AppSource for Fake {}
+
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {

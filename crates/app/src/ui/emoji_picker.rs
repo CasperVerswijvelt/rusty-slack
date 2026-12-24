@@ -325,8 +325,8 @@ fn kind_row(on: Tab, t: &Theme) -> El {
         .h(PICKER_KIND_H)
         .px(PICKER_KIND_GAP)
         .border_sides([0.0, 0.0, z(0.8), 0.0], t.divider)
-        .child(tab(Tab::Emoji, "emoji", "Emoji", &icons::EMOJI))
-        .child(tab(Tab::Gifs, "gifs", "GIFs", &icons::GIF))
+        .child(tab(Tab::Emoji, "emoji", "Emoji", &icons::EMOJI_20))
+        .child(tab(Tab::Gifs, "gifs", "GIFs", &icons::GIF_20))
 }
 
 /// The box around the picker's search `field`.
@@ -340,7 +340,7 @@ pub(super) fn search_box(field: El, t: &Theme) -> El {
         .border(z(0.8), t.composer_border)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .center_y()
-        .child(icon(&icons::SEARCH, PICKER_SEARCH_ICON).color(t.text_tertiary))
+        .child(icon(&icons::SEARCH_16, PICKER_SEARCH_ICON).color(t.text_tertiary))
         .child(field)
 }
 

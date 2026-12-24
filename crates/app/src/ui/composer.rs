@@ -646,7 +646,7 @@ fn bottom_row(
     };
     let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
         .label("Send now")
-        .child(icon(&icons::SEND, COMPOSER_GLYPH).color(glyph_color));
+        .child(icon(&icons::SEND_14, COMPOSER_GLYPH).color(glyph_color));
     let send = clickable(
         tooltip::tip(tile, "Send now", enter_key::send_keys(s)),
         t.hover_send,
@@ -669,7 +669,7 @@ fn bottom_row(
             } else {
                 "Schedule message"
             })
-            .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(glyph_color)),
+            .child(icon(&icons::CHEVRON_DOWN_11, z(8.0)).color(glyph_color)),
         t.hover_send,
         (can_schedule && slack_core::SCHEDULING_AVAILABLE)
             .then_some(move |s: &mut State| s.open_schedule_menu(pane)),

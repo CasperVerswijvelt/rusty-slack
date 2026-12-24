@@ -7,6 +7,7 @@ use super::{
     clickable::clickable,
     fit, icons,
     motion::Motion,
+    profile,
     switcher::{appear_now, fade_through},
     theme::*,
 };
@@ -100,7 +101,7 @@ pub(super) fn pinned_label(
         .pt(z(2.0))
         .gap(z(4.0))
         .center_y()
-        .child(icon(&icons::PIN, SAVED_LABEL_GLYPH).color(t.danger))
+        .child(icon(&icons::PIN_14, SAVED_LABEL_GLYPH).color(t.danger))
         .child(
             text(by.to_string())
                 .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))
@@ -200,10 +201,16 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                         TIME_FONT,
                         t,
                     ))
-                    .child(fit::name(
-                        m.author.clone(),
-                        TextStyle::new(TEXT_FONT, 700.0),
-                        t.text_strong,
+                    .child(profile::with_status(
+                        s,
+                        fit::name(
+                            m.author.clone(),
+                            TextStyle::new(TEXT_FONT, 700.0),
+                            t.text_strong,
+                        ),
+                        m.author_status.as_ref(),
+                        format!("pin-status-{}", m.ts),
+                        t,
                     ))
                     .child(
                         text(m.time_label.clone())

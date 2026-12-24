@@ -240,7 +240,7 @@ pub(crate) fn chip_label(text: &str, until: &str, emoji: &str) -> String {
     }
 }
 
-/// The signed-in user's status for the workspace menu.
+/// The signed-in user's status for the profile menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelfStatus {
     pub emoji: Option<EmojiRef>,

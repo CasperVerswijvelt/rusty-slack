@@ -156,6 +156,16 @@ pub(crate) struct Details {
     seq: u64,
 }
 
+impl DetailsView {
+    /// The title beside its glyph: a private channel's lock stands for the "#".
+    pub fn heading(&self) -> &str {
+        match self.is_private {
+            true => self.title.trim_start_matches('#'),
+            false => &self.title,
+        }
+    }
+}
+
 impl Details {
     /// Opens the modal on `tab`; the number tells this open from the next.
     pub fn begin(&mut self, conversation: &str, tab: DetailsTab, dm: bool) -> u64 {

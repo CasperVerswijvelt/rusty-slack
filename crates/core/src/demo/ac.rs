@@ -72,7 +72,16 @@ impl DemoSource {
         let extra = EDGE_ONLY
             .iter()
             .filter(|(_, h, r)| hit([h, r, ""]))
-            .map(|(i, h, r)| record(i, h, r, ""));
+            .map(|(i, h, r)| {
+                let mut u = record(i, h, r, "");
+                // One of them has a status, so the search's People tab shows one.
+                if *h == "donald" {
+                    u.status_emoji = Some(":books:".into());
+                    u.status_text = Some("Writing".into());
+                    u.status_expiration = Some(0);
+                }
+                u
+            });
         extra.chain(own).map(api_user).collect()
     }
 }

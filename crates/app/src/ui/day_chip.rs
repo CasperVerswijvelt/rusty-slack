@@ -71,7 +71,7 @@ fn button(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
         .label(format!("{label}, jump to a date"))
         .gap(CHEVRON_GAP)
         .pr(PAD_RIGHT_CHEVRON)
-        .child(icon(&icons::CHEVRON_DOWN, CHEVRON).color(t.text_strong));
+        .child(icon(&icons::CHEVRON_DOWN_11, CHEVRON).color(t.text_strong));
     clickable(
         pill,
         t.hover_pane,

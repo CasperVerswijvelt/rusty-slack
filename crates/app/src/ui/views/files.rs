@@ -96,13 +96,13 @@ pub(in crate::ui) fn file_row_with(
     };
     // A coloured tile per type with a white glyph; other types keep the grey tile.
     let (glyph, fill, ink) = match f.class {
-        FileClass::Image => (&icons::FILE_IMAGE, t.file_image, Color::WHITE),
-        FileClass::Pdf => (&icons::FILES, t.file_pdf, Color::WHITE),
-        FileClass::Archive => (&icons::FILE_ARCHIVE, t.file_archive, Color::WHITE),
-        FileClass::Code => (&icons::CODE, t.file_code, Color::WHITE),
-        FileClass::Document => (&icons::FILES, t.file_code, Color::WHITE),
-        FileClass::Spreadsheet => (&icons::FILES, t.file_image, Color::WHITE),
-        FileClass::Other => (&icons::FILES, t.reaction_fill, t.text_tertiary),
+        FileClass::Image => (&icons::FILE_IMAGE_22, t.file_image, Color::WHITE),
+        FileClass::Pdf => (&icons::FILE_22, t.file_pdf, Color::WHITE),
+        FileClass::Archive => (&icons::FILE_ARCHIVE_22, t.file_archive, Color::WHITE),
+        FileClass::Code => (&icons::CODE_LINE_22, t.file_code, Color::WHITE),
+        FileClass::Document => (&icons::FILE_22, t.file_code, Color::WHITE),
+        FileClass::Spreadsheet => (&icons::FILE_22, t.file_image, Color::WHITE),
+        FileClass::Other => (&icons::FILE_22, t.reaction_fill, t.text_tertiary),
     };
     let tile = el()
         .size(FILE_TILE, FILE_TILE)

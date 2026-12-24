@@ -278,7 +278,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                     .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                     .radius(TOOLBAR_BUTTON_RADIUS)
                     .center()
-                    .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+                    .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
                 t.hover_pane,
                 Some(|s: &mut State| s.close_browser()),
             )
@@ -318,7 +318,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .border(z(0.8), t.composer_border)
         .center_y()
         .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
-        .child(icon(&icons::SEARCH, 15.0).color(t.text_tertiary))
+        .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
         .child(field);
     let create = modal::button(
         "browser-create",
@@ -415,7 +415,7 @@ pub(super) const PARTIAL_NOTE: &str =
 /// reuse it.
 pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
     let glyph = if r.private {
-        icon(&icons::LOCK, 14.0).color(t.text_strong)
+        icon(&icons::LOCK_14, 14.0).color(t.text_strong)
     } else {
         text("#")
             .font(TextStyle::new(ROW_FONT, 400.0))

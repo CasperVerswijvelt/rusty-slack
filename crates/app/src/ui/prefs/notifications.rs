@@ -175,7 +175,7 @@ fn select(
             .center_y()
             .child(body_text(label, t))
             .child(spacer())
-            .child(icon(&icons::CHEVRON_DOWN, 14.0).color(t.toolbar_glyph)),
+            .child(icon(&icons::CHEVRON_DOWN_14, 14.0).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(move |s: &mut State| {
             let anchor = Anchor::Element {

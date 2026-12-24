@@ -3,6 +3,7 @@
 use super::*;
 use crate::autocomplete::{AcChannel, AcData, AcGroup, AcPerson, all_commands};
 use crate::slash::LoadedCommands;
+use crate::status::StatusChip;
 
 /// What the last [`AcData`] was built for; another key builds it again.
 #[derive(Default, PartialEq)]
@@ -14,6 +15,8 @@ struct AcKey {
     groups: u64,
     commands: (u64, bool),
     presence: u64,
+    /// [`Model::status_key`]: changes when a status ends.
+    status: (u64, i64),
     browse: u64,
     selected: Option<String>,
     /// How many messages the open conversation and thread hold: new authors are new members.
@@ -26,7 +29,7 @@ struct AcKey {
     general: bool,
 }
 
-/// The people part, rebuilt only for another user set or member set.
+/// The people and their statuses, rebuilt only for another user set, member set or status.
 #[derive(Default, PartialEq)]
 struct PeopleKey {
     display: u64,
@@ -34,15 +37,18 @@ struct PeopleKey {
     selected: Option<String>,
     messages: (usize, usize),
     members: u64,
+    emoji: u64,
+    status: (u64, i64),
 }
 
 type People = Arc<Vec<AcPerson>>;
+type Statuses = Arc<HashMap<String, StatusChip>>;
 
 #[derive(Default)]
 pub(crate) struct AcCache {
     key: Option<AcKey>,
     data: Arc<AcData>,
-    people: Option<(PeopleKey, People, People)>,
+    people: Option<(PeopleKey, People, People, Statuses)>,
 }
 
 impl Model {
@@ -76,6 +82,7 @@ impl Model {
             groups: self.groups_gen,
             commands: (self.slash.commands_gen, self.gifs_allowed),
             presence: self.presence_gen,
+            status: self.status_key(self.users.tz.unwrap_or(chrono_tz::Tz::UTC)),
             browse: self.channels.generation(),
             selected: self.selected.clone(),
             messages,
@@ -94,17 +101,24 @@ impl Model {
             selected: key.selected.clone(),
             messages,
             members: self.details.members_gen,
+            emoji: key.emoji,
+            status: key.status,
         };
-        let (people, former_people) = match &self.ac_cache.people {
-            Some((k, p, f)) if *k == people_key => (p.clone(), f.clone()),
+        let (people, former_people, statuses) = match &self.ac_cache.people {
+            Some((k, p, f, s)) if *k == people_key => (p.clone(), f.clone(), s.clone()),
             _ => {
                 let (mut people, mut former) = (Vec::new(), Vec::new());
+                let mut statuses = HashMap::new();
+                let names = self.names();
                 for u in self.users.values() {
                     let member = members.as_ref().is_some_and(|m| m.contains(&u.id));
                     let person = AcPerson::from_record(u, member, self.display.names);
                     if u.deleted {
                         former.push(person);
                     } else {
+                        if let Some(c) = names.status_of(u) {
+                            statuses.insert(u.id.clone(), c);
+                        }
                         people.push(person);
                     }
                 }
@@ -112,8 +126,15 @@ impl Model {
                     (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id))
                 });
                 let (people, former) = (Arc::new(people), Arc::new(former));
-                self.ac_cache.people = Some((people_key, people.clone(), former.clone()));
-                (people, former)
+                let statuses = Arc::new(statuses);
+                let built = (people, former, statuses);
+                self.ac_cache.people = Some((
+                    people_key,
+                    built.0.clone(),
+                    built.1.clone(),
+                    built.2.clone(),
+                ));
+                built
             }
         };
         let data = AcData {
@@ -132,6 +153,7 @@ impl Model {
             channels: self.ac_channels(),
             commands: all_commands(&LoadedCommands(&self.slash.commands), self.runs_gif()),
             presence: Arc::new(self.presence.clone()),
+            statuses,
             custom_emoji: self.emoji.clone(),
             frequent_emoji: frequent,
             skin_tone: self.tone(),

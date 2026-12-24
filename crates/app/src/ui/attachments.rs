@@ -244,7 +244,7 @@ pub(super) fn hide_button(m: &MessageRow, id: i64, t: &Theme, pane: Pane) -> El 
             .border(TOOLBAR_RING, t.popup_ring)
             .group_opacity(0.0, 1.0)
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
-            .child(icon(&icons::CLOSE, HIDE_GLYPH).color(t.toolbar_glyph)),
+            .child(icon(&icons::CLOSE_14, HIDE_GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(move |s: &mut State| {
             let channel = s.pane_channel(pane).unwrap_or_default().to_string();

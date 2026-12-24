@@ -103,15 +103,27 @@ pub(super) fn buttons(s: &State, t: &Theme) -> El {
         .h_full()
         .gap(z(2.0))
         .center_y()
-        .child(nav_button("nav-back", "Back", &icons::ARROW_LEFT, t, back))
+        .child(nav_button(
+            "nav-back",
+            "Back",
+            &icons::ARROW_LEFT_20,
+            t,
+            back,
+        ))
         .child(nav_button(
             "nav-forward",
             "Forward",
-            &icons::ARROW_RIGHT,
+            &icons::ARROW_RIGHT_20,
             t,
             fwd,
         ))
-        .child(nav_button(RECENT_KEY, "Recent", &icons::CLOCK, t, recent))
+        .child(nav_button(
+            RECENT_KEY,
+            "Recent",
+            &icons::CLOCK_20,
+            t,
+            recent,
+        ))
         // Window-wide: the mouse's back and forward buttons work wherever the pointer is.
         .on_any_press(|s: &mut State, b: PointerButton, _, _: &mut Tx| s.nav_button(b))
 }
