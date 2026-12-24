@@ -251,7 +251,6 @@ impl State {
                 self.picker = None;
             }
             self.close_profile_from(true);
-            self.ac_drop_thread();
             self.thread_broadcast = false;
             self.thread_closing = if next.thread.is_none() {
                 self.view.thread.clone()

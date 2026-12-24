@@ -381,7 +381,7 @@ fn suggestions_left_in_a_reply_box_do_not_take_the_profiles_escape() {
     settle(&mut rt);
     rt.click("profile-full");
     loaded(&mut rt);
-    assert!(rt.state.autocomplete_list().is_none());
+    assert!(!has_key(&rt, "autocomplete"));
     let reads = rt.state.sent_reads().len();
     press(&mut rt, Key::Escape, Mods::NONE);
     closed(&mut rt);
@@ -427,4 +427,82 @@ fn a_profile_covering_the_channel_leaves_the_message_box_alone() {
     assert_eq!(rt.state.composer_text(), "seen");
     press(&mut rt, Key::Command('o'), Mods::CMD);
     assert!(rt.file_dialog().is_some());
+}
+
+const CMD_SHIFT: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
+
+/// `@` in the focused box, until its suggestions show.
+fn suggest(rt: &mut Runtime<State>) {
+    type_text(rt, "@");
+    wait(rt, "the suggestions", |s| s.autocomplete_list().is_some());
+}
+
+/// Esc with `composer-input` empty or not the focus: the profile's to take, not a hidden list's.
+fn escape_closes_it(rt: &mut Runtime<State>) {
+    let reads = rt.state.sent_reads().len();
+    press(rt, Key::Escape, Mods::NONE);
+    closed(rt);
+    let marked = |c: &Command| matches!(c, Command::MarkRead { .. });
+    assert!(!rt.state.sent_reads()[reads..].iter().any(marked));
+}
+
+#[test]
+fn a_closed_new_message_keeps_no_hold_on_escape() {
+    let mut rt = open(BARBARA_DM);
+    press(&mut rt, Key::Command('n'), Mods::CMD);
+    settle(&mut rt);
+    rt.click("composer-input");
+    suggest(&mut rt);
+    rt.click("new-message-to");
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "new-message-to"));
+    rt.click("header-avatar-button");
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    rt.click("composer-input");
+    escape_closes_it(&mut rt);
+}
+
+#[test]
+fn a_list_behind_the_people_view_does_not_take_escape() {
+    let mut rt = open(ANNOUNCEMENTS);
+    rt.click("composer-input");
+    suggest(&mut rt);
+    press(&mut rt, Key::Command('e'), CMD_SHIFT);
+    wait(&mut rt, "the people", |s| {
+        let v = s.view_state().view.as_ref();
+        v.and_then(|v| v.people())
+            .is_some_and(|p| p.people.len() > 2)
+    });
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    loaded(&mut rt);
+    escape_closes_it(&mut rt);
+    assert_eq!(rt.state.composer_text(), "@");
+}
+
+#[test]
+fn a_list_under_a_covering_profile_does_not_take_escape() {
+    let mut rt = open(BARBARA_DM);
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    rt.click("composer-input");
+    suggest(&mut rt);
+    rt.click("header-avatar-button");
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    assert!(has_key(&rt, "thread-main"), "it covers");
+    assert!(!has_key(&rt, "autocomplete"));
+    escape_closes_it(&mut rt);
+    assert_eq!(rt.state.composer_text(), "@");
 }

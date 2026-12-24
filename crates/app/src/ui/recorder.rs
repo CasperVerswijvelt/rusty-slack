@@ -160,7 +160,7 @@ impl State {
         Some(capture.picture.as_ref()?.surface())
     }
 
-    fn record_target(&self, composer: &str) -> RecordTarget {
+    pub(super) fn record_target(&self, composer: &str) -> RecordTarget {
         RecordTarget {
             team: self.view_state().team_id.clone(),
             composer: composer.to_string(),
@@ -503,7 +503,7 @@ impl State {
 
     /// The message box of `target` is on screen: core decides, from what the caller knows
     /// (`known`) and the state now. Never inside [`State::at`], which moves the active workspace.
-    fn recorder_shown(&self, target: &RecordTarget, known: ScreenFlags) -> bool {
+    pub(super) fn recorder_shown(&self, target: &RecordTarget, known: ScreenFlags) -> bool {
         let pane = pane_of(target);
         let flags = ScreenFlags {
             new_message: self.new_msg.is_some(),
