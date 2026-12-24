@@ -562,6 +562,8 @@ fn every_layer_over_the_window_is_judged() {
         .collect();
     let mut judged: Vec<&str> = KEEPS.iter().chain(STOPS).copied().collect();
     drawn.sort_unstable();
+    // The picker has a second place, over the preferences, for a target with no composer.
+    drawn.dedup();
     judged.sort_unstable();
     assert_eq!(drawn, judged);
 }
