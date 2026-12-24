@@ -52,20 +52,21 @@ fn span(r: [f32; 4]) -> VSpan {
     }
 }
 
-/// How far above its row's top the toolbar sits, negative for below it.
-pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
+/// How far above its row's top the toolbar sits, negative for below it, or `None` for a compact
+/// row that is out of sight.
+pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
     if s.settings.layout == MessageLayout::Clean {
         // A continuation row has no header line to overlap, so the group sits higher.
-        return if m.show_header {
+        return Some(if m.show_header {
             TOOLBAR_TOP
         } else {
             TOOLBAR_TOP_CONTINUATION
-        };
+        });
     }
     let list = s.toolbar_room.lists[pane as usize];
     let row = s.toolbar_room.row(pane, &m.ts);
     let Some((row, list)) = row.zip(list) else {
-        return TOOLBAR_RISE;
+        return Some(TOOLBAR_RISE);
     };
     // The unread bar lies over the channel list's top, the message box over a list's bottom.
     let cover = match pane {
@@ -127,7 +128,7 @@ impl State {
     /// Whether the row of message `ts` builds its toolbar: hovered now or just before, focused,
     /// or with its menu or picker open. Every row building a hidden one costs about 40% of a
     /// scroll frame.
-    fn has_toolbar(&self, pane: Pane, ts: &str) -> bool {
+    pub(super) fn has_toolbar(&self, pane: Pane, ts: &str) -> bool {
         let hovered = [&self.hover_msg, &self.hover_prev]
             .into_iter()
             .flatten()
@@ -168,7 +169,7 @@ impl State {
 
     fn toolbar_rise_of(&self, pane: Pane, ts: &str) -> Option<f32> {
         self.message_in(pane, ts)
-            .map(|m| toolbar_top(self, m, pane))
+            .and_then(|m| toolbar_top(self, m, pane))
     }
 }
 
@@ -204,7 +205,11 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     let button = |key: String, label: &'static str, glyph: &'static Icon, ink: Color| {
         base(key, label.to_string()).child(icon(glyph, TOOLBAR_GLYPH).color(ink))
     };
-    let top = toolbar_top(s, m, pane);
+    // An open menu or picker hangs from the toolbar, which then stays with its row.
+    let top = match toolbar_top(s, m, pane) {
+        None if open || picking => TOOLBAR_RISE,
+        top => top?,
+    };
     let mut group = row()
         .key(format!("{pre}actions-{ts}"))
         .pin(None, Some(-top), Some(TOOLBAR_RIGHT), None)

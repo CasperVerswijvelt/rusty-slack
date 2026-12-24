@@ -9,19 +9,23 @@ pub struct VSpan {
     pub bottom: f32,
 }
 
-/// How far above its row's top the top of the toolbar goes, negative for below it. `area` is what
-/// of the message list is in sight, `height` the toolbar's, `rise` what puts it just above the
-/// row's text and `overlap` how far it reaches into the row's bottom padding when below.
-pub fn toolbar_rise(row: VSpan, area: VSpan, height: f32, rise: f32, overlap: f32) -> f32 {
+/// How far above its row's top the top of the toolbar goes, negative for below it, or `None` for
+/// a row with no part in `area`: it has no toolbar. `area` is what of the message list is in
+/// sight, `height` the toolbar's, `rise` what puts it just above the row's text and `overlap`
+/// how far it reaches into the row's bottom padding when below.
+pub fn toolbar_rise(row: VSpan, area: VSpan, height: f32, rise: f32, overlap: f32) -> Option<f32> {
+    if row.bottom <= area.top || row.top >= area.bottom {
+        return None;
+    }
     if row.top - rise >= area.top {
-        return rise;
+        return Some(rise);
     }
     let below = (row.bottom - overlap).max(area.top);
     if below + height <= area.bottom {
-        return row.top - below;
+        return Some(row.top - below);
     }
     // The row fills the area: at its top, over the text, where it can be reached.
-    row.top - area.top
+    Some(row.top - area.top)
 }
 
 #[cfg(test)]
@@ -33,8 +37,20 @@ mod tests {
         bottom: 600.0,
     };
 
-    fn rise(top: f32, bottom: f32) -> f32 {
+    fn place(top: f32, bottom: f32) -> Option<f32> {
         toolbar_rise(VSpan { top, bottom }, AREA, 40.0, 39.0, 1.0)
+    }
+
+    fn rise(top: f32, bottom: f32) -> f32 {
+        place(top, bottom).expect("a row in sight")
+    }
+
+    #[test]
+    fn none_once_the_row_is_out_of_the_area() {
+        assert_eq!(place(70.0, 100.0), None);
+        assert_eq!(place(-500.0, -470.0), None);
+        assert_eq!(place(600.0, 630.0), None);
+        assert_eq!(place(900.0, 930.0), None);
     }
 
     #[test]
