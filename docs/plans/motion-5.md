@@ -5,7 +5,7 @@ Each fix needs a failing test or measurement first. Cause in Rune or a large rew
 - [x] 1 Switching back to a channel: rows glide about 10 px over 14 frames; must be instant
 - [ ] 2 Shift+Enter while the Aa strip folds jumps the line about 19 px in one frame (time-boxed)
 - [x] 3 Built-in sidebar section folds away when its last conversation leaves the list
-- [ ] 4 Thread edge double-click reset sticks when the window is too narrow for the saved width
+- [x] 4 Thread edge double-click reset sticks when the window is too narrow for the saved width
 - [x] 5 Rune "growth stack" debug warning from the message list (known in #127: `list_end` is on purpose)
 - [ ] 6 README #129 to #128, stale docs/images retaken
 - [ ] 7 beta.5 release notes draft (scratchpad only)
@@ -26,3 +26,8 @@ Each fix needs a failing test or measurement first. Cause in Rune or a large rew
 - 3, default: only a conversation that leaves or enters the list folds its section. A section that
   empties because a conversation moves (unstar the last starred one) still goes at once, as every
   move between sections does.
+- 4, cause: Rune reports a reset only when the width changes, so it was silent where the window cut
+  the saved width to exactly the default; drawn one point under it there. The sidebar always has
+  more room than its default, so it never got there.
+- 4, seen, not fixed (Rune): in a window too narrow for sidebar, default thread and Rune's message
+  minimum, double-clicking the thread edge also closes the sidebar (`apply_main_min_resize`).

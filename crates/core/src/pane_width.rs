@@ -16,9 +16,17 @@ impl SidePane {
     /// The saved width, no wider than `room` and never under the pane's minimum: with no room at
     /// all the layout degrades (a thread covers the messages). Whole points, as panes keep them.
     fn drawn(self, room: f32) -> f32 {
-        match self.saved {
-            Some(w) => (w as f32).min(room.floor()).clamp(self.min, self.max),
-            None => self.default.round(),
+        let default = self.default.round();
+        let Some(saved) = self.saved.map(|w| w as f32) else {
+            return default;
+        };
+        let w = saved.min(room.floor()).clamp(self.min, self.max);
+        // A reset is only reported when it changes the drawn width: one point under the default
+        // keeps it able to drop a saved width the window cuts down to exactly that.
+        if w == default && saved != default {
+            default - 1.0
+        } else {
+            w
         }
     }
 }
@@ -65,6 +73,15 @@ mod tests {
         assert_eq!(at(1500.0), [380.0, 600.0]);
         // Before the first layout nothing is known to limit.
         assert_eq!(at(0.0), [380.0, 600.0]);
+    }
+
+    #[test]
+    fn a_saved_width_cut_to_the_default_is_drawn_one_under_it() {
+        // Room for a thread of exactly 400 beside the sidebar's 273 and the messages.
+        let card = 273.0 + 400.0 + 387.5;
+        assert_eq!(widths(card, None, true, Some(600))[1], 399.0);
+        assert_eq!(widths(card, None, true, Some(400))[1], 400.0);
+        assert_eq!(widths(card + 1.0, None, true, Some(600))[1], 401.0);
     }
 
     #[test]
