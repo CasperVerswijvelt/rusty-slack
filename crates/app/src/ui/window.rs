@@ -3,7 +3,6 @@
 use super::*;
 use rune::ColorScheme;
 use slack_core::Appearance;
-use slack_core::CustomTheme;
 use slack_core::record::ScreenFlags;
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
@@ -151,17 +150,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(zoom);
     motion::Motion::sync(cx);
     s.hoverless.set(cx.hover_none());
-    let t = Theme::themed(
-        dark,
-        contrast,
-        &slack_core::palette(
-            s.settings.theme,
-            s.settings
-                .custom_sidebar
-                .map(CustomTheme::from_sidebar_color)
-                .as_ref(),
-        ),
-    );
+    let choice = s.theme_choice();
+    let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
+    let t = Theme::themed(dark, contrast, &palette);
     if contrast {
         // A wider ring, a step away from the control, in the link colour.
         cx.focus_ring(3.0, 2.0, t.link);

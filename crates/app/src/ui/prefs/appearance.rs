@@ -60,7 +60,7 @@ impl State {
 
     /// A preset: applied and saved.
     fn pick_theme(&mut self, id: ThemeId) {
-        self.change_settings(|s: &mut Settings| s.theme = id);
+        self.change_theme(|c| c.theme = id);
     }
 
     /// A custom sidebar colour: applied and saved, and shown in the field.
@@ -73,9 +73,13 @@ impl State {
     }
 
     fn save_custom(&mut self, c: Rgb) {
-        self.change_settings(|s: &mut Settings| {
-            s.theme = ThemeId::Custom;
-            s.custom_sidebar = Some(c);
+        self.change_theme(|choice| {
+            choice.theme = ThemeId::Custom;
+            let old = choice.custom;
+            choice.custom = Some(CustomTheme {
+                navigation: c,
+                ..old.unwrap_or(CustomTheme::from_sidebar_color(c))
+            });
         });
     }
 
@@ -238,12 +242,9 @@ fn ring(on: bool, t: &Theme) -> Color {
 
 /// One theme: a preview and its name.
 fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
-    let custom = s
-        .settings
-        .custom_sidebar
-        .map(CustomTheme::from_sidebar_color);
-    let p = palette(id, custom.as_ref());
-    let on = effective_theme(s.settings.theme, custom.as_ref()) == id;
+    let choice = s.theme_choice();
+    let p = palette(id, choice.custom.as_ref());
+    let on = effective_theme(choice.theme, choice.custom.as_ref()) == id;
     let body = col()
         .key(format!("theme-{}", format!("{id:?}").to_lowercase()))
         .role("button")
@@ -273,9 +274,9 @@ fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
 
 /// The hex field beside the saved colour's tile, which picks it again, and the 12 swatches.
 fn custom(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
-    let chosen = (s.settings.theme == ThemeId::Custom)
-        .then_some(s.settings.custom_sidebar)
-        .flatten();
+    let choice = s.theme_choice();
+    let saved_color = choice.custom.map(|c| c.navigation);
+    let chosen = saved_color.filter(|_| choice.theme == ThemeId::Custom);
     let edge = if p.error { t.danger } else { t.border_strong };
     let field = text_input(&p.hex, TextStyle::new(FONT + 1.0, 400.0))
         .key(HEX_KEY)
@@ -343,11 +344,9 @@ fn custom(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
         );
     }
     // Empty without a saved colour: there is nothing to pick.
-    let saved = col().w(TILE_W).children(
-        s.settings
-            .custom_sidebar
-            .map(|_| tile(s, t, dark, ThemeId::Custom)),
-    );
+    let saved = col()
+        .w(TILE_W)
+        .children(choice.custom.map(|_| tile(s, t, dark, ThemeId::Custom)));
     let top = row()
         .w_full()
         .h(CUSTOM_TOP_H)

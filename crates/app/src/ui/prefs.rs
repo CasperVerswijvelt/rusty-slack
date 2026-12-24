@@ -6,7 +6,6 @@
 use super::edit_flow::Return;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::Rgb;
 
 mod appearance;
 mod general;
@@ -89,9 +88,9 @@ impl State {
             return;
         };
         let hex = self
-            .settings
-            .custom_sidebar
-            .map(Rgb::to_hex)
+            .theme_choice()
+            .custom
+            .map(|c| c.navigation.to_hex())
             .unwrap_or_default();
         let keywords = self.view_state().notify_pane.keywords_text.clone();
         self.prefs_last = Some(section);
