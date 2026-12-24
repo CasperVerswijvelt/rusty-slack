@@ -64,3 +64,61 @@ fn composer_stays_anchored_to_the_bottom_while_it_grows() {
         "the top only rises: {tops:?}"
     );
 }
+
+/// Presses Aa, so the formatting strip folds, and steps `frames` of it.
+fn fold_strip(rt: &mut Runtime<State>, frames: usize) {
+    let r = info(rt, "composer-aa").expect("Aa").rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    for _ in 0..frames {
+        step(rt, 1.0 / 60.0);
+    }
+}
+
+/// Shift+Enter while the strip folds: the box and the line in it move on from where they are,
+/// no frame a line's height away, and the bottom stays.
+#[test]
+fn a_line_added_while_the_strip_folds_eases() {
+    for way in ["closing", "opening"] {
+        let mut rt = demo_runtime();
+        type_text(&mut rt, "one");
+        settle(&mut rt);
+        if way == "opening" {
+            fold_strip(&mut rt, 0);
+            settle(&mut rt);
+        }
+        let rest = bottom(&rt, "composer");
+        let sample = |rt: &Runtime<State>| {
+            let line = info(rt, "composer-input").unwrap().rect;
+            [
+                top(rt, "composer"),
+                bottom(rt, "composer"),
+                line[1],
+                line[3],
+            ]
+        };
+        let mut f = vec![sample(&rt)];
+        fold_strip(&mut rt, 0);
+        f.push(sample(&rt));
+        for _ in 0..4 {
+            step(&mut rt, 1.0 / 60.0);
+            f.push(sample(&rt));
+        }
+        press(&mut rt, Key::Enter, Mods::SHIFT);
+        f.push(sample(&rt));
+        for _ in 0..30 {
+            step(&mut rt, 1.0 / 60.0);
+            f.push(sample(&rt));
+        }
+        let largest = |i: usize| {
+            f.windows(2)
+                .map(|w| (w[1][i] - w[0][i]).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(f.iter().all(|r| (r[1] - rest).abs() < 0.5), "{way}: {f:?}");
+        assert!(largest(0) < 14.0 && largest(2) < 14.0, "{way}: {f:?}");
+    }
+}
