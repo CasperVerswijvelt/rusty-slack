@@ -17,6 +17,14 @@ const GROUP: &str = "GDEMO1";
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    // The mutes come with the first sync, which can end after the sections can be edited.
+    wait(&mut rt, "the mutes", |s| {
+        s.view_state()
+            .sections
+            .iter()
+            .flat_map(|x| &x.rows)
+            .any(|r| r.id == RANDOM && r.muted)
+    });
     assert_ne!(rt.state.view_state().selected.as_deref(), Some(DESIGN));
     rt
 }
