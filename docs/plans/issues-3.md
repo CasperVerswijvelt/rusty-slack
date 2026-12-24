@@ -7,7 +7,7 @@ One worktree, one task at a time, in this order. Rulings under each task are set
   "This may have been sent already. Check the conversation before you send it again."; the launch message for a single recording says it too.
 - [x] B. Right-click selects the word only on macOS (decided in one testable place). Elsewhere: no selection, the menu opens
   as before. Plus Shift+Enter while the formatting strip folds: fix only when about 30 production lines or fewer, otherwise leave.
-- [ ] C. Model: opus. Missed messages after a reconnect with the window focused: bar and New line start at the first of them when it is
+- [x] C. Model: opus. Missed messages after a reconnect with the window focused: bar and New line start at the first of them when it is
   not on screen once the rows are in. All on screen: nothing changes. A read mark that lands first must not hide them.
 - [ ] D. An open edit survives leaving: kept in memory per message (channel, thread pane too), the text and selection of the
   edit come back with the row, nothing is sent. Lost only by Save, Cancel, deletion of the message, or quitting.
@@ -31,3 +31,14 @@ B:
 - Off macOS a right-click leaves any selection as it is. "Copy" shows only for a selection in the clicked message, as before.
 - Shift+Enter during the strip fold: left. It reproduces headless (the box top moves about 19 px in one frame), but Rune lands
   changed frames on fold ticks and no small app-side fix keeps the other motion (`docs/motion.md` already says it lands at once).
+
+C:
+- Core asks for the rows on screen after a catch-up (`ViewState::rows_asked`), the app answers once their frame is out
+  (`Command::RowsShown`), and core decides. A partly visible first message counts as on screen, as for the bar.
+- Until the answer, no message gets a "New" line, also a live one that lands before the catch-up page.
+- Losing the focus or a jump to a date before the answer: not seen, bar and line start. Another conversation: its own cursor rules.
+- A list hidden by a view, the search results or a covering thread: not on screen.
+- An automatic read mark since the link went down does not count as having read what was missed. A read on another device does.
+- A conversation opened while the link is down keeps its line at the read cursor, on screen or not.
+- An older "New" line in view goes as the line starts again, so the rows below it move up by its height, as when unfocused.
+- Join messages count, as they do in the bar today.

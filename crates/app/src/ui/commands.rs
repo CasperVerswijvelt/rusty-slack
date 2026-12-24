@@ -638,6 +638,12 @@ impl State {
         self.command(Command::DemoTick);
     }
 
+    /// Demo only: `count` messages arrive in the open conversation while the link is down.
+    #[cfg(feature = "test-support")]
+    pub fn demo_miss(&mut self, count: usize) {
+        self.command(Command::DemoMiss(count));
+    }
+
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         if let Some(w) = self.ws() {

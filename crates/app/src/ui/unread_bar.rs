@@ -3,7 +3,7 @@
 //! so the list never moves. When it shows is `slack_core` (`UnreadBar::sight`).
 
 use super::{State, clickable::clickable, switcher::fade_in_out, theme::*};
-use rune::{El, TextStyle, col, row, text};
+use rune::{El, TextStyle, Tx, col, row, text};
 use slack_core::{BarSight, Command};
 
 pub(super) const BAR_H: f32 = z(28.0);
@@ -41,6 +41,30 @@ impl State {
         {
             self.command(Command::UnreadSeen { channel });
         }
+    }
+
+    /// Core asks which messages are on screen: told once the frame with its rows is out.
+    pub(super) fn answer_rows_asked(&mut self, tx: &mut Tx) {
+        if self.view.rows_asked == self.rows_asked {
+            return;
+        }
+        self.rows_asked = self.view.rows_asked;
+        let Some(ask) = self.rows_asked else {
+            return;
+        };
+        tx.after_presented(move |s: &mut State, _, _| {
+            if s.view.rows_asked != Some(ask) {
+                return;
+            }
+            // A pane view, the search results or a covering thread hides the list.
+            let hidden = !s.conversation_visible() || s.view.search.is_some();
+            let shown = if hidden {
+                Vec::new()
+            } else {
+                s.shown_rows.clone()
+            };
+            s.command(Command::RowsShown { ask, shown });
+        });
     }
 
     /// The channel list shows the rows `shown` now. True when the bar comes or goes.

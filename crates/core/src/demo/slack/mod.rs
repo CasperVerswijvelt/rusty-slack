@@ -34,6 +34,10 @@ impl SlackSource for DemoSource {
         self.tick(open);
     }
 
+    fn demo_miss(&self, open: Option<&str>, count: usize) {
+        self.miss(open, count);
+    }
+
     fn demo_typing(&self, open: Option<&str>) {
         self.typing_ahead(open);
     }

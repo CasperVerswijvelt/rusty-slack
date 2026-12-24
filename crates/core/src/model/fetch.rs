@@ -85,8 +85,9 @@ impl Model {
         self.messages.set(msgs);
         self.older = Older::opened(cached_older);
         self.gap = None;
+        self.missed = None;
         if !self.connected {
-            self.note_gap();
+            self.note_gap(false);
         }
     }
 

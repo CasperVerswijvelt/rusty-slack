@@ -448,6 +448,7 @@ impl State {
         let menu_body = self.control_popover_body();
         let fold_seq = self.fold_seq;
         self.refresh();
+        self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
         let placed = self.dialog_focus(tx);

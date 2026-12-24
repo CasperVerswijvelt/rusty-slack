@@ -130,6 +130,7 @@ impl Model {
         self.thread = None;
         self.messages.clear();
         self.divider_cursor = None;
+        self.missed = None;
         self.older = Older::default();
         self.window = Window::default();
     }

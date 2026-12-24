@@ -106,6 +106,8 @@ pub struct WsUi {
     /// last reported them.
     pub(super) shown_rows: Vec<String>,
     pub(super) shown_replies: Vec<String>,
+    /// The last [`ViewState::rows_asked`] taken.
+    pub(super) rows_asked: Option<u64>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
     /// The rows with a fold of their own in each sidebar section on the move, as it turned.
@@ -260,6 +262,7 @@ impl WsUi {
                 .collapsed(),
             saved_glide: HashSet::new(),
             shown_rows: Vec::new(),
+            rows_asked: None,
             shown_replies: Vec::new(),
             folding: HashMap::new(),
             kept_apart: HashMap::new(),

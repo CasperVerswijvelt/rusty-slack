@@ -299,6 +299,7 @@ impl Model {
             highlight_seq: self.jump_seq,
             day_scroll: self.window.scroll.clone(),
             unread_bar: self.unread_bar(),
+            rows_asked: self.missed.as_ref().map(|m| m.ask),
             channel_created: self
                 .selected
                 .as_deref()

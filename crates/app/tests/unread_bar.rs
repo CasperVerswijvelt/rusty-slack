@@ -6,7 +6,7 @@ use rune::{Mods, PhysicalInput, Runtime};
 use rusty_slack::ui::{State, theme};
 use slack_core::Command;
 use std::time::{Duration, Instant};
-use support::{count, demo_runtime, has_key, info, settle, step, wait};
+use support::{count, demo_runtime, has_key, info, message_rows, settle, step, wait};
 
 /// The demo channel with 300 unread messages: the first one is not loaded at open.
 const CHANNEL: &str = "CDEMOFIRE";
@@ -178,4 +178,113 @@ fn a_day_jump_lands_below_the_bar() {
     let chip = info(&rt, &format!("jump-day-{to}")).expect("its chip").rect;
     assert!(chip[1] >= bar[1] + bar[3], "{chip:?} under {bar:?}");
     assert!(row[1] >= chip[1] + chip[3], "{chip:?} on {row:?}");
+}
+
+/// A DM that starts unread.
+const DM: &str = "DDEMO1";
+
+/// [`DM`] read, opened again and at its end in a focused window, with neither bar nor "New" line.
+fn caught_up() -> Runtime<State> {
+    let mut rt = demo_runtime();
+    let unread = |s: &State| {
+        let mut rows = s.view_state().sections.iter().flat_map(|s| &s.rows);
+        rows.any(|r| r.id == DM && r.unread)
+    };
+    // Its read cursor is set as it opens again: the "New" line then follows any newer message.
+    for id in [DM, "DDEMO2", DM] {
+        rt.state.open_channel(id);
+        wait(&mut rt, "the conversation", |s| {
+            let v = s.view_state();
+            v.selected.as_deref() == Some(id) && !v.messages.is_empty()
+        });
+        // Drawn now, so its end was reported.
+        wait(&mut rt, "the read mark", |s| !unread(s));
+    }
+    assert_eq!(new_line(&rt), None);
+    rt
+}
+
+fn new_line(rt: &Runtime<State>) -> Option<String> {
+    let rows = &rt.state.view_state().messages;
+    rows.iter().find(|m| m.new_divider).map(|m| m.ts.clone())
+}
+
+/// The link drops, `n` messages are missed, and it is back. Runs frames until the rows are in and
+/// core has its answer, `each` after every one. Returns the first missed message.
+fn miss(rt: &mut Runtime<State>, n: usize, each: impl Fn(&Runtime<State>)) -> String {
+    let before = rt.state.view_state().messages.len();
+    rt.state.demo_miss(n);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut asked = false;
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "the missed messages do not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        rt.update(|s, tx| s.wake_refresh(tx, false));
+        step(rt, 1.0 / 60.0);
+        each(rt);
+        let v = rt.state.view_state();
+        asked |= v.rows_asked.is_some();
+        if asked && v.rows_asked.is_none() {
+            break;
+        }
+    }
+    settle(rt);
+    each(rt);
+    let rows = &rt.state.view_state().messages;
+    assert_eq!(rows.len(), before + n);
+    rows[before].ts.clone()
+}
+
+#[test]
+fn a_long_miss_at_the_end_shows_the_bar_and_the_line() {
+    let mut rt = caught_up();
+    let first = miss(&mut rt, 40, |_| ());
+    assert_eq!(new_line(&rt), Some(first.clone()));
+    let bar = rt.state.view_state().unread_bar.clone().unwrap();
+    assert_eq!((bar.first, bar.count), (Some(first), 40));
+    assert!(has_key(&rt, "unread-bar"));
+    let last = rt.state.view_state().messages.last().unwrap().ts.clone();
+    assert!(info(&rt, &last).is_some(), "still at the end");
+}
+
+#[test]
+fn a_short_miss_in_view_shows_neither_in_any_frame() {
+    let mut rt = caught_up();
+    miss(&mut rt, 2, |rt| {
+        assert!(!has_key(rt, "unread-bar"));
+        assert_eq!(new_line(rt), None);
+    });
+}
+
+/// The message rows drawn wholly inside the list.
+fn in_view(rt: &Runtime<State>) -> Vec<(String, [f32; 4])> {
+    let [_, top, _, h] = info(rt, "message-list").unwrap().rect;
+    let mut rows = message_rows(rt);
+    rows.retain(|(_, r)| r[1] >= top && r[1] + r[3] <= top + h);
+    rows
+}
+
+/// Also when an older "New" line, above the view, goes as the line starts again below it.
+#[test]
+fn a_miss_below_the_view_starts_the_line_and_moves_nothing() {
+    let mut rt = caught_up();
+    // Long enough to scroll.
+    let old = miss(&mut rt, 60, |_| ());
+    click(&mut rt, "unread-bar-mark");
+    wait(&mut rt, "no bar", |s| s.view_state().unread_bar.is_none());
+    for _ in 0..3 {
+        rt.wheel(700.0, 300.0, 200.0);
+        step(&mut rt, 1.0 / 60.0);
+    }
+    settle(&mut rt);
+    let rows = in_view(&rt);
+    let last = &rt.state.view_state().messages.last().unwrap().ts;
+    assert!(rows.len() > 5 && rows.iter().all(|(ts, _)| *ts != old && ts != last));
+    let first = miss(&mut rt, 3, |_| ());
+    assert_eq!(new_line(&rt), Some(first));
+    assert!(!has_key(&rt, "unread-bar"));
+    assert_eq!(in_view(&rt), rows);
 }
