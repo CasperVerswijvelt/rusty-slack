@@ -4271,6 +4271,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "slack-camera"
+version = "0.2.0"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slack-core"
 version = "0.2.0"
 dependencies = [

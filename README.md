@@ -108,6 +108,7 @@ scripts/run --demo   # generated data, no account
 | `crates/store` | SQLite cache |
 | `crates/core` | sync, state, message parsing and commands |
 | `crates/auth` | session storage and the sign-in helper |
+| `crates/camera` | camera recording |
 | `crates/app` | the UI, built with [Rune](https://github.com/anomalyco/rune) |
 
 ## License

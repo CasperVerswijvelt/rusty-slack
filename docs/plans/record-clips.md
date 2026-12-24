@@ -21,6 +21,23 @@ These override anything below.
 5. The crate `slack-camera` with objc2 AVFoundation bindings is accepted, versions pinned, a stub on Windows and Linux (only CI builds those).
 6. A minimized, hidden or fully covered window stops and keeps, as voice does.
 
+## Corrections from the plan review
+
+These win over the text below. `[B2a]` names the task that builds each.
+
+1. [B2a, B2b, B3a2] `interrupted` only records the reason and calls `finish` under the same deadline. The state stays `Finishing` until `finished` or the deadline, and only then becomes `Interrupted`. Test: interrupted, then finished later.
+2. [B2a, B2b, B3a2] A successful finish nobody asked for is `Interrupted`, unless the error is `AVErrorMaximumDurationReached`, which is `Done`. `finished` carries that reason. Test both.
+3. [B2a, B3a2] The shared state and the backend outlive `Camera` until `finished` or the deadline. Drop while recording means finish, then shutdown, and keep the file. After a cancel or an abandoned start a late finish still deletes the file. `on_quit` also waits (same total deadline) for cancelled captures. `restore` removes a recording media file with one of our ids and no sidecar file at all (never on another IO error). Test cancel, drop, then late finish.
+4. [B2b] Objective-C exceptions abort the app: check `canAddInput`, `canAddOutput`, `canSetSessionPreset` (after adding inputs, fall back to High), and that a video connection exists before `startRecording`. Otherwise report `Start`. Set H.264 explicitly when the output offers it.
+5. [B2b] All `MacBackend`s share one process-wide serial session queue, so an earlier shutdown completes before the next open.
+6. [B2a, B3a1] `Camera::elapsed` counts from `started`, freezes at stop, and is replaced by the finished duration. `record_sync` calls `tick(clock)` before it reads a camera's state and sends no `Level` for video.
+7. [B3a1] `video_enabled()` is a method over `self.demo` with a test support override, never a field computed in `State::new`. The source rule in `tests/ui_boundary.rs` also catches an imported or aliased `system`, with a sample for each. `MacBackend` is private.
+8. [B4a] The poll creates one poster per visible ready video through `ClipPlayers`, so tests use the fake. Only file deletion, sign-out or the card going away drops it. Test that the frame stays while sending.
+9. [B3b] Add `composer-video` to the openers of `follow_focus`. Test: Enter on the video button puts focus on `record-stop`.
+10. [B3a2] `Failed` while `Finishing` sends `Finished { 0 }`, saves, then `SaveFailed`, as a voice stop that errors does. Test it.
+11. [B3a1] `camera_errors_show_their_cards` lives in the app: pass each real `CameraError::to_string()` through `capture_event` and check the fault.
+12. B3a is split. **B3a1**: core, the gate, `Devices::camera`, the fake camera, and the move to `capture.rs` with the voice tests unchanged. **B3a2**: video permissions, the asynchronous stop, cancel and quit, with `record/video.rs`. Both `Model: opus`.
+
 ## Not measured
 
 Built from documentation, checked by nobody until the spike or the live check: memory; CPU; whether a killed process leaves a playable `.mov`; whether `maxRecordedDuration` and `minFreeDiskSpaceLimit` end the file cleanly; the queue the finish callback arrives on; whether `AVCaptureMovieFileOutput` and `AVCaptureVideoDataOutput` run together on one session; whether Rune's `Player` plays the file; whether the preview buffers are IOSurface backed as Rune needs; lips matching sound.
@@ -120,43 +137,55 @@ Tests never open a device, a settings pane or the network. Each task is one comm
 
 # Plan B: video
 
-Order: B2a, B2b, B3a, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
+Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
 
-### [ ] B2a. Camera crate: types and state. Model: opus
-Files: `crates/camera/{Cargo.toml, src/lib.rs, src/session.rs, tests/session.rs}`, root `Cargo.toml` (`members` and `default-members`). Package `slack-camera`, no dependency on Rune or `slack-core`.
+### [x] B2a. Camera crate: types and state. Model: opus
+Files: `crates/camera/{Cargo.toml, src/lib.rs, src/open.rs, src/session.rs, tests/session.rs}`, root `Cargo.toml` (`members` and `default-members`). Package `slack-camera`, no dependency on Rune or `slack-core`. As built:
 ```rust
-pub struct Limits { pub max_seconds: f64, pub min_free_bytes: u64 }  // 300 and 100_000_000
+pub const FINISH_DEADLINE: Duration;  // 5 s
+pub struct Limits { pub max_seconds: f64, pub min_free_bytes: u64 }  // default 300 and 100_000_000
 pub enum CameraState { Idle, Starting, Recording, Finishing, Done { path: PathBuf, duration: f64 }, Interrupted { path: PathBuf, duration: f64 }, Failed(CameraError) }
-pub enum CameraError { NoCamera, NoMicrophone, MissingUsageString, Start(String), Save(String), Unsupported }
-pub struct PixelHandle;  // macOS: a retained CVPixelBuffer, Send, `as_ptr() -> *mut c_void`
-pub enum Frame { Pixels(PixelHandle) /* cfg macos */, Bgra { w: u32, h: u32, data: Vec<u8> } }
+pub enum CameraError { NoCamera, NoMicrophone, MissingUsageString, Start(String), Save(String), Unsupported }  // Display leaves the detail out
+pub enum FinishReason { Asked, Limit, Other }
+pub enum Frame { Bgra { w: u32, h: u32, data: Vec<u8> } }  // B2b adds Pixels(PixelHandle), cfg macos
 pub type FrameSink = Box<dyn FnMut(Frame) + Send>;
 pub trait CameraCapture {
-    fn start(&self, path: &Path, limits: Limits, sink: FrameSink);
-    fn stop(&self); fn cancel(&self);
-    fn wait_finished(&self, limit: Duration) -> bool;
+    fn start(&self, path: &Path, limits: Limits, sink: FrameSink);  // path must not exist
+    fn stop(&self); fn cancel(&self);  // cancel ends in Idle
+    fn wait_finished(&self, limit: Duration) -> bool;  // true when it ended, well or not
     fn state(&self) -> CameraState; fn elapsed(&self) -> f64;
-    fn set_waker(&self, w: Box<dyn Fn() + Send + Sync>);
+    fn set_waker(&self, w: Box<dyn Fn() + Send + Sync>);  // any thread; set before start
     fn tick(&self, _clock: f64) {}  // fakes only
 }
 pub trait Backend: Send {
     fn open(&mut self, path: &Path, limits: Limits, sink: FrameSink, events: Events);
-    fn finish(&mut self);    // ask the file to close
-    fn shutdown(&mut self);  // stop the session: the light goes off
+    fn finish(&mut self);    // ask the file to close; always answered by finished or failed
+    fn shutdown(&mut self);  // stop the session: the light goes off; the backend is dropped after it
 }
-// `Events` (Clone + Send) reports: started, failed(CameraError), finished { ok, duration, error }, interrupted.
-pub struct Camera;  // Camera::new(Box<dyn Backend>), Camera::with_deadline(backend, Duration) is the CameraCapture
+impl Events {  // Clone + Send
+    pub fn started(&self); pub fn interrupted(&self);
+    pub fn failed(&self, error: CameraError);  // over, no finished follows
+    pub fn finished(&self, reason: FinishReason, duration: f64, result: Result<(), CameraError>);
+}
+pub struct Camera;  // Camera::new(Box<dyn Backend>), Camera::with_deadline(backend, Duration), counted_in(&OpenCaptures) for tests
+pub struct OpenCaptures;  // Default for tests, process() for the app
+pub fn wait_idle(limit: Duration) -> bool;  // no capture of this process has a file to close or delete
 pub fn unsupported() -> Box<dyn CameraCapture>;  // start ends in Failed(Unsupported)
 pub fn system() -> Box<dyn CameraCapture>;       // B2a: unsupported() everywhere
 ```
-Rules: finishing has a deadline (5 s) and every end calls `shutdown`; the deadline holds without the main thread; `Frame`s after `stop` or `cancel` are dropped; `cancel` deletes the file; `Drop` shuts down and keeps the file; events arriving after the end are ignored.
-Tests (scripted backend): `stop_reaches_done_after_finishing` (Finishing until the finished event, then Done with its path and duration, one shutdown); `a_finish_that_never_answers_stops_the_session_at_the_deadline` (short deadline: `wait_finished` returns, shutdown called; a file with data is `Interrupted`, an empty one `Failed(Save)`); `an_error_marked_successfully_finished_is_done`; `cancel_deletes_the_file` (also when finished arrives later); `stop_while_starting_abandons_the_start` (no file, shutdown, a late started is ignored); `drop_releases_and_keeps_a_finished_file`; `no_frame_arrives_after_stop`.
-Acceptance: fast gate green.
+Rules:
+- Finishing has a deadline and every end calls `shutdown` once. One watcher thread per capture holds the deadline; it ends with the capture.
+- Backend, sink and waker are called with no lock held, backend calls one at a time and in order. A panic in one ends the capture, never the app.
+- `Failed` and `Idle` leave no file. A file with data that did not close well is `Interrupted`.
+- `stop` or drop while `Starting` is a cancel. Drop while recording finishes and keeps the file.
+- A discarded file is deleted at the end, again after `shutdown` and again on a late `finished`.
+- A frame already being delivered when `stop` is called may still arrive.
 
 ### [ ] B2b. AVFoundation backend. Model: opus
 Files: `crates/camera/{Cargo.toml, src/macos.rs, src/macos/*.rs as needed, src/lib.rs}`; optional `examples/spike.rs` and `scripts/camera-spike`.
 Dependencies under `[target.'cfg(target_os = "macos")'.dependencies]`, `default-features = false`, pinned `=`: `objc2` 0.6.5, `objc2-foundation` 0.3.2, `objc2-av-foundation` 0.3.2 (`std`, `AVCaptureDevice`, `AVCaptureInput`, `AVCaptureSession`, `AVCaptureSessionPreset`, `AVCaptureOutputBase`, `AVCaptureFileOutput`, `AVCaptureVideoDataOutput`, `AVMediaFormat`, `AVVideoSettings`, `AVError`, `objc2-core-media`, `objc2-core-video`, `block2`, `dispatch2`), `objc2-core-media` 0.3.2 (`CMTime`, `CMSampleBuffer`), `objc2-core-video` 0.3.2 (`CVBuffer`, `CVImageBuffer`, `CVPixelBuffer`, `CVPixelBufferIOSurface`), `block2` 0.6.2, `dispatch2` 0.3.1. Add features the compiler asks for.
-Behaviour: `system()` returns `Camera::new(MacBackend)`. Before touching AVFoundation, both usage strings must be non empty in the main bundle, else `MissingUsageString`. All session calls run on a private serial queue (`startRunning` blocks). 720p preset. `AVCaptureMovieFileOutput` writes `.mov` with `maxRecordedDuration`, `minFreeDiskSpaceLimit` and `movieFragmentInterval` (10 s). `AVCaptureVideoDataOutput` asks for BGRA with IOSurface and Metal compatibility, discards late frames. No camera: `NoCamera`. No microphone input: `NoMicrophone`. A finish error whose `AVErrorRecordingSuccessfullyFinishedKey` is true counts as ok. Session runtime error and interruption notifications report interrupted. `wait_finished` waits on the session's condition variable and must not depend on the main queue.
+Add `Frame::Pixels(PixelHandle)` on macOS: a retained CVPixelBuffer, Send, `as_ptr() -> *mut c_void`. `finish` before recording started must also answer (`finished` with an error), and backend calls may come on the delegate's queue, so they only dispatch.
+Behaviour: `system()` returns `Camera::new(MacBackend)`. Before touching AVFoundation, both usage strings must be non empty in the main bundle, else `MissingUsageString`. All session calls run on a private serial queue (`startRunning` blocks). 720p preset. `AVCaptureMovieFileOutput` writes `.mov` with `maxRecordedDuration`, `minFreeDiskSpaceLimit` and `movieFragmentInterval` (5 s; a crash before the first fragment leaves nothing playable). `AVCaptureVideoDataOutput` asks for BGRA with IOSurface and Metal compatibility, discards late frames. No camera: `NoCamera`. No microphone input: `NoMicrophone`. A finish error whose `AVErrorRecordingSuccessfullyFinishedKey` is true counts as ok. Session runtime error and interruption notifications report interrupted. `wait_finished` waits on the session's condition variable and must not depend on the main queue.
 Tests (pure parts only, no AVFoundation call): `no_microphone_fails_before_capture` (the device check, given lists of devices); `missing_usage_strings_fail_before_capture`; `a_finish_error_is_read_from_its_successfully_finished_key`.
 Spike, only if it stays under about 100 lines and compiles as an empty `main` elsewhere: record 60 s through this crate inside the built bundle and print `phys_footprint` before, peak, after, CPU %, frames per second, file size. The script adds both usage strings to the built copy. Agents never run it.
 Acceptance: fast gate green on macOS; non macOS code has no unused items (CI runs clippy with `-D warnings`); nothing was run that opens a device.
@@ -228,8 +257,10 @@ Live check steps (for `docs/live-testing.md`):
 | Preview mirrored, playback not | yes, as the ruling's plan | one call |
 | Note when the disk or a device ends a video | one note for both | copy |
 | Disk limit while recording | 100 MB | one number |
-| Fragment interval | 10 s | one number |
+| Fragment interval | 5 s | one number |
 | Stop button in the camera box: mockup red square or voice's blue check | voice's blue check | one glyph and fill |
+| Pixel buffers in the camera crate | `PixelHandle` waits for B2b, which brings the bindings | nothing: B3a comes later |
+| A recording path that already exists | the start fails and the file stays | one check |
 | How snaps reach states | the demo env of B4b | demo only code |
 
 ## Lasting choices (for Casper)
