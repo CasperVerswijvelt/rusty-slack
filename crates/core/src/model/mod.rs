@@ -73,6 +73,15 @@ pub(crate) struct Model {
     pub next_local: u64,
     /// The mark waiting out the viewing delay (D9): (channel, ts).
     pub pending_mark: Option<(String, String)>,
+    /// What viewing does, and a count bumped when it changes: a mark waiting out the delay
+    /// from before is not its business any more.
+    pub choices: crate::on_view::Choices,
+    pub choices_gen: u64,
+    /// The mark the opened conversation waits for, and its running timer.
+    pub open_mark: Option<crate::on_view::OpenMark>,
+    pub open_timer: u64,
+    /// The conversation in the user's sight, as the app last reported.
+    pub seen: Option<String>,
     /// The team the cache belongs to, from `auth.test`: the gateway's team.
     pub team_id: Option<String>,
     /// The team this core was started for, known before the cache or Slack.

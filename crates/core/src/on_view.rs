@@ -1,0 +1,246 @@
+//! What viewing a conversation marks read ([`OnView`]). Every mark nobody asked for passes
+//! [`Model::auto_mark_allowed`], under the lock that marks. "Where I left off" also has the
+//! open mark: a second of the opened conversation in sight reads it up to the newest message
+//! known at its opening, wherever the list stands. It starts once the rows up to it are loaded.
+
+use crate::display::Display;
+use crate::emoji_names::effective_tone;
+use crate::model::Model;
+use crate::quick_reactions::OneClick;
+use crate::read_state::Wish;
+use crate::source::SlackSource;
+use crate::sync::{Ctx, VIEWED_DELAY, send_wishes};
+use crate::view::ts_num;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// Where a viewed conversation starts, and whether viewing it marks it read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnView {
+    /// At the first unread message; read after a second.
+    LeftOff,
+    /// At the newest message; read once that was in view for a second.
+    #[default]
+    Newest,
+    /// At the newest message; only the user marks it read.
+    NewestUnread,
+}
+
+/// The settings a workspace's sync follows, beside how labels are written ([`Display`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choices {
+    pub on_view: OnView,
+    pub one_click: OneClick,
+    /// The skin tone chosen here (1 is none); `None` is the account's.
+    pub skin_tone: Option<u8>,
+}
+
+/// The settings a core starts with ([`crate::Settings::prefs`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prefs {
+    pub display: Display,
+    pub choices: Choices,
+}
+
+impl From<Display> for Prefs {
+    fn from(display: Display) -> Self {
+        Prefs {
+            display,
+            ..Prefs::default()
+        }
+    }
+}
+
+/// The mark an opened conversation waits for ([`OnView::LeftOff`]).
+pub(crate) struct OpenMark {
+    channel: String,
+    /// The newest message known at the opening: it never reads further.
+    ts: String,
+    /// The mentions up to it.
+    mentions: u32,
+    /// The rows reach `ts`, or the latest page is in. Until then no second runs.
+    shown: bool,
+}
+
+impl Model {
+    /// The skin tone new emoji take.
+    pub(crate) fn tone(&self) -> Option<u8> {
+        effective_tone(self.choices.skin_tone, self.skin_tone)
+    }
+
+    /// Whether `channel` may be marked read without the user asking.
+    pub(crate) fn auto_mark_allowed(&self, channel: &str) -> bool {
+        self.choices.on_view != OnView::NewestUnread && !self.auto_read_held(channel)
+    }
+
+    /// [`crate::Command::SetChoices`]: ends the waiting marks a new choice of what viewing
+    /// does refuses. A mark already queued stays. Returns whether what shows changed.
+    pub(crate) fn set_choices(&mut self, choices: Choices) -> bool {
+        if self.choices == choices {
+            return false;
+        }
+        let shows = (&self.choices.one_click, self.choices.skin_tone)
+            != (&choices.one_click, choices.skin_tone);
+        let same_view = self.choices.on_view == choices.on_view;
+        self.choices = choices;
+        if same_view {
+            return shows;
+        }
+        let on_view = self.choices.on_view;
+        // The app reports again under the new choice: the mark waits anew.
+        self.choices_gen += 1;
+        self.pending_mark = None;
+        if on_view != OnView::LeftOff {
+            self.open_mark = None;
+        }
+        if on_view == OnView::NewestUnread {
+            self.viewed = None;
+        }
+        shows
+    }
+
+    /// No automatic mark waits for `channel` any more.
+    pub(crate) fn drop_mark(&mut self, channel: &str) {
+        self.pending_mark.take_if(|p| p.0 == channel);
+        self.open_mark.take_if(|o| o.channel == channel);
+    }
+
+    /// The conversation just opened as a click opens it: its open mark waits. Returns the
+    /// timer to start.
+    pub(crate) fn wait_open_mark(&mut self) -> Option<u64> {
+        if self.choices.on_view != OnView::LeftOff {
+            return None;
+        }
+        let channel = self.selected.clone()?;
+        let ts = self.read_target(&channel, None)?;
+        let mentions = self.convs.iter().find(|c| c.id == channel)?.mentions;
+        // Cached rows that end before it: the page with the rest may not come.
+        let newest = self.messages.last().map(|m| ts_num(&m.ts));
+        let shown = newest.is_some_and(|n| n >= ts_num(&ts));
+        self.open_mark = Some(OpenMark {
+            channel,
+            ts,
+            mentions,
+            shown,
+        });
+        self.time_open_mark()
+    }
+
+    /// The open conversation's latest page is among the rows (`loaded`), or did not come: then
+    /// opening reads nothing. Returns the timer to start.
+    pub(crate) fn open_mark_page(&mut self, loaded: bool) -> Option<u64> {
+        if !loaded {
+            self.open_mark = None;
+        }
+        let rows = !self.messages.is_empty();
+        let mark = self.open_mark.as_mut().filter(|o| rows && !o.shown)?;
+        mark.shown = true;
+        self.time_open_mark()
+    }
+
+    /// [`crate::Command::ConversationSeen`]. Returns the timer to start: the whole second
+    /// again when it comes back in sight.
+    pub(crate) fn set_seen(&mut self, channel: Option<String>) -> Option<u64> {
+        if self.seen == channel {
+            return None;
+        }
+        self.seen = channel;
+        self.time_open_mark()
+    }
+
+    /// Ends the running timer; a new one when the open mark's rows are in sight.
+    fn time_open_mark(&mut self) -> Option<u64> {
+        self.open_timer += 1;
+        let mark = self.open_mark.as_ref().filter(|o| o.shown)?;
+        (self.seen.as_ref() == Some(&mark.channel)).then_some(self.open_timer)
+    }
+
+    /// The second is over: marks read up to the open mark's target. What came after it stays
+    /// unread. Returns whether the drain must start; `None`: nothing changed.
+    fn open_mark_due(&mut self, timer: u64) -> Option<bool> {
+        if self.open_timer != timer {
+            return None;
+        }
+        let OpenMark {
+            channel,
+            ts,
+            mentions,
+            ..
+        } = self.open_mark.take()?;
+        if !self.auto_mark_allowed(&channel)
+            || self.shown_conversation() != Some(channel.as_str())
+            || !self.needs_mark(&channel, &ts)
+        {
+            return None;
+        }
+        let c = self.convs.iter().find(|c| c.id == channel)?;
+        let newer = self.newer_unread(&channel, &ts);
+        let to = ts_num(&ts);
+        // Read this far on another device, or further.
+        if let Some(r) = c.last_read.as_deref().map(ts_num)
+            && (r > to || r == to && newer)
+        {
+            return None;
+        }
+        let left = c.mentions.saturating_sub(mentions);
+        self.auto_marking(&channel, &ts);
+        self.mark(&channel, &ts);
+        if newer && let Some(c) = self.convs.iter_mut().find(|c| c.id == channel) {
+            (c.unread, c.mentions) = (true, left);
+        }
+        Some(self.wish(&channel, Wish::Read))
+    }
+
+    /// Whether someone else's message after `ts` is known in the open `channel`.
+    fn newer_unread(&self, channel: &str, ts: &str) -> bool {
+        let me = self.self_id.as_deref();
+        let after = |t: &str| ts_num(t) > ts_num(ts);
+        let latest = self.convs.iter().find(|c| c.id == channel);
+        let latest = latest.and_then(|c| c.latest_ts.as_deref());
+        let mut rows = self.messages.iter().rev().take_while(|m| after(&m.ts));
+        let own = |t: &str| {
+            let mut rows = self.messages.iter().rev();
+            me.is_some() && rows.any(|m| m.ts == t && m.user.as_deref() == me)
+        };
+        rows.any(|m| me.is_none() || m.user.as_deref() != me)
+            || latest.is_some_and(|l| after(l) && !own(l))
+    }
+}
+
+/// Starts the second of an open mark ([`Model::wait_open_mark`], [`Model::set_seen`]).
+pub(crate) fn start_timer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, timer: Option<u64>) {
+    let Some(timer) = timer else {
+        return;
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(VIEWED_DELAY).await;
+        let start = ctx.model.lock().unwrap().open_mark_due(timer);
+        if let Some(start) = start {
+            ctx.publish();
+            send_wishes(&ctx, start);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A change of an emoji choice publishes, and leaves the waiting marks alone.
+    #[test]
+    fn an_emoji_choice_keeps_the_waiting_mark() {
+        let mut m = Model {
+            pending_mark: Some(("C1".into(), "1.000000".into())),
+            ..Default::default()
+        };
+        let tone = Choices {
+            skin_tone: Some(3),
+            ..Choices::default()
+        };
+        assert!(m.set_choices(tone.clone()), "the view changed");
+        assert_eq!((m.choices_gen, m.pending_mark.is_some()), (0, true));
+        assert!(!m.set_choices(tone));
+    }
+}

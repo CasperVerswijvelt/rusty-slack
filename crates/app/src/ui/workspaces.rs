@@ -81,6 +81,7 @@ impl State {
                 self.command(Command::ScrolledAway { channel });
             }
         }
+        self.tell_seen(None);
         self.stop_clip();
         // Menus and pickers are the old workspace's: they do not wait for the way back.
         self.drop_app_popups();
@@ -205,7 +206,7 @@ impl State {
             sessions,
             tz,
             downloads_dir(),
-            self.settings.display(),
+            self.settings.prefs(),
             self.wake(),
         );
         let i = self.add_or_replace_core(core, team);

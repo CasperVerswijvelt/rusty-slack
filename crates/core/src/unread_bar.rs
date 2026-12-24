@@ -3,6 +3,7 @@
 
 use crate::day_chip::{day_chip_label, day_in};
 use crate::display::HourClock;
+use crate::left_off::LeftOff;
 use crate::model::Model;
 use crate::read_state::ts_before;
 use crate::source::SlackSource;
@@ -374,7 +375,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String)
             ctx.model.lock().unwrap().scroll_to_row(ts);
             ctx.publish();
         }
-        None => crate::window::jump_after(ctx, channel, cursor),
+        None => crate::window::jump_after(ctx, channel, cursor, LeftOff::None),
     }
 }
 

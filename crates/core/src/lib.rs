@@ -28,6 +28,7 @@ mod image_fold;
 pub mod interact;
 mod join_bar;
 mod jump;
+mod left_off;
 mod link_route;
 mod media;
 mod min_window;
@@ -36,6 +37,7 @@ mod mrkdwn;
 mod nav;
 mod notify;
 mod notify_prefs;
+mod on_view;
 mod pane_width;
 mod pending_edits;
 mod permalink;
@@ -43,6 +45,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+pub use quick_reactions::{OneClick, base as emoji_base};
 mod rail_tab;
 mod reactors;
 mod read_state;
@@ -80,6 +83,7 @@ mod update;
 mod uploads;
 mod user_refresh;
 mod view;
+mod view_rows;
 mod view_sidebar;
 mod viewer;
 mod views;
@@ -123,6 +127,7 @@ pub use details::{
 pub use display::{Display, HourClock, NameForm};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
+pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem};
 pub use folds::Folds;
@@ -141,7 +146,9 @@ pub use media::{
     MediaKey, MediaOptions, MediaState, OpenAction, Opener,
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
-pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
+pub use mrkdwn::{
+    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn, starts_with_paragraph,
+};
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
 };
@@ -152,6 +159,7 @@ pub use notify_prefs::{
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
@@ -193,7 +201,9 @@ pub use search_tabs::{
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
-pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS};
+pub use settings::{
+    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
+};
 pub use slack_api::SearchSort;
 pub use slack_api::{Gif, Presence};
 pub use slash::{

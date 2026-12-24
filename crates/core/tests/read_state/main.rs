@@ -42,6 +42,12 @@ struct Shared {
     dead: std::sync::atomic::AtomicBool,
     boots: AtomicUsize,
     histories: Mutex<Vec<String>>,
+    /// When set, a history waits for a permit before Slack answers.
+    history_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// Channels whose history fails, rate limited.
+    history_fail: Mutex<HashSet<String>>,
+    /// When set, the message every history has after the fixed ones.
+    history_newest: Mutex<Option<String>>,
     /// When set, `user_boot` waits for a permit after the first boot.
     boot_gate: Mutex<Option<Arc<Semaphore>>>,
     /// The next this many boots fail, after the gate.
@@ -192,9 +198,22 @@ impl SlackSource for Fake {
         _: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
         self.s.histories.lock().unwrap().push(id.into());
+        let gate = self.s.history_gate.lock().unwrap().clone();
+        if let Some(g) = gate {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.s.history_fail.lock().unwrap().contains(id) {
+            return Err(slack_api::Error::RateLimited {
+                retry_after: Duration::from_secs(30),
+            });
+        }
         Ok(HistoryPage {
             // Newest first, as Slack returns them.
-            messages: [T3, T2, T1].iter().map(|ts| msg(ts, "U1")).collect(),
+            messages: (self.s.history_newest.lock().unwrap().iter())
+                .map(String::as_str)
+                .chain([T3, T2, T1])
+                .map(|ts| msg(ts, "U1"))
+                .collect(),
             has_more: false,
             next_cursor: None,
         })
@@ -560,5 +579,6 @@ async fn mark_c1_read(r: &Run) {
 mod failed_store;
 mod mark_all;
 mod mark_unread;
+mod on_view;
 mod races_and_undo;
 mod sends;

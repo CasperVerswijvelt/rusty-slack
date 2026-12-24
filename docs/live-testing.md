@@ -1128,3 +1128,25 @@ what a real keyboard layout sends.
    does not start a numbered list.
 3. Press Cmd+Shift+\ (the backslash key, or the key that types it): the emoji picker opens for
    the newest message. Close it: the focus is back in the message box.
+
+## Reading and layout
+
+Casper's check in rusty-slack itself (`scripts/run`) with the official client beside it, about
+5 minutes. The official client must show another conversation, or it marks the channel read itself.
+Use a channel with more unread messages than fit on the screen; "Mark unread" on an older message
+in the official client makes one. Choose under Preferences, "Mark as read".
+
+1. "Start me where I left off": open the channel. The first unread message is near the top, under
+   the New line. Stay without scrolling: after about a second the official client shows the channel
+   as read.
+2. "Start me at the newest message, and mark the channel read": make it unread again and open it.
+   It opens at the bottom, and the official client shows it as read after about a second. Scrolled
+   up, a message that arrives stays unread in both.
+3. "Start me at the newest message, but leave unseen messages unread": make it unread again, open
+   it, scroll, switch away and back. It stays unread in both clients, with the same count of
+   mentions. Press Esc: both show it as read.
+4. "Prompt to confirm": Shift+Esc asks. Cancel, and nothing changes in the official client.
+5. In the official client's Preferences, compare the wording of its Mark as read choices, and a
+   Compact channel and a message of one emoji with ours.
+
+Record the answers in docs/reference/preferences.md and move them out of "Guesses".

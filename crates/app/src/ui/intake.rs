@@ -52,6 +52,7 @@ impl State {
             self.ac.clear();
             self.confirm_delete = None;
             self.confirm_broadcast = None;
+            self.confirm_mark_all = None;
             self.pins_open = None;
             self.close_profile_from(false);
             // The list is a new one: it reports again.
@@ -255,12 +256,6 @@ impl State {
         self.thread_pane.set_open(next.thread.is_some());
     }
 
-    /// The list reached or left its bottom.
-    pub(super) fn list_at_bottom(&mut self, at: bool) {
-        self.at_bottom = Some(at);
-        self.report_read();
-    }
-
     /// The list came within, or left, one screen of its top.
     pub(super) fn list_near_top(&mut self, near: bool) {
         // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
@@ -270,29 +265,6 @@ impl State {
             self.older_asked = None;
         }
         self.load_older_if_needed();
-    }
-
-    pub(super) fn window_focus(&mut self, focused: bool) {
-        self.window_focused = focused;
-        if focused {
-            self.closed = false;
-        }
-        self.sync_focus();
-        self.report_read();
-        // What came while away may be on screen already: no new rows report it.
-        self.see_unread();
-    }
-
-    /// Tells every core whether the window shows it: only the active workspace's core counts as
-    /// focused, so a hidden workspace's open conversation still notifies.
-    pub(super) fn sync_focus(&self) {
-        for (i, w) in self.workspaces.iter().enumerate() {
-            let shown = self.window_focused && i == self.active;
-            if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
-                sent.push((w.view.team_id.clone(), shown));
-            }
-            w.core.send(Command::WindowFocus(shown));
-        }
     }
 
     /// Whether the sign-in helper is running. For tests.
@@ -363,40 +335,6 @@ impl State {
         }
     }
 
-    /// Tells `Core` whether the open conversation shows its newest message: only when that
-    /// changes, and never "viewing" while the window is not focused (D9).
-    pub(super) fn report_read(&mut self) {
-        // A view covers the conversation: it is not seen.
-        if self.taking_hidden || self.view_shown() {
-            return;
-        }
-        let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
-            return;
-        };
-        let latest = self
-            .view
-            .messages
-            .iter()
-            .rev()
-            .find(|m| m.send_state == SendState::Sent)
-            .map(|m| m.ts.clone());
-        // Under a covering thread the channel is not seen: it reads as scrolled away.
-        let viewing = at && self.window_focused && self.conversation_visible();
-        if viewing && latest.is_none() {
-            return;
-        }
-        let state = (channel.clone(), viewing.then_some(latest).flatten());
-        if self.reported.as_ref() == Some(&state) {
-            return;
-        }
-        self.reported = Some(state);
-        self.command(if viewing {
-            Command::ViewedLatest { channel }
-        } else {
-            Command::ScrolledAway { channel }
-        });
-    }
-
     /// Near the top with older messages out there: asks for the page, once per row count (D20).
     pub(super) fn load_older_if_needed(&mut self) {
         let rows = self.view.messages.len();
@@ -404,23 +342,6 @@ impl State {
             self.older_asked = Some(rows);
             self.command(Command::LoadOlder);
         }
-    }
-
-    /// Esc outside a field with text and with nothing open: marks the conversation read.
-    pub(super) fn mark_read_on_esc(&mut self) -> bool {
-        let Some(channel) = self
-            .view
-            .selected
-            .clone()
-            .filter(|_| self.conversation_visible())
-        else {
-            return false;
-        };
-        if self.typing_text() || self.overlay_open() {
-            return false;
-        }
-        self.command(Command::MarkRead { channel });
-        true
     }
 
     /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
@@ -635,6 +556,15 @@ impl State {
     /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
     /// `pt` 0 is the image's own size.
     pub(super) fn image_in(&self, i: usize, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.decoded_in(i, key, pt, false)
+    }
+
+    /// As [`State::image_sized`], the first frame alone.
+    pub(super) fn still_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
+        self.decoded_in(self.active, key, pt, true)
+    }
+
+    fn decoded_in(&self, i: usize, key: &MediaKey, pt: f32, still: bool) -> Option<Image> {
         let w = self.workspaces.get(i)?;
         let px = if pt > 0.0 {
             (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
@@ -644,6 +574,7 @@ impl State {
         w.media.image(
             key,
             px,
+            still,
             || w.core.media(key),
             || {
                 w.core.send(Command::LoadMedia(key.clone()));

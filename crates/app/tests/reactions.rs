@@ -381,3 +381,34 @@ fn picker_colon_query_shows_sections() {
         "sections, not a flat list"
     );
 }
+
+/// Picking an emoji you reacted with in another skin tone takes that one back, as the one-click
+/// buttons do.
+#[test]
+fn picking_your_reaction_in_another_tone_takes_it_back() {
+    let (mut rt, rows) = demo_runtime();
+    rt.state.edit_view(|v| v.skin_tone = Some(5));
+    rt.invalidate();
+    assert_eq!(
+        pick_plus_one(&mut rt, &format!("add-reaction-{}", rows.reacted)),
+        "+1"
+    );
+    hover(&mut rt, &rows.plain);
+    assert_eq!(
+        pick_plus_one(&mut rt, &format!("react-{}", rows.plain)),
+        "+1::skin-tone-5"
+    );
+}
+
+/// Opens the picker with `button` and picks `:+1:`: the reaction that is toggled.
+fn pick_plus_one(rt: &mut Runtime<State>, button: &str) -> String {
+    rt.click(button);
+    settle(rt);
+    press(rt, Key::Text("+1".into()), Mods::NONE);
+    press(rt, Key::Enter, Mods::NONE);
+    settle(rt);
+    match rt.state.sent_commands().last() {
+        Some(Command::ToggleReaction { name, .. }) => name.clone(),
+        other => panic!("{other:?}"),
+    }
+}

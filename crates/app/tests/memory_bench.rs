@@ -1,6 +1,7 @@
 //! Headless memory benchmark on demo data. `#[ignore]`d: numbers for humans, not the gate.
 //!
 //! Run: `cargo test --release -p rusty-slack --test memory_bench -- --ignored --nocapture`
+//! `LAYOUT=compact` in front measures the Compact layout.
 //!
 //! The long-session tests (`long_session`, `rebuild_growth`, `image_block_sizes`) also print
 //! Rune's named memory gauges (`procwatch`, `rune.el.pool` and so on) and the `footprint` of the
@@ -21,6 +22,8 @@ use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, Source};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+mod support;
 
 const DT: f64 = 1.0 / 120.0;
 const CHANNELS: usize = 20;
@@ -103,7 +106,12 @@ fn idle_live_growth() {
         }),
         chrono_tz::Tz::UTC,
     );
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        support::in_layout(state),
+        ui::view,
+        (1200.0, 2400.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     open(&mut rt, "CDEMODSN");
@@ -131,7 +139,12 @@ fn memory_bench() {
         chrono_tz::Tz::UTC,
     );
     // Tall, so every sidebar row is drawn and can be clicked.
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        support::in_layout(state),
+        ui::view,
+        (1200.0, 2400.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     pump(&mut rt);
@@ -180,7 +193,12 @@ fn scroll_growth() {
         }),
         chrono_tz::Tz::UTC,
     );
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        support::in_layout(state),
+        ui::view,
+        (1200.0, 900.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     open(&mut rt, "CDEMOFIRE");
@@ -324,7 +342,12 @@ fn long_session() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(1.0);
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 2400.0), Env::new(true, scale));
+    let mut rt = Runtime::new(
+        support::in_layout(state),
+        ui::view,
+        (1200.0, 2400.0),
+        Env::new(true, scale),
+    );
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
@@ -551,7 +574,12 @@ fn rebuild_growth() {
         }),
         chrono_tz::Tz::UTC,
     );
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        support::in_layout(state),
+        ui::view,
+        (1200.0, 900.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     open(&mut rt, "CDEMOGEN");

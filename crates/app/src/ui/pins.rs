@@ -85,13 +85,19 @@ impl State {
 }
 
 /// Slack's line above a pinned message: a small pin and the words.
-pub(super) fn pinned_label(m: &MessageRow, by: &str, list: Option<Pane>, t: &Theme) -> El {
+pub(super) fn pinned_label(
+    m: &MessageRow,
+    by: &str,
+    list: Option<Pane>,
+    inset: f32,
+    t: &Theme,
+) -> El {
     let prefix = list.map_or("view-", Pane::prefix);
     row()
         .key(format!("{prefix}pinned-label-{}", m.ts))
         .w_full()
         .h(SAVED_LABEL_H)
-        .pl(GUTTER + AVATAR + AVATAR_GAP)
+        .pl(inset)
         .pt(z(2.0))
         .gap(z(4.0))
         .center_y()

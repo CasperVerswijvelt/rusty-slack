@@ -4,12 +4,15 @@
 //! `Motion::SHORT`, like every modal.
 
 use super::edit_flow::Return;
+use super::emoji_picker::Target;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 
 mod appearance;
 mod custom_theme;
+mod emoji;
 mod general;
+mod mark_read;
 mod messages;
 mod notifications;
 mod rows;
@@ -46,6 +49,7 @@ const SECTIONS: &[Section] = &[
     appearance::SECTION,
     NOTIFICATIONS,
     messages::SECTION,
+    mark_read::SECTION,
     sidebar::SECTION,
     general::SECTION,
 ];
@@ -104,6 +108,8 @@ impl State {
 
     pub(super) fn close_prefs(&mut self) {
         self.save_keywords();
+        self.picker
+            .take_if(|p| matches!(p.target, Target::QuickSlot(_)));
         if let Some(p) = self.prefs.take() {
             self.restore_focus(p.from);
         }

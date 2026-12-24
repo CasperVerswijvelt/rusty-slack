@@ -34,12 +34,12 @@ impl State {
             })
     }
 
-    /// Shift+Esc: marks every conversation read. Not under a menu or modal, not while typing.
+    /// Shift+Esc: marks every conversation read ([`State::ask_mark_all`]). Not under a menu or modal, not while typing.
     pub(super) fn mark_all_read_key(&mut self) -> bool {
         if self.overlay_open() || self.typing_text() {
             return false;
         }
-        self.command(Command::MarkAllRead);
+        self.ask_mark_all();
         true
     }
 

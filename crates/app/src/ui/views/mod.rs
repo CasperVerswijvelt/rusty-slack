@@ -20,11 +20,14 @@ pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, empty, fit, icons, messages, modal, pane_info,
-    switcher, theme::*, toast,
+    Pane, State, avatar, clickable::clickable, compact_row, empty, fit, icons, messages, modal,
+    pane_info, switcher, theme::*, toast,
 };
-use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, Command, ViewData, ViewKind, ViewStatus, initial};
+use rune::{
+    El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
+    text,
+};
+use slack_core::{ChannelKind, Command, MessageLayout, ViewData, ViewKind, ViewStatus, initial};
 use std::collections::HashSet;
 
 /// What the UI keeps of the shown view, per workspace.
@@ -330,7 +333,10 @@ fn loading(t: &Theme) -> El {
 }
 
 /// One placeholder message row, for a group still loading.
-fn loading_row(t: &Theme) -> El {
+fn loading_row(s: &State, t: &Theme) -> El {
+    if s.settings.layout == MessageLayout::Compact {
+        return compact_row::placeholder(s, 0, t);
+    }
     let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
     row()
         .w_full()
@@ -345,12 +351,17 @@ fn loading_row(t: &Theme) -> El {
         .child(col().gap(z(6.0)).child(bar(z(90.0))).child(bar(z(240.0))))
 }
 
+/// Whether `e` is the scroll viewport of a pane view's list. Its body's fade gives it the id
+/// `list` for a key; a side list has that too, outside the view's pane.
+pub(super) fn is_list(e: &ElementInfo) -> bool {
+    e.key.as_deref() == Some("list") && e.path.contains("/view-")
+}
+
 /// The scroll container of a view's list: reports its end for the next page.
-fn list_scroll(key: &'static str) -> El {
+fn list_scroll() -> El {
     col()
         .w_full()
         .grow(1.0)
-        .key(key)
         .scroll(ScrollSpec::default())
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {

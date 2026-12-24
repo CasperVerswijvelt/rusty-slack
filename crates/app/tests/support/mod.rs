@@ -8,7 +8,7 @@ use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, MessageRow, Source, Style};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 /// How long a wait for the core lasts before the test fails.
@@ -29,6 +29,22 @@ pub fn emoji_doc(text: &str, name: &str) -> Doc {
             },
         ])],
     }
+}
+
+/// `state` in the Compact layout when `LAYOUT=compact` is set, for the benchmarks.
+pub fn in_layout(mut state: State) -> State {
+    if std::env::var("LAYOUT").is_ok_and(|v| v == "compact") {
+        // Written once: the benchmarks of one binary run side by side.
+        static DIR: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
+            let dir =
+                std::env::temp_dir().join(format!("rusty-slack-bench-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("settings.json"), r#"{"layout":"compact"}"#).unwrap();
+            dir
+        });
+        state.load_settings(&DIR);
+    }
+    state
 }
 
 /// One frame of `dt` seconds, then what the host does once it presented: runs the
