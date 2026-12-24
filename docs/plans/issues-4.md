@@ -31,8 +31,8 @@ Goal: press your avatar to change your status, presence and pause, or reach your
 
 Goal: see that someone is away or on holiday wherever their name is offered.
 
-- [ ] Core: `SearchRow` gets `author_status: Option<StatusChip>`, search `PersonRow` rows and `AcPerson` rows get `status: Option<StatusChip>`, filled through the existing `NameLookup::status` / `status::chip`. An expired status never shows: find how the message rows refresh on expiry and make the search and autocomplete caches follow the same signal, without timers of their own.
-- [ ] App: draw with `profile::name_chip` after the author name in search message rows, search people rows, pins rows and the @ rows; same chip size and gap as the message author; long names truncate, the chip does not. In the @ list the chip sits after the name as in Slack and does not change what is inserted.
+- [x] Core: `SearchRow` gets `author_status: Option<StatusChip>`, search `PersonRow` rows and `AcPerson` rows get `status: Option<StatusChip>`, filled through the existing `NameLookup::status` / `status::chip`. An expired status never shows: find how the message rows refresh on expiry and make the search and autocomplete caches follow the same signal, without timers of their own.
+- [x] App: draw with `profile::name_chip` after the author name in search message rows, search people rows, pins rows and the @ rows; same chip size and gap as the message author; long names truncate, the chip does not. In the @ list the chip sits after the name as in Slack and does not change what is inserted.
 - Demo: give one pinned author, one searched author and one person offered by @ a status if none has one now (invented names only).
 - Tests: core `search_row_carries_author_status`, `expired_status_is_dropped_from_search_rows`, `ac_person_carries_status`, `expired_status_is_dropped_from_ac`; app one test per surface that the chip is there with its hover text.
 

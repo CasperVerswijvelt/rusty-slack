@@ -117,6 +117,19 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
     )
 }
 
+/// `name` with the status emoji after it, if any. A long name truncates, the emoji does not.
+pub(super) fn with_status(
+    s: &State,
+    name: El,
+    c: Option<&StatusChip>,
+    key: String,
+    t: &Theme,
+) -> El {
+    fit::fit(row().gap(NAME_STATUS_GAP).center_y())
+        .child(name)
+        .children(c.map(|c| name_chip(s, c, key, t)))
+}
+
 /// A message row's author name (a press opens the profile) and the author's status emoji.
 pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
     let name = fit::name(

@@ -69,7 +69,7 @@ System notifications follow your global and per-channel levels, keywords, pause 
 
 ### Status and availability
 
-The workspace menu sets you as away or active. A status has an emoji, a text and an end: one of Slack's usual times or a date and time you choose, and it can pause notifications until then. The dialog suggests the statuses you used last on this computer. Hovering the emoji beside a name says what it means and until when.
+The workspace menu sets you as away or active. A status has an emoji, a text and an end: one of Slack's usual times or a date and time you choose, and it can pause notifications until then. The dialog suggests the statuses you used last on this computer. The emoji also shows beside names in search results, pinned messages and the @ list. Hovering it says what it means and until when.
 
 ### Workspaces
 

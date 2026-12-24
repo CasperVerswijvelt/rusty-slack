@@ -15,6 +15,7 @@ pub use people::{AcGroup, AcPerson};
 
 use crate::custom_emoji::CustomEmoji;
 use crate::media::MediaKey;
+use crate::status::StatusChip;
 use slack_api::Presence;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -131,6 +132,8 @@ pub struct AcData {
     /// Built-ins and the loaded command list.
     pub commands: Vec<AcCommand>,
     pub presence: Arc<HashMap<String, Presence>>,
+    /// The status emoji of the people who have one now, by user id.
+    pub statuses: Arc<HashMap<String, StatusChip>>,
     pub custom_emoji: Arc<CustomEmoji>,
     /// Frequently used emoji names, most used first.
     pub frequent_emoji: Vec<String>,
@@ -186,6 +189,8 @@ pub struct AcRow {
     /// A person's real name, a group's `@handle`, a broadcast's or command's description.
     pub secondary: Option<String>,
     pub icon: AcIcon,
+    /// A person's status emoji.
+    pub status: Option<StatusChip>,
     /// "Not in channel", "Not a member", "Archived", a command's app.
     pub context: Option<String>,
     /// A command's usage hint.
@@ -227,6 +232,7 @@ impl AcRow {
             primary,
             secondary: None,
             icon,
+            status: None,
             context: None,
             hint: None,
         }

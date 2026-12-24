@@ -480,10 +480,16 @@ fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
             .w_full()
             .gap(TIMESTAMP_GAP)
             .center_y()
-            .child(fit::name(
-                r.author.clone(),
-                TextStyle::new(BODY_FONT, 900.0).lh(BODY_LINE_H),
-                t.text_strong,
+            .child(profile::with_status(
+                s,
+                fit::name(
+                    r.author.clone(),
+                    TextStyle::new(BODY_FONT, 900.0).lh(BODY_LINE_H),
+                    t.text_strong,
+                ),
+                r.author_status.as_ref(),
+                format!("sr-status-{}-{}", r.channel_id, r.ts),
+                t,
             )),
     );
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
@@ -552,10 +558,16 @@ fn person_row(s: &State, p: &PersonRow, t: &Theme) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(z(2.0))
-        .child(fit::name(
-            p.name.clone(),
-            TextStyle::new(BODY_FONT, 700.0),
-            t.text_strong,
+        .child(profile::with_status(
+            s,
+            fit::name(
+                p.name.clone(),
+                TextStyle::new(BODY_FONT, 700.0),
+                t.text_strong,
+            ),
+            p.status.as_ref(),
+            format!("sr-person-status-{}", p.id),
+            t,
         ))
         .children((!p.title.is_empty()).then(|| {
             fit::name(

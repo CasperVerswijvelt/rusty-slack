@@ -26,9 +26,19 @@ pub(crate) struct Shared {
     pub(crate) downloads: Mutex<Vec<String>>,
     /// What the boot calls C1; "general" when unset, as the channel list always does.
     pub(crate) c1_name: Mutex<Option<String>>,
+    /// When set, the people U1 and U5 have a palm tree status ending then (0: never).
+    pub(crate) status_end: Mutex<Option<i64>>,
 }
 
 impl Shared {
+    fn with_status(&self, mut u: User) -> User {
+        if let Some(end) = *self.status_end.lock().unwrap() {
+            u.status_emoji = Some(":palm_tree:".into());
+            u.status_expiration = Some(end);
+        }
+        u
+    }
+
     pub(crate) async fn call(&self, call: String) -> slack_api::Result<()> {
         self.calls.lock().unwrap().push(call.clone());
         let gate = self.gates.lock().unwrap().get(&call).cloned();
@@ -186,7 +196,7 @@ impl SlackSource for Fake {
         Ok(no_history())
     }
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
-        Ok(user(id, "Ann"))
+        Ok(self.0.with_status(user(id, "Ann")))
     }
     async fn post_message(
         &self,
@@ -325,7 +335,7 @@ impl SlackSource for Fake {
     ) -> slack_api::Result<PeoplePage> {
         self.0.call(format!("people {query}|{page}")).await?;
         Ok(PeoplePage {
-            people: vec![user("U5", "Plank")],
+            people: vec![self.0.with_status(user("U5", "Plank"))],
             total: None,
             page,
             has_more: false,

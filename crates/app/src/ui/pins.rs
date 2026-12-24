@@ -7,6 +7,7 @@ use super::{
     clickable::clickable,
     fit, icons,
     motion::Motion,
+    profile,
     switcher::{appear_now, fade_through},
     theme::*,
 };
@@ -194,10 +195,16 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                         TIME_FONT,
                         t,
                     ))
-                    .child(fit::name(
-                        m.author.clone(),
-                        TextStyle::new(TEXT_FONT, 700.0),
-                        t.text_strong,
+                    .child(profile::with_status(
+                        s,
+                        fit::name(
+                            m.author.clone(),
+                            TextStyle::new(TEXT_FONT, 700.0),
+                            t.text_strong,
+                        ),
+                        m.author_status.as_ref(),
+                        format!("pin-status-{}", m.ts),
+                        t,
                     ))
                     .child(
                         text(m.time_label.clone())

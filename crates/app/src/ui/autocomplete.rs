@@ -8,7 +8,7 @@ use super::{
     Pane, State, avatar,
     clickable::clickable,
     format_strip::Field,
-    icons,
+    icons, profile,
     richtext_edit::styled_replace_with_pill,
     switcher::appear_now,
     theme::{HAIRLINE, PRESENCE_DOT_LARGE, Theme},
@@ -422,7 +422,9 @@ fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool) -> El {
             .children(r.secondary.as_deref().map(note))
     } else {
         let line = row().grow(1.0).min_w(0.0).gap(ROW_GAP).center_y();
-        let line = line.child(name(&r.primary));
+        let key = format!("ac-status-{}", r.key);
+        let named = profile::with_status(s, name(&r.primary), r.status.as_ref(), key, t);
+        let line = line.child(named);
         // An emoji row is its glyph and `:name:`; the others carry a second text.
         match r.kind {
             AcKind::Emoji => line,

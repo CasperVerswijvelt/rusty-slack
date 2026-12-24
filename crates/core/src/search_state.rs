@@ -39,8 +39,9 @@ pub(crate) const SEARCH_PAGE: u32 = 20;
 /// Shown when a search fails.
 const SEARCH_ERROR: &str = "Couldn't search. Try again.";
 
-/// What rows read besides their data: generations of what names them, and the signed-in user.
-type RowsKey = (u64, u64, u64, Option<String>, u64);
+/// What rows read besides their data: generations of what names them, the signed-in user, and
+/// [`Model::status_key`] for the rows that show a status.
+type RowsKey = (u64, u64, u64, Option<String>, u64, (u64, i64));
 
 /// A loaded result: its identity, so one that comes again on a later page is dropped.
 trait Hit {

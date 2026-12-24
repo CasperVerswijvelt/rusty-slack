@@ -3,6 +3,7 @@
 
 use crate::display::{NameForm, second_name};
 use crate::media::MediaKey;
+use crate::status::StatusChip;
 use slack_api::{ChannelInfo, Presence};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::HashMap;
@@ -61,6 +62,8 @@ pub struct PersonRow {
     pub title: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<Presence>,
+    /// Their status emoji; only search results carry it.
+    pub status: Option<StatusChip>,
 }
 
 /// One person the add people picker lists.
@@ -217,7 +220,12 @@ pub(crate) fn browser_rows<'a>(
         .collect()
 }
 
-pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>, form: NameForm) -> PersonRow {
+pub(crate) fn person_row(
+    u: &UserRecord,
+    presence: Option<Presence>,
+    form: NameForm,
+    status: Option<StatusChip>,
+) -> PersonRow {
     let name = form.of(u);
     PersonRow {
         id: u.id.clone(),
@@ -226,6 +234,7 @@ pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>, form: NameF
         title: u.title.clone().unwrap_or_default(),
         avatar: u.avatar_url.clone().map(MediaKey),
         presence,
+        status,
     }
 }
 
