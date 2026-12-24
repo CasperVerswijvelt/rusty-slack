@@ -114,3 +114,47 @@ wrapped lines under the name, and a follow-up message shows its time on hover on
 - After-bench: same commands, three runs, clean and compact, next to the baseline. A regression in Clean over 5 % outside the noise is looked into.
 - `docs/reference/preferences.md`, README features, decisions (layout, on view rule and D5 to D7, local only), D1 to D13 in short in `docs/review-later.md`.
 - Snaps from the scenes, light and dark. Plan file deleted. Landing per the contract.
+
+## Rulings from the plan review (they win over the task text)
+
+T1
+- Inline name: a bold text run at the start of the first `Inline` (`inline.rs`), linked with `user_link(id)` (`links.rs` anchors the profile
+  card to it). Rune's inline box needs a fixed width, so only the APP tag and status emoji are boxes. Shift keyword ranges by its length;
+  `Words` includes the name (`right_click.rs` indexes by drawn offset). The name in selected and copied text is fine.
+- First block is not a paragraph, or no text: name on its own line. While editing the name is hidden, as Clean does.
+- One `content_inset(layout, clock)` replaces the three `GUTTER + AVATAR + AVATAR_GAP` sums; the pins row stays Clean. Two time column widths, by clock.
+- Search results stay Clean; their placeholders too.
+- Follow-up time: on hover and keyboard focus.
+- Reading place on a switch: `keep_on_screen` with an instant commit, holding the first row whose top is visible, as `ease_folds` does; a list at the
+  bottom holds nothing. Threads and Unreads need `on_visible_rows`. Never re-key rows. Height estimate per layout: one line.
+
+T2
+- Core gets the choice as a start argument beside `Display` (`sync/launch.rs`) and a command `SetChoices` for changes; not inside
+  `Display`, which rebuilds rows. Check that a change while signed out is kept.
+- One gate `auto_mark_allowed`, checked under the lock that marks: in `ViewedLatest`, after the sleep in `mark_after_delay`, and in `at_latest`.
+- `LeftOff` has its own `open_mark {channel, ts, token}` set at the open and a "conversation seen" report (active workspace, focused, nothing over
+  it, whatever the scroll). Losing sight stops the timer, return restarts the whole second with the same target. `ScrolledAway` leaves it alone.
+  Mark unread, an explicit mark, deselect, a view or another open cancels it, all through one helper.
+- `Model::mark` clears unread and mentions: when something newer than the mark is known, those stay. `send_wish` then must not
+  report a failure as "Could not mark as unread": the intent travels with the wish.
+- A choice change clears the app's `reported` state in every workspace, so the new rule is applied to what is on screen. An automatic mark already queued was allowed then and is sent.
+- A notification click is a normal open; only `JumpToMessage` overrides the place.
+- `LeftOff` place: first unread cached with a row at or before the cursor: scroll in the same step as the open. Else wait for history, then place,
+  then load the window around it if still missing; never both at once. Failed load, unknown `last_read` or only own messages after it: newest.
+  Few unread, all visible: keep following the bottom. Reopening the open conversation moves nothing. Place by `divider_cursor`, not `last_read`.
+- `NewestUnread`: own posts send no mark; Slack's own cursor events still apply.
+- One `ask_mark_all` for Shift+Esc and the Unreads button, modelled on `broadcast_confirm.rs`; the position is taken when confirmed; nothing unread, no dialog.
+- Extra tests: message or mention during the second; bottom then `ScrolledAway` keeps the open mark; A, B, A within the second; choice changed there and back; blur,
+  covering thread or search; mark unread; another device reads past the target; window load finishing after the mark; rate limited mark then change of choice;
+  reconnect at the bottom in `NewestUnread`; hidden workspace; short unread list still follows new messages.
+
+T3
+- Own one-click set overrides only what the toolbar shows (`model/view.rs`), not the ranking (`model/ac.rs`). Base names are stored.
+- The local tone is its own field; `sync/share.rs` keeps writing the account's. Reacted already in another tone: the button shows as yours and removes that one.
+- Core always computes `only_emoji`; the app applies the setting, with its own line height and larger custom emoji images.
+
+T4
+- `ImageLimits::with_first_frame_only(true)`, not `AnimationControl` (it keeps every frame). `Media` cache key gets `still`; the other variant is dropped on a switch.
+  Prove first that Rune's image cache separates loads by limits.
+- Custom emoji: one flag in `reactions::custom_pixels`; they do not play on hover. Pictures show the still until the animation is ready.
+- Test through `is_animated()`, and both variants of the same bytes side by side.
