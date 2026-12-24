@@ -1,81 +1,39 @@
 //! The open search: its tabs, their pages, and result rows ready to draw.
+//!
+//! [`crate::Command::Search`]: Searches for `query` as typed (modifiers such as `from:@name` included; Channels and
+//! People use its plain words only). Page 1 of another query starts every tab over, shows
+//! `tab` and loads only that one; so does page 1 of the open tab again, except that after
+//! a failed first page it retries that page alone. Page 1 of another tab of the same query
+//! shows that tab, which loads the first time only. A later page appends to `tab`, and
+//! only follows its last loaded one while [`crate::TabState::has_more`]. A blank query does
+//! nothing.
 
-use crate::channels::{BrowserRow, Channels, PersonRow, browser_rows, joined_names, person_row};
-use crate::display::HourClock;
-use crate::files::{Entry, FileItem, file_items};
-use crate::media::MediaKey;
-use crate::model::{Model, Names, Users};
-use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
-use crate::search_tabs::{SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView};
+use crate::channels::{BrowserRow, Channels, PersonRow};
+use crate::files::{Entry, FileItem};
+use crate::model::Model;
+use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
-use crate::view::{conversation_name, ts_num};
-use chrono::{TimeZone, Timelike};
-use slack_api::{ChannelInfo, Presence, SearchMatch};
-use slack_store::{ConversationKind, ConversationRecord, FileRecord, UserRecord};
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ops::Range;
+use slack_api::SearchMatch;
+use slack_store::{FileRecord, UserRecord};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
+
+mod rows;
+
+#[cfg(test)]
+use crate::mrkdwn::{NameLookup, Span};
+#[cfg(test)]
+use chrono::TimeZone;
+#[cfg(test)]
+use rows::spans;
+pub(crate) use rows::{Parts, day_label, mpdm_handles, stamp};
+pub use rows::{SearchRow, SearchSpan};
 
 /// Results asked for per page.
 pub(crate) const SEARCH_PAGE: u32 = 20;
 /// Shown when a search fails.
 const SEARCH_ERROR: &str = "Couldn't search. Try again.";
-
-/// "Dec 14th": the day with its ordinal. With `current_year`, the year follows ("Dec 14th,
-/// 2024") when `t` is in another one.
-pub(crate) fn day_label<Tz: TimeZone>(t: &chrono::DateTime<Tz>, current_year: Option<i32>) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    use chrono::Datelike;
-    let d = t.day();
-    let suffix = match (d % 10, d / 10) {
-        (_, 1) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    let base = format!("{} {d}{suffix}", t.format("%b"));
-    match current_year {
-        Some(y) if y != t.year() => format!("{base}, {}", t.year()),
-        _ => base,
-    }
-}
-
-/// "Dec 14th at 16:28": the day with its ordinal, then the time as messages write it.
-pub(crate) fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>, clock: HourClock) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let time = clock.padded(t.hour(), t.minute());
-    format!("{} at {time}", day_label(t, None))
-}
-
-/// One result.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SearchRow {
-    pub channel_id: String,
-    /// "#name" for a channel, the person for a DM, the people for a group DM.
-    pub channel_label: String,
-    pub author: String,
-    pub avatar: Option<MediaKey>,
-    pub ts: String,
-    /// The thread of a reply; `None` for any other message.
-    pub thread_ts: Option<String>,
-    /// "Dec 14th at 16:28".
-    pub stamp_label: String,
-    pub spans: Vec<SearchSpan>,
-}
-
-/// A span of a result's text and the byte ranges of its shown text that matched the query.
-/// Only text, link and code block spans carry ranges.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SearchSpan {
-    pub span: Span,
-    pub highlights: Vec<Range<usize>>,
-}
 
 /// What rows read besides their data: generations of what names them, and the signed-in user.
 type RowsKey = (u64, u64, u64, Option<String>, u64);
@@ -492,22 +450,6 @@ pub(crate) fn reopen<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     run(ctx, load);
 }
 
-/// What the rows of the tabs are built from.
-pub(crate) struct Parts<'a> {
-    pub names: &'a Names<'a>,
-    pub convs: &'a [ConversationRecord],
-    pub users: &'a Users,
-    pub presence: &'a HashMap<String, Presence>,
-    pub channels: &'a Channels,
-    /// Generations: channel names (also bumped by a join or leave), emoji, presence.
-    pub channel_names: u64,
-    pub emoji: u64,
-    pub presence_gen: u64,
-    pub display_gen: u64,
-    pub me: Option<&'a str>,
-    pub tz: chrono_tz::Tz,
-}
-
 impl SearchState {
     fn new(query: &str, tab: SearchTab) -> SearchState {
         SearchState {
@@ -571,197 +513,6 @@ impl SearchState {
             },
         }
     }
-
-    /// The view; each tab's rows build again only when what they show changed.
-    pub fn view(&mut self, p: &Parts) -> SearchView {
-        let users = p.users.generation;
-        let me = || p.me.map(Into::into);
-        let messages = self.messages.rows(
-            (users, p.channel_names, p.emoji, me(), p.display_gen),
-            |d| d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect(),
-        );
-        let files = self.files.rows(
-            (users, p.channel_names, p.emoji, me(), p.display_gen),
-            |d| file_items(d, p.names, p.convs, p.tz),
-        );
-        let people = self
-            .people
-            .rows((users, p.presence_gen, 0, None, p.display_gen), |d| {
-                let row = |u: &UserRecord| {
-                    // The loaded user is the newest.
-                    let u = p.users.get(&u.id).unwrap_or(u);
-                    person_row(u, p.presence.get(&u.id).copied(), p.names.form())
-                };
-                d.iter().map(row).collect()
-            });
-        let opened = self.channels.state.status == SearchStatus::Loading;
-        let words = &self.words;
-        let channels = self.channels.rows(
-            (
-                p.channels.generation(),
-                p.channel_names,
-                opened.into(),
-                None,
-                p.display_gen,
-            ),
-            |_| match opened {
-                true => channel_rows(p.channels.list().unwrap_or_default(), p.convs, words),
-                false => Vec::new(),
-            },
-        );
-        SearchView {
-            query: self.query.clone(),
-            tab: self.tab,
-            tabs: SearchTabs {
-                messages: TabView {
-                    state: self.messages.state.clone(),
-                    rows: messages,
-                },
-                files: TabView {
-                    state: self.files.state.clone(),
-                    rows: files,
-                },
-                channels: TabView {
-                    state: self.channel_state(p.channels, channels.len()),
-                    rows: channels,
-                },
-                people: TabView {
-                    state: self.people.state.clone(),
-                    rows: people,
-                },
-            },
-        }
-    }
-}
-
-/// The channels matching `words` as the channel browser lists them: the team's public ones and
-/// those of the sidebar, private ones included.
-fn channel_rows(
-    list: &[ChannelInfo],
-    convs: &[ConversationRecord],
-    words: &str,
-) -> Vec<BrowserRow> {
-    let mine = convs.iter().filter(|c| c.kind == ConversationKind::Channel);
-    let listed: HashSet<&str> = list.iter().map(|c| c.id.as_str()).collect();
-    let cached: Vec<ChannelInfo> = mine
-        .filter(|c| !listed.contains(c.id.as_str()))
-        .map(|c| ChannelInfo {
-            id: c.id.clone(),
-            name: c.name.clone(),
-            is_private: c.is_private,
-            is_archived: false,
-            is_member: true,
-            num_members: None,
-            topic: None,
-            purpose: None,
-            created: None,
-        })
-        .collect();
-    browser_rows(list.iter().chain(&cached), words, &joined_names(convs))
-}
-
-fn row(
-    m: &SearchMatch,
-    names: &impl NameLookup,
-    convs: &[ConversationRecord],
-    tz: chrono_tz::Tz,
-) -> SearchRow {
-    let secs = ts_num(&m.ts).0;
-    let local = tz
-        .timestamp_opt(secs, 0)
-        .single()
-        .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap());
-    let author = match &m.user {
-        Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
-        None => m.username.clone().unwrap_or_else(|| "unknown".into()),
-    };
-    SearchRow {
-        channel_id: m.channel_id.clone(),
-        channel_label: channel_label(m, names, convs),
-        author,
-        avatar: m
-            .user
-            .as_deref()
-            .and_then(|u| names.avatar(u))
-            .map(MediaKey),
-        ts: m.ts.clone(),
-        thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
-        stamp_label: stamp(&local, names.clock()),
-        spans: spans(&m.text, names),
-    }
-}
-
-/// As the sidebar names the conversation, `#` before a channel. A conversation not in the
-/// sidebar is named from the match: a DM's name is its person's id, a group DM's lists handles.
-fn channel_label(m: &SearchMatch, names: &impl NameLookup, convs: &[ConversationRecord]) -> String {
-    if let Some(c) = convs.iter().find(|c| c.id == m.channel_id) {
-        let name = conversation_name(c, names);
-        return match c.kind {
-            ConversationKind::Channel => format!("#{name}"),
-            _ => name,
-        };
-    }
-    let name = m
-        .channel_name
-        .clone()
-        .unwrap_or_else(|| m.channel_id.clone());
-    if m.is_im {
-        names.user(&name).unwrap_or(name)
-    } else if m.is_mpim {
-        mpdm_handles(&name)
-    } else {
-        format!("#{name}")
-    }
-}
-
-/// `mpdm-ann--bob--cy-1` to "ann, bob, cy".
-pub(crate) fn mpdm_handles(name: &str) -> String {
-    let inner = name.strip_prefix("mpdm-").unwrap_or(name);
-    let inner = match inner.rsplit_once('-') {
-        Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => head,
-        _ => inner,
-    };
-    inner.split("--").collect::<Vec<_>>().join(", ")
-}
-
-/// The shown text of a span that can carry highlights.
-fn shown(s: &Span) -> &str {
-    match s {
-        Span::Text { text, .. } | Span::Link { text, .. } | Span::CodeBlock(text) => text,
-        _ => "",
-    }
-}
-
-/// `raw` without highlight markers, parsed, each span with the highlights in its shown text.
-/// A highlighted word is found in the shown text of all spans in order, after the one before
-/// it; a word only inside markup (such as a link's address) highlights nothing.
-pub(crate) fn spans(raw: &str, names: &impl NameLookup) -> Vec<SearchSpan> {
-    let (text, ranges) = crate::search::highlight(raw);
-    let spans = parse_mrkdwn(&text, names);
-    let plain: String = spans.iter().map(shown).collect();
-    let mut found = Vec::new();
-    let mut at = 0;
-    for r in ranges {
-        let word = &text[r];
-        if let Some(i) = plain[at..].find(word) {
-            found.push(at + i..at + i + word.len());
-            at += i + word.len();
-        }
-    }
-    let mut start = 0;
-    spans
-        .into_iter()
-        .map(|span| {
-            let end = start + shown(&span).len();
-            let highlights = found
-                .iter()
-                .filter(|r| r.start < end && r.end > start)
-                .map(|r| r.start.max(start) - start..r.end.min(end) - start)
-                .collect();
-            start = end;
-            SearchSpan { span, highlights }
-        })
-        .collect()
 }
 
 #[cfg(test)]

@@ -1,5 +1,11 @@
 //! Running slash commands (T6): the built-ins with documented calls, the rest through
 //! `chat.command`; their replies and errors as ephemeral rows (D6, D7).
+//!
+//! [`crate::Command::RunSlash`]: Runs the slash command `doc` starts with (see [`crate::is_slash_command`]) in a
+//! conversation or its thread: built-ins locally, the rest through Slack. The reply or
+//! error shows as [`ViewState::ephemerals`]; the conversation's earlier command feedback
+//! goes. A document that is no command is ignored. `/status` without text bumps
+//! [`ViewState::open_status_seq`].
 
 use super::interact::{ANSWER_WAIT, Call, report, send};
 use super::outgoing::send_outgoing;
