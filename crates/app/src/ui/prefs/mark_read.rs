@@ -1,0 +1,51 @@
+//! Preferences > Mark as read: what viewing a conversation marks read.
+
+use super::{Prefs, Section, notifications::section, page, rows::radio_row};
+use crate::ui::{State, theme::*};
+use rune::El;
+use slack_core::{Command, OnView};
+
+pub(super) const SECTION: Section = Section {
+    label: "Mark as read",
+    nav: "prefs-nav-mark-read",
+    body: "prefs-mark-read",
+    pane,
+};
+
+impl State {
+    /// A pick of what viewing marks read: every workspace follows it, and hears again what is
+    /// on screen.
+    fn set_on_view(&mut self, on_view: OnView) {
+        self.change_settings(|set| set.on_view = on_view);
+        let choices = self.settings.choices();
+        for w in &mut self.workspaces {
+            w.core.send(Command::SetChoices(choices));
+            w.ui.reported = None;
+        }
+        self.report_read();
+    }
+}
+
+fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
+    let view = |key, label, on_view: OnView| {
+        let pick = move |s: &mut State| s.set_on_view(on_view);
+        radio_row(key, label, s.settings.on_view == on_view, pick, t)
+    };
+    let viewing = section("When I view a channel:", t)
+        .child(view(
+            "prefs-view-left-off",
+            "Start me where I left off, and mark the channel read",
+            OnView::LeftOff,
+        ))
+        .child(view(
+            "prefs-view-newest",
+            "Start me at the newest message, and mark the channel read",
+            OnView::Newest,
+        ))
+        .child(view(
+            "prefs-view-unread",
+            "Start me at the newest message, but leave unseen messages unread",
+            OnView::NewestUnread,
+        ));
+    page(22.0).child(viewing)
+}

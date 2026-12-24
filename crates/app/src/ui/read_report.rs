@@ -35,6 +35,7 @@ impl State {
     /// Tells `Core` whether the open conversation shows its newest message: only when that
     /// changes, and never "viewing" while the window is not focused (D9).
     pub(super) fn report_read(&mut self) {
+        self.report_seen();
         // A view covers the conversation: it is not seen.
         if self.taking_hidden || self.view_shown() {
             return;
@@ -64,6 +65,29 @@ impl State {
         } else {
             Command::ScrolledAway { channel }
         });
+    }
+
+    /// Tells `Core` which conversation is in the user's sight, wherever its list stands: none
+    /// while the window is not focused or something covers it. Call when either may change.
+    pub(super) fn report_seen(&mut self) {
+        // A hidden workspace was told when it left.
+        if self.taking_hidden {
+            return;
+        }
+        let covered = !self.conversation_visible()
+            || self.view.search.is_some()
+            || self.new_msg.is_some()
+            || !self.window_focused;
+        let seen = self.view.selected.clone().filter(|_| !covered);
+        self.tell_seen(seen);
+    }
+
+    /// Sent on a change only.
+    pub(super) fn tell_seen(&mut self, seen: Option<String>) {
+        if self.seen_sent != seen {
+            self.seen_sent = seen.clone();
+            self.command(Command::ConversationSeen(seen));
+        }
     }
 
     /// Esc outside a field with text and with nothing open: marks the conversation read.

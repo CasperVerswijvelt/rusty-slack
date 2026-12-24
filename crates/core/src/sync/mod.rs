@@ -81,6 +81,7 @@ pub use interact::APP_ACTIONS_AVAILABLE;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
+pub(crate) use read_marks::send_wishes;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
@@ -113,7 +114,7 @@ const THREAD_CAP: usize = 1000;
 /// Most `users.info` requests in flight at once.
 const USER_FETCHES: usize = 4;
 /// How long the newest message must stay in view before it counts as read (D9).
-const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+pub(crate) const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 /// The longest [`Core::flush_drafts`] waits for the sync thread.
 const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the platform secret store would not give the saved session (denied or failed).

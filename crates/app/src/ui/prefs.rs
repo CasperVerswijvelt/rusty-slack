@@ -10,6 +10,7 @@ use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, s
 mod appearance;
 mod custom_theme;
 mod general;
+mod mark_read;
 mod messages;
 mod notifications;
 mod rows;
@@ -46,6 +47,7 @@ const SECTIONS: &[Section] = &[
     appearance::SECTION,
     NOTIFICATIONS,
     messages::SECTION,
+    mark_read::SECTION,
     sidebar::SECTION,
     general::SECTION,
 ];

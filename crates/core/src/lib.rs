@@ -27,6 +27,7 @@ mod image_fold;
 pub mod interact;
 mod join_bar;
 mod jump;
+mod left_off;
 mod link_route;
 mod media;
 mod min_window;
@@ -35,6 +36,7 @@ mod mrkdwn;
 mod nav;
 mod notify;
 mod notify_prefs;
+mod on_view;
 mod pane_width;
 mod pending_edits;
 mod permalink;
@@ -151,6 +153,7 @@ pub use notify_prefs::{
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};

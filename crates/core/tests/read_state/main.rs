@@ -558,5 +558,6 @@ async fn mark_c1_read(r: &Run) {
 mod failed_store;
 mod mark_all;
 mod mark_unread;
+mod on_view;
 mod races_and_undo;
 mod sends;

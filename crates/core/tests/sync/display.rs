@@ -52,7 +52,7 @@ fn a_core_started_on_the_12_hour_clock_has_12_hour_rows_at_once() {
         },
         chrono_tz::UTC,
         None,
-        TWELVE,
+        TWELVE.into(),
         || {},
     );
     let v = core.view();
@@ -75,7 +75,7 @@ fn the_command_relabels_rows_search_and_activity() {
         },
         chrono_tz::UTC,
         None,
-        Display::default(),
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },
@@ -112,7 +112,7 @@ fn the_command_renames_rows_and_search_results() {
         },
         chrono_tz::UTC,
         None,
-        Display::default(),
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },

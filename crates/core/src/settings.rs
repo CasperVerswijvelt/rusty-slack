@@ -3,6 +3,7 @@
 //! `<data dir>/settings.json`. No secrets.
 
 use crate::display::{Display, HourClock, NameForm};
+use crate::on_view::{Choices, OnView, Prefs};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
@@ -103,6 +104,10 @@ pub struct Settings {
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
     pub layout: MessageLayout,
+    /// Where a viewed conversation starts, and what viewing it marks read.
+    pub on_view: OnView,
+    /// Marking everything as read asks first.
+    pub confirm_mark_all: bool,
     /// Widths the sidebar and the thread pane were dragged to, in view points; `None` is the
     /// default width.
     pub sidebar_width: Option<u32>,
@@ -132,6 +137,8 @@ impl Default for Settings {
             enter: EnterKey::default(),
             show_media: true,
             layout: MessageLayout::default(),
+            on_view: OnView::default(),
+            confirm_mark_all: false,
             sidebar_width: None,
             thread_width: None,
         }
@@ -183,6 +190,12 @@ impl Settings {
             layout: field("layout")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.layout),
+            on_view: field("on_view")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.on_view),
+            confirm_mark_all: field("confirm_mark_all")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.confirm_mark_all),
             sidebar_width: width("sidebar_width"),
             thread_width: width("thread_width"),
         };
@@ -197,6 +210,21 @@ impl Settings {
         Display {
             clock: self.clock,
             names: self.names,
+        }
+    }
+
+    /// What every workspace's sync follows.
+    pub fn choices(&self) -> Choices {
+        Choices {
+            on_view: self.on_view,
+        }
+    }
+
+    /// What a workspace starts with.
+    pub fn prefs(&self) -> Prefs {
+        Prefs {
+            display: self.display(),
+            choices: self.choices(),
         }
     }
 
@@ -294,6 +322,16 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_on_view_is_the_newest_message() {
+        let d = dir("on-view");
+        assert_eq!(Settings::load(&d).on_view, OnView::Newest);
+        let file = r#"{"on_view":"oldest","confirm_mark_all":true}"#;
+        std::fs::write(d.join(FILE), file).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.on_view, s.confirm_mark_all), (OnView::Newest, true));
+    }
+
+    #[test]
     fn zoom_can_move_only_while_a_step_is_left() {
         let at = |zoom_percent| Settings {
             zoom_percent,
@@ -326,6 +364,8 @@ mod tests {
             enter: EnterKey::NewLine,
             show_media: false,
             layout: MessageLayout::Compact,
+            on_view: OnView::NewestUnread,
+            confirm_mark_all: true,
             sidebar_width: Some(300),
             thread_width: Some(512),
         };

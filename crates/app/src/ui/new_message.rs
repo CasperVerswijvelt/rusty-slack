@@ -145,6 +145,7 @@ impl State {
                 held: false,
                 field_w: 0.0,
             }));
+            self.report_seen();
         }
         tx.focus(TO_KEY, true);
     }
@@ -169,6 +170,7 @@ impl State {
     /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
     pub(super) fn close_new_message(&mut self) {
         if self.drop_new_message() {
+            self.report_seen();
             self.focus_composer(Pane::Channel);
         }
     }

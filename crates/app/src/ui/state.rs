@@ -135,6 +135,8 @@ pub struct WsUi {
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
+    /// The conversation core was last told is in sight.
+    pub(super) seen_sent: Option<String>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
     /// How far the message list is from its end, as it last reported it.
@@ -272,6 +274,7 @@ impl WsUi {
             at_bottom: None,
             thread_bottoms: HashMap::new(),
             reported: None,
+            seen_sent: None,
             near_top: false,
             list_from_end: 0.0,
             older_asked: None,
@@ -369,6 +372,7 @@ pub struct State {
     pub(super) sent_reads: Vec<Command>,
     /// The `Typing` frames, kept apart for the same reason: every edit sends one.
     pub(super) sent_typing: Vec<Command>,
+    pub(super) sent_seen: Vec<Command>,
     /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
@@ -565,6 +569,7 @@ impl State {
             px_scale: Cell::new([1.0, 1.0]),
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
+            sent_seen: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
             closed: false,
@@ -616,8 +621,8 @@ impl State {
         s.demo = true;
         s.set_devices(Box::new(super::FakeDevices::default()));
         s.set_recording_supported(cfg!(target_os = "macos"));
-        let display = s.settings.display();
-        let cores = Core::demo_workspaces(live, tz, downloads, display, s.wake());
+        let prefs = s.settings.prefs();
+        let cores = Core::demo_workspaces(live, tz, downloads, prefs, s.wake());
         s.add_cores(cores, None);
         s
     }
@@ -639,8 +644,8 @@ impl State {
         // The record buttons stay disabled until `main` gives it the real devices.
         s.set_recording_supported(cfg!(target_os = "macos"));
         s.apply_color_scheme();
-        let (downloads, display) = (downloads_dir(), s.settings.display());
-        let cores = Core::launch_all(data_dir, sessions, tz, downloads, display, s.wake());
+        let (downloads, prefs) = (downloads_dir(), s.settings.prefs());
+        let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());
         s
@@ -668,8 +673,8 @@ impl State {
             _ => downloads_dir(),
         };
         self.stop_clip();
-        let display = self.settings.display();
-        let core = Core::start(dir, source, tz, downloads, display, self.wake());
+        let prefs = self.settings.prefs();
+        let core = Core::start(dir, source, tz, downloads, prefs, self.wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);
         self.sync_focus();
