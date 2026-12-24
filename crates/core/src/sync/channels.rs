@@ -2,6 +2,7 @@
 //! and opened DMs insert the conversation before opening it; the realtime `Joined` and `Left`
 //! events that follow change nothing more.
 
+use super::closed_dms;
 use super::full::sync_fresh;
 use super::new_message;
 use super::outgoing::send_outgoing;
@@ -264,7 +265,7 @@ fn persist<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 /// The sidebar row after `channel` in the shown sidebar, else the one before; `None` when
 /// `channel` is not shown or alone.
-fn neighbour(order: &[NavTarget], channel: &str) -> Option<String> {
+pub(super) fn neighbour(order: &[NavTarget], channel: &str) -> Option<String> {
     let rows: Vec<NavTarget> = order
         .iter()
         .filter(|t| matches!(t, NavTarget::Conversation(_)))
@@ -497,7 +498,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
         };
         m.convs
             .iter()
-            .find(|c| same(c) && !m.hidden.contains(&c.id))
+            .find(|c| same(c) && !m.closed.contains(&c.id))
             .map(|c| c.id.clone())
     };
     if let Some(id) = shown {
@@ -515,9 +516,9 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
                 return ctx.write_failed(e, Some("Couldn't open the conversation. Try again."));
             }
         };
+        closed_dms::opened(&ctx, &id);
         let known = {
-            let mut m = ctx.model.lock().unwrap();
-            m.hidden.remove(&id);
+            let m = ctx.model.lock().unwrap();
             m.convs.iter().any(|c| c.id == id)
         };
         // The reply has the id only: a group DM's members and name come with the next sync.

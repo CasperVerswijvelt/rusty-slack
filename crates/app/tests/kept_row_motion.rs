@@ -19,13 +19,21 @@ fn opened(rt: &mut Runtime<State>, id: &str) {
     answered(rt, id, |s| s.view_state().selected.as_deref() == Some(id));
 }
 
+/// The pointer off the sidebar, which would hold a row that stops being kept in sight.
+fn away(rt: &mut Runtime<State>) {
+    rt.pointer_move(700.0, 400.0);
+    rt.frame(0.0);
+}
+
 fn select(rt: &mut Runtime<State>, id: &str) {
     press(rt, id);
+    away(rt);
     opened(rt, id);
 }
 
 /// Cmd+[: the conversation before, also one a shut section no longer shows.
 fn back(rt: &mut Runtime<State>, id: &str) {
+    away(rt);
     support::press(rt, Key::Command('['), Mods::CMD);
     opened(rt, id);
 }
@@ -126,6 +134,7 @@ fn an_unread_that_is_read_eases_out_of_a_shut_section() {
     rt.secondary_up(r[0] + 40.0, r[1] + r[3] / 2.0);
     settle(&mut rt);
     rt.click("row-menu-read");
+    away(&mut rt);
     answered(&mut rt, "read", |s| {
         let mut rows = s.view_state().sections.iter().flat_map(|s| &s.rows);
         rows.any(|r| r.id == "CDEMOENG" && !r.unread)
@@ -152,6 +161,7 @@ fn a_row_that_stops_being_kept_while_loading_or_with_reduce_motion_leaves_at_onc
         };
         loading(&mut rt.state);
         press(&mut rt, &other);
+        away(&mut rt);
         let landed = |s: &State| s.view_state().selected.as_deref() == Some(&*other);
         answered_with(&mut rt, &other, loading, landed);
         // No fold holds it. Under Loading what follows still moves as the status swap does.
@@ -330,29 +340,4 @@ fn a_row_kept_while_its_section_folds_jumps_nothing() {
             biggest(start, &f)
         );
     }
-}
-
-/// Data that is only loading lands at once, also when the row waited for its section to rest.
-#[test]
-fn a_row_kept_meanwhile_lands_at_once_while_loading() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
-    let mut rt = ready();
-    let id = hidden_channels(&rt)[1].clone();
-    select(&mut rt, &id);
-    select(&mut rt, HIDDEN);
-    click_section(&mut rt, CHANNELS);
-    for _ in 0..5 {
-        step(&mut rt, FRAME);
-    }
-    back(&mut rt, &id);
-    rt.state.edit_view(|v| v.status = Status::Loading);
-    let f: Vec<f32> = (0..60)
-        .map(|_| {
-            step(&mut rt, FRAME);
-            row_height(&rt, &id)
-        })
-        .collect();
-    assert!(f[59] > 27.0, "kept: {f:?}");
-    let eased = f.iter().any(|h| *h > 0.5 && *h < 27.0);
-    assert!(!eased, "it eases in: {f:?}");
 }

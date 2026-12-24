@@ -497,3 +497,39 @@ async fn demo_searches_files_and_people() {
             .is_empty()
     );
 }
+
+/// A closed demo DM is not listed open by the next boot, until a message or an open.
+#[tokio::test]
+async fn closed_dm_leaves_boot_until_opened() {
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let is_open = async |id: &str| {
+        let boot = src.user_boot().await.unwrap();
+        let own = boot.ims.iter().find(|c| c.id == id).unwrap().is_open;
+        let listed = boot.is_open.iter().any(|o| o == id);
+        assert_eq!(own, Some(listed));
+        listed
+    };
+    let dm = src
+        .convs()
+        .unwrap()
+        .into_iter()
+        .find(|c| c.dm_peer.is_some());
+    let dm = dm.unwrap();
+    assert!(is_open(&dm.id).await);
+    src.conversations_close(&dm.id).await.unwrap();
+    assert!(!is_open(&dm.id).await);
+    let id = src.open_conversation(&[dm.dm_peer.clone().unwrap()]).await;
+    assert_eq!(id.unwrap(), dm.id);
+    assert!(is_open(&dm.id).await);
+    src.conversations_close(&dm.id).await.unwrap();
+    src.resume_conversation(&dm.id).await.unwrap();
+    assert!(is_open(&dm.id).await);
+    src.conversations_close(&dm.id).await.unwrap();
+    let newer = ConversationRecord {
+        latest_ts: Some(src.next_ts()),
+        ..dm.clone()
+    };
+    src.write(|s| s.put_conversations(&[newer])).unwrap();
+    assert!(is_open(&dm.id).await);
+    assert!(src.conversations_close(MAIN.open).await.is_err());
+}

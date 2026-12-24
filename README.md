@@ -33,6 +33,10 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted. When the first unread message is above what you see, a bar says how many are new and since when, goes there on a click and marks the conversation as read.
 
+### Sidebar
+
+Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only or mentions only, and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
+
 ### Search
 
 Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context.

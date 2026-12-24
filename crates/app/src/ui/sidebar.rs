@@ -7,15 +7,20 @@ use super::{
 };
 use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
-    ChannelKind, ChannelRow, SectionKind, SidebarSection, Status, TopItem, ViewKind, ViewState,
+    ChannelKind, ChannelRow, SectionKind, Show, SidebarSection, Status, TopItem, ViewKind,
     badge_text,
 };
 
 const PLACEHOLDER_ROWS: usize = 10;
 
+pub(super) const MANAGE_KEY: &str = "sidebar-manage";
+pub(super) const MANAGE_MENU: &str = "manage-menu";
+
 /// The glyph column before a row's name (`CHANNEL_TEXT_INSET` less the row's own icon start).
 const GLYPH_W: f32 = z(18.0);
 const BADGE_H: f32 = z(16.0);
+/// The mark of a section with a filter of its own.
+const SECTION_FILTER_SIZE: f32 = z(13.0);
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
     if let Some(side) = super::views::side_column(s, t) {
@@ -34,7 +39,8 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         .h_full()
 }
 
-/// The workspace name with its chevron (opens the workspace menu) and the compose icon (Cmd+N).
+/// The workspace name with its chevron (opens the workspace menu), "Manage my sidebar" and the
+/// compose icon (Cmd+N).
 fn header(s: &State, t: &Theme) -> El {
     let v = s.view_state();
     let name = row()
@@ -69,24 +75,49 @@ fn header(s: &State, t: &Theme) -> El {
         .pr(COMPOSE_PAD_R)
         .child(fit::fit(name))
         .child(spacer())
+        .child(manage_button(s, t))
         .child(compose)
+}
+
+/// Slack's "Manage my sidebar" (filter and hide muted), with an accent while one of them is on.
+fn manage_button(s: &State, t: &Theme) -> El {
+    let v = s.view_state();
+    let on = v.show != Show::All || v.hide_muted;
+    let (color, hover) = if on {
+        (t.sidebar_selected_text, Color::TRANSPARENT)
+    } else {
+        (t.sidebar_text_unread, t.hover_sidebar)
+    };
+    let mut button = header_button(MANAGE_KEY, "Manage my sidebar")
+        .has_popup(rune::HasPopup::Menu)
+        .a11y_selected(on)
+        .child(icon(&icons::FILTER, COMPOSE_ICON_SIZE).color(color));
+    if on {
+        button = button.fill(t.sidebar_selected_bg);
+    } else if s.menu_is_keyed(MANAGE_MENU) {
+        button = button.fill(t.hover_sidebar);
+    }
+    clickable(button, hover, Some(|s: &mut State| s.open_manage_menu()))
+}
+
+/// An icon button of a sidebar header, with its name as the tooltip.
+fn header_button(key: &str, name: &str) -> El {
+    let size = COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD;
+    row()
+        .key(key.to_string())
+        .role("button")
+        .label(name.to_string())
+        .help(name.to_string())
+        .size(size, size)
+        .radius(SIDEBAR_ROW_RADIUS)
+        .center()
 }
 
 /// The compose icon (Cmd+N) of the sidebar header and of a side list's header.
 pub(super) fn compose_button(t: &Theme) -> El {
     clickable(
-        row()
-            .key("sidebar-compose")
-            .role("button")
-            .label("New message")
-            .help("New message")
+        header_button("sidebar-compose", "New message")
             .help_keys(tooltip::keycaps("⌘N"))
-            .size(
-                COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD,
-                COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD,
-            )
-            .radius(SIDEBAR_ROW_RADIUS)
-            .center()
             .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),
@@ -100,7 +131,8 @@ fn rows(s: &State, t: &Theme) -> El {
         .key("sidebar-rows")
         .w_full()
         .grow(1.0)
-        .scroll(ScrollSpec::default());
+        .scroll(ScrollSpec::default())
+        .on_hover_change(State::sidebar_pointer);
     if v.sections.is_empty() && v.status == Status::Loading {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
     }
@@ -268,96 +300,53 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
         )
 }
 
-/// Each row with the run it sits in: the rows `in_run` says share a fold, named after the first.
-/// `None`: the row has a fold of its own.
-fn folds(
-    sec: &SidebarSection,
-    in_run: impl Fn(&ChannelRow) -> bool,
-) -> impl Iterator<Item = (&ChannelRow, Option<&str>)> {
-    let mut first = None;
-    sec.rows.iter().map(move |r| {
-        if in_run(r) {
-            first.get_or_insert(r.id.as_str());
-        } else {
-            first = None;
-        }
-        (r, first)
-    })
-}
-
-/// The section's rows in their folds. The folds are there while the section is open or shut too:
-/// only one already in the tree can ease. A shut one that has closed is empty. A row that starts
-/// or stops being kept in a shut section eases in its own. Rows that a collapse hides are in
-/// runs; one it keeps, and one on the move, is on its own. While the section folds, the runs stay
-/// as they were when it turned (`State::hold_runs`), so none splits under the rows below.
+/// The section's rows, each in a fold of its own. A row out of sight that is not moving builds
+/// nothing: its fold mounts as it was, one frame before it turns (`State::fold_mounts`).
 fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
-    let open = s.view_state().selected.as_deref();
-    let shown = !sec.collapsed || s.fold_moving(&sec.id);
-    let mut out = Vec::new();
-    let mut run = Vec::new();
-    let mut run_of = None;
-    let close = |run: &mut Vec<El>, first: Option<&str>, out: &mut Vec<El>| {
-        let key = format!("fold-{}-{}", sec.id, first.unwrap_or("add"));
-        let rows = col().w_full().children(std::mem::take(run));
-        out.push(super::switcher::fold(key, !sec.collapsed, rows));
-    };
-    let moving = |row: &str| !s.folding.is_empty() && s.fold_moving(&row_fold(&sec.id, row));
-    let in_run = |r: &ChannelRow| match s.kept_apart.get(&sec.id) {
-        Some(apart) => !apart.contains(&r.id),
-        None => slack_core::hidden_when_collapsed(r, open) && !moving(&r.id),
-    };
-    for (r, fold) in folds(sec, in_run) {
-        if fold != run_of {
-            if run_of.is_some() {
-                close(&mut run, run_of, &mut out);
-            }
-            run_of = fold;
-        }
-        let line = || channel_row(s, r, selected == Some(r.id.as_str()), t);
-        match fold {
-            None => {
-                let kept = !slack_core::hidden_when_collapsed(r, open);
-                let waits = s.fold_waits(&row_fold(&sec.id, &r.id));
-                out.push(super::switcher::fold(
-                    format!("fold-row-{}-{}", sec.id, r.id),
-                    !sec.collapsed || kept != waits,
-                    col().w_full().child(line()),
-                ));
-            }
-            Some(_) if shown => run.push(line()),
-            Some(_) => {}
+    // Each row's place, drawn or not.
+    let mut places: Vec<Option<El>> = sec
+        .rows
+        .iter()
+        .map(|r| {
+            let selected = selected == Some(r.id.as_str());
+            sidebar_row(s, &sec.id, r, s.row_drawn(r), selected, t)
+        })
+        .collect();
+    // From the last: each place was taken with the rows before it still there.
+    for gone in s.hold.gone.iter().rev().filter(|g| g.section == sec.id) {
+        if let Some(row) = sidebar_row(s, &sec.id, &gone.row, false, false, t) {
+            places.insert(gone.at.min(places.len()), Some(row.inert()));
         }
     }
+    let mut out: Vec<El> = places.into_iter().flatten().collect();
     // Slack ends the Channels section with its "Add channels" row, which folds too.
-    let adds = sec.kind == SectionKind::Channels;
-    if adds && shown {
-        run.push(add_channels_row(s, t));
-    }
-    if adds || run_of.is_some() {
-        close(&mut run, run_of, &mut out);
+    if sec.kind == SectionKind::Channels && (!sec.collapsed || s.fold_moving(&sec.id)) {
+        out.push(super::switcher::fold(
+            format!("fold-{}-add", sec.id),
+            sec.collapsed == s.fold_waits(&sec.id),
+            add_channels_row(s, t),
+        ));
     }
     out
 }
 
-/// A row that moves into, out of or between folds is a new element to Rune, which would drop
-/// the keyboard focus on it: asks for the focus again.
-pub(super) fn keep_focus(before: &ViewState, after: &ViewState, tx: &mut Tx) {
-    let Some(id) = tx.focused().map(str::to_string) else {
-        return;
-    };
-    let place = |v: &ViewState| {
-        v.sections.iter().find_map(|sec| {
-            let open = v.selected.as_deref();
-            let mut rows = folds(sec, |r| slack_core::hidden_when_collapsed(r, open));
-            let (_, fold) = rows.find(|(r, _)| r.id == id)?;
-            Some((sec.id.clone(), fold.map(str::to_string)))
-        })
-    };
-    if let (Some(a), Some(b)) = (place(before), place(after))
-        && a != b
-    {
-        tx.focus(id, tx.focus_visible());
-    }
+/// Row `r` in its fold; none when it is neither drawn nor moving.
+fn sidebar_row(
+    s: &State,
+    section: &str,
+    r: &ChannelRow,
+    drawn: bool,
+    selected: bool,
+    t: &Theme,
+) -> Option<El> {
+    let fold = row_fold(section, &r.id);
+    (drawn || s.fold_moving(&fold)).then(|| {
+        super::switcher::fold(
+            format!("fold-row-{section}-{}", r.id),
+            drawn != s.fold_waits(&fold),
+            channel_row(s, r, selected, t),
+        )
+    })
 }
 
 /// "+ Add channels": opens the menu with Create a new channel and Browse channels.
@@ -409,11 +398,21 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());
     let (rest, hover) = if menu_open { (0.0, 1.0) } else { (1.0, 0.0) };
+    // Its own filter, not the sidebar's: that one shows on the Manage button.
+    let filter = match sec.show {
+        Some(Show::Unreads) => Some("unreads only"),
+        Some(Show::Mentions) => Some("mentions only"),
+        Some(Show::All) | None => None,
+    };
+    let label = match filter {
+        Some(f) => format!("{}, {f}", sec.title),
+        None => sec.title.clone(),
+    };
     let mut line = row()
         .hover_group_pointer()
         .key(format!("section-header-{}", sec.id))
         .role("button")
-        .label(sec.title.clone())
+        .label(label)
         .expanded(!collapsed)
         .w_full()
         .h(SECTION_HEADER_H)
@@ -431,7 +430,7 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                         .group_opacity(rest, hover),
                 )
                 .child(
-                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed)
+                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed != s.fold_waits(&sec.id))
                         .absolute(0.0, 0.0)
                         .color(t.sidebar_text)
                         .group_opacity(hover, rest),
@@ -441,7 +440,13 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
             sec.title.clone(),
             TextStyle::new(SIDEBAR_FONT, 400.0),
             t.sidebar_text,
-        ));
+        ))
+        .children(filter.map(|_| {
+            icon(&icons::FILTER, SECTION_FILTER_SIZE)
+                .key(format!("section-filtered-{}", sec.id))
+                .color(t.sidebar_text)
+                .ml(z(6.0))
+        }));
     if menu_open {
         line = line.fill(t.hover_sidebar);
     }

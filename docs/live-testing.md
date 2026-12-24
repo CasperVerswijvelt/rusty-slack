@@ -695,7 +695,7 @@ Afterwards the agent restores the files as after A11. A refuted row is fixed bef
 
 ### If there is time
 
-Only if he wants to stay longer. Neither is needed for the rest.
+Only if he wants to stay longer. None is needed for the rest.
 
 **Star events (#29, Casper, 2 min).** He needs a conversation he can star.
 
@@ -717,6 +717,24 @@ The tool cannot star, so he does it during a recording.
 post this case (see "Not covered"). If Casper knows an app message whose attachment title holds an
 emoji code, he opens it in the official client and says whether the standard and the custom emoji draw
 as pictures. Otherwise skip: #115 stays open.
+
+**Closing a DM and Slack's sidebar filter (Casper, 3 min).** He needs a DM he can close, with someone
+who can write to him, and rusty-slack running with a build that has "Close conversation".
+
+**Say** first: "You close one DM in rusty-slack, and that person sends you a message."
+
+```sh
+"$HOME/Library/Application Support/rusty-slack/bin/slack-live" gateway --seconds 60 > /tmp/slack-live-close.json
+```
+
+- Casper: pastes that in Terminal, waits 10 seconds, right-clicks the DM in rusty-slack and picks "Close
+  conversation". Then the other person writes to him.
+- Expect: the DM goes here and in Slack without a toast, `im_close` (`mpim_close` for a group DM) is in
+  the file's `counts`, and the new message brings the DM back in both.
+- The agent runs `"$live" --shape call client.userBoot` and `"$live" call client.userBoot`, and notes
+  whether `prefs` has `sidebar_behavior`, and a key that looks like a section's own filter. The value is
+  redacted to its length, so Casper says what "Manage my sidebar" in Slack is set to. The app knows
+  `hide_read_channels`, `show_mentions_only` and `hide_read_channels_unless_starred`, all unconfirmed.
 
 ## Part B: afterwards, the agent alone
 
@@ -893,7 +911,7 @@ match. The final report names what he still deletes: the GIF, `rusty-slack-test-
 Files, any "pinned a message" notice, and any leftover. Then delete the output files:
 
 ```sh
-rm -f /tmp/slack-live-stars.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json
+rm -f /tmp/slack-live-stars.json /tmp/slack-live-close.json /tmp/slack-live-press-events.json /tmp/slack-live-press.json
 ```
 
 ### Not covered

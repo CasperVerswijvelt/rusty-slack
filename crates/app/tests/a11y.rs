@@ -188,7 +188,7 @@ fn sidebar_rows_are_named_and_selected() {
         .sections
         .iter()
         .flat_map(|s| &s.rows)
-        .find(|r| r.id != "CDEMOGEN" && !r.collapsed_hidden)
+        .find(|r| r.id != "CDEMOGEN" && !r.out_of_sight)
         .expect("another row")
         .id
         .clone();

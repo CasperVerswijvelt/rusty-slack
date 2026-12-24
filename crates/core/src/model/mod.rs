@@ -24,7 +24,7 @@ use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
 use crate::view::{ChannelRow, RowContext, SendState, ThreadView, broadcast_label, title, ts_num};
-use crate::view_sidebar::{SidebarLayout, channel_row, hidden_when_collapsed, sidebar};
+use crate::view_sidebar::{SidebarLayout, channel_row, out_of_sight, sidebar};
 use crate::window::Window;
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
@@ -140,13 +140,13 @@ pub(crate) struct Model {
     pub muted: BTreeMap<String, HashSet<String>>,
     /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
     pub mute_gen: u64,
-    /// DMs and group DMs closed with `im_close` or `mpim_close`, hidden from the sidebar
-    /// until a sync lists them open, `im_open`, or a new message.
-    pub hidden: HashSet<String>,
-    /// Counts `im_close` and `mpim_close`: a sync that started before one does not unhide.
-    pub hidden_gen: u64,
+    /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer
+    /// message, or until they are opened.
+    pub closed: crate::sync::ClosedDms,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
+    /// What the layout's filters come from.
+    pub(crate) filters: crate::sync::FilterChoices,
     /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.
     pub sort_gen: u64,
     /// The shown toast (P1).
@@ -534,6 +534,19 @@ pub(crate) struct Names<'a> {
     me: Option<&'a str>,
     pins: Option<&'a Pins>,
     display: Display,
+}
+
+impl Model {
+    /// Names as every label of this workspace shows them.
+    pub(crate) fn names(&self) -> Names<'_> {
+        Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+            self.display,
+        )
+    }
 }
 
 impl<'a> Names<'a> {

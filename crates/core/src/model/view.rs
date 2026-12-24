@@ -47,7 +47,8 @@ impl Model {
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
-        let mut sections = sidebar(&self.convs, &self.layout, selected, &self.hidden, &names);
+        let closed = self.closed.ids();
+        let mut sections = sidebar(&self.convs, &self.layout, selected, &closed, &names);
         let peers: HashMap<&str, &str> = self
             .convs
             .iter()
@@ -69,7 +70,9 @@ impl Model {
                 r.muted = self.is_muted(&r.id);
                 // Muted: only mentions draw attention.
                 r.unread &= !r.muted;
-                r.collapsed_hidden = s.collapsed && hidden_when_collapsed(r, selected);
+                let hide_muted = self.layout.hide_muted;
+                r.out_of_sight =
+                    out_of_sight(r, selected, s.collapsed, s.effective_show, hide_muted);
                 r.presence = peers
                     .get(r.id.as_str())
                     .and_then(|p| self.presence.get(*p))
@@ -270,6 +273,8 @@ impl Model {
             sections,
             sections_editable: self.layout.sections.is_some(),
             sort: self.layout.sort,
+            show: self.layout.show,
+            hide_muted: self.layout.hide_muted,
             selected: self.selected.clone(),
             channel_title,
             messages,

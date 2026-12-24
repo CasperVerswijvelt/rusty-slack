@@ -3,10 +3,10 @@
 use super::history::fetch_history;
 use super::serve::{Ctx, SyncError, start_realtime};
 use super::users::{
-    drop_token, fetch_users, has_picture, keep_last_read, merge, open_dms, peers, user_record,
+    drop_token, fetch_users, has_picture, keep_last_read, merge, peers, user_record,
 };
 use super::{MEMORY_CACHE, Status};
-use super::{activity, later};
+use super::{activity, closed_dms, later};
 use crate::custom_emoji::CustomEmoji;
 use crate::presence;
 use crate::source::{SlackSource, api_base};
@@ -95,9 +95,14 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     tokio::spawn(super::ac::refresh_groups(ctx.clone()));
     tokio::spawn(super::slash::refresh_commands(ctx.clone()));
     tokio::spawn(super::dnd::refresh(ctx.clone()));
-    let (mute_gen, hidden_gen, sort_gen, since, notify_gen) = {
+    let (mute_gen, closed_gen, sort_gen, since, notify_gen) = {
         let m = ctx.model.lock().unwrap();
-        let gens = (m.mute_gen, m.hidden_gen, m.sort_gen, m.reads.generation);
+        let gens = (
+            m.mute_gen,
+            m.closed.generation(),
+            m.sort_gen,
+            m.reads.generation,
+        );
         (gens.0, gens.1, gens.2, gens.3, m.notify_gen)
     };
     // Sections load alongside; their failure never fails the sync.
@@ -163,11 +168,15 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             m.read_elsewhere(&c.id, c.last_read.as_deref());
         }
         m.apply_raises(&convs);
+        // A DM reopened since this sync began is newer than boot's list.
+        let reopened = closed_dms::reopened(&m, &convs, closed_gen);
         let rewrite: Vec<_> = convs
             .iter()
             .filter(|c| m.reads.touched_since(&c.id, kept_at))
+            .chain(&reopened)
             .cloned()
             .collect();
+        convs.extend(reopened);
         m.convs = convs;
         m.general = boot
             .channels
@@ -175,12 +184,6 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             .find(|c| c.is_general == Some(true))
             .map(|c| c.id.clone());
         m.views.set_thread_counts(counts.threads);
-        // A close since this sync began is newer than boot's open list.
-        if m.hidden_gen == hidden_gen {
-            for id in open_dms(&boot) {
-                m.hidden.remove(id);
-            }
-        }
         // A prefs read or pref_change since this sync began is newer than boot's (D9).
         if m.notify_gen == notify_gen {
             m.notify = crate::notify_prefs::NotifyPrefs::from_prefs(&boot.notify_prefs);
@@ -199,12 +202,14 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         });
         (muted, rewrite)
     };
+    closed_dms::synced(ctx, &boot, &counts, closed_gen);
     if !rewrite.is_empty() {
         ctx.store.lock().unwrap().put_conversations(&rewrite)?;
     }
     if let Some(ids) = muted {
         ctx.store.lock().unwrap().replace_muted(&ids)?;
     }
+    super::sidebar_filter::boot(ctx, boot.sidebar_behavior.as_deref());
     super::sections::apply(ctx, sections, boot.channel_sort.as_deref(), sort_gen)?;
     ctx.spawn_pending(super::sections::refresh_starred(ctx.clone()));
     presence::subscribe(ctx);

@@ -282,6 +282,10 @@ pub trait SlackSource: Send + Sync {
     fn leave(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `conversations.close` of a DM or group DM; already closed is no error.
+    fn conversations_close(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// `conversations.create`; the new channel.
     fn create_channel(
         &self,
@@ -292,6 +296,10 @@ pub trait SlackSource: Send + Sync {
     }
     /// `conversations.open`: the DM or group DM with `users`, opened if needed; its id.
     fn open_conversation(&self, _users: &[String]) -> impl Future<Output = Result<String>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `conversations.open` of a closed DM or group DM by its id.
+    fn resume_conversation(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `files.getUploadURLExternal`: where to POST a file of `length` bytes.

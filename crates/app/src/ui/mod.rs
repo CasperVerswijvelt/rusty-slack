@@ -78,6 +78,7 @@ mod search_menu;
 mod search_results;
 mod section_menus;
 mod sidebar;
+mod sidebar_hold;
 mod signin;
 mod status_modal;
 mod switcher;

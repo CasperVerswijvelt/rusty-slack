@@ -3,8 +3,9 @@
 //! call puts back what it changed, unless something newer changed it since, and toasts.
 
 use super::reread::{List, Outcome, trigger};
+use super::sidebar_filter;
 use super::{Ctx, SyncError};
-use crate::model::{Model, Names};
+use crate::model::Model;
 use crate::mrkdwn::NameLookup;
 use crate::source::SlackSource;
 use crate::view::title;
@@ -66,29 +67,35 @@ pub(super) fn apply<S: SlackSource>(
     sort_gen: u64,
 ) -> Result<(), SyncError> {
     let mut sections = sections.ok().filter(|s| !s.is_empty());
-    let (sort, collapsed) = {
+    let (sort, collapsed, chosen) = {
         let mut m = ctx.model.lock().unwrap();
         let sort = channel_sort.filter(|_| m.sort_gen == sort_gen);
         if let Some(sort) = sort {
             m.layout.sort = Sort::from_pref(sort);
         }
         let mut collapsed = Vec::new();
+        let mut chosen = false;
         if let Some(list) = &mut sections {
             keep_pending(m.layout.sections.as_deref(), list);
             keep_stars(m.layout.sections.as_deref(), list);
             // Collapsed in fallback mode under a built-in's kind: now under its id.
             for kind in [CHANNELS, DIRECT_MESSAGES] {
-                if let Some(id) = builtin(list, kind)
-                    && m.layout.collapsed.remove(kind)
-                {
+                let Some(id) = builtin(list, kind) else {
+                    continue;
+                };
+                chosen |= sidebar_filter::follow(&mut m, kind, id);
+                if m.layout.collapsed.remove(kind) {
                     m.layout.collapsed.insert(id.to_owned());
                     collapsed.push((kind, id.to_owned()));
                 }
             }
             m.layout.sections = Some(list.clone());
         }
-        (sort, collapsed)
+        (sort, collapsed, chosen)
     };
+    if chosen {
+        sidebar_filter::save_sections(ctx);
+    }
     let store = ctx.store.lock().unwrap();
     if let Some(list) = &sections {
         store.replace_sections(list)?;
@@ -239,13 +246,7 @@ fn default_section<'a>(
 
 /// Whether `c` is a direct message with a bot or app, as the sidebar decides it.
 fn bot_dm(m: &Model, c: &ConversationRecord) -> bool {
-    let names = Names::new(
-        &m.users,
-        &m.convs,
-        &m.emoji,
-        m.self_id.as_deref(),
-        m.display,
-    );
+    let names = m.names();
     c.kind == ConversationKind::Im && c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p))
 }
 
@@ -388,14 +389,7 @@ fn all_ids(list: Option<&[SectionRecord]>) -> Vec<String> {
 
 /// "#name" for a channel, the names for a DM.
 fn label(m: &Model, c: &ConversationRecord) -> String {
-    let names = Names::new(
-        &m.users,
-        &m.convs,
-        &m.emoji,
-        m.self_id.as_deref(),
-        m.display,
-    );
-    title(&channel_row(c, &names))
+    title(&channel_row(c, &m.names()))
 }
 
 /// Writes the section list to the cache. The next sync rewrites it, so a failed write only
@@ -616,8 +610,15 @@ pub(crate) fn create<S: SlackSource + 'static>(
                 });
             }
         };
-        if let Some(list) = ctx.model.lock().unwrap().layout.sections.as_mut() {
-            settle_pending(list, &pending, &id);
+        let chosen = {
+            let mut m = ctx.model.lock().unwrap();
+            if let Some(list) = m.layout.sections.as_mut() {
+                settle_pending(list, &pending, &id);
+            }
+            sidebar_filter::follow(&mut m, &pending, &id)
+        };
+        if chosen {
+            sidebar_filter::save_sections(&ctx);
         }
         persist(&ctx);
         ctx.publish();

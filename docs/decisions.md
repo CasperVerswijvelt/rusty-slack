@@ -73,3 +73,7 @@
 - 2026-12-23 · Messages arriving in the open conversation while the window is not focused start the unread bar and the "New" line again, unless an unread stretch still shows · as Slack does
 - 2026-12-23 · The first page of followed threads is read once at connect · replies in older followed threads notify after a restart
 - 2026-12-23 · `threads_everything` explicitly false stops notifications for followed threads, not for mentions · Slack's own preference; its meaning is assumed, not checked on an account
+- 2026-12-23 · Sidebar filters are "All conversations", "Unreads only" and "Mentions only"; a section's own choice wins over the sidebar's and survives a change of it, "Same as sidebar" is its start · Slack documents that a section's filter wins, not the start values
+- 2026-12-23 · The sidebar's filter and hide muted are in "Manage my sidebar" beside compose, a section's filter in its header menu; sort stays in the header menu only · where Slack puts them
+- 2026-12-23 · A row that stops matching because its state changed stays while the pointer is over the sidebar or a menu opened from it is open, then folds away; a changed filter applies at once; the open conversation always shows · rows do not move under the pointer
+- 2026-12-23 · Sidebar filters and hide muted are kept on this computer per workspace, never written to Slack · the server's prefs for them are unverified

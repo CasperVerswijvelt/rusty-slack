@@ -6,7 +6,8 @@
 use crate::demo::{Data, MAIN, Rng, conv, messages, place};
 use slack_api::ChannelInfo;
 use slack_store::{ConversationKind, ConversationRecord, Store, UserRecord};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// (id, name, topic, members) of the joined channels added to the sidebar.
@@ -258,6 +259,8 @@ pub(super) fn slack(code: &str) -> slack_api::Error {
 #[derive(Default)]
 pub(crate) struct DemoChannels {
     created: AtomicUsize,
+    /// Closed DMs, with the latest message ts then: a newer one opens it again.
+    closed: Mutex<HashMap<String, Option<String>>>,
 }
 
 impl DemoChannels {
@@ -309,6 +312,25 @@ impl DemoChannels {
         store.replace_conversations(&convs).map_err(store_err)
     }
 
+    pub fn close(&self, store: &Store, channel: &str) -> slack_api::Result<()> {
+        let convs = store.conversations().map_err(store_err)?;
+        let dm = convs
+            .into_iter()
+            .find(|c| c.id == channel && c.kind != ConversationKind::Channel)
+            .ok_or_else(|| slack("channel_not_found"))?;
+        self.closed.lock().unwrap().insert(dm.id, dm.latest_ts);
+        Ok(())
+    }
+
+    pub fn resume(&self, channel: &str) {
+        self.closed.lock().unwrap().remove(channel);
+    }
+
+    /// DM or group DM `c` was not closed since its latest message.
+    pub fn is_open(&self, c: &ConversationRecord) -> bool {
+        self.closed.lock().unwrap().get(&c.id) != Some(&c.latest_ts)
+    }
+
     pub fn create(
         &self,
         store: &Store,
@@ -358,6 +380,7 @@ impl DemoChannels {
             ConversationKind::Channel => false,
         };
         if let Some(c) = convs.iter().find(|c| same(c)) {
+            self.closed.lock().unwrap().remove(&c.id);
             return Ok(c.id.clone());
         }
         let n = self.created.fetch_add(1, Ordering::Relaxed) + 1;

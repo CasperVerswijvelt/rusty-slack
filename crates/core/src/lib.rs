@@ -143,7 +143,7 @@ pub use notify_prefs::{
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
 pub use pane_width::{SidePane, pane_widths};
-pub use permalink::permalink;
+pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use read_state::ts_before;
@@ -213,7 +213,7 @@ pub use view::{
     SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,
     newest_message, reply_label, size_label,
 };
-pub use view_sidebar::{SectionKind, SidebarLayout, Sort, hidden_when_collapsed, sidebar};
+pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,

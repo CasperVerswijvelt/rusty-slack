@@ -48,9 +48,9 @@ pub struct ChannelRow {
     pub muted: bool,
     /// A direct message's person is active or away; `None` when unknown or not a DM.
     pub presence: Option<Presence>,
-    /// Its section is collapsed and the row is not unread, mentioned or open (D6): not drawn
-    /// once the section has folded shut, but kept for Cmd+K and the rail badge.
-    pub collapsed_hidden: bool,
+    /// Not drawn ([`crate::out_of_sight`]: collapsed, filtered or muted away), but kept for
+    /// Cmd+K and the rail badge.
+    pub out_of_sight: bool,
     /// In the Starred section.
     pub starred: bool,
     /// A direct message's person has a status with an emoji that has not ended (D10, D11).
@@ -95,6 +95,11 @@ impl ChannelRow {
         }
     }
 
+    /// What "Copy name" copies: `#name` for a channel, the shown name for a DM.
+    pub fn copy_name(&self) -> String {
+        title(self)
+    }
+
     /// Leave channel is offered: a channel (not a DM) other than #general, which Slack refuses.
     pub fn can_leave(&self) -> bool {
         self.kind.is_channel() && !self.general
@@ -109,6 +114,10 @@ pub struct SidebarSection {
     pub id: String,
     pub kind: crate::view_sidebar::SectionKind,
     pub collapsed: bool,
+    /// The section's own filter; `None` is "Same as sidebar".
+    pub show: Option<crate::view_sidebar::Show>,
+    /// The filter in force here.
+    pub effective_show: crate::view_sidebar::Show,
     /// Custom sections only.
     pub can_rename: bool,
     pub can_delete: bool,

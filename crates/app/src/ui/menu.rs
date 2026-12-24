@@ -449,7 +449,16 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         surface = surface.child(appear_now(placed));
     }
     // Esc and a press outside close it.
-    let surface = surface.modal(true, |s: &mut State| s.menu = None);
+    // What a sidebar menu held goes once it is gone, a frame on: by then the list knows
+    // whether the pointer is over it.
+    let surface = surface
+        .modal(true, |s: &mut State| s.menu = None)
+        .on_unmount(|_: &mut State, tx: &mut Tx| {
+            tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
+                s.release_hold(tx);
+                tx.animated();
+            });
+        });
     let placed = match &m.anchor {
         Anchor::Element {
             key,

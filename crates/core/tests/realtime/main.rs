@@ -3,8 +3,10 @@
 mod realtime_support;
 
 mod catch_up;
+mod close_dm;
 mod connection;
 mod messages;
 mod presence;
+mod sidebar_filter;
 mod threads;
 mod unread_bar;
