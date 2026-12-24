@@ -11,6 +11,10 @@ use support::{press, wait};
 const FRAME: f64 = 1.0 / 60.0;
 
 fn runtime() -> Runtime<State> {
+    runtime_focused(true)
+}
+
+fn runtime_focused(focused: bool) -> Runtime<State> {
     let mut state = State::new(
         None,
         Some(Source::Demo {
@@ -22,6 +26,9 @@ fn runtime() -> Runtime<State> {
     state.record_commands();
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);
+    if !focused {
+        rt.window_focus(false);
+    }
     rt.frame(0.0);
     rt.frame(FRAME);
     rt
@@ -145,7 +152,9 @@ fn jumped(r: &SearchRow) -> impl Fn(&State) -> bool {
 
 #[test]
 fn result_click_opens_channel_and_highlights() {
-    let mut rt = runtime();
+    // Unfocused: the open conversation is not marked read while the search runs, which on a
+    // slow machine took longer than core's viewing delay and lost the unread bar.
+    let mut rt = runtime_focused(false);
     search_for(&mut rt, "the");
     let r = oldest_top(&mut rt);
     click_result(&mut rt, &r);
