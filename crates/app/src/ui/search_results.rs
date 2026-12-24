@@ -104,7 +104,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .size(SEARCH_CLOSE, SEARCH_CLOSE)
             .radius(SEARCH_CLOSE_RADIUS)
             .center()
-            .child(icon(&icons::CLOSE, SEARCH_CLOSE_ICON).color(t.text_secondary)),
+            .child(icon(&icons::CLOSE_20, SEARCH_CLOSE_ICON).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State| s.close_search()),
     );

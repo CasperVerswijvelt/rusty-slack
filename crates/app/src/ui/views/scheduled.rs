@@ -155,7 +155,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
             hover_action(
                 format!("scheduled-send-{id}"),
                 "Send now",
-                &icons::SEND,
+                &icons::SEND_16,
                 t,
                 on.then(|| {
                     let (c, i) = (c.clone(), i.clone());
@@ -173,7 +173,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
             hover_action(
                 format!("scheduled-edit-{id}"),
                 "Edit",
-                &icons::PENCIL,
+                &icons::PENCIL_16,
                 t,
                 on.then(|| {
                     let i = i.clone();
@@ -186,7 +186,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
             hover_action(
                 format!("scheduled-reschedule-{id}"),
                 "Reschedule",
-                &icons::CLOCK,
+                &icons::CLOCK_16,
                 t,
                 on.then(|| {
                     let (c, i) = (c.clone(), i.clone());
@@ -200,7 +200,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         .child(hover_action(
             format!("scheduled-delete-{id}"),
             "Delete",
-            &icons::TRASH,
+            &icons::TRASH_16,
             t,
             Some(move |s: &mut State, tx: &mut Tx| {
                 s.ask_delete_scheduled(c.clone(), i.clone(), tx)

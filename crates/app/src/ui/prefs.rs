@@ -133,7 +133,7 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
                 .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                 .radius(TOOLBAR_BUTTON_RADIUS)
                 .center()
-                .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+                .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
             t.hover_pane,
             Some(|s: &mut State| s.close_prefs()),
         ));

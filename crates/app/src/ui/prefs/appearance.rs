@@ -161,7 +161,7 @@ fn zoom(settings: &Settings, t: &Theme) -> El {
         .child(zoom_button(
             "prefs-zoom-out",
             "Zoom out",
-            glyph(&icons::MINUS, t),
+            glyph(&icons::MINUS_14, t),
             settings.can_zoom_out().then_some(Settings::zoom_out),
             t,
         ))
@@ -169,7 +169,7 @@ fn zoom(settings: &Settings, t: &Theme) -> El {
         .child(zoom_button(
             "prefs-zoom-in",
             "Zoom in",
-            glyph(&icons::PLUS, t),
+            glyph(&icons::PLUS_14, t),
             settings.can_zoom_in().then_some(Settings::zoom_in),
             t,
         ))

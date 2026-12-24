@@ -149,7 +149,7 @@ fn remind_action(i: &SavedItem, t: &Theme) -> El {
     hover_action(
         format!("later-remind-{id}"),
         "Remind me",
-        &icons::CLOCK,
+        &icons::CLOCK_16,
         t,
         Some(move |s: &mut State| {
             let items = remind_items(s, &c, &ts, due);
@@ -172,28 +172,28 @@ fn actions(i: &SavedItem, tab: LaterTab, t: &Theme) -> Vec<El> {
                 i,
                 "complete",
                 "Complete",
-                &icons::CHECK,
+                &icons::DONE_16,
                 |channel, ts| Command::CompleteSaved { channel, ts },
                 t,
             ),
             remind_action(i, t),
-            unbuilt(i, "archive", "Archive", &icons::FOLDER, t),
+            unbuilt(i, "archive", "Archive", &icons::FOLDER_16, t),
         ],
         LaterTab::Completed => vec![send_action(
             i,
             "uncomplete",
             BACK,
-            &icons::ROTATE,
+            &icons::ROTATE_16,
             |channel, ts| Command::UncompleteSaved { channel, ts },
             t,
         )],
-        LaterTab::Archived => vec![unbuilt(i, "uncomplete", BACK, &icons::ROTATE, t)],
+        LaterTab::Archived => vec![unbuilt(i, "uncomplete", BACK, &icons::ROTATE_16, t)],
     };
     out.push(send_action(
         i,
         "remove",
         "Remove from Later",
-        &icons::CLOSE,
+        &icons::CLOSE_16,
         |channel, ts| Command::UnsaveMessage { channel, ts },
         t,
     ));

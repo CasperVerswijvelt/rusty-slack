@@ -237,7 +237,7 @@ pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     if !p.local_time_label.is_empty() {
         body = body.child(info_row(
             "profile-local-time",
-            icon(&icons::CLOCK, 16.0).color(t.text_secondary),
+            icon(&icons::CLOCK_16, 16.0).color(t.text_secondary),
             &p.local_time_label,
             t,
         ));

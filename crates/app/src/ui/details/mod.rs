@@ -216,7 +216,7 @@ fn close_button(t: &Theme) -> El {
             .size(CLOSE, CLOSE)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
-            .child(icon(&icons::CLOSE, 14.0).color(t.toolbar_glyph)),
+            .child(icon(&icons::CLOSE_14, 14.0).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(|s: &mut State| s.close_details()),
     )
@@ -238,7 +238,7 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
         .gap(6.0)
         .children(
             d.is_private
-                .then(|| icon(&icons::LOCK, 20.0).color(t.text_strong)),
+                .then(|| icon(&icons::LOCK_20, 20.0).color(t.text_strong)),
         )
         .child(title);
     col()
@@ -274,7 +274,7 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
             pill(
                 "details-star",
                 if starred { "Starred" } else { "Star" },
-                Some(&icons::STAR),
+                Some(&icons::STAR_14),
                 action,
                 Some(STAR_W),
                 t,
@@ -284,7 +284,7 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
     let bell = pill(
         super::notify_menu::DETAILS_BELL,
         d.notify.choice().label(),
-        Some(&icons::BELL),
+        Some(&icons::BELL_14),
         Some(move |s: &mut State| {
             s.open_bell_menu(
                 conversation.clone(),

@@ -118,7 +118,7 @@ impl State {
             gap: MENU_GAP,
         };
         let item = Item::new("upload-computer", "Upload from your computer")
-            .icon(&icons::FILES)
+            .icon(&icons::FILE)
             .on(move |s: &mut State, tx: &mut Tx| {
                 s.open_upload_dialog(pane, tx);
             });
@@ -410,11 +410,11 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
 fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> El {
     let (glyph, fill) = match f.class {
         FileClass::Image => (&icons::FILE_IMAGE, t.file_image),
-        FileClass::Pdf => (&icons::FILES, t.file_pdf),
+        FileClass::Pdf => (&icons::FILE, t.file_pdf),
         FileClass::Archive => (&icons::FILE_ARCHIVE, t.file_archive),
-        FileClass::Document | FileClass::Code => (&icons::FILES, t.file_code),
-        FileClass::Spreadsheet => (&icons::FILES, t.file_image),
-        FileClass::Other => (&icons::FILES, t.text_tertiary),
+        FileClass::Document | FileClass::Code => (&icons::FILE, t.file_code),
+        FileClass::Spreadsheet => (&icons::FILE, t.file_image),
+        FileClass::Other => (&icons::FILE, t.text_tertiary),
     };
     let badge = el()
         .size(CARD_ICON, CARD_ICON)

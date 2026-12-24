@@ -42,8 +42,8 @@ Model: opus
 
 Goal: sidebar, channel header and view icons read as one family with the rail icons.
 
-- [ ] Rule, measured, not judged: rendered stroke 1.33 pt as in the rail, accepted 1.2 to 1.45 pt at the drawn size, so the stroke in view units follows the drawn size (a size variant from one shape through the macro, not a copied path). Round caps and joins. Outer corners 1.5 to 2 view units. Shape fills the same 3.5 to 20.5 box as the rail glyphs (round and narrow shapes by eye). Ink extent in the sidebar follows `docs/reference/slack-ui.md` (divide by 0.8): first level about 13 pt wide, header icons about 15.5 pt. Text positions and row heights do not move.
-- [ ] Home, DMs, bell, bookmark/Later, files, more: one shape source shared with `rail_icons.rs`. Filled variants (star, bookmark) use the same outline.
+- [x] Rule, measured, not judged: rendered stroke 1.33 pt as in the rail, accepted 1.2 to 1.45 pt at the drawn size, so the stroke in view units follows the drawn size (a size variant from one shape through the macro, not a copied path). Round caps and joins. Outer corners 1.5 to 2 view units. Shape fills the same 3.5 to 20.5 box as the rail glyphs (round and narrow shapes by eye). Ink extent in the sidebar follows `docs/reference/slack-ui.md` (divide by 0.8): first level about 13 pt wide, header icons about 15.5 pt. Text positions and row heights do not move.
+- [x] Home, DMs, bell, bookmark/Later, files, more: one shape source shared with `rail_icons.rs`. Filled variants (star, bookmark) use the same outline.
 - In scope: sidebar top rows, section headers, row marks, sidebar header; channel header, tabs and bookmarks bar; title bar; view and pane headers (threads, Later, scheduled, files, search, side controls); any menu, toolbar or settings use of the same shape follows. Not in scope: format strip icons (scripted check), media player icons, check marks, chevrons unless their weight looks off beside the new ones.
 - Own drawings only. Nothing traced or copied from Slack. The header note in the icon file says so.
 - Tests: none for looks. `scripts/check-header-snap` and `scripts/check-snap` stay green.

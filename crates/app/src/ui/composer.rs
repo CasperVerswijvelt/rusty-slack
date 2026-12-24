@@ -647,7 +647,7 @@ fn bottom_row(
     };
     let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
         .label("Send now")
-        .child(icon(&icons::SEND, COMPOSER_GLYPH).color(glyph_color));
+        .child(icon(&icons::SEND_14, COMPOSER_GLYPH).color(glyph_color));
     let send = clickable(
         tooltip::tip(tile, "Send now", enter_key::send_keys(s)),
         t.hover_send,
