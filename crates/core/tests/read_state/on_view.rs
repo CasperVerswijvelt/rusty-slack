@@ -502,3 +502,17 @@ async fn another_choice_that_marks_read_loses_no_mark() {
         assert_eq!(sent(&r, "C1"), [T3], "{to:?}");
     }
 }
+
+/// `--snap --settle` waits for the loads: a row marked read a second later is one of them.
+#[tokio::test(start_paused = true)]
+async fn a_viewed_channel_is_pending_until_marked_read() {
+    let r = start().await;
+    r.open("C1").await;
+    r.settle().await;
+    assert!(c1(&r).0 && r.core.pending_loads() == 0);
+    viewed(&r, "C1");
+    ms(100).await;
+    assert!(c1(&r).0 && r.core.pending_loads() > 0);
+    ms(1000).await;
+    assert!(!c1(&r).0 && r.core.pending_loads() == 0);
+}

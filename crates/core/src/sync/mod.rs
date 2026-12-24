@@ -552,8 +552,8 @@ impl Core {
     }
 
     /// How many loads the shell draws from have not ended: the channel facts, pins and
-    /// bookmarks of the open conversation, the stars, the scheduled and Activity counts and
-    /// the open itself. A load that fails ends too. Zero once everything asked for arrived or
+    /// bookmarks of the open conversation, the stars, the scheduled and Activity counts, the
+    /// open itself and the mark as read that viewing it starts. A load that fails ends too. Zero once everything asked for arrived or
     /// failed (`--snap --settle` waits for it). Read without a publish.
     pub fn pending_loads(&self) -> u32 {
         self.shared.pending_loads.load(Ordering::SeqCst)
