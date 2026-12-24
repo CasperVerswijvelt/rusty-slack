@@ -3,9 +3,10 @@
 
 use super::{
     State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, folds::row_fold,
-    icons, profile, sidebar_hold::section_fold, theme::*, tooltip,
+    icons, profile, sidebar_hold::section_fold, theme::*,
 };
 use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{
     ChannelKind, ChannelRow, SectionKind, Show, SidebarSection, Status, TopItem, ViewKind,
     badge_text, composer_key,
@@ -120,7 +121,10 @@ pub(super) fn header_button(key: &str, name: &str) -> El {
 pub(super) fn compose_button(t: &Theme) -> El {
     clickable(
         header_button("sidebar-compose", "New message")
-            .help_keys(tooltip::keycaps("⌘N"))
+            .help_keys(shortcuts::keycaps(
+                Platform::here(),
+                Action::Window(WindowAction::NewMessage),
+            ))
             .child(icon(&icons::COMPOSE, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),

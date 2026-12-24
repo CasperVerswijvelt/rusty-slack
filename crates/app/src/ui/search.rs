@@ -11,6 +11,7 @@ use rune::{
     Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
     edit_access_opt, icon, row, text, text_input,
 };
+use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{Command, MenuOpen, SearchHint, SearchTab, Status, ViewKind, search_placeholder};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -495,17 +496,19 @@ static CMD_KEY: Icon = Icon {
 /// The shortcut the bar shows at its right end: "⌘K" on macOS, "Ctrl K" elsewhere. Muted, regular
 /// weight, fading out as the menu opens, and not read out: the bar's own name says what it is.
 pub(super) fn shortcut_hint(hint: Color, open: bool) -> El {
-    let key = |t: &'static str| {
+    let keys = row().role("presentation").center_y();
+    let caps = shortcuts::keycaps(Platform::here(), Action::Window(WindowAction::SearchMenu));
+    let word = |t: String| {
         text(t)
             .font(TextStyle::new(SIDEBAR_FONT, 400.0))
             .color(hint)
     };
-    let keys = row().role("presentation").center_y();
+    // macOS draws its Cmd glyph as an icon; elsewhere the names are words.
     let keys = if cfg!(target_os = "macos") {
         keys.child(icon(&CMD_KEY, TITLE_SEARCH_ICON).color(hint))
-            .child(key("K"))
+            .children(caps.into_iter().skip(1).map(word))
     } else {
-        keys.child(key("Ctrl K"))
+        keys.child(word(caps.join(" ")))
     };
     keys.opacity(if open { 0.0 } else { 1.0 })
         .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))

@@ -47,7 +47,7 @@ pub(super) fn status_chip(
     if label.is_empty() {
         chip
     } else {
-        tooltip::tip(chip.role("img").label(label.to_string()), label, "")
+        tooltip::tip(chip.role("img").label(label.to_string()), label, Vec::new())
     }
 }
 

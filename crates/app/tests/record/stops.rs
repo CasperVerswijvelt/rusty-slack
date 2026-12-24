@@ -543,6 +543,7 @@ fn every_layer_over_the_window_is_judged() {
         "nav_bar::popover",
         "new_message::dropdown",
         "channel_browser::view",
+        "shortcuts::view",
         "prefs::modal",
         "prefs::picker_view",
         "app_dialog::view",

@@ -681,3 +681,19 @@ fn picking_the_open_conversation_over_results_clears_the_bar() {
     assert!(!has_key(&rt, "search-menu"));
     assert_eq!(rt.state.search_text(), "");
 }
+
+#[test]
+fn the_workspace_menu_key_takes_over_from_the_search_menu() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    press(&mut rt, Key::Command('s'), CMD_SHIFT);
+    settle(&mut rt);
+    assert!(has_key(&rt, "workspace-menu"));
+    assert!(!has_key(&rt, "search-menu"), "two overlays");
+    esc(&mut rt);
+    assert!(!has_key(&rt, "workspace-menu"));
+    assert!(!has_key(&rt, "search-menu"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, "hi");
+    assert_eq!(rt.state.composer_text(), "hi");
+}

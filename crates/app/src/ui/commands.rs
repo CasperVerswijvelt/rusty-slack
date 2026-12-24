@@ -5,7 +5,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 23;
+const MODAL_KINDS: usize = 24;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -187,6 +187,7 @@ impl State {
             .is_some_and(|p| !p.files.is_empty());
         let edit = self.composer_mut(&id);
         let doc = doc_from_edit(edit);
+        let doc = super::emoticons::sent(self.settings.emoticons, doc);
         // Enter and the button both come here.
         if !self.record_can_send(&id, gate, !doc.is_empty()) {
             return;
@@ -398,6 +399,7 @@ impl State {
             self.day_calendar_open(),
             self.view.dialog.is_some(),
             self.search.controls.is_open(),
+            self.shortcut_list.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds

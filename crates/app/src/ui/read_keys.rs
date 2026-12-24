@@ -1,9 +1,9 @@
-//! Read-state keys (phase 5 T13): mark unread, Shift+Esc, Option(+Shift)+Up/Down over the
-//! sidebar, Cmd+[ and Cmd+] history, Cmd+J to the "New" divider. They only send commands:
-//! what is unread and where each key goes is decided in `slack-core`.
+//! What the read-state keys do (phase 5 T13): mark unread, mark all read, step through the
+//! sidebar, jump to the "New" divider. They only send commands: what is unread and where each
+//! key goes is decided in `slack-core`, and which key is which in its shortcut table.
 
 use super::{Pane, State, jump};
-use rune::{Key, KeyEvent, Tx};
+use rune::Tx;
 use slack_core::{
     Command, NavDir, NavTarget, composer_key, first_unread_ts, next_row, next_unread,
 };
@@ -35,7 +35,7 @@ impl State {
     }
 
     /// Shift+Esc: marks every conversation read ([`State::ask_mark_all`]). Not under a menu or modal, not while typing.
-    fn mark_all_read_key(&mut self) -> bool {
+    pub(super) fn mark_all_read_key(&mut self) -> bool {
         if self.overlay_open() || self.typing_text() {
             return false;
         }
@@ -52,7 +52,7 @@ impl State {
     }
 
     /// Option+Up/Down (`unread` false) and Option+Shift+Up/Down: opens the neighbour row.
-    fn step_sidebar(&mut self, dir: NavDir, unread: bool) -> bool {
+    pub(super) fn step_sidebar(&mut self, dir: NavDir, unread: bool) -> bool {
         if self.overlay_open() {
             return false;
         }
@@ -74,7 +74,7 @@ impl State {
 
     /// Cmd+J: scrolls the open conversation to its "New" divider, at once and without the jump
     /// highlight (the divider already marks the place). Nothing without one.
-    fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
+    pub(super) fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
         let Some(channel) = self
             .view
             .selected
@@ -88,35 +88,5 @@ impl State {
             tx.scroll_center_unless_visible_in_instant(scope, key);
         }
         true
-    }
-
-    /// The read-state keys that work whatever has focus. False: not one of them.
-    pub(super) fn read_state_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let m = ev.mods;
-        if ev.key == Key::Escape && m.shift && !m.cmd && !m.alt && !m.ctrl {
-            return self.mark_all_read_key();
-        }
-        if m.alt && !m.cmd && !m.ctrl && matches!(ev.key, Key::Up | Key::Down) {
-            let dir = if ev.key == Key::Up {
-                NavDir::Up
-            } else {
-                NavDir::Down
-            };
-            return self.step_sidebar(dir, m.shift);
-        }
-        if m.alt && matches!(ev.key, Key::Left | Key::Right) && !self.modal_open() {
-            // Alt+Left and Alt+Right step history off macOS; on macOS they move the caret.
-            return self.nav_key(ev);
-        }
-        if !super::keys::primary(m) || m.shift || self.modal_open() {
-            return false;
-        }
-        if ev.is_command('[') || ev.is_command(']') {
-            self.nav_key(ev)
-        } else if ev.is_command('j') {
-            self.scroll_to_divider(tx)
-        } else {
-            false
-        }
     }
 }

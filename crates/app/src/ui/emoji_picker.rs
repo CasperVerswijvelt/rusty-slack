@@ -4,6 +4,7 @@
 //! Opened from a message (the toolbar's Add reaction or the add pill) it adds your reaction;
 //! opened from a composer it inserts `:name:` at the caret, and has a GIFs tab (`gif_picker`).
 
+use super::edit_flow::Return;
 use super::richtext_edit::{emoji_pill, styled_replace_with_pill};
 use super::{
     Pane, State, bounds,
@@ -53,6 +54,8 @@ pub(super) struct Picker {
     pub target: Target,
     /// Key of the element it hangs from.
     pub anchor: String,
+    /// The box to give the focus back to, when it is not the target's own.
+    pub(super) back: Option<Return>,
     /// Always `Emoji` unless the target is a composer.
     pub tab: Tab,
     pub search: TextEdit,
@@ -110,6 +113,7 @@ impl Picker {
         Picker {
             target,
             anchor,
+            back: None,
             tab: Tab::Emoji,
             search: TextEdit::default(),
             gif_search: TextEdit::default(),
@@ -175,11 +179,13 @@ impl State {
             m.field.focused = true;
             return;
         }
-        match &p.target {
-            Target::Field(f, pane) => self.focus_field(*pane, f),
+        match (&p.target, p.back) {
+            (Target::Field(f, pane), _) => self.focus_field(*pane, f),
             // Preferences has the focus: no message box takes it.
-            Target::QuickSlot(_) => {}
-            _ => self.focus_composer(p.pane()),
+            (Target::QuickSlot(_), _) => {}
+            (_, Some(Return::Composer(pane))) => self.focus_composer(pane),
+            (_, Some(back)) => self.restore_focus(back),
+            (_, None) => self.focus_composer(p.pane()),
         }
     }
 

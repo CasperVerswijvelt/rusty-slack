@@ -279,6 +279,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
             t.text_strong,
             Some(preferences),
         ))
+        .child(super::shortcuts::menu_item(t))
         .child(item(
             "workspace-menu-signout",
             format!("Sign out of {name}"),

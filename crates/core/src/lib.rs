@@ -17,6 +17,7 @@ mod display;
 mod drafts;
 mod due;
 mod emoji_names;
+pub mod emoticons;
 mod failed_edits;
 mod files;
 mod folds;
@@ -45,6 +46,7 @@ mod presence;
 mod profile;
 mod quick_reactions;
 pub use quick_reactions::{OneClick, base as emoji_base};
+mod rail_tab;
 mod reactors;
 mod read_state;
 mod realtime;
@@ -65,6 +67,7 @@ mod search_ui;
 mod send_check;
 mod seq_list;
 mod settings;
+pub mod shortcuts;
 mod slash;
 mod source;
 mod spelling;
@@ -161,11 +164,12 @@ pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
+pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use richtext::{
-    Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, link_url,
-    markdown_trigger, pasted_url, quote_trigger,
+    Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
+    link_url, markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,

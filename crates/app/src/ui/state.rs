@@ -1,6 +1,7 @@
 //! The UI state: types, construction and launch.
 
 use super::edit_flow::Return;
+use super::shortcuts;
 use super::*;
 
 /// One signed-in workspace: its `Core` and everything the UI keeps for it.
@@ -340,6 +341,8 @@ pub struct State {
     pub(super) demo: bool,
     /// The workspace menu of the active tile is open.
     pub(super) ws_menu: bool,
+    /// The list of shortcuts, while open.
+    pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
     pub(super) recent_open: bool,
     /// The team the sign-out confirm asks about.
@@ -558,6 +561,7 @@ impl State {
             image_cache,
             demo: false,
             ws_menu: false,
+            shortcut_list: None,
             recent_open: false,
             confirm_sign_out: None,
             hold: Default::default(),

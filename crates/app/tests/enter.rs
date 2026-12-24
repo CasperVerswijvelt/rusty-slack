@@ -5,8 +5,8 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
-    Command, Doc, ScheduledCommand, ScheduledRow, ScheduledView, ViewBody, ViewData, ViewKind,
-    ViewStatus,
+    Command, Doc, DocBlock, Inline, ScheduledCommand, ScheduledRow, ScheduledView, ViewBody,
+    ViewData, ViewKind, ViewStatus,
 };
 use std::sync::Arc;
 use support::{
@@ -297,4 +297,205 @@ fn the_forward_note_and_search_keep_enter_as_send() {
     type_text(&mut rt, "the");
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(count(&rt, |c| matches!(c, Command::Search { .. })), 1);
+}
+
+/// The document of the one send or save, made with Cmd+Enter.
+fn sent_doc(rt: &mut Runtime<State>) -> Doc {
+    press(rt, Key::Enter, CMD);
+    assert_eq!(sends(rt), 1, "Cmd+Enter");
+    let mut docs = rt.state.sent_commands().iter().filter_map(|c| match c {
+        Command::SendDoc { doc, .. }
+        | Command::OpenDmAndSendDoc { doc, .. }
+        | Command::EditDoc { doc, .. }
+        | Command::Scheduled(ScheduledCommand::EditScheduled { doc, .. }) => Some(doc.clone()),
+        _ => None,
+    });
+    docs.next().expect("a document")
+}
+
+/// The blocks of `doc` as their kind and plain lines.
+fn blocks(doc: &Doc) -> Vec<(&'static str, Vec<String>)> {
+    let plain = |line: &[Inline]| {
+        line.iter()
+            .map(|i| match i {
+                Inline::Text { text, .. } => text.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect::<String>()
+    };
+    doc.blocks
+        .iter()
+        .map(|b| match b {
+            DocBlock::Paragraph(line) => ("text", vec![plain(line)]),
+            DocBlock::List { ordered, items, .. } => (
+                if *ordered { "numbered" } else { "bullet" },
+                items.iter().map(|i| plain(i)).collect(),
+            ),
+            DocBlock::Code { text, .. } => ("code", text.lines().map(Into::into).collect()),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Type(&'static str),
+    Press(Key0, Mods),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Key0 {
+    Enter,
+    Numbered,
+}
+
+#[test]
+fn enter_in_lists_and_code_in_every_box_and_mode() {
+    use Key0::{Enter, Numbered};
+    use Step::{Press, Type};
+    const LIST: Step = Press(Numbered, Mods { shift: true, ..CMD });
+    const ENTER: Step = Press(Enter, Mods::NONE);
+    const SOFT: Step = Press(Enter, SHIFT);
+    type Want = &'static [(&'static str, &'static [&'static str])];
+    let table: [(&str, &[Step], Want); 7] = [
+        (
+            "a numbered list continues",
+            &[LIST, Type("a"), ENTER, Type("b")],
+            &[("numbered", &["a", "b"])],
+        ),
+        (
+            "Enter on an empty item leaves the list",
+            &[LIST, Type("a"), ENTER, ENTER, Type("b")],
+            &[("numbered", &["a"]), ("text", &["b"])],
+        ),
+        (
+            "Shift+Enter in a list",
+            &[LIST, Type("a"), SOFT, Type("b")],
+            &[("numbered", &["a", "b"])],
+        ),
+        (
+            "Shift+Enter in code",
+            &[Type("```"), Type("a"), SOFT, Type("b")],
+            &[("code", &["a", "b"])],
+        ),
+        (
+            "Enter after a typed fence",
+            &[Type("```"), Type("a"), ENTER, Type("b")],
+            &[("code", &["a", "b"])],
+        ),
+        (
+            "Enter on an empty typed fence adds a line",
+            &[Type("```"), ENTER, Type("b")],
+            &[("code", &["", "b"])],
+        ),
+        (
+            "Shift+Enter on an empty typed fence adds a line",
+            &[Type("```"), SOFT, Type("b")],
+            &[("code", &["", "b"])],
+        ),
+    ];
+    for newline in [false, true] {
+        for at in BOXES {
+            for (name, steps, want) in &table {
+                let case = format!("{at:?} {name} newline={newline}");
+                let mut rt = open(at, newline);
+                for step in *steps {
+                    match *step {
+                        Type(t) => type_text(&mut rt, t),
+                        Press(Enter, mods) => press(&mut rt, Key::Enter, mods),
+                        Press(Numbered, mods) => press(&mut rt, Key::Command('7'), mods),
+                    }
+                }
+                assert_eq!(sends(&rt), 0, "{case}");
+                let got = blocks(&sent_doc(&mut rt));
+                let want: Vec<(&str, Vec<String>)> = want
+                    .iter()
+                    .map(|(kind, l)| (*kind, l.iter().map(|l| l.to_string()).collect()))
+                    .collect();
+                assert_eq!(got, want, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn cmd_shift_enter_does_not_send() {
+    for newline in [false, true] {
+        for at in BOXES {
+            let mut rt = open(at, newline);
+            type_text(&mut rt, "a");
+            press(&mut rt, Key::Enter, Mods { shift: true, ..CMD });
+            assert_eq!(sends(&rt), 0, "{at:?} newline={newline}");
+        }
+    }
+}
+
+#[test]
+fn a_typed_fence_is_its_own_undo_step_and_takes_the_rest_of_the_line() {
+    for at in BOXES {
+        // Key by key, as typed.
+        let mut rt = open(at, false);
+        for _ in 0..3 {
+            type_text(&mut rt, "`");
+        }
+        assert_eq!(text(&rt, at), "", "{at:?}");
+        press(&mut rt, Key::Command('z'), CMD);
+        assert_eq!(text(&rt, at), "```", "{at:?} one undo");
+        assert_eq!(blocks(&sent_doc(&mut rt))[0].0, "text", "{at:?}");
+
+        let mut rt = open(at, false);
+        type_text(&mut rt, "tail");
+        press(&mut rt, Key::Home, Mods::NONE);
+        type_text(&mut rt, "```");
+        let got = blocks(&sent_doc(&mut rt));
+        assert_eq!(got, [("code", vec!["tail".to_string()])], "{at:?}");
+
+        // On a line under another one only that line becomes code; inside it backticks stay.
+        let mut rt = open(at, false);
+        type_text(&mut rt, "a");
+        press(&mut rt, Key::Enter, SHIFT);
+        type_text(&mut rt, "```");
+        type_text(&mut rt, "```");
+        let got = blocks(&sent_doc(&mut rt));
+        let want = [
+            ("text", vec!["a".to_string()]),
+            ("code", vec!["```".to_string()]),
+        ];
+        assert_eq!(got, want, "{at:?}");
+    }
+}
+
+#[test]
+fn enter_twice_in_a_typed_fence_leaves_it() {
+    for at in BOXES {
+        let mut rt = open(at, false);
+        type_text(&mut rt, "```");
+        press(&mut rt, Key::Enter, Mods::NONE);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        type_text(&mut rt, "b");
+        assert_eq!(sends(&rt), 0, "{at:?}");
+        let got = blocks(&sent_doc(&mut rt));
+        assert_eq!(got.last(), Some(&("text", vec!["b".to_string()])), "{at:?}");
+    }
+}
+
+#[test]
+fn a_typed_fence_block_is_left_with_backspace_or_down() {
+    let mut rt = open(Box_::Channel, false);
+    type_text(&mut rt, "```");
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    type_text(&mut rt, "a");
+    assert_eq!(blocks(&sent_doc(&mut rt))[0].0, "text");
+
+    let mut rt = open(Box_::Channel, false);
+    type_text(&mut rt, "```");
+    type_text(&mut rt, "a");
+    press(&mut rt, Key::Down, Mods::NONE);
+    type_text(&mut rt, "b");
+    let got = blocks(&sent_doc(&mut rt));
+    let want = [
+        ("code", vec!["a".to_string()]),
+        ("text", vec!["b".to_string()]),
+    ];
+    assert_eq!(got, want);
 }

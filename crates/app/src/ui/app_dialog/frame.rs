@@ -3,12 +3,13 @@
 use super::fields::row_view;
 use super::{State, content_id};
 use crate::ui::{
-    avatar, bounds, empty, form_modal::error_line, icons, keys::primary, modal, motion::Motion,
+    avatar, bounds, empty, form_modal::error_line, icons, keys, modal, motion::Motion,
     switcher::fade_through, theme::*,
 };
-use rune::{El, Key, KeyEvent, TextStyle, Tx, col, row, spacer, text};
+use rune::{El, KeyEvent, TextStyle, Tx, col, row, spacer, text};
 use slack_core::dialogs::view_data::{DialogView, Phase};
 use slack_core::initial;
+use slack_core::shortcuts::BoxAction;
 
 /// The dialog and its scrim, while one is open. A press beside it does nothing, so what was
 /// typed is not lost.
@@ -28,8 +29,8 @@ pub(in crate::ui) fn view(s: &State, t: &Theme) -> Option<El> {
         .border(z(0.8), t.popup_ring)
         .shadow(18.0, 48.0, t.modal_shadow)
         // Cmd+Return submits from any field, before the field sees the Return.
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
-            let submits = ev.key == Key::Enter && primary(ev.mods) && !ev.mods.shift;
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            let submits = keys::box_action(ev, tx.physical_key()) == Some(BoxAction::Send);
             if submits {
                 s.dialog_submit();
             }

@@ -592,7 +592,7 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
     if !item.enabled() {
         let line = clickable(line, Color::TRANSPARENT, DISABLED);
         return match &item.tip {
-            Some(tip) => super::tooltip::tip(line, tip.clone(), ""),
+            Some(tip) => super::tooltip::tip(line, tip.clone(), Vec::new()),
             None => line,
         };
     }

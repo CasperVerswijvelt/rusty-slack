@@ -102,6 +102,8 @@ pub struct Settings {
     pub clock: HourClock,
     pub names: NameForm,
     pub enter: EnterKey,
+    /// Typed emoticons such as `:)` become emoji.
+    pub emoticons: bool,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
     /// Animated pictures and custom emoji move by themselves.
@@ -144,6 +146,7 @@ impl Default for Settings {
             clock: HourClock::default(),
             names: NameForm::default(),
             enter: EnterKey::default(),
+            emoticons: true,
             show_media: true,
             play_animations: true,
             layout: MessageLayout::default(),
@@ -197,6 +200,9 @@ impl Settings {
             enter: field("enter")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.enter),
+            emoticons: field("emoticons")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.emoticons),
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
@@ -407,6 +413,7 @@ mod tests {
             clock: HourClock::Twelve,
             names: NameForm::Full,
             enter: EnterKey::NewLine,
+            emoticons: false,
             show_media: false,
             play_animations: false,
             layout: MessageLayout::Compact,
@@ -570,6 +577,16 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn emoticons_convert_unless_saved_off() {
+        let d = dir("emoticons");
+        assert!(Settings::load(&d).emoticons);
+        std::fs::write(d.join(FILE), r#"{"emoticons":false}"#).unwrap();
+        assert!(!Settings::load(&d).emoticons);
+        std::fs::write(d.join(FILE), r#"{"emoticons":"no"}"#).unwrap();
+        assert!(Settings::load(&d).emoticons);
     }
 
     #[test]

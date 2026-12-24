@@ -308,6 +308,7 @@ impl State {
     /// Enter or Save: sends the new text. Blank or saving does nothing; no change just closes.
     pub(in crate::ui) fn save_scheduled_edit(&mut self, _: &mut Tx) {
         let shown = self.scheduled_edit_status().map_or(0, |e| e.seq);
+        let emoticons = self.settings.emoticons;
         let Some(e) = self.scheduled_edit.as_mut().filter(|e| e.saving.is_none()) else {
             return;
         };
@@ -324,6 +325,7 @@ impl State {
             return;
         }
         e.saving = Some(shown);
+        let doc = crate::ui::emoticons::edited(emoticons, &e.source, doc);
         let (id, doc) = (e.id.clone(), doc.with_code_attrs_of(&e.source));
         self.command(Command::Scheduled(ScheduledCommand::EditScheduled {
             id,
