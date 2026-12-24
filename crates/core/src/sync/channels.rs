@@ -331,6 +331,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
         let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
         let next = open.then(|| neighbour(&order, &channel)).flatten();
         m.left(&channel);
+        m.left_at.insert(channel.clone(), u64::MAX);
         (rec, at, next)
     };
     persist(ctx);
@@ -341,10 +342,12 @@ pub(super) fn leave<S: SlackSource + 'static>(
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
         let Err(e) = ctx.source.leave(&channel).await else {
+            ctx.model.lock().unwrap().leave_taken(&channel);
             return true;
         };
         {
             let mut m = ctx.model.lock().unwrap();
+            m.left_at.remove(&channel);
             if !m.convs.iter().any(|c| c.id == channel) {
                 let at = at.min(m.convs.len());
                 m.convs.insert(at, rec.clone());

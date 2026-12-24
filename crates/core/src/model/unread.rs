@@ -117,6 +117,7 @@ impl Model {
 
     /// Adds a conversation the user joined; an existing one is replaced.
     pub fn joined(&mut self, conv: ConversationRecord) {
+        self.left_at.remove(&conv.id);
         match self.convs.iter_mut().find(|c| c.id == conv.id) {
             Some(c) => *c = conv,
             None => self.convs.push(conv),
@@ -141,8 +142,18 @@ impl Model {
     pub fn left(&mut self, channel: &str) -> bool {
         let before = self.convs.len();
         self.convs.retain(|c| c.id != channel);
+        self.left_gen += 1;
+        self.left_at.insert(channel.into(), self.left_gen);
         self.put_away(channel);
         self.convs.len() != before
+    }
+
+    /// Slack took our leave of `channel`: only a sync begun from now on lists it right.
+    pub(crate) fn leave_taken(&mut self, channel: &str) {
+        if let Some(at) = self.left_at.get_mut(channel) {
+            self.left_gen += 1;
+            *at = self.left_gen;
+        }
     }
 
     /// Nothing of `channel` stays open: it was left or closed.

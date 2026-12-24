@@ -158,6 +158,10 @@ pub(crate) struct Model {
     pub muted: BTreeMap<String, HashSet<String>>,
     /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
     pub mute_gen: u64,
+    /// Counts leaves that Slack has, and the count at which each channel's was: a sync begun
+    /// before it has an older list. `u64::MAX` while a leave of ours is unanswered.
+    pub left_gen: u64,
+    pub left_at: HashMap<String, u64>,
     /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer
     /// message, or until they are opened.
     pub closed: crate::sync::ClosedDms,
