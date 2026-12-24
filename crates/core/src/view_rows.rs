@@ -4,7 +4,7 @@ use crate::compose::{edit_doc, edit_text};
 use crate::display::HourClock;
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
-use crate::mrkdwn::{NameLookup, emoji_ref_with};
+use crate::mrkdwn::{NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{attachment_rows, block_rows, body_spans};
 use crate::view::{MessageRow, ReactionRow, RowContext, SendState, file_row};
@@ -141,6 +141,23 @@ fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
         .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
 }
 
+/// The most emoji a message draws large.
+const LARGE_EMOJI_MAX: usize = 23;
+
+/// Whether `spans` are 1 to [`LARGE_EMOJI_MAX`] emoji and white space.
+fn only_emoji(spans: &[Span]) -> bool {
+    let mut count = 0;
+    let rest_is_space = spans.iter().all(|s| match s {
+        Span::Emoji(_) => {
+            count += 1;
+            true
+        }
+        Span::Text { text, .. } => text.trim().is_empty(),
+        _ => false,
+    });
+    rest_is_space && (1..=LARGE_EMOJI_MAX).contains(&count)
+}
+
 /// The row of `m`, which follows `prev`. `pending`: its local id and state when not sent yet.
 pub(crate) fn build_row(
     m: &MessageRecord,
@@ -196,6 +213,8 @@ pub(crate) fn build_row(
             }
         })
         .collect();
+    let only_emoji =
+        blocks.is_empty() && attachments.is_empty() && m.files.is_empty() && only_emoji(&spans);
     let time_label = clock_label(&m.ts, tz, names.clock());
     let flags = crate::a11y::MessageFlags {
         edited: m.edited,
@@ -221,6 +240,7 @@ pub(crate) fn build_row(
         day: new_day.then_some(date),
         show_header: new_day || !same_author,
         spans,
+        only_emoji,
         edited: m.edited,
         reply_count: m.reply_count,
         reactions,

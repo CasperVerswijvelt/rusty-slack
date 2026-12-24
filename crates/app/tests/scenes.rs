@@ -19,6 +19,8 @@ mod channels;
 mod compact;
 #[path = "scenes/details.rs"]
 mod details;
+#[path = "scenes/emoji.rs"]
+mod emoji;
 #[path = "scenes/forward.rs"]
 mod forward;
 #[path = "scenes/messaging.rs"]
@@ -65,6 +67,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("compact-threads", compact::threads),
     ("compact-links", compact::links),
     ("compact-day-line", compact::day_line),
+    ("emoji-only", emoji::only),
+    ("emoji-only-compact", emoji::only_compact),
+    ("emoji-only-thread", emoji::only_thread),
+    ("prefs-emoji", emoji::prefs),
+    ("prefs-emoji-small", emoji::prefs_small),
     ("composer-text", composer_text),
     ("composer_rich", composer_rich),
     ("link_dialog", link_dialog),
@@ -315,6 +322,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs-mark-read",
     "prefs-mark-read-small",
     "mark-all-confirm",
+    "emoji-only",
+    "emoji-only-compact",
+    "emoji-only-thread",
+    "prefs-emoji",
+    "prefs-emoji-small",
     "prefs-sidebar",
     "settings-12h-full",
     "settings-folded",

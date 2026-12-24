@@ -19,7 +19,7 @@ use rune::{
     el, icon, row, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, EmojiGroup, EmojiRef, ViewState, emoji_groups, search_emoji};
+use slack_core::{Command, EmojiGroup, EmojiRef, ViewState, emoji_groups, in_tone, search_emoji};
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -37,6 +37,8 @@ pub(super) enum Target {
     Field(Field, Pane),
     /// The emoji of the status being set (the status modal).
     Status,
+    /// One of your three one-click reactions (Preferences).
+    QuickSlot(usize),
 }
 
 /// What a composer's picker shows.
@@ -128,7 +130,7 @@ impl Picker {
     pub fn message(&self) -> Option<(Pane, &str)> {
         match &self.target {
             Target::Message { pane, ts } => Some((*pane, ts)),
-            Target::Composer(_) | Target::Field(..) | Target::Status => None,
+            Target::Composer(_) | Target::Field(..) | Target::Status | Target::QuickSlot(_) => None,
         }
     }
 
@@ -136,7 +138,7 @@ impl Picker {
     pub fn pane(&self) -> Pane {
         match self.target {
             Target::Message { pane, .. } | Target::Composer(pane) | Target::Field(_, pane) => pane,
-            Target::Status => Pane::Channel,
+            Target::Status | Target::QuickSlot(_) => Pane::Channel,
         }
     }
 
@@ -175,6 +177,8 @@ impl State {
         }
         match &p.target {
             Target::Field(f, pane) => self.focus_field(*pane, f),
+            // Preferences has the focus: no message box takes it.
+            Target::QuickSlot(_) => {}
             _ => self.focus_composer(p.pane()),
         }
     }
@@ -182,6 +186,11 @@ impl State {
     /// Picks emoji `e`: a reaction toggle on a message, `:name:` in a composer, or the status's.
     fn pick_emoji(&mut self, e: &EmojiRef) {
         let Some(p) = self.picker.take() else { return };
+        // The chosen three are stored plain; everything else takes your skin tone.
+        let e = &match p.target {
+            Target::QuickSlot(_) => e.clone(),
+            _ => in_tone(e, self.view.skin_tone, &self.view.custom_emoji),
+        };
         let name = e.name.as_str();
         match &p.target {
             Target::Message { ts, .. } => self.toggle_reaction(ts, name),
@@ -202,6 +211,7 @@ impl State {
                 }
             }
             Target::Status => self.set_status_emoji(e.clone()),
+            Target::QuickSlot(at) => self.set_quick_slot(*at, name),
         }
         self.focus_picker_origin(&p);
     }
@@ -232,9 +242,13 @@ impl State {
     }
 }
 
-/// The picker and nothing else, while one is open.
-pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
+/// The picker and nothing else, while one is open. `over_prefs` asks for the one Preferences
+/// opened, which lies over that modal; the others lie under every modal but their own.
+pub(super) fn popover(s: &State, t: &Theme, over_prefs: bool) -> Option<El> {
     let p = s.picker.as_ref()?;
+    if matches!(p.target, Target::QuickSlot(_)) != over_prefs {
+        return None;
+    }
     let (label, id, content) = match p.tab {
         Tab::Emoji => ("Emoji picker", "picker-emoji", emoji_body(s, p, t)),
         Tab::Gifs => ("GIF picker", "picker-gifs", gif_picker::body(s, p, t)),
@@ -347,7 +361,7 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
                 .size(PICKER_CELL_W, PICKER_CELL_H)
                 .radius(PICKER_CELL_RADIUS)
                 .center()
-                .child(glyph(s, e, PICKER_EMOJI, "pick", &t)),
+                .child(glyph(s, &shown(s, e), PICKER_EMOJI, "pick", &t)),
             t.hover_pane,
             Some(move |s: &mut State| s.pick_emoji(&picked)),
         )
@@ -461,6 +475,11 @@ fn section_at(rows: &[GridRow], y: f32) -> usize {
         .unwrap_or(0)
 }
 
+/// `e` as the picker draws it: in your skin tone.
+fn shown(s: &State, e: &EmojiRef) -> EmojiRef {
+    in_tone(e, s.view.skin_tone, &s.view.custom_emoji)
+}
+
 /// An emoji at `size`: the unicode character, or a custom emoji's image (a `hover_pane` box
 /// while it loads or after it failed, never its name). `scope` keeps keys unique.
 pub(super) fn glyph(s: &State, e: &EmojiRef, size: f32, scope: &str, t: &Theme) -> El {
@@ -527,7 +546,7 @@ fn footer(s: &State, p: &Picker, t: &Theme) -> El {
         .center_y()
         .border_sides([z(0.8), 0.0, 0.0, 0.0], t.divider);
     let Some(e) = &p.hovered else { return bar };
-    bar.child(glyph(s, e, PICKER_FOOTER_EMOJI, "footer", t))
+    bar.child(glyph(s, &shown(s, e), PICKER_FOOTER_EMOJI, "footer", t))
         .child(
             text(format!(":{}:", e.name))
                 .key("emoji-footer-name")

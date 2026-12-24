@@ -3,6 +3,7 @@
 use crate::clip::ClipRow;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span};
+use crate::quick_reactions::base;
 use crate::rows::content::{AttachmentRow, BlockRow};
 use crate::viewer::FullImage;
 use slack_api::Presence;
@@ -133,6 +134,8 @@ pub struct MessageRow {
     pub day: Option<chrono::NaiveDate>,
     pub show_header: bool,
     pub spans: Vec<Span>,
+    /// The message is emoji and nothing else, few enough to draw large.
+    pub only_emoji: bool,
     pub edited: bool,
     pub reply_count: u32,
     pub reactions: Vec<ReactionRow>,
@@ -190,6 +193,17 @@ impl MessageRow {
     /// its own otherwise.
     pub fn thread_root(&self) -> &str {
         self.thread_ts.as_deref().unwrap_or(&self.ts)
+    }
+
+    /// The name of your reaction with emoji `name` in whatever skin tone, `name` itself first.
+    pub fn own_reaction(&self, name: &str) -> Option<&str> {
+        let mine = || {
+            let mine = self.reactions.iter().filter(|r| r.mine);
+            mine.map(|r| r.emoji.name.as_str())
+        };
+        mine()
+            .find(|n| *n == name)
+            .or_else(|| mine().find(|n| base(n) == base(name)))
     }
 }
 

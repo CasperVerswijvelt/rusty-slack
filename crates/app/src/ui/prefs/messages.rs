@@ -1,7 +1,7 @@
 //! Preferences > Messages: how messages are written.
 
 use super::{
-    Prefs, Section,
+    Prefs, Section, emoji,
     notifications::{note, section},
     page,
     rows::{radio_row, switch_row},
@@ -103,6 +103,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(messages)
         .child(names)
         .child(time)
+        .children(emoji::sections(s, t))
         .child(keys)
         .child(pictures)
 }

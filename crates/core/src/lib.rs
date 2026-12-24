@@ -44,6 +44,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+pub use quick_reactions::OneClick;
 mod reactors;
 mod read_state;
 mod realtime;
@@ -122,6 +123,7 @@ pub use details::{
 pub use display::{Display, HourClock, NameForm};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
+pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem};
 pub use folds::Folds;

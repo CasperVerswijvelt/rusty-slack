@@ -87,12 +87,16 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             Motion::fade(Motion::SHORT, Duration::ZERO),
         );
     for (i, e) in s.view_state().quick_reactions.iter().enumerate() {
-        let mine = m.reactions.iter().any(|r| r.mine && r.emoji.name == e.name);
+        // One you reacted with in another skin tone shows as yours, and a press takes that back.
+        let theirs = m.own_reaction(&e.name);
+        let mine = theirs.is_some();
+        // The button stays itself when the skin tone changes.
+        let plain = e.name.split("::").next().unwrap_or(&e.name);
         let face = reactions::custom(s, e, TOOLBAR_GLYPH, &format!("quick-{ts}"), i)
             .unwrap_or_else(|| reactions::emoji(e, TOOLBAR_GLYPH, t.toolbar_glyph));
-        let key = format!("{pre}quick-{ts}-{}", e.name);
-        let b = base(key, format!("React with {}", e.name)).child(face);
-        let (ts, name) = (ts.clone(), e.name.clone());
+        let key = format!("{pre}quick-{ts}-{plain}");
+        let b = base(key, format!("React with {plain}")).child(face);
+        let (ts, name) = (ts.clone(), theirs.unwrap_or(&e.name).to_string());
         group = group.child(clickable(
             if mine { b.fill(t.reaction_own_fill) } else { b },
             t.hover_pane,

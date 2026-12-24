@@ -9,7 +9,7 @@ use super::{
 };
 use crate::ui::{State, theme::*};
 use rune::El;
-use slack_core::{Command, OnView};
+use slack_core::{Command, OnView, Settings};
 
 pub(super) const SECTION: Section = Section {
     label: "Mark as read",
@@ -19,13 +19,20 @@ pub(super) const SECTION: Section = Section {
 };
 
 impl State {
+    /// A pick core follows: saved, and every workspace is told.
+    pub(super) fn set_choices(&mut self, pick: impl FnOnce(&mut Settings)) {
+        self.change_settings(pick);
+        let choices = self.settings.choices();
+        for w in &self.workspaces {
+            w.core.send(Command::SetChoices(choices.clone()));
+        }
+    }
+
     /// A pick of what viewing marks read: every workspace follows it, and hears again what is
     /// on screen.
     fn set_on_view(&mut self, on_view: OnView) {
-        self.change_settings(|set| set.on_view = on_view);
-        let choices = self.settings.choices();
+        self.set_choices(|set| set.on_view = on_view);
         for w in &mut self.workspaces {
-            w.core.send(Command::SetChoices(choices));
             w.ui.reported = None;
         }
         self.report_read();

@@ -4,7 +4,7 @@ use super::{
     Pane, State,
     clickable::clickable,
     compact_row, day_chip, files, icons,
-    inline::{NO_HITS, content, keyword_ranges, named},
+    inline::{NO_HITS, content, keyword_ranges, large, named},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
@@ -60,10 +60,13 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // A reply also sent to the channel says where it came from (D22).
     let broadcast = m.broadcast && list == Some(Pane::Channel);
     // The name in front of the first paragraph; else, in compact, on a line of its own.
+    let large_emoji = m.only_emoji && s.settings.large_emoji;
+    // Large emoji have a line of their own: the name stays level with the time.
     let inline_name = compact
         && m.show_header
         && editing.is_none()
         && !broadcast
+        && !large_emoji
         && starts_with_paragraph(&m.spans);
     let own_name = compact && m.show_header && editing.is_none() && !inline_name;
     let lead = if compact {
@@ -120,6 +123,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             let flash = tint.is_some();
             let words = if inline_name {
                 named(s, m, pane, spans, flash, t)
+            } else if large_emoji {
+                large(s, spans, m.edited, t)
             } else {
                 content(s, spans, m.edited, false, flash, t)
             };

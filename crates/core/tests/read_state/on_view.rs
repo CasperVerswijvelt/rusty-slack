@@ -12,7 +12,10 @@ async fn start_as(on_view: OnView) -> Run {
 }
 
 fn choose(r: &Run, on_view: OnView) {
-    r.send(Command::SetChoices(Choices { on_view }));
+    r.send(Command::SetChoices(Choices {
+        on_view,
+        ..Choices::default()
+    }));
 }
 
 fn seen(r: &Run, channel: Option<&str>) {

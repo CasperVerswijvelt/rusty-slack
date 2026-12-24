@@ -4,7 +4,9 @@
 //! known at its opening, wherever the list stands.
 
 use crate::display::Display;
+use crate::emoji_names::effective_tone;
 use crate::model::Model;
+use crate::quick_reactions::OneClick;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, VIEWED_DELAY, send_wishes};
@@ -26,13 +28,16 @@ pub enum OnView {
 }
 
 /// The settings a workspace's sync follows, beside how labels are written ([`Display`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Choices {
     pub on_view: OnView,
+    pub one_click: OneClick,
+    /// The skin tone chosen here (1 is none); `None` is the account's.
+    pub skin_tone: Option<u8>,
 }
 
 /// The settings a core starts with ([`crate::Settings::prefs`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub display: Display,
     pub choices: Choices,
@@ -57,27 +62,40 @@ pub(crate) struct OpenMark {
 }
 
 impl Model {
+    /// The skin tone new emoji take.
+    pub(crate) fn tone(&self) -> Option<u8> {
+        effective_tone(self.choices.skin_tone, self.skin_tone)
+    }
+
     /// Whether `channel` may be marked read without the user asking.
     pub(crate) fn auto_mark_allowed(&self, channel: &str) -> bool {
         self.choices.on_view != OnView::NewestUnread && !self.auto_read_held(channel)
     }
 
-    /// [`crate::Command::SetChoices`]: ends the waiting marks the new choice refuses. A mark
-    /// already queued stays.
-    pub(crate) fn set_choices(&mut self, choices: Choices) {
+    /// [`crate::Command::SetChoices`]: ends the waiting marks a new choice of what viewing
+    /// does refuses. A mark already queued stays. Returns whether what shows changed.
+    pub(crate) fn set_choices(&mut self, choices: Choices) -> bool {
         if self.choices == choices {
-            return;
+            return false;
         }
+        let shows = (&self.choices.one_click, self.choices.skin_tone)
+            != (&choices.one_click, choices.skin_tone);
+        let same_view = self.choices.on_view == choices.on_view;
         self.choices = choices;
+        if same_view {
+            return shows;
+        }
+        let on_view = self.choices.on_view;
         // Changed back within the second, the mark waits anew.
         self.choices_gen += 1;
-        if choices.on_view != OnView::LeftOff {
+        if on_view != OnView::LeftOff {
             self.open_mark = None;
         }
-        if choices.on_view == OnView::NewestUnread {
+        if on_view == OnView::NewestUnread {
             self.pending_mark = None;
             self.viewed = None;
         }
+        shows
     }
 
     /// No automatic mark waits for `channel` any more.
@@ -185,4 +203,25 @@ pub(crate) fn start_timer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, timer: Op
             send_wishes(&ctx, start);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A change of an emoji choice publishes, and leaves the waiting marks alone.
+    #[test]
+    fn an_emoji_choice_keeps_the_waiting_mark() {
+        let mut m = Model {
+            pending_mark: Some(("C1".into(), "1.000000".into())),
+            ..Default::default()
+        };
+        let tone = Choices {
+            skin_tone: Some(3),
+            ..Choices::default()
+        };
+        assert!(m.set_choices(tone.clone()), "the view changed");
+        assert_eq!((m.choices_gen, m.pending_mark.is_some()), (0, true));
+        assert!(!m.set_choices(tone));
+    }
 }

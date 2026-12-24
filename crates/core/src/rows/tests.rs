@@ -727,3 +727,71 @@ fn day_label_is_ordinal_without_current_year() {
         );
     }
 }
+
+/// The row of `m` alone.
+fn row_of(m: MessageRecord) -> crate::view::MessageRow {
+    let model = Model {
+        self_id: Some(ME.into()),
+        ..Model::default()
+    };
+    let names = model.names();
+    let ctx = RowContext {
+        self_id: Some(ME),
+        ..RowContext::default()
+    };
+    rows_with_local(&[m], &[], &names, chrono_tz::Tz::UTC, ctx).remove(0)
+}
+
+#[test]
+fn only_emoji_messages_of_one_to_23() {
+    let many = |n| ":smile: ".repeat(n);
+    let table = [
+        (":smile:".to_string(), true),
+        (":smile: :+1::skin-tone-3:\n:heart:".to_string(), true),
+        (many(23), true),
+        (many(24), false),
+        (":smile: ok".to_string(), false),
+        (":no_such_emoji:".to_string(), false),
+        ("`:smile:`".to_string(), false),
+        ("> :smile:".to_string(), false),
+        ("   ".to_string(), false),
+    ];
+    for (text, large) in table {
+        assert_eq!(row_of(rec(1, "U1", &text)).only_emoji, large, "{text:?}");
+    }
+}
+
+#[test]
+fn only_emoji_is_off_beside_a_file_or_an_attachment() {
+    let file = slack_store::FileRecord {
+        id: "F1".into(),
+        name: Some("notes.txt".into()),
+        ..Default::default()
+    };
+    let with_file = MessageRecord {
+        files: vec![file],
+        ..rec(1, "U1", ":smile:")
+    };
+    assert!(!row_of(with_file).only_emoji);
+    let attachment = slack_store::AttachmentRecord {
+        text: Some("A card".into()),
+        ..Default::default()
+    };
+    let with_card = MessageRecord {
+        attachments: vec![attachment],
+        ..rec(1, "U1", ":smile:")
+    };
+    assert!(!row_of(with_card).only_emoji);
+}
+
+#[test]
+fn a_reaction_in_another_tone_is_yours() {
+    let mut m = rec(1, "U1", "hi");
+    toggle(&mut m.reactions, "+1::skin-tone-2", ME, true);
+    toggle(&mut m.reactions, "+1", "U2", true);
+    toggle(&mut m.reactions, "tada", "U2", true);
+    let row = row_of(m);
+    assert_eq!(row.own_reaction("+1::skin-tone-5"), Some("+1::skin-tone-2"));
+    assert_eq!(row.own_reaction("+1"), Some("+1::skin-tone-2"));
+    assert_eq!(row.own_reaction("tada"), None);
+}

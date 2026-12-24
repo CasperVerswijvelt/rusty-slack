@@ -350,6 +350,10 @@ pub const REACTION_EMOJI: f32 = z(12.0);
 /// Custom emoji image: 22 px in message text and 16 px in a pill at 100% (`z` of the 80% measure).
 pub const EMOJI_TEXT_IMAGE: f32 = z(17.6);
 pub const EMOJI_PILL_IMAGE: f32 = z(12.8);
+/// Emoji in a message of nothing else: 32 px at 100% (a guess), as a custom image and as a
+/// glyph's font, and their line.
+pub const LARGE_EMOJI: f32 = z(25.6);
+pub const LARGE_EMOJI_LINE_H: f32 = z(32.0);
 pub const REACTION_COUNT_FONT: f32 = z(9.6);
 // Reaction tooltip ("Reaction tooltip").
 pub const REACTION_TIP_W: f32 = z(160.0);

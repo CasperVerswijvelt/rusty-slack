@@ -5,6 +5,7 @@
 //! `scripts/gen-emoji-names` pins the commit and regenerates it.
 
 use crate::custom_emoji::CustomEmoji;
+use crate::mrkdwn::EmojiRef;
 use crate::richtext::{ends_address, find_url};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -89,6 +90,37 @@ pub(crate) fn toned(glyph: &str, tones: &[u8]) -> Option<&'static str> {
         got == wanted
     })?;
     Some(found.as_str())
+}
+
+/// `e` in skin tone `tone` (2 to 6), for a standard emoji that takes one and has none yet.
+pub fn in_tone(e: &EmojiRef, tone: Option<u8>, custom: &CustomEmoji) -> EmojiRef {
+    let plain = e.custom.is_none() && !e.name.contains("::") && !custom.contains(&e.name);
+    let found = tone
+        .filter(|_| plain)
+        .and_then(|t| Some((t, toned(e.unicode.as_deref()?, &[t])?)));
+    match found {
+        Some((t, glyph)) => EmojiRef {
+            name: format!("{}::skin-tone-{t}", e.name),
+            unicode: Some(glyph.to_string()),
+            custom: None,
+        },
+        None => e.clone(),
+    }
+}
+
+/// The skin tone to use: the one chosen here (1 is none), else the account's.
+pub(crate) fn effective_tone(chosen: Option<u8>, account: Option<u8>) -> Option<u8> {
+    match chosen {
+        Some(t) => (2..=6).contains(&t).then_some(t),
+        None => account,
+    }
+}
+
+/// The hand in no tone and in each of the five, to choose a skin tone by: tone 1 to 6.
+pub fn skin_tone_choices() -> [EmojiRef; 6] {
+    let hand = crate::mrkdwn::emoji_ref("hand");
+    let none = CustomEmoji::default();
+    std::array::from_fn(|i| in_tone(&hand, effective_tone(Some(i as u8 + 1), None), &none))
 }
 
 /// Without the variation selector, which the two sources do not always agree on.
@@ -386,5 +418,40 @@ mod tests {
         }
         assert!(listed("speech_balloon").is_some());
         assert!(standard("not_an_emoji_name").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tone_tests {
+    use super::*;
+    use crate::mrkdwn::emoji_ref;
+
+    #[test]
+    fn a_tone_goes_only_to_a_standard_emoji_that_takes_one_and_has_none() {
+        let custom = CustomEmoji::from_pairs([("wave".to_string(), "alias:ok_hand".to_string())]);
+        let none = CustomEmoji::default();
+        let table = [
+            ("+1", Some(3), "+1::skin-tone-3"),
+            ("+1", None, "+1"),
+            ("+1", Some(1), "+1"),
+            ("+1::skin-tone-2", Some(5), "+1::skin-tone-2"),
+            ("tada", Some(3), "tada"),
+            ("no_such_emoji", Some(3), "no_such_emoji"),
+        ];
+        for (name, tone, want) in table {
+            let got = in_tone(&emoji_ref(name), tone, &none);
+            assert_eq!(got.name, want, "{name} {tone:?}");
+            assert_eq!(got.unicode, emoji_ref(want).unicode, "{name} {tone:?}");
+        }
+        // A custom emoji under that name wins.
+        assert_eq!(in_tone(&emoji_ref("wave"), Some(3), &custom).name, "wave");
+    }
+
+    #[test]
+    fn the_tone_chosen_here_wins_over_the_accounts() {
+        assert_eq!(effective_tone(None, Some(4)), Some(4));
+        assert_eq!(effective_tone(Some(2), Some(4)), Some(2));
+        assert_eq!(effective_tone(Some(1), Some(4)), None, "no tone");
+        assert_eq!(effective_tone(None, None), None);
     }
 }

@@ -31,6 +31,7 @@ async fn left_off(read: &str, history: &[(&str, &str, &str)], has_more: bool) ->
     let r = start(f, gw).await;
     r.send(Command::SetChoices(Choices {
         on_view: OnView::LeftOff,
+        ..Choices::default()
     }));
     (r, gates)
 }
@@ -139,7 +140,10 @@ async fn a_jump_to_a_message_wins() {
 async fn the_newest_choices_ask_for_no_place() {
     for on_view in [OnView::Newest, OnView::NewestUnread] {
         let (r, _) = left_off(A, &ALL, true).await;
-        r.send(Command::SetChoices(Choices { on_view }));
+        r.send(Command::SetChoices(Choices {
+            on_view,
+            ..Choices::default()
+        }));
         r.open("C1", 4).await;
         r.settle().await;
         assert_eq!(to(&r.core.view()), None);

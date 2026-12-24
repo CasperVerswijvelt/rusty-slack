@@ -316,8 +316,10 @@ pub struct ViewState {
     /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,
-    /// The three quick reaction chips (D19), always three.
+    /// The quick reaction chips (D19): three, or none when they are not shown.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// The skin tone new emoji take (2 to 6), `None` for none.
+    pub skin_tone: Option<u8>,
     /// What the composer lists draw from, for the open conversation. The same `Arc` until it
     /// changes.
     pub autocomplete: Arc<crate::autocomplete::AcData>,

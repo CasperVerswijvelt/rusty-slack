@@ -4,6 +4,7 @@
 
 use crate::display::{Display, HourClock, NameForm};
 use crate::on_view::{Choices, OnView, Prefs};
+use crate::quick_reactions::OneClick;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
@@ -108,6 +109,12 @@ pub struct Settings {
     pub on_view: OnView,
     /// Marking everything as read asks first.
     pub confirm_mark_all: bool,
+    /// A message of nothing but emoji draws them large.
+    pub large_emoji: bool,
+    /// The one-click reactions on a message.
+    pub one_click: OneClick,
+    /// The default skin tone (1 is none, 2 to 6 the tones); `None` is the account's.
+    pub skin_tone: Option<u8>,
     /// Widths the sidebar and the thread pane were dragged to, in view points; `None` is the
     /// default width.
     pub sidebar_width: Option<u32>,
@@ -139,6 +146,9 @@ impl Default for Settings {
             layout: MessageLayout::default(),
             on_view: OnView::default(),
             confirm_mark_all: false,
+            large_emoji: true,
+            one_click: OneClick::default(),
+            skin_tone: None,
             sidebar_width: None,
             thread_width: None,
         }
@@ -196,6 +206,16 @@ impl Settings {
             confirm_mark_all: field("confirm_mark_all")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.confirm_mark_all),
+            large_emoji: field("large_emoji")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.large_emoji),
+            one_click: field("one_click")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.one_click),
+            skin_tone: field("skin_tone")
+                .and_then(|v| v.as_u64())
+                .filter(|t| (1..=6).contains(t))
+                .map(|t| t as u8),
             sidebar_width: width("sidebar_width"),
             thread_width: width("thread_width"),
         };
@@ -217,6 +237,8 @@ impl Settings {
     pub fn choices(&self) -> Choices {
         Choices {
             on_view: self.on_view,
+            one_click: self.one_click.clone(),
+            skin_tone: self.skin_tone,
         }
     }
 
@@ -332,6 +354,23 @@ mod tests {
     }
 
     #[test]
+    fn bad_emoji_choices_are_the_defaults() {
+        let d = dir("emoji");
+        let s = Settings::load(&d);
+        assert_eq!(
+            (s.large_emoji, s.one_click, s.skin_tone),
+            (true, OneClick::MostUsed, None)
+        );
+        let file = r#"{"large_emoji":"no","one_click":{"own":["a"]},"skin_tone":7}"#;
+        std::fs::write(d.join(FILE), file).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(
+            (s.large_emoji, s.one_click, s.skin_tone),
+            (true, OneClick::MostUsed, None)
+        );
+    }
+
+    #[test]
     fn zoom_can_move_only_while_a_step_is_left() {
         let at = |zoom_percent| Settings {
             zoom_percent,
@@ -366,6 +405,9 @@ mod tests {
             layout: MessageLayout::Compact,
             on_view: OnView::NewestUnread,
             confirm_mark_all: true,
+            large_emoji: false,
+            one_click: OneClick::Own(["eyes", "fire", "+1"].map(str::to_string)),
+            skin_tone: Some(1),
             sidebar_width: Some(300),
             thread_width: Some(512),
         };

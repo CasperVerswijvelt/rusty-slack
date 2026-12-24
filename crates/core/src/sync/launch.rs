@@ -262,7 +262,7 @@ impl Core {
                     sessions.clone(),
                     tz,
                     downloads.clone(),
-                    prefs,
+                    prefs.clone(),
                     on_change.clone(),
                 )
             })
@@ -365,7 +365,7 @@ impl Core {
                     source,
                     tz,
                     downloads.clone(),
-                    prefs,
+                    prefs.clone(),
                     on_change.clone(),
                 )
             })
@@ -652,8 +652,9 @@ mod tests {
         let (core, mut rx) = Core::new(ViewState::default(), media, || {});
         let choices = Choices {
             on_view: OnView::NewestUnread,
+            ..Choices::default()
         };
-        core.send(Command::SetChoices(choices));
+        core.send(Command::SetChoices(choices.clone()));
         core.send(Command::Refresh);
         let mut kept = Choices::default();
         wait_without_session(&mut rx, &core.shared, true, None, &mut kept);

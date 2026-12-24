@@ -79,7 +79,7 @@ impl Model {
             browse: self.channels.generation(),
             selected: self.selected.clone(),
             messages,
-            skin_tone: self.skin_tone,
+            skin_tone: self.tone(),
             frequent: frequent.clone(),
             members: self.details.members_gen,
             general: in_general,
@@ -134,7 +134,7 @@ impl Model {
             presence: Arc::new(self.presence.clone()),
             custom_emoji: self.emoji.clone(),
             frequent_emoji: frequent,
-            skin_tone: self.skin_tone,
+            skin_tone: self.tone(),
             in_general,
             members_known: members.is_some(),
         };

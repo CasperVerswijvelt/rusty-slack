@@ -331,7 +331,7 @@ fn main_window(
             .chain(day_jump::calendar(s, t, dark))
             .chain(search_pickers::view(s, t, dark))
             .chain(reaction_tip::view(s, t))
-            .chain(emoji_picker::popover(s, t))
+            .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))
             .chain(profile::popover(s, t, window_h))
             .chain(pins::popover(s, t))
@@ -350,6 +350,7 @@ fn main_window(
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
             .chain(prefs::picker_view(s, t, dark))
+            .chain(emoji_picker::popover(s, t, true))
             // An app's dialog goes over every other modal, and what it opens goes over it.
             .chain(app_dialog::view(s, t))
             .chain(menu::view(s, t))

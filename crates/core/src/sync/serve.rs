@@ -326,7 +326,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetAllCollapsed(collapsed) => sections::set_all_collapsed(&ctx, collapsed),
             Command::SetSort(sort) => sections::set_sort(&ctx, sort),
             Command::SetDisplay(d) => display::set(&ctx, d),
-            Command::SetChoices(c) => ctx.model.lock().unwrap().set_choices(c),
+            Command::SetChoices(c) => {
+                let shows = ctx.model.lock().unwrap().set_choices(c);
+                if shows {
+                    ctx.publish();
+                }
+            }
             Command::ConversationSeen(channel) => {
                 let timer = ctx.model.lock().unwrap().set_seen(channel);
                 on_view::start_timer(&ctx, timer);

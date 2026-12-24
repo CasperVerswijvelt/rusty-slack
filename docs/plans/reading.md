@@ -88,7 +88,7 @@ wrapped lines under the name, and a follow-up message shows its time on hover on
   held conversation; mark target never beyond the newest at opening; `LeftOff` place with cached and uncached first unread, failed load, jump; confirm on and cancel sends nothing.
 - Scenes: the pane, the confirm dialog.
 
-## T3 Emoji choices [ ]
+## T3 Emoji choices [x]
 
 - Settings: `large_emoji: bool` (true); `one_click: OneClick { MostUsed (default), Own([name;3]), Off }`; `skin_tone: Option<u8>` (None
   is the account's; 1 is no tone, 2 to 6 the tones).
