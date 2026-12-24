@@ -11,7 +11,7 @@ One worktree, one task at a time, in this order. Rulings under each task are set
   not on screen once the rows are in. All on screen: nothing changes. A read mark that lands first must not hide them.
 - [x] D. An open edit survives leaving: kept in memory per message (channel, thread pane too), the text and selection of the
   edit come back with the row, nothing is sent. Lost only by Save, Cancel, deletion of the message, or quitting.
-- [ ] E. Join bar in place of the box for a channel not joined (also a thread's box there). Archived channels stay as they are.
+- [x] E. Join bar in place of the box for a channel not joined (also a thread's box there). Archived channels stay as they are.
   Swap follows docs/motion.md. A draft for that channel is kept.
 - [ ] F. #130: microphone in the pencil's place, size and colour, for a conversation; in the Threads list for a thread. Both: microphone.
   A thread's recording does not mark the channel row (as with drafts). Shown until sent or deleted, not while still recording.
@@ -49,3 +49,11 @@ D:
   One left by navigating returns with its row, unless another box is open then: it waits for the next time or its edit.
 - A session that expires on its own keeps the boxes; signing out removes them with the workspace.
 - A message deleted while its box is away is never shown again; the unused text stays in memory until quit.
+
+E:
+- The bar is one centred card in the box's place: "You are viewing #name" (a lock instead of # for a private channel), then the button.
+- Membership comes from `conversations.info`, asked for a link's channel and a jump's. A thread opened from a view in a channel not visited keeps its box (unknown).
+- A channel only visited has its box until Slack answers, and for good if that call fails.
+- The bar's join (`Command::JoinShown`) opens nothing; the channel browser's `Join` is as before.
+- The box also takes the focus when you join in another client and nothing had it.
+- Demo: a channel not joined gets four invented messages at its first visit; `RUSTY_SLACK_DEMO_OPEN` opens it.

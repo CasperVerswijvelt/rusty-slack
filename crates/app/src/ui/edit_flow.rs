@@ -405,6 +405,9 @@ impl State {
             n.text.focused = true;
             return;
         }
+        if self.join_bar(pane).is_some() {
+            return;
+        }
         if let Some(p) = pane_info(&self.view, pane) {
             let id = p.id;
             self.composer_mut(&id).focused = true;

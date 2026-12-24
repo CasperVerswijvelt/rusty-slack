@@ -60,7 +60,9 @@ pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
 pub(crate) use channels::load_channel_list;
 pub use command::Command;
-pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
+pub(crate) use details::{
+    on_archived, on_member, on_note_message, on_open as details_on_open, on_renamed,
+};
 pub(crate) use full::{sync, sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
 pub use interact::APP_ACTIONS_AVAILABLE;
@@ -349,6 +351,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
+    /// Stands in for the composer of the open channel when you are not in it.
+    pub join_bar: Option<crate::JoinBar>,
     /// Ids of the conversations that can be opened, in the sidebar or not.
     pub conversations: Arc<HashSet<String>>,
 }

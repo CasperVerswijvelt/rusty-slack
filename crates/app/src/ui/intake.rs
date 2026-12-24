@@ -102,6 +102,7 @@ impl State {
         self.reopen_parked_edit(&before);
         self.clip_view_taken();
         self.take_failed_edits();
+        self.unfocus_barred();
         self.track_browser();
         self.track_bookmark_add();
         self.track_scheduled_edit();
@@ -463,6 +464,7 @@ impl State {
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
+        let join_swapped = self.join_bar_changed(&before_view, tx);
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
@@ -514,6 +516,7 @@ impl State {
         } else if ((always_swap || swapped) && status_fades(tx))
             || folded
             || folded_all
+            || join_swapped
             || self.modal_kinds() != modals
             || list_swapped
             || menu_swapped

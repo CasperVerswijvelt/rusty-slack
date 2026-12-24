@@ -10,9 +10,12 @@ use crate::details::{
     validate_rename_name,
 };
 use crate::emoji_names::text_names;
+use crate::model::Model;
 use crate::source::SlackSource;
+use slack_api::ConversationInfo;
 use slack_api::EdgeFilter;
 use slack_store::ConversationKind;
+use slack_store::ConversationRecord;
 use std::sync::Arc;
 
 /// Most pages of people or apps read for one list.
@@ -101,14 +104,20 @@ fn start_tab<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     }
 }
 
-/// A channel opened: its facts load once, for the header topic.
-pub(super) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+/// A channel opened: its facts load once, for the header topic. One you only visit, also until
+/// your membership is known (the join bar).
+pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let wanted = {
         let m = ctx.model.lock().unwrap();
-        m.convs
-            .iter()
-            .any(|c| c.id == channel && c.kind == ConversationKind::Channel)
-            && !m.details.facts.contains_key(channel)
+        let of = |c: &ConversationRecord| c.id == channel && c.kind == ConversationKind::Channel;
+        let listed = m.convs.iter().any(of) && !m.details.facts.contains_key(channel);
+        let visited = !m.convs.iter().any(of)
+            && m.window.visiting.as_ref().is_some_and(of)
+            && m.details
+                .facts
+                .get(channel)
+                .is_none_or(|f| f.member.is_none());
+        listed || visited
     };
     if wanted {
         spawn_info(ctx, channel.to_string());
@@ -134,20 +143,7 @@ async fn fetch_info<S: SlackSource + 'static>(
     let info = ctx.source.conversation_info(channel).await?;
     {
         let mut m = ctx.model.lock().unwrap();
-        let f = m.details.facts.entry(channel.into()).or_default();
-        f.topic = info.topic.value;
-        f.purpose = info.purpose.value;
-        f.creator = info.creator.clone();
-        f.created = info.created;
-        f.private = info.is_private;
-        f.general = info.is_general;
-        f.archived = info.is_archived;
-        f.org_mandatory = info.is_org_mandatory;
-        f.member = info.is_member;
-        match &f.members {
-            Some(list) => f.count = list.len() as u32,
-            None => f.count = info.num_members.unwrap_or(f.count),
-        }
+        apply_info(&mut m, channel, &info);
     }
     ctx.publish();
     if let Some(creator) = info.creator {
@@ -157,6 +153,24 @@ async fn fetch_info<S: SlackSource + 'static>(
         ctx.publish();
     }
     Ok(())
+}
+
+/// What `conversations.info` says of `channel`, into the facts.
+pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo) {
+    let f = m.details.facts.entry(channel.into()).or_default();
+    f.topic = info.topic.value.clone();
+    f.purpose = info.purpose.value.clone();
+    f.creator = info.creator.clone();
+    f.created = info.created;
+    f.private = info.is_private;
+    f.general = info.is_general;
+    f.archived = info.is_archived;
+    f.org_mandatory = info.is_org_mandatory;
+    f.member = Some(info.is_member);
+    match &f.members {
+        Some(list) => f.count = list.len() as u32,
+        None => f.count = info.num_members.unwrap_or(f.count),
+    }
 }
 
 /// The facts and Slack's permissions, once per open.
@@ -627,8 +641,9 @@ pub(crate) fn on_member<S: SlackSource + 'static>(
         if !joined
             && m.self_id.as_deref() == Some(user.as_str())
             && let Some(f) = m.details.facts.get_mut(channel)
-            && std::mem::replace(&mut f.member, false)
+            && f.member == Some(true)
         {
+            f.member = Some(false);
             changed = true;
         }
         (changed, joined && !m.users.contains_key(&user))

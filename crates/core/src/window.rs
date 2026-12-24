@@ -176,6 +176,8 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         )
     };
     ctx.publish();
+    // A channel you only visit: whether you are in it (the join bar).
+    crate::sync::details_on_open(ctx, &channel);
     tokio::spawn(load_window(
         ctx.clone(),
         channel.clone(),

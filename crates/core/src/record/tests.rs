@@ -407,6 +407,7 @@ fn recorder_shown_is_false_for_each_hidden_case() {
         team_id: "T1".into(),
         selected: Some("C1".into()),
         thread: Some(ThreadView {
+            join_bar: None,
             channel: "C1".into(),
             root_ts: "1.5".into(),
             title: String::new(),

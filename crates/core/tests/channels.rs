@@ -242,6 +242,34 @@ impl SlackSource for Fake {
         let page = self.s.pages.lock().unwrap().get(calls.len() - 1).cloned();
         page.flatten().ok_or_else(|| slack("ratelimited"))
     }
+    async fn conversation_info(
+        &self,
+        channel: &str,
+    ) -> slack_api::Result<slack_api::ConversationInfo> {
+        let note = || slack_api::ConversationNote {
+            value: String::new(),
+            creator: None,
+            last_set: None,
+        };
+        Ok(slack_api::ConversationInfo {
+            id: channel.into(),
+            name: "linked".into(),
+            is_private: false,
+            is_general: false,
+            is_archived: false,
+            is_member: false,
+            is_im: false,
+            is_mpim: false,
+            is_org_mandatory: false,
+            is_starred: false,
+            creator: None,
+            user: None,
+            created: None,
+            topic: note(),
+            purpose: note(),
+            num_members: Some(2),
+        })
+    }
     async fn join(&self, channel: &str) -> slack_api::Result<ChannelInfo> {
         self.s.joins.lock().unwrap().push(channel.into());
         let name = format!("joined-{}", channel.to_lowercase());
@@ -540,6 +568,23 @@ async fn join_then_joined_event_is_idempotent() {
     });
     r.until(|v| v.selected.as_deref() == Some("C5")).await;
     assert_eq!(*r.s.joins.lock().unwrap(), ["C5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn joining_elsewhere_ends_the_join_bar() {
+    let r = start().await;
+    r.send(Command::OpenLinked {
+        channel: "C5".into(),
+        ts: None,
+        thread_ts: None,
+    });
+    r.until(|v| v.join_bar.is_some()).await;
+    r.gw.send(GatewayEvent::Event(Event::Joined {
+        conversation: conv("C5", "linked", ConvKind::Channel, None),
+    }))
+    .unwrap();
+    let v = r.until(|v| v.join_bar.is_none()).await;
+    assert_eq!(v.selected.as_deref(), Some("C5"));
 }
 
 #[tokio::test(start_paused = true)]

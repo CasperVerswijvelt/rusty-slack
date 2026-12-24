@@ -374,6 +374,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 thread_ts,
             } => link_open::open(&ctx, channel, ts, thread_ts),
+            // Demo only: a channel you are not in opens as from a link.
+            Command::OpenChannel(id) if demo::unjoined(&id) && !ctx.has_conversation(&id) => {
+                link_open::open(&ctx, id, None, None)
+            }
             Command::OpenChannel(id) => {
                 if !demo::open_dialog(&ctx, &id) {
                     open_recorded(&ctx, id);
@@ -461,6 +465,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::BrowseChannels { .. }
             | Command::CloseBrowser
             | Command::Join { .. }
+            | Command::JoinShown { .. }
             | Command::Leave { .. }
             | Command::CreateChannel { .. }
             | Command::CloseCreateChannel

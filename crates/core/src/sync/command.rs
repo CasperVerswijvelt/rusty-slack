@@ -395,6 +395,11 @@ pub enum Command {
     Join {
         channel: String,
     },
+    /// Joins the channel the join bar names ([`crate::JoinBar`]) where it is: nothing reopens
+    /// or reloads. Ignored while that join runs. A refusal shows a toast.
+    JoinShown {
+        channel: String,
+    },
     /// Leaves `channel` at once: its row goes and, when it was open, the next sidebar row (else
     /// the one before) opens. A refusal puts the row back with a toast.
     Leave {

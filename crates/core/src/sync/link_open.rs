@@ -70,6 +70,7 @@ pub(super) fn open<S: SlackSource + 'static>(
             if m.nav_seq != asked {
                 return;
             }
+            super::details::apply_info(&mut m, &channel, &info);
             m.window.visiting = Some(record(&channel, info));
         }
         show(&task, channel, ts, thread_ts);

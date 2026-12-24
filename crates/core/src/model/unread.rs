@@ -141,6 +141,9 @@ impl Model {
         let before = self.convs.len();
         self.convs.retain(|c| c.id != channel);
         self.details.close_for(channel);
+        if let Some(f) = self.details.facts.get_mut(channel) {
+            f.member = None;
+        }
         if self.selected.as_deref() == Some(channel) {
             self.deselect();
         }

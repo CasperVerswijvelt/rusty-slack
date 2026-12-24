@@ -2,7 +2,7 @@
 //! permissions you have, and the edits (topic, description, rename, archive, invite, kick).
 //! Edits live in memory; a rename also changes the demo store so a sync keeps the name.
 
-use super::channels::{info, slack};
+use super::channels::{info, other_name, slack, unjoined, visit};
 use super::*;
 use slack_api::{ConversationInfo, ConversationNote};
 
@@ -70,8 +70,20 @@ impl DemoSource {
     }
 
     pub(super) fn info_demo(&self, channel: &str) -> slack_api::Result<ConversationInfo> {
-        let c = self.channel_record(channel)?;
-        let known = info(&c.id, &c.name, c.is_private, true);
+        let joined = self.channel_record(channel);
+        let member = joined.is_ok();
+        let c = match joined {
+            Ok(c) => c,
+            Err(_) if unjoined(channel) => {
+                let store = self.store.lock().unwrap();
+                visit(&store, channel)?;
+                let mut c = conv(channel, other_name(channel), ConversationKind::Channel);
+                c.is_private = false;
+                c
+            }
+            Err(e) => return Err(e),
+        };
+        let known = info(&c.id, &c.name, c.is_private, member);
         let (topic, purpose, archived) = self.details.edit(channel, |e| {
             (e.topic.clone(), e.purpose.clone(), e.archived)
         });
@@ -86,7 +98,7 @@ impl DemoSource {
             is_private: c.is_private,
             is_general: c.name == "general",
             is_archived: archived,
-            is_member: true,
+            is_member: member,
             is_im: c.kind == ConversationKind::Im,
             is_mpim: c.kind == ConversationKind::Mpim,
             is_org_mandatory: false,

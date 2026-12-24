@@ -9,12 +9,12 @@ use super::{
     emoji_picker::Target,
     fit::measured,
     format_strip::{self, Field},
-    icons,
+    icons, join_bar,
     motion::Motion,
     pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
     spelling,
-    switcher::{appear_now, fold, instant},
+    switcher::{appear_now, fade_through, fold, instant},
     theme::*,
 };
 use rune::{
@@ -60,6 +60,10 @@ fn build(
     new: bool,
 ) -> El {
     let v = s.view_state();
+    if let Some(bar) = s.join_bar(pane).filter(|_| !new) {
+        let card = join_bar::card(bar, pane, t);
+        return framed(s, pane, new, "join", around(s, t, pane, new, card));
+    }
     let fallback;
     let own = if new {
         s.new_msg.as_ref().map(|n| &n.text)
@@ -222,6 +226,13 @@ fn build(
             edit.text.is_empty(),
             (pane, &key_of_strip, new),
         ));
+    framed(s, pane, new, "box", around(s, t, pane, new, boxed))
+}
+
+/// `boxed` in its place: the margins, the scheduled note above and the typing line under it.
+fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
+    let v = s.view_state();
+    let pre = pane.prefix();
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
@@ -247,6 +258,14 @@ fn build(
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
     };
+    outer.frame_motion(Motion::size(Motion::MEDIUM))
+}
+
+/// The composer block of `pane`. `kind` names what it holds, the box or the join bar: one
+/// fades through to the other, the bottom edge staying put.
+fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
+    let v = s.view_state();
+    let pre = pane.prefix();
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
         Pane::Channel if new => NEW_KEY.to_string(),
@@ -261,7 +280,7 @@ fn build(
     let under = if new { 0.0 } else { COMPOSER_OVERLAP };
     instant(
         format!("{pre}composer-{which}"),
-        outer.frame_motion(Motion::size(Motion::MEDIUM)),
+        fade_through(format!("{pre}composer-{kind}"), outer).w_full(),
     )
     .w_full()
     .frame_motion(Motion::size(Motion::MEDIUM))

@@ -5,6 +5,7 @@ mod sync_support;
 mod demo;
 mod drafts;
 mod history;
+mod join_bar;
 mod jump;
 mod jump_date;
 mod launch;
