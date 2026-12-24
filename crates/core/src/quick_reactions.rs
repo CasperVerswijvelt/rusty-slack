@@ -28,7 +28,7 @@ pub enum OneClick {
 }
 
 /// `name` without its skin tone.
-pub(crate) fn base(name: &str) -> &str {
+pub fn base(name: &str) -> &str {
     name.split_once("::").map_or(name, |(base, _)| base)
 }
 

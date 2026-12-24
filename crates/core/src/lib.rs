@@ -44,7 +44,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
-pub use quick_reactions::OneClick;
+pub use quick_reactions::{OneClick, base as emoji_base};
 mod reactors;
 mod read_state;
 mod realtime;

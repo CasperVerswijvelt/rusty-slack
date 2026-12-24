@@ -20,7 +20,7 @@ use super::{
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Command, MessageLayout, MessageRow};
+use slack_core::{Command, MessageLayout, MessageRow, emoji_base};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -38,11 +38,13 @@ fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
             TOOLBAR_TOP_CONTINUATION
         };
     }
-    [&s.hover_msg, &s.hover_prev]
-        .into_iter()
-        .zip(s.hover_top)
+    // The keyboard focus stops a row clear of the day chip, where the group has its room. What
+    // an earlier hover found may be from before a scroll.
+    let hovers = [&s.hover_msg, &s.hover_prev].into_iter().zip(s.hover_top);
+    hovers
+        .filter(|_| !s.is_message_focused(pane, &m.ts))
         .find(|(h, _)| h.as_ref().is_some_and(|(p, t)| *p == pane && *t == m.ts))
-        .map_or(TOOLBAR_TOP_CONTINUATION, |(_, top)| top)
+        .map_or(TOOLBAR_RISE, |(_, top)| top)
 }
 
 impl State {
@@ -153,7 +155,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         let theirs = m.own_reaction(&e.name);
         let mine = theirs.is_some();
         // The button stays itself when the skin tone changes.
-        let plain = e.name.split("::").next().unwrap_or(&e.name);
+        let plain = emoji_base(&e.name);
         let face = reactions::custom(s, e, TOOLBAR_GLYPH, &format!("quick-{ts}"), i)
             .unwrap_or_else(|| reactions::emoji(e, TOOLBAR_GLYPH, t.toolbar_glyph));
         let key = format!("{pre}quick-{ts}-{plain}");

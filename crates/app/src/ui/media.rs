@@ -184,12 +184,9 @@ impl Media {
         state: impl FnOnce() -> Option<MediaState>,
         send: impl FnOnce(),
     ) -> Option<Image> {
-        if still
-            && self
-                .touch(&(key.clone(), false))
-                .is_some_and(|i| !i.is_animated())
-        {
-            return self.loaded(key);
+        if still && self.loaded(key).is_some_and(|i| !i.is_animated()) {
+            // A larger draw decodes it again there.
+            return self.slot((key.clone(), false), px, state, send);
         }
         self.slot((key.clone(), still), px, state, send)
             .or_else(|| (!still).then(|| self.touch(&(key.clone(), true)))?)
@@ -607,6 +604,24 @@ mod tests {
         assert_eq!(ask(&media, &bytes, 66), [96, 96]);
         // Source size, as the viewer asks.
         assert_eq!(ask(&media, &bytes, 0), [128, 128]);
+    }
+
+    /// Animations off: a still draw reuses the full decode of a picture that does not move, but
+    /// not a smaller one than it draws. The small one shows until the sharp one lands.
+    #[test]
+    fn a_larger_still_draw_decodes_again() {
+        let (media, bytes) = media_with(gif_still(128, 128));
+        assert_eq!(ask(&media, &bytes, 44), [44, 44]);
+        let key = MediaKey("k".into());
+        let still = |px| {
+            let state = || Some(MediaState::Ready(bytes.clone()));
+            media.image(&key, px, true, state, || {})
+        };
+        assert!(still(96).is_some(), "never a gap");
+        let img = media.images.borrow()[&(key.clone(), false)].img.clone();
+        img.wait().unwrap();
+        assert_eq!(still(96).unwrap().size(), Some([96, 96]));
+        assert_eq!(still(44).unwrap().id(), img.id(), "and stays");
     }
 
     /// Asked at a second size before the first decode landed: what is shown is a decoded

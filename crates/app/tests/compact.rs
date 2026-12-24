@@ -5,7 +5,7 @@ use rune::{ElementInfo, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Doc, MessageLayout, MessageRow, Span, ViewBody, ViewStatus};
 use std::sync::Arc;
-use support::{demo_state, hover, info, launch, press, settle, step, wait};
+use support::{demo_state, hover, info, launch, pointer_away, press, settle, step, wait};
 
 const LIST: &str = "message-list";
 
@@ -348,4 +348,44 @@ fn edit_box_opens_and_saves_in_compact() {
             .iter()
             .any(|c| matches!(c, slack_core::Command::EditDoc { .. }))
     );
+}
+
+/// How far above its row the toolbar of message `ts` sits.
+fn rise(rt: &Runtime<State>, ts: &str) -> f32 {
+    y(rt, &format!("line-{ts}")) - y(rt, &format!("actions-{ts}"))
+}
+
+/// Also after going up past the list's top. The picker opened with R takes the focus: the
+/// toolbar stays.
+#[test]
+fn a_focused_row_has_its_toolbar_where_a_hovered_one_has_it() {
+    let mut rt = compact();
+    for up in [0, 3, 11, 25] {
+        press(
+            &mut rt,
+            Key::Up,
+            Mods {
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        for _ in 0..up {
+            press(&mut rt, Key::Up, Mods::NONE);
+        }
+        settle(&mut rt);
+        let ts = rt.state.focused_message().expect("a message").to_string();
+        let focused = rise(&rt, &ts);
+        press(&mut rt, Key::Text("r".into()), Mods::NONE);
+        settle(&mut rt);
+        assert_eq!(rt.state.picker_message(), Some(ts.as_str()));
+        assert_eq!(rise(&rt, &ts), focused, "{up}");
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        assert_eq!(rt.state.focused_message(), None);
+        hover(&mut rt, &format!("line-{ts}"));
+        settle(&mut rt);
+        let hovered = rise(&rt, &ts);
+        assert!((focused - hovered).abs() < 1.0, "{up}: {focused} {hovered}");
+        pointer_away(&mut rt);
+    }
 }

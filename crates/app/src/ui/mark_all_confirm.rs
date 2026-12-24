@@ -47,7 +47,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             prefix: "mark-all",
             title: "Mark everything as read?".into(),
             body: body_text(
-                "This marks all your unread messages in this workspace as read.",
+                "This marks all your unread channels and direct messages as read.",
                 t,
             ),
             ok_key: OK_KEY,
