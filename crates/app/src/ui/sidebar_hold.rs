@@ -1,6 +1,6 @@
 //! The sidebar's hold (D7): a row that goes out of sight through its own state (read, muted, no
-//! longer the open one) stays drawn while the pointer is over the sidebar list or a menu opened
-//! from it is open, and folds away once neither is so. Changing a section's filter or collapse,
+//! longer the open one) stays drawn while the pointer is over the sidebar (its header too) or a
+//! menu opened from it is open, and folds away once neither is so. Changing a section's filter or collapse,
 //! or hide muted, applies at once. A row whose conversation leaves the list (closed, left) stays
 //! until it has folded away.
 
@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Hold {
-    /// The pointer is over the sidebar list.
+    /// The pointer is over the sidebar.
     pointer: bool,
     /// The rows held in sight: conversation to section.
     pub(super) rows: HashMap<String, String>,
@@ -45,7 +45,7 @@ impl State {
         !r.out_of_sight || self.hold.rows.contains_key(&r.id)
     }
 
-    /// The pointer is over the sidebar list, or the Manage menu or one about a row or header of
+    /// The pointer is over the sidebar, or the Manage menu or one about a row or header of
     /// the list is open.
     fn holds_rows(&self) -> bool {
         self.hold.pointer
@@ -126,7 +126,7 @@ impl State {
         self.hold.gone = gone;
     }
 
-    /// The pointer entered or left the sidebar list.
+    /// The pointer entered or left the sidebar.
     pub(super) fn sidebar_pointer(&mut self, inside: bool, tx: &mut Tx) {
         self.hold.pointer = inside;
         self.release_hold(tx);

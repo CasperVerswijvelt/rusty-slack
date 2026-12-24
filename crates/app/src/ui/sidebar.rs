@@ -31,6 +31,8 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         .h_full()
         .fill(t.sidebar_bg)
         .px(SIDEBAR_MARGIN)
+        // The header too: the way to "Manage my sidebar" must not fold the rows (D7).
+        .on_hover_change(State::sidebar_pointer)
         .child(header(s, t))
         .child(rows(s, t));
     // A side list swaps in and out instantly, as opening a conversation does.
@@ -131,8 +133,7 @@ fn rows(s: &State, t: &Theme) -> El {
         .key("sidebar-rows")
         .w_full()
         .grow(1.0)
-        .scroll(ScrollSpec::default())
-        .on_hover_change(State::sidebar_pointer);
+        .scroll(ScrollSpec::default());
     if v.sections.is_empty() && v.status == Status::Loading {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
     }

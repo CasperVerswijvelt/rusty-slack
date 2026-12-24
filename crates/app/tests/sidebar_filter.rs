@@ -169,6 +169,22 @@ fn a_read_row_stays_under_the_pointer_and_folds_when_it_leaves() {
     assert_folds_away(&mut rt, ENG);
 }
 
+/// The header's "Manage my sidebar" is on the way to its menu: rows stay until the pointer
+/// leaves the whole sidebar column.
+#[test]
+fn a_read_row_stays_while_the_pointer_is_on_the_sidebar_header() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    unreads_only(&mut rt);
+    read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
+    settle(&mut rt);
+    pointer_on(&mut rt, "sidebar-manage");
+    settle(&mut rt);
+    assert!(height(&rt, ENG) > 27.0, "held on the header");
+    pointer_away(&mut rt);
+    assert_folds_away(&mut rt, ENG);
+}
+
 #[test]
 fn a_read_row_folds_at_once_without_the_pointer() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
