@@ -79,7 +79,9 @@ impl DemoSource {
         tokio::io::AsyncReadExt::read_to_end(&mut Box::pin(reader), &mut bytes)
             .await
             .map_err(|_| demo_error())?;
-        if !known || bytes.len() as u64 != length {
+        // Snaps of a send that fails set it; only the demo gets here.
+        let fails = std::env::var_os("RUSTY_SLACK_DEMO_CAMERA").is_some_and(|v| v == "send-fails");
+        if fails || !known || bytes.len() as u64 != length {
             return Err(demo_error());
         }
         self.uploads

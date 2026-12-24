@@ -25,6 +25,14 @@ pub fn new_id() -> String {
     format!("{millis:013}-{}-{n:06}", std::process::id())
 }
 
+/// `id` has the form of a [`new_id`].
+fn is_new_id(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('-').collect();
+    let digits = |p: &&str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    matches!(parts[..], [millis, _, n] if millis.len() == 13 && n.len() >= 6)
+        && parts.iter().all(digits)
+}
+
 /// When the recording of a [`new_id`] was started.
 pub(crate) fn recorded_at(id: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     let millis = id.split('-').next().filter(|m| m.len() == 13)?;
@@ -322,6 +330,28 @@ impl RecordingStore {
         })
     }
 
+    /// Removes media files of ours without a sidecar: a cancelled recording whose device closed
+    /// its file after the delete, when the app was gone. What cannot be told stays.
+    fn remove_orphans(&self) {
+        let missing = |path: &Path| {
+            fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+        };
+        for file in fs::read_dir(&self.dir).into_iter().flatten().flatten() {
+            let path = file.path();
+            let ext = path.extension().and_then(|e| e.to_str());
+            let id = path.file_stem().and_then(|s| s.to_str());
+            if let (Some(id), Some(ext)) = (id, ext)
+                && MEDIA.contains(&ext)
+                && is_new_id(id)
+                && file.file_type().is_ok_and(|t| t.is_file())
+                && missing(&self.sidecar_path(id))
+                && self.being_made(id) == Some(false)
+            {
+                let _ = remove(&path);
+            }
+        }
+    }
+
     /// The recordings to show again. A sidecar whose media file is missing or empty is a start
     /// that never happened and goes; anything unreadable stays untouched, and so does what is
     /// being recorded right now.
@@ -331,6 +361,7 @@ impl RecordingStore {
             found.unread = true;
             return found;
         };
+        self.remove_orphans();
         for id in ids {
             let Some(sidecar) = self.read(&id) else {
                 found.unread |= self.holds(&id);

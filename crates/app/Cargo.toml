@@ -18,6 +18,7 @@ rune-kit.workspace = true
 rune-notify.workspace = true
 slack-core.workspace = true
 slack-auth.workspace = true
+slack-camera.workspace = true
 tokio.workspace = true
 directories.workspace = true
 chrono.workspace = true

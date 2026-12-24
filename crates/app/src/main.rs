@@ -84,6 +84,8 @@ fn main() {
             Err(_) => ui::State::new(handle, None, tz),
         };
         // Without them a demo keeps its fake ones and a real account records nothing.
+        // `demo_devices` is for snaps, and only in the demo.
+        let devices = devices.or_else(|| microphone::demo_devices(|k| std::env::var_os(k), mode));
         if let Some(devices) = devices {
             state.set_devices(devices);
         }

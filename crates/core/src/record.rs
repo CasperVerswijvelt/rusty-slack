@@ -13,7 +13,7 @@ pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
     CaptureState, Card, CardButton, DISMISS_LABEL, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL,
     RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP, VIDEO_HELP, capture_event, card,
-    enough_space, recorder_shown,
+    enough_space, recorder_shown, video_available,
 };
 
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,19 @@ use serde::{Deserialize, Serialize};
 /// A recording stops at this length.
 pub const MAX_RECORD_SECONDS: f64 = 300.0;
 
+/// Whether video clips can be recorded on real accounts. Off until recording was checked on a
+/// real camera. The demo ignores it. Ask [`video_available`].
+pub const VIDEO_CLIPS_AVAILABLE: bool = false;
+
+/// A camera that ends the file itself at the limit may write a little less than it.
+const NEAR_LIMIT: f64 = MAX_RECORD_SECONDS - 0.5;
+
 const LIMIT_NOTE: &str = "Reached the 5 minute limit";
 const INTERRUPTED_NOTE: &str = "The microphone changed, so recording stopped";
+/// A camera, a microphone or a full disk can end a video.
+const STOPPED_EARLY_NOTE: &str = "Recording stopped early. What was recorded is kept.";
 const SAVE_FAILED_NOTE: &str = "Couldn't save the recording properly. It is kept.";
+const LOST_NOTE: &str = "Couldn't save the recording.";
 const MAYBE_SENT_NOTE: &str =
     "This may have been sent already. Check the conversation before you send it again.";
 
@@ -57,6 +67,19 @@ pub enum Fault {
     NoDevice(RecordKind),
     StartFailed(RecordKind),
     DiskFull,
+}
+
+impl Fault {
+    /// The device it is about: a video may lack its microphone.
+    pub fn kind(self) -> Option<RecordKind> {
+        match self {
+            Fault::Denied(k)
+            | Fault::Restricted(k)
+            | Fault::NoDevice(k)
+            | Fault::StartFailed(k) => Some(k),
+            Fault::DiskFull => None,
+        }
+    }
 }
 
 /// Where a recording is.
@@ -115,6 +138,8 @@ pub enum RecordEvent {
     },
     /// The stopped device or the sidecar returned an error: the file stays.
     SaveFailed,
+    /// As [`RecordEvent::SaveFailed`], with no file left that holds anything.
+    Lost,
     Send,
     Sent,
     SendFailed(String),
@@ -170,6 +195,13 @@ impl Record {
     fn set_duration(&mut self, seconds: f64) {
         if seconds > 0.0 && seconds.is_finite() {
             self.elapsed = seconds;
+        }
+    }
+
+    fn interrupted_note(&self) -> &'static str {
+        match self.kind {
+            RecordKind::Voice => INTERRUPTED_NOTE,
+            RecordKind::Video => STOPPED_EARLY_NOTE,
         }
     }
 
@@ -235,15 +267,20 @@ impl Record {
             (P::Asking | P::Recording, E::Interrupted { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
-                (
-                    vec![StopCapture, self.annotate(INTERRUPTED_NOTE.into())],
-                    false,
-                )
+                let note = self.interrupted_note();
+                (vec![StopCapture, self.annotate(note.into())], false)
             }
             (P::Finishing, E::Interrupted { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
-                (vec![self.annotate(INTERRUPTED_NOTE.into())], false)
+                let note = self.interrupted_note();
+                (vec![self.annotate(note.into())], false)
+            }
+            // Nobody asked: the camera ended the file at its own limit.
+            (P::Recording, E::Finished { duration }) if duration >= NEAR_LIMIT => {
+                self.set_duration(duration);
+                self.phase = P::Preview;
+                (vec![self.annotate(LIMIT_NOTE.into())], false)
             }
             (P::Recording | P::Finishing, E::Finished { duration }) => {
                 self.set_duration(duration);
@@ -251,6 +288,7 @@ impl Record {
                 none
             }
             (P::Preview, E::SaveFailed) => (vec![self.annotate(SAVE_FAILED_NOTE.into())], false),
+            (P::Preview, E::Lost) => (vec![self.annotate(LOST_NOTE.into())], false),
             (P::Preview | P::Failed(_), E::Send) => {
                 self.phase = P::Sending;
                 none

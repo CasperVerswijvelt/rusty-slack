@@ -75,7 +75,7 @@ The main actions have shortcuts, a focused message takes single keys (E to edit,
 
 - Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
-- Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106))
+- Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106)): works in the demo, off on real accounts until checked on a real camera
 - Recording voice messages on Windows and Linux ([#129](https://github.com/CasperVerswijvelt/rusty-slack/issues/129))
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 
@@ -108,6 +108,7 @@ scripts/run --demo   # generated data, no account
 | `crates/store` | SQLite cache |
 | `crates/core` | sync, state, message parsing and commands |
 | `crates/auth` | session storage and the sign-in helper |
+| `crates/camera` | camera recording |
 | `crates/app` | the UI, built with [Rune](https://github.com/anomalyco/rune) |
 
 ## License

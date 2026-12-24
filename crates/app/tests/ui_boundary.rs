@@ -1,5 +1,5 @@
 //! Only `crates/app` may depend on Rune (direct or transitive), and only one file of it may reach
-//! the microphone.
+//! the microphone and the camera.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -151,10 +151,10 @@ fn test_files_stay_under_the_line_limit() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// The one file that may reach the microphone, its permission and System Settings.
+/// The one file that may reach the microphone and the camera, their permission and System Settings.
 const REAL_MIC: &str = "crates/app/src/microphone.rs";
 
-/// Rune calls that prompt, open System Settings or listen, and an import that would hide them.
+/// Calls that prompt, open System Settings, listen or film, and imports that would hide them.
 const REAL_MIC_CALLS: &[&str] = &[
     "Recorder::permission",
     "Recorder::request_permission",
@@ -163,6 +163,9 @@ const REAL_MIC_CALLS: &[&str] = &[
     "privacy::",
     "open_system_settings",
     "open_privacy_settings",
+    "slack_camera::system",
+    "slack_camera::*",
+    "slack_camera as ",
 ];
 
 /// What `src` calls that belongs in [`REAL_MIC`]. A recorder on a fake microphone is fine.
@@ -177,6 +180,15 @@ fn real_mic_calls(src: &str) -> Vec<String> {
         .filter(|call| code.contains(**call))
         .map(|call| call.to_string())
         .collect();
+    // `use slack_camera::{..}` with the camera in the list, or the crate under another name.
+    for (at, open) in code.match_indices("slack_camera::{") {
+        let list = &code[at + open.len()..];
+        let list = &list[..list.find(['}', ';']).unwrap_or(list.len())];
+        let mut names = list.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '*');
+        if names.any(|name| matches!(name, "system" | "self" | "*")) {
+            found.push(format!("{open}{list}}}"));
+        }
+    }
     for call in ["Recorder::to_file(", "Recorder::with_config("] {
         for (at, _) in code.match_indices(call) {
             let mut depth = 1;
@@ -224,7 +236,7 @@ fn only_the_real_factory_reaches_the_microphone() {
 }
 
 #[test]
-fn the_microphone_rule_sees_a_real_recorder() {
+fn the_microphone_rule_sees_a_real_recorder_and_camera() {
     for src in [
         "let r = Recorder::to_file(dir.join(\"a.m4a\"));",
         "rune::Recorder::to_file(path)\n    .channels(1)",
@@ -232,12 +244,23 @@ fn the_microphone_rule_sees_a_real_recorder() {
         "rune::Recorder::request_permission(|_| {})",
         "use rune::{Recorder as R};",
         "rune::privacy::open_system_settings(pane)",
+        "let c = slack_camera::system();",
+        "use slack_camera::system;",
+        "use slack_camera::system as camera;",
+        "use slack_camera::{\n    Limits,\n    system,\n};",
+        "use slack_camera::{Limits, system as camera};",
+        "use slack_camera::*;",
+        "use slack_camera as cam;",
+        "use slack_camera::{self as cam, Limits};",
+        "extern crate slack_camera as cam;",
     ] {
         assert!(!real_mic_calls(src).is_empty(), "{src}");
     }
     for src in [
         "Recorder::to_file(dir.join(\"a.m4a\"))\n    .fake(mic)",
         "// Recorder::permission()",
+        "use slack_camera::{CameraCapture, Limits};",
+        "slack_camera::unsupported()",
     ] {
         assert!(real_mic_calls(src).is_empty(), "{src}");
     }

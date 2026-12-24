@@ -120,7 +120,10 @@ fn only_the_app_signature_gets_the_microphone_entitlement() {
         .collect();
     assert_eq!(
         keys,
-        ["<key>com.apple.security.device.audio-input</key><true/>"]
+        [
+            "<key>com.apple.security.device.audio-input</key><true/>",
+            "<key>com.apple.security.device.camera</key><true/>",
+        ]
     );
     let package = repo_file("scripts/package");
     let passes: Vec<&str> = package
@@ -134,4 +137,13 @@ fn only_the_app_signature_gets_the_microphone_entitlement() {
     );
     let helper = r#""${sign[@]}" "$app/Contents/MacOS/rusty-slack-signin""#;
     assert!(package.lines().any(|l| l.trim() == helper));
+}
+
+/// Without it macOS ends the app when it asks for the camera.
+#[test]
+fn the_plist_has_the_camera_usage_string() {
+    let plist = repo_file("packaging/macos/Info.plist.in");
+    let line = "<key>NSCameraUsageDescription</key>\
+                <string>Rusty Slack records video clips you choose to send.</string>";
+    assert!(plist.contains(line));
 }
