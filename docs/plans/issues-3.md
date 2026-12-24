@@ -3,7 +3,7 @@
 One worktree, one task at a time, in this order. Rulings under each task are settled.
 
 - [x] A. #132: the sidecar remembers a started send. Flag with a serde default (old sidecars load as not started), on disk
-  before the send leaves. A sure failure clears it, an unclear one keeps it. After a restart the card says
+  before the send leaves. A sure failure clears a mark its own attempt made, an unclear one keeps it. After a restart the card says
   "This may have been sent already. Check the conversation before you send it again."; the launch message for a single recording says it too.
 - [ ] B. Right-click selects the word only on macOS (decided in one testable place). Elsewhere: no selection, the menu opens
   as before. Plus Shift+Enter while the formatting strip folds: fix only when about 30 production lines or fewer, otherwise leave.
@@ -20,8 +20,9 @@ One worktree, one task at a time, in this order. Rulings under each task are set
 
 A (#132):
 - The card's note shows on the restored preview only. While sending, and after a failure, the status or error line stands alone.
-- An early failure (file, upload, refused at once) clears the mark of an earlier run, though it proves nothing about that run's
-  attempt (as ruled: a sure failure clears). In the same run an open attempt keeps it.
+- An attempt clears the mark only if it was not set when the attempt began, or if it looked the message up and found it
+  absent for a mark this run made. A mark left by an earlier run stays until the recording is sent or deleted: no failure
+  here says anything about that send.
 - A send ended by sign-out or by discarding the message box keeps the mark.
 - A reply also sent to the channel is marked before the completing call that precedes the share.
 - No demo snap: the demo's recordings folder is new on each run.

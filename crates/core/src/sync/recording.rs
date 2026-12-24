@@ -121,9 +121,6 @@ fn send<S: SlackSource + 'static>(
         let size = match size {
             Ok(size) => size,
             Err(why) => {
-                if up.recordings.get(&id).is_none_or(|r| r.doubt.is_none()) {
-                    remember_send(&id, &path, false);
-                }
                 ctx.shared.report(id, &key, Err(why), Some(doc));
                 drop(m);
                 return ctx.publish();
@@ -172,12 +169,12 @@ fn remember_send(id: &str, file: &Path, started: bool) {
     }
 }
 
-/// [`remember_send`] for a send that surely posted nothing. An earlier attempt whose answer
-/// is still open keeps the mark.
-pub(super) fn not_sent(id: &str, kept: &KeptRecording) {
-    if let (Source::Path(file), None) = (&kept.file.source, &kept.doubt) {
-        remember_send(id, file, false);
-    }
+/// What [`remember_send`] last wrote for recording `id`.
+fn send_remembered(id: &str, file: &Path) -> bool {
+    let store = file.parent().map(|dir| RecordingStore::new(dir.into()));
+    store
+        .and_then(|s| s.entry(id))
+        .is_some_and(|e| e.send_started)
 }
 
 /// The size of the recording's file, or why it cannot be sent.
@@ -294,8 +291,9 @@ struct Failure {
     why: String,
     /// The session ended.
     auth: bool,
-    /// Nothing was posted, for certain.
-    sure: bool,
+    /// The sidecar's mark may go: this attempt posted nothing for certain, and no send the
+    /// mark stands for is still open.
+    unmark: bool,
 }
 
 impl From<&str> for Failure {
@@ -303,7 +301,7 @@ impl From<&str> for Failure {
         Failure {
             why: why.into(),
             auth: false,
-            sure: false,
+            unmark: false,
         }
     }
 }
@@ -334,8 +332,7 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
                 ctx.shared.report(id, &post.key, Ok(()), unsent);
             }
             Err(failure) => {
-                // Slack's refusal answers for this attempt and any earlier one looked for.
-                let kept = up.recordings.get(&id).filter(|_| failure.sure);
+                let kept = up.recordings.get(&id).filter(|_| failure.unmark);
                 if let Some(Source::Path(file)) = kept.map(|r| &r.file.source) {
                     remember_send(&id, file, false);
                 }
@@ -392,11 +389,19 @@ async fn deliver<S: SlackSource + 'static>(
             Look::Nothing => {}
         }
     }
+    // A mark that was there before this run's attempts stands for a send no look here can
+    // find. One they made, the look above has just answered for.
+    let marked = match &source {
+        Some(Source::Path(file)) => send_remembered(id, file),
+        _ => false,
+    };
+    let unmark = !marked || doubt.as_ref().is_some_and(|d| !d.marked_before);
     let now = chrono::Utc::now().timestamp() - CLOCK_SLACK;
     let mut doubt = doubt.unwrap_or_else(|| Doubt {
         files: Vec::new(),
         since: format!("{now}.000000"),
         out: post.out.clone(),
+        marked_before: marked,
     });
     // A document goes as its mrkdwn: the upload call takes text only.
     let custom = ctx.model.lock().unwrap().emoji.clone();
@@ -415,7 +420,10 @@ async fn deliver<S: SlackSource + 'static>(
         }
         Ok((_, None)) => &TAKEN_WAITS,
         Err(e) if unclear(&e) => &LOST_WAITS,
-        Err(e) => return Err(refused(ctx, id, e)),
+        Err(e) => {
+            let failure = refused(ctx, id, e);
+            return Err(Failure { unmark, ..failure });
+        }
     };
     if !doubt.files.contains(&file_id) {
         doubt.files.push(file_id);
@@ -467,7 +475,7 @@ fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
     Failure {
         why,
         auth,
-        sure: true,
+        unmark: false,
     }
 }
 

@@ -336,8 +336,10 @@ async fn the_disk_says_a_send_started_before_the_call_that_posts() {
     assert!(marked(&store));
 }
 
+/// A first attempt that surely posted nothing leaves no mark. One an earlier run left stays:
+/// this attempt says nothing of that send.
 #[tokio::test(start_paused = true)]
-async fn only_an_unclear_failure_leaves_the_send_marked() {
+async fn a_failure_clears_only_a_mark_the_attempt_made() {
     for (name, answer, stays) in [
         ("lost", Answer::Lost, true),
         ("lost-posted", Answer::LostPosted, true),
@@ -345,7 +347,6 @@ async fn only_an_unclear_failure_leaves_the_send_marked() {
         ("refused", Answer::Refused("not_in_channel"), false),
         ("unreached", Answer::Unreached, false),
     ] {
-        // Marked by an earlier run or not: the answer decides.
         for before in [false, true] {
             let (path, store) = kept(&temp_dir(&format!("record-mark-{name}-{before}")), before);
             let f = fake(&[answer]);
@@ -353,14 +354,15 @@ async fn only_an_unclear_failure_leaves_the_send_marked() {
             let run = Run::start(f).await;
             run.record(ID, "C1", &path, "hi", false);
             assert!(run.outcome(0).await.result.is_err());
-            assert_eq!(marked(&store), stays, "{name} {before}");
+            assert_eq!(marked(&store), stays || before, "{name} {before}");
         }
     }
 }
 
-/// An upload that fails posts nothing, nor does a send refused at once.
+/// An upload that fails posts nothing, nor does a send refused at once: neither clears the
+/// mark of an earlier run.
 #[tokio::test]
-async fn a_failure_before_the_post_clears_an_earlier_mark() {
+async fn a_failure_before_the_post_keeps_an_earlier_mark() {
     let (path, store) = kept(&temp_dir("record-mark-upload"), true);
     let f = Fake {
         fail_once: Mutex::new(["Audio clip 2025-12-20 at 14.03.22.m4a".to_string()].into()),
@@ -370,11 +372,32 @@ async fn a_failure_before_the_post_clears_an_earlier_mark() {
     run.record(ID, "C1", &path, "hi", false);
     let o = run.outcome(0).await;
     assert_eq!(failed(&o), "The upload did not go through.");
-    assert!(!marked(&store));
-    store.set_send_started(ID, true).unwrap();
+    assert!(marked(&store));
     run.record(ID, "C404", &path, "hi", false);
     assert!(run.outcome(o.seq).await.result.is_err());
-    assert!(!marked(&store));
+    assert!(marked(&store));
+}
+
+/// A retry that looks, finds nothing and is refused clears the mark its own run made. The
+/// look cannot answer for an earlier run's send, so that mark stays.
+#[tokio::test(start_paused = true)]
+async fn a_retry_that_finds_nothing_clears_only_this_runs_mark() {
+    for before in [false, true] {
+        let (path, store) = kept(&temp_dir(&format!("record-mark-look-{before}")), before);
+        let f = fake(&[Answer::Lost, Answer::Refused("not_in_channel")]);
+        let (offline, completed) = (f.offline.clone(), f.completed.clone());
+        let run = Run::start(f).await;
+        offline.store(true, Ordering::SeqCst);
+        run.record(ID, "C1", &path, "hi", false);
+        let o = run.outcome(0).await;
+        assert!(marked(&store));
+        offline.store(false, Ordering::SeqCst);
+        run.record(ID, "C1", &path, "hi", false);
+        let o = run.outcome(o.seq).await;
+        assert_eq!(failed(&o), "Slack returned an error: not_in_channel");
+        assert_eq!(completed.lock().unwrap().len(), 2);
+        assert_eq!(marked(&store), before, "{before}");
+    }
 }
 
 /// While an attempt's answer is open, a later one that fails early proves nothing.

@@ -268,6 +268,8 @@ pub(crate) struct Doubt {
     pub since: String,
     /// The text of the last such attempt.
     pub out: Outgoing,
+    /// The sidecar was marked before the first such attempt: an earlier run's send.
+    pub marked_before: bool,
 }
 
 /// How a [`crate::Command::SendRecording`] ended.
