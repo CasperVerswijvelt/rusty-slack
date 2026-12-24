@@ -55,7 +55,7 @@ pub(super) struct SearchUi {
 }
 
 /// The field's edit: one line, so a paste cannot add a line break to the query.
-fn single_line() -> TextEdit {
+pub(super) fn single_line() -> TextEdit {
     let mut edit = TextEdit::default();
     edit.set_single_line(true);
     edit

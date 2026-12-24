@@ -9,7 +9,8 @@ use super::{Command, FlushTicket, display};
 use super::{
     ac, activity, back, bookmarks, channels, closed_dms, details, dialogs, dnd, files, gifs,
     interact, later, link_open, notify, options, outgoing, pins, profile, read_marks, recording,
-    scheduled, sections, share, sidebar_filter, slash, status, unfurl, uploads, views,
+    scheduled, sections, share, side_choices, sidebar_filter, slash, status, unfurl, uploads,
+    views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -122,13 +123,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Snooze { .. } | Command::EndSnooze | Command::SetSchedule(_) => {
                 dnd::handle(&ctx, cmd)
             }
-            Command::Schedule { .. }
-            | Command::ScheduleDoc { .. }
-            | Command::LoadScheduled
-            | Command::DeleteScheduled { .. }
-            | Command::SendScheduledNow { .. }
-            | Command::Reschedule { .. }
-            | Command::EditScheduled { .. } => scheduled::handle(&ctx, cmd),
+            Command::Scheduled(cmd) => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
             Command::ShowOpenToast { text, target } => {
@@ -335,6 +330,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetSidebarShow { .. }
             | Command::SetSectionShow { .. }
             | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
+            Command::SetSideChoice(choice) => side_choices::set(&ctx, choice),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

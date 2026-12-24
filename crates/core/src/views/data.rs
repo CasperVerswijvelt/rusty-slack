@@ -1,5 +1,6 @@
 //! The data of a view, ready to draw.
 
+use super::DmList;
 use crate::media::MediaKey;
 use crate::view::{ChannelKind, MessageRow};
 use slack_api::Presence;
@@ -14,13 +15,21 @@ pub enum ActivityFilter {
     Reactions,
 }
 
+/// The tabs of the Later view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LaterTab {
+    InProgress,
+    Archived,
+    Completed,
+}
+
 /// A place to show. `Home` is the channel sidebar and the selected conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewKind {
     Home,
     Dms,
     Activity(ActivityFilter),
-    Later,
+    Later(LaterTab),
     Files,
     Unreads,
     Threads,
@@ -32,7 +41,7 @@ impl ViewKind {
     /// A list shown in place of the channel sidebar, beside the conversation (D21). The others
     /// but `Home` cover the message pane.
     pub fn is_side_list(self) -> bool {
-        matches!(self, Self::Dms | Self::Activity(_) | Self::Later)
+        matches!(self, Self::Dms | Self::Activity(_) | Self::Later(_))
     }
 }
 
@@ -60,10 +69,9 @@ pub enum ViewBody {
     None,
     Unreads(Vec<UnreadGroup>),
     Threads(ThreadList),
-    Dms(Vec<DmRow>),
+    Dms(DmList),
     Activity(crate::activity::ActivityList),
-    /// Open saved items (D7): with a due time first, soonest first, then the newest saved.
-    Later(Vec<crate::saved::SavedItem>),
+    Later(crate::saved::LaterList),
     Files(Vec<crate::files::FileItem>),
     Scheduled(crate::scheduled::ScheduledView),
 }
@@ -91,9 +99,13 @@ impl ViewData {
     }
 
     pub fn dms(&self) -> &[DmRow] {
+        self.dm_list().map_or(&[], |l| &l.rows)
+    }
+
+    pub fn dm_list(&self) -> Option<&DmList> {
         match &self.body {
-            ViewBody::Dms(d) => d,
-            _ => &[],
+            ViewBody::Dms(d) => Some(d),
+            _ => None,
         }
     }
 
@@ -104,7 +116,12 @@ impl ViewData {
         }
     }
 
+    /// The items of the shown Later tab.
     pub fn later(&self) -> Option<&[crate::saved::SavedItem]> {
+        self.later_list().map(|l| l.items.as_slice())
+    }
+
+    pub fn later_list(&self) -> Option<&crate::saved::LaterList> {
         match &self.body {
             ViewBody::Later(l) => Some(l),
             _ => None,
@@ -165,6 +182,10 @@ pub struct ThreadItem {
 pub struct DmRow {
     pub id: String,
     pub name: String,
+    /// What a search finds the row by: `name`, and every name of its people (not you).
+    pub names: Vec<String>,
+    /// The Unreads switch leaves it out ([`DmList::visible`]).
+    pub out_of_sight: bool,
     pub kind: ChannelKind,
     pub avatar: Option<MediaKey>,
     /// A group DM's people, you included; 0 for a DM.

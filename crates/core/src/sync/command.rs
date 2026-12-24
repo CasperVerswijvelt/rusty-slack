@@ -7,6 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
+use crate::sync::ScheduledCommand;
 use crate::window;
 use std::path::PathBuf;
 
@@ -275,6 +276,8 @@ pub enum Command {
     SetHideMuted {
         hide: bool,
     },
+    /// Changes a filter of the DMs or Activity list; kept on this computer.
+    SetSideChoice(crate::SideChoice),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
     /// just before it, with the divider when open. Seeing the newest message does not mark it
     /// read again until the conversation is opened again; Esc ([`Command::MarkRead`]) does.
@@ -343,8 +346,8 @@ pub enum Command {
         ts: String,
         due: Option<i64>,
     },
-    /// Marks a saved message complete: it leaves the Later list. The toast offers
-    /// [`Command::UncompleteSaved`].
+    /// Marks a saved message complete: it moves from Later's In progress tab to Completed. The
+    /// toast offers [`Command::UncompleteSaved`], which moves it back.
     CompleteSaved {
         channel: String,
         ts: String,
@@ -558,45 +561,8 @@ pub enum Command {
     /// The forward modal opened: the query starts over, so the recents show, not the last
     /// query's matches.
     OpenForward,
-    /// Schedules `text` for `post_at` (unix seconds). Rules: `sync/scheduled.rs`.
-    Schedule {
-        channel: String,
-        thread_ts: Option<String>,
-        text: String,
-        post_at: i64,
-    },
-    /// As [`Command::Schedule`] for a document: scheduled as `rich_text` blocks. The
-    /// [`ViewState::composer_cleared`] signal carries the document.
-    ScheduleDoc {
-        conversation: String,
-        thread: Option<String>,
-        doc: Doc,
-        post_at: i64,
-    },
-    /// Loads the scheduled messages (every page). Also sent by opening [`ViewKind::Scheduled`].
-    LoadScheduled,
-    /// Deletes scheduled message `id` of `channel`.
-    DeleteScheduled {
-        channel: String,
-        id: String,
-    },
-    /// Deletes scheduled message `id`, then posts its text now. A failed post puts the text
-    /// into that conversation's composer ([`ViewState::composer_restores`]) with a toast.
-    SendScheduledNow {
-        channel: String,
-        id: String,
-    },
-    /// Moves scheduled message `id` to `post_at`. Rules: `sync/scheduled.rs`.
-    Reschedule {
-        channel: String,
-        id: String,
-        post_at: i64,
-    },
-    /// Replaces the text of scheduled message `id`. Rules: `sync/scheduled.rs`.
-    EditScheduled {
-        id: String,
-        doc: Doc,
-    },
+    /// Scheduling and the Scheduled list.
+    Scheduled(ScheduledCommand),
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,

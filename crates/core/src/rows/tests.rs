@@ -420,7 +420,7 @@ fn custom_reaction_row_carries_the_image() {
 use crate::activity::{ActivityKind, Entry as FeedEntry, Feed};
 use crate::saved::new_entry;
 use crate::view::{MessageRow, build_row};
-use crate::views::{ActivityFilter, ViewKind};
+use crate::views::{ActivityFilter, LaterTab, ViewKind};
 use std::sync::Arc;
 
 const TZ: chrono_tz::Tz = chrono_tz::UTC;
@@ -443,14 +443,14 @@ fn later_model(texts: &[&str]) -> Model {
         .iter()
         .map(|r| new_entry(CH, &r.ts, 10, None))
         .collect();
-    m.views.saved.set_all(entries);
+    m.views.saved.set_all(LaterTab::InProgress, entries, false);
     for r in recs {
         m.views
             .saved
             .bodies
             .insert((r.channel.clone(), r.ts.clone()), r);
     }
-    m.views.shown = Some(ViewKind::Later);
+    m.views.shown = Some(ViewKind::Later(LaterTab::InProgress));
     m
 }
 
@@ -538,7 +538,7 @@ fn later_row_rebuilds_when_its_message_changes() {
         assert!(same(&b.message, &a.message), "{} rebuilt", b.ts);
     }
     // An entry no longer listed leaves the cache.
-    m.views.saved.set(CH, &ts, None);
+    m.views.saved.place(CH, &ts, None);
     later(&mut m);
     assert_eq!(m.views.saved.rows.len(), 2);
 }
@@ -594,7 +594,7 @@ fn cached_view_rows_match_full_rebuild() {
                 let on = rng.below(2) == 0;
                 m.views
                     .saved
-                    .set(CH, &ts, on.then(|| new_entry(CH, &ts, 10, None)));
+                    .place(CH, &ts, on.then(|| new_entry(CH, &ts, 10, None)));
             }
             _ => {}
         }
@@ -615,7 +615,7 @@ fn cached_view_rows_match_full_rebuild() {
         let want_later: Vec<_> = m
             .views
             .saved
-            .listed()
+            .listed(LaterTab::InProgress)
             .iter()
             .map(|e| m.saved_body(&e.channel, &e.ts).and_then(full))
             .collect();
@@ -629,7 +629,7 @@ fn cached_view_rows_match_full_rebuild() {
                 .map(|r| r.as_ref().map(|r| (**r).clone()))
                 .collect()
         };
-        m.views.shown = Some(ViewKind::Later);
+        m.views.shown = Some(ViewKind::Later(LaterTab::InProgress));
         let got_later = rows(later(&mut m).into_iter().map(|i| i.message).collect());
         m.views.shown = Some(ViewKind::Activity(ActivityFilter::All));
         let got_activity = rows(activity(&mut m).into_iter().map(|i| i.message).collect());

@@ -6,8 +6,9 @@ use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
 use crate::activity::{
-    ACTIVITY_PAGE, ACTIVITY_REFRESH, ACTIVITY_SETTLE, ActivityKind, Entry, kind_of,
+    ACTIVITY_PAGE, ACTIVITY_REFRESH, ACTIVITY_SETTLE, ActivityKind, Entry, PAGES_IN_A_ROW, kind_of,
 };
+use crate::model::Model;
 use crate::source::SlackSource;
 use crate::views::{ActivityFilter, ViewKind, ViewStatus};
 use slack_api::ActivityEntry;
@@ -25,35 +26,94 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
     }
 }
 
+/// One page to load.
+struct Page {
+    filter: ActivityFilter,
+    /// The feed's number of its first-page load.
+    seq: u64,
+    /// `None` for the first page, which replaces the list.
+    cursor: Option<String>,
+    /// Marks after this one may be missing in Slack's answer.
+    since: u64,
+    /// A failure changes nothing.
+    quiet: bool,
+}
+
+/// Numbers a new first page of `filter`; the older pages on their way are dropped.
+fn first_page(m: &mut Model, filter: ActivityFilter, quiet: bool) -> Page {
+    let a = &mut m.views.activity;
+    let f = a.feeds.entry(filter).or_default();
+    f.seq += 1;
+    f.loading_first = true;
+    Page {
+        filter,
+        seq: f.seq,
+        cursor: None,
+        since: a.mark_seq,
+        quiet,
+    }
+}
+
+/// The shown filter's next page, when it is wanted ([`crate::activity::Feed::take_next`]).
+fn next_page(m: &mut Model) -> Option<Page> {
+    let Some(ViewKind::Activity(filter)) = m.views.side else {
+        return None;
+    };
+    let a = &mut m.views.activity;
+    let f = a.feeds.get_mut(&filter)?;
+    let cursor = f.take_next(filter, m.side_choices, &a.hidden)?;
+    let page = Page {
+        filter,
+        seq: f.seq,
+        cursor: Some(cursor),
+        since: a.mark_seq,
+        quiet: false,
+    };
+    m.views.touch();
+    Some(page)
+}
+
 /// Loads the first page of `filter`; loaded items stay shown meanwhile.
 pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, filter: ActivityFilter) {
-    let seq = {
+    let page = {
         let mut m = ctx.model.lock().unwrap();
         let f = m.views.activity.feeds.entry(filter).or_default();
-        f.seq += 1;
         f.loading_more = false;
+        f.wanted = false;
+        f.budget = PAGES_IN_A_ROW;
         if f.entries.is_empty() {
             f.state = ViewStatus::Loading;
         }
-        f.seq
+        first_page(&mut m, filter, false)
     };
-    ctx.spawn_pending(load(ctx.clone(), filter, seq, None, false));
+    ctx.spawn_pending(load(ctx.clone(), page));
+}
+
+/// A filter of the list changed: the shown tab may need older pages.
+pub(super) fn choice_changed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let page = {
+        let mut m = ctx.model.lock().unwrap();
+        for f in m.views.activity.feeds.values_mut() {
+            f.budget = PAGES_IN_A_ROW;
+        }
+        next_page(&mut m)
+    };
+    if let Some(page) = page {
+        ctx.spawn_pending(load(ctx.clone(), page));
+    }
 }
 
 /// Once per run, after a sync: page 1 of All in the background, for the badge. A failure
 /// stays quiet.
 pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let seq = {
+    let page = {
         let mut m = ctx.model.lock().unwrap();
-        let a = &mut m.views.activity;
-        if std::mem::replace(&mut a.badge_started, true) {
+        if std::mem::replace(&mut m.views.activity.badge_started, true) {
             return;
         }
-        let f = a.feeds.entry(ActivityFilter::All).or_default();
-        f.seq += 1;
-        f.seq
+        first_page(&mut m, ActivityFilter::All, true)
     };
-    ctx.spawn_pending(load(ctx.clone(), ActivityFilter::All, seq, None, true));
+    ctx.spawn_pending(load(ctx.clone(), page));
 }
 
 /// A live event may have changed the Activity feed (#32): page 1 of All again for the badge.
@@ -87,7 +147,6 @@ async fn refresh_loop<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             // Triggers until now are in this reload.
             a.refresh_again = false;
             a.refresh_last = Some(tokio::time::Instant::now());
-            a.toggled.clear();
         }
         refresh(&ctx).await;
         let mut m = ctx.model.lock().unwrap();
@@ -102,6 +161,7 @@ async fn refresh_loop<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 /// One badge reload: page 1 of All merged into the loaded feed. A failure stays quiet.
 async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let filter = ActivityFilter::All;
+    let since = ctx.model.lock().unwrap().views.activity.mark_seq;
     let r = async {
         let page = ctx
             .source
@@ -111,20 +171,24 @@ async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         Ok::<_, SyncError>((entries, page.next_cursor))
     }
     .await;
-    let Ok((entries, next)) = r else { return };
-    {
+    let Ok((mut entries, next)) = r else { return };
+    let older = {
         let mut m = ctx.model.lock().unwrap();
         let a = &mut m.views.activity;
-        a.feeds
-            .entry(filter)
-            .or_default()
-            .refresh_first(entries, next, &a.toggled);
+        a.keep_marks(&mut entries, since);
+        let f = a.feeds.entry(filter).or_default();
+        f.refresh_first(entries, next);
         m.views.touch();
-    }
+        next_page(&mut m)
+    };
     ctx.publish();
+    if let Some(page) = older {
+        ctx.spawn_pending(load(ctx.clone(), page));
+    }
 }
 
-/// [`Command::LoadMoreActivity`]: the shown filter's next page, one at a time.
+/// [`Command::LoadMoreActivity`]: the shown filter's next page, one at a time, and more while a
+/// filter hides items. After a failed first page it reads that one again, then pages on.
 fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let next = {
         let mut m = ctx.model.lock().unwrap();
@@ -134,48 +198,62 @@ fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         let Some(f) = m.views.activity.feeds.get_mut(&filter) else {
             return;
         };
-        if f.loading_more || f.state != ViewStatus::Ready {
+        let retry = matches!(f.state, ViewStatus::Error(_));
+        let none_left = f.state != ViewStatus::Ready || f.cursor.is_none();
+        if f.loading_more || (retry && f.loading_first) || (!retry && none_left) {
             return;
         }
-        let Some(cursor) = f.cursor.clone() else {
-            return;
-        };
-        f.loading_more = true;
-        let next = (filter, f.seq, cursor);
-        m.views.touch();
-        next
+        f.budget = PAGES_IN_A_ROW;
+        f.wanted = true;
+        if retry {
+            f.state = match f.entries.is_empty() {
+                true => ViewStatus::Loading,
+                false => ViewStatus::Ready,
+            };
+            Some(first_page(&mut m, filter, false))
+        } else {
+            next_page(&mut m)
+        }
     };
     ctx.publish();
-    tokio::spawn(load(ctx.clone(), next.0, next.1, Some(next.2), false));
+    if let Some(next) = next {
+        ctx.spawn_pending(load(ctx.clone(), next));
+    }
 }
 
-/// One page of `filter`: the first (`cursor` `None`) replaces the list. `quiet`: a failure
-/// changes nothing.
-async fn load<S: SlackSource + 'static>(
-    ctx: Arc<Ctx<S>>,
-    filter: ActivityFilter,
-    seq: u64,
-    cursor: Option<String>,
-    quiet: bool,
-) {
+/// Loads `page`, then the older ones that are wanted.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, page: Page) {
+    let mut next = Some(page);
+    while let Some(page) = next {
+        next = load_page(&ctx, page).await;
+    }
+}
+
+/// Loads one page and returns the next one to load.
+async fn load_page<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, page: Page) -> Option<Page> {
+    let Page { filter, cursor, .. } = page;
     let r = async {
         let page = ctx
             .source
             .activity_feed(filter.types(), cursor.as_deref(), ACTIVITY_PAGE)
             .await?;
-        let entries = hydrate(&ctx, page.items).await?;
+        let entries = hydrate(ctx, page.items).await?;
         Ok::<_, SyncError>((entries, page.next_cursor))
     }
     .await;
-    let err = {
+    let (err, next) = {
         let mut m = ctx.model.lock().unwrap();
-        let Some(f) = m.views.activity.feeds.get_mut(&filter) else {
-            return;
-        };
-        if f.seq != seq {
-            return;
+        let a = &mut m.views.activity;
+        if a.feeds.get(&filter)?.seq != page.seq {
+            return None;
         }
+        let r = r.map(|(mut entries, next)| {
+            a.keep_marks(&mut entries, page.since);
+            (entries, next)
+        });
+        let f = a.feeds.get_mut(&filter)?;
         f.loading_more = false;
+        f.loading_first = false;
         let err = match r {
             Ok((entries, next)) => {
                 if cursor.is_none() {
@@ -186,8 +264,9 @@ async fn load<S: SlackSource + 'static>(
                 f.state = ViewStatus::Ready;
                 None
             }
-            Err(_) if quiet => None,
+            Err(_) if page.quiet => None,
             Err(e) => {
+                f.wanted = false;
                 if cursor.is_none() {
                     f.state = ViewStatus::Error(user_message(&e));
                 }
@@ -195,9 +274,14 @@ async fn load<S: SlackSource + 'static>(
             }
         };
         m.views.touch();
-        err
+        let next = match err {
+            None => next_page(&mut m),
+            Some(_) => None,
+        };
+        (err, next)
     };
-    after(&ctx, err);
+    after(ctx, err);
+    next
 }
 
 /// Entries for the feed items this view draws, with their messages and the people they
@@ -256,30 +340,24 @@ async fn hydrate<S: SlackSource + 'static>(
         .collect())
 }
 
-/// Sets `key` to `read` at once; returns its mark entry and whether it was unread before,
-/// `None` when no feed has it or it already is.
+/// Sets `key` to `read` at once; returns its mark entry, `None` when no feed has it or it
+/// already is. The entry must go to [`send`].
 fn set_read<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     key: &str,
     read: bool,
-) -> Option<(ActivityEntry, bool)> {
+) -> Option<ActivityEntry> {
     let mut m = ctx.model.lock().unwrap();
-    let a = &mut m.views.activity;
-    let entry = a.entry(key)?.item.entry();
-    let before = a.set_unread(key, !read)?;
-    if before == !read {
-        return None;
-    }
+    let entry = m.views.activity.mark(key, !read)?;
     m.views.touch();
-    Some((entry, before))
+    Some(entry)
 }
 
-/// Sends a mark; a failure puts back `before` (and shows `key` again when `unhide`).
+/// Sends a mark; a failure puts the state before back (and shows `key` again when `unhide`).
 fn send<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     entry: ActivityEntry,
     read: bool,
-    before: bool,
     unhide: bool,
 ) {
     let ctx = ctx.clone();
@@ -288,15 +366,20 @@ fn send<S: SlackSource + 'static>(
             .source
             .activity_mark(std::slice::from_ref(&entry), read)
             .await;
-        let Err(e) = r else { return };
         {
             let mut m = ctx.model.lock().unwrap();
-            m.views.activity.set_unread(&entry.key, before);
+            // It was the other state before.
+            let undo = r.is_err().then_some(read);
+            m.views.activity.marked(&entry.key, undo);
+            if undo.is_none() {
+                return;
+            }
             if unhide {
                 m.views.activity.hidden.remove(&entry.key);
             }
             m.views.touch();
         }
+        let Err(e) = r else { return };
         let text = if read {
             "Could not mark as read."
         } else {
@@ -310,8 +393,8 @@ fn send<S: SlackSource + 'static>(
 fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, read: bool) {
     let changed = set_read(ctx, &key, read);
     ctx.publish();
-    if let Some((entry, before)) = changed {
-        send(ctx, entry, read, before, false);
+    if let Some(entry) = changed {
+        send(ctx, entry, read, false);
     }
 }
 
@@ -325,8 +408,8 @@ fn clear<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String) {
         }
     }
     ctx.publish();
-    if let Some((entry, before)) = changed {
-        send(ctx, entry, true, before, true);
+    if let Some(entry) = changed {
+        send(ctx, entry, true, true);
     }
 }
 
@@ -337,21 +420,19 @@ fn open_item<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String) {
         let m = ctx.model.lock().unwrap();
         m.views.activity.entry(&key).and_then(|e| {
             let i = &e.item;
-            let ts =
-                i.ts.clone()
-                    .or_else(|| e.msg.as_ref().map(|m| m.ts.clone()))?;
+            let (channel, ts) = e.place()?;
             let thread_ts = i
                 .thread_ts
                 .clone()
                 .or_else(|| e.msg.as_ref().and_then(|m| m.thread_ts.clone()));
-            Some((e.kind, i.channel.clone()?, ts, thread_ts))
+            Some((e.kind, channel.to_string(), ts.to_string(), thread_ts))
         })
     };
     let Some((kind, channel, ts, thread_ts)) = target else {
         return;
     };
-    if let Some((entry, before)) = set_read(ctx, &key, true) {
-        send(ctx, entry, true, before, false);
+    if let Some(entry) = set_read(ctx, &key, true) {
+        send(ctx, entry, true, false);
     }
     match (kind, thread_ts) {
         (ActivityKind::Thread, Some(root)) => {

@@ -22,8 +22,8 @@ use crate::ui::{
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, EditOutcome, EditStatus, ScheduledRow, THREAD_UNKNOWN, ViewData, ViewKind,
-    ViewStatus, initial,
+    Command, Doc, EditOutcome, EditStatus, ScheduledCommand, ScheduledRow, THREAD_UNKNOWN,
+    ViewData, ViewKind, ViewStatus, initial,
 };
 use std::time::Duration;
 
@@ -160,10 +160,10 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
                 on.then(|| {
                     let (c, i) = (c.clone(), i.clone());
                     move |s: &mut State, _: &mut Tx| {
-                        s.command(Command::SendScheduledNow {
+                        s.command(Command::Scheduled(ScheduledCommand::SendScheduledNow {
                             channel: c.clone(),
                             id: i.clone(),
-                        })
+                        }))
                     }
                 }),
             ),
@@ -325,7 +325,10 @@ impl State {
         }
         e.saving = Some(shown);
         let (id, doc) = (e.id.clone(), doc.with_code_attrs_of(&e.source));
-        self.command(Command::EditScheduled { id, doc });
+        self.command(Command::Scheduled(ScheduledCommand::EditScheduled {
+            id,
+            doc,
+        }));
     }
 
     pub(in crate::ui) fn cancel_scheduled_edit(&mut self) {
@@ -415,10 +418,10 @@ impl State {
                 {
                     let (c, id) = (c.clone(), id.clone());
                     move |s, _| {
-                        s.command(Command::SendScheduledNow {
+                        s.command(Command::Scheduled(ScheduledCommand::SendScheduledNow {
                             channel: c.clone(),
                             id: id.clone(),
-                        })
+                        }))
                     }
                 },
             ),
@@ -464,7 +467,10 @@ impl State {
 
     pub(in crate::ui) fn scheduled_delete_confirmed(&mut self) {
         if let Some((channel, id)) = self.confirm_scheduled.take() {
-            self.command(Command::DeleteScheduled { channel, id });
+            self.command(Command::Scheduled(ScheduledCommand::DeleteScheduled {
+                channel,
+                id,
+            }));
         }
     }
 

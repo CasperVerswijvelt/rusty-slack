@@ -2,11 +2,12 @@
 
 use super::state::{BuildKey, DmKey};
 use super::{
-    DmRow, Group, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS, UnreadGroup, ViewBody, ViewData,
-    ViewKind, ViewStatus,
+    DmList, DmRow, Group, LaterTab, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS, UnreadGroup,
+    ViewBody, ViewData, ViewKind, ViewStatus,
 };
 use crate::display::HourClock;
 use crate::model::{Model, Names};
+use crate::mrkdwn::NameLookup;
 use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
 use crate::rows::{Messages, RowKey};
@@ -143,7 +144,7 @@ impl Model {
                 plain: 0,
             },
             TopItem {
-                kind: ViewKind::Later,
+                kind: ViewKind::Later(LaterTab::InProgress),
                 title: "Later".into(),
                 bold: false,
                 count: 0,
@@ -236,6 +237,10 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             dms,
+            open: (kind == ViewKind::Dms && self.side_choices.dms_unreads)
+                .then(|| self.selected.clone())
+                .flatten(),
+            choices: self.side_choices,
             minute: if kind.is_side_list() || kind == ViewKind::Scheduled {
                 now / 60
             } else {
@@ -305,9 +310,9 @@ impl Model {
                 self.activity_state(f),
                 ViewBody::Activity(self.activity_rows(f, now, tz)),
             ),
-            ViewKind::Later => (
-                self.views.saved.state.clone(),
-                ViewBody::Later(self.later_rows(now, tz)),
+            ViewKind::Later(tab) => (
+                self.views.saved.tab(tab).state.clone(),
+                ViewBody::Later(self.later_rows(tab, now, tz)),
             ),
             ViewKind::Files => (
                 self.views.files.state.clone(),
@@ -438,7 +443,7 @@ impl Model {
         }
     }
 
-    fn dm_rows(&self, now: i64, tz: chrono_tz::Tz) -> Vec<DmRow> {
+    fn dm_rows(&self, now: i64, tz: chrono_tz::Tz) -> DmList {
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -447,7 +452,9 @@ impl Model {
             self.display,
         );
         let me = self.self_id.as_deref();
-        self.dm_list()
+        let unreads = self.side_choices.dms_unreads;
+        let rows = self
+            .dm_list()
             .into_iter()
             .map(|c| {
                 let row = channel_row(c, &names);
@@ -462,8 +469,17 @@ impl Model {
                             false => text,
                         }
                     });
+                let mut known = vec![row.name.clone()];
+                for id in c.dm_peer.iter().chain(&c.mpim_members) {
+                    known.extend(names.user(id));
+                    known.extend(names.aliases(id));
+                }
                 DmRow {
                     id: c.id.clone(),
+                    names: known,
+                    out_of_sight: unreads
+                        && !self.draws_unread(c)
+                        && self.selected.as_deref() != Some(&c.id),
                     name: row.name,
                     kind: row.kind,
                     avatar: row.avatar,
@@ -478,7 +494,8 @@ impl Model {
                     latest_ts: c.latest_ts.clone(),
                 }
             })
-            .collect()
+            .collect();
+        DmList { rows, unreads }
     }
 }
 

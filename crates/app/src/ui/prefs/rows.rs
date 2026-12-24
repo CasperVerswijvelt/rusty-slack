@@ -1,10 +1,8 @@
 //! The rows the sections share: a radio choice, an on and off switch and a text field.
 
 use super::{FIELD_H, FONT};
-use crate::ui::{State, clickable::clickable, theme::*};
-use rune::{
-    Color, El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, Tx, el, row, spacer, text,
-};
+use crate::ui::{State, clickable::clickable, switch, theme::*};
+use rune::{Color, El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, Tx, el, row, text};
 
 const ROW_H: f32 = 32.0;
 const RADIO: f32 = 18.0;
@@ -49,22 +47,8 @@ pub(super) fn switch_row<M>(
     action: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
-    let knob = el()
-        .size(SWITCH_H - 4.0, SWITCH_H - 4.0)
-        .radius(SWITCH_H / 2.0 - 2.0)
-        .fill(Color::WHITE);
-    let track = row()
-        .w(SWITCH_W)
-        .h(SWITCH_H)
-        .px(2.0)
-        .radius(SWITCH_H / 2.0)
-        .center_y()
-        .fill(if on { t.accent_blue } else { t.checkbox_border });
-    let track = if on {
-        track.child(spacer()).child(knob)
-    } else {
-        track.child(knob).child(spacer())
-    };
+    let fill = if on { t.accent_blue } else { t.checkbox_border };
+    let track = switch::track(key, on, (SWITCH_W, SWITCH_H), fill);
     choice(key, "switch", label, on, track, action, t).press_on_return()
 }
 

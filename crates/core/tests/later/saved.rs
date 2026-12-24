@@ -50,7 +50,7 @@ async fn later_opened_during_a_save_keeps_the_item() {
             channel: "C1".into(),
             ts: T1.into(),
         });
-        r.send(Command::OpenView(ViewKind::Later));
+        r.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
         // A reread waits for the same write.
         r.event(Event::SavedChanged);
         tokio::time::sleep(JOIN * 2).await;
@@ -74,7 +74,7 @@ async fn load_crossed_by_a_save_is_read_again() {
     r.open_general().await;
     r.s.hold_list.store(true, Ordering::SeqCst);
     r.s.hold_writes.store(true, Ordering::SeqCst);
-    r.send(Command::OpenView(ViewKind::Later));
+    r.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
     r.settle().await;
     r.send(Command::SaveMessage {
         channel: "C1".into(),
@@ -161,7 +161,7 @@ async fn unsave_clears_row() {
     });
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(row_saved(&v, T1), Some(true));
-    r.send(Command::OpenView(ViewKind::Later));
+    r.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
     r.until(|v| later_ts(v) == [T1]).await;
 }
 
@@ -358,6 +358,6 @@ async fn failed_first_load_is_not_the_lists_arrival() {
     r.until(|v| v.saved_loaded).await;
     assert!(!r.core.view().saved_arrived);
     r.s.fail_list.store(false, Ordering::SeqCst);
-    r.send(Command::OpenView(ViewKind::Later));
+    r.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
     r.until(|v| v.saved_arrived).await;
 }

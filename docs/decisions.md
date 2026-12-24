@@ -81,7 +81,11 @@
 - 2026-12-24 · Themes are saved on this computer only, one for all workspaces unless switched to one each · Slack's account prefs for them are not used
 - 2026-12-24 · A custom theme's navigation colour feeds the frame (or the sidebar), selected the selected row, presence the rail and sidebar dots, badge the count pills; picked colours are drawn exactly and only text is corrected for contrast · the user sees the result live and decides
 - 2026-12-24 · Video is captured by our own `slack-camera` crate over AVFoundation, with a swappable backend · no suitable library in Rune; an `AVAssetWriter` backend can replace the movie file output if it measures badly
-- 2026-12-24 · Video clips are `.mov` (H.264 and AAC, 720p) sent as ordinary files · what AVFoundation writes without a remux; the official clip format is later (#131)
+- 2026-12-24 · Video clips are `.mov` (H.264 and AAC, 720p) sent as ordinary files · what AVFoundation writes without a remux; the official clip format is later (#106)
 - 2026-12-24 · Video recording is off on real accounts until checked on a real camera, behind `VIDEO_CLIPS_AVAILABLE`; the demo has it · nobody has seen it on hardware
+- 2026-12-24 · In Activity, the row a key put the cursor on stays in sight when it stops matching a filter, until the cursor leaves it · R then keeps its place, and the keys never act on a row that is not there
+- 2026-12-24 · The Unreads switches of DMs and Activity and the kinds menu are saved on this computer per workspace; the DM search and the Later tab are not saved · as the sidebar filters
+- 2026-12-24 · Activity's Unreads switch and kinds menu filter the loaded items and load older pages; no new parameter is sent · `unread_only` is unverified
+- 2026-12-24 · Later's tabs read `saved.list` with the public filters; archiving and moving out of Archived show disabled and send nothing · their request is unknown
 - 2026-12-24 · Search results have sort and filter controls, one person or place per chip; the query text is the only store for filters; dated file orders use the documented `search.files`, Most relevant stays on `search.modules` · a chip and typed text cannot disagree, and a sort `search.modules` ignores would show a false order
 - 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant, while they still have those names · it must not switch to another person with the same name

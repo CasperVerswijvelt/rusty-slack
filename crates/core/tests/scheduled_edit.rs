@@ -40,10 +40,10 @@ fn edit_status(v: &ViewState) -> Option<(String, u64, EditOutcome)> {
 }
 
 fn edit(id: &str, text: &str) -> Command {
-    Command::EditScheduled {
+    Command::Scheduled(ScheduledCommand::EditScheduled {
         id: id.into(),
         doc: Doc::from_mrkdwn(text),
-    }
+    })
 }
 
 /// A core with one top-level scheduled message `Qold` in C1, the Scheduled view open.
@@ -127,12 +127,12 @@ async fn scheduled_edit_known_top_level_still_works() {
 async fn edit_scheduled_replaces_message() {
     let r = start(Shared::plain()).await;
     r.send(Command::OpenView(ViewKind::Scheduled));
-    r.send(Command::Schedule {
+    r.send(Command::Scheduled(ScheduledCommand::Schedule {
         channel: "C1".into(),
         thread_ts: Some(THREAD.into()),
         text: "first".into(),
         post_at: tomorrow_nine(),
-    });
+    }));
     let v = r.until(|v| rows(v).len() == 1).await;
     let old = rows(&v)[0].clone();
     assert!(old.editable, "scheduled here: its thread is known");
@@ -176,15 +176,15 @@ async fn edit_scheduled_replaces_message() {
             .any(|s| matches!(s, Span::Text { text, style } if text == "take" && style.bold))
     );
     // A reload keeps it, and its thread stays for a later change.
-    r.send(Command::LoadScheduled);
+    r.send(Command::Scheduled(ScheduledCommand::LoadScheduled));
     r.settle().await;
     let v = r.core.view();
     assert_eq!(rows(&v)[0].id, "Qblocks1");
-    r.send(Command::Reschedule {
+    r.send(Command::Scheduled(ScheduledCommand::Reschedule {
         channel: "C1".into(),
         id: "Qblocks1".into(),
         post_at: tomorrow_nine() + 3600,
-    });
+    }));
     r.until(|v| {
         v.toast
             .as_ref()
@@ -259,7 +259,7 @@ async fn edit_scheduled_delete_failure_keeps_both_and_errors() {
         ids
     };
     assert_eq!(ids(&v), ["Qblocks1", "Qold"]);
-    r.send(Command::LoadScheduled);
+    r.send(Command::Scheduled(ScheduledCommand::LoadScheduled));
     r.settle().await;
     assert_eq!(ids(&r.core.view()), ["Qblocks1", "Qold"]);
 }

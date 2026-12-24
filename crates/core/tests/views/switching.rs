@@ -14,7 +14,7 @@ async fn open_view_and_home_restores_conversation() {
     assert!(v.search.is_none(), "a view closes the search");
     assert_eq!(v.selected.as_deref(), Some("C1"));
     // A view the source cannot load shows its error.
-    r.show_side(ViewKind::Later).await;
+    r.show_side(ViewKind::Later(LaterTab::InProgress)).await;
     r.until(|v| {
         v.side
             .as_ref()
@@ -104,7 +104,7 @@ async fn view_switch_records_history() {
         [
             NavTarget::View(ViewKind::Unreads),
             NavTarget::View(ViewKind::Threads),
-            NavTarget::View(ViewKind::Later)
+            NavTarget::View(ViewKind::Later(LaterTab::InProgress))
         ]
     );
 }
@@ -121,7 +121,7 @@ async fn top_items_bold_from_counts() {
         [
             (ViewKind::Unreads, true),
             (ViewKind::Threads, true),
-            (ViewKind::Later, false)
+            (ViewKind::Later(LaterTab::InProgress), false)
         ]
     );
     assert_eq!(v.top_items[1].count, 1);

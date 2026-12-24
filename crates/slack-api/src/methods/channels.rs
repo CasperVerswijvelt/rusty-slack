@@ -4,13 +4,15 @@ use serde::Deserialize;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::types::{ChannelInfo, ChannelsPage, FilesPage, SavedItem, SavedPage, SavedUpdate};
+use crate::types::{
+    ChannelInfo, ChannelsPage, FilesPage, SavedFilter, SavedItem, SavedPage, SavedUpdate,
+};
 
 impl Client {
     /// One page of `saved.list`. Pass the previous page's `next_cursor`.
-    pub async fn saved_list(&self, cursor: Option<&str>) -> Result<SavedPage> {
+    pub async fn saved_list(&self, filter: SavedFilter, cursor: Option<&str>) -> Result<SavedPage> {
         let mut params = vec![
-            ("filter", "saved"),
+            ("filter", filter.param()),
             ("limit", "50"),
             ("include_tombstones", "true"),
         ];

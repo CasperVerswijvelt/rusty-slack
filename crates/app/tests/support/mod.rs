@@ -178,6 +178,22 @@ pub fn hover(rt: &mut Runtime<State>, k: &str) {
     rt.frame(1.0 / 60.0);
 }
 
+/// A press and release on the middle of element `k`, and one frame.
+pub fn click(rt: &mut Runtime<State>, k: &str) {
+    let r = info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(folds::FRAME);
+}
+
+/// The pointer in the message area, off the side column.
+pub fn pointer_away(rt: &mut Runtime<State>) {
+    rt.pointer_move(700.0, 400.0);
+    step(rt, folds::FRAME);
+}
+
 /// The open conversation's id.
 pub fn channel(rt: &Runtime<State>) -> String {
     rt.state.view_state().selected.clone().unwrap()

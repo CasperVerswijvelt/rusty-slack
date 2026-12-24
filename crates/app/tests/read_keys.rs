@@ -300,3 +300,30 @@ fn cmd_j_without_divider_does_nothing() {
     assert!(rt.state.sent_commands().is_empty());
     assert_eq!(info(&rt, "message-list").map(|e| e.visible), before);
 }
+
+#[test]
+fn esc_in_the_empty_dm_search_only_leaves_the_field() {
+    let mut rt = demo_runtime_keys();
+    let mods = Mods {
+        cmd: true,
+        shift: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Command('k'), mods);
+    wait(&mut rt, "dms", |s| {
+        let side = s.view_state().side.as_ref();
+        side.is_some_and(|d| !d.dms().is_empty())
+    });
+    support::click(&mut rt, "dm-find");
+    settle(&mut rt);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("dm-find"));
+    rt.state.record_commands();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    let read = |c: &Command| matches!(c, Command::MarkRead { .. });
+    assert!(!rt.state.sent_commands().iter().any(read));
+    assert_ne!(support::focused_key(&rt).as_deref(), Some("dm-find"));
+    // Outside the field Esc is the conversation's again.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.state.sent_commands().iter().any(read));
+}

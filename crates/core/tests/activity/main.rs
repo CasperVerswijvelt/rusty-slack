@@ -38,6 +38,8 @@ struct Shared {
     feeds: Mutex<Vec<(String, Option<String>, u32)>>,
     /// The ids of `messages_list` calls.
     lists: Mutex<Vec<Ids>>,
+    /// While set, `activity_mark` waits here before Slack has it.
+    mark_gate: Mutex<Option<Arc<Semaphore>>>,
     /// `activity_mark` calls.
     marks: Mutex<Vec<(Vec<ActivityEntry>, bool)>>,
     fail_mark: AtomicBool,
@@ -49,6 +51,8 @@ struct Shared {
     fail_list: AtomicBool,
     /// While set, a feed call takes its page, says so on `feed_entered`, then waits here.
     feed_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// Pages in place of the usual ones, with cursors `p1`, `p2` and on.
+    pages: Vec<Vec<ApiItem>>,
     feed_entered: Notify,
 }
 
@@ -309,7 +313,14 @@ impl SlackSource for Fake {
             });
         }
         let read = self.s.read.lock().unwrap().clone();
-        let (mut items, next_cursor) = feed_items(cursor);
+        let (mut items, next_cursor) = match self.s.pages.len() {
+            0 => feed_items(cursor),
+            count => {
+                let at = cursor.map_or(0, |c| c[1..].parse::<usize>().unwrap());
+                let next = (at + 1 < count).then(|| format!("p{}", at + 1));
+                (self.s.pages[at].clone(), next)
+            }
+        };
         if cursor.is_none() {
             items.splice(0..0, self.s.extra.lock().unwrap().iter().cloned());
         }
@@ -330,6 +341,10 @@ impl SlackSource for Fake {
     }
     async fn activity_mark(&self, entries: &[ActivityEntry], read: bool) -> slack_api::Result<()> {
         self.s.marks.lock().unwrap().push((entries.to_vec(), read));
+        let gate = self.s.mark_gate.lock().unwrap().clone();
+        if let Some(gate) = gate {
+            gate.acquire().await.unwrap().forget();
+        }
         if self.s.fail_mark.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
@@ -464,5 +479,6 @@ async fn start() -> Run {
     start_with(Shared::default()).await
 }
 
+mod filters;
 mod items;
 mod live;

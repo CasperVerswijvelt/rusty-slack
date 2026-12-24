@@ -3,7 +3,7 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
-use super::{State, activity, dms, later, retry_button};
+use super::{State, activity, dms, later, retry_button, side_controls};
 use crate::ui::empty;
 use crate::ui::{clickable::clickable, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
@@ -13,37 +13,58 @@ use slack_core::{ViewKind, ViewStatus};
 pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let data = s.view.side.as_ref()?;
     let (slug, title, (id, body)) = match data.kind {
-        ViewKind::Dms => ("dms", "Direct messages", dms::body(data, t)),
-        ViewKind::Activity(_) => ("activity", "Activity", activity::body(data, t)),
-        ViewKind::Later => ("later", "Later", later::body(data, t)),
+        ViewKind::Dms => ("dms", "Direct messages", dms::body(s, data, t)),
+        ViewKind::Activity(_) => ("activity", "Activity", activity::body(s, data, t)),
+        ViewKind::Later(tab) => ("later", "Later", later::body(data, tab, t)),
         _ => return None,
     };
-    let tabs = match data.kind {
+    // Under the header: the DMs search field, or the tabs of Activity and Later.
+    let under = match data.kind {
+        ViewKind::Dms => Some(side_controls::find_field(s, t)),
         ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
+        ViewKind::Later(tab) => Some(later::tabs(tab, t)),
         _ => None,
     };
+    // A failed load over items kept from before: the list stays, under what went wrong.
+    let kept = data.activity().is_some_and(|l| !l.items.is_empty());
+    let failed = match &data.state {
+        ViewStatus::Error(msg) if kept => Some(failed(msg, data.kind, t).pb(SEARCH_HEADER_GAP)),
+        _ => None,
+    };
+    // In a narrow column the controls take a line of their own, so the title is not cut.
+    let controls = row()
+        .grow(1.0)
+        .h(WORKSPACE_HEADER_H)
+        .center_y()
+        .child(spacer())
+        .children(side_controls::header(s, data, t))
+        .child(crate::ui::sidebar::compose_button(t));
     let header = row()
         .key("side-header")
         .w_full()
-        .h(WORKSPACE_HEADER_H)
-        .center_y()
+        .flex_wrap()
         .pl(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
         .pr(COMPOSE_PAD_R)
         .child(
-            text(title)
-                .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
-                .color(t.sidebar_text_unread)
-                .truncate(),
+            row().min_w(0.0).h(WORKSPACE_HEADER_H).center_y().child(
+                text(title)
+                    .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
+                    .color(t.sidebar_text_unread)
+                    .truncate()
+                    .min_w(0.0)
+                    .shrink(),
+            ),
         )
-        .child(spacer())
-        .child(crate::ui::sidebar::compose_button(t));
+        .child(controls);
     let content = col()
         .w_full()
         .h_full()
         .fill(t.sidebar_bg)
         .px(SIDEBAR_MARGIN)
+        .on_hover_change(State::side_pointer)
         .child(header)
-        .children(tabs)
+        .children(under)
+        .children(failed)
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -55,6 +76,66 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
             .w_full()
             .h_full(),
     )
+}
+
+/// The tabs `(slug, label, view)` of list `list` under its header, compact to fit the card: the
+/// shown one is underlined and bold.
+pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind, t: &Theme) -> El {
+    let cells = tabs.iter().map(|&(slug, label, kind)| {
+        let selected = kind == shown;
+        let ink = if selected {
+            t.sidebar_text_unread
+        } else {
+            t.sidebar_text
+        };
+        let tab = col()
+            .key(format!("{list}-tab-{slug}"))
+            .role("tab")
+            .label(label)
+            .a11y_selected(selected)
+            .h(SIDE_TABS_H)
+            .px(SIDE_TAB_PAD_X)
+            .items_center()
+            .child(
+                row().grow(1.0).center().child(
+                    text(label)
+                        .font(TextStyle::new(
+                            SIDE_TAB_FONT,
+                            if selected { 700.0 } else { 400.0 },
+                        ))
+                        .color(ink),
+                ),
+            )
+            .child(el().w_full().h(SIDE_TAB_UNDERLINE).fill(if selected {
+                t.sidebar_text_unread
+            } else {
+                Color::TRANSPARENT
+            }));
+        // The shown tab is the current place: nothing to press, and not dimmed like a disabled
+        // control (as the rail's selected item).
+        if selected {
+            return tab;
+        }
+        let open = move |s: &mut State| s.open_view(kind);
+        clickable(tab, t.hover_sidebar, Some(open)).press_on_return()
+    });
+    col()
+        .w_full()
+        .child(
+            row()
+                .key(format!("{list}-tabs"))
+                .w_full()
+                // Tabs that do not fit go to the next line.
+                .flex_wrap()
+                .px(SIDE_ROW_PAD_X - SIDE_TAB_PAD_X)
+                .children(cells),
+        )
+        .child(
+            el().w_full()
+                .h(HAIRLINE)
+                .fill(t.sidebar_text)
+                .opacity(SIDEBAR_RULE_OPACITY),
+        )
 }
 
 /// One row of a side list: the face, then the title and the time, an optional line under them,
@@ -178,6 +259,11 @@ pub(super) fn scroll(key: &'static str) -> El {
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {
             s.side_ui.at_end = at;
+            // After a failed load, coming back to the end asks again.
+            let side = s.view.side.as_ref();
+            if !at && side.is_some_and(|d| matches!(d.state, ViewStatus::Error(_))) {
+                s.side_ui.asked = None;
+            }
             s.activity_page_if_needed();
             false
         })
@@ -191,14 +277,7 @@ pub(super) fn not_listed(
     t: &Theme,
 ) -> (&'static str, El) {
     match state {
-        Some(ViewStatus::Error(msg)) => (
-            "error",
-            empty::block("side-error")
-                .px(SIDE_ROW_PAD_X)
-                .gap(SEARCH_HEADER_GAP)
-                .child(copy(msg, t))
-                .child(retry_button("side-retry".into(), kind, t)),
-        ),
+        Some(ViewStatus::Error(msg)) => ("error", failed(msg, kind, t).grow(1.0).center()),
         Some(_) => ("loading", loading(t)),
         None => (
             "empty",
@@ -209,12 +288,25 @@ pub(super) fn not_listed(
     }
 }
 
+/// What went wrong, and Try again.
+fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
+    col()
+        .key("side-error")
+        .w_full()
+        .min_w(0.0)
+        .items_center()
+        .px(SIDE_ROW_PAD_X)
+        .gap(SEARCH_HEADER_GAP)
+        .child(copy(msg, t))
+        .child(retry_button("side-retry".into(), kind, t).press_on_return())
+}
+
 fn copy(line: &str, t: &Theme) -> El {
     empty::line(line, TextStyle::new(SIDEBAR_FONT, 400.0), t.sidebar_text)
 }
 
 /// Row-shaped placeholders while the first page loads.
-fn loading(t: &Theme) -> El {
+pub(super) fn loading(t: &Theme) -> El {
     let bar = |w: f32| {
         el().w(w)
             .h(z(8.0))

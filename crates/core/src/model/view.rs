@@ -1,6 +1,7 @@
 //! `Model` methods: view.
 
 use super::*;
+use crate::views::LaterTab;
 
 impl Model {
     /// The view. Builds only the message rows that changed since the last call.
@@ -322,8 +323,8 @@ impl Model {
                 .as_deref()
                 .and_then(|c| self.details.facts.get(c))
                 .and_then(|f| f.created),
-            saved_loaded: self.views.saved.loaded,
-            saved_arrived: self.views.saved.arrived,
+            saved_loaded: self.views.saved.tab(LaterTab::InProgress).loaded,
+            saved_arrived: self.views.saved.tab(LaterTab::InProgress).arrived,
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),

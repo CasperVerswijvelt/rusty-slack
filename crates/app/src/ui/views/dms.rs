@@ -2,19 +2,26 @@
 //! first. A click opens the conversation beside it; its row shows selected. The list is virtual.
 
 use super::side::{self, Line};
+use super::side_controls;
+use super::side_hold::{DMS, fold_key};
 use super::{State, count_pill, not_ready};
 use crate::ui::{avatar, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el, text};
-use slack_core::{ChannelKind, Command, DmRow, ViewData, ViewKind, initial};
+use slack_core::{ChannelKind, Command, DmList, DmRow, SideEmpty, ViewData, ViewKind, initial};
 use std::borrow::Cow;
 
 /// The list and its id: another id fades through.
-pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
-    let dms = data.dms();
-    if dms.is_empty() {
+pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
+    let Some(list) = data.dm_list().filter(|l| !l.rows.is_empty()) else {
         let state = not_ready(data);
         return side::not_listed(state, "No direct messages yet", ViewKind::Dms, t);
+    };
+    let visible = s.side_drawn(DMS, |keep| list.visible(&s.dm_query.text, keep));
+    if let Some(why) = visible.empty {
+        return ("list", nothing(s, list, why, t));
     }
+    let shown: std::rc::Rc<[usize]> = visible.rows.into();
+    let keys = shown.clone();
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -26,22 +33,39 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
         .virtual_rows(
-            dms.len(),
+            shown.len(),
             SIDE_ROW_H,
-            |s: &State, i| {
-                let key = s
-                    .view_state()
-                    .side
-                    .as_ref()
-                    .and_then(|d| d.dms().get(i).map(|r| format!("dm-row-{}", r.id)));
+            move |s: &State, n| {
+                let key = keys
+                    .get(n)
+                    .and_then(|&i| Some(fold_key(DMS, &dm(s, i)?.id)));
                 Cow::Owned(key.unwrap_or_default())
             },
-            move |s: &State, i| match s.view_state().side.as_ref().and_then(|d| d.dms().get(i)) {
-                Some(r) => line(s, r, &t),
+            move |s: &State, n| match shown.get(n).and_then(|&i| dm(s, i)) {
+                Some(r) => s.side_fold(DMS, &r.id, r.out_of_sight, line(s, r, &t)),
                 None => el(),
             },
         );
     ("list", side::scroll("side-list").child(rows))
+}
+
+/// No row to draw: the query first, else the Unreads switch.
+fn nothing(s: &State, list: &DmList, why: SideEmpty, t: &Theme) -> El {
+    if why == SideEmpty::Query {
+        let query = s.dm_query.text.trim();
+        let unread = if list.unreads { "unread " } else { "" };
+        let line = format!("No {unread}DMs match \u{201c}{query}\u{201d}");
+        let clear = |s: &mut State| s.clear_dm_query();
+        return side_controls::filtered(line, "Clear search", clear, None, t);
+    }
+    let all = |s: &mut State| s.set_side_unreads(true, false);
+    let line = "No unread messages".to_string();
+    side_controls::filtered(line, "Show all messages", all, None, t)
+}
+
+/// Row `i` of the shown DMs list.
+fn dm(s: &State, i: usize) -> Option<&DmRow> {
+    s.view_state().side.as_ref()?.dms().get(i)
 }
 
 /// Avatar with its presence dot, the name and the time, then the last message. Bold when unread.

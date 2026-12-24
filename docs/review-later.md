@@ -179,7 +179,7 @@ D21 is under "DMs and Activity views (T10)" below.
 
 ### Later and Files (T6b)
 
-- Phase 5 · Later lists open items only; a completed item leaves the list and its row stops showing Saved · alt: a Completed tab · cost: one filter and a tab.
+- Phase 5 · Later lists open items only; a completed item leaves the list and its row stops showing Saved · alt: a Completed tab · cost: one filter and a tab. Superseded 2026-12-24: Later has In progress, Archived and Completed tabs.
 - Phase 5 · The saved set loads after the first sync and again on each Later open (10 pages of 50 at most); a list answer that crosses a local write is dropped and read again (#77), at once while no list has loaded yet, else within about a minute; a star list answer that crosses a local write or a live section event is dropped and read again within about a minute · alt: merge it · cost: a change made elsewhere can show up to a minute late.
 - Phase 5 · Live `saved_*` and `star_*` events (shape unconfirmed) only trigger a reread of the list, at most one a minute (#77) · alt: apply the event's fields · cost: a wrong shape clears reminders set elsewhere.
 - Phase 5 · Remind me on an unsaved message saves it with the time; Save on a completed item reopens it (`saved.update` uncompleted) · alt: refuse both · cost: none.

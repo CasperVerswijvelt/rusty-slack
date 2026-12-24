@@ -6,9 +6,9 @@ use slack_api::{
     BlockSuggestions, Bookmark, ChannelInfo, ChannelsPage, CommandReply, CompletedUpload,
     ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage, FilesShare, Gif,
     HistoryPage, Media, MediaError, Message, NotifyTarget, OptionGroup, PeoplePage, PinnedItem,
-    PostedMessage, Result, RichTextBlock, SavedItem, SavedPage, SavedUpdate, ScheduledMessage,
-    SearchPage, SearchSort, SectionsPage, SlashCommand, StarsPage, ThreadsView, UploadSlot, User,
-    UserBoot, UserGroup,
+    PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem, SavedPage, SavedUpdate,
+    ScheduledMessage, SearchPage, SearchSort, SectionsPage, SlashCommand, StarsPage, ThreadsView,
+    UploadSlot, User, UserBoot, UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -258,8 +258,12 @@ pub trait SlackSource: Send + Sync {
     ) -> impl Future<Output = Result<HashMap<String, Vec<Message>>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `saved.list`: one page of saved items, after `cursor`.
-    fn saved_list(&self, _cursor: Option<&str>) -> impl Future<Output = Result<SavedPage>> + Send {
+    /// `saved.list`: one page of the items of `filter`, after `cursor`.
+    fn saved_list(
+        &self,
+        _filter: SavedFilter,
+        _cursor: Option<&str>,
+    ) -> impl Future<Output = Result<SavedPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `saved.add`, with a reminder time (unix seconds).

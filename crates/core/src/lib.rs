@@ -110,6 +110,8 @@ pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
+#[cfg(feature = "test-support")]
+pub use demo::set_older_activity as set_demo_older_activity;
 pub use demo::video as demo_video;
 pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
@@ -163,7 +165,7 @@ pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
     FieldRow, ForwardCard, IconLabel, Picture,
 };
-pub use saved::SavedItem;
+pub use saved::{LaterList, SavedItem};
 pub use schedule::{
     Purpose, ScheduleOption, check_custom_now, custom_default, custom_default_now, date_choices,
     date_choices_now, date_field_label, date_label, parse_custom, quarter_hours,
@@ -205,7 +207,9 @@ pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
-pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
+pub use sync::{
+    Command, Core, ForwardTarget, RailBadge, ScheduledCommand, Status, Toast, ViewState,
+};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
     ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,
@@ -234,8 +238,9 @@ pub use view::{
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
 pub use views::{
-    ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
-    ViewKind, ViewStatus,
+    ActivityFilter, ActivityKinds, DmList, DmRow, LaterTab, SideChoice, SideEmpty, ThreadItem,
+    ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
+    name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use words::word_at;

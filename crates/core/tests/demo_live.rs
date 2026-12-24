@@ -301,7 +301,7 @@ async fn wait(core: &Core, pred: impl Fn(&ViewState) -> bool) -> std::sync::Arc<
 async fn demo_later_and_files() {
     let core = ready(false).await;
     let later = |v: &ViewState| v.side.as_ref().and_then(|d| d.later()).map(<[_]>::to_vec);
-    core.send(Command::OpenView(ViewKind::Later));
+    core.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
     let v = wait(&core, |v| {
         later(v).is_some_and(|l| l.len() == 3 && l.iter().all(|i| i.message.is_some()))
     })
@@ -314,6 +314,14 @@ async fn demo_later_and_files() {
     let (channel, ts) = (l[2].channel.clone(), l[2].ts.clone());
     core.send(Command::CompleteSaved { channel, ts });
     wait(&core, |v| later(v).is_some_and(|l| l.len() == 2)).await;
+    for (tab, n) in [(LaterTab::Completed, 2), (LaterTab::Archived, 1)] {
+        core.send(Command::OpenView(ViewKind::Later(tab)));
+        wait(&core, |v| {
+            v.side.as_ref().unwrap().kind == ViewKind::Later(tab)
+                && later(v).is_some_and(|l| l.len() == n && l.iter().all(|i| i.message.is_some()))
+        })
+        .await;
+    }
     settle().await;
     assert!(core.view().toast.as_ref().is_some_and(|t| t.undo.is_some()));
     core.send(Command::OpenView(ViewKind::Files));

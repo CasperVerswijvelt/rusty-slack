@@ -10,11 +10,14 @@ pub(super) mod files;
 mod later;
 mod scheduled;
 mod side;
+mod side_controls;
+mod side_hold;
 mod threads;
 mod unreads;
 
 pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
+pub(super) use side_hold::SideHold;
 
 use super::{
     Pane, State, avatar, clickable::clickable, compact_row, empty, fit, icons, messages, modal,
@@ -51,6 +54,9 @@ impl State {
         self.view_ui = ViewUi::default();
         if kind.is_side_list() || kind == ViewKind::Home {
             self.side_ui = ViewUi::default();
+            // The cursor goes, also when the same list opens again, and so do the rows it held.
+            self.side_hold.by_keys = false;
+            self.drop_side_holds();
         }
         if kind.is_side_list() {
             for c in self.composers.values_mut() {
@@ -98,7 +104,8 @@ impl State {
     /// focused. Esc never marks a hidden conversation read; beside a side list Esc is the
     /// conversation's. False: not ours.
     pub(super) fn view_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        if ev.mods != Mods::NONE || self.overlay_open() || self.search.field.focused {
+        let typing = self.search.field.focused || self.dm_query.focused;
+        if ev.mods != Mods::NONE || self.overlay_open() || typing {
             return false;
         }
         // The keys are the edit field's; Esc cancels wherever the focus went.
@@ -112,6 +119,11 @@ impl State {
         let Some(data) = self.view.view.clone() else {
             let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
             if !activity || self.composer_busy() || self.focused().is_some() {
+                return false;
+            }
+            // Enter and Space act on the control the keyboard is on, if any.
+            let space = matches!(&ev.key, Key::Text(t) if t == " ");
+            if (space || ev.key == Key::Enter) && tx.focus_visible() && tx.focused().is_some() {
                 return false;
             }
             let used = self.activity_key(ev, tx);
@@ -134,7 +146,10 @@ impl State {
             .selected
             .as_ref()
             .and_then(|id| self.composers.get(id));
-        self.edit_focused() || composer.is_some_and(|c| c.focused || !c.text.is_empty())
+        let new_message = self.new_msg.as_ref().is_some_and(|n| n.focused());
+        self.edit_focused()
+            || new_message
+            || composer.is_some_and(|c| c.focused || !c.text.is_empty())
     }
 
     fn view_key_inner(&mut self, ev: &KeyEvent, data: &slack_core::ViewData, tx: &mut Tx) -> bool {
@@ -203,7 +218,7 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
         ViewKind::Scheduled => "Scheduled messages",
-        ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later => return None,
+        ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
     })
 }
 

@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, DownloadState, ViewKind, ViewStatus};
+use slack_core::{Command, DownloadState, LaterTab, ViewKind, ViewStatus};
 use support::{channel, demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait};
 
 const CTRL: Mods = Mods {
@@ -29,7 +29,7 @@ fn focused(saved: bool) -> (Runtime<State>, String) {
 
 fn later_loaded(s: &State) -> bool {
     s.view_state().side.as_ref().is_some_and(|d| {
-        d.kind == ViewKind::Later
+        d.kind == ViewKind::Later(LaterTab::InProgress)
             && d.state == ViewStatus::Ready
             && d.later().is_some_and(|l| !l.is_empty())
     })
@@ -305,9 +305,92 @@ fn top_row_later_opens_side_list() {
     rt.click("top-later");
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::OpenView(ViewKind::Later)]
+        [Command::OpenView(ViewKind::Later(LaterTab::InProgress))]
     );
     wait(&mut rt, "later", later_loaded);
     assert!(has_key(&rt, "side-later"));
     assert!(has_key(&rt, "composer"), "the pane keeps the conversation");
+}
+
+fn later_tab(s: &State) -> Option<(LaterTab, Vec<String>)> {
+    let d = s.view_state().side.as_ref()?;
+    let ViewKind::Later(tab) = d.kind else {
+        return None;
+    };
+    let items = d.later()?.iter();
+    (d.state == ViewStatus::Ready).then(|| (tab, items.map(|i| i.ts.clone()).collect()))
+}
+
+/// Opens tab `slug` and waits for its list.
+fn show(rt: &mut Runtime<State>, slug: &str, tab: LaterTab) {
+    rt.click(&format!("later-tab-{slug}"));
+    wait(rt, slug, move |s| later_tab(s).is_some_and(|l| l.0 == tab));
+}
+
+/// The first item's id as its keys spell it, and its ts.
+fn first_item(rt: &Runtime<State>) -> (String, String) {
+    let d = rt.state.view_state().side.clone().unwrap();
+    let i = &d.later().unwrap()[0];
+    (format!("{}-{}", i.channel, i.ts), i.ts.clone())
+}
+
+fn lists(s: &State, ts: &str) -> bool {
+    later_tab(s).is_some_and(|l| l.1.iter().any(|t| t == ts))
+}
+
+#[test]
+fn complete_moves_an_item_to_completed_and_back() {
+    let mut rt = open_later();
+    let (id, ts) = first_item(&rt);
+    hover(&mut rt, &format!("later-item-{id}"));
+    rt.click(&format!("later-complete-{id}"));
+    let gone = ts.clone();
+    wait(&mut rt, "gone", move |s| {
+        later_tab(s).is_some() && !lists(s, &gone)
+    });
+    show(&mut rt, "completed", LaterTab::Completed);
+    let done = ts.clone();
+    wait(&mut rt, "completed", move |s| lists(s, &done));
+    hover(&mut rt, &format!("later-item-{id}"));
+    rt.click(&format!("later-uncomplete-{id}"));
+    let back = ts.clone();
+    wait(&mut rt, "left completed", move |s| !lists(s, &back));
+    show(&mut rt, "progress", LaterTab::InProgress);
+    wait(&mut rt, "back", move |s| lists(s, &ts));
+}
+
+#[test]
+fn each_tab_offers_its_moves_and_shows_the_unbuilt_one_disabled() {
+    let mut rt = open_later();
+    let (id, _) = first_item(&rt);
+    assert!(info(&rt, &format!("later-archive-{id}")).unwrap().disabled);
+    show(&mut rt, "archived", LaterTab::Archived);
+    let (id, _) = first_item(&rt);
+    assert!(
+        info(&rt, &format!("later-uncomplete-{id}"))
+            .unwrap()
+            .disabled
+    );
+    for action in ["complete", "remind", "archive"] {
+        assert!(!has_key(&rt, &format!("later-{action}-{id}")), "{action}");
+    }
+    rt.state.record_commands();
+    hover(&mut rt, &format!("later-item-{id}"));
+    rt.click(&format!("later-uncomplete-{id}"));
+    assert!(rt.state.sent_commands().is_empty());
+    rt.click(&format!("later-remove-{id}"));
+    assert!(matches!(
+        rt.state.sent_commands(),
+        [Command::UnsaveMessage { .. }]
+    ));
+}
+
+#[test]
+fn reopening_later_starts_on_in_progress() {
+    let mut rt = open_later();
+    show(&mut rt, "completed", LaterTab::Completed);
+    rt.click("rail-tile-Home");
+    wait(&mut rt, "home", |s| s.view_state().side.is_none());
+    rt.click("rail-tile-Later");
+    wait(&mut rt, "later", later_loaded);
 }

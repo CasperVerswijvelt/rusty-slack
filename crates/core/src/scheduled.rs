@@ -32,7 +32,7 @@ pub struct ScheduledRow {
     pub author: String,
     pub avatar: Option<MediaKey>,
     pub spans: Vec<Span>,
-    /// What an edit ([`crate::Command::EditScheduled`]) starts with: its blocks, else its text.
+    /// What an edit ([`crate::ScheduledCommand::EditScheduled`]) starts with: its blocks, else its text.
     pub edit_doc: crate::Doc,
     /// Reads after "Scheduled for": "tomorrow at 9:00", "Monday at 9:00", "Dec 24th at 9:00".
     pub when_label: String,
@@ -46,7 +46,7 @@ pub struct ScheduledRow {
 pub struct ScheduledView {
     pub rows: Vec<ScheduledRow>,
     pub status: ViewStatus,
-    /// The last [`crate::Command::EditScheduled`], for the editor.
+    /// The last [`crate::ScheduledCommand::EditScheduled`], for the editor.
     pub edit: Option<EditStatus>,
 }
 
@@ -77,7 +77,7 @@ pub struct ComposerCleared {
     pub key: String,
     /// As typed; for a document its draft text ([`crate::Doc::to_draft`]).
     pub text: String,
-    /// The document of a [`crate::Command::ScheduleDoc`]; `None` for typed text.
+    /// The document of a [`crate::ScheduledCommand::ScheduleDoc`]; `None` for typed text.
     pub doc: Option<crate::Doc>,
     pub seq: u64,
 }

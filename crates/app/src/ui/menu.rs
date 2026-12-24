@@ -30,7 +30,8 @@ pub(super) struct Item {
     hint: Option<String>,
     icon: Option<&'static Icon>,
     danger: bool,
-    checked: bool,
+    /// `Some` for an item that is ticked or not.
+    checked: Option<bool>,
     action: Option<Action>,
     sub: Vec<Item>,
     separator: bool,
@@ -50,7 +51,7 @@ impl Item {
             hint: None,
             icon: None,
             danger: false,
-            checked: false,
+            checked: None,
             action: None,
             sub: Vec::new(),
             separator: false,
@@ -96,7 +97,7 @@ impl Item {
 
     /// A check mark at the right edge: the current choice of a group.
     pub(super) fn checked(mut self, checked: bool) -> Item {
-        self.checked = checked;
+        self.checked = Some(checked);
         self
     }
 
@@ -456,6 +457,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_unmount(|_: &mut State, tx: &mut Tx| {
             tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
                 s.release_hold(tx);
+                s.release_side_hold(tx);
                 tx.animated();
             });
         });
@@ -563,7 +565,10 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
                 .color(if hot { t.send_text } else { t.text_tertiary }),
         );
     }
-    if item.checked {
+    if let Some(on) = item.checked {
+        line = line.role("menuitemcheckbox").checked(on);
+    }
+    if item.checked == Some(true) {
         // A rich item's column already takes the room.
         if item.rich.is_none() {
             line = line.child(spacer());
