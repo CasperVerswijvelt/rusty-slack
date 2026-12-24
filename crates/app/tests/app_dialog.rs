@@ -84,12 +84,16 @@ fn a_dialog_met_mid_submit_takes_no_focus() {
         s.view_state().selected.is_some()
     });
     rt.state.open_channel("dialog-submitting");
-    // Core is past the submit before the UI first looks.
-    std::thread::sleep(Duration::from_millis(500));
+    // Core is past the submit before the UI first looks: the demo has it.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while demo_dialog_submits("dialog-submitting") == 0 {
+        assert!(Instant::now() < deadline, "the demo never got the submit");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     wake(&mut rt, "the submit", |s| {
         dialog(s).is_some_and(|d| d.phase == Phase::Submitting)
     });
-    assert_ne!(focused_key(&rt), Some(field(&rt, "room")));
+    assert_ne!(focused_key(&rt), Some(field(&rt, "title")));
 }
 
 #[test]
@@ -117,7 +121,7 @@ fn a_workspace_switch_and_back_keeps_the_text() {
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     let mut rt = open_on(state, "dialog-form");
     type_text(&mut rt, "!");
-    wake(&mut rt, "the echo", |_| true);
+    wake(&mut rt, "the echo", |s| has_value(s, "Quarterly planning!"));
     let (teams, first) = rt.state.workspace_teams();
     let channel = rt.state.view_state().selected.clone().unwrap();
     rt.state
