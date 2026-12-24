@@ -47,6 +47,7 @@ mod media_fold;
 mod menu;
 mod message_actions;
 mod message_parts;
+mod message_row;
 mod messages;
 mod modal;
 pub mod motion;
