@@ -101,6 +101,7 @@ impl State {
         self.layout_full = self.thread_full();
         self.report_read();
         self.save_active_team();
+        self.prefs_theme_moved();
         menu_was_open
     }
 
@@ -158,6 +159,7 @@ impl State {
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();
+            self.prefs_theme_moved();
         }
         self.save_active_team();
         self.update_badge();

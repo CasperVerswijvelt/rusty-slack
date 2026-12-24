@@ -3,7 +3,7 @@
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
 use rune::{Color, El, el};
-use slack_core::Palette;
+use slack_core::{APP_BADGE, APP_PRESENCE, Palette, Rgb};
 
 pub use super::chrome::*;
 pub use super::geometry::*;
@@ -23,6 +23,15 @@ pub fn top_rule(key: String, t: &Theme) -> El {
         .h(1.0)
         .fill(t.divider)
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
+}
+
+/// A `slack-core` colour, opaque.
+pub fn opaque(c: Rgb) -> Color {
+    Color::srgb(hex(c))
+}
+
+const fn hex(c: Rgb) -> u32 {
+    u32::from_be_bytes([0, c.0, c.1, c.2])
 }
 
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
@@ -80,7 +89,7 @@ tokens! {
     border_strong: Tok::solid(0x7c7a7f, 0x797c81),
     link: Tok::solid(0x1264a3, 0x2ba5ce),
     /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
-    presence_active: Tok::solid(0x007a5a, 0x177e56),
+    presence_active: Tok::solid(hex(APP_PRESENCE), 0x177e56),
     /// Mention of someone else in a message: `link` at 15% (25% in dark).
     mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
     /// A mention chip on a row under the jump tint: the tint's yellow would swallow `mention_tint`.
@@ -91,7 +100,7 @@ tokens! {
     /// `.p-thread_separator_row_generic--dark`.
     new_marker: Tok::solid(0xe01e5a, 0xde4e2b),
     /// Error, unread mention red.
-    danger: Tok::solid(0xe01e5a, 0xd3305d),
+    danger: Tok::solid(hex(APP_BADGE), 0xd3305d),
     /// Mention highlight in a message (dark: Slack yellow at about 27% on the pane).
     highlight_yellow: Tok::solid(0xfffae0, 0x4f3d12),
     /// Rail and title bar.
@@ -100,7 +109,19 @@ tokens! {
     sidebar_text: Tok::solid(0x5e345e, 0xbda9c3),
     sidebar_text_unread: Tok::solid(0x39063a, 0xf8f8f8),
     sidebar_selected_bg: Tok::solid(0x1164a3, 0x1164a3),
+    /// Text and icons on a selected sidebar row (and whatever else is filled like one).
     sidebar_selected_text: Tok::solid(0xffffff, 0xffffff),
+    /// The letter tile on a selected row: an overlay on `sidebar_selected_bg`.
+    selected_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
+    /// Count pills in the sidebar, rail and side views.
+    count_bg: Tok::solid(hex(APP_BADGE), 0xd3305d),
+    count_text: Tok::solid(0xffffff, 0xffffff),
+    /// Active presence dot in the rail and sidebar.
+    nav_presence: Tok::solid(hex(APP_PRESENCE), 0x177e56),
+    /// Text and icons on a red banner.
+    on_danger: Tok::solid(0xffffff, 0xffffff),
+    /// Text and icons on a blue fill.
+    on_accent: Tok::solid(0xffffff, 0xffffff),
     /// White at 25% over `frame`.
     rail_selected_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
     /// Composer box border: `otl-sec`.
@@ -205,8 +226,8 @@ tokens! {
     hover_accent: Tok { light: 0x122a5921, dark: 0xd8eef614 },
     /// Hover overlay on a rail item: white at 15% (derived, unpublished).
     hover_rail: Tok { light: 0xffffff26, dark: 0xffffff26 },
-    /// Title bar glyphs (the history buttons).
-    title_search_text: Tok::solid(0xffffff, 0xffffff),
+    /// Text and icons on the frame: rail and title bar.
+    frame_text: Tok::solid(0xffffff, 0xffffff),
     /// The tint over a pane while files are dragged onto it: `accent_blue` at 12% (derived).
     drop_tint: Tok { light: 0x1264a31f, dark: 0x0a77a73d },
     /// A search hit in a result: Slack yellow (`row_editing`'s colour) at 40%, 25% in dark.
@@ -246,9 +267,10 @@ impl Theme {
         self.text_tertiary = s(text3);
     }
 
-    /// The colours of one appearance with a theme preset on top: the frame, the sidebar, the rail,
-    /// the tab underline and the badges from `p`. Dark takes its dark values, and its unread and
-    /// selected text and rail overlays stay as they are. The pane, links and buttons never change.
+    /// The colours of one appearance with a theme on top: the frame, the sidebar, the rail, the
+    /// tab underline, the badges, count pills and the rail and sidebar presence from `p`. Dark
+    /// takes its dark values, and its unread text and rail overlays stay as they are. The pane,
+    /// links and buttons never change.
     pub fn themed(dark: bool, contrast: bool, p: &Palette) -> Theme {
         let c = |v: u32| Color::srgba(v);
         let mut t = Theme::new(dark);
@@ -256,6 +278,11 @@ impl Theme {
             t.raise_contrast(dark);
         }
         t.sidebar_selected_bg = c(p.selected_bg);
+        t.sidebar_selected_text = c(p.selected_text);
+        t.selected_tile = c(p.selected_tile);
+        t.count_bg = p.count_bg.map_or(t.count_bg, c);
+        t.count_text = p.count_text.map_or(t.count_text, c);
+        t.nav_presence = p.presence.map_or(t.nav_presence, c);
         if dark {
             t.frame = c(p.frame_dark);
             t.sidebar_bg = c(p.sidebar_bg_dark);
@@ -273,7 +300,6 @@ impl Theme {
         t.sidebar_bg = c(p.sidebar_bg);
         t.sidebar_text = c(p.sidebar_text);
         t.sidebar_text_unread = c(p.sidebar_text_strong);
-        t.sidebar_selected_text = c(p.selected_text);
         t.hover_sidebar = c(p.hover);
         t.rail_selected_tile = c(p.rail_selected_tile);
         t.hover_rail = c(p.rail_hover);
@@ -284,7 +310,7 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slack_core::{ThemeId, palette};
+    use slack_core::{CustomTheme, Rgb, ThemeId, palette};
 
     /// The default look must not change: Aubergine is what the tokens already say.
     #[test]
@@ -304,6 +330,35 @@ mod tests {
             assert_eq!(a.tab_underline, b.tab_underline);
             assert_eq!(a.badge_bg, b.badge_bg);
             assert_eq!(a.badge_text, b.badge_text);
+        }
+    }
+
+    #[test]
+    fn picked_colors_reach_sidebar_and_counts() {
+        let custom = CustomTheme {
+            navigation: Rgb(0x28, 0x2a, 0x36),
+            selected: Some(Rgb(0xf8, 0xf8, 0xfa)),
+            presence: Some(Rgb(0x50, 0xfa, 0x7b)),
+            badge: Some(Rgb(0xff, 0xee, 0x55)),
+            sidebar_filled: false,
+        };
+        let p = palette(ThemeId::Custom, Some(&custom));
+        let srgb = |v| Color::srgb(v);
+        for dark in [false, true] {
+            let (t, plain) = (Theme::themed(dark, false, &p), Theme::new(dark));
+            assert_eq!(t.sidebar_selected_bg, srgb(0xf8f8fa));
+            assert_eq!(t.sidebar_selected_text, srgb(0x1d1c1d), "dark={dark}");
+            assert_eq!(t.selected_tile, Color::srgba(p.selected_tile));
+            assert_eq!(t.count_bg, srgb(0xffee55));
+            assert_eq!(t.count_text, srgb(0x1d1c1d));
+            assert_eq!(t.nav_presence, srgb(0x50fa7b));
+            // The pane's dot, the blue and red fills and the text on them stay.
+            assert_eq!(t.presence_active, plain.presence_active);
+            assert_eq!(t.danger, plain.danger);
+            assert_eq!(t.accent_blue, plain.accent_blue);
+            assert_eq!(t.on_danger, plain.on_danger);
+            assert_eq!(t.on_accent, plain.on_accent);
+            assert_eq!(t.frame_text, plain.frame_text);
         }
     }
 }

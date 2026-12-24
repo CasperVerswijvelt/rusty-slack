@@ -185,6 +185,7 @@ const OWN_MODAL: &[&str] = &[
     "popover.rs",
     "picker.rs",
     "search_pickers.rs",
+    "theme_picker.rs",
     "viewer.rs",
 ];
 

@@ -150,11 +150,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(zoom);
     motion::Motion::sync(cx);
     s.hoverless.set(cx.hover_none());
-    let t = Theme::themed(
-        dark,
-        contrast,
-        &slack_core::palette(s.settings.theme, s.settings.custom_sidebar),
-    );
+    let choice = s.drawn_theme();
+    let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
+    let t = Theme::themed(dark, contrast, &palette);
     if contrast {
         // A wider ring, a step away from the control, in the link colour.
         cx.focus_ring(3.0, 2.0, t.link);
@@ -169,7 +167,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let lights = cx.titlebar_inset();
         main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
     };
-    window.on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+    window
+        .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+        // The window in view points: it changes with the window's size and with the zoom.
+        .on_layout(|s: &mut State, r: [f32; 4]| s.view_resized([r[2], r[3]]))
 }
 
 fn main_window(
@@ -353,6 +354,7 @@ fn main_window(
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
+            .chain(prefs::picker_view(s, t, dark))
             // An app's dialog goes over every other modal, and what it opens goes over it.
             .chain(app_dialog::view(s, t))
             .chain(menu::view(s, t))

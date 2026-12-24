@@ -86,6 +86,7 @@ mod status_modal;
 mod switcher;
 mod tabs;
 pub mod theme;
+mod theme_offer;
 mod thread;
 mod toast;
 mod tooltip;

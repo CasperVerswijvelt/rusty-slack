@@ -182,6 +182,8 @@ pub struct MessageRow {
     pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
     /// What a screen reader says for the row: author, time, text, reactions, replies.
     pub a11y_label: String,
+    /// A theme written in the message, offered under it.
+    pub theme: Option<crate::theme::SharedTheme>,
 }
 
 impl MessageRow {
@@ -517,6 +519,7 @@ pub(crate) fn build_row(
         &flags,
     );
     MessageRow {
+        theme: crate::theme::theme_in_message(&spans, &blocks),
         a11y_label,
         ts: m.ts.clone(),
         author,
