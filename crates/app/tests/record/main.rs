@@ -10,6 +10,7 @@ mod send;
 mod stops;
 #[path = "../support/mod.rs"]
 mod support;
+mod video;
 
 use devices::Denied;
 use rune::{FakeMicrophone, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};

@@ -1,7 +1,10 @@
-//! What a recording is made with: the microphone and the system behind it, and the fake of both.
+//! What a recording is made with: the microphone, the camera and the system behind them, and
+//! fakes of all three.
 //! The real ones are in `crate::microphone`.
 
+use super::FakeCamera;
 use rune::{FakeMicrophone, MicPermission, Recorder, RecorderState, Recording, Waker};
+use slack_camera::CameraCapture;
 use slack_core::record::{RecordKind, RecordingStore};
 use std::path::Path;
 
@@ -32,31 +35,54 @@ pub trait Devices {
     fn open_settings(&self, kind: RecordKind);
     /// A microphone for the file `path`; nothing is captured before [`MicCapture::start`].
     fn mic(&self, path: &Path) -> Box<dyn MicCapture>;
+    /// A camera, with the microphone it records along; nothing is captured before
+    /// [`CameraCapture::start`].
+    fn camera(&self) -> Box<dyn CameraCapture> {
+        slack_camera::unsupported()
+    }
     /// Free space where `store` writes; `None` where it cannot be read.
     fn free_bytes(&self, store: &RecordingStore) -> Option<u64> {
         store.free_bytes()
     }
 }
 
-/// Devices for the demo and tests: a [`FakeMicrophone`], no prompt, nothing opened.
+/// Devices for the demo and tests: a [`FakeMicrophone`] and a [`FakeCamera`], no prompt,
+/// nothing opened.
 #[derive(Default)]
 pub struct FakeDevices {
     mic: FakeMicrophone,
+    camera: FakeCamera,
+    refused: Vec<(RecordKind, MicPermission)>,
 }
 
 impl FakeDevices {
     pub fn new(mic: FakeMicrophone) -> Self {
-        FakeDevices { mic }
+        FakeDevices {
+            mic,
+            ..FakeDevices::default()
+        }
+    }
+
+    pub fn with_camera(mut self, camera: FakeCamera) -> Self {
+        self.camera = camera;
+        self
+    }
+
+    /// The permission for `kind` is `answer`, already given.
+    pub fn refuse(mut self, kind: RecordKind, answer: MicPermission) -> Self {
+        self.refused.push((kind, answer));
+        self
     }
 }
 
 impl Devices for FakeDevices {
-    fn permission(&self, _: RecordKind) -> MicPermission {
-        MicPermission::Granted
+    fn permission(&self, kind: RecordKind) -> MicPermission {
+        let refused = self.refused.iter().find(|(of, _)| *of == kind);
+        refused.map_or(MicPermission::Granted, |(_, answer)| *answer)
     }
 
-    fn request(&self, _: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>) {
-        done(MicPermission::Granted);
+    fn request(&self, kind: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>) {
+        done(self.permission(kind));
     }
 
     fn open_settings(&self, _: RecordKind) {}
@@ -65,6 +91,10 @@ impl Devices for FakeDevices {
         // A fake microphone writes a WAV whatever the path says.
         let recorder = Recorder::to_file(path).fake(self.mic.clone());
         Box::new(RecorderMic::new(recorder, "wav"))
+    }
+
+    fn camera(&self) -> Box<dyn CameraCapture> {
+        self.camera.build()
     }
 }
 

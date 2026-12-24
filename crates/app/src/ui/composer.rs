@@ -23,7 +23,7 @@ use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
     auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
-use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, VIDEO_HELP};
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind, VIDEO_HELP};
 use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
@@ -456,7 +456,7 @@ fn mic_button(s: &State, (pane, id): (Pane, &str), content: El, t: &Theme) -> El
     let key = format!("{}composer-mic", pane.prefix());
     let action = s.can_record(id).then(|| {
         let (id, key) = (id.to_string(), key.clone());
-        move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, &key, tx)
+        move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, RecordKind::Voice, &key, tx)
     });
     let names = (RECORD_AUDIO_LABEL, s.record_help(RECORD_AUDIO_LABEL));
     clip_button(key, names, content, action, t).press_on_return()

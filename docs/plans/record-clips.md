@@ -137,7 +137,7 @@ Tests never open a device, a settings pane or the network. Each task is one comm
 
 # Plan B: video
 
-Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
+Done: B2a, B2b, B3a1. Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
 
 ### [x] B2a. Camera crate: types and state. Model: opus
 Files: `crates/camera/{Cargo.toml, src/lib.rs, src/open.rs, src/session.rs, tests/session.rs}`, root `Cargo.toml` (`members` and `default-members`). Package `slack-camera`, no dependency on Rune or `slack-core`. As built:
@@ -197,7 +197,15 @@ As built, checked against the SDK headers only:
 - When BGRA is not offered the preview keeps its default format, and the app drops frames it cannot draw.
 - No spike: with the bundle, the prompts and the measuring it does not fit in 100 lines.
 
-### [ ] B3a. Video flow, gate and fake camera. Model: opus
+### B3a. Video flow, gate and fake camera. Model: opus
+- [x] B3a1
+- [ ] B3a2
+
+As built in B3a1, for B3a2:
+- `recorder/capture.rs` holds `Device {Mic, Camera}`, `Capture`, `Asked {id, target, kind}` and the poll. A video asks for the camera's permission only, and `Device::stop` waits for the camera's file (up to `FINISH_DEADLINE`): B3a2 replaces both.
+- `FakeCamera` is a handle over `slack_camera::Camera` with a scripted backend: `with_deadline`, `hold_finish`, `release_finish`, `fail`, `end`, `interrupt`, `built`, `released`. `FakeDevices::{with_camera, refuse}`. Tests call `State::{start_video, set_video_available}`.
+- Fake cameras count in `OpenCaptures::process()`, so a `wait_idle` in one test also waits for the captures of tests beside it.
+
 Files: core `record.rs`, `record/view.rs`, `record/tests.rs`, `lib.rs`, `demo/clips.rs`; app `Cargo.toml`, `microphone.rs`, `ui/recorder.rs`, new `ui/recorder/capture.rs`, `recorder/devices.rs`, new `recorder/camera_fake.rs`, `recorder/kept.rs`, `ui/record.rs` (settings kind only), `ui/background.rs`, `tests/record/{main.rs, video.rs}`, `tests/ui_boundary.rs`.
 Core: `pub const VIDEO_CLIPS_AVAILABLE: bool = false;` and `pub fn video_available(demo: bool) -> bool`; `fault_of` maps the crate's error texts (define `Display` to match: no camera is `NoDevice(Video)`, no microphone is `NoDevice(Voice)`); a video `Interrupted` uses the "stopped early" note; `(Recording, Finished)` at 299.5 s or more adds the limit note; `pub fn demo_video() -> &'static [u8]`.
 App:
@@ -268,6 +276,7 @@ Live check steps (for `docs/live-testing.md`):
 | Stop button in the camera box: mockup red square or voice's blue check | voice's blue check | one glyph and fill |
 | Pixel buffers in the camera crate | `PixelHandle` waits for B2b, which brings the bindings | nothing: B3a comes later |
 | A recording path that already exists | the start fails and the file stays | one check |
+| Camera errors without a card of their own (no usage string, unsupported, save) | "Couldn't start the camera" with "Try again" | one match arm |
 | How snaps reach states | the demo env of B4b | demo only code |
 
 ## Lasting choices (for Casper)

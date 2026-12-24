@@ -19,7 +19,7 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
-use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, VIDEO_HELP};
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind, VIDEO_HELP};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
     merge_restore_doc,
@@ -126,7 +126,9 @@ impl State {
             .tip(self.record_help(RECORD_AUDIO_LABEL));
         if let Some(id) = self.upload_key(pane).filter(|id| self.can_record(id)) {
             let opener = format!("{}composer-plus", pane.prefix());
-            audio = audio.on(move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, &opener, tx));
+            audio = audio.on(move |s: &mut State, tx: &mut Tx| {
+                s.record_pressed(&id, RecordKind::Voice, &opener, tx)
+            });
         }
         let mut items = vec![item, video, audio];
         if self.view.gifs_allowed {

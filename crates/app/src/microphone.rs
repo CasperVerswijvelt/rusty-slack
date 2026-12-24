@@ -1,13 +1,14 @@
-//! The real microphone. Only this file asks macOS for permission, opens System Settings or
-//! listens (`tests/ui_boundary.rs` checks). Every other run keeps what its state came with:
+//! The real microphone and camera. Only this file asks macOS for permission, opens System
+//! Settings, listens or films (`tests/ui_boundary.rs` checks). Every other run keeps what its state came with:
 //! fake devices in the demo, none on a real account, whose record buttons then stay disabled.
 
 use crate::notify::real_allowed;
 use crate::startup::{INSPECT_ENV, RunMode};
 use crate::ui::{Devices, MicCapture, RecorderMic};
-use rune::privacy::{self, SystemSettingsPane};
+use rune::privacy::{self, Permission, PermissionStatus, SystemSettingsPane};
 use rune::{MicPermission, Recorder};
-use slack_core::record::RecordKind;
+use slack_camera::CameraCapture;
+use slack_core::record::{RecordKind, video_available};
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -19,7 +20,9 @@ pub fn devices_for(
 ) -> Option<Box<dyn Devices>> {
     let supported = cfg!(target_os = "macos") && Recorder::supported();
     if real_microphone_allowed(env, mode, window, supported) {
-        Some(Box::new(RealDevices))
+        Some(Box::new(RealDevices {
+            camera: real_camera_allowed(mode),
+        }))
     } else {
         None
     }
@@ -40,13 +43,31 @@ fn real_microphone_allowed(
         && real_allowed(env, mode)
 }
 
-struct RealDevices;
+/// The camera of a run that may use the real devices: never on a real account while video is off.
+fn real_camera_allowed(mode: RunMode) -> bool {
+    video_available(mode.demo)
+}
+
+struct RealDevices {
+    /// Without it nothing asks for the camera or opens it.
+    camera: bool,
+}
+
+/// Rune's answer for the camera, as the recorder says it.
+fn camera_answer(status: PermissionStatus) -> MicPermission {
+    match status {
+        PermissionStatus::NotDetermined => MicPermission::Undetermined,
+        PermissionStatus::Granted => MicPermission::Granted,
+        PermissionStatus::Denied => MicPermission::Denied,
+        _ => MicPermission::Restricted,
+    }
+}
 
 impl Devices for RealDevices {
     fn permission(&self, kind: RecordKind) -> MicPermission {
         match kind {
             RecordKind::Voice => Recorder::permission(),
-            // No camera yet.
+            RecordKind::Video if self.camera => camera_answer(privacy::status(Permission::Camera)),
             RecordKind::Video => MicPermission::Restricted,
         }
     }
@@ -54,6 +75,9 @@ impl Devices for RealDevices {
     fn request(&self, kind: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>) {
         match kind {
             RecordKind::Voice => Recorder::request_permission(done),
+            RecordKind::Video if self.camera => {
+                privacy::request(Permission::Camera, |status| done(camera_answer(status)));
+            }
             RecordKind::Video => done(MicPermission::Restricted),
         }
     }
@@ -72,6 +96,14 @@ impl Devices for RealDevices {
     fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
         Box::new(RecorderMic::new(Recorder::to_file(path), "m4a"))
     }
+
+    fn camera(&self) -> Box<dyn CameraCapture> {
+        if self.camera {
+            slack_camera::system()
+        } else {
+            slack_camera::unsupported()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +116,32 @@ mod tests {
             found.map(|(_, value)| OsString::from(value))
         };
         real_microphone_allowed(env, mode, window, supported)
+    }
+
+    #[test]
+    fn a_real_account_never_gets_the_real_camera() {
+        use slack_camera::{CameraError, CameraState, Limits};
+        use std::sync::mpsc;
+        let real = RunMode {
+            demo: false,
+            headless: false,
+        };
+        assert!(!real_camera_allowed(real));
+        // The factory makes them on macOS only, the devices themselves everywhere.
+        let made = devices_for(|_| None, real, true);
+        let own: Box<dyn Devices> = Box::new(RealDevices { camera: false });
+        for devices in made.into_iter().chain([own]) {
+            let video = RecordKind::Video;
+            assert_eq!(devices.permission(video), MicPermission::Restricted);
+            let (tx, rx) = mpsc::channel();
+            devices.request(video, Box::new(move |answer| tx.send(answer).unwrap()));
+            assert_eq!(rx.try_recv(), Ok(MicPermission::Restricted));
+            let camera = devices.camera();
+            let path = std::env::temp_dir().join("rusty-slack-no-camera.mov");
+            camera.start(&path, Limits::default(), Box::new(|_| {}));
+            let refused = CameraState::Failed(CameraError::Unsupported);
+            assert_eq!(camera.state(), refused);
+        }
     }
 
     #[test]

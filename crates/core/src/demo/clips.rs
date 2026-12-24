@@ -179,6 +179,11 @@ pub(super) fn extend(data: &mut Data) {
     data.messages.push(reply);
 }
 
+/// The bytes of a playable video, for the demo's camera.
+pub fn video() -> &'static [u8] {
+    VIDEO
+}
+
 const DIR_PREFIX: &str = "rusty-slack-demo-";
 
 /// This process's folder for demo clips, made when the first one loads; a subfolder per

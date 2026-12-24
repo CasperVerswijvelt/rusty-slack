@@ -11,7 +11,7 @@ pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
     CaptureState, Card, CardButton, DISMISS_LABEL, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL,
     RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP, VIDEO_HELP, capture_event, card,
-    enough_space, recorder_shown,
+    enough_space, recorder_shown, video_available,
 };
 
 use serde::{Deserialize, Serialize};
@@ -19,8 +19,17 @@ use serde::{Deserialize, Serialize};
 /// A recording stops at this length.
 pub const MAX_RECORD_SECONDS: f64 = 300.0;
 
+/// Whether video clips can be recorded on real accounts. Off until recording was checked on a
+/// real camera. The demo ignores it. Ask [`video_available`].
+pub const VIDEO_CLIPS_AVAILABLE: bool = false;
+
+/// A camera that ends the file itself at the limit may write a little less than it.
+const NEAR_LIMIT: f64 = MAX_RECORD_SECONDS - 0.5;
+
 const LIMIT_NOTE: &str = "Reached the 5 minute limit";
 const INTERRUPTED_NOTE: &str = "The microphone changed, so recording stopped";
+/// A camera, a microphone or a full disk can end a video.
+const STOPPED_EARLY_NOTE: &str = "Recording stopped early. What was recorded is kept.";
 const SAVE_FAILED_NOTE: &str = "Couldn't save the recording properly. It is kept.";
 
 /// What is recorded.
@@ -169,6 +178,13 @@ impl Record {
         }
     }
 
+    fn interrupted_note(&self) -> &'static str {
+        match self.kind {
+            RecordKind::Voice => INTERRUPTED_NOTE,
+            RecordKind::Video => STOPPED_EARLY_NOTE,
+        }
+    }
+
     /// Shows `note` from now on, and says it.
     fn annotate(&mut self, note: String) -> RecordEffect {
         self.note = Some(note.clone());
@@ -231,15 +247,20 @@ impl Record {
             (P::Asking | P::Recording, E::Interrupted { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
-                (
-                    vec![StopCapture, self.annotate(INTERRUPTED_NOTE.into())],
-                    false,
-                )
+                let note = self.interrupted_note();
+                (vec![StopCapture, self.annotate(note.into())], false)
             }
             (P::Finishing, E::Interrupted { duration }) => {
                 self.set_duration(duration);
                 self.phase = P::Preview;
-                (vec![self.annotate(INTERRUPTED_NOTE.into())], false)
+                let note = self.interrupted_note();
+                (vec![self.annotate(note.into())], false)
+            }
+            // Nobody asked: the camera ended the file at its own limit.
+            (P::Recording, E::Finished { duration }) if duration >= NEAR_LIMIT => {
+                self.set_duration(duration);
+                self.phase = P::Preview;
+                (vec![self.annotate(LIMIT_NOTE.into())], false)
             }
             (P::Recording | P::Finishing, E::Finished { duration }) => {
                 self.set_duration(duration);

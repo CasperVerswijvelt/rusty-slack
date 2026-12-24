@@ -4041,6 +4041,7 @@ dependencies = [
  "secrecy",
  "serde_json",
  "slack-auth",
+ "slack-camera",
  "slack-core",
  "slack-store",
  "tokio",

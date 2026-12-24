@@ -1,5 +1,5 @@
 //! The recordings on disk: read back at launch, named once, and deleted. A file goes only here
-//! or with a start that was cancelled (`MicCapture::cancel`), and only when core says so or the
+//! or with a start that was cancelled (`Device::cancel`), and only when core says so or the
 //! user signs out.
 
 use super::super::State;
@@ -161,7 +161,7 @@ impl State {
         let gone = self.recordings.records.sign_out(team);
         let capture = &mut self.recordings.capture;
         if let Some(c) = capture.take_if(|c| c.target.team == team) {
-            c.mic.cancel();
+            c.device.cancel();
         }
         let mut done = true;
         for (id, _) in gone {
