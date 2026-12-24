@@ -63,7 +63,7 @@ pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
-pub(crate) use channels::load_channel_list;
+pub(crate) use channels::{load_channel_list, load_known};
 pub(crate) use closed_dms::{
     ClosedDms, closed_elsewhere, counts_arrived, message_arrived, opened_elsewhere,
     opening as opening_dm,

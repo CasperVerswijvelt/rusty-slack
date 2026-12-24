@@ -60,10 +60,11 @@ pub fn parse(q: &str) -> SearchQuery {
 /// Parses `q`; `today` anchors `today`, `yesterday` and a `during:` month without a year.
 pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
     let mut out = SearchQuery::default();
-    for raw in tokens(q) {
+    for span in token_spans(q) {
+        let raw = &q[span];
         let (negate, body) = match raw.strip_prefix('-') {
             Some(rest) if !rest.is_empty() => (true, rest),
-            _ => (false, raw.as_str()),
+            _ => (false, raw),
         };
         if let Some(phrase) = body.strip_prefix('"') {
             let text = phrase.trim_end_matches('"').trim();
@@ -99,7 +100,7 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
                 // Only `in:` and `from:` negate: `-before:x` stays a word.
                 _ if negate && matches!(key.as_str(), "before" | "after" | "on" | "during") => {
                     out.terms.push(Term::Word {
-                        text: raw.clone(),
+                        text: raw.into(),
                         negate: false,
                     });
                     continue;
@@ -130,28 +131,23 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
     out
 }
 
-/// Whitespace separated tokens; whitespace inside double quotes stays in the token.
-fn tokens(q: &str) -> Vec<String> {
+/// The byte ranges of the whitespace separated tokens; whitespace inside double quotes stays
+/// in the token, so an unclosed quote runs to the end.
+pub(crate) fn token_spans(q: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    let mut cur = String::new();
+    let mut start = None;
     let mut quoted = false;
-    for c in q.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                cur.push(c);
-            }
-            c if c.is_whitespace() && !quoted => {
-                if !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-            }
-            c => cur.push(c),
+    for (i, c) in q.char_indices() {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if c.is_whitespace() && !quoted {
+            out.extend(start.take().map(|s| s..i));
+        } else if start.is_none() {
+            start = Some(i);
         }
     }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
+    out.extend(start.map(|s| s..q.len()));
     out
 }
 

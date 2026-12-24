@@ -184,6 +184,12 @@ pub enum Command {
         query: String,
         sort: crate::SearchSort,
     },
+    /// The Channels tab of the open search lists only the channels you are in, or all.
+    SearchOnlyMine(bool),
+    /// The From picker's people for `text` in [`crate::SearchView::people_options`].
+    SearchPeopleOptions {
+        text: String,
+    },
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
     /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25

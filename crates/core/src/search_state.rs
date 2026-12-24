@@ -11,6 +11,7 @@
 use crate::channels::{BrowserRow, Channels, PersonRow};
 use crate::files::{Entry, FileItem};
 use crate::model::Model;
+use crate::search_filters::PeopleOptions;
 use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
@@ -26,7 +27,7 @@ mod rows;
 use crate::mrkdwn::{NameLookup, Span};
 #[cfg(test)]
 use chrono::TimeZone;
-pub(crate) use refine::refine;
+pub(crate) use refine::{only_mine, people_options, refine};
 #[cfg(test)]
 use rows::spans;
 pub(crate) use rows::{Parts, day_label, mpdm_handles, stamp};
@@ -134,6 +135,10 @@ pub(crate) struct SearchState {
     tab: SearchTab,
     /// The order of Messages and Files.
     sort: SearchSort,
+    /// The Channels tab lists only the channels you are in.
+    only_mine: bool,
+    /// The last [`crate::Command::SearchPeopleOptions`].
+    people_options: Option<PeopleOptions>,
     messages: Tab<SearchMatch, SearchRow>,
     files: Tab<Entry, FileItem>,
     /// Rows come from the channel list and the sidebar's channels, so this holds no results;
@@ -185,11 +190,7 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
         }
         Some(s) if s.state(tab, &m.channels).first_failed() => {}
         _ => {
-            let sort = m.search.as_ref().map(|s| s.sort).unwrap_or_default();
-            m.search = Some(SearchState {
-                sort,
-                ..SearchState::new(query, tab)
-            });
+            m.search = Some(SearchState::after(m.search.as_ref(), query, tab));
             m.search_closed = None;
             // A new page is a place in history; a new query in the open one is not.
             if fresh {
@@ -482,11 +483,31 @@ impl SearchState {
             words: crate::search::plain_words(&crate::search::parse(query)),
             tab,
             sort: SearchSort::default(),
+            only_mine: false,
+            people_options: None,
             messages: Tab::default(),
             files: Tab::default(),
             channels: Tab::default(),
             people: Tab::default(),
         }
+    }
+
+    /// The search of another query, keeping how the page was set.
+    fn after(old: Option<&SearchState>, query: &str, tab: SearchTab) -> SearchState {
+        SearchState {
+            sort: old.map(|s| s.sort).unwrap_or_default(),
+            only_mine: old.is_some_and(|s| s.only_mine),
+            ..SearchState::new(query, tab)
+        }
+    }
+
+    /// As typed.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    pub fn set_people_options(&mut self, options: PeopleOptions) {
+        self.people_options = Some(options);
     }
 
     /// A loaded match in conversation `channel`.

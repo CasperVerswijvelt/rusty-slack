@@ -420,16 +420,16 @@ pub(crate) async fn start_with(media: MediaOptions) -> Run {
 }
 
 pub(crate) async fn start_shared(media: MediaOptions, s: Shared) -> Run {
+    start_on(Store::open_in_memory().unwrap(), media, s).await
+}
+
+pub(crate) async fn start_on(store: Store, media: MediaOptions, s: Shared) -> Run {
     let s = Arc::new(s);
     let n = Arc::new(Notify::new());
     let notify = n.clone();
-    let core = Core::start_in_runtime(
-        Store::open_in_memory().unwrap(),
-        Fake(s.clone()),
-        chrono_tz::UTC,
-        media,
-        move || notify.notify_one(),
-    );
+    let core = Core::start_in_runtime(store, Fake(s.clone()), chrono_tz::UTC, media, move || {
+        notify.notify_one()
+    });
     let run = Run { core, n, s };
     run.until(|v| v.status == Status::Ready).await;
     run.s.take();

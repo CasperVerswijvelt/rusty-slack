@@ -419,7 +419,7 @@ fn create<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, name: String, private: bo
 }
 
 /// Reads the cached users for a people search: once per picker, and again when users change.
-pub(super) fn load_known<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+pub(crate) fn load_known<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let users_gen = {
         let m = ctx.model.lock().unwrap();
         let users_gen = m.users.generation;

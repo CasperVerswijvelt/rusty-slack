@@ -5,7 +5,7 @@ use super::{Load, SearchState, Tab, run, start};
 use crate::model::Model;
 use crate::search_tabs::{SearchStatus, SearchTab};
 use crate::source::SlackSource;
-use crate::sync::Ctx;
+use crate::sync::{Ctx, load_known};
 use slack_api::SearchSort;
 use std::sync::Arc;
 
@@ -22,10 +22,9 @@ fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load> {
     let s = m.search.as_mut()?;
     let tab = s.tab;
     if s.query != query {
-        m.search = Some(SearchState {
-            sort,
-            ..SearchState::new(query, tab)
-        });
+        let mut next = SearchState::after(Some(s), query, tab);
+        next.sort = sort;
+        m.search = Some(next);
         m.search_closed = None;
     } else if s.sort != sort {
         s.sort = sort;
@@ -41,6 +40,22 @@ fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load> {
     } else {
         Some(Load::Show)
     }
+}
+
+/// [`crate::Command::SearchOnlyMine`]: filters the loaded channels, so nothing is asked.
+pub(crate) fn only_mine<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, on: bool) {
+    if let Some(s) = ctx.model.lock().unwrap().search.as_mut() {
+        s.only_mine = on;
+    }
+    ctx.publish();
+}
+
+/// [`crate::Command::SearchPeopleOptions`]: answered from the cache before the next command is
+/// read, so an older text never replaces a newer one.
+pub(crate) fn people_options<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, text: String) {
+    load_known(ctx);
+    crate::search_filters::answer_people(&mut ctx.model.lock().unwrap(), text);
+    ctx.publish();
 }
 
 /// [`crate::Command::Search`] with a blank query: only shows `tab` of a blank search.

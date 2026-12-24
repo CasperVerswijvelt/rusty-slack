@@ -54,6 +54,7 @@ mod saved;
 mod schedule;
 mod scheduled;
 mod search;
+mod search_filters;
 mod search_menu;
 mod search_state;
 mod search_tabs;
@@ -170,6 +171,10 @@ pub use scheduled::{
 pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
+};
+pub use search_filters::{
+    DateChoice, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
+    PickOption, set_filter,
 };
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,

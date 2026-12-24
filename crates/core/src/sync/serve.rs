@@ -289,6 +289,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
             Command::RefineSearch { query, sort } => search_state::refine(&ctx, query, sort),
+            Command::SearchOnlyMine(on) => search_state::only_mine(&ctx, on),
+            Command::SearchPeopleOptions { text } => search_state::people_options(&ctx, text),
             Command::CloseSearch => {
                 let mut m = ctx.model.lock().unwrap();
                 if m.search.is_some() {

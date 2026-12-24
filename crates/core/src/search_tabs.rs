@@ -2,6 +2,7 @@
 
 use crate::channels::{BrowserRow, PersonRow};
 use crate::files::FileItem;
+use crate::search_filters::{FilterChip, PeopleOptions};
 use crate::search_state::SearchRow;
 use slack_api::SearchSort;
 use std::sync::Arc;
@@ -124,6 +125,10 @@ pub struct SearchView {
     pub tab: SearchTab,
     /// The order of Messages and Files.
     pub sort: SearchSort,
+    /// The shown tab's filters, read from `query`; none on People.
+    pub chips: Vec<FilterChip>,
+    /// The answer to the last [`crate::Command::SearchPeopleOptions`] for this query.
+    pub people_options: Option<PeopleOptions>,
     pub tabs: SearchTabs,
 }
 

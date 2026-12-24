@@ -333,6 +333,10 @@ fn marked(text: &str, words: &[&str]) -> String {
 }
 
 #[cfg(test)]
+#[path = "search_filter_tests.rs"]
+mod filter_tests;
+
+#[cfg(test)]
 #[path = "search_sort_tests.rs"]
 mod sort_tests;
 

@@ -7,6 +7,7 @@ use crate::files::file_items;
 use crate::media::MediaKey;
 use crate::model::{Names, Users};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::search_filters::{Known, chips};
 use crate::search_tabs::{SearchStatus, SearchTabs, SearchView, TabView};
 use crate::view::{conversation_name, ts_num};
 use chrono::{TimeZone, Timelike};
@@ -111,20 +112,35 @@ impl SearchState {
             });
         let opened = self.channels.state.status == SearchStatus::Loading;
         let words = &self.words;
+        let only_mine = self.only_mine;
         let channels = self.channels.rows(
             (
                 p.channels.generation(),
                 p.channel_names,
-                opened.into(),
+                u64::from(opened) | u64::from(only_mine) << 1,
                 None,
                 p.display_gen,
             ),
             |_| match opened {
-                true => channel_rows(p.channels.list().unwrap_or_default(), p.convs, words),
+                true => {
+                    let mut rows =
+                        channel_rows(p.channels.list().unwrap_or_default(), p.convs, words);
+                    rows.retain(|r| r.joined || !only_mine);
+                    rows
+                }
                 false => Vec::new(),
             },
         );
+        let known = Known {
+            users: p.users,
+            convs: p.convs,
+            form: p.names.form(),
+            me: p.me,
+        };
+        let today = crate::day_chip::today_in(p.tz);
         SearchView {
+            chips: chips(&self.query, self.tab, only_mine, &known, today),
+            people_options: self.people_options.clone(),
             query: self.query.clone(),
             tab: self.tab,
             sort: self.sort,
