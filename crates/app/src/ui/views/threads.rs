@@ -2,24 +2,24 @@
 //! thread's root and its latest replies; a click opens the conversation with the thread pane.
 //! The list is virtual and asks for the next page when its end shows (once per page).
 
-use super::{State, conversation_name, error_line, footer_line, loading, message_line, not_ready};
-use crate::ui::{clickable::clickable, icons, messages, theme::*};
+use super::{State, conversation_name, error_line, footer_line, message_line, not_ready};
+use crate::ui::{clickable::clickable, compact_row, icons, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{Command, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key};
 use std::borrow::Cow;
 
 /// The view's content and its id: another id fades through.
 pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
-    let _ = s;
+    let loading = || compact_row::placeholders(s, t).key("view-loading");
     let Some(list) = data.threads() else {
-        return ("loading", loading(t));
+        return ("loading", loading());
     };
     if list.items.is_empty() {
         return match not_ready(data) {
             Some(ViewStatus::Error(msg)) => {
                 ("error", error_line("view-error", msg, ViewKind::Threads, t))
             }
-            Some(_) => ("loading", loading(t)),
+            Some(_) => ("loading", loading()),
             None => ("empty", message_line("view-empty", "No threads yet", t)),
         };
     }

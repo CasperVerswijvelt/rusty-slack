@@ -67,6 +67,17 @@ pub enum EnterKey {
     NewLine,
 }
 
+/// How a message row is laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageLayout {
+    /// Photos beside the messages.
+    #[default]
+    Clean,
+    /// Time, name and text on one line, no photos, less white space.
+    Compact,
+}
+
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -91,6 +102,7 @@ pub struct Settings {
     pub enter: EnterKey,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
+    pub layout: MessageLayout,
     /// Widths the sidebar and the thread pane were dragged to, in view points; `None` is the
     /// default width.
     pub sidebar_width: Option<u32>,
@@ -119,6 +131,7 @@ impl Default for Settings {
             names: NameForm::default(),
             enter: EnterKey::default(),
             show_media: true,
+            layout: MessageLayout::default(),
             sidebar_width: None,
             thread_width: None,
         }
@@ -167,6 +180,9 @@ impl Settings {
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
+            layout: field("layout")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.layout),
             sidebar_width: width("sidebar_width"),
             thread_width: width("thread_width"),
         };
@@ -263,6 +279,21 @@ mod tests {
     }
 
     #[test]
+    fn layout_roundtrips_and_bad_value_is_clean() {
+        let d = dir("layout");
+        assert_eq!(Settings::load(&d).layout, MessageLayout::Clean);
+        let s = Settings {
+            layout: MessageLayout::Compact,
+            ..Settings::default()
+        };
+        s.save(&d).unwrap();
+        assert_eq!(Settings::load(&d).layout, MessageLayout::Compact);
+        std::fs::write(d.join(FILE), r#"{"layout":"cosy","zoom_percent":125}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.layout, s.zoom_percent), (MessageLayout::Clean, 125));
+    }
+
+    #[test]
     fn zoom_can_move_only_while_a_step_is_left() {
         let at = |zoom_percent| Settings {
             zoom_percent,
@@ -294,6 +325,7 @@ mod tests {
             names: NameForm::Full,
             enter: EnterKey::NewLine,
             show_media: false,
+            layout: MessageLayout::Compact,
             sidebar_width: Some(300),
             thread_width: Some(512),
         };

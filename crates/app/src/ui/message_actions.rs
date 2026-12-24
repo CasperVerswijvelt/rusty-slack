@@ -65,7 +65,8 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         base(key, label.to_string()).child(icon(glyph, TOOLBAR_GLYPH).color(ink))
     };
     // A continuation row has no header line to overlap, so the group sits higher.
-    let top = if m.show_header {
+    // A compact row has no header line: every one is as low as a continuation.
+    let top = if m.show_header && s.settings.layout == slack_core::MessageLayout::Clean {
         TOOLBAR_TOP
     } else {
         TOOLBAR_TOP_CONTINUATION

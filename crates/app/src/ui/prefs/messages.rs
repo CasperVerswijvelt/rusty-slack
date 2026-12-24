@@ -8,7 +8,7 @@ use super::{
 };
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
-use slack_core::{Command, EnterKey, HourClock, NameForm, Settings};
+use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings};
 
 /// The newline choice, naming the send chord as this platform does.
 const NEW_LINE_LABEL: &str = if cfg!(target_os = "macos") {
@@ -51,6 +51,17 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         radio_row(key, label, s.settings.enter == mode, pick, t)
     };
     let media = s.settings.show_media;
+    let layout = |key, label, picked: MessageLayout| {
+        let pick = move |s: &mut State, tx: &mut Tx| s.set_layout(picked, tx);
+        radio_row(key, label, s.settings.layout == picked, pick, t)
+    };
+    let messages = section("Messages", t)
+        .child(layout("prefs-layout-clean", "Clean", MessageLayout::Clean))
+        .child(layout(
+            "prefs-layout-compact",
+            "Compact",
+            MessageLayout::Compact,
+        ));
     let names = section("Names", t)
         .child(name("prefs-names-full", "Full names", NameForm::Full))
         .child(name(
@@ -89,6 +100,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             t,
         ));
     page(22.0)
+        .child(messages)
         .child(names)
         .child(time)
         .child(keys)

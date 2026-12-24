@@ -49,7 +49,7 @@ wrapped lines under the name, and a follow-up message shows its time on hover on
   (751) only if a task pushes it near 800.
 - Baseline before any change: `scroll_bench` and `memory_bench` (release), three runs each, saved with sha in the scratchpad.
 
-## T1 Compact layout [ ]
+## T1 Compact layout [x]
 
 - `core/settings.rs`: `layout: MessageLayout { Clean, Compact }` (serde lowercase, bad value falls back to Clean).
 - App only, read from `s.settings` while drawing (no core rebuild): the shared `row_in` covers channel, thread, Threads and

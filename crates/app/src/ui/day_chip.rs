@@ -132,9 +132,19 @@ pub(super) fn jump_row(
 }
 
 /// The line of a day, level with its chip: no height of its own, drawn over the chip's row
-/// above the message that opens the day, with a gap where the chip is.
-pub(super) fn line(label: &str, t: &Theme) -> El {
+/// above the message that opens the day, with a gap where the chip is. `lead` is where the line
+/// starts when that is past the gutter; the chip stays in the middle.
+pub(super) fn line(label: &str, lead: f32, t: &Theme) -> El {
     let rule = || el().grow(1.0).h(HAIRLINE).fill(t.divider);
+    // Both halves start at no width, so that they grow equal and the gap stays where the stuck
+    // chip is. The room before the line is a child: padding would widen its half.
+    let (left, right) = if lead > GUTTER {
+        let room = el().w(lead - GUTTER);
+        let left = row().w(0.0).grow(1.0).center_y().child(room).child(rule());
+        (left, rule().w(0.0))
+    } else {
+        (rule(), rule())
+    };
     el().w_full().h(0.0).inert().child(
         row()
             .w_full()
@@ -143,8 +153,8 @@ pub(super) fn line(label: &str, t: &Theme) -> El {
             .px(GUTTER)
             .gap(LINE_GAP)
             .center_y()
-            .child(rule())
+            .child(left)
             .child(chip(label, t, true))
-            .child(rule()),
+            .child(right),
     )
 }

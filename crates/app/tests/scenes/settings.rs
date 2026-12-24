@@ -11,7 +11,7 @@ fn prefs_at(rt: &mut Runtime<State>, nav: &'static str) {
     }
 }
 
-fn close(rt: &mut Runtime<State>) {
+pub fn close(rt: &mut Runtime<State>) {
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::NONE,

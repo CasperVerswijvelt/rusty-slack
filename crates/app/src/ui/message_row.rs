@@ -3,8 +3,8 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    day_chip, files, icons,
-    inline::{NO_HITS, content, keyword_ranges},
+    compact_row, day_chip, files, icons,
+    inline::{NO_HITS, content, keyword_ranges, named},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
@@ -14,7 +14,7 @@ use super::{
     theme_offer,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
-use slack_core::{MessageRow, SendState, reply_label};
+use slack_core::{MessageLayout, MessageRow, SendState, reply_label, starts_with_paragraph};
 use std::time::Duration;
 
 /// One message row of `pane`'s list.
@@ -35,17 +35,16 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // growth stack). A row that changes in a commit that is not animated lands whole.
     let glide = list.is_some() && s.saved_glide.contains(&m.ts);
     let mut c = col().w_full();
+    // Compact: the time in a column of its own, the name in front of the text.
+    let compact = s.settings.layout == MessageLayout::Compact;
+    let inset = content_inset(s.settings.layout, s.settings.clock);
+    let line_start = if compact { inset } else { GUTTER };
     if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
-        c = c.child(day_chip::line(&label, t).key("day-line"));
+        c = c.child(day_chip::line(&label, line_start, t).key("day-line"));
     }
     if m.new_divider && list.is_some() {
-        c = c.child(new_divider(t).key("new-divider-row"));
+        c = c.child(new_divider(line_start, t).key("new-divider-row"));
     }
-    let lead = if m.show_header {
-        profile::avatar_lead(s, m, pane, AVATAR, t)
-    } else {
-        el().w(AVATAR)
-    };
     // The text swaps for the edit field and back (D16).
     let editing = s
         .editing
@@ -58,8 +57,28 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         c = c.fold_glide(Motion::row_growth());
     }
     let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
+    // A reply also sent to the channel says where it came from (D22).
+    let broadcast = m.broadcast && list == Some(Pane::Channel);
+    // The name in front of the first paragraph; else, in compact, on a line of its own.
+    let inline_name = compact
+        && m.show_header
+        && editing.is_none()
+        && !broadcast
+        && starts_with_paragraph(&m.spans);
+    let own_name = compact && m.show_header && editing.is_none() && !inline_name;
+    let lead = if compact {
+        let line = if own_name { NAME_LINE_H } else { BODY_LINE_H };
+        compact_row::time(s, m, list, pane, line, t)
+    } else if m.show_header {
+        profile::avatar_lead(s, m, pane, AVATAR, t)
+    } else {
+        el().w(AVATAR)
+    };
+    if own_name {
+        text_col = text_col.child(profile::author_name(s, m, pane, t).key("name"));
+    }
     // Editing replaces the name line: the box starts at the avatar's top.
-    if m.show_header {
+    if m.show_header && !compact {
         let name = row()
             .mt(-NAME_LIFT)
             .w_full()
@@ -79,8 +98,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             name.key("name")
         });
     }
-    // A reply also sent to the channel says where it came from (D22).
-    if m.broadcast && list == Some(Pane::Channel) {
+    if broadcast {
         text_col = text_col.child(
             text("replied to a thread")
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
@@ -94,17 +112,17 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let body = match editing {
         Some(e) => fade_through("edit", edit_box(s, e, t)),
         None => {
-            let words = content(
-                s,
-                m.spans
-                    .iter()
-                    .enumerate()
-                    .map(|(i, sp)| (sp, hits.get(i).map_or(NO_HITS, |h| h.as_slice()))),
-                m.edited,
-                false,
-                tint.is_some(),
-                t,
-            );
+            let spans = m
+                .spans
+                .iter()
+                .enumerate()
+                .map(|(i, sp)| (sp, hits.get(i).map_or(NO_HITS, |h| h.as_slice())));
+            let flash = tint.is_some();
+            let words = if inline_name {
+                named(s, m, pane, spans, flash, t)
+            } else {
+                content(s, spans, m.edited, false, flash, t)
+            };
             fade_through(
                 "view",
                 col().children(words.into_iter().map(|e| match menu {
@@ -134,6 +152,10 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)
+    } else if compact && m.show_header {
+        (COMPACT_PAD_Y, COMPACT_PAD_Y)
+    } else if compact {
+        (COMPACT_FOLLOW_PAD_Y, COMPACT_FOLLOW_PAD_Y)
     } else if m.show_header {
         (HEADER_PAD_Y, HEADER_PAD_Y)
     } else {
@@ -163,11 +185,11 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     };
     // The slot keeps its place so the label fades and the row eases its height on one start and
     // one curve; a view row has no animated commit, so it just shows or not.
-    let saved_slot = saved_slot(m, list, t, glide);
+    let saved_slot = saved_slot(m, list, inset, t, glide);
     let pinned_label = m
         .pinned_by
         .as_ref()
-        .map(|by| super::pins::pinned_label(m, by, list, t));
+        .map(|by| super::pins::pinned_label(m, by, list, inset, t));
     let message_line = row()
         .w_full()
         .items_start()
@@ -266,14 +288,14 @@ fn eased(el: El, glide: bool) -> El {
 }
 
 /// Where the "Saved for later" line goes: it fades in and out and the row's height eases with it.
-fn saved_slot(m: &MessageRow, list: Option<Pane>, t: &Theme, glide: bool) -> El {
+fn saved_slot(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme, glide: bool) -> El {
     let slot = eased(col().key("saved-slot").w_full(), glide);
     if !m.saved {
         return slot;
     }
     let fade = Motion::fade(Motion::MEDIUM, Duration::ZERO);
     slot.child(
-        saved_label(m, list, t)
+        saved_label(m, list, inset, t)
             .transition(Transition::opacity())
             .transition_opacity_motion(fade, fade),
     )
@@ -281,13 +303,13 @@ fn saved_slot(m: &MessageRow, list: Option<Pane>, t: &Theme, glide: bool) -> El 
 
 /// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level
 /// with the message text.
-fn saved_label(m: &MessageRow, list: Option<Pane>, t: &Theme) -> El {
+fn saved_label(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme) -> El {
     let prefix = list.map_or("view-", Pane::prefix);
     row()
         .key(format!("{prefix}saved-label-{}", m.ts))
         .w_full()
         .h(SAVED_LABEL_H)
-        .pl(GUTTER + AVATAR + AVATAR_GAP)
+        .pl(inset)
         .pt(z(2.0))
         .gap(z(4.0))
         .center_y()

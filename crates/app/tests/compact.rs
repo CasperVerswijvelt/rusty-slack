@@ -1,0 +1,287 @@
+//! The compact message layout, picked in Preferences. Headless, on demo data.
+
+mod support;
+use rune::{ElementInfo, Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Doc, MessageLayout, MessageRow, Span};
+use std::sync::Arc;
+use support::{demo_state, hover, info, launch, press, settle, step, wait};
+
+const LIST: &str = "message-list";
+
+/// A press that does not settle first: `Runtime::click` does, and a list scrolled away from its
+/// end would glide home.
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    let r = info(rt, key)
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    step(rt, 1.0 / 60.0);
+}
+
+/// Picks `layout` in Preferences and closes them again.
+fn pick(rt: &mut Runtime<State>, layout: MessageLayout) {
+    let key = match layout {
+        MessageLayout::Clean => "prefs-layout-clean",
+        MessageLayout::Compact => "prefs-layout-compact",
+    };
+    press(rt, Key::Command(','), Mods::CMD);
+    settle(rt);
+    tap(rt, "prefs-nav-messages");
+    settle(rt);
+    tap(rt, key);
+    settle(rt);
+    press(rt, Key::Escape, Mods::NONE);
+    settle(rt);
+}
+
+fn rows(rt: &Runtime<State>) -> &[Arc<MessageRow>] {
+    &rt.state.view_state().messages
+}
+
+/// The elements on screen inside the channel's row of message `ts`.
+fn in_row(rt: &Runtime<State>, ts: &str) -> Vec<ElementInfo> {
+    let line = info(rt, &format!("line-{ts}")).expect("the row");
+    let inside = format!("{}/", line.path);
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&inside))
+        .collect()
+}
+
+fn with_text(rt: &Runtime<State>, ts: &str, f: impl Fn(&str) -> bool) -> Option<ElementInfo> {
+    in_row(rt, ts)
+        .into_iter()
+        .find(|e| e.text.as_deref().is_some_and(&f))
+}
+
+/// The newest message with plain text whose row shows and which starts a group, or follows one.
+fn shown(rt: &Runtime<State>, header: bool) -> Arc<MessageRow> {
+    rows(rt)
+        .iter()
+        .rev()
+        .find(|m| {
+            m.show_header == header
+                && matches!(m.spans.first(), Some(Span::Text { .. }))
+                && info(rt, &format!("line-{}", m.ts)).is_some()
+        })
+        .expect("such a message shows")
+        .clone()
+}
+
+fn compact() -> Runtime<State> {
+    let mut rt = launch(demo_state(), true);
+    settle(&mut rt);
+    pick(&mut rt, MessageLayout::Compact);
+    rt
+}
+
+fn mid_y(e: &ElementInfo) -> f32 {
+    e.rect[1] + e.rect[3] / 2.0
+}
+
+#[test]
+fn compact_row_has_time_then_name_then_text_on_one_line() {
+    let rt = compact();
+    let m = shown(&rt, true);
+    let time = with_text(&rt, &m.ts, |t| t == m.time_label).expect("the time");
+    let body =
+        with_text(&rt, &m.ts, |t| t.starts_with(&format!("{} ", m.author))).expect("name and text");
+    let Some(Span::Text { text, .. }) = m.spans.first() else {
+        unreachable!()
+    };
+    let text = text.lines().next().unwrap_or_default();
+    assert!(body.text.as_deref().unwrap().contains(text), "one element");
+    assert!(time.rect[0] + time.rect[2] <= body.rect[0], "time first");
+    // Level with the first line of the text.
+    let first_line = body.rect[1] + 25.0 / 2.0;
+    assert!((mid_y(&time) - first_line).abs() < 3.0, "{time:?} {body:?}");
+    assert!(info(&rt, &format!("author-{}", m.ts)).is_none());
+}
+
+#[test]
+fn follow_up_has_no_name() {
+    let mut rt = compact();
+    let head = shown(&rt, true);
+    let m = shown(&rt, false);
+    assert!(with_text(&rt, &m.ts, |t| t.starts_with(&m.author)).is_none());
+    assert!(with_text(&rt, &m.ts, |t| t == m.time_label).is_none());
+    let body = |rt: &Runtime<State>| {
+        let Some(Span::Text { text, .. }) = m.spans.first() else {
+            unreachable!()
+        };
+        with_text(rt, &m.ts, |t| t.starts_with(text.as_str()))
+            .expect("the text")
+            .rect
+    };
+    let before = body(&rt);
+    let start = with_text(&rt, &head.ts, |t| t.starts_with(&head.author)).unwrap();
+    assert!((before[0] - start.rect[0]).abs() < 0.5, "one content edge");
+    hover(&mut rt, &format!("line-{}", m.ts));
+    settle(&mut rt);
+    let time = with_text(&rt, &m.ts, |t| t == m.time_label).expect("the time on hover");
+    assert!(time.rect[0] + time.rect[2] <= before[0]);
+    assert_eq!(body(&rt), before, "nothing moves");
+}
+
+#[test]
+fn code_first_message_puts_name_on_its_own_line() {
+    let mut rt = compact();
+    let ts = shown(&rt, true).ts.clone();
+    rt.state.edit_view(|v| {
+        let m = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+        Arc::make_mut(m).spans = vec![Span::CodeBlock("cargo build".into())];
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let author = rows(&rt)
+        .iter()
+        .find(|m| m.ts == ts)
+        .unwrap()
+        .author
+        .clone();
+    let name = with_text(&rt, &ts, |t| t == author).expect("the name alone");
+    let code = with_text(&rt, &ts, |t| t == "cargo build").expect("the code");
+    assert!(name.rect[1] + name.rect[3] <= code.rect[1]);
+}
+
+/// The first message row of list `list` (its lines keyed `prefix`) whose top is in sight.
+fn top(rt: &Runtime<State>, list: &str, prefix: &str) -> (String, f32) {
+    let viewport = info(rt, list).expect("the list");
+    let inside = format!("{}/", viewport.path);
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&inside) && e.rect[1] >= viewport.rect[1])
+        .filter_map(|e| Some((e.key.filter(|k| k.starts_with(prefix))?, e.rect[1])))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("a row that shows")
+}
+
+fn y(rt: &Runtime<State>, key: &str) -> f32 {
+    info(rt, key).unwrap_or_else(|| panic!("{key} gone")).rect[1]
+}
+
+/// A long channel with a thread open in a short window, so that both lists scroll. Returns the
+/// thread list's key.
+fn with_thread() -> (Runtime<State>, String) {
+    let mut rt = launch(demo_state(), false);
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    wait(&mut rt, "the bookmarks", |s| {
+        !s.view_state().bookmarks.is_empty()
+    });
+    let root = rows(&rt)
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| {
+        s.view_state()
+            .thread
+            .as_ref()
+            .is_some_and(|t| t.rows.len() > 1)
+    });
+    rt.set_viewport((1200.0, 420.0), 1.0);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    settle(&mut rt);
+    let thread = format!("thread-list-{root}");
+    (rt, thread)
+}
+
+/// Scrolls the list up by `by` with the wheel, as a reader does.
+fn scroll_up(rt: &mut Runtime<State>, list: &str, by: f32) {
+    let r = info(rt, list).expect("the list").rect;
+    rt.wheel(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, by);
+    settle(rt);
+    let max = rt.scroll_max_f64(list).expect("it scrolls").1;
+    let offset = rt.scroll_offset_f64(list).unwrap().1;
+    assert!(
+        max - offset > 50.0,
+        "{list} did not scroll up: {offset} of {max}"
+    );
+}
+
+#[test]
+fn switching_layout_keeps_the_top_message() {
+    let (mut rt, thread) = with_thread();
+    scroll_up(&mut rt, LIST, 500.0);
+    scroll_up(&mut rt, &thread, 120.0);
+    for layout in [MessageLayout::Compact, MessageLayout::Clean] {
+        let (channel, at) = top(&rt, LIST, "line-");
+        let (reply, reply_at) = top(&rt, &thread, "thread-line-");
+        pick(&mut rt, layout);
+        assert!(
+            (y(&rt, &channel) - at).abs() <= 1.0,
+            "{layout:?}: channel {at} to {}",
+            y(&rt, &channel)
+        );
+        assert!(
+            (y(&rt, &reply) - reply_at).abs() <= 1.0,
+            "{layout:?}: thread {reply_at} to {}",
+            y(&rt, &reply)
+        );
+    }
+}
+
+#[test]
+fn switching_at_the_bottom_stays_at_the_bottom() {
+    let (mut rt, thread) = with_thread();
+    for layout in [MessageLayout::Compact, MessageLayout::Clean] {
+        pick(&mut rt, layout);
+        for list in [LIST, thread.as_str()] {
+            let max = rt.scroll_max_f64(list).unwrap().1;
+            let offset = rt.scroll_offset_f64(list).unwrap().1;
+            assert!(
+                (max - offset).abs() < 1.0,
+                "{layout:?} {list}: {offset} of {max}"
+            );
+        }
+    }
+}
+
+#[test]
+fn edit_box_opens_and_saves_in_compact() {
+    let mut rt = compact();
+    let ts = shown(&rt, true).ts.clone();
+    rt.state.edit_view(|v| {
+        let m = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+        let m = Arc::make_mut(m);
+        m.is_own = true;
+        m.edit_text = Some("my words".into());
+        m.edit_doc = Some(Doc::from_mrkdwn("my words"));
+        v.last_own_ts = Some(ts.clone());
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let author = rows(&rt)
+        .iter()
+        .find(|m| m.ts == ts)
+        .unwrap()
+        .author
+        .clone();
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    assert!(info(&rt, "edit-input").is_some());
+    assert!(
+        with_text(&rt, &ts, |t| t.starts_with(&author)).is_none(),
+        "no name"
+    );
+    press(&mut rt, Key::Text("!".into()), Mods::NONE);
+    tap(&mut rt, "edit-save");
+    wait(&mut rt, "the box to close", |s| s.editing().is_none());
+    assert!(
+        rt.state
+            .sent_commands()
+            .iter()
+            .any(|c| matches!(c, slack_core::Command::EditDoc { .. }))
+    );
+}

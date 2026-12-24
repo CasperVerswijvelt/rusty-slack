@@ -3,9 +3,16 @@
 //! message. No toolbar, no reactions: the message with its controls (`blocks.rs`), and
 //! "Dismiss message", which removes the row at once.
 
-use super::{Pane, State, attachments, clickable::clickable, icons, profile, theme::*};
+use super::{
+    Pane, State, attachments,
+    clickable::clickable,
+    compact_row, icons,
+    inline::{NO_HITS, named},
+    profile,
+    theme::*,
+};
 use rune::{El, TextStyle, Tx, col, icon, row, text};
-use slack_core::{Command, EphemeralRow};
+use slack_core::{Command, EphemeralRow, MessageLayout, starts_with_paragraph};
 
 /// The key of the list row that holds the ephemeral rows.
 pub(super) fn key(pane: Pane) -> String {
@@ -33,7 +40,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     let label = row()
         .key(format!("{pre}ephemeral-label-{id}"))
         .w_full()
-        .pl(GUTTER + AVATAR + AVATAR_GAP)
+        .pl(content_inset(s.settings.layout, s.settings.clock))
         .pt(z(6.0))
         .gap(z(4.0))
         .center_y()
@@ -61,22 +68,46 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         }),
     );
     let m = &r.message;
+    let compact = s.settings.layout == MessageLayout::Compact;
+    let inline_name = compact && starts_with_paragraph(&m.spans);
+    // The name, and in clean the time beside it.
+    let header = (!inline_name).then(|| {
+        let name = row()
+            .gap(TIMESTAMP_GAP)
+            .center_y()
+            .child(profile::author_name(s, m, pane, t));
+        if compact {
+            name
+        } else {
+            name.child(
+                text(m.time_label.clone())
+                    .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                    .color(t.text_tertiary),
+            )
+        }
+    });
+    let words = if inline_name {
+        let spans = m.spans.iter().map(|sp| (sp, NO_HITS));
+        named(s, m, pane, spans, false, t)
+    } else {
+        attachments::spans(s, &m.spans, t)
+    };
+    let lead = if compact {
+        let line = if inline_name {
+            BODY_LINE_H
+        } else {
+            NAME_LINE_H
+        };
+        compact_row::stamp(s, line, Some(compact_row::time_text(m, t)))
+    } else {
+        profile::avatar_lead(s, m, pane, AVATAR, t)
+    };
     let body = col()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .child(
-            row()
-                .gap(TIMESTAMP_GAP)
-                .center_y()
-                .child(profile::author_name(s, m, pane, t))
-                .child(
-                    text(m.time_label.clone())
-                        .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                        .color(t.text_tertiary),
-                ),
-        )
-        .children(attachments::spans(s, &m.spans, t))
+        .children(header)
+        .children(words)
         .children(attachments::rich(s, m, t, pane, false))
         .child(dismiss);
     col()
@@ -92,7 +123,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                 .gap(AVATAR_GAP)
                 .pt(z(2.0))
                 .pb(z(6.0))
-                .child(profile::avatar_lead(s, m, pane, AVATAR, t))
+                .child(lead)
                 .child(body),
         )
 }

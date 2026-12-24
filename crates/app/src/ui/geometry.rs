@@ -3,6 +3,7 @@
 
 use super::chrome::ICON_BUTTON_PAD;
 use super::theme::z;
+use slack_core::{HourClock, MessageLayout};
 
 // Window and columns.
 /// "Window and columns", Title bar: y 0 to 32.
@@ -116,6 +117,35 @@ pub const AVATAR: f32 = z(29.0);
 pub const AVATAR_RADIUS: f32 = z(6.0);
 /// "Message pane, Message list", Avatar to text gap: 6.5.
 pub const AVATAR_GAP: f32 = z(6.5);
+// Compact rows (D2: the same text, less white space). Derived, unmeasured.
+/// The time column: fits "23:59" at `TIMESTAMP_FONT`.
+pub const COMPACT_TIME_W_24: f32 = z(28.0);
+/// The same for "12:59 PM".
+pub const COMPACT_TIME_W_12: f32 = z(44.0);
+/// Above and below a message that starts a group, and one that follows it.
+pub const COMPACT_PAD_Y: f32 = z(2.4);
+pub const COMPACT_FOLLOW_PAD_Y: f32 = z(0.8);
+/// The APP badge's and a status emoji's room in the text line.
+pub const COMPACT_APP_W: f32 = 30.0;
+pub const COMPACT_APP_H: f32 = 15.0;
+pub const COMPACT_STATUS: f32 = 16.0;
+
+/// The time column of a compact row.
+pub fn compact_time_w(clock: HourClock) -> f32 {
+    match clock {
+        HourClock::TwentyFour => COMPACT_TIME_W_24,
+        HourClock::Twelve => COMPACT_TIME_W_12,
+    }
+}
+
+/// Where a message's content starts, from the row's left edge.
+pub fn content_inset(layout: MessageLayout, clock: HourClock) -> f32 {
+    match layout {
+        MessageLayout::Clean => GUTTER + AVATAR + AVATAR_GAP,
+        MessageLayout::Compact => GUTTER + compact_time_w(clock) + AVATAR_GAP,
+    }
+}
+
 /// Body text: 15 at 100% (`docs/reference/chrome.md`, "Message text", measured against the
 /// official client: the old 13 at the 80% shots read about a pixel too big).
 pub const BODY_FONT: f32 = 15.0;

@@ -1,0 +1,143 @@
+//! What the compact layout adds to a message row: the time column, the placeholders, the height
+//! estimate and the switch between layouts. The row itself is `message_row`'s.
+
+use super::{Pane, State, messages, motion::Motion, theme::*};
+use rune::{El, ElementInfo, TextStyle, Tx, col, el, row, spacer, text};
+use slack_core::{MessageLayout, MessageRow};
+use std::time::Duration;
+
+/// The time column, `line` tall: its text ends at the column's right edge.
+pub(super) fn stamp(s: &State, line: f32, time: Option<El>) -> El {
+    let slot = row()
+        .w(compact_time_w(s.settings.clock))
+        .h(line)
+        .center_y()
+        .child(spacer());
+    slot.children(time)
+}
+
+/// The time of message `m`, as its column draws it.
+pub(super) fn time_text(m: &MessageRow, t: &Theme) -> El {
+    text(m.time_label.clone())
+        .key("compact-time")
+        .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+        .color(t.text_tertiary)
+}
+
+/// A row's time column. A message that follows another shows its time on hover and with the
+/// keyboard focus only; the column is there all along, so nothing moves.
+pub(super) fn time(
+    s: &State,
+    m: &MessageRow,
+    list: Option<Pane>,
+    pane: Pane,
+    line: f32,
+    t: &Theme,
+) -> El {
+    if m.show_header {
+        return stamp(s, line, Some(time_text(m, t)));
+    }
+    let on_hover = || {
+        let fade = |d| Motion::fade(d, Duration::ZERO);
+        time_text(m, t)
+            .group_opacity(0.0, 1.0)
+            .group_motion(fade(Motion::INSTANT), fade(Motion::SHORT))
+    };
+    // A view row has no toolbar and reports no hover: its group shows the time.
+    if list.is_none() {
+        return stamp(s, line, Some(on_hover()));
+    }
+    let kept = s.menu_is_for(pane, &m.ts)
+        || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
+        || s.is_message_focused(pane, &m.ts);
+    // Built for the hovered row only, as the toolbar is.
+    let hovered = || {
+        [&s.hover_msg, &s.hover_prev]
+            .into_iter()
+            .flatten()
+            .any(|(p, ts)| *p == pane && *ts == m.ts)
+    };
+    let child = if kept {
+        Some(time_text(m, t))
+    } else {
+        hovered().then(on_hover)
+    };
+    stamp(s, line, child)
+}
+
+/// The height a list guesses for a row it has not drawn: `clean`, or one compact line.
+pub(super) fn estimate(s: &State, clean: f32) -> f32 {
+    match s.settings.layout {
+        MessageLayout::Clean => clean,
+        MessageLayout::Compact => BODY_LINE_H + 2.0 * COMPACT_PAD_Y,
+    }
+}
+
+/// One placeholder message in the compact layout: a time and a line of text.
+pub(super) fn placeholder(s: &State, i: usize, t: &Theme) -> El {
+    let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
+    let w = compact_time_w(s.settings.clock);
+    row()
+        .w_full()
+        .h(estimate(s, MESSAGE_HEADER_H))
+        .pl(GUTTER)
+        .gap(AVATAR_GAP)
+        .center_y()
+        .child(bar(w))
+        .child(bar(z(220.0 + 30.0 * (i % 3) as f32)))
+}
+
+/// The placeholders of a loading list of messages, in the layout picked.
+pub(super) fn placeholders(s: &State, t: &Theme) -> El {
+    match s.settings.layout {
+        MessageLayout::Clean => messages::placeholders(t),
+        MessageLayout::Compact => col().w_full().grow(1.0).children(
+            (0..messages::PLACEHOLDER_ROWS)
+                .map(|i| placeholder(s, i, t).key(format!("placeholder-{i}"))),
+        ),
+    }
+}
+
+/// The key of the first message row of the list keyed `list` whose top is in sight.
+fn top_row(elements: &[ElementInfo], list: &str, pane: Pane) -> Option<String> {
+    let viewport = elements
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(list))?;
+    let inside = format!("{}/", viewport.path);
+    let prefix = format!("{}line-", pane.prefix());
+    elements
+        .iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&inside) && e.rect[1] >= viewport.rect[1])
+        .filter(|e| e.key.as_ref().is_some_and(|k| k.starts_with(&prefix)))
+        .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+        .and_then(|e| e.key.clone())
+}
+
+impl State {
+    /// Preferences: the message layout. Every open list takes it at once; a list scrolled up
+    /// keeps the message at its top where it is, a list at the bottom stays there.
+    pub(super) fn set_layout(&mut self, layout: MessageLayout, tx: &mut Tx) {
+        if self.settings.layout == layout {
+            return;
+        }
+        tx.read_elements(move |s: &mut State, elements, tx| {
+            let mut held = Vec::new();
+            if s.at_bottom == Some(false) {
+                held.extend(top_row(elements, messages::LIST_KEY, Pane::Channel));
+            }
+            if let Some(th) = s.thread_shown()
+                && s.thread_at_bottom() == Some(false)
+            {
+                let list = super::thread::list_key(&th.root_ts);
+                held.extend(top_row(elements, &list, Pane::Thread));
+            }
+            // A view's rows are keyed as the channel's, which it covers.
+            held.extend(top_row(elements, "view-list", Pane::Channel));
+            s.change_settings(|set| set.layout = layout);
+            for key in held {
+                tx.keep_on_screen(key);
+            }
+            tx.instant();
+        });
+    }
+}

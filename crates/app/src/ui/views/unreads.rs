@@ -3,7 +3,9 @@
 //! Up and Down move the focused group, Esc marks it read, Left and Right fold it.
 
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
-use crate::ui::{clickable::clickable, fit, messages, motion::Motion, switcher, theme::*};
+use crate::ui::{
+    clickable::clickable, compact_row, fit, messages, motion::Motion, switcher, theme::*,
+};
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
 use slack_core::{Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
@@ -127,7 +129,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .growth(growth)
         .virtual_rows(
             n,
-            VIEW_ROW_EST,
+            compact_row::estimate(s, VIEW_ROW_EST),
             |s: &State, i| {
                 let key = s.view_state().view.as_ref().and_then(|d| {
                     let g = d.unreads();
@@ -152,7 +154,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             let g = s.view_state().view.as_ref()?.unreads();
             match entry(s, g, i)? {
                 Entry::Block(gi) if block_open(s, &g[gi].channel) => {
-                    Some(lines(&g[gi]) as f32 * VIEW_ROW_EST)
+                    Some(lines(&g[gi]) as f32 * compact_row::estimate(s, VIEW_ROW_EST))
                 }
                 _ => None,
             }
@@ -187,7 +189,10 @@ fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
             )
             .w_full()
         }
-        Entry::Loading(_) => col().w_full().child(loading_row(t)).child(loading_row(t)),
+        Entry::Loading(_) => col()
+            .w_full()
+            .child(loading_row(s, t))
+            .child(loading_row(s, t)),
         Entry::Failed(g) => {
             let ViewStatus::Error(msg) = &groups[g].state else {
                 return el();

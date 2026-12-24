@@ -136,7 +136,9 @@ pub use media::{
     MediaKey, MediaOptions, MediaState, OpenAction, Opener,
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
-pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
+pub use mrkdwn::{
+    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn, starts_with_paragraph,
+};
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
 };
@@ -187,7 +189,9 @@ pub use search_tabs::{
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
-pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS};
+pub use settings::{
+    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
+};
 pub use slack_api::SearchSort;
 pub use slack_api::{Gif, Presence};
 pub use slash::{

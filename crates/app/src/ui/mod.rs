@@ -19,6 +19,7 @@ mod clickable;
 mod clip_large;
 mod clip_player;
 mod clips;
+mod compact_row;
 mod composer;
 mod controls;
 mod day_chip;

@@ -15,6 +15,8 @@ use support::step;
 mod autocomplete;
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/compact.rs"]
+mod compact;
 #[path = "scenes/details.rs"]
 mod details;
 #[path = "scenes/forward.rs"]
@@ -47,6 +49,22 @@ type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
+    ("compact-thread", compact::thread),
+    ("compact-narrow", compact::narrow),
+    ("compact-prefs", compact::prefs),
+    ("compact-pictures", compact::pictures),
+    ("compact-file-card", compact::file_card),
+    ("compact-new-line", compact::new_line),
+    ("compact-saved", compact::saved),
+    ("compact-toolbar", compact::toolbar),
+    ("compact-follow-up", compact::follow_up),
+    ("compact-twelve", compact::twelve),
+    ("compact-edit", compact::edit),
+    ("compact-ephemeral", compact::ephemeral),
+    ("compact-unreads", compact::unreads),
+    ("compact-threads", compact::threads),
+    ("compact-links", compact::links),
+    ("compact-day-line", compact::day_line),
     ("composer-text", composer_text),
     ("composer_rich", composer_rich),
     ("link_dialog", link_dialog),
@@ -222,6 +240,21 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
     "picture-viewer",
+    "compact-thread",
+    "compact-narrow",
+    "compact-prefs",
+    "compact-pictures",
+    "compact-file-card",
+    "compact-new-line",
+    "compact-saved",
+    "compact-toolbar",
+    "compact-follow-up",
+    "compact-twelve",
+    "compact-edit",
+    "compact-unreads",
+    "compact-threads",
+    "compact-links",
+    "compact-day-line",
     "t12-forward-dropdown",
     "t12-forward",
     "t14-menu",

@@ -3,7 +3,7 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    composer, day_chip, ephemeral, icons,
+    compact_row, composer, day_chip, ephemeral, icons,
     motion::Motion,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 pub(super) use super::message_row::{link_menus, message, view_message};
 
-const PLACEHOLDER_ROWS: usize = 8;
+pub(super) const PLACEHOLDER_ROWS: usize = 8;
 
 /// Key of the message list's scroll viewport.
 pub(super) const LIST_KEY: &str = "message-list";
@@ -242,7 +242,7 @@ fn body(s: &State, v: &ViewState, t: &Theme) -> El {
 
 fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     if v.messages.is_empty() && v.status == Status::Loading {
-        return ("loading", placeholders(t));
+        return ("loading", compact_row::placeholders(s, t));
     }
     if v.selected.is_none() {
         return (
@@ -309,7 +309,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 .selection_group(true)
                 .virtual_rows(
                     items.len() + usize::from(own_reply),
-                    MESSAGE_HEADER_H,
+                    compact_row::estimate(s, MESSAGE_HEADER_H),
                     {
                         let items = items.clone();
                         move |s: &State, i| match items.get(i) {

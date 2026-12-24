@@ -17,11 +17,11 @@ pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, empty, fit, icons, messages, modal, pane_info,
-    switcher, theme::*, toast,
+    Pane, State, avatar, clickable::clickable, compact_row, empty, fit, icons, messages, modal,
+    pane_info, switcher, theme::*, toast,
 };
 use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, Command, ViewData, ViewKind, ViewStatus, initial};
+use slack_core::{ChannelKind, Command, MessageLayout, ViewData, ViewKind, ViewStatus, initial};
 use std::collections::HashSet;
 
 /// What the UI keeps of the shown view, per workspace.
@@ -315,7 +315,10 @@ fn loading(t: &Theme) -> El {
 }
 
 /// One placeholder message row, for a group still loading.
-fn loading_row(t: &Theme) -> El {
+fn loading_row(s: &State, t: &Theme) -> El {
+    if s.settings.layout == MessageLayout::Compact {
+        return compact_row::placeholder(s, 0, t);
+    }
     let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
     row()
         .w_full()
