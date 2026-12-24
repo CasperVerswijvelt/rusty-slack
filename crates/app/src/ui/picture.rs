@@ -218,7 +218,7 @@ fn image(
             .border(1.0, t.preview_edge),
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
-    super::attachments::fitted(s.plays_on_hover(el(), &p.preview.key), &p.preview)
+    super::attachments::fitted(s, s.plays_on_hover(el(), &p.preview.key), &p.preview, pane)
         .key(format!("preview-{key}"))
         .hover_group()
         .mt(z(4.0))

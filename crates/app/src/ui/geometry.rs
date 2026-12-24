@@ -110,6 +110,11 @@ pub const CHANNEL_TITLE_FONT: f32 = z(14.0);
 pub const CHANNEL_TITLE_INSET: f32 = z(14.5);
 /// "Message pane, Message list", Left gutter: 12.5.
 pub const GUTTER: f32 = z(12.5);
+
+/// The widest picture, in design units, a roomy channel list draws at a fixed size.
+pub const FIXED_PICTURE_W: f32 = 360.0;
+/// A channel list this wide has room for that picture inside any card: see `attachments::sized`.
+pub const ROOMY_LIST_W: f32 = z(FIXED_PICTURE_W + 200.0);
 /// Space under the last ephemeral row, so "Dismiss message" clears the composer.
 pub const EPHEMERAL_END_GAP: f32 = z(8.0);
 /// Space under the last row of a list with no composer under it.

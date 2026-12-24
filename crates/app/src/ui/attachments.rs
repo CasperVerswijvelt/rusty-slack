@@ -76,20 +76,26 @@ pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, 
     }
 }
 
-/// Sizes `e` as the image `p`. Core's size is the largest: in a narrow column the box shrinks at
-/// its ratio.
-pub(super) fn fitted(e: El, p: &ImagePreview) -> El {
-    let (w, h) = (p.display_w as f32, p.display_h as f32);
-    e.size(z(w), z(h))
-        .aspect_fit(w / h.max(1.0))
-        .max_w(z(w))
-        .max_h(z(h))
+/// Sizes `e` as the image `p`.
+pub(super) fn fitted(s: &State, e: El, p: &ImagePreview, pane: Pane) -> El {
+    sized(s, e, p.display_w as f32, p.display_h as f32, pane)
+}
+
+/// Sizes `e` as a `w` x `h` picture or video, the largest it is drawn: in a narrow column the box
+/// shrinks at its ratio. A roomy channel list sets the size outright: Rune rebuilds the whole view
+/// on every new row of a scroll while any `aspect_fit` element is mounted.
+pub(super) fn sized(s: &State, e: El, w: f32, h: f32, pane: Pane) -> El {
+    let e = e.size(z(w), z(h));
+    if pane == Pane::Channel && s.roomy_list && w <= FIXED_PICTURE_W {
+        return e;
+    }
+    e.aspect_fit(w / h.max(1.0)).max_w(z(w)).max_h(z(h))
 }
 
 /// A preview image in the box core reserved for it.
-pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El {
+pub(super) fn preview(s: &State, key: String, p: &ImagePreview, pane: Pane, t: &Theme) -> El {
     let (w, h) = (z(p.display_w as f32), z(p.display_h as f32));
-    fitted(image_box(s, &p.key, w, h, IMAGE_RADIUS, t), p)
+    fitted(s, image_box(s, &p.key, w, h, IMAGE_RADIUS, t), p, pane)
         .key(key)
         .mt(z(3.2))
         // Over the image, so the edge shows on a dark one too.
@@ -467,7 +473,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
                 ));
             }
             if !s.is_folded(&fold, pane) {
-                body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
+                body = body.child(preview(s, format!("attachment-image-{id}"), p, pane, t));
             }
         }
         body = body.children(footer(s, a, t));
