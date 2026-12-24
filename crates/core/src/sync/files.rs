@@ -7,6 +7,7 @@ use super::views::after;
 use crate::files::{Entry, FILES_PAGE};
 use crate::source::SlackSource;
 use crate::views::ViewStatus;
+use slack_api::FilesQuery;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -26,7 +27,12 @@ pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
     let r = async {
-        let page = ctx.source.files_list(1, FILES_PAGE).await?;
+        let query = FilesQuery {
+            page: 1,
+            count: FILES_PAGE,
+            ..FilesQuery::default()
+        };
+        let page = ctx.source.files_list(&query).await?;
         let people: BTreeSet<String> = page.files.iter().filter_map(|f| f.user.clone()).collect();
         let missing = ctx.known_users(people)?;
         let fetched = fetch_users(&ctx.source, missing).await?;

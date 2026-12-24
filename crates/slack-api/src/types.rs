@@ -41,7 +41,10 @@ pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub(crate) use boot::conversation_from_event;
 pub use boot::{AuthTest, Conversation, ConversationKind, Team, UserBoot};
 pub use bots::{Bot, MessageIcons};
-pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
+pub(crate) use channels::FileInfo;
+pub use channels::{
+    ChannelInfo, ChannelsPage, FileEntry, FilePage, FileShare, FileTypes, FilesPage, FilesQuery,
+};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
 pub use dialog::{

@@ -189,6 +189,9 @@ fn file(id: &str, name: &str, size: u64, url: &str, user: &str, at: &str) -> Fil
     };
     let created = Some(1_700_000_000 - 10_000 * i64::from(id != "F1"));
     FileEntry {
+        mode: None,
+        is_external: false,
+        shares: vec![],
         file,
         user: Some(user.into()),
         created,
@@ -450,8 +453,8 @@ impl SlackSource for Fake {
     async fn saved_delete(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.write(Write::Delete(channel.into(), ts.into())).await
     }
-    async fn files_list(&self, page: u32, count: u32) -> slack_api::Result<FilesPage> {
-        self.s.files_calls.lock().unwrap().push((page, count));
+    async fn files_list(&self, q: &slack_api::FilesQuery) -> slack_api::Result<FilesPage> {
+        self.s.files_calls.lock().unwrap().push((q.page, q.count));
         Ok(FilesPage {
             files: vec![
                 file("F1", "report.pdf", 1_300_000, URL, "U1", "C1"),

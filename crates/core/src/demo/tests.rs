@@ -469,8 +469,7 @@ async fn demo_searches_files_and_people() {
     assert!(all.windows(2).all(|w| w[0].created >= w[1].created));
     for f in &all {
         assert!(f.file.name.as_deref().unwrap().contains("landscape"));
-        // As Slack: a result does not say where it was shared.
-        assert!(f.channels.is_empty());
+        assert!(!f.shares.is_empty());
     }
 
     let by_ada = src

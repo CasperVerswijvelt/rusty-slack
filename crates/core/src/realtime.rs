@@ -443,6 +443,8 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             crate::sync::file_event(ctx, &file_id);
             Ok(false)
         }
+        // Nothing shown drops a deleted file yet.
+        Event::FileDeleted { .. } => Ok(false),
     }
 }
 

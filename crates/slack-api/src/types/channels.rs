@@ -70,8 +70,54 @@ impl From<Value> for ChannelsPage {
     }
 }
 
-/// A file from `files.list` or a file search: the file itself and where it was shared (empty
-/// lists from a search, which does not say).
+/// The documented `types` of `files.list` that filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileTypes {
+    Images,
+    Pdfs,
+    Snippets,
+    Zips,
+    /// Posts.
+    Spaces,
+    Gdocs,
+}
+
+impl FileTypes {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Images => "images",
+            Self::Pdfs => "pdfs",
+            Self::Snippets => "snippets",
+            Self::Zips => "zips",
+            Self::Spaces => "spaces",
+            Self::Gdocs => "gdocs",
+        }
+    }
+}
+
+/// What to ask `files.list` for. Only what is set is sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilesQuery {
+    pub channel: Option<String>,
+    pub user: Option<String>,
+    pub types: Option<FileTypes>,
+    /// From 1; 0 is unset.
+    pub page: u32,
+    /// Files per page; 0 is unset.
+    pub count: u32,
+}
+
+/// One message a file was shared in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileShare {
+    pub channel: String,
+    pub ts: String,
+    /// The thread, when the message is in one.
+    pub thread_ts: Option<String>,
+}
+
+/// A file from `files.list`, `files.info` or a file search: the file itself and where it was
+/// shared (empty where the reply does not say).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
     pub file: File,
@@ -79,6 +125,12 @@ pub struct FileEntry {
     pub user: Option<String>,
     /// Unix seconds.
     pub created: Option<i64>,
+    /// `hosted`, `external`, `snippet` or `post`.
+    pub mode: Option<String>,
+    /// Kept outside Slack, such as a Google Doc.
+    pub is_external: bool,
+    /// The messages it was shared in, public ones first.
+    pub shares: Vec<FileShare>,
     /// Public channels, private channels (`groups`) and DMs (`ims`) it was shared in.
     pub channels: Vec<String>,
     pub groups: Vec<String>,
@@ -116,10 +168,45 @@ fn file_entry(v: &Value) -> Option<FileEntry> {
         file: File::deserialize(v).ok()?,
         user: str_at(v, "user"),
         created: int_at(v, "created"),
+        mode: str_at(v, "mode"),
+        is_external: bool_at(v, "is_external"),
+        shares: shares(v),
         channels: strs_at(v, "channels"),
         groups: strs_at(v, "groups"),
         ims: strs_at(v, "ims"),
     })
+}
+
+/// `shares.public` and `shares.private`: per channel id a list of `{ts, thread_ts?}`.
+fn shares(v: &Value) -> Vec<FileShare> {
+    let of = |kind: &str| v.get("shares")?.get(kind)?.as_object();
+    ["public", "private"]
+        .into_iter()
+        .filter_map(of)
+        .flatten()
+        .flat_map(|(channel, list)| {
+            list.as_array().into_iter().flatten().filter_map(move |s| {
+                Some(FileShare {
+                    channel: channel.clone(),
+                    ts: str_at(s, "ts")?,
+                    thread_ts: str_at(s, "thread_ts"),
+                })
+            })
+        })
+        .collect()
+}
+
+/// The `{file}` reply of `files.info`.
+pub(crate) struct FileInfo(pub FileEntry);
+
+impl<'de> Deserialize<'de> for FileInfo {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = Value::deserialize(d)?;
+        v.get("file")
+            .and_then(file_entry)
+            .map(FileInfo)
+            .ok_or_else(|| serde::de::Error::custom("file without id"))
+    }
 }
 
 /// One page of `search.modules` or `search.files` files. Files without an id are dropped.
@@ -156,7 +243,7 @@ impl FilePage {
     }
 
     /// Reads a `search.files` reply (`files.matches`, `files.paging`) for page `page` of
-    /// `count` files. Where a file was shared is left out, so rows look as `search.modules`'.
+    /// `count` files.
     pub(crate) fn read_files(v: &Value, page: u32, count: u32) -> Self {
         let found = v.get("files").unwrap_or(&Value::Null);
         let items = found
@@ -169,18 +256,8 @@ impl FilePage {
             Some(pages) => page < pages,
             None => items.len() >= count as usize,
         };
-        let shared_nowhere = |f: FileEntry| FileEntry {
-            channels: Vec::new(),
-            groups: Vec::new(),
-            ims: Vec::new(),
-            ..f
-        };
         Self {
-            files: items
-                .iter()
-                .filter_map(file_entry)
-                .map(shared_nowhere)
-                .collect(),
+            files: items.iter().filter_map(file_entry).collect(),
             total: num("total"),
             page,
             has_more: more && !items.is_empty(),

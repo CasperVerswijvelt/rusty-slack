@@ -8,7 +8,7 @@ use slack_api::SearchSort;
 
 mod content;
 mod convert;
-mod files;
+pub(crate) mod files;
 mod messages;
 mod session;
 
@@ -444,8 +444,14 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<String> {
         self.forward(channel, ts, share_channel, text)
     }
-    async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
-        self.read(|s| files::files(s, api_file))
+    async fn files_list(
+        &self,
+        query: &slack_api::FilesQuery,
+    ) -> slack_api::Result<slack_api::FilesPage> {
+        Ok(files::list(&*self.index()?, query))
+    }
+    async fn files_info(&self, file: &str) -> slack_api::Result<slack_api::FileEntry> {
+        files::info(&*self.index()?, file)
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {

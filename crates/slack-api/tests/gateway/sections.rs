@@ -317,6 +317,19 @@ async fn file_shared_and_file_change_parsed() {
 }
 
 #[tokio::test]
+async fn file_deleted_parsed() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    conn.send(json!({"type": "file_deleted", "file_id": "F1", "event_ts": "1700000000.000100"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::FileDeleted {
+            file_id: "F1".into()
+        }
+    );
+}
+
+#[tokio::test]
 async fn gateway_parses_dnd_rename_archive_member_events() {
     let (_server, mut gateway, mut conn) = connected().await;
     conn.send(json!({"type": "dnd_updated", "user": "U1", "dnd_status": {

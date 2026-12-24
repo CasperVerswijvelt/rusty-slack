@@ -179,6 +179,10 @@ pub enum Event {
     FileChange {
         file_id: String,
     },
+    /// `file_deleted`: file `file_id` is gone.
+    FileDeleted {
+        file_id: String,
+    },
     /// `dnd_updated`: the signed-in user's own Do Not Disturb state.
     DndUpdated(DndInfo),
     /// `channel_rename` or `group_rename`.
@@ -409,6 +413,9 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 Event::FileChange { file_id }
             }
         }
+        "file_deleted" => Event::FileDeleted {
+            file_id: text_at(v, "file_id")?,
+        },
         "channel_section_upserted" => Event::SectionUpserted {
             id: text_at(v, "channel_section_id")?,
             name: str_at(v, "name"),
