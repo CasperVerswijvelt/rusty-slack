@@ -209,8 +209,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, Command, Core, ForwardTarget, RailBadge, ScheduledCommand, Status, Toast,
-    ViewState,
+    Availability, Command, Core, FilesCommand, ForwardTarget, RailBadge, ScheduledCommand, Status,
+    Toast, ViewState,
 };
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,

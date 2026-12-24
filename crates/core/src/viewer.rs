@@ -68,7 +68,7 @@ pub(crate) fn full(f: &FileRecord) -> Option<FullImage> {
 /// The image open in the viewer, with what its top bar shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageViewer {
-    /// [`crate::Command::Download`] names the file by these three.
+    /// [`crate::FilesCommand::Download`] names the file by these three.
     pub channel: String,
     pub ts: String,
     pub file_id: String,

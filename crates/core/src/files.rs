@@ -53,7 +53,7 @@ pub(crate) fn file_class(filetype: Option<&str>, mimetype: Option<&str>) -> File
 /// One file of the Files view or a search, ready to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileItem {
-    /// [`crate::Command::DownloadViewFile`] names it by this.
+    /// [`crate::FilesCommand::DownloadViewFile`] names it by this.
     pub id: String,
     pub name: String,
     /// "PDF", "PNG", "Zip".

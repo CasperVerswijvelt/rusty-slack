@@ -9,7 +9,9 @@ use crate::ui::{
     theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
-use slack_core::{Command, DownloadState, FileClass, FileItem, ViewData, ViewKind, ViewStatus};
+use slack_core::{
+    Command, DownloadState, FileClass, FileItem, FilesCommand, ViewData, ViewKind, ViewStatus,
+};
 use std::borrow::Cow;
 
 /// The view's content and its id: another id fades through.
@@ -143,10 +145,10 @@ pub(in crate::ui) fn file_row_with(
             can.then(|| {
                 let file_id = f.id.clone();
                 move |s: &mut State| {
-                    s.command(Command::OpenDownload {
+                    s.command(Command::Files(FilesCommand::OpenDownload {
                         file_id: file_id.clone(),
                         reveal,
-                    })
+                    }))
                 }
             })
         };
@@ -173,7 +175,9 @@ pub(in crate::ui) fn file_row_with(
         ),
         t.row_hover,
         enabled.then_some(move |s: &mut State| {
-            s.command(Command::DownloadViewFile { id: id.clone() })
+            s.command(Command::Files(FilesCommand::DownloadViewFile {
+                id: id.clone(),
+            }))
         }),
     )
     .w_full()

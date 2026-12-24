@@ -1,4 +1,5 @@
 use super::*;
+use slack_core::FilesCommand;
 
 #[tokio::test(start_paused = true)]
 async fn files_view_rows() {
@@ -39,12 +40,16 @@ async fn download_view_file_uses_view_record() {
     )
     .await;
     // Not in any view yet: nothing to download.
-    r.send(Command::DownloadViewFile { id: "F1".into() });
+    r.send(Command::Files(FilesCommand::DownloadViewFile {
+        id: "F1".into(),
+    }));
     r.until(|v| v.downloads.get("F1") == Some(&DownloadState::Failed))
         .await;
     r.send(Command::OpenView(ViewKind::Files));
     r.until(|v| files(v).is_some_and(|f| f.len() == 2)).await;
-    r.send(Command::DownloadViewFile { id: "F1".into() });
+    r.send(Command::Files(FilesCommand::DownloadViewFile {
+        id: "F1".into(),
+    }));
     r.until(|v| v.downloads.get("F1") == Some(&DownloadState::Done))
         .await;
     assert_eq!(*r.s.downloads.lock().unwrap(), [URL]);

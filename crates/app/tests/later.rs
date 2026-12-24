@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, DownloadState, LaterTab, ViewKind, ViewStatus};
+use slack_core::{Command, DownloadState, FilesCommand, LaterTab, ViewKind, ViewStatus};
 use support::{channel, demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait};
 
 const CTRL: Mods = Mods {
@@ -217,7 +217,7 @@ fn files_click_downloads() {
     rt.click(&format!("file-row-{}", f.id));
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::DownloadViewFile { id: f.id }]
+        [Command::Files(FilesCommand::DownloadViewFile { id: f.id })]
     );
 }
 
@@ -244,14 +244,14 @@ fn files_done_offers_open_and_reveal() {
     assert_eq!(
         rt.state.sent_commands(),
         [
-            Command::OpenDownload {
+            Command::Files(FilesCommand::OpenDownload {
                 file_id: id.clone(),
                 reveal: true
-            },
-            Command::OpenDownload {
+            }),
+            Command::Files(FilesCommand::OpenDownload {
                 file_id: id,
                 reveal: false
-            },
+            }),
         ]
     );
 }

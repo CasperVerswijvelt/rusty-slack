@@ -7,7 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
-use crate::sync::ScheduledCommand;
+use crate::sync::{FilesCommand, ScheduledCommand};
 use crate::window;
 use std::path::PathBuf;
 
@@ -140,21 +140,8 @@ pub enum Command {
     /// The clip is not needed any more: cancels its load, or lets the cache drop its file, and
     /// clears [`ViewState::clip_load`]. Ignored for another clip than that one.
     CancelClip(ClipKey),
-    /// Saves file `file_id` of loaded message `ts` to the downloads folder;
-    /// [`ViewState::downloads`] tracks it. Sent again after `Done`, it saves another copy
-    /// (`name (1)`): the app disables the button once done.
-    Download {
-        channel: String,
-        ts: String,
-        file_id: String,
-    },
-    /// Opens the file saved for `file_id` with the system's app, or shows it in the file
-    /// manager when `reveal`. Only a file this app saved in the downloads folder is opened;
-    /// one gone from disk leaves [`ViewState::downloads`] (the card offers Download again).
-    OpenDownload {
-        file_id: String,
-        reveal: bool,
-    },
+    /// Downloading and opening files.
+    Files(FilesCommand),
     /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
     /// after the last change; blank text deletes it.
     SaveDraft {
@@ -386,11 +373,6 @@ pub enum Command {
         channel: String,
         link: String,
         title: Option<String>,
-    },
-    /// Downloads file `id` of the loaded Files view or of the open search's files, as
-    /// [`Command::Download`].
-    DownloadViewFile {
-        id: String,
     },
     /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
     /// channels load once per run; [`ViewState::browser`] filters them here.

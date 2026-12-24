@@ -1,7 +1,7 @@
 //! The message pane: channel header, status banners and the message list.
 
 use super::{
-    Pane, State,
+    Pane, State, banners,
     clickable::clickable,
     composer, day_chip, ephemeral, files, icons,
     inline::{NO_HITS, content, keyword_ranges},
@@ -16,11 +16,10 @@ use super::{
 use crate::ui::empty;
 use rune::{
     Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el,
-    icon, row, spacer, text,
+    icon, row, text,
 };
 use slack_core::{
-    ListItem, MessageRow, SendState, Status, UpdateNotice, ViewState, header_items, list_items,
-    reply_label,
+    ListItem, MessageRow, SendState, Status, ViewState, header_items, list_items, reply_label,
 };
 use std::borrow::Cow;
 use std::ops::Range;
@@ -48,68 +47,7 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .child(super::channel_header::header(s, v, t))
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(super::bookmarks::bar(s, t));
-    let banner = match &v.status {
-        _ if s.signin_failed => Some((
-            "banner-signin",
-            banner(
-                "banner-signin",
-                "alert",
-                s.signin_failed_text,
-                t.danger,
-                t.on_danger,
-                Some(("Dismiss", |s: &mut State| s.signin_failed = false)),
-                t,
-            ),
-        )),
-        Status::Offline => Some((
-            "banner-offline",
-            banner(
-                "banner-offline",
-                "alert",
-                "Offline, showing cached messages",
-                t.highlight_yellow,
-                t.text_body,
-                RETRY,
-                t,
-            ),
-        )),
-        Status::Error(msg) => Some((
-            "banner-error",
-            banner(
-                "banner-error",
-                "alert",
-                msg,
-                t.danger,
-                t.on_danger,
-                RETRY,
-                t,
-            ),
-        )),
-        // The live connection is down: the same banner, no button (D21).
-        _ if v.connecting_banner => Some((
-            "banner-connecting",
-            banner(
-                "banner-connecting",
-                "status",
-                "Connecting to Slack",
-                t.highlight_yellow,
-                t.text_body,
-                None,
-                t,
-            ),
-        )),
-        // Lowest priority: the notice only shows when nothing else needs the slot (D3).
-        _ => s
-            .updates
-            .as_ref()
-            .and_then(|u| u.notice())
-            .map(|n| ("banner-update", update_banner(n, t))),
-    };
-    c = c.child(
-        fade_through_slot(banner.map(|(id, b)| (id.to_string(), b)))
-            .key("banner-slot")
-            .w_full(),
-    );
+    c = c.child(banners::slot(s, v, t));
     c = c.child(
         // Opening a channel swaps its content instantly, on purpose: Slack switches channels
         // without a fade. State changes inside one channel (loading to messages) fade through.
@@ -131,106 +69,6 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
     let anchor = composer.is_some().then_some(boxed);
     let c = super::pending_files::drop_target(s, t, Pane::Channel, c);
     c.children(composer).child(super::toast::slot(s, t, anchor))
-}
-
-/// A banner's button: its label and what it does.
-type BannerButton = Option<(&'static str, fn(&mut State))>;
-
-const RETRY: BannerButton = Some(("Try again", |s| s.retry()));
-
-/// `role` is `alert` for a failure the user must hear (sign-in, offline, error), `status` for
-/// a notice.
-fn banner(
-    key: &'static str,
-    role: &'static str,
-    msg: &str,
-    fill: Color,
-    color: Color,
-    button: BannerButton,
-    t: &Theme,
-) -> El {
-    let font = TextStyle::new(SECONDARY_FONT, 400.0);
-    let bar = row()
-        .key(key)
-        .w_full()
-        .px(GUTTER)
-        .py(z(4.0))
-        .gap(z(12.0))
-        .center_y()
-        .fill(fill)
-        .role(role)
-        .label(msg.to_string())
-        .child(
-            text(msg.to_string())
-                .font(font)
-                .color(color)
-                .wrap()
-                .min_w(0.0)
-                .grow(1.0),
-        );
-    let Some((label, action)) = button else {
-        return bar;
-    };
-    bar.child(clickable(
-        row()
-            .key(format!("{key}-retry"))
-            .role("button")
-            .px(z(8.0))
-            .py(z(2.0))
-            .radius(z(4.0))
-            .fill(t.pane_bg)
-            .child(
-                text(label)
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        Some(action),
-    ))
-}
-
-/// The update notice: the text, a "View release" link and a dismiss X, in a neutral blue bar.
-fn update_banner(n: UpdateNotice, t: &Theme) -> El {
-    let ink = t.on_accent;
-    let msg = n.text();
-    let (version, url) = (n.version, n.url);
-    let link = clickable(
-        row()
-            .key("banner-update-link")
-            .role("link")
-            .px(z(4.0))
-            .radius(z(4.0))
-            .child(
-                text("View release")
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(ink),
-            ),
-        t.hover_accent,
-        Some(move |_: &mut State, tx: &mut Tx| {
-            let _ = tx.open_url(&url);
-        }),
-    );
-    let dismiss = clickable(
-        row()
-            .key("banner-update-dismiss")
-            .role("button")
-            .label("Dismiss update notice")
-            .help("Dismiss update notice")
-            .size(z(20.0), z(20.0))
-            .radius(z(4.0))
-            .center()
-            .child(icon(&icons::CLOSE_14, z(10.0)).color(ink)),
-        t.hover_accent,
-        Some(move |s: &mut State| {
-            if let Some(u) = &s.updates {
-                u.dismiss(&version);
-            }
-        }),
-    );
-    banner("banner-update", "status", &msg, t.accent_blue, ink, None, t)
-        .child(link)
-        .child(spacer())
-        .child(dismiss)
 }
 
 fn body(s: &State, v: &ViewState, t: &Theme) -> El {

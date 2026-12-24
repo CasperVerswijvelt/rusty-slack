@@ -133,7 +133,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::ForwardMessage { .. }
             | Command::ForwardQuery { .. }
             | Command::OpenForward => share::handle(&ctx, cmd),
-            Command::DownloadViewFile { id } => files::download(&ctx, id),
+            Command::Files(cmd) => files::handle(&ctx, cmd),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }
             | Command::RemovePending { .. }
@@ -255,14 +255,6 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 drafts::flush(&ctx);
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
-            }
-            Command::Download {
-                channel,
-                ts,
-                file_id,
-            } => media::download(&ctx, channel, ts, file_id),
-            Command::OpenDownload { file_id, reveal } => {
-                media::open_download(&ctx, file_id, reveal)
             }
             Command::WindowFocus(focused) => {
                 let started = {

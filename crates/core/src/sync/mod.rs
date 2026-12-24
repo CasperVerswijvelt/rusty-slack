@@ -89,6 +89,8 @@ pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
+mod files_command;
+pub use files_command::FilesCommand;
 pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section, starred,
 };

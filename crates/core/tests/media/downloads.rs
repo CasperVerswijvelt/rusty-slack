@@ -1,6 +1,7 @@
 //! Downloads to disk against a fake source. No network.
 
 use crate::media_support::*;
+use slack_core::FilesCommand;
 use slack_store::{FileRecord, MessageRecord};
 
 fn file(id: &str, name: &str, url: &str) -> File {
@@ -14,11 +15,11 @@ fn file(id: &str, name: &str, url: &str) -> File {
 }
 
 async fn download(run: &Run, id: &str) -> DownloadState {
-    run.core.send(Command::Download {
+    run.core.send(Command::Files(FilesCommand::Download {
         channel: "C1".into(),
         ts: TS.into(),
         file_id: id.into(),
-    });
+    }));
     run.until(|_, v| {
         matches!(
             v.downloads.get(id),
@@ -244,11 +245,11 @@ fn dropping_core_mid_download_removes_part_file() {
     wait(&|| matches!(core.view().status, Status::Ready));
     core.send(Command::OpenChannel("C1".into()));
     wait(&|| core.view().messages.len() == 1);
-    core.send(Command::Download {
+    core.send(Command::Files(FilesCommand::Download {
         channel: "C1".into(),
         ts: TS.into(),
         file_id: "F1".into(),
-    });
+    }));
     wait(&|| !names(&dir).is_empty());
     assert!(names(&dir)[0].ends_with(".part"), "streaming into a part");
     drop(core);

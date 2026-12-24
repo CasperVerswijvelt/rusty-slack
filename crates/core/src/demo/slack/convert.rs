@@ -32,7 +32,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
                 users: r.users,
             })
             .collect(),
-        files: Some(m.files.into_iter().map(api_file).collect()),
+        files: Some(m.files.into_iter().map(super::api_file).collect()),
         attachments: Some(super::links::api_attachments(m.attachments)),
         blocks: Some(super::links::api_blocks(m.blocks)),
         pinned_to: m.pinned_to,
@@ -41,43 +41,6 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         is_ephemeral: false,
         subscribed: None,
         parent_user_id: None,
-    }
-}
-
-pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
-    let thumb = |size: u32| f.thumbs.iter().find(|t| t.size == size).cloned();
-    let (t360, t480, t720) = (thumb(360), thumb(480), thumb(720));
-    let clip = f.clip;
-    slack_api::File {
-        subtype: clip.subtype,
-        mp4: clip.mp4,
-        mp4_low: clip.mp4_low,
-        aac: clip.aac,
-        duration_ms: clip.duration_ms,
-        audio_wave_samples: Some(clip.wave.into_iter().map(u64::from).collect()),
-        thumb_video: clip.thumb_video,
-        thumb_video_w: clip.thumb_video_w,
-        thumb_video_h: clip.thumb_video_h,
-        thumb_360_w: t360.as_ref().and_then(|t| t.w),
-        thumb_360_h: t360.as_ref().and_then(|t| t.h),
-        thumb_360: t360.map(|t| t.url),
-        thumb_480_w: t480.as_ref().and_then(|t| t.w),
-        thumb_480_h: t480.as_ref().and_then(|t| t.h),
-        thumb_480: t480.map(|t| t.url),
-        thumb_720_w: t720.as_ref().and_then(|t| t.w),
-        thumb_720_h: t720.as_ref().and_then(|t| t.h),
-        thumb_720: t720.map(|t| t.url),
-        id: f.id,
-        name: f.name,
-        title: f.title,
-        mimetype: f.mimetype,
-        filetype: f.filetype,
-        size: f.size,
-        url_private: f.url_private,
-        url_private_download: f.url_private_download,
-        original_w: f.original_w,
-        original_h: f.original_h,
-        permalink: f.permalink,
     }
 }
 

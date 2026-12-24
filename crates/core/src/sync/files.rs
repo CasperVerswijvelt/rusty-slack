@@ -1,5 +1,6 @@
 //! The Files view's fetch (D17) and its downloads. Nothing here is cached.
 
+use super::FilesCommand;
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::fetch_users;
 use super::views::after;
@@ -56,9 +57,23 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
     after(&ctx, err);
 }
 
-/// [`super::Command::DownloadViewFile`]: the file record comes from the loaded Files list
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesCommand) {
+    match cmd {
+        FilesCommand::Download {
+            channel,
+            ts,
+            file_id,
+        } => crate::media::download(ctx, channel, ts, file_id),
+        FilesCommand::OpenDownload { file_id, reveal } => {
+            crate::media::open_download(ctx, file_id, reveal)
+        }
+        FilesCommand::DownloadViewFile { id } => download(ctx, id),
+    }
+}
+
+/// [`FilesCommand::DownloadViewFile`]: the file record comes from the loaded Files list
 /// or the open search (its file is on no loaded message).
-pub(super) fn download<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+fn download<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     let file = {
         let m = ctx.model.lock().unwrap();
         let found = || m.search.as_ref()?.file(&id);
