@@ -26,6 +26,7 @@ mod day_jump;
 mod details;
 mod edit_flow;
 mod emoji_picker;
+mod emoticons;
 mod empty;
 mod enter_key;
 mod ephemeral;

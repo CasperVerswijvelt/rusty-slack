@@ -162,13 +162,12 @@ fn build(
                         s.mark_read_on_esc();
                         true
                     }
-                    Some(BoxAction::Format(_)) => {
+                    // `enter_key::field` sends, unless Enter adds a line to an empty code block.
+                    Some(BoxAction::Format(_) | BoxAction::Send) | None => {
                         s.formatting_key(&Field::Composer(key.clone()), ev, tx)
                     }
                     Some(BoxAction::FocusNewest) => empty && s.focus_newest_message(pane, tx),
                     Some(BoxAction::EditLast) => empty && s.edit_last_own(pane, tx),
-                    // `enter_key::field` sends.
-                    Some(BoxAction::Send) | None => false,
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))

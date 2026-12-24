@@ -289,6 +289,9 @@ impl State {
 
     /// Runs the chord of `ev` on `field`; true when it was one.
     pub(super) fn formatting_key(&mut self, field: &Field, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.code_enter(field, ev) {
+            return true;
+        }
         let Some(sc) = shortcut(ev, tx) else {
             return false;
         };

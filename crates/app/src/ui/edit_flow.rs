@@ -244,6 +244,7 @@ impl State {
             || !self.view.edit_unconfirmed(&channel, &ts)
                 && row.is_some_and(|d| self.as_held(d) == doc);
         if !unchanged {
+            let doc = super::emoticons::edited(self.settings.emoticons, &e.source, doc);
             let doc = doc.with_code_attrs_of(&e.source);
             self.saved_edit_panes.insert(ts.clone(), pane);
             self.command(Command::EditDoc {

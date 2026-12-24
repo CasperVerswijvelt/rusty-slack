@@ -77,6 +77,14 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             NEW_LINE_LABEL.as_str(),
             EnterKey::NewLine,
         ));
+    let emoticons = s.settings.emoticons;
+    let typed = switch_row(
+        "prefs-emoticons",
+        "Convert typed emoticons to emoji",
+        emoticons,
+        move |s: &mut State| s.change_settings(|set| set.emoticons = !emoticons),
+        t,
+    );
     let pictures = section("Pictures", t)
         .child(switch_row(
             "prefs-show-media",
@@ -93,5 +101,6 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(names)
         .child(time)
         .child(keys)
+        .child(typed)
         .child(pictures)
 }

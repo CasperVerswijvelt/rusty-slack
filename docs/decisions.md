@@ -92,3 +92,4 @@
 - 2026-12-24 · The Cmd+/ shortcut list is a centred modal fed by the table that also decides the keys · it cannot go stale
 - 2026-12-24 · Cmd+Shift+\ reacts to the focused message, else the newest one in sight in the pane with the focus, never the hovered one · the keyboard does not depend on the pointer
 - 2026-12-24 · Cmd+Shift+E stays unbound until there is a People view · Slack's key for something the app lacks
+- 2026-12-24 · Typed emoticons convert by default as in Slack, the switch saved on this computer; `8)`, `C:` and `D:` are left alone · they eat numbered points and drive letters

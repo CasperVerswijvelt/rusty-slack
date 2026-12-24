@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use slack_api::RichTextBlock;
 use slack_core::{
     Broadcast, CustomEmoji, Doc, DocBlock, Inline, MarkdownConversion, Style, edit_doc,
-    markdown_trigger, quote_trigger,
+    fence_trigger, markdown_trigger, quote_trigger,
 };
 
 fn t(text: &str) -> Inline {
@@ -710,6 +710,15 @@ fn typed_quote_marker_converts_at_line_start() {
     assert!(quote_trigger("line\n>"));
     for s in ["", "a >", " >", ">>", "> ", ">\n"] {
         assert!(!quote_trigger(s), "{s:?}");
+    }
+}
+
+#[test]
+fn a_third_backtick_at_line_start_makes_a_code_block() {
+    assert!(fence_trigger("```"));
+    assert!(fence_trigger("line\n```"));
+    for s in ["", "``", "````", "a```", " ```", "``` ", "```\n"] {
+        assert!(!fence_trigger(s), "{s:?}");
     }
 }
 

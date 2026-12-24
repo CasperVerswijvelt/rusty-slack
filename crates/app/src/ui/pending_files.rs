@@ -224,7 +224,9 @@ impl State {
         self.cleared = Some(c.seq);
         let e = self.composer_mut(&c.key);
         let scheduled = c.doc.clone().unwrap_or_else(|| Doc::from_draft(&c.text));
-        if doc_from_edit(e) == scheduled {
+        // What was scheduled has its last emoticon converted; the box may not.
+        let held = doc_from_edit(e);
+        if held == scheduled || slack_core::emoticons::sent(&held) == scheduled {
             let focused = e.focused;
             *e = empty_edit();
             e.focused = focused;

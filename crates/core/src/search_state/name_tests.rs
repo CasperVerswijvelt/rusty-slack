@@ -377,3 +377,38 @@ fn the_same_query_sent_again_drops_a_name_its_person_lost() {
         "from:<@U3> x"
     );
 }
+
+#[test]
+fn a_change_or_retry_drops_a_name_only_when_its_person_lost_it() {
+    let q = "x from:@Sam";
+    for renamed in [false, true] {
+        for how in ["chip", "sort", "retry"] {
+            let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+            let mut m = model(&[], std::slice::from_ref(&sam), &[]);
+            begin(&mut m, q, SearchTab::Messages, 1);
+            more(&mut m);
+            let other = person("U3", "sam.t", "Sam", "Sam Three");
+            m.users.insert(other.id.clone(), other);
+            if renamed {
+                let bob = person("U9", "sam.n", "Bob", "Bob Nine");
+                m.users.insert(bob.id.clone(), bob);
+            }
+            let load = match how {
+                "chip" => {
+                    let changed = format!("{q} has:link");
+                    refine::begin(&mut m, &changed, SearchSort::Relevant)
+                }
+                "sort" => refine::begin(&mut m, q, SearchSort::Newest),
+                _ => {
+                    let messages = &mut m.search.as_mut().unwrap().messages.state;
+                    messages.status = SearchStatus::Error("no".into());
+                    begin(&mut m, q, SearchTab::Messages, 1)
+                }
+            };
+            let got = sent(load);
+            let id = if renamed { "U3" } else { "U9" };
+            let want = format!("from:<@{id}> ");
+            assert!(got.starts_with(&want), "{how} renamed={renamed}: {got}");
+        }
+    }
+}

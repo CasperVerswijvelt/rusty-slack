@@ -315,25 +315,26 @@ fn chip(c: &FilterChip, t: &Theme) -> El {
             },
         )
         .center_y()
-        .child(clickable(
-            open,
-            t.hover_pane,
-            Some(move |s: &mut State, tx: &mut Tx| s.chip_pressed(kind, tx)),
-        ));
+        .child(
+            clickable(
+                open,
+                t.hover_pane,
+                Some(move |s: &mut State, tx: &mut Tx| s.chip_pressed(kind, tx)),
+            )
+            .press_on_return(),
+        );
     if c.active {
         frame = frame.fill(t.mention_tint);
     }
     if clears {
         let label = format!("Clear {} filter", c.label);
-        frame = frame.child(clickable(
-            pill(format!("{key}-clear"), label.clone())
-                .help(label)
-                .w(SEARCH_CHIP_H)
-                .center()
-                .child(icon(&icons::CLOSE, SEARCH_CHIP_CLOSE_ICON).color(t.text_secondary)),
-            t.hover_pane,
-            Some(move |s: &mut State| s.search_edit(FilterEdit::Clear(kind))),
-        ));
+        let x = pill(format!("{key}-clear"), label.clone())
+            .help(label)
+            .w(SEARCH_CHIP_H)
+            .center()
+            .child(icon(&icons::CLOSE, SEARCH_CHIP_CLOSE_ICON).color(t.text_secondary));
+        let clear = Some(move |s: &mut State| s.search_edit(FilterEdit::Clear(kind)));
+        frame = frame.child(clickable(x, t.hover_pane, clear).press_on_return());
     }
     frame
 }
@@ -346,6 +347,7 @@ pub(super) fn clear_button(key: &'static str, t: &Theme) -> El {
         t.hover_pane,
         Some(|s: &mut State| s.search_clear_filters()),
     )
+    .press_on_return()
 }
 
 fn sort_button(sort: SearchSort, t: &Theme) -> El {
@@ -358,4 +360,5 @@ fn sort_button(sort: SearchSort, t: &Theme) -> El {
         t.hover_pane,
         Some(|s: &mut State| s.open_sort_menu()),
     )
+    .press_on_return()
 }

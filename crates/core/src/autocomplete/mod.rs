@@ -95,7 +95,9 @@ pub fn trigger(field: &FieldText) -> Option<Trigger> {
             '#' if after_space => TriggerKind::Channel,
             ':' if (i == 0 || !before[i - 1].is_alphanumeric())
                 && query.len() >= 2
-                && query.iter().all(|c| emoji_char(*c)) =>
+                && query.iter().all(|c| emoji_char(*c))
+                // `:-D` is an emoticon, not a search for flags that Enter would take.
+                && !(after_space && is_emoticon(&before[i..])) =>
             {
                 TriggerKind::Emoji
             }
@@ -108,6 +110,10 @@ pub fn trigger(field: &FieldText) -> Option<Trigger> {
         });
     }
     None
+}
+
+fn is_emoticon(word: &[char]) -> bool {
+    crate::emoticons::name_of(&word.iter().collect::<String>()).is_some()
 }
 
 pub(crate) fn emoji_char(c: char) -> bool {
