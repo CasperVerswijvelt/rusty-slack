@@ -4,15 +4,18 @@
 use super::{
     State,
     channel_header::KEBAB_KEY,
-    clickable::{DISABLED, clickable},
+    clickable::clickable,
     fit::measured,
     icons,
     menu::{Anchor, Item, Menu},
+    motion::Motion,
     pins,
     theme::*,
 };
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Placement;
+use slack_core::ChannelTab;
+use std::time::Duration;
 
 pub(super) const TABS_ROW_H: f32 = 41.0;
 const TAB_PAD: f32 = 10.0;
@@ -60,6 +63,13 @@ impl State {
         let mut items = Vec::new();
         // What the narrow tabs row left out.
         let shown = self.tabs_shown();
+        if shown <= 1 {
+            items.push(
+                Item::new("header-menu-files", "Files and links")
+                    .icon(&icons::FILES_16)
+                    .on(|s: &mut State, _: &mut Tx| s.show_channel_tab(ChannelTab::Files)),
+            );
+        }
         if shown <= 2 {
             items.push(
                 Item::new("header-menu-pins", "Pins")
@@ -75,12 +85,13 @@ impl State {
 }
 
 pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
+    let files = s.files_tab();
     let pins_open = s.pins_open.is_some();
     let pins = tab(
         pins::BUTTON_KEY,
         "Pins",
         &icons::PIN_16,
-        false,
+        None,
         Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
         t,
     );
@@ -89,17 +100,16 @@ pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
             TAB_KEYS[0],
             "Messages",
             &icons::REPLY_16,
-            true,
-            Some(|s: &mut State| s.pins_open = None),
+            Some(!files),
+            Some(|s: &mut State| s.show_channel_tab(ChannelTab::Messages)),
             t,
         ),
-        // No per-channel file list is loaded.
         tab(
             TAB_KEYS[1],
             "Files and links",
             &icons::FILES_16,
-            false,
-            DISABLED,
+            Some(files),
+            Some(|s: &mut State| s.show_channel_tab(ChannelTab::Files)),
             t,
         ),
         if pins_open {
@@ -123,27 +133,29 @@ pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
         )
 }
 
-/// A tab: glyph and label, with the underline under the active one.
+/// A tab: glyph and label. `selected` is `None` for one that opens something over the pane;
+/// else the selected one has the underline.
 fn tab<M>(
     key: &str,
     label: &'static str,
     glyph: &'static Icon,
-    active: bool,
+    selected: Option<bool>,
     action: Option<impl IntoPressHandler<M>>,
     t: &Theme,
 ) -> El {
+    let active = selected == Some(true);
     let ink = if active {
         t.text_strong
     } else {
         t.text_secondary
     };
     let weight = if active { 700.0 } else { 600.0 };
+    let mut tab = row().key(key).role("button").label(label);
+    if let Some(on) = selected {
+        tab = tab.role("tab").checked(on);
+    }
     clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .h(TABS_ROW_H)
+        tab.h(TABS_ROW_H)
             .px(TAB_PAD)
             .gap(TAB_LABEL_GAP)
             .radius(MODAL_BUTTON_RADIUS)
@@ -154,16 +166,19 @@ fn tab<M>(
                     .font(TextStyle::new(TAB_FONT, weight))
                     .color(ink),
             )
-            .children(active.then(|| underline(t))),
+            .children(selected.map(|on| underline(key, on, t))),
         t.hover_pane,
         action,
     )
 }
 
-fn underline(t: &Theme) -> El {
-    el().key("header-tab-underline")
+/// It stays in the tree and fades in and out.
+fn underline(key: &str, on: bool, t: &Theme) -> El {
+    el().key(format!("{key}-underline"))
         .h(UNDERLINE)
         .fill(t.tab_underline)
+        .opacity(if on { 1.0 } else { 0.0 })
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
 }
 

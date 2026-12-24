@@ -6,6 +6,7 @@ use super::saved_toggle::saved_toggled;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
+use slack_core::ChannelTab;
 
 impl State {
     /// Takes a view published by workspace `i`, drawn or not.
@@ -111,12 +112,14 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.channel_tab_taken(&before);
         self.layout_swapped();
         self.report_read();
         self.load_older_if_needed();
         self.search_view_taken();
         self.threads_page_if_needed();
         self.files_page_if_needed();
+        self.channel_files_page_if_needed();
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
@@ -249,6 +252,7 @@ impl State {
                 .filter(|c| Some(*c) == self.view.selected.as_ref())
                 // A pane that opened over the closing thread has the focus, not the channel.
                 .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
+                .filter(|_| next.channel_tab == ChannelTab::Messages)
             {
                 self.composer_with(channel, next).focused = true;
             }
@@ -526,6 +530,7 @@ impl State {
             || join_swapped
             || self.modal_kinds() != modals
             || self.status_ended(&before_view)
+            || self.channel_files_loaded(&before_view)
             || list_swapped
             || menu_swapped
             || dialog_moved

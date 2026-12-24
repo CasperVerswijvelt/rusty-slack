@@ -171,7 +171,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D14 The browser lists public channels with `conversations.list` (200 per page, at most 10 pages), filters locally, joined ones marked; join only · alt: edge `channels/search` · cost: very large workspaces see the first 2000.
 - Phase 5 · D15 History back and forward: per workspace, 50 entries, records conversations and views, not thread panes · alt: unbounded · cost: none.
 - Phase 5 · D16 Option+Up/Down walk the visible sidebar rows (top items included, collapsed rows skipped); Option+Shift+Up/Down only unread rows, no wrapping; Cmd+J scrolls to the "New" divider message instantly, with no highlight hold (the divider marks the place), and does nothing without one · alt: wrap around, or highlight like a jump · cost: a flag.
-- Phase 5 · D17 Files uses documented `files.list`: the 50 newest files visible to you; a click downloads · alt: Files stays disabled · cost: one view.
+- Phase 5 · D17 Files uses documented `files.list` (files visible to you); paging, filters and row actions: see "Files defaults" · alt: Files stays disabled · cost: one view.
 - Phase 5 · D18 Create channel: name normalised to lowercase with spaces as `-`, a Private toggle, the new channel opens; no invite step · alt: Slack's multi-step flow · cost: more screens.
 - Phase 5 · D19 Menus: a row menu has Mark as read (when unread), Star or Unstar, Move to (sections and New section), Mute, Notifications, Copy, then Leave channel or Close conversation; a section header menu has Rename and Delete (custom only), Create new section, Filter, Sort and Collapse all · alt: Slack's full menus · cost: more items.
 - Phase 5 · D20 Section collapse animates its rows' height over MEDIUM (a size change); views swap instantly like conversations · alt: no animation · cost: none.
@@ -197,7 +197,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · Due labels follow the 12 or 24 hour setting, without a leading zero ("Due tomorrow at 9:00"), "Due in N hours" only for later today, and refresh when the view publishes (keyed by minute).
 - Phase 5 · Remind me labels: "In 20 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 9:00", "Next week (Monday at 9:00)" · alt: Slack's right-aligned times · cost: copy only.
 - Phase 5 · Complete shows "Marked as complete" with Undo (`Command::UncompleteSaved`, added for it) · alt: no undo · cost: one command.
-- Phase 5 · Files lists page 1 of `files.list` (50), loaded again on each open, with the first channel, then private channel, then DM it was shared in · alt: paging · cost: one load-more command.
+- Phase 5 · A Files row shows the first channel, then private channel, then DM it was shared in · alt: all of them · cost: a longer line.
 
 ### Channels and new message (T7)
 
@@ -256,7 +256,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · The toolbar gets a Save button (bookmark, filled red when saved, "Remove from Later"); More now shows on every message, with Remind me about this (submenu) and Save for later above Edit and Delete (yours only) · alt: More stays yours only, Save and A and M the only ways for others' messages · cost: Remind me reachable only by M.
 - Phase 5 · A saves or removes the focused message; M opens the reminder options under its toolbar, a pick sends `SetDue` (which saves it); the message menu has no Remove reminder (a row does not know its time) · alt: add `due` to rows · cost: a field.
 - Phase 5 · "Saved for later" (bookmark, 10 pt, tertiary) sits above a saved message, level with its text, also in view rows · alt: a tint on the row · cost: none.
-- Phase 5 · A Files row is a type tile, the name, "sharer · place · date" and "TYPE · size"; a click downloads, the right edge then says Downloading, Downloaded or "Failed, click to retry"; rows are disabled while there is no downloads folder · alt: a Download button per row · cost: one control.
+- Phase 5 · A Files row is a type tile, the name, "sharer · place · date" and "TYPE · size"; a press opens a picture large, an external file in the browser, else downloads it · alt: a press always downloads · cost: none.
 - Phase 5 · More holds Unread messages, Threads and Browse channels (all rail tabs are shown, so nothing hidden) · alt: Slack's hidden-tab list (Canvases, Lists, Huddles...) · cost: none until those views exist
 - Phase 5 · Files rows show a type icon, no image thumbnails · alt: thumbnails through the media cache · cost: a media fetch per row
 - Phase 5 · Files opens in the message pane next to the Home sidebar · alt: its own sidebar column (All files, Canvases...) as Slack · cost: a side list like Later
@@ -653,6 +653,18 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
 - Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.
 
+## Files defaults
+
+- Files · D1 The "Files and links" tab replaces the messages and the box, per window, not saved; a conversation change, Cmd+J or a jump returns · alt: a side pane · cost: a second layout.
+- Files · D2 Files and links are one list, newest first, from two paged sources; one failing leaves the other with a Retry line · alt: a sub filter · cost: a control and its state.
+- Files · D3 One link row per http(s) URL per message, titled by its label or the URL; Slack message and file links, mentions and mailto are left out · alt: unfurl titles · cost: a fetch or parse per message.
+- Files · D4 A press opens or downloads a file, or follows a link; hover buttons and a menu hold the rest, and what cannot work is disabled · alt: one button per action · cost: row width.
+- Files · D5 Jump uses the file's shares, else `files.info`; nothing found toasts "Couldn't find the message" · alt: search for it · cost: a second path.
+- Files · D6 Share posts the permalink or link with `chat.postMessage` and relies on the unfurl · alt: `files.share` · cost: an undocumented call.
+- Files · D7 Filters are one type and one person, not saved; with search text the type is matched locally, up to 5 pages a step · alt: more filters · cost: more pickers, thin pages.
+- Files · D8 50 per page, the next when the last 10 rows come near; a reload keeps the rows · alt: a "Load more" button · cost: one control.
+- Files · D9 Empty states: "No files yet", "No files or links in this conversation yet", "No files match" with "Clear filters" · alt: one line for all · cost: copy only.
+
 ## Issue batch 4 defaults
 
 - Batch 4 · Preferences and Sign out are in both the profile menu (avatar) and the workspace menu; status, away and pause only in the profile menu · alt: each item in one menu · cost: a few lines.
@@ -730,7 +742,7 @@ Agents never touched your workspace, so every web-only API shape phase 5 uses is
 5. Threads (Cmd+Shift+T): unread first; opening one marks it read on the phone.
 6. Activity (Cmd+Shift+M): the All, Mentions, Threads and Reactions filters, R toggles read (also on the phone), C clears; the rail badge.
 7. Later: A saves a message, it shows on the phone; Remind me sets a due label ("Due in ..."), Complete removes it.
-8. Files: the list loads and a click downloads to ~/Downloads.
+8. Files: the list loads; a picture opens large, another file downloads to ~/Downloads.
 9. Browse channels (Cmd+Shift+L): join and leave a test channel, check the sidebar and the phone.
 10. Create a private test channel and open it.
 11. Cmd+N: start a DM with one known person, then a group DM with two.

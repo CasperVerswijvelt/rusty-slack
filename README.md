@@ -56,6 +56,8 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
 
 Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed. On macOS you can record a voice message in a channel or thread, play it back, and send it as an audio file; a microphone marks where one is still unsent.
 
+The Files view lists the files you can see, with search and filters by type and person. A conversation's "Files and links" tab lists what was posted in it, newest first. A row in either opens a picture large or downloads a file, and can be shared, copied as a link or traced back to its message. Links are not listed for group messages.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/picture-dark.png">
@@ -85,6 +87,7 @@ The main actions have shortcuts, listed with a find field under Cmd+/ (also in t
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
 - Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106)): works in the demo, off on real accounts until checked on a real camera
 - Recording voice messages on Windows and Linux ([#128](https://github.com/CasperVerswijvelt/rusty-slack/issues/128))
+- Previews of text, snippet and PDF files, and creating a snippet
 - Filtering search results by file type, limiting message results to your channels or excluding automations, and picking more than one person or place in a filter
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 

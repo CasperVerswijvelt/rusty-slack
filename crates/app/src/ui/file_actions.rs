@@ -27,8 +27,6 @@ pub(in crate::ui) enum Listed<'a> {
         file: &'a FileItem,
         channel: Option<&'a str>,
     },
-    /// The channel tab builds these.
-    #[allow(dead_code)]
     Link(&'a LinkItem),
 }
 

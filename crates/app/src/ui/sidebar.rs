@@ -597,7 +597,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         t.hover_sidebar
     };
     let menu_id = id.clone();
-    line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)))
+    line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
         });

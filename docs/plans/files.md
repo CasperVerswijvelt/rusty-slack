@@ -54,7 +54,7 @@ Filter row reusing chip, picker and list parts of the search controls (decouple 
 States: empty, loading, loading more, error, error on more, long names, narrow pane. Motion: row changes as other side lists.
 Tests: filter by type then person sends the filter; clear filters; row menu disabled items; share posts the permalink; keyboard reach.
 
-### [ ] T4 UI of the channel tab, docs of part 1
+### [x] T4 UI of the channel tab, docs of part 1
 Header tab works (also in the kebab of a narrow pane), `aria`-like selected state as Messages, content swapped through `ui/switcher.rs`; message box hidden; keys that act on messages do nothing there; focus returns to the box on Messages. Snap scenes: tab, empty tab, one source failed, narrow. README, live-testing, review-later, channel-header reference.
 Tests: tab switch, Messages returns with its scroll position and draft kept, load more on scroll, row actions, narrow kebab.
 

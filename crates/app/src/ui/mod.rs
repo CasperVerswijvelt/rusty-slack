@@ -13,6 +13,7 @@ mod bookmarks;
 mod bounds;
 mod broadcast_confirm;
 mod channel_browser;
+mod channel_files;
 mod channel_header;
 mod checkbox;
 mod chrome;

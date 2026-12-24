@@ -78,7 +78,7 @@ Bookmarks sit under the tabs row, under the divider (the bar of this app already
 | Bell | works |
 | Search | works: Cmd+F with `in:#channel ` |
 | Kebab | Channel details, Mark as read, Leave channel |
-| Messages tab | active |
-| Files and links tab | disabled (no per-channel file list is loaded) |
+| Messages tab | active unless Files and links is |
+| Files and links tab | the conversation's files and links in place of its messages and box; also in the kebab of a pane too narrow for the tab |
 | Pins tab | opens the pinned list popover |
 | "+" tab | menu with "Add a bookmark" |

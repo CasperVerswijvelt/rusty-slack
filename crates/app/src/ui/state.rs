@@ -165,6 +165,7 @@ pub struct WsUi {
     pub(super) side_ui: views::ViewUi,
     /// The Files view's filters, search field and picker.
     pub(super) files_ui: views::FilesUi,
+    pub(super) channel_ui: super::channel_files::ChannelUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
@@ -294,6 +295,7 @@ impl WsUi {
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             files_ui: Default::default(),
+            channel_ui: Default::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
             drop_hover: None,

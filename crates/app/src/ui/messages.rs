@@ -9,7 +9,7 @@ use super::{
     message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
     profile, reactions,
-    switcher::{fade_through, fade_through_slot, instant},
+    switcher::{covered, fade_through, fade_through_slot, instant},
     theme::*,
     theme_offer, unread_bar,
 };
@@ -48,7 +48,11 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(super::bookmarks::bar(s, t));
     c = c.child(banners::slot(s, v, t));
-    c = c.child(
+    // Under the "Files and links" tab the messages and the box stay laid out, out of sight and
+    // reach: their scroll position and draft are there on return.
+    let files = s.files_tab();
+    let mut conversation = col().key("conversation").w_full().grow(1.0).min_h(0.0);
+    conversation = conversation.child(
         // Opening a channel swaps its content instantly, on purpose: Slack switches channels
         // without a fade. State changes inside one channel (loading to messages) fade through.
         instant(
@@ -66,9 +70,30 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         Some(_) => "join-bar",
         None => "composer",
     };
-    let anchor = composer.is_some().then_some(boxed);
+    let anchor = (composer.is_some() && !files).then_some(boxed);
     let c = super::pending_files::drop_target(s, t, Pane::Channel, c);
-    c.children(composer).child(super::toast::slot(s, t, anchor))
+    // Not `hidden`: a list pinned to its end does not survive that in Rune.
+    let tab = files.then(|| {
+        fade_through("channel-files", super::channel_files::pane(s, t)).pin(
+            Some(0.0),
+            Some(0.0),
+            Some(0.0),
+            Some(0.0),
+        )
+    });
+    // Keyed per conversation and whole at once: an element that stays over a switch would glide
+    // from the old bars' height to the new one. In one conversation it moves with the banner.
+    let area = col()
+        .key(format!("area-{}", v.selected.as_deref().unwrap_or("none")))
+        .transition(Transition::none())
+        .mount_whole()
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(covered(conversation.children(composer), files))
+        .children(tab);
+    c.child(area).child(super::toast::slot(s, t, anchor))
 }
 
 fn body(s: &State, v: &ViewState, t: &Theme) -> El {

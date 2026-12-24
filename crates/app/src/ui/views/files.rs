@@ -33,7 +33,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             None => match &bar.more_error {
                 Some(msg) => (
                     "more-error",
-                    empty::block("files-empty").child(more_error(msg, t)),
+                    empty::block("files-empty").child(load_error(msg, t)),
                 ),
                 None if bar.has_more => ("loading", loading(t)),
                 None if bar.active => (
@@ -52,7 +52,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         };
     }
     let footer = match &bar.more_error {
-        Some(msg) => Some(more_error(msg, t).py(SEARCH_RETRY_PAD_Y)),
+        Some(msg) => Some(load_error(msg, t).py(SEARCH_RETRY_PAD_Y)),
         None => bar
             .loading_more
             .then(|| footer_line("files-loading-more".into(), "Loading more", t)),
@@ -79,7 +79,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 Cow::Owned(key.map(|k| format!("{k}-item")).unwrap_or_default())
             },
             move |s: &State, i| match s.view_state().view.as_ref().and_then(|d| d.files()?.get(i)) {
-                Some(f) => file_row(s, f, &t),
+                Some(f) => file_row(s, f, None, &t),
                 None => el(),
             },
         )
@@ -93,10 +93,22 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     ("list", col().w_full().grow(1.0).min_h(0.0).child(list))
 }
 
-/// The next page failed: what Slack said and Retry.
-fn more_error(msg: &str, t: &Theme) -> El {
+/// The next page of the view failed.
+fn load_error(msg: &str, t: &Theme) -> El {
+    let load = Command::Files(FilesCommand::LoadMore);
+    more_error(msg, "files-more-error", "files-retry", load, t)
+}
+
+/// A page failed: what Slack said and Retry, which sends `again`.
+pub(in crate::ui) fn more_error(
+    msg: &str,
+    key: &'static str,
+    retry_key: &'static str,
+    again: Command,
+    t: &Theme,
+) -> El {
     let retry = row()
-        .key("files-retry")
+        .key(retry_key)
         .role("button")
         .label("Retry")
         .px(SEARCH_RETRY_PAD_X)
@@ -108,9 +120,9 @@ fn more_error(msg: &str, t: &Theme) -> El {
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
                 .color(t.text_strong),
         );
-    let load = |s: &mut State| s.command(Command::Files(FilesCommand::LoadMore));
+    let load = move |s: &mut State| s.command(again.clone());
     row()
-        .key("files-more-error")
+        .key(key)
         .w_full()
         .flex_wrap()
         .center()
@@ -124,10 +136,13 @@ fn more_error(msg: &str, t: &Theme) -> El {
         .child(clickable(retry, t.hover_pane, Some(load)).press_on_return())
 }
 
-/// "sharer · #channel · date", leaving out what is not known.
-fn detail(f: &FileItem) -> String {
+/// "sharer · #channel · date", leaving out what is not known, and the channel without `place`.
+fn detail(f: &FileItem, place: bool) -> String {
     [&f.sharer, &f.title, &f.date_label]
         .iter()
+        .enumerate()
+        .filter(|(i, _)| place || *i != 1)
+        .map(|(_, p)| p)
         .filter(|p| !p.is_empty())
         .map(|p| p.as_str())
         .collect::<Vec<_>>()
@@ -151,8 +166,8 @@ fn status_text(f: &FileItem, status: String, t: &Theme) -> El {
         .color(t.text_tertiary)
 }
 
-/// A row of the Files view: the look, with the row actions.
-fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
+/// A row of the Files view, or of the tab of `channel`: the look, with the row actions.
+pub(in crate::ui) fn file_row(s: &State, f: &FileItem, channel: Option<&str>, t: &Theme) -> El {
     let status = match s.view_state().downloads.get(&f.id) {
         Some(DownloadState::Running) => "Downloading".to_string(),
         Some(DownloadState::Done) => "Downloaded".to_string(),
@@ -160,26 +175,26 @@ fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
         None => about(f),
     };
     let key = format!("file-row-{}", f.id);
-    // The buttons take its place, so it goes while they show.
+    let status = under_buttons(s, &key, status_text(f, status, t));
+    let content = file_look(f, channel.is_none(), t).child(status);
+    let listed = Listed::File { file: f, channel };
+    row_with_actions(s, listed, &key, FILE_ROW_H, content, t)
+}
+
+/// What a row says where its buttons show: it goes while they do.
+pub(in crate::ui) fn under_buttons(s: &State, row_key: &str, says: El) -> El {
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    let rest = if s.menu_target() == Some(key.as_str()) {
+    let rest = if s.menu_target() == Some(row_key) {
         0.0
     } else {
         1.0
     };
-    let status = status_text(f, status, t)
-        .group_opacity(rest, 0.0)
-        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade);
-    let content = file_look(f, t).child(status);
-    let listed = Listed::File {
-        file: f,
-        channel: None,
-    };
-    row_with_actions(s, listed, &key, FILE_ROW_H, content, t)
+    says.group_opacity(rest, 0.0)
+        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
 }
 
 /// The tile, name and detail line of a file row, keyed `file-row-<id>`.
-fn file_look(f: &FileItem, t: &Theme) -> El {
+fn file_look(f: &FileItem, place: bool, t: &Theme) -> El {
     // A coloured tile per type with a white glyph; other types keep the grey tile.
     let (glyph, fill, ink) = match f.class {
         FileClass::Image => (&icons::FILE_IMAGE_22, t.file_image, Color::WHITE),
@@ -190,6 +205,18 @@ fn file_look(f: &FileItem, t: &Theme) -> El {
         FileClass::Spreadsheet => (&icons::FILE_22, t.file_image, Color::WHITE),
         FileClass::Other => (&icons::FILE_22, t.reaction_fill, t.text_tertiary),
     };
+    let key = format!("file-row-{}", f.id);
+    row_look(key, (glyph, fill, ink), f.name.clone(), detail(f, place), t)
+}
+
+/// A row of files and links: a coloured tile with its glyph, a title and a line under it.
+pub(in crate::ui) fn row_look(
+    key: String,
+    (glyph, fill, ink): (&'static rune::Icon, Color, Color),
+    title: String,
+    under: String,
+    t: &Theme,
+) -> El {
     let tile = el()
         .size(FILE_TILE, FILE_TILE)
         .radius(FILE_TILE_RADIUS)
@@ -202,19 +229,19 @@ fn file_look(f: &FileItem, t: &Theme) -> El {
         .min_w(0.0)
         .gap(z(2.0))
         .child(
-            text(f.name.clone())
+            text(title)
                 .font(TextStyle::new(BODY_FONT, 700.0))
                 .color(t.text_strong)
                 .truncate(),
         )
         .child(
-            text(detail(f))
+            text(under)
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary)
                 .truncate(),
         );
     row()
-        .key(format!("file-row-{}", f.id))
+        .key(key)
         .w_full()
         .h(FILE_ROW_H)
         .px(GUTTER)
@@ -239,7 +266,7 @@ pub(in crate::ui) fn file_row_with(
         None => (about(f), can),
     };
     let id = f.id.clone();
-    let base = file_look(f, t);
+    let base = file_look(f, true, t);
     // A finished download offers Open and Show in the file manager, like the card.
     if matches!(state, Some(DownloadState::Done)) {
         let open = |reveal| {

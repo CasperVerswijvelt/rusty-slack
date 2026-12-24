@@ -37,6 +37,7 @@ impl State {
     pub(super) fn see_unread(&mut self) {
         if self.bar_sight() == Some(BarSight::Seen)
             && self.window_focused
+            && self.conversation_visible()
             && let Some(channel) = self.view.selected.clone()
         {
             self.command(Command::UnreadSeen { channel });

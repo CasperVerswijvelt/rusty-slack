@@ -156,6 +156,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("files-narrow", files::filtered),
     ("files-row-menu", files::menu),
     ("files-share", files::share),
+    ("tab-files", files::tab),
+    ("tab-files-empty", files::tab_empty),
+    ("tab-files-failed", files::tab_failed),
+    ("tab-files-hover", files::tab_hover),
+    ("tab-files-narrow", files::tab),
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
@@ -235,7 +240,7 @@ const SCENES: &[(&str, Scene)] = &[
 ];
 
 /// Scenes shot in a 700 px wide window.
-const NARROW: &[&str] = &["search-controls-narrow", "files-narrow"];
+const NARROW: &[&str] = &["search-controls-narrow", "files-narrow", "tab-files-narrow"];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
