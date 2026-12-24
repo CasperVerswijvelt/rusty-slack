@@ -143,9 +143,12 @@ pub(crate) struct SearchState {
     only_mine: bool,
     /// The last [`crate::Command::SearchPeopleOptions`].
     people_options: Option<PeopleOptions>,
-    /// What each name of a `from:` or `in:@` (lower case) meant at this run's page 1, `None`
-    /// for nobody, so users loaded later never make it another person. A refine carries the
-    /// resolved ones and retries the rest; a submitted query starts with none.
+    /// What each name of a `from:` or `in:@` (lower case) meant when first pinned, `None` for
+    /// nobody, so users loaded later never make it another person. A refine and the same query
+    /// sent again keep the resolved ones (sent again: while the person still has the name) and
+    /// look again for the rest, as a retry of a failed first page does unless another tab has a
+    /// page asked with them. Another query submitted
+    /// starts with none.
     pins: Pins,
     messages: Tab<SearchMatch, SearchRow>,
     files: Tab<Entry, FileItem>,
@@ -196,9 +199,14 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
                 return Some(Load::Show);
             }
         }
-        Some(s) if s.state(tab, &m.channels).first_failed() => {}
+        Some(s) if s.state(tab, &m.channels).first_failed() => s.before_retry(tab),
         _ => {
-            m.search = Some(SearchState::after(m.search.as_ref(), query, tab));
+            let mut next = SearchState::after(m.search.as_ref(), query, tab);
+            // Sent again unchanged: the same people.
+            if m.search.as_ref().is_some_and(|s| s.query == query) {
+                next.pins = still_named(m);
+            }
+            m.search = Some(next);
             m.search_closed = None;
             // A new page is a place in history; a new query in the open one is not.
             if fresh {
@@ -207,6 +215,14 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
         }
     }
     start(m, tab, 1)
+}
+
+/// The pins of the open search whose person still has that name.
+fn still_named(m: &Model) -> Pins {
+    let known = Known::of(m);
+    let mut pins = m.search.as_ref().map_or_else(Pins::new, |s| s.pins.clone());
+    pins.retain(|name, id| id.as_deref().is_some_and(|id| known.carries(id, name)));
+    pins
 }
 
 /// Marks page `page` of `tab` as loading.
@@ -549,6 +565,24 @@ impl SearchState {
             sort: old.map(|s| s.sort).unwrap_or_default(),
             only_mine: old.is_some_and(|s| s.only_mine),
             ..SearchState::new(query, tab)
+        }
+    }
+
+    /// Takes the pins of the names that mean someone.
+    fn resolved_pins(&mut self) -> Pins {
+        let mut pins = std::mem::take(&mut self.pins);
+        pins.retain(|_, id| id.is_some());
+        pins
+    }
+
+    /// Before the failed first page of `tab` is asked again: who matched nobody is looked for
+    /// again, unless Messages or Files has a page asked without them.
+    fn before_retry(&mut self, tab: SearchTab) {
+        let asked = |t, s: &TabState| t != tab && (s.page > 0 || s.status == SearchStatus::Loading);
+        if !asked(SearchTab::Messages, &self.messages.state)
+            && !asked(SearchTab::Files, &self.files.state)
+        {
+            self.pins = self.resolved_pins();
         }
     }
 

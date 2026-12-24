@@ -227,6 +227,17 @@ impl<'a> Known<'a> {
         })
     }
 
+    /// Whether `name` (without `@`) is still one of the names of user `id`: their id, handle,
+    /// display or real name, or "me" for you.
+    pub fn carries(&self, id: &str, name: &str) -> bool {
+        let is = |n: &str| n.eq_ignore_ascii_case(name);
+        is(id)
+            || (is("me") && self.me == Some(id))
+            || self
+                .user(id)
+                .is_some_and(|u| is(&u.name) || is(&u.display_name) || is(&u.real_name))
+    }
+
     pub fn user(&self, id: &str) -> Option<&'a UserRecord> {
         self.users
             .get(id)

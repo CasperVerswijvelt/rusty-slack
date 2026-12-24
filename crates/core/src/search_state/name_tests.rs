@@ -258,10 +258,8 @@ fn a_submitted_query_starts_with_no_pins() {
     begin(&mut m, "x from:@Sam", SearchTab::Messages, 1);
     let other = person("U3", "sam.t", "Sam", "Sam Three");
     m.users.insert(other.id.clone(), other);
-    // What the completion writes for U3.
-    let name = m.users.search_name("U3", m.display.names).expect("loaded");
-    for q in [format!("y from:@{name}"), format!("x from:@{name}")] {
-        let got = sent(begin(&mut m, &q, SearchTab::Messages, 1));
+    for q in ["y from:@Sam", "x from:@Sam"] {
+        let got = sent(begin(&mut m, q, SearchTab::Messages, 1));
         assert!(got.starts_with("from:<@U3> "), "{q}: {got}");
     }
 }
@@ -317,4 +315,65 @@ fn a_resubmit_after_a_failure_keeps_the_other_tabs_people() {
     begin(&mut m, q, SearchTab::Messages, 1);
     begin(&mut m, q, SearchTab::Files, 1);
     assert_eq!(sent(begin(&mut m, q, SearchTab::Files, 2)), first);
+}
+
+#[test]
+fn a_retry_looks_again_for_a_name_that_matched_nobody() {
+    let q = "x from:@Sam";
+    let sam = person("U3", "sam.t", "Sam", "Sam Three");
+    // Alone, the failed tab forgets it; with a tab loaded on it, it stays.
+    for (files_loaded, want) in [(false, "from:<@U3> x"), (true, "from:@Sam x")] {
+        let mut m = model(&[], &[], &[]);
+        if files_loaded {
+            begin(&mut m, q, SearchTab::Files, 1);
+            let files = &mut m.search.as_mut().unwrap().files.state;
+            files.status = SearchStatus::Done;
+            files.page = 1;
+        }
+        begin(&mut m, q, SearchTab::Messages, 1);
+        let messages = &mut m.search.as_mut().unwrap().messages.state;
+        messages.status = SearchStatus::Error("no".into());
+        m.users.insert(sam.id.clone(), sam.clone());
+        let got = sent(begin(&mut m, q, SearchTab::Messages, 1));
+        assert_eq!(got, want, "files loaded: {files_loaded}");
+    }
+}
+
+#[test]
+fn the_same_query_sent_again_keeps_the_people_it_meant() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], &[sam], &[]);
+    let q = "x from:@Sam in:@Kim";
+    begin(&mut m, q, SearchTab::Messages, 1);
+    more(&mut m);
+    for u in [
+        person("U3", "sam.t", "Sam", "Sam Three"),
+        person("U4", "kim", "Kim", ""),
+    ] {
+        m.users.insert(u.id.clone(), u);
+    }
+    // Who matched nobody is looked for again.
+    assert_eq!(
+        sent(begin(&mut m, q, SearchTab::Messages, 1)),
+        "from:<@U9> in:<@U4> x"
+    );
+}
+
+#[test]
+fn the_same_query_sent_again_drops_a_name_its_person_lost() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], &[sam], &[]);
+    let q = "x from:@Sam";
+    begin(&mut m, q, SearchTab::Messages, 1);
+    more(&mut m);
+    for u in [
+        person("U9", "sam.n", "Bob", "Bob Nine"),
+        person("U3", "sam.t", "Sam", "Sam Three"),
+    ] {
+        m.users.insert(u.id.clone(), u);
+    }
+    assert_eq!(
+        sent(begin(&mut m, q, SearchTab::Messages, 1)),
+        "from:<@U3> x"
+    );
 }
