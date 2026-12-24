@@ -8,14 +8,17 @@ use super::{
     State, channel_browser::ADD_CHANNELS_KEY, folds::row_fold, row_hold, sidebar::MANAGE_MENU,
 };
 use rune::Tx;
-use slack_core::{ChannelRow, SidebarSection, Status, ViewState};
+use slack_core::{ChannelRow, SectionKind, SidebarSection, Status, ViewState};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Hold {
     /// The pointer is over the sidebar.
     pointer: bool,
-    /// The rows held in sight: conversation to section.
+    /// The sections that got their id since they were made: that id to the one they are still
+    /// drawn and folded as ([`State::drawn_as`]).
+    named: HashMap<String, String>,
+    /// The rows held in sight: conversation to section, as drawn.
     pub(super) rows: HashMap<String, String>,
     /// The rows that left the list and still fold away, the last to go last.
     pub(super) gone: Vec<Gone>,
@@ -29,27 +32,16 @@ pub(super) struct GoneSection {
     pub(super) section: SidebarSection,
 }
 
-/// The fold of a whole section, apart from the fold of its rows.
+/// The fold of a whole section, as drawn, apart from the fold of its rows.
 pub(super) fn section_fold(section: &str) -> String {
     format!("section:{section}")
 }
 
-/// A row as last drawn, and its place in its section then.
+/// A row as last drawn, its section as drawn and its place in it then.
 pub(super) struct Gone {
     pub(super) section: String,
     pub(super) at: usize,
     pub(super) row: ChannelRow,
-}
-
-/// The rows of `v` that `other` does not have in the same section: section, place, row.
-fn only_in<'a>(v: &'a ViewState, other: &ViewState) -> Vec<(&'a str, usize, &'a ChannelRow)> {
-    let there: HashSet<(&str, &str)> = (other.sections.iter())
-        .flat_map(|s| s.rows.iter().map(|r| (s.id.as_str(), r.id.as_str())))
-        .collect();
-    (v.sections.iter())
-        .flat_map(|s| (s.rows.iter().enumerate()).map(|(i, r)| (s.id.as_str(), i, r)))
-        .filter(|(s, _, r)| !there.contains(&(*s, r.id.as_str())))
-        .collect()
 }
 
 /// A section's rows as the hold reads them.
@@ -58,6 +50,61 @@ fn sight(s: &SidebarSection) -> impl Iterator<Item = (&str, bool)> {
 }
 
 impl State {
+    /// The id section `id` is drawn and folded under. One made here keeps the id it had until
+    /// Slack gave it another, so that it stays the same element.
+    pub(super) fn drawn_as<'a>(&'a self, id: &'a str) -> &'a str {
+        self.hold.named.get(id).map_or(id, String::as_str)
+    }
+
+    /// Learns which section of `next` is one of the view's that just got its id. Slack's event
+    /// can have added it under that id before.
+    fn learn_names(&mut self, next: &ViewState) {
+        let before = self.view.clone();
+        if before.team_id != next.team_id {
+            return;
+        }
+        let has = |v: &ViewState, id: &str| v.sections.iter().any(|s| s.id == id);
+        let custom = |v: &'_ ViewState| -> Vec<SidebarSection> {
+            let all = v.sections.iter().filter(|s| s.kind == SectionKind::Custom);
+            all.cloned().collect()
+        };
+        for old in custom(&before) {
+            if has(next, &old.id) {
+                continue;
+            }
+            let took_rows = |s: &SidebarSection| {
+                let mut rows = s.rows.iter();
+                rows.any(|r| old.rows.iter().any(|o| o.id == r.id))
+            };
+            let new = custom(next)
+                .into_iter()
+                .find(|s| s.title == old.title && (!has(&before, &s.id) || took_rows(s)));
+            if let Some(new) = new {
+                let drawn = self.drawn_as(&old.id).to_string();
+                self.hold.named.insert(new.id, drawn);
+            }
+        }
+        self.hold.named.retain(|id, _| has(next, id));
+    }
+
+    /// The rows of `v` that `other` does not have in the same section: section as drawn,
+    /// place, row.
+    fn only_in<'a>(
+        &self,
+        v: &'a ViewState,
+        other: &ViewState,
+    ) -> Vec<(String, usize, &'a ChannelRow)> {
+        let there: HashSet<(&str, &str)> = (other.sections.iter())
+            .flat_map(|s| (s.rows.iter()).map(|r| (self.drawn_as(&s.id), r.id.as_str())))
+            .collect();
+        (v.sections.iter())
+            .map(|s| (self.drawn_as(&s.id), s))
+            .flat_map(|(id, s)| (s.rows.iter().enumerate()).map(move |(i, r)| (id, i, r)))
+            .filter(|(s, _, r)| !there.contains(&(*s, r.id.as_str())))
+            .map(|(s, i, r)| (s.to_string(), i, r))
+            .collect()
+    }
+
     /// Whether the sidebar draws `r`.
     pub(super) fn row_drawn(&self, r: &ChannelRow) -> bool {
         !r.out_of_sight || self.hold.rows.contains_key(&r.id)
@@ -81,12 +128,15 @@ impl State {
         if self.taking_hidden {
             return;
         }
+        self.learn_names(next);
         let before = self.view.clone();
         let mut rows = HashMap::new();
         if before.team_id == next.team_id && before.hide_muted == next.hide_muted {
             let keeps = before.status != Status::Loading && self.holds_rows();
             for sec in &next.sections {
-                let Some(old) = before.sections.iter().find(|s| s.id == sec.id) else {
+                let id = self.drawn_as(&sec.id);
+                let mut old = before.sections.iter();
+                let Some(old) = old.find(|s| self.drawn_as(&s.id) == id) else {
                     continue;
                 };
                 if old.collapsed != sec.collapsed || old.effective_show != sec.effective_show {
@@ -95,10 +145,10 @@ impl State {
                 let held = row_hold::held(
                     sight(old),
                     sight(sec),
-                    |id| self.hold.rows.get(id) == Some(&sec.id),
+                    |row| self.hold.rows.get(row).is_some_and(|s| s == id),
                     |_| keeps,
                 );
-                rows.extend(held.map(|id| (id.to_string(), sec.id.clone())));
+                rows.extend(held.map(|row| (row.to_string(), id.to_string())));
             }
         }
         self.hold.rows = rows;
@@ -114,30 +164,34 @@ impl State {
         tx: &mut Tx,
     ) {
         let after = self.view.clone();
-        let (left, new) = (only_in(before, &after), only_in(&after, before));
+        let left = self.only_in(before, &after);
+        let new = self.only_in(&after, before);
         let (left, new) = match (&left[..], &new[..]) {
-            (&[l], []) => (Some(l), None),
-            ([], &[n]) => (None, Some(n)),
-            (&[l], &[n]) if l.2.id == n.2.id => (Some(l), Some(n)),
+            ([l], []) => (Some(l), None),
+            ([], [n]) => (None, Some(n)),
+            ([l], [n]) if l.2.id == n.2.id => (Some(l), Some(n)),
             _ => return,
         };
-        let has = |v: &ViewState, id: &str| v.sections.iter().any(|s| s.id == id);
+        let has = |s: &State, v: &ViewState, id: &str| {
+            let mut sections = v.sections.iter();
+            sections.any(|sec| s.drawn_as(&sec.id) == id)
+        };
         let mut folds = Vec::new();
         if let Some((section, at, row)) = left {
-            if !has(&after, section) {
+            if !has(self, &after, section) {
                 self.keep_section(before, held, section);
                 folds.push(section_fold(section));
             } else if !row.out_of_sight || held.contains_key(&row.id) {
                 self.hold.gone.push(Gone {
-                    section: section.into(),
-                    at,
-                    row: row.clone(),
+                    section: section.clone(),
+                    at: *at,
+                    row: (*row).clone(),
                 });
                 folds.push(row_fold(section, &row.id));
             }
         }
         if let Some((section, _, row)) = new {
-            if !has(before, section) {
+            if !has(self, before, section) {
                 folds.push(section_fold(section));
             } else if self.row_drawn(row) {
                 folds.push(row_fold(section, &row.id));
@@ -148,9 +202,10 @@ impl State {
         }
     }
 
-    /// Keeps section `id` of `before` as it was drawn, to fold away.
+    /// Keeps the section of `before` drawn as `id` as it was, to fold away.
     fn keep_section(&mut self, before: &ViewState, held: &HashMap<String, String>, id: &str) {
-        let Some(at) = before.sections.iter().position(|s| s.id == id) else {
+        let mut sections = before.sections.iter();
+        let Some(at) = sections.position(|s| self.drawn_as(&s.id) == id) else {
             return;
         };
         let mut section = before.sections[at].clone();
@@ -169,15 +224,16 @@ impl State {
         let mut gone = std::mem::take(&mut self.hold.gone);
         gone.retain(|g| {
             let mut rows = (view.sections.iter())
-                .filter(|s| s.id == g.section)
+                .filter(|s| self.drawn_as(&s.id) == g.section)
                 .flat_map(|s| &s.rows);
             self.fold_moving(&row_fold(&g.section, &g.row.id)) && !rows.any(|r| r.id == g.row.id)
         });
         self.hold.gone = gone;
         let mut gone = std::mem::take(&mut self.hold.gone_sections);
         gone.retain(|g| {
-            self.fold_moving(&section_fold(&g.section.id))
-                && !view.sections.iter().any(|s| s.id == g.section.id)
+            let id = self.drawn_as(&g.section.id);
+            let mut sections = view.sections.iter();
+            self.fold_moving(&section_fold(id)) && !sections.any(|s| self.drawn_as(&s.id) == id)
         });
         self.hold.gone_sections = gone;
     }

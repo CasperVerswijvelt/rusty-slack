@@ -469,3 +469,81 @@ fn held_rows_last_through_a_drag() {
     settle(&mut rt);
     assert!(!has_key(&rt, HIDDEN), "let go with it");
 }
+
+fn ready_short() -> Runtime<State> {
+    let env = Env::new(true, 1.0);
+    let mut rt = Runtime::new(demo_state(), ui::view, (1200.0, 400.0), env);
+    rt.frame(0.0);
+    support::wait_synced(&mut rt);
+    rt
+}
+
+/// In a section taller than the list the place of the line can be scrolled out: the line then
+/// lies at the edge of what shows.
+#[test]
+fn the_line_stays_in_sight_in_a_tall_section() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready_short();
+    rt.state.edit_view(|v| {
+        let projects = v.sections.iter_mut().find(|s| s.id == PROJECTS).unwrap();
+        let row = projects.rows[0].clone();
+        projects.rows.extend((0..60).map(|i| {
+            let mut row = row.clone();
+            row.id = format!("CTALL{i}");
+            row
+        }));
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let list = rect(&rt, "sidebar-rows");
+    let mid = (list[0] + 60.0, list[1] + list[3] / 2.0);
+    let tall = format!("section-TDEMO-{PROJECTS}");
+    // Scrolls so that the pointer is `part` of the way down Projects, and nudges it.
+    let scroll = |rt: &mut Runtime<State>, part: f32| {
+        let r = rect(rt, &tall);
+        let by = f64::from(r[1] + r[3] * part - mid.1);
+        rt.update(|_, tx| tx.scroll_by_f64("sidebar-rows", None, Some(by)));
+        rt.frame(FRAME);
+        rt.pointer_move(mid.0 + 1.0, mid.1);
+        rt.pointer_move(mid.0, mid.1);
+        rt.frame(FRAME);
+    };
+
+    drag(&mut rt, &header(STARRED), mid);
+    scroll(&mut rt, 0.6);
+    let r = rect(&rt, &tall);
+    assert!(r[1] < list[1] && r[1] + r[3] > list[1] + list[3], "{r:?}");
+    let line = rect(&rt, LINE);
+    let end = line[1] + line[3];
+    let inside = list[1] + list[3] - end;
+    assert!((0.0..4.0).contains(&inside), "{line:?} {list:?}");
+    // With the real place in sight it is there again.
+    let r = rect(&rt, &tall);
+    scroll(&mut rt, 1.0 - 40.0 / r[3]);
+    let (line, next) = (
+        rect(&rt, LINE),
+        rect(&rt, &format!("section-TDEMO-{CHANNELS}")),
+    );
+    assert!((line[1] - next[1]).abs() < 8.0, "{line:?} {next:?}");
+    scroll(&mut rt, 0.6);
+    drop_at(&mut rt, mid);
+    assert_eq!(
+        last(&rt),
+        Some(section_move(STARRED, PROJECTS, Side::After))
+    );
+
+    // Above it: Channels, taken where its header shows.
+    settle(&mut rt);
+    let r = rect(&rt, &tall);
+    scroll(&mut rt, 1.0 - 40.0 / r[3]);
+    drag(&mut rt, NEXT, mid);
+    scroll(&mut rt, 0.4);
+    let line = rect(&rt, LINE);
+    let inside = line[1] - list[1];
+    assert!((0.0..4.0).contains(&inside), "{line:?} {list:?}");
+    drop_at(&mut rt, mid);
+    assert_eq!(
+        last(&rt),
+        Some(section_move(CHANNELS, PROJECTS, Side::Before))
+    );
+}

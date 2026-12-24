@@ -487,9 +487,13 @@ fn unread_dot(team: &str, t: &Theme) -> El {
 
 /// The red count at the tile's top right.
 fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
+    count_pill(key, mentions, t).pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
+}
+
+/// The red count of the rail and of a menu's item.
+pub(super) fn count_pill(key: String, count: u32, t: &Theme) -> El {
     row()
         .key(key)
-        .pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
         .min_w(RAIL_BADGE_W)
         .h(RAIL_BADGE_H)
         .px(z(3.0))
@@ -497,7 +501,7 @@ fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
         .fill(t.count_bg)
         .center()
         .child(
-            text(count_label(mentions))
+            text(count_label(count))
                 .font(TextStyle::new(RAIL_BADGE_FONT, 700.0))
                 .color(t.count_text),
         )

@@ -182,10 +182,11 @@ impl ListDrag {
         let line = (col().key("drop-line").w_full().h(DROP_LINE))
             .radius(half)
             .fill((self.color)(t));
+        // Where its place is scrolled out it stays just inside the edge of what shows.
         let over = overlay(y);
         Some(match side {
-            Side::Before => over.child(line),
-            Side::After => over.child(spacer()).child(line),
+            Side::Before => over.child(line.sticky_top(DROP_LINE)),
+            Side::After => over.child(spacer()).child(line.sticky_bottom(DROP_LINE)),
         })
     }
 }
@@ -355,7 +356,7 @@ pub(super) fn header_source(s: &State, sec: &SidebarSection, e: El) -> El {
 /// Section `id` with all it holds: it takes a row or another section, and glides with the
 /// sections when one of them moves. One that is folding away only glides.
 pub(super) fn section_item(s: &State, id: &str, there: bool, content: El, t: &Theme) -> El {
-    let key = format!("{}-{id}", s.view_state().team_id);
+    let key = format!("{}-{}", s.view_state().team_id, s.drawn_as(id));
     let item = col()
         .key(format!("place-section-{key}"))
         .w_full()
