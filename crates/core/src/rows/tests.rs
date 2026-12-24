@@ -683,7 +683,7 @@ fn row_key_changes_when_attachments_change() {
         self_id: None,
         tz,
         saved: 0,
-        status: 0,
+        status: (0, 0),
         pins: 0,
         keywords: vec![],
     };

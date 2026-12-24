@@ -81,7 +81,7 @@ pub use interact::APP_ACTIONS_AVAILABLE;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
-pub(crate) use presence::read as read_presence;
+pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub(crate) use sections::{
@@ -302,6 +302,8 @@ pub struct ViewState {
     pub unconfirmed_edits: Arc<Vec<(String, String)>>,
     /// Your status while it has an emoji or text and has not ended (workspace menu).
     pub self_status: Option<crate::status::SelfStatus>,
+    /// What the Set status dialog draws besides [`ViewState::self_status`].
+    pub status_dialog: crate::StatusDialog,
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,

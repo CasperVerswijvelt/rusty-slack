@@ -241,7 +241,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     let status = h
         .status
         .as_ref()
-        .map(|e| super::reactions::emoji(e, NAME_FONT, t.text_body));
+        .map(|c| super::reactions::emoji(&c.emoji, NAME_FONT, t.text_body));
     // No minimum until the hidden text has a width: a first frame has none, and a measured one
     // follows the title on its own (a layout that moves less than half a point is not reported).
     let least = match s.fit.get(NATURAL_KEY) {

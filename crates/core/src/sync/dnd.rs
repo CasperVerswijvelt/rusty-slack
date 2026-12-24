@@ -8,8 +8,8 @@ use crate::source::SlackSource;
 use std::future::Future;
 use std::sync::Arc;
 
-const PAUSE_REFUSED: &str = "Couldn't pause notifications. Try again.";
-const RESUME_REFUSED: &str = "Couldn't resume notifications. Try again.";
+pub(super) const PAUSE_REFUSED: &str = "Couldn't pause notifications. Try again.";
+pub(super) const RESUME_REFUSED: &str = "Couldn't resume notifications. Try again.";
 const SCHEDULE_REFUSED: &str = "Couldn't change your notification schedule. Try again.";
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
@@ -48,6 +48,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 
 /// Reads `dnd.info`; a failure keeps the state held.
 pub(super) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let generation = ctx.model.lock().unwrap().snooze_gen;
     let Ok(info) = ctx.source.dnd_info().await else {
         return;
     };
@@ -55,6 +56,10 @@ pub(super) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         let before = m.dnd.clone();
         m.dnd.take_info(&info);
+        // A pause or resume since is newer than this answer.
+        if m.snooze_gen != generation {
+            restore_snooze(&mut m.dnd, &before);
+        }
         m.dnd != before
     };
     if changed {
@@ -64,20 +69,39 @@ pub(super) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 
 /// Pauses until `until` (unix seconds): shown at once, then `dnd.setSnooze` for the minutes
 /// rounded up; its answer sets the end, a refusal puts the old state back. An answer that a
-/// later pause or resume overtook changes nothing. The caller shows the error.
+/// later pause or resume overtook changes nothing. The caller shows the error. The pause is
+/// yours by hand: no longer your status's.
 pub(super) fn snooze<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     until: i64,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
+    pause(ctx, until, false)
+}
+
+/// [`snooze`] for your status, which owns the pause until something else changes it.
+pub(super) fn snooze_for_status<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    until: i64,
+) -> impl Future<Output = slack_api::Result<()>> + use<S> {
+    pause(ctx, until, true)
+}
+
+fn pause<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    until: i64,
+    for_status: bool,
+) -> impl Future<Output = slack_api::Result<()>> + use<S> {
     let now = crate::saved::now_secs();
-    let (before, generation) = {
+    let (before, owner, generation) = {
         let mut m = ctx.model.lock().unwrap();
         m.snooze_gen += 1;
         let before = m.dnd.clone();
         m.dnd.snooze_until = Some(until);
         m.dnd.snooze_indefinite = false;
-        (before, m.snooze_gen)
+        let owner = std::mem::replace(&mut m.status_kept.pause, for_status.then_some(until));
+        (before, owner, m.snooze_gen)
     };
+    store_owner(ctx);
     ctx.publish();
     let ctx = ctx.clone();
     async move {
@@ -87,11 +111,20 @@ pub(super) fn snooze<S: SlackSource + 'static>(
             match &r {
                 _ if m.snooze_gen != generation => {}
                 // An answer without the snooze keeps what is shown.
-                Ok(info) if info.snooze_enabled => m.dnd.take_snooze(info),
+                Ok(info) if info.snooze_enabled => {
+                    m.dnd.take_snooze(info);
+                    if for_status {
+                        m.status_kept.pause = m.dnd.snooze_until;
+                    }
+                }
                 Ok(_) => {}
-                Err(_) => restore_snooze(&mut m.dnd, &before),
+                Err(_) => {
+                    restore_snooze(&mut m.dnd, &before);
+                    m.status_kept.pause = owner;
+                }
             }
         }
+        store_owner(&ctx);
         ctx.publish();
         r.map(drop)
     }
@@ -102,14 +135,15 @@ pub(super) fn snooze<S: SlackSource + 'static>(
 pub(super) fn end_snooze<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
-    let (before, generation) = {
+    let (before, owner, generation) = {
         let mut m = ctx.model.lock().unwrap();
         m.snooze_gen += 1;
         let before = m.dnd.clone();
         m.dnd.snooze_until = None;
         m.dnd.snooze_indefinite = false;
-        (before, m.snooze_gen)
+        (before, m.status_kept.pause.take(), m.snooze_gen)
     };
+    store_owner(ctx);
     ctx.publish();
     let ctx = ctx.clone();
     async move {
@@ -119,12 +153,20 @@ pub(super) fn end_snooze<S: SlackSource + 'static>(
                 let mut m = ctx.model.lock().unwrap();
                 if m.snooze_gen == generation {
                     restore_snooze(&mut m.dnd, &before);
+                    m.status_kept.pause = owner;
                 }
             }
+            store_owner(&ctx);
             ctx.publish();
         }
         r
     }
+}
+
+/// Keeps whether the pause is your status's for the next start; losing it only leaves a pause on.
+fn store_owner<S>(ctx: &Ctx<S>) {
+    let owner = ctx.model.lock().unwrap().status_kept.pause;
+    let _ = ctx.store.lock().unwrap().put_status_pause(owner);
 }
 
 fn restore_snooze(d: &mut crate::notify_prefs::DndState, before: &crate::notify_prefs::DndState) {

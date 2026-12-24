@@ -122,7 +122,7 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
         .children(
             m.author_status
                 .as_ref()
-                .map(|e| status_chip(s, e, author_key("author-status", pane, &m.ts), t)),
+                .map(|c| status_chip(s, &c.emoji, author_key("author-status", pane, &m.ts), t)),
         )
         .children(m.app.then(|| avatar::app_badge(t)))
 }

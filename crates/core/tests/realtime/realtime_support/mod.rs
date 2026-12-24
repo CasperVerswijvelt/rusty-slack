@@ -156,6 +156,7 @@ impl SlackSource for Fake {
         Ok(user_of(user, &format!("Peer {user}")))
     }
     async fn users_get_presence(&self) -> slack_api::Result<OwnPresence> {
+        self.call("get presence".into());
         let own = *self.own.lock().unwrap();
         pass(&self.own_gate).await;
         own.ok_or(slack_api::Error::Unsupported)

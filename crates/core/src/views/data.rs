@@ -170,6 +170,8 @@ pub struct DmRow {
     /// A group DM's people, you included; 0 for a DM.
     pub member_count: u32,
     pub presence: Option<Presence>,
+    /// A direct message's person's status.
+    pub status: Option<crate::StatusChip>,
     /// Drawn bold; never for a muted conversation.
     pub unread: bool,
     pub mentions: u32,

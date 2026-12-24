@@ -174,3 +174,60 @@ async fn reports_change_the_dot_only_and_never_turn_it_on_while_away_by_hand() {
     manual(&r, Presence::Active);
     r.until(|v| own(v) == ACTIVE).await;
 }
+
+/// Another client may have set you active: asked once per report, never two at a time.
+#[tokio::test(start_paused = true)]
+async fn an_active_report_while_away_by_hand_reads_again() {
+    let (f, gw) = fake();
+    *f.own.lock().unwrap() = answer(Presence::Away, true);
+    let (own_now, gate, calls) = (f.own.clone(), f.own_gate.clone(), f.calls.clone());
+    let r = start(f, gw).await;
+    r.until(|v| own(v) == AWAY).await;
+    let reads = || {
+        let calls = calls.lock().unwrap();
+        calls.iter().filter(|c| *c == "get presence").count()
+    };
+    let before = reads();
+    // Of someone else, or away: nothing to ask.
+    r.event(Event::PresenceChange {
+        users: vec!["U1".into()],
+        presence: Presence::Active,
+    });
+    reported(&r, Presence::Away);
+    r.settle().await;
+    assert_eq!(reads(), before);
+
+    hold(&gate);
+    reported(&r, Presence::Active);
+    r.settle().await;
+    assert_eq!(reads(), before + 1);
+    // More reports during the read: one more read once it is done, for the last of them.
+    *own_now.lock().unwrap() = answer(Presence::Active, false);
+    reported(&r, Presence::Active);
+    reported(&r, Presence::Active);
+    r.settle().await;
+    assert_eq!(reads(), before + 1);
+    release(&gate);
+    r.until(|v| own(v) == ACTIVE).await;
+    r.settle().await;
+    assert_eq!(reads(), before + 2);
+}
+
+/// Slack still has you away: that settles it.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_confirms_away_does_not_repeat() {
+    let (f, gw) = fake();
+    *f.own.lock().unwrap() = answer(Presence::Active, true);
+    let (own_now, calls) = (f.own.clone(), f.calls.clone());
+    let r = start(f, gw).await;
+    r.until(|v| own(v) == AWAY).await;
+    let before = calls.lock().unwrap().len();
+    reported(&r, Presence::Active);
+    r.settle().await;
+    // A failed read is not tried again either.
+    *own_now.lock().unwrap() = None;
+    reported(&r, Presence::Active);
+    r.settle().await;
+    assert_eq!(calls.lock().unwrap()[before..], ["get presence"; 2]);
+    assert_eq!(own(&r.core.view()), AWAY);
+}

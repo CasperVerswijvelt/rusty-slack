@@ -265,11 +265,11 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             at.succeeded(ctx);
         }
         SlashAction::ClearStatus => {
-            let call = status::set(ctx, "", "", ClearAfter::Never);
+            let call = status::set(ctx, "", "", ClearAfter::Never, false);
             when_taken(c, at, call);
         }
         SlashAction::SetStatus { emoji, text } => {
-            let call = status::set(ctx, &text, &emoji, ClearAfter::Never);
+            let call = status::set(ctx, &text, &emoji, ClearAfter::Never, false);
             when_taken(c, at, call);
         }
         SlashAction::Presence(change) => {

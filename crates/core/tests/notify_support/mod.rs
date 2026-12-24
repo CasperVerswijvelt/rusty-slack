@@ -34,10 +34,13 @@ pub struct Shared {
     /// The `include_users` of each `usergroups.list`.
     pub group_calls: Mutex<Vec<bool>>,
     /// The writes in order: `notify <name> <channel|global> <value> sync=<bool>`,
-    /// `pref <name> <value>`, `prefs <json>`, `snooze <minutes>` and `end snooze`.
+    /// `pref <name> <value>`, `prefs <json>`, `status <emoji> <text>`, `snooze <minutes>` and
+    /// `end snooze`.
     pub writes: Mutex<Vec<String>>,
     /// The error code every write answers with.
     pub write_error: Mutex<Option<&'static str>>,
+    /// Writes that start with this are refused.
+    pub refuse: Mutex<Option<&'static str>>,
     /// Writes wait for `release` while set.
     pub hold: AtomicBool,
     pub release: Notify,
@@ -139,9 +142,12 @@ fn slack(code: &str) -> slack_api::Error {
 
 impl Fake {
     async fn write(&self, call: String) -> slack_api::Result<()> {
-        self.s.writes.lock().unwrap().push(call);
+        self.s.writes.lock().unwrap().push(call.clone());
         if self.s.hold.load(Ordering::SeqCst) {
             self.s.release.notified().await;
+        }
+        if (*self.s.refuse.lock().unwrap()).is_some_and(|p| call.starts_with(p)) {
+            return Err(slack("internal_error"));
         }
         match *self.s.write_error.lock().unwrap() {
             Some(code) => Err(slack(code)),
@@ -290,6 +296,15 @@ impl SlackSource for Fake {
         let json = serde_json::to_string(prefs).unwrap();
         self.write(format!("prefs {json}")).await
     }
+    async fn users_profile_set_status(
+        &self,
+        text: &str,
+        emoji: &str,
+        _: i64,
+    ) -> slack_api::Result<()> {
+        let call = format!("status {emoji} {text}");
+        self.write(call.trim_end().into()).await
+    }
     async fn dnd_info(&self) -> slack_api::Result<DndInfo> {
         self.s.dnd_calls.fetch_add(1, Ordering::SeqCst);
         self.s
@@ -407,13 +422,17 @@ impl Run {
 }
 
 pub async fn start(s: Shared) -> Run {
+    start_with(s, Store::open_in_memory().unwrap()).await
+}
+
+/// Starts on what `store` holds.
+pub async fn start_with(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
         s: s.clone(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
     };
-    let store = Store::open_in_memory().unwrap();
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),

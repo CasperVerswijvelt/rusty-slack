@@ -202,3 +202,13 @@ pub struct SectionRecord {
     /// The section's conversations, in the order Slack listed them.
     pub channel_ids: Vec<String>,
 }
+
+/// A status you set before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusRecentRecord {
+    /// `:name:`.
+    pub emoji: String,
+    pub text: String,
+    /// When it clears, as the core writes it (`1h`, `today`).
+    pub clear: String,
+}

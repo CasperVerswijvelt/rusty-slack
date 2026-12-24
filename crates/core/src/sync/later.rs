@@ -22,10 +22,12 @@ fn until_next_minute(now: i64) -> Duration {
 }
 
 /// At every full minute, while a side list or a profile shows, or when Do Not Disturb starts
-/// or ends, or a temporary mute ends: publishes again, so due and time labels and the DND badge move on (the list's
-/// build key holds the minute). Runs until the core is dropped.
+/// or ends, a temporary mute ends or a day begins: publishes again, so due and time labels and
+/// the DND badge move on (the list's build key holds the minute). Runs until the core is
+/// dropped.
 pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let mut last = now_secs();
+    let mut day = None;
     loop {
         tokio::time::sleep(until_next_minute(now_secs())).await;
         let now = now_secs();
@@ -39,7 +41,14 @@ pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
                 .values()
                 .filter_map(|c| c.temp_mute_until)
                 .any(|t| t > last && t <= now);
-            m.views.side.is_some() || m.profile.is_some() || dnd != m.dnd_badge_shown || unmuted
+            // "Until Friday" becomes "Until 15:30" on Friday.
+            let today = m.status_key(ctx.tz()).1;
+            let new_day = day.replace(today).is_some_and(|d| d != today);
+            new_day
+                || m.views.side.is_some()
+                || m.profile.is_some()
+                || dnd != m.dnd_badge_shown
+                || unmuted
         };
         last = now;
         if shown {

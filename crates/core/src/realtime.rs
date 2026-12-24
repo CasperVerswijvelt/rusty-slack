@@ -323,11 +323,9 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 Ok(false)
             }
         }
-        Event::PresenceChange { users, presence } => Ok(presence::set(
-            &mut ctx.model.lock().unwrap(),
-            &users,
-            presence,
-        )),
+        Event::PresenceChange { users, presence } => {
+            Ok(crate::sync::presence_reported(ctx, &users, presence))
+        }
         Event::ManualPresenceChange { presence } => Ok(presence::set_by_hand(
             &mut ctx.model.lock().unwrap(),
             presence,

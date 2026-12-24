@@ -92,12 +92,21 @@ pub(crate) struct Own {
     /// Who asked for `wanted`.
     asked: Option<oneshot::Sender<slack_api::Result<()>>>,
     sending: bool,
+    /// Reads in flight.
+    reads: u32,
 }
 
 impl Own {
     /// Set as away by hand, as shown; `None` when unknown.
     pub fn away_by_hand(&self) -> Option<bool> {
         self.wanted.or(self.manual)
+    }
+
+    /// Away by hand, but Slack reports you active: another client may have changed it.
+    fn doubtful(&self) -> bool {
+        self.manual == Some(true)
+            && self.wanted.is_none()
+            && self.reported == Some(Presence::Active)
     }
 
     fn dot(&self) -> Option<Presence> {
@@ -156,7 +165,15 @@ pub(crate) struct Began {
     reports: u64,
 }
 
+/// Whether a report of `users` as `p` asks for a read: it has you active while away by hand. One
+/// in flight looks again itself.
+pub(crate) fn asks_read(m: &Model, users: &[String], p: Presence) -> bool {
+    let me = m.self_id.as_ref().is_some_and(|me| users.contains(me));
+    me && p == Presence::Active && m.own.doubtful() && m.own.reads == 0
+}
+
 pub(crate) fn read_began(m: &mut Model) -> Began {
+    m.own.reads += 1;
     m.own.generation += 1;
     Began {
         generation: m.own.generation,
@@ -164,12 +181,19 @@ pub(crate) fn read_began(m: &mut Model) -> Began {
     }
 }
 
-/// `users.getPresence` answered; dropped when a newer read, write or event came first.
-pub(crate) fn read_done(m: &mut Model, began: Began, own: OwnPresence) -> bool {
-    m.own.generation == began.generation
-        && change_own(m, |o| {
-            o.confirm(own.manual_away, own.presence, began.reports)
-        })
+/// `users.getPresence` answered, `None` when it failed; dropped when a newer read, write or event
+/// came first. Returns whether the view changed, and whether to read again: a report during the
+/// read has you active, and the answer does not.
+pub(crate) fn read_done(m: &mut Model, began: Began, own: Option<OwnPresence>) -> (bool, bool) {
+    m.own.reads -= 1;
+    let Some(own) = own.filter(|_| m.own.generation == began.generation) else {
+        return (false, false);
+    };
+    let changed = change_own(m, |o| {
+        o.confirm(own.manual_away, own.presence, began.reports)
+    });
+    let again = m.own.reports != began.reports && m.own.doubtful();
+    (changed, again)
 }
 
 /// You want `away`: shown from now on. The answer is of the call that carries it, or never comes

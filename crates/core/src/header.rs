@@ -49,7 +49,7 @@ pub struct ChannelHeader {
     pub avatar: Option<MediaKey>,
     pub tile: String,
     pub presence: Option<Presence>,
-    pub status: Option<crate::EmojiRef>,
+    pub status: Option<crate::StatusChip>,
     pub can_leave: bool,
     /// Unread or mentioned: "Mark as read" works.
     pub unread: bool,

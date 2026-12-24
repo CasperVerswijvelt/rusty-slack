@@ -4,6 +4,7 @@
 use super::serve::Ctx;
 use crate::presence;
 use crate::source::SlackSource;
+use slack_api::Presence;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -53,18 +54,46 @@ async fn send<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     }
 }
 
-/// Reads whether you are away by hand, which another client may have changed while the link was
-/// down. A failure keeps what is held.
+/// `presence_change`; returns whether the view changed. You active while away by hand is read
+/// again, since another client may have set you active.
+pub(crate) fn reported<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    users: &[String],
+    p: Presence,
+) -> bool {
+    let (changed, ask) = {
+        let mut m = ctx.model.lock().unwrap();
+        let changed = presence::set(&mut m, users, p);
+        (changed, presence::asks_read(&m, users, p))
+    };
+    if ask {
+        read(ctx);
+    }
+    changed
+}
+
+/// Reads whether you are away by hand, which another client may have changed. A failure keeps
+/// what is held.
 pub(crate) fn read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let ctx = ctx.clone();
+    let mut began = presence::read_began(&mut ctx.model.lock().unwrap());
     tokio::spawn(async move {
-        let began = presence::read_began(&mut ctx.model.lock().unwrap());
-        let Ok(own) = ctx.source.users_get_presence().await else {
-            return;
-        };
-        let changed = presence::read_done(&mut ctx.model.lock().unwrap(), began, own);
-        if changed {
-            ctx.publish();
+        loop {
+            let own = ctx.source.users_get_presence().await.ok();
+            let (changed, again) = {
+                let mut m = ctx.model.lock().unwrap();
+                let (changed, again) = presence::read_done(&mut m, began, own);
+                if again {
+                    began = presence::read_began(&mut m);
+                }
+                (changed, again)
+            };
+            if changed {
+                ctx.publish();
+            }
+            if !again {
+                return;
+            }
         }
     });
 }

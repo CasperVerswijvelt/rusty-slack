@@ -6,6 +6,7 @@ use super::{AppRow, Facts, MemberRow};
 use crate::display::second_name;
 use crate::media::MediaKey;
 use crate::model::Model;
+use crate::mrkdwn::NameLookup;
 use slack_store::UserRecord;
 
 /// Whether `u` answers `query` (trimmed, any case) by name, real name or handle.
@@ -21,6 +22,7 @@ fn matches(u: &UserRecord, query: &str) -> bool {
 /// known yet shows by id.
 pub(crate) fn person_rows(
     m: &Model,
+    names: &impl NameLookup,
     f: &Facts,
     is_dm: bool,
     private: bool,
@@ -50,6 +52,7 @@ pub(crate) fn person_rows(
                 name,
                 avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
                 presence: m.presence.get(id).copied(),
+                status: names.status(id),
                 is_self: id == me,
                 can_remove: !is_dm && can_remove(f, private, me, m.self_admin, id),
             })

@@ -142,6 +142,7 @@ fn save_sends_set_status() {
             text: "Commuting".into(),
             emoji: "bus".into(),
             clear: ClearAfter::Minutes30,
+            pause: false,
         })]
     );
     settle(&mut rt);

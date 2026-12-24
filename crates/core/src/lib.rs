@@ -65,6 +65,7 @@ mod slash;
 mod source;
 mod spelling;
 pub mod status;
+mod status_dialog;
 mod sync;
 mod theme;
 mod tray;
@@ -188,7 +189,8 @@ pub use slash::{
 };
 pub use source::{DemoWorkspace, SlackSource, Source};
 pub use spelling::spell_skip;
-pub use status::{ClearAfter, SelfStatus};
+pub use status::{ClearAfter, SelfStatus, StatusChip};
+pub use status_dialog::{StatusDialog, StatusSuggestion};
 pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;

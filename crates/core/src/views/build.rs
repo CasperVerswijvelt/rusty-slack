@@ -242,6 +242,7 @@ impl Model {
                 0
             },
             saved: self.views.saved.generation,
+            status: self.status_key(tz),
             display: self.display_gen,
             unread: if kind == ViewKind::Unreads {
                 self.unread_group_ids()
@@ -346,7 +347,7 @@ impl Model {
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
-            status: self.users.expired,
+            status: self.status_key(tz),
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
             display: self.display_gen,
@@ -469,6 +470,7 @@ impl Model {
                     avatar: row.avatar,
                     member_count: row.member_count,
                     presence: self.peer_presence(c),
+                    status: row.status,
                     unread: c.unread && !self.is_muted(&c.id),
                     mentions: c.mentions,
                     preview,

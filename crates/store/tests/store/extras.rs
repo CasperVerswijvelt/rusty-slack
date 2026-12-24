@@ -138,6 +138,35 @@ fn scheduled_threads_survive_schema_bump() {
     let _ = std::fs::remove_file(&path);
 }
 
+fn recent(text: &str) -> StatusRecentRecord {
+    StatusRecentRecord {
+        emoji: ":bus:".into(),
+        text: text.into(),
+        clear: "1h".into(),
+    }
+}
+
+/// A cache from before these tables opens with its rows.
+#[test]
+fn status_tables_are_added_without_losing_the_cache() {
+    let path =
+        std::env::temp_dir().join(format!("slack-store-status-{}.sqlite", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let s = Store::open(&path).unwrap();
+    s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
+    drop(s);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch("DROP TABLE status_recents; DROP TABLE status_pause;")
+            .unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.latest_messages("C1", 10).unwrap().len(), 1);
+    assert_eq!(s.status_pause().unwrap(), None);
+    drop(s);
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Drafts are user-authored: a schema version change drops the cache but keeps them.
 #[test]
 fn drafts_survive_schema_bump() {
@@ -148,6 +177,9 @@ fn drafts_survive_schema_bump() {
         let s = Store::open(&path).unwrap();
         s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
         s.save_draft("C1", "half a thought", 10).unwrap();
+        s.replace_status_recents(&[recent("Lunch"), recent("Out")])
+            .unwrap();
+        s.put_status_pause(Some(1_700_000_000)).unwrap();
         s.save_draft("C1:1.000001", "a reply", 11).unwrap();
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
@@ -175,6 +207,14 @@ fn drafts_survive_schema_bump() {
         s.drafts().unwrap(),
         vec![pair("C1", "half a thought"), pair("C1:1.000001", "a reply")]
     );
+    assert_eq!(
+        s.status_recents().unwrap(),
+        [recent("Lunch"), recent("Out")],
+        "in order"
+    );
+    assert_eq!(s.status_pause().unwrap(), Some(1_700_000_000));
+    s.put_status_pause(None).unwrap();
+    assert_eq!(s.status_pause().unwrap(), None);
     s.save_draft("C1", "edited", 13).unwrap();
     assert_eq!(s.drafts().unwrap()[0], pair("C1", "edited"));
     drop(s);

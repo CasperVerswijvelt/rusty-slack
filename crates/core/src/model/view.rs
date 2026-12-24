@@ -5,6 +5,7 @@ use super::*;
 impl Model {
     /// The view. Builds only the message rows that changed since the last call.
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
+        self.users.tz = Some(tz);
         self.track_channel_names();
         self.settle_uses();
         let gen_now = (
@@ -34,13 +35,14 @@ impl Model {
             self.display,
         )
         .with_pins(&self.pins);
+        let status = self.status_key(tz);
         let key = || RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
-            status: self.users.expired,
+            status,
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
             display: self.display_gen,
@@ -349,12 +351,13 @@ impl Model {
                 crate::status::self_status(
                     u,
                     crate::saved::now_secs(),
-                    tz,
+                    self_tz,
                     self.display.clock,
                     |n| self.emoji.resolve(n),
                 )
             }),
-            profile: self.profile_view(tz),
+            status_dialog: self.status_dialog(tz),
+            profile: self.profile_view(self_tz),
             pins,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),

@@ -556,31 +556,30 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     };
     let id = r.id.clone();
     let recording = s.recording_unsent(&composer_key(&r.id, None));
-    let mut line = row()
-        .key(r.id.clone())
-        .role("button")
-        .label(r.spoken_label(recording))
-        .a11y_selected(selected)
-        .w_full()
-        .h(SIDEBAR_ROW_H)
-        .center_y()
-        .pl(CHANNEL_TEXT_INSET - GLYPH_W)
-        .pr(z(8.0))
-        .radius(SIDEBAR_ROW_RADIUS)
-        .child(slot)
-        .child(
-            text(r.name.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, weight))
-                .color(color)
-                .opacity(dim)
-                .truncate(),
-        )
-        .children(
-            r.status
-                .as_ref()
-                .map(|e| profile::status_chip(s, e, format!("status-{}", r.id), t).ml(z(3.2))),
-        )
-        .child(spacer());
+    let mut line =
+        row()
+            .key(r.id.clone())
+            .role("button")
+            .label(r.spoken_label(recording))
+            .a11y_selected(selected)
+            .w_full()
+            .h(SIDEBAR_ROW_H)
+            .center_y()
+            .pl(CHANNEL_TEXT_INSET - GLYPH_W)
+            .pr(z(8.0))
+            .radius(SIDEBAR_ROW_RADIUS)
+            .child(slot)
+            .child(
+                text(r.name.clone())
+                    .font(TextStyle::new(SIDEBAR_FONT, weight))
+                    .color(color)
+                    .opacity(dim)
+                    .truncate(),
+            )
+            .children(r.status.as_ref().map(|c| {
+                profile::status_chip(s, &c.emoji, format!("status-{}", r.id), t).ml(z(3.2))
+            }))
+            .child(spacer());
     // A row whose context menu is open keeps its hover fill.
     let hover = if selected {
         line = line.fill(t.sidebar_selected_bg);

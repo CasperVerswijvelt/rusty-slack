@@ -118,6 +118,7 @@ impl State {
             text: m.field.text.trim().to_string(),
             emoji: m.emoji.as_ref().map(|e| e.name.clone()).unwrap_or_default(),
             clear: m.clear,
+            pause: false,
         });
         self.command(cmd);
         self.close_status_modal();

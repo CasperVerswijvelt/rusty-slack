@@ -54,7 +54,7 @@ pub struct ChannelRow {
     /// In the Starred section.
     pub starred: bool,
     /// A direct message's person has a status with an emoji that has not ended (D10, D11).
-    pub status: Option<EmojiRef>,
+    pub status: Option<crate::StatusChip>,
     /// What a screen reader says for the row (filled when the sidebar rows are built).
     pub a11y_label: String,
     /// The workspace's #general ([`is_general`]).
@@ -173,8 +173,8 @@ pub struct MessageRow {
     pub blocks: Vec<BlockRow>,
     /// Who pinned the message, as the "Pinned by" line says it (filled by pins).
     pub pinned_by: Option<String>,
-    /// The author's status emoji while the status has not ended (D10, D11).
-    pub author_status: Option<EmojiRef>,
+    /// The author's status while it has not ended (D10, D11).
+    pub author_status: Option<crate::StatusChip>,
     /// The author's user id (for their profile); `None` for a bot or a system message.
     pub author_id: Option<String>,
     /// Your keywords in the text, highlighted: (index into `spans`, byte range of that text
