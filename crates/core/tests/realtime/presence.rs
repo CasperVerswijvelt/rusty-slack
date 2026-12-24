@@ -118,22 +118,6 @@ async fn presence_change_updates_dm_rows() {
     assert_eq!(jump(&v).presence, Some(Presence::Away));
 }
 
-#[tokio::test(start_paused = true)]
-async fn manual_presence_sets_self() {
-    let (f, gw) = fake();
-    let r = start(f, gw).await;
-    assert_eq!(r.core.view().self_presence, None);
-    r.event(Event::ManualPresenceChange {
-        presence: Presence::Away,
-    });
-    r.until(|v| v.self_presence == Some(Presence::Away)).await;
-    r.event(Event::PresenceChange {
-        users: vec![ME.into()],
-        presence: Presence::Active,
-    });
-    r.until(|v| v.self_presence == Some(Presence::Active)).await;
-}
-
 fn typing_entry(channel: &str, thread_ts: Option<&str>, name: &str) -> TypingEntry {
     TypingEntry {
         channel: channel.into(),

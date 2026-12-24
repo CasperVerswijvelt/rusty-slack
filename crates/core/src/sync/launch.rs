@@ -395,6 +395,11 @@ impl Core {
         if let Some((key, text)) = profile.draft {
             store.save_draft(key, text, 0).expect("demo cache");
         }
+        if workspace == DemoWorkspace::Main {
+            store
+                .replace_status_recents(&demo::recent_statuses())
+                .expect("demo cache");
+        }
         let source = DemoSource::new(&data, live, tz);
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
@@ -623,6 +628,8 @@ fn load_cache(store: &Store) -> Model {
     m.drafts = Arc::new(store.drafts().unwrap_or_default().into_iter().collect());
     m.recents = store.recents().unwrap_or_default();
     m.searches = store.searches().unwrap_or_default();
+    m.status_kept.recents = store.status_recents().unwrap_or_default();
+    m.status_kept.pause = store.status_pause().unwrap_or_default();
     crate::media::restore_downloads(&mut m, store);
     let cached = store.muted().unwrap_or_default().into_iter().collect();
     m.muted = BTreeMap::from([(CACHED_MUTE.to_owned(), cached)]);

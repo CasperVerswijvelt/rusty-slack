@@ -1,13 +1,21 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
-//! all but the `drafts`, `downloads` and `scheduled_threads` tables. A change to any of those
-//! three needs a real migration.
+//! all but the [`KEPT`] tables. A change to any of those needs a real migration.
 
 pub const VERSION: i32 = 21;
 
+/// The tables a version change keeps, each created on every open.
+pub const KEPT: [(&str, &str); 5] = [
+    (DRAFTS_TABLE, DRAFTS_SQL),
+    (DOWNLOADS_TABLE, DOWNLOADS_SQL),
+    (SCHEDULED_THREADS_TABLE, SCHEDULED_THREADS_SQL),
+    (STATUS_RECENTS_TABLE, STATUS_RECENTS_SQL),
+    (STATUS_PAUSE_TABLE, STATUS_PAUSE_SQL),
+];
+
 /// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
 /// open. Any change to this table needs a real migration, never a drop.
-pub const DRAFTS_TABLE: &str = "drafts";
-pub const DRAFTS_SQL: &str = "
+const DRAFTS_TABLE: &str = "drafts";
+const DRAFTS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS drafts (
     key TEXT PRIMARY KEY,
     text TEXT NOT NULL,
@@ -17,8 +25,8 @@ CREATE TABLE IF NOT EXISTS drafts (
 
 /// Files saved to the downloads folder, by file id. Created on every open like drafts, so a
 /// version change keeps it: the files are on disk, and only this table knows where.
-pub const DOWNLOADS_TABLE: &str = "downloads";
-pub const DOWNLOADS_SQL: &str = "
+const DOWNLOADS_TABLE: &str = "downloads";
+const DOWNLOADS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS downloads (
     file_id TEXT PRIMARY KEY,
     path TEXT NOT NULL
@@ -27,12 +35,33 @@ CREATE TABLE IF NOT EXISTS downloads (
 
 /// Which thread a scheduled message replies in: the server's list does not say, so a reset
 /// would show a scheduled reply as a channel message. Created on every open; the sync prunes it.
-pub const SCHEDULED_THREADS_TABLE: &str = "scheduled_threads";
-pub const SCHEDULED_THREADS_SQL: &str = "
+const SCHEDULED_THREADS_TABLE: &str = "scheduled_threads";
+const SCHEDULED_THREADS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS scheduled_threads (
     id TEXT PRIMARY KEY,
     channel TEXT NOT NULL,
     thread_ts TEXT NOT NULL
+);
+";
+
+/// The statuses you set last, newest first: Slack does not know this list.
+const STATUS_RECENTS_TABLE: &str = "status_recents";
+const STATUS_RECENTS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS status_recents (
+    position INTEGER PRIMARY KEY,
+    emoji TEXT NOT NULL,
+    text TEXT NOT NULL,
+    clear TEXT NOT NULL
+);
+";
+
+/// The end of the notification pause your status started, while there is one: Slack does not
+/// say who started a pause.
+const STATUS_PAUSE_TABLE: &str = "status_pause";
+const STATUS_PAUSE_SQL: &str = "
+CREATE TABLE IF NOT EXISTS status_pause (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    until INTEGER NOT NULL
 );
 ";
 

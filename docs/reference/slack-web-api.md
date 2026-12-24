@@ -187,6 +187,20 @@ Default status presets (bundle, CL `actions_status.go` `actPresets`, "Slack's en
 
 Gateway (event names in DM): `user_change {user{...profile...}}` fires on any profile edit incl. status, not on DST `tz_offset` change, not on custom fields (docs). `user_invalidated {user:{id}}`: refetch. `recent_status_changed`: refresh recents. `user_status_changed` and `user_profile_changed` are in WS/slack-go (SL) but absent from DM's web client list: handle all, key on `user.id`. Status shows `status_emoji` only when `status_expiration` is 0 or in the future: expire locally.
 
+### Away, status and pause (read 2026-12-24)
+
+- Help article `https://slack.com/help/articles/201864558`: the menu says "Set yourself as away" and "Set yourself as active". You show as away after 30 minutes without activity in the desktop app. A status can "Pause notifications to turn off notifications until your status clears". The emoji shows beside the name wherever the name shows, and hovering it on desktop shows the whole status. Up to five statuses can be scheduled.
+- `users.getPresence` (doc, `https://docs.slack.dev/reference/methods/users.getPresence`): without `user` it answers for yourself with `presence` plus `online`, `auto_away`, `manual_away`, `connection_count` and `last_activity`.
+- docs.slack.dev, page "user-presence-and-status": a status set by hand "will persist between connections". The server's own rule there is 10 minutes, which conflicts with the help article's 30. `presence_change` events arrive only for ids subscribed with `presence_sub`.
+- Guesses, not from a source: that clearing a status early also resumes notifications; which statuses count as recent and how many; the wording Slack shows when hovering the emoji.
+
+**What a probe must record** (web client; not done):
+
+1. `users.profile.set` body with "Pause notifications" ticked: `status_is_dnd`, `status_duration`, any `dnd.*` call beside it, and the gateway events after; then the same when the status is cleared early, and with "Don't clear".
+2. `users.customStatus.schedule`, `.list`, `.deleteScheduled`: full request bodies, answers, errors, events (`recent_status_changed`).
+3. `team.prefs.get` `custom_status_presets` for a team with its own suggestions.
+4. `users.getPresence` for self with away by hand, automatic, and active; whether `manual_presence_change` arrives after our own `users.setPresence`; what the web client sends as activity (tickle or other) and whether this app shows as away after 10 minutes.
+
 ### Pins
 
 - `pins.add {channel, timestamp}` (doc, Tier 2; web client also sends `reason:"pin-message"`, CL). Response `{ok}`. Errors `already_pinned` (treat as done), `bad_timestamp`, `channel_not_found`, `not_pinnable`, `permission_denied`, `too_many_pins` (100 per channel, CL), `file_not_found`.

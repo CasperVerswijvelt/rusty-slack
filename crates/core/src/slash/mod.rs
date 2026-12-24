@@ -150,7 +150,7 @@ pub(crate) struct PlanCtx<'a> {
     pub commands: &'a [SlashCommand],
     /// `/gif` opens our GIF picker.
     pub runs_gif: bool,
-    /// Your presence is away.
+    /// You are away, by hand as far as known.
     pub self_away: bool,
     /// The muted conversations.
     pub muted: &'a [String],

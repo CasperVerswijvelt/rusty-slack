@@ -493,6 +493,9 @@ impl SlackSource for Client {
     fn set_presence(&self, away: bool) -> impl Future<Output = Result<()>> + Send {
         Client::set_presence(self, away)
     }
+    fn users_get_presence(&self) -> impl Future<Output = Result<OwnPresence>> + Send {
+        Client::users_get_presence(self)
+    }
     fn dnd_info(&self) -> impl Future<Output = Result<DndInfo>> + Send {
         Client::dnd_info(self)
     }

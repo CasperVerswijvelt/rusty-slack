@@ -582,7 +582,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         .children(
             r.status
                 .as_ref()
-                .map(|e| profile::status_chip(s, e, format!("status-{}", r.id), t).ml(z(3.2))),
+                .map(|c| profile::name_chip(s, c, format!("status-{}", r.id), t).ml(z(3.2))),
         )
         .child(spacer());
     // A row whose context menu is open keeps its hover fill.

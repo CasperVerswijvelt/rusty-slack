@@ -1,10 +1,11 @@
-//! The channel bell menu, the Pause notifications menu and the zzz badge (phase 8 T11a).
+//! The channel bell menu, the workspace menu's away and Pause notifications rows, and the zzz
+//! badge (phase 8 T11a).
 //! Headless, on the main demo.
 
 mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
-use slack_core::{Command, Level, PauseFor, TempMuteFor};
+use slack_core::{Availability, Command, Level, PauseFor, Presence, TempMuteFor};
 use support::{count, demo_runtime_keys, has_key, has_text, info, settle, wait};
 
 /// `#random`: the demo's mentions level, not muted.
@@ -93,6 +94,33 @@ fn temporarily_mute_one_hour() {
             mute: TempMuteFor::At(0)
         })
     );
+}
+
+#[test]
+fn away_item_follows_the_state_and_sets_the_other() {
+    let mut rt = ready();
+    wait(&mut rt, "your presence", |s| {
+        s.view_state().self_presence.is_some()
+    });
+    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
+    for (label, word, away, dot) in [
+        ("Set yourself as away", "Active", true, Presence::Away),
+        ("Set yourself as active", "Away", false, Presence::Active),
+    ] {
+        rt.click(&tile);
+        assert!(has_text(&rt, label), "{label}");
+        assert!(has_text(&rt, word), "{word}");
+        rt.click("workspace-menu-away");
+        assert!(!has_key(&rt, "workspace-menu"), "picking closes the menu");
+        assert_eq!(
+            rt.state.sent_commands().last(),
+            Some(&Command::Availability(Availability::SetPresence { away }))
+        );
+        wait(&mut rt, "the change", |s| {
+            let v = s.view_state();
+            v.self_away == away && v.self_presence == Some(dot)
+        });
+    }
 }
 
 #[test]

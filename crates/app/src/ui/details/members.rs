@@ -12,7 +12,7 @@ use crate::ui::{
     switcher::fade_through_slot,
     theme::*,
 };
-use crate::ui::{avatar, fit};
+use crate::ui::{avatar, fit, profile};
 use rune::{
     El, Key, KeyEvent, Mods, TextStyle, Tx, col, edit_access_opt, el, icon, row, text, text_input,
 };
@@ -188,12 +188,18 @@ fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
         dot,
         t,
     );
-    let mut names = fit::fit(row().gap(8.0).items_baseline()).child(
-        text(m.name.clone())
-            .font(TextStyle::new(TEXT_FONT, 700.0).lh(TEXT_LINE))
-            .color(t.text_strong)
-            .truncate(),
-    );
+    let mut names = fit::fit(row().gap(8.0).center_y())
+        .child(
+            text(m.name.clone())
+                .font(TextStyle::new(TEXT_FONT, 700.0).lh(TEXT_LINE))
+                .color(t.text_strong)
+                .truncate(),
+        )
+        .children(
+            m.status
+                .as_ref()
+                .map(|c| profile::name_chip(s, c, format!("member-status-{}", m.user), t)),
+        );
     if !m.second_name.is_empty() {
         names = names.child(
             text(m.second_name.clone())

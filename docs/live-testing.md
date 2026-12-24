@@ -928,6 +928,25 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
   `users.prefs.set` and `setNotifications`, `users.profile.set`, channel section, bookmark and
   conversation management (#69), and edge `users/list`.
 
+## Status and availability
+
+Casper's check in rusty-slack on his own account, without `slack-live`, which cannot set a status or
+presence. It changes what others see of him. Keep the official client open beside it.
+
+1. Workspace menu, "Set yourself as away": the official client shows him away within seconds.
+   Restart rusty-slack: the menu still offers "Set yourself as active". Pick it.
+2. Set himself away in the official client: rusty-slack's dot and menu follow, at the latest after
+   a restart. Set himself active again.
+3. Set a status that ends at a chosen time with "Pause notifications" ticked: the official client
+   shows the status, that end and the pause.
+4. Clear it in rusty-slack: the status and the pause both end in the official client.
+5. Pause notifications by hand for longer than a status, then set a status with the pause ticked
+   and clear it: the longer pause stays.
+6. Hover another person's status emoji in both clients and compare the words.
+
+**Probe.** What the web client sends is still unknown: the list is "What a probe must record" in
+docs/reference/slack-web-api.md under "Away, status and pause".
+
 ## Side lists (pending)
 
 Tracked in #133. Nothing here has run, and `slack-live` is not widened for it. The request of an archive and an

@@ -4,8 +4,9 @@
 //! answers onto Rune's field. Lists keep their keys in Rune itself: Enter continues an item and,
 //! on an empty one, leaves the list; Tab and Shift+Tab indent and outdent.
 
-use super::{State, format_strip::Field};
-use rune::{Block, ClipboardContent, InputCause, Key, KeyEvent, Mark, Tx};
+use super::{State, format_strip::Field, keys};
+use rune::{Block, ClipboardContent, InputCause, KeyEvent, Mark, Tx};
+use slack_core::shortcuts::{Held, Key as K};
 use slack_core::{Style, fence_trigger, markdown_trigger, pasted_url, quote_trigger};
 
 impl State {
@@ -37,7 +38,9 @@ impl State {
     /// Enter in a code block that is one empty line adds a line in it: Rune would leave the
     /// block, and three backticks then Enter is typed out of habit. True when taken.
     pub(super) fn code_enter(&mut self, field: &Field, ev: &KeyEvent) -> bool {
-        if ev.key != Key::Enter || ev.mods.cmd || ev.mods.alt {
+        let plain_enter = keys::chord(ev)
+            .is_some_and(|c| c.key == K::Enter && c.primary != Held::Yes && c.alt != Held::Yes);
+        if !plain_enter {
             return false;
         }
         let Some(edit) = self.field_mut(field) else {

@@ -47,6 +47,7 @@ pub struct MemberRow {
     pub second_name: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<crate::Presence>,
+    pub status: Option<crate::StatusChip>,
     pub is_self: bool,
     /// "Remove from channel" is offered (D5).
     pub can_remove: bool,
@@ -340,7 +341,7 @@ impl Model {
             Loadable::Loading => Loadable::Loading,
             Loadable::Failed(e) => Loadable::Failed(e.clone()),
             Loadable::Ready(()) => {
-                Loadable::Ready(person_rows(self, f, is_dm, is_private, &o.query))
+                Loadable::Ready(person_rows(self, &names, f, is_dm, is_private, &o.query))
             }
         };
         let created_by = f

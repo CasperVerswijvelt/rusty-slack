@@ -1,11 +1,12 @@
 //! SQLite cache. Disposable: a schema version change drops and recreates everything but the
-//! `drafts`, `downloads` and `scheduled_threads` tables, which need a real migration to change.
+//! tables of `schema::KEPT`, which need a real migration to change.
 
 mod content;
 mod elements;
 mod records;
 mod schema;
 mod sections;
+mod status;
 
 pub use content::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
@@ -18,7 +19,7 @@ pub use elements::{
 };
 pub use records::{
     BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
-    ReactionRecord, SectionRecord, ThumbRecord, UserRecord, WorkspaceRecord,
+    ReactionRecord, SectionRecord, StatusRecentRecord, ThumbRecord, UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -171,23 +172,17 @@ impl Store {
                 .query_map([], |r| r.get(0))?
                 .collect::<std::result::Result<_, _>>()?;
             let tx = conn.unchecked_transaction()?;
-            for t in tables.iter().filter(|t| {
-                ![
-                    schema::DRAFTS_TABLE,
-                    schema::DOWNLOADS_TABLE,
-                    schema::SCHEDULED_THREADS_TABLE,
-                ]
-                .contains(&t.as_str())
-            }) {
+            let kept = |t: &String| schema::KEPT.iter().any(|(name, _)| name == t);
+            for t in tables.iter().filter(|t| !kept(t)) {
                 tx.execute_batch(&format!("DROP TABLE \"{t}\""))?;
             }
             tx.execute_batch(schema::SQL)?;
             tx.commit()?;
             conn.pragma_update(None, "user_version", schema::VERSION)?;
         }
-        conn.execute_batch(schema::DRAFTS_SQL)?;
-        conn.execute_batch(schema::DOWNLOADS_SQL)?;
-        conn.execute_batch(schema::SCHEDULED_THREADS_SQL)?;
+        for (_, sql) in schema::KEPT {
+            conn.execute_batch(sql)?;
+        }
         Ok(Store { conn })
     }
 

@@ -2,6 +2,7 @@
 
 mod ac;
 mod activity;
+mod availability;
 mod back;
 mod bookmarks;
 mod channels;
@@ -29,6 +30,7 @@ mod options;
 mod outgoing;
 mod pins;
 mod posted;
+mod presence;
 mod profile;
 mod read_marks;
 mod recording;
@@ -63,6 +65,7 @@ use crate::uploads::RecordingOutcome;
 use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
+pub use availability::Availability;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channels::MPIM_MAX;
 pub(crate) use channels::{load_channel_list, load_known};
@@ -74,6 +77,7 @@ pub use command::Command;
 pub(crate) use details::{
     on_archived, on_member, on_note_message, on_open as details_on_open, on_renamed,
 };
+pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
 pub use interact::APP_ACTIONS_AVAILABLE;
@@ -81,6 +85,7 @@ pub use interact::APP_ACTIONS_AVAILABLE;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
+pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
@@ -222,6 +227,8 @@ pub struct ViewState {
     pub searches: Vec<String>,
     /// Your presence; `None` until Slack says.
     pub self_presence: Option<Presence>,
+    /// You set yourself as away by hand; false when away only for being idle, or unknown.
+    pub self_away: bool,
     /// Your avatar, for the rail.
     pub self_avatar: Option<MediaKey>,
     /// The letter the rail tile shows until the avatar is there.
@@ -300,6 +307,8 @@ pub struct ViewState {
     pub unconfirmed_edits: Arc<Vec<(String, String)>>,
     /// Your status while it has an emoji or text and has not ended (workspace menu).
     pub self_status: Option<crate::status::SelfStatus>,
+    /// What the Set status dialog draws besides [`ViewState::self_status`].
+    pub status_dialog: crate::StatusDialog,
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,

@@ -83,6 +83,9 @@
 - 2026-12-24 · Video is captured by our own `slack-camera` crate over AVFoundation, with a swappable backend · no suitable library in Rune; an `AVAssetWriter` backend can replace the movie file output if it measures badly
 - 2026-12-24 · Video clips are `.mov` (H.264 and AAC, 720p) sent as ordinary files · what AVFoundation writes without a remux; the official clip format is later (#106)
 - 2026-12-24 · Video recording is off on real accounts until checked on a real camera, behind `VIDEO_CLIPS_AVAILABLE`; the demo has it · nobody has seen it on hardware
+- 2026-12-24 · "Pause notifications" on a status sends the documented `dnd.setSnooze` for the time until the status ends, and the pause ends or moves with the status, never one set by hand or a longer one · the field the web client sends with the status is unverified
+- 2026-12-24 · Recent statuses and which pause a status started are kept on this computer only, per workspace · Slack's own recents call is web-only, and it does not say who started a pause
+- 2026-12-24 · Whether you set yourself away by hand is read with the documented `users.getPresence` at every connect; the menu follows that, the dot follows what others see · presence events do not say why you are away
 - 2026-12-24 · In Activity, the row a key put the cursor on stays in sight when it stops matching a filter, until the cursor leaves it · R then keeps its place, and the keys never act on a row that is not there
 - 2026-12-24 · The Unreads switches of DMs and Activity and the kinds menu are saved on this computer per workspace; the DM search and the Later tab are not saved · as the sidebar filters
 - 2026-12-24 · Activity's Unreads switch and kinds menu filter the loaded items and load older pages; no new parameter is sent · `unread_only` is unverified

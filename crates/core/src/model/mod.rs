@@ -18,7 +18,7 @@ use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::display::{Display, HourClock, NameForm};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
-use crate::mrkdwn::{EmojiRef, NameLookup};
+use crate::mrkdwn::NameLookup;
 use crate::pins::{Pins, PinsView};
 use crate::rows::{EntryRows, Messages, RowKey};
 use crate::search_state::SearchState;
@@ -135,6 +135,8 @@ pub(crate) struct Model {
     pub follows: crate::follows::Follows,
     /// Known presence by user id, from `presence_change` events.
     pub presence: HashMap<String, Presence>,
+    /// Your own presence; its dot is in [`Model::presence`] too.
+    pub own: crate::presence::Own,
     /// The ids this connection's last `presence_sub` named; `None` until one is sent.
     pub presence_sub: Option<Vec<String>>,
     /// Who is typing where, oldest first.
@@ -244,10 +246,14 @@ pub(crate) struct Model {
     pub notify_gen: u64,
     /// Counts pause and resume commands: an answer to an older one is dropped.
     pub snooze_gen: u64,
+    /// Counts `dnd_updated` events: a `dnd.info` answer asked for before one is dropped.
+    pub dnd_events: u64,
     /// Do Not Disturb: the snooze and the schedule (T10b).
     pub dnd: crate::notify_prefs::DndState,
     /// The DND badge as last published, so the minute tick publishes when it turns.
     pub dnd_badge_shown: bool,
+    /// Your recent statuses, and the pause that is your status's.
+    pub status_kept: crate::status_dialog::Kept,
 }
 
 /// The [`Model::muted`] key of the list the cache gives before the first sync.
@@ -443,6 +449,8 @@ pub(crate) struct Users {
     pub generation: u64,
     /// Bumped when a status ends (D10), so rows showing its emoji are built again.
     pub expired: u64,
+    /// The computer's zone, for labels while your Slack zone is not known.
+    pub tz: Option<chrono_tz::Tz>,
 }
 
 impl Users {
@@ -555,6 +563,14 @@ pub(crate) struct Names<'a> {
 }
 
 impl Model {
+    /// Changes whenever a status ends, and with the day in your zone: labels say "Until 15:30"
+    /// only on the day itself.
+    pub(crate) fn status_key(&self, fallback: chrono_tz::Tz) -> (u64, i64) {
+        let today = crate::schedule::local(crate::saved::now_secs(), self.self_tz(fallback));
+        let day = today.date_naive().to_epoch_days();
+        (self.users.expired, i64::from(day))
+    }
+
     /// The cached users, as of `generation` of the loaded ones.
     pub(crate) fn set_known(&mut self, generation: u64, users: Vec<UserRecord>) {
         self.users.set_cached(&users);
@@ -652,9 +668,13 @@ impl NameLookup for Names<'_> {
     fn is_bot(&self, id: &str) -> bool {
         self.users.get(id).is_some_and(|u| u.is_bot)
     }
-    fn status(&self, id: &str) -> Option<EmojiRef> {
+    fn status(&self, id: &str) -> Option<crate::StatusChip> {
         let u = self.users.get(id)?;
-        crate::status::emoji_of(u, crate::saved::now_secs(), |n| self.emoji.resolve(n))
+        let fallback = self.users.tz.unwrap_or(chrono_tz::Tz::UTC);
+        let me = self.me.and_then(|me| self.users.get(me));
+        let tz = me.map_or(fallback, |me| crate::status::user_tz(me, fallback));
+        let now = crate::saved::now_secs();
+        crate::status::chip(u, now, tz, self.display.clock, |n| self.emoji.resolve(n))
     }
     fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
         self.emoji.resolve(name)

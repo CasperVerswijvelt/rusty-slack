@@ -48,7 +48,7 @@ pub use dialog::{
     DispatchOn, InputBlock, InputElement, SubmitReply, TextInput, TextInputKind, View, ViewBlock,
     ViewClose, ViewOpened, ViewSubmit, ViewUpdated,
 };
-pub use dnd::{DndInfo, NotifyTarget};
+pub use dnd::{DndInfo, NotifyTarget, OwnPresence};
 pub use elements::{
     ButtonElement, ChoicesElement, Confirm, ControlInfo, ConversationFilter, Element,
     ElementOption, ElementValue, LegacyIds, OptionGroup, OverflowElement, PickerElement,

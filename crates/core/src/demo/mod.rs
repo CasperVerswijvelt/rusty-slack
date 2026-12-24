@@ -94,6 +94,7 @@ use slack_store::{
     ThumbRecord, UserRecord, WorkspaceRecord,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -154,6 +155,21 @@ pub(crate) const MAIN: Profile = Profile {
     muted: &["CDEMORND"],
     pins: &[(GENERAL, 3), ("CDEMOENG", 1)],
 };
+
+/// The statuses the main demo used before, under "Recent" in the status dialog.
+pub(crate) fn recent_statuses() -> Vec<slack_store::StatusRecentRecord> {
+    [
+        (":headphones:", "Focus time", "1h"),
+        (":coffee:", "Coffee break", "30m"),
+        (":books:", "Reading up on the new design", "today"),
+    ]
+    .map(|(emoji, text, clear)| slack_store::StatusRecentRecord {
+        emoji: emoji.into(),
+        text: text.into(),
+        clear: clear.into(),
+    })
+    .into()
+}
 
 /// The data of `w`.
 pub(crate) fn build_for(w: DemoWorkspace) -> Data {

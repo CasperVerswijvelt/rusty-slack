@@ -125,6 +125,13 @@ pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
     }
 }
 
+pub(super) fn presence_word(presence: Presence) -> &'static str {
+    match presence {
+        Presence::Active => "Active",
+        Presence::Away => "Away",
+    }
+}
+
 /// `tile` (a `size` square) with the presence dot at its bottom right, when presence is known.
 pub(super) fn with_presence(
     id: &str,
