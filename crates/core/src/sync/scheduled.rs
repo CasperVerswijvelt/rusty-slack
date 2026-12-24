@@ -3,7 +3,7 @@
 //! cleared only after Slack accepted the schedule.
 
 use super::serve::{Ctx, SyncError, user_message};
-use super::{Command, views};
+use super::{Command, ScheduledCommand, views};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::saved::now_secs;
@@ -17,10 +17,10 @@ use std::sync::Arc;
 /// Most `chat.scheduledMessages.list` pages one load reads.
 const PAGES: usize = 20;
 
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ScheduledCommand) {
     let ctx = ctx.clone();
     match cmd {
-        Command::Schedule {
+        ScheduledCommand::Schedule {
             channel,
             thread_ts,
             text,
@@ -34,7 +34,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 post_at,
             ));
         }
-        Command::ScheduleDoc {
+        ScheduledCommand::ScheduleDoc {
             conversation,
             thread,
             doc,
@@ -48,24 +48,23 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 post_at,
             ));
         }
-        Command::LoadScheduled => start(&ctx),
-        Command::DeleteScheduled { channel, id } => {
+        ScheduledCommand::LoadScheduled => start(&ctx),
+        ScheduledCommand::DeleteScheduled { channel, id } => {
             tokio::spawn(delete(ctx, channel, id));
         }
-        Command::SendScheduledNow { channel, id } => {
+        ScheduledCommand::SendScheduledNow { channel, id } => {
             tokio::spawn(send_now(ctx, channel, id));
         }
-        Command::Reschedule {
+        ScheduledCommand::Reschedule {
             channel,
             id,
             post_at,
         } => {
             tokio::spawn(reschedule(ctx, channel, id, post_at));
         }
-        Command::EditScheduled { id, doc } => {
+        ScheduledCommand::EditScheduled { id, doc } => {
             tokio::spawn(edit(ctx, id, doc));
         }
-        _ => {}
     }
 }
 
@@ -85,7 +84,7 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     begin(ctx, true);
 }
 
-/// The Scheduled view opened or [`Command::LoadScheduled`]: loads again; the list shown stays
+/// The Scheduled view opened or [`ScheduledCommand::LoadScheduled`]: loads again; the list shown stays
 /// meanwhile.
 pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     {

@@ -438,13 +438,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Snooze { .. } | Command::EndSnooze | Command::SetSchedule(_) => {
                 dnd::handle(&ctx, cmd)
             }
-            Command::Schedule { .. }
-            | Command::ScheduleDoc { .. }
-            | Command::LoadScheduled
-            | Command::DeleteScheduled { .. }
-            | Command::SendScheduledNow { .. }
-            | Command::Reschedule { .. }
-            | Command::EditScheduled { .. } => scheduled::handle(&ctx, cmd),
+            Command::Scheduled(cmd) => scheduled::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
             Command::ShowOpenToast { text, target } => {

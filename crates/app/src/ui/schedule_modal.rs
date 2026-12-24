@@ -11,8 +11,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, Purpose, check_custom_now, custom_default_now, date_choices_now,
-    date_field_label, quarter_hours, schedule_options_now,
+    Command, Doc, Purpose, ScheduledCommand, check_custom_now, custom_default_now,
+    date_choices_now, date_field_label, quarter_hours, schedule_options_now,
 };
 
 const DATE_KEY: &str = "schedule-date";
@@ -89,12 +89,12 @@ impl State {
             return;
         };
         let send = |post_at: i64| {
-            let c = Command::ScheduleDoc {
+            let c = Command::Scheduled(ScheduledCommand::ScheduleDoc {
                 conversation: channel.clone(),
                 thread: thread_ts.clone(),
                 doc: doc.clone(),
                 post_at,
-            };
+            });
             move |s: &mut State, _: &mut Tx| s.command(c.clone())
         };
         let mut items = vec![menu::Item::header("Schedule message")];
@@ -241,12 +241,12 @@ impl State {
                 channel,
                 thread_ts,
                 doc,
-            } => Command::ScheduleDoc {
+            } => Command::Scheduled(ScheduledCommand::ScheduleDoc {
                 conversation: channel.clone(),
                 thread: thread_ts.clone(),
                 doc: doc.clone(),
                 post_at,
-            },
+            }),
             Target::Remind { channel, ts } => Command::SetDue {
                 channel: channel.clone(),
                 ts: ts.clone(),
@@ -255,11 +255,13 @@ impl State {
             Target::Pause => Command::Snooze {
                 pause: slack_core::PauseFor::At(post_at),
             },
-            Target::Reschedule { channel, id } => Command::Reschedule {
-                channel: channel.clone(),
-                id: id.clone(),
-                post_at,
-            },
+            Target::Reschedule { channel, id } => {
+                Command::Scheduled(ScheduledCommand::Reschedule {
+                    channel: channel.clone(),
+                    id: id.clone(),
+                    post_at,
+                })
+            }
         };
         self.command(cmd);
         self.close_schedule_modal();

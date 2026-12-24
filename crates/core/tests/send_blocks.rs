@@ -332,12 +332,12 @@ fn tomorrow_nine() -> i64 {
 async fn schedule_doc_sends_blocks() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;
-    r.send(Command::ScheduleDoc {
+    r.send(Command::Scheduled(ScheduledCommand::ScheduleDoc {
         conversation: "C1".into(),
         thread: Some(T2.into()),
         doc: hello(),
         post_at: tomorrow_nine(),
-    });
+    }));
     let v = r.until(|v| v.composer_cleared.is_some()).await;
     let c = v.composer_cleared.clone().unwrap();
     assert_eq!(c.key, format!("C1:{T2}"));
@@ -358,22 +358,22 @@ async fn send_now_keeps_blocks_and_deletes_after_post() {
     s.post_ok.store(false, Ordering::SeqCst);
     let r = start(s).await;
     r.open("C1").await;
-    r.send(Command::ScheduleDoc {
+    r.send(Command::Scheduled(ScheduledCommand::ScheduleDoc {
         conversation: "C1".into(),
         thread: Some(T2.into()),
         doc: hello(),
         post_at: tomorrow_nine(),
-    });
+    }));
     r.until(|v| v.scheduled_count == 1).await;
     let delete = || {
         let log = r.s.sched_log.lock().unwrap();
         log.iter().filter(|l| l.starts_with("delete ")).count()
     };
     // A refused post deletes nothing.
-    r.send(Command::SendScheduledNow {
+    r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qblocks1".into(),
-    });
+    }));
     r.until(|v| {
         v.toast
             .as_ref()
@@ -382,10 +382,10 @@ async fn send_now_keeps_blocks_and_deletes_after_post() {
     .await;
     assert_eq!(delete(), 0);
     r.s.post_ok.store(true, Ordering::SeqCst);
-    r.send(Command::SendScheduledNow {
+    r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qblocks1".into(),
-    });
+    }));
     r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "Message sent"))
         .await;
     let posts = r.s.block_posts.lock().unwrap();
@@ -616,12 +616,12 @@ async fn demo_sends_edits_and_schedules_docs() {
         (edited.edit_doc.clone(), edited.edited),
         (Some(hello()), true)
     );
-    core.send(Command::ScheduleDoc {
+    core.send(Command::Scheduled(ScheduledCommand::ScheduleDoc {
         conversation: channel,
         thread: None,
         doc: hello(),
         post_at: tomorrow_nine(),
-    });
+    }));
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(core.view().composer_cleared.is_some());
 }

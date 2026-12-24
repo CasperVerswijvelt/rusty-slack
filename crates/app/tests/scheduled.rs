@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ViewKind, ViewStatus};
+use slack_core::{Command, ScheduledCommand, ViewKind, ViewStatus};
 use support::{
     demo_runtime_keys, focused_key, has_key, hover, info, press, settle, type_text, wait,
 };
@@ -103,7 +103,9 @@ fn delete_asks_then_sends_delete() {
     assert!(rt.state.sent_commands().is_empty(), "asks first");
     rt.click("scheduled-delete-confirm-delete");
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::DeleteScheduled { id: sent_id, .. }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::DeleteScheduled { id: sent_id, .. })] =
+        sent.as_slice()
+    else {
         panic!("one DeleteScheduled, got {sent:?}");
     };
     assert_eq!(*sent_id, id);
@@ -119,7 +121,9 @@ fn send_now_sends_command() {
     hover(&mut rt, &format!("scheduled-row-{id}"));
     rt.click(&format!("scheduled-send-{id}"));
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::SendScheduledNow { id: sent_id, .. }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::SendScheduledNow { id: sent_id, .. })] =
+        sent.as_slice()
+    else {
         panic!("one SendScheduledNow, got {sent:?}");
     };
     assert_eq!(*sent_id, id);
@@ -138,11 +142,11 @@ fn reschedule_opens_modal_and_sends() {
     rt.click("schedule-save");
     let sent = rt.state.sent_commands().to_vec();
     let [
-        Command::Reschedule {
+        Command::Scheduled(ScheduledCommand::Reschedule {
             id: sent_id,
             post_at,
             ..
-        },
+        }),
     ] = sent.as_slice()
     else {
         panic!("one Reschedule, got {sent:?}");
@@ -212,7 +216,9 @@ fn scheduled_edit_saves_new_text() {
     type_text(&mut rt, " typo fixed");
     rt.click("scheduled-edit-save");
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::EditScheduled { id: sent_id, doc }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::EditScheduled { id: sent_id, doc })] =
+        sent.as_slice()
+    else {
         panic!("one EditScheduled, got {sent:?}");
     };
     assert_eq!(*sent_id, id);
@@ -313,7 +319,9 @@ fn scheduled_rows_keyboard_actions() {
     // Send now: the first item.
     let (rt, id) = pick(Key::Enter, 0);
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::SendScheduledNow { id: sent_id, .. }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::SendScheduledNow { id: sent_id, .. })] =
+        sent.as_slice()
+    else {
         panic!("one SendScheduledNow, got {sent:?}");
     };
     assert_eq!(*sent_id, id);
@@ -325,7 +333,8 @@ fn scheduled_rows_keyboard_actions() {
     type_text(&mut rt, "!");
     press(&mut rt, Key::Enter, Mods::NONE);
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::EditScheduled { id: sent_id, .. }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::EditScheduled { id: sent_id, .. })] = sent.as_slice()
+    else {
         panic!("one EditScheduled, got {sent:?}");
     };
     assert_eq!(*sent_id, id);
@@ -335,7 +344,8 @@ fn scheduled_rows_keyboard_actions() {
     assert!(has_key(&rt, "schedule-modal"));
     rt.click("schedule-save");
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::Reschedule { id: sent_id, .. }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::Reschedule { id: sent_id, .. })] = sent.as_slice()
+    else {
         panic!("one Reschedule, got {sent:?}");
     };
     assert_eq!(*sent_id, id);
@@ -346,7 +356,9 @@ fn scheduled_rows_keyboard_actions() {
     assert!(rt.state.sent_commands().is_empty());
     press(&mut rt, Key::Enter, Mods::NONE);
     let sent = rt.state.sent_commands().to_vec();
-    let [Command::DeleteScheduled { id: sent_id, .. }] = sent.as_slice() else {
+    let [Command::Scheduled(ScheduledCommand::DeleteScheduled { id: sent_id, .. })] =
+        sent.as_slice()
+    else {
         panic!("one DeleteScheduled, got {sent:?}");
     };
     assert_eq!(*sent_id, id);

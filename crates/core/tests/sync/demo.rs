@@ -333,10 +333,10 @@ fn demo_scheduled_seed_can_be_edited() {
     };
     let v = wait_for(&core, &rx, |v| !rows(v).is_empty());
     let id = rows(&v)[0].id.clone();
-    core.send(Command::EditScheduled {
+    core.send(Command::Scheduled(ScheduledCommand::EditScheduled {
         id,
         doc: Doc::from_mrkdwn("new words"),
-    });
+    }));
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
     assert_eq!(v.toast.as_ref().unwrap().text, "Scheduled message updated");
 }
