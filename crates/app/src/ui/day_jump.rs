@@ -134,7 +134,7 @@ impl State {
         let day = value(day.min(self.today));
         self.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
         self.day_jump.calendar_at = Some(anchor);
-        tx.focus(cell_key(day), true);
+        tx.focus(cell_key("day-calendar", day), true);
     }
 
     pub(super) fn close_day_calendar(&mut self) {
@@ -268,9 +268,10 @@ pub(super) fn date(d: DateValue) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(d.year(), u32::from(d.month()), u32::from(d.day()))
 }
 
-fn cell_key(d: DateValue) -> String {
+/// The key of the day `d` in the calendar keyed `calendar`.
+pub(super) fn cell_key(calendar: &str, d: DateValue) -> String {
     format!(
-        "day-calendar-day-{:04}-{:02}-{:02}",
+        "{calendar}-day-{:04}-{:02}-{:02}",
         d.year(),
         d.month(),
         d.day()

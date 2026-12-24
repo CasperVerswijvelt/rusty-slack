@@ -147,8 +147,11 @@ impl SearchView {
         self.state(self.tab)
     }
 
-    /// The header title: `Search results for "query"`.
+    /// The header title: `Search results for "query"`, "Search" once everything is cleared.
     pub fn title(&self) -> String {
+        if self.query.is_empty() {
+            return "Search".into();
+        }
         format!("Search results for \"{}\"", self.query)
     }
 }
@@ -231,6 +234,7 @@ mod tests {
             ..SearchView::default()
         };
         assert_eq!(v.title(), "Search results for \"in:#dev ship\"");
+        assert_eq!(SearchView::default().title(), "Search");
         assert_eq!(search_placeholder("Acme"), "Search Acme");
         assert_eq!(search_placeholder(""), "Search");
     }

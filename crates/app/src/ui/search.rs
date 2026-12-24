@@ -4,7 +4,8 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, motion::Motion, nav_bar, pane_info, search_menu, search_results::Paging, theme::*,
+    Pane, State, motion::Motion, nav_bar, pane_info, search_controls::Controls, search_menu,
+    search_results::Paging, theme::*,
 };
 use rune::{
     Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
@@ -33,6 +34,8 @@ pub(super) struct SearchUi {
     /// The input took the focus and we have not ended its menu: a focus loss inside the window
     /// ends it. Set by the focus change, whichever way the menu opened.
     live: bool,
+    /// The field holds what opening the menu put there, not something typed.
+    prefilled: bool,
     /// The keys of the items the menu showed last, and whether the change to the ones it shows
     /// now keeps the items that stay in their order: only then do they glide.
     pub(super) shown: Vec<String>,
@@ -45,6 +48,8 @@ pub(super) struct SearchUi {
     pub(super) lost_menu: bool,
     /// Where the results list is in its paging, per tab.
     pub(super) paging: Paging,
+    /// The open picker of the results page.
+    pub(super) controls: Controls,
     /// Tells one workspace's field from another's, a replaced one included.
     id: u64,
 }
@@ -65,11 +70,13 @@ impl SearchUi {
             sel: None,
             from: Return::Composer(Pane::Channel),
             live: false,
+            prefilled: false,
             shown: Vec::new(),
             glide: true,
             closing: false,
             lost_menu: false,
             paging: Paging::default(),
+            controls: Controls::default(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
@@ -113,6 +120,7 @@ impl State {
     fn menu_opened(&mut self, open: MenuOpen, text: String) {
         self.search.open = open;
         self.set_search_text(text);
+        self.search.prefilled = true;
         // A new menu: its first list comes in with the panel.
         self.search.shown.clear();
         self.raise_menu();
@@ -123,6 +131,12 @@ impl State {
     /// belongs to the page, not the menu. Returns whether a menu was open. The only place that
     /// ends one; the callers add the focus (Rune's blur, the composer it came from).
     pub(super) fn menu_closed(&mut self) -> bool {
+        self.end_menu(true)
+    }
+
+    /// [`State::menu_closed`]; without `restore` an open results page keeps the text being
+    /// typed, so its filter chips change that.
+    fn end_menu(&mut self, restore: bool) -> bool {
         let was_open = std::mem::take(&mut self.search.live) || self.search.field.focused;
         self.search.field.focused = false;
         self.search.sel = None;
@@ -130,7 +144,8 @@ impl State {
         self.search.open = MenuOpen::Click;
         if was_open {
             match self.view.search.as_ref().map(|page| page.query.clone()) {
-                Some(query) => self.put_text(query),
+                Some(query) if restore => self.put_text(query),
+                Some(_) => {}
                 None => self.search.field.clear(),
             }
         }
@@ -145,12 +160,13 @@ impl State {
     /// Replaces the field's text, the caret at its end, and opens the menu.
     pub(super) fn set_search_text(&mut self, text: String) {
         self.put_text(text);
+        self.search.prefilled = false;
         self.search.sel = None;
         self.menu_changed();
     }
 
     /// Replaces the field's text, the caret at its end.
-    fn put_text(&mut self, text: String) {
+    pub(super) fn put_text(&mut self, text: String) {
         let f = &mut self.search.field;
         f.text = text;
         f.set_caret(f.text.len());
@@ -202,7 +218,8 @@ impl State {
         if focused {
             self.search.live = true;
         } else if self.search.live {
-            self.menu_closed();
+            // A press elsewhere: what was typed stays in the field, a prefill does not.
+            self.end_menu(self.search.prefilled);
         }
     }
 
@@ -332,6 +349,7 @@ impl State {
         let was_open = self.menu_closed();
         self.search.field.clear();
         self.search.paging.reset();
+        self.search.controls.close();
         was_open
     }
 
@@ -340,7 +358,10 @@ impl State {
         if self.view.search.is_none() || self.search.field.focused {
             return false;
         }
-        self.close_search();
+        // An open picker goes first.
+        if !self.search.controls.close() {
+            self.close_search();
+        }
         true
     }
 
@@ -362,9 +383,7 @@ impl State {
         ) {
             self.search.lost_menu = false;
         }
-        if self.view.search.is_none() {
-            self.search.paging.reset();
-        }
+        self.search_controls_view_taken();
         self.search_page_if_needed();
     }
 
@@ -398,6 +417,7 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
         .on_mount(|s: &mut State, tx: &mut Tx| s.blur_if_search_closed(tx))
         .on_input_change(|s: &mut State, tx: &mut Tx| {
             tx.animated();
+            s.search.prefilled = false;
             s.search.sel = None;
             s.menu_changed();
             s.menu_show_selected(tx);

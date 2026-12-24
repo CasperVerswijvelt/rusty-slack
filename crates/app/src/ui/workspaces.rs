@@ -85,6 +85,7 @@ impl State {
         self.drop_app_popups();
         self.menu = None;
         self.picker = None;
+        self.search.controls.close();
         let menu_was_open = self.menu_closed();
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;

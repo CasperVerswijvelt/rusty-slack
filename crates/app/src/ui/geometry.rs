@@ -560,6 +560,19 @@ pub const SEARCH_TAB_FONT: f32 = 14.5;
 pub const SEARCH_TAB_UNDERLINE: f32 = 2.0;
 /// Space above the loading placeholders.
 pub const SEARCH_LOADING_PAD_TOP: f32 = z(8.0);
+// The filter chips and the sort under the tabs (search_controls.rs) and their pickers.
+pub const SEARCH_CONTROLS_PAD_Y: f32 = z(6.0);
+pub const SEARCH_CHIP_H: f32 = z(21.0);
+pub const SEARCH_CHIP_GAP: f32 = z(6.0);
+pub const SEARCH_CHIP_PAD_X: f32 = z(9.0);
+/// Between a chip's text and its chevron, check or x.
+pub const SEARCH_CHIP_ICON_GAP: f32 = z(4.0);
+pub const SEARCH_CHIP_ICON: f32 = z(11.0);
+pub const SEARCH_CHIP_CLOSE_ICON: f32 = z(8.0);
+/// A longer chip value is cut with an ellipsis.
+pub const SEARCH_CHIP_TEXT_MAX_W: f32 = z(220.0);
+pub const SEARCH_PICKER_W: f32 = z(220.0);
+pub const SEARCH_PICKER_LIST_H: f32 = z(230.0);
 
 /// The bookmarks bar, in pixels at 100% (slack-ui.md "Bookmarks bar").
 pub const BOOKMARKS_BAR_H: f32 = 44.0;
