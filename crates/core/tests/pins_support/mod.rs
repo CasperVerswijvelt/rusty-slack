@@ -84,6 +84,91 @@ fn refused() -> slack_api::Error {
     }
 }
 
+impl AppSource for Fake {
+    async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
+        self.log(format!("me {channel} {text}"));
+        Ok("1700000990.000000".into())
+    }
+    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
+        if self.s.bot_hangs.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        Ok(slack_api::Bot {
+            name: Some("giphy".into()),
+            app_id: Some("A1".into()),
+            image: Some("https://media.example/icon.png".into()),
+        })
+    }
+    async fn block_action(&self, press: &slack_api::BlockAction) -> slack_api::Result<()> {
+        self.s.presses.lock().unwrap().push(press.clone());
+        self.pressed().await
+    }
+    async fn attachment_action(
+        &self,
+        press: &slack_api::AttachmentAction,
+    ) -> slack_api::Result<()> {
+        self.s.legacy_presses.lock().unwrap().push(press.clone());
+        self.pressed().await
+    }
+    async fn block_suggestions(
+        &self,
+        s: &slack_api::BlockSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.suggest(&s.query.0).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        s: &slack_api::AttachmentSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        let payload: serde_json::Value = serde_json::from_str(&s.payload.0).unwrap();
+        self.suggest(payload["value"].as_str().unwrap()).await
+    }
+    fn app_actions(&self) -> bool {
+        self.s.app_actions.load(Ordering::SeqCst)
+    }
+    async fn view_get(&self, id: &str) -> slack_api::Result<View> {
+        self.s.views.get(id).await
+    }
+    async fn view_submit(&self, s: &ViewSubmit) -> slack_api::Result<SubmitReply> {
+        self.s.views.submit(s).await
+    }
+    async fn view_close(&self, c: &ViewClose) -> slack_api::Result<()> {
+        self.s.views.closed.lock().unwrap().push(c.clone());
+        Ok(())
+    }
+    async fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        disp: &str,
+        args: Option<&[RichTextBlock]>,
+        thread_ts: Option<&str>,
+        client_token: &str,
+    ) -> slack_api::Result<slack_api::CommandReply> {
+        self.s.command_calls.lock().unwrap().push(CommandCall {
+            channel: channel.into(),
+            command: command.into(),
+            disp: disp.into(),
+            args: args.map(<[_]>::to_vec),
+            thread_ts: thread_ts.map(Into::into),
+            client_token: client_token.into(),
+        });
+        if let Some(code) = *self.s.command_error.lock().unwrap() {
+            return Err(slack_api::Error::Slack { code: code.into() });
+        }
+        Ok(slack_api::CommandReply {
+            response: self.s.command_response.lock().unwrap().clone(),
+        })
+    }
+    async fn app_commands(&self) -> slack_api::Result<Vec<SlashCommand>> {
+        self.s
+            .commands
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(slack_api::Error::Unsupported)
+    }
+}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
@@ -506,10 +591,6 @@ impl SlackSource for Fake {
             .clone()
             .ok_or(slack_api::Error::Unsupported)
     }
-    async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
-        self.log(format!("me {channel} {text}"));
-        Ok("1700000990.000000".into())
-    }
     async fn set_presence(&self, away: bool) -> slack_api::Result<()> {
         self.log(format!("presence {}", if away { "away" } else { "auto" }));
         Ok(())
@@ -561,40 +642,6 @@ impl SlackSource for Fake {
         }
         Ok(())
     }
-    async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {
-        if self.s.bot_hangs.load(Ordering::SeqCst) {
-            std::future::pending::<()>().await;
-        }
-        Ok(slack_api::Bot {
-            name: Some("giphy".into()),
-            app_id: Some("A1".into()),
-            image: Some("https://media.example/icon.png".into()),
-        })
-    }
-    async fn block_action(&self, press: &slack_api::BlockAction) -> slack_api::Result<()> {
-        self.s.presses.lock().unwrap().push(press.clone());
-        self.pressed().await
-    }
-    async fn attachment_action(
-        &self,
-        press: &slack_api::AttachmentAction,
-    ) -> slack_api::Result<()> {
-        self.s.legacy_presses.lock().unwrap().push(press.clone());
-        self.pressed().await
-    }
-    async fn block_suggestions(
-        &self,
-        s: &slack_api::BlockSuggestions,
-    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
-        self.suggest(&s.query.0).await
-    }
-    async fn attachment_suggestions(
-        &self,
-        s: &slack_api::AttachmentSuggestions,
-    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
-        let payload: serde_json::Value = serde_json::from_str(&s.payload.0).unwrap();
-        self.suggest(payload["value"].as_str().unwrap()).await
-    }
     async fn conversations_list(
         &self,
         _: Option<&str>,
@@ -608,51 +655,6 @@ impl SlackSource for Fake {
             channels,
             next_cursor: None,
         })
-    }
-    fn app_actions(&self) -> bool {
-        self.s.app_actions.load(Ordering::SeqCst)
-    }
-    async fn view_get(&self, id: &str) -> slack_api::Result<View> {
-        self.s.views.get(id).await
-    }
-    async fn view_submit(&self, s: &ViewSubmit) -> slack_api::Result<SubmitReply> {
-        self.s.views.submit(s).await
-    }
-    async fn view_close(&self, c: &ViewClose) -> slack_api::Result<()> {
-        self.s.views.closed.lock().unwrap().push(c.clone());
-        Ok(())
-    }
-    async fn chat_command(
-        &self,
-        channel: &str,
-        command: &str,
-        disp: &str,
-        args: Option<&[RichTextBlock]>,
-        thread_ts: Option<&str>,
-        client_token: &str,
-    ) -> slack_api::Result<slack_api::CommandReply> {
-        self.s.command_calls.lock().unwrap().push(CommandCall {
-            channel: channel.into(),
-            command: command.into(),
-            disp: disp.into(),
-            args: args.map(<[_]>::to_vec),
-            thread_ts: thread_ts.map(Into::into),
-            client_token: client_token.into(),
-        });
-        if let Some(code) = *self.s.command_error.lock().unwrap() {
-            return Err(slack_api::Error::Slack { code: code.into() });
-        }
-        Ok(slack_api::CommandReply {
-            response: self.s.command_response.lock().unwrap().clone(),
-        })
-    }
-    async fn app_commands(&self) -> slack_api::Result<Vec<SlashCommand>> {
-        self.s
-            .commands
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or(slack_api::Error::Unsupported)
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {
         self.realtime.lock().unwrap().take()

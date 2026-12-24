@@ -136,6 +136,7 @@ fn api_sec(
     }
 }
 
+impl AppSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {

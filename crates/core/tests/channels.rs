@@ -112,6 +112,7 @@ fn slack(code: &str) -> slack_api::Error {
     slack_api::Error::Slack { code: code.into() }
 }
 
+impl AppSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {

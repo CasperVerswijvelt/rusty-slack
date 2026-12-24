@@ -14,8 +14,8 @@ pub(super) use confirm::{Confirm, confirm};
 pub(super) use members::member as member_row;
 
 use super::{State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
-use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{Command, DetailsTab, DetailsView, initial};
+use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{BellChoice, Command, DetailsTab, DetailsView, initial};
 
 /// Pixels at 100% (slack-ui.md "Conversation details modal"): measured in real points, so not
 /// scaled by `z`.
@@ -217,7 +217,7 @@ fn close_button(t: &Theme) -> El {
             .size(CLOSE, CLOSE)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
-            .child(icon(&icons::CLOSE, 14.0).color(t.toolbar_glyph)),
+            .child(icon(&icons::CLOSE_14, 14.0).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(|s: &mut State| s.close_details()),
     )
@@ -225,7 +225,7 @@ fn close_button(t: &Theme) -> El {
 
 /// A channel's header: `#name` or a lock and the name, the close button, and the buttons row.
 fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
-    let title = text(d.title.clone())
+    let title = text(d.heading().to_string())
         .key("details-title")
         .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
         .color(t.text_strong)
@@ -239,7 +239,7 @@ fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
         .gap(6.0)
         .children(
             d.is_private
-                .then(|| icon(&icons::LOCK, 20.0).color(t.text_strong)),
+                .then(|| icon(&icons::LOCK_20, 20.0).color(t.text_strong)),
         )
         .child(title);
     col()
@@ -275,17 +275,26 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
             pill(
                 "details-star",
                 if starred { "Starred" } else { "Star" },
-                Some(&icons::STAR),
+                Some(if starred {
+                    (&icons::STAR_FILLED_14, t.star_on)
+                } else {
+                    (&icons::STAR_14, t.text_strong)
+                }),
                 action,
                 Some(STAR_W),
                 t,
             )
         });
     let (conversation, notify) = (d.conversation.clone(), d.notify.clone());
+    let bell = match d.notify.choice() {
+        BellChoice::AllNewPosts => &icons::BELL_14,
+        BellChoice::JustMentions => &icons::BELL_AT_14,
+        BellChoice::MuteAndHide => &icons::BELL_OFF_14,
+    };
     let bell = pill(
         super::notify_menu::DETAILS_BELL,
         d.notify.choice().label(),
-        Some(&icons::BELL),
+        Some((bell, t.text_strong)),
         Some(move |s: &mut State| {
             s.open_bell_menu(
                 conversation.clone(),
@@ -351,7 +360,7 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
 fn pill<M>(
     key: &str,
     label: &str,
-    glyph: Option<&'static rune::Icon>,
+    glyph: Option<(&'static rune::Icon, Color)>,
     action: Option<impl rune::IntoPressHandler<M>>,
     icon_only: Option<f32>,
     t: &Theme,
@@ -365,7 +374,7 @@ fn pill<M>(
         .radius(4.0)
         .border(z(0.8), t.composer_border)
         .center_y()
-        .children(glyph.map(|g| icon(g, 14.0).color(t.text_strong)));
+        .children(glyph.map(|(g, ink)| icon(g, 14.0).color(ink)));
     let button = match icon_only {
         Some(w) => button.w(w).center().help(label.to_string()),
         None => button.px(10.0).child(
@@ -404,7 +413,7 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
             let underline = el().w_full().h(3.0).radius(1.5).fill(if active {
                 t.accent_blue
             } else {
-                rune::Color::TRANSPARENT
+                Color::TRANSPARENT
             });
             clickable(
                 col()
@@ -424,7 +433,7 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
                             .pb(8.0),
                     )
                     .child(underline),
-                rune::Color::TRANSPARENT,
+                Color::TRANSPARENT,
                 Some(move |s: &mut State| s.command(Command::SetDetailsTab(tab))),
             )
         }))
@@ -448,7 +457,7 @@ fn load_error(d: &DetailsView, error: &str, t: &Theme) -> El {
                 .key("details-retry")
                 .role("button")
                 .child(link("Try again", t)),
-            rune::Color::TRANSPARENT,
+            Color::TRANSPARENT,
             Some(move |s: &mut State| {
                 s.command(Command::OpenDetails {
                     conversation: conversation.clone(),

@@ -219,6 +219,7 @@ impl Fake {
     }
 }
 
+impl AppSource for Fake {}
 impl PeopleSource for Fake {
     async fn usergroup_users(&self, _: &str) -> slack_api::Result<Vec<String>> {
         self.s.group_member_calls.fetch_add(1, Ordering::SeqCst);

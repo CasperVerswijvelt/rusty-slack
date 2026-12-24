@@ -2,15 +2,13 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AttachmentAction, AttachmentSuggestions, AuthTest, BlockAction,
-    BlockSuggestions, Bookmark, ChannelInfo, ChannelsPage, CommandReply, CompletedUpload,
+    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CompletedUpload,
     ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage, FilesShare, Gif,
-    HistoryPage, Media, MediaError, Message, NotifyTarget, OptionGroup, OwnPresence, PeoplePage,
-    PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem, SavedPage,
-    SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage, SlashCommand, StarsPage,
-    ThreadsView, UploadSlot, User, UserBoot, UserGroup,
+    HistoryPage, Media, MediaError, Message, NotifyTarget, OwnPresence, PeoplePage, PinnedItem,
+    PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem, SavedPage, SavedUpdate,
+    ScheduledMessage, SearchPage, SearchSort, SectionsPage, StarsPage, ThreadsView, UploadSlot,
+    User, UserBoot, UserGroup,
 };
-use slack_auth::StoredSession;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
@@ -19,7 +17,7 @@ use url::Url;
 
 /// The Slack calls sync needs. Implemented for [`slack_api::Client`];
 /// tests implement it with a fake. Implementors may write `async fn`.
-pub trait SlackSource: PeopleSource {
+pub trait SlackSource: AppSource + PeopleSource {
     fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send;
     fn user_boot(&self) -> impl Future<Output = Result<UserBoot>> + Send;
     fn counts(&self) -> impl Future<Output = Result<Counts>> + Send;
@@ -612,78 +610,6 @@ pub trait SlackSource: PeopleSource {
     ) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `chat.meMessage`; the new message's ts.
-    fn me_message(
-        &self,
-        _channel: &str,
-        _text: &str,
-    ) -> impl Future<Output = Result<String>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `chat.command` (web-only): arguments as blocks, none when blank.
-    fn chat_command(
-        &self,
-        _channel: &str,
-        _command: &str,
-        _disp: &str,
-        _args: Option<&[RichTextBlock]>,
-        _thread_ts: Option<&str>,
-        _client_token: &str,
-    ) -> impl Future<Output = Result<CommandReply>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `bots.info`.
-    fn bot_info(&self, _bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// Whether the controls of app messages can be used.
-    fn app_actions(&self) -> bool {
-        crate::sync::APP_ACTIONS_AVAILABLE
-    }
-    /// `blocks.actions` (web-only): a use of a control, sent once.
-    fn block_action(&self, _action: &BlockAction) -> impl Future<Output = Result<()>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `blocks.suggestions` (web-only): an external menu's options.
-    fn block_suggestions(
-        &self,
-        _search: &BlockSuggestions,
-    ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `chat.attachmentAction` (web-only): a use of a legacy control, sent once.
-    fn attachment_action(
-        &self,
-        _action: &AttachmentAction,
-    ) -> impl Future<Output = Result<()>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `chat.attachmentSuggestion` (web-only): a legacy external menu's options.
-    fn attachment_suggestions(
-        &self,
-        _search: &AttachmentSuggestions,
-    ) -> impl Future<Output = Result<Vec<OptionGroup>>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `views.get` (web-only): an app dialog.
-    fn view_get(&self, _id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `views.submit` (web-only), sent once.
-    fn view_submit(
-        &self,
-        _submit: &slack_api::ViewSubmit,
-    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// `views.close` (web-only), sent once.
-    fn view_close(&self, _close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
-    /// The slash command list (`client.appCommands`, else `commands.list`), by name.
-    fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
-        async { Err(slack_api::Error::Unsupported) }
-    }
     /// `usergroups.list` of enabled groups, with members when `include_users`.
     fn usergroups_list(
         &self,
@@ -741,47 +667,14 @@ pub trait SlackSource: PeopleSource {
     fn demo_typing(&self, _open: Option<&str>) {}
 }
 
+mod apps;
 mod client;
 mod people;
+mod select;
 mod session;
 
+pub use apps::AppSource;
 pub use people::PeopleSource;
-
+pub(crate) use select::api_base;
+pub use select::{DemoWorkspace, Source};
 pub(crate) use session::SessionClient;
-
-/// `<team url>/api/` when `team_url` is plain https on slack.com or a
-/// subdomain of it; `None` otherwise.
-pub(crate) fn api_base(team_url: &Url) -> Option<Url> {
-    let host = team_url.host_str()?;
-    let slack = host == "slack.com" || host.ends_with(".slack.com");
-    let plain = team_url.username().is_empty()
-        && team_url.password().is_none()
-        && team_url.port().is_none();
-    if team_url.scheme() != "https" || !slack || !plain {
-        return None;
-    }
-    let mut api = team_url.clone();
-    api.set_path("/api/");
-    api.set_query(None);
-    api.set_fragment(None);
-    Some(api)
-}
-
-/// What [`crate::Core::start`] runs on.
-pub enum Source {
-    Session(StoredSession),
-    /// Generated data: no account, no network, no cache file. `live`: simulated events (D23).
-    Demo {
-        live: bool,
-        workspace: DemoWorkspace,
-    },
-}
-
-/// Which generated workspace [`Source::Demo`] runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DemoWorkspace {
-    /// "Demo workspace": the snaps and the scroll bench run on it.
-    Main,
-    /// "Northwind Labs": smaller, with slower simulated events.
-    Second,
-}

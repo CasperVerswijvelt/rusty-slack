@@ -151,7 +151,11 @@ impl ViewState {
         let dm = kind == ChannelKind::Im;
         Some(ChannelHeader {
             id: id.to_string(),
-            title: self.channel_title.clone(),
+            // The lock stands for the "#" in a private channel.
+            title: match kind {
+                ChannelKind::PrivateChannel => self.channel_title.trim_start_matches('#').into(),
+                _ => self.channel_title.clone(),
+            },
             is_channel: channel,
             private: kind == ChannelKind::PrivateChannel,
             topic: if channel {
@@ -306,6 +310,16 @@ mod tests {
         v.selected_kind = Some(ChannelKind::PrivateChannel);
         let h = v.header().unwrap();
         assert!(h.is_channel && h.private);
+    }
+
+    #[test]
+    fn a_private_channel_is_titled_without_the_hash() {
+        let mut v = view(Vec::new(), "G1");
+        v.selected_kind = Some(ChannelKind::PrivateChannel);
+        v.channel_title = "#secret".into();
+        assert_eq!(v.header().unwrap().title, "secret");
+        v.selected_kind = Some(ChannelKind::Channel);
+        assert_eq!(v.header().unwrap().title, "#secret");
     }
 
     #[test]

@@ -933,7 +933,7 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 Casper's check in rusty-slack on his own account, without `slack-live`, which cannot set a status or
 presence. It changes what others see of him. Keep the official client open beside it.
 
-1. Workspace menu, "Set yourself as away": the official client shows him away within seconds.
+1. Profile menu (your avatar), "Set yourself as away": the official client shows him away within seconds.
    Restart rusty-slack: the menu still offers "Set yourself as active". Pick it.
 2. Set himself away in the official client: rusty-slack's dot and menu follow, at the latest after
    a restart. Set himself active again.

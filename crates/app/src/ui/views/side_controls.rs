@@ -88,7 +88,7 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
         .has_popup(rune::HasPopup::Menu)
         .a11y_selected(on)
         .fill(fill)
-        .child(icon(&icons::FILTER, COMPOSE_ICON_SIZE).color(color));
+        .child(icon(&icons::FILTER_20, COMPOSE_ICON_SIZE).color(color));
     let action = kinds.map(|_| |s: &mut State| s.open_kinds_menu());
     clickable(button, hover, action).press_on_return()
 }
@@ -141,7 +141,7 @@ pub(super) fn find_field(s: &State, t: &Theme) -> El {
             .size(z(20.0), z(20.0))
             .radius(SIDEBAR_ROW_RADIUS)
             .center()
-            .child(icon(&icons::CLOSE, z(12.0)).color(t.text_secondary));
+            .child(icon(&icons::CLOSE_16, z(12.0)).color(t.text_secondary));
         out = out.child(
             clickable(
                 clear,

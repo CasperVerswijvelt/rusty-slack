@@ -187,12 +187,50 @@ pub fn status_members(rt: &mut Runtime<State>) {
     rt.state.publish_view(std::sync::Arc::new(v));
 }
 
-/// The workspace menu while away by hand.
+/// The profile menu: no status, not paused.
+pub fn profile_menu(rt: &mut Runtime<State>) {
+    wait(rt, "your profile and presence", |s| {
+        let v = s.view_state();
+        v.self_presence.is_some() && !v.self_name.is_empty()
+    });
+    click(rt, "rail-self");
+}
+
+/// The profile menu while away by hand.
 pub fn status_menu_away(rt: &mut Runtime<State>) {
-    super::workspace_menu(rt);
-    click(rt, "workspace-menu-away");
+    profile_menu(rt);
+    click(rt, "profile-menu-away");
     wait(rt, "away", |s| s.view_state().self_away);
-    click(rt, "workspace-tile-TDEMO");
+    click(rt, "rail-self");
+}
+
+/// The profile menu with a long status and notifications paused.
+pub fn profile_menu_paused(rt: &mut Runtime<State>) {
+    profile_menu(rt);
+    click(rt, "profile-menu-pause");
+    click(rt, "pause-0");
+    wait(rt, "the pause", |s| s.view_state().dnd_badge);
+    rt.state.edit_view(|v| {
+        v.self_status = Some(slack_core::SelfStatus {
+            emoji: Some(EmojiRef {
+                name: "palm_tree".into(),
+                unicode: Some("\u{1f334}".into()),
+                custom: None,
+            }),
+            label: "On holiday until further notice, reachable by carrier pigeon".into(),
+            text: "On holiday".into(),
+            until_label: String::new(),
+            expires_at: None,
+            end_label: String::new(),
+        });
+    });
+    rt.invalidate();
+    click(rt, "rail-self");
+}
+
+/// The profile menu in the smallest window.
+pub fn profile_menu_small(rt: &mut Runtime<State>) {
+    profile_menu_paused(rt);
 }
 
 /// A small window with the sidebar at its narrowest: a long name truncates, the emoji stays.

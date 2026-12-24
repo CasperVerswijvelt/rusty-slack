@@ -39,6 +39,7 @@ pub struct Fake {
     pub stalled: Arc<Notify>,
 }
 
+impl AppSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {

@@ -238,7 +238,7 @@ fn channel_id(d: &DetailsView, t: &Theme) -> El {
                 .size(24.0, 24.0)
                 .radius(4.0)
                 .center()
-                .child(icon(&icons::COPY, 14.0).color(t.text_tertiary)),
+                .child(icon(&icons::COPY_14, 14.0).color(t.text_tertiary)),
             t.hover_pane,
             Some(move |s: &mut State, tx: &mut Tx| {
                 tx.copy(id.clone());

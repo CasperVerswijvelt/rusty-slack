@@ -83,7 +83,12 @@ fn author_key(what: &str, pane: Pane, ts: &str) -> String {
 /// While `key` is the opener of the open profile, it reports where it sits, so the card can be
 /// placed against that rect.
 pub(super) fn track(e: El, s: &State, key: &str) -> El {
-    if s.profile_anchor.as_deref() == Some(key) {
+    report_anchor(e, s.profile_anchor.as_deref() == Some(key))
+}
+
+/// [`track`] for a caller that already knows whether `e` is the opener.
+pub(super) fn report_anchor(e: El, opener: bool) -> El {
+    if opener {
         e.on_layout(|s: &mut State, r: [f32; 4]| s.profile_anchor_rect = Some(r))
     } else {
         e
@@ -113,6 +118,19 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
     )
 }
 
+/// `name` with the status emoji after it, if any. A long name truncates, the emoji does not.
+pub(super) fn with_status(
+    s: &State,
+    name: El,
+    c: Option<&StatusChip>,
+    key: String,
+    t: &Theme,
+) -> El {
+    fit::fit(row().gap(NAME_STATUS_GAP).center_y())
+        .child(name)
+        .children(c.map(|c| name_chip(s, c, key, t)))
+}
+
 /// A message row's author name (a press opens the profile) and the author's status emoji.
 pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
     let name = fit::name(
@@ -132,13 +150,8 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
         }
         None => name,
     };
-    fit::fit(row().gap(NAME_STATUS_GAP).center_y())
-        .child(name)
-        .children(
-            m.author_status
-                .as_ref()
-                .map(|c| name_chip(s, c, author_key("author-status", pane, &m.ts), t)),
-        )
+    let key = author_key("author-status", pane, &m.ts);
+    with_status(s, name, m.author_status.as_ref(), key, t)
         .children(m.app.then(|| avatar::app_badge(t)))
 }
 
@@ -217,7 +230,7 @@ fn facts(
     if !local_time_label.is_empty() {
         out.push(info_row(
             &format!("{prefix}-local-time"),
-            icon(&icons::CLOCK, 16.0).color(t.text_secondary),
+            icon(&icons::CLOCK_16, 16.0).color(t.text_secondary),
             local_time_label,
             t,
         ));

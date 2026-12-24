@@ -1,6 +1,6 @@
 //! `SlackSource` for the plain API client: forwards every call.
 
-use super::{PeopleSource, SlackSource};
+use super::{AppSource, PeopleSource, SlackSource};
 use crate::search_state::SEARCH_PAGE;
 use slack_api::*;
 use std::collections::HashMap;
@@ -22,6 +22,65 @@ impl PeopleSource for Client {
     }
     fn usergroup_users(&self, id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {
         Client::usergroup_users(self, id)
+    }
+}
+
+impl AppSource for Client {
+    fn me_message(&self, channel: &str, text: &str) -> impl Future<Output = Result<String>> + Send {
+        Client::me_message(self, channel, text)
+    }
+    fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        disp: &str,
+        args: Option<&[RichTextBlock]>,
+        thread_ts: Option<&str>,
+        client_token: &str,
+    ) -> impl Future<Output = Result<CommandReply>> + Send {
+        Client::chat_command(self, channel, command, disp, args, thread_ts, client_token)
+    }
+    fn bot_info(&self, bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
+        Client::bot_info(self, bot)
+    }
+    fn block_action(
+        &self,
+        action: &slack_api::BlockAction,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::block_action(self, action)
+    }
+    fn block_suggestions(
+        &self,
+        search: &slack_api::BlockSuggestions,
+    ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
+        Client::block_suggestions(self, search)
+    }
+    fn attachment_action(
+        &self,
+        action: &slack_api::AttachmentAction,
+    ) -> impl Future<Output = Result<()>> + Send {
+        Client::attachment_action(self, action)
+    }
+    fn attachment_suggestions(
+        &self,
+        search: &slack_api::AttachmentSuggestions,
+    ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
+        Client::attachment_suggestions(self, search)
+    }
+    fn view_get(&self, id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
+        Client::view_get(self, id)
+    }
+    fn view_submit(
+        &self,
+        submit: &slack_api::ViewSubmit,
+    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
+        Client::view_submit(self, submit)
+    }
+    fn view_close(&self, close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
+        Client::view_close(self, close)
+    }
+    fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
+        Client::app_commands(self)
     }
 }
 
@@ -537,62 +596,6 @@ impl SlackSource for Client {
         sync: bool,
     ) -> impl Future<Output = Result<()>> + Send {
         Client::prefs_set_notification(self, name, value, target, sync)
-    }
-    fn me_message(&self, channel: &str, text: &str) -> impl Future<Output = Result<String>> + Send {
-        Client::me_message(self, channel, text)
-    }
-    fn chat_command(
-        &self,
-        channel: &str,
-        command: &str,
-        disp: &str,
-        args: Option<&[RichTextBlock]>,
-        thread_ts: Option<&str>,
-        client_token: &str,
-    ) -> impl Future<Output = Result<CommandReply>> + Send {
-        Client::chat_command(self, channel, command, disp, args, thread_ts, client_token)
-    }
-    fn bot_info(&self, bot: &str) -> impl Future<Output = Result<slack_api::Bot>> + Send {
-        Client::bot_info(self, bot)
-    }
-    fn block_action(
-        &self,
-        action: &slack_api::BlockAction,
-    ) -> impl Future<Output = Result<()>> + Send {
-        Client::block_action(self, action)
-    }
-    fn block_suggestions(
-        &self,
-        search: &slack_api::BlockSuggestions,
-    ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
-        Client::block_suggestions(self, search)
-    }
-    fn attachment_action(
-        &self,
-        action: &slack_api::AttachmentAction,
-    ) -> impl Future<Output = Result<()>> + Send {
-        Client::attachment_action(self, action)
-    }
-    fn attachment_suggestions(
-        &self,
-        search: &slack_api::AttachmentSuggestions,
-    ) -> impl Future<Output = Result<Vec<slack_api::OptionGroup>>> + Send {
-        Client::attachment_suggestions(self, search)
-    }
-    fn view_get(&self, id: &str) -> impl Future<Output = Result<slack_api::View>> + Send {
-        Client::view_get(self, id)
-    }
-    fn view_submit(
-        &self,
-        submit: &slack_api::ViewSubmit,
-    ) -> impl Future<Output = Result<slack_api::SubmitReply>> + Send {
-        Client::view_submit(self, submit)
-    }
-    fn view_close(&self, close: &slack_api::ViewClose) -> impl Future<Output = Result<()>> + Send {
-        Client::view_close(self, close)
-    }
-    fn app_commands(&self) -> impl Future<Output = Result<Vec<SlashCommand>>> + Send {
-        Client::app_commands(self)
     }
     fn usergroups_list(
         &self,

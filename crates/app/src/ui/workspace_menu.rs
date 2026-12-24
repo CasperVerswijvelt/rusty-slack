@@ -1,13 +1,15 @@
-//! The workspace menu: a small popover beside the active tile with the workspace's name and
-//! address, "Sign in again" when Slack ended its session, and "Sign out of <name>". It appears at
-//! once and fades out over `Motion::SHORT`.
+//! The rail's two menus, one surface and one set of items. The workspace menu sits beside the
+//! active tile: name and address, Preferences, "Keyboard shortcuts", "Sign out of <name>". The profile menu sits beside
+//! your avatar: your status, presence and pause, your profile, Preferences and sign-out. Both
+//! start with "Sign in again" while Slack has ended the session. They appear at once and fade out
+//! over `Motion::SHORT`.
 
 use super::{
-    State, avatar,
+    State, avatar, bounds,
     clickable::clickable,
-    menu::{Anchor, Item, Menu},
+    menu::{self, Anchor, Item, Menu},
     profile,
-    rail::tile_key,
+    rail::{SELF_KEY, tile_key},
     switcher::appear_now,
     theme::*,
 };
@@ -18,18 +20,31 @@ use slack_core::{Availability, Command, Presence};
 /// The pause menu's width.
 const PAUSE_MENU_W: f32 = 220.0;
 
+/// Which of the rail's menus is open.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum WhichMenu {
+    Workspace,
+    Profile,
+}
+
+pub(super) type Press = fn(&mut State, &mut Tx);
+
+fn close(s: &mut State) {
+    s.rail_menu = None;
+}
+
 fn set_status(s: &mut State, tx: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     s.open_status_modal(tx);
 }
 
 fn clear_status(s: &mut State, _: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     s.command(Command::Availability(Availability::ClearStatus));
 }
 
 fn toggle_away(s: &mut State, _: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     let away = !s.view_state().self_away;
     s.command(Command::Availability(Availability::SetPresence { away }));
 }
@@ -44,10 +59,10 @@ fn presence_line(presence: Presence, t: &Theme) -> El {
         away_ink: t.text_secondary,
     };
     row()
-        .key("workspace-menu-presence")
+        .key("profile-menu-presence")
         .gap(z(6.0))
         .center_y()
-        .child(avatar::dot("workspace-menu", presence, dot, t))
+        .child(avatar::dot("profile-menu", presence, dot, t))
         .child(
             text(avatar::presence_word(presence))
                 .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
@@ -55,71 +70,108 @@ fn presence_line(presence: Presence, t: &Theme) -> El {
         )
 }
 
+/// A one-line label that gives way to the menu's width.
+fn label(label: String, font: TextStyle, color: Color) -> El {
+    text(label)
+        .font(font)
+        .color(color)
+        .truncate()
+        .min_w(0.0)
+        .shrink()
+}
+
+/// A row of either menu, pressed by a click, Space or Return.
+pub(super) fn pressable(row: El, action: Option<Press>, t: &Theme) -> El {
+    clickable(row.press_on_return(), t.hover_pane, action)
+}
+
+/// A row of either menu, without its content.
+pub(super) fn menu_row(key: &str) -> El {
+    row()
+        .key(key.to_string())
+        .w_full()
+        .h(MENU_ITEM_H)
+        .px(MENU_ITEM_PAD_X)
+        .center_y()
+}
+
+fn item(key: &str, words: String, color: Color, action: Option<Press>, t: &Theme) -> El {
+    let font = TextStyle::new(SIDEBAR_FONT, 400.0);
+    let row = menu_row(key)
+        .role("menuitem")
+        .radius(MENU_ITEM_RADIUS)
+        .child(label(words, font, color));
+    pressable(row, action, t)
+}
+
+/// "Sign in again", while Slack has ended the session.
+fn sign_in_item(s: &State, key: &str, t: &Theme) -> Option<El> {
+    s.view_state().status.session_ended().then(|| {
+        let add = s.can_add_workspace().then_some(sign_in_again as Press);
+        item(key, "Sign in again".into(), t.text_strong, add, t)
+    })
+}
+
+/// "Preferences..." and "Sign out of <workspace>", in both menus.
+fn prefs_item(key: &str, t: &Theme) -> El {
+    let words = "Preferences...".into();
+    item(key, words, t.text_strong, Some(preferences), t)
+}
+
+fn sign_out_item(s: &State, key: &str, t: &Theme) -> El {
+    let words = format!("Sign out of {}", s.view_state().workspace_name);
+    item(key, words, t.danger, Some(State::ask_sign_out), t)
+}
+
 /// "Set a status"; with one set, the status (opens the modal) and "Clear status".
-fn status_items(
-    s: &State,
-    item: &impl Fn(&str, String, Color, Option<fn(&mut State, &mut Tx)>) -> El,
-    t: &Theme,
-) -> Vec<El> {
+fn status_items(s: &State, t: &Theme) -> Vec<El> {
+    let key = "profile-menu-status";
     let Some(st) = &s.view_state().self_status else {
-        return vec![item(
-            "workspace-menu-status",
-            "Set a status".into(),
-            t.text_strong,
-            Some(set_status),
-        )];
+        let words = "Set a status".into();
+        return vec![item(key, words, t.text_strong, Some(set_status), t)];
     };
-    let current = clickable(
-        row()
-            .key("workspace-menu-status")
-            .role("menuitem")
-            .w_full()
-            .h(MENU_ITEM_H)
-            .px(MENU_ITEM_PAD_X)
-            .gap(z(6.0))
-            .radius(MENU_ITEM_RADIUS)
-            .center_y()
-            .children(
-                st.emoji
-                    .as_ref()
-                    // No hover text: the row says it.
-                    .map(|e| {
-                        let key = "workspace-menu-status-emoji".into();
-                        profile::status_chip(s, e, "", 16.0, key, t)
-                    }),
-            )
-            .child(
-                text(st.label.clone())
-                    .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                    .color(t.text_strong)
-                    .truncate(),
-            ),
-        t.hover_pane,
-        Some(set_status as fn(&mut State, &mut Tx)),
-    );
+    let current = menu_row(key)
+        .role("menuitem")
+        .gap(z(6.0))
+        .radius(MENU_ITEM_RADIUS)
+        .children(
+            st.emoji
+                .as_ref()
+                // No hover text: the row says it.
+                .map(|e| {
+                    let key = "profile-menu-status-emoji".into();
+                    profile::status_chip(s, e, "", 16.0, key, t)
+                }),
+        )
+        .child(label(
+            st.label.clone(),
+            TextStyle::new(SIDEBAR_FONT, 400.0),
+            t.text_strong,
+        ));
     vec![
-        current,
+        pressable(current, Some(set_status), t),
         item(
-            "workspace-menu-clear-status",
+            "profile-menu-clear-status",
             "Clear status".into(),
             t.text_strong,
             Some(clear_status),
+            t,
         ),
     ]
 }
 
 fn resume(s: &mut State, _: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     s.command(Command::EndSnooze);
 }
 
 fn pause(s: &mut State, _: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     s.open_pause_menu();
 }
 
 impl State {
-    /// The Pause notifications rows (D11), where the workspace menu was; Custom opens the date
+    /// The Pause notifications rows (D11), where the profile menu was; Custom opens the date
     /// and time modal.
     fn open_pause_menu(&mut self) {
         let v = self.view_state();
@@ -142,155 +194,144 @@ impl State {
             ),
         );
         let anchor = Anchor::Element {
-            key: tile_key(&v.team_id),
-            placement: Placement::RightStart,
+            key: SELF_KEY.into(),
+            placement: Placement::RightEnd,
             gap: MENU_GAP,
         };
         self.open_menu(Menu::new("pause-menu", anchor, items).width(PAUSE_MENU_W));
     }
+
+    /// A press on your avatar: opens the profile menu, a second one closes it.
+    pub(super) fn toggle_profile_menu(&mut self) {
+        if self.rail_menu == Some(WhichMenu::Profile) {
+            self.rail_menu = None;
+        } else {
+            self.msg_focus = None;
+            self.rail_menu = Some(WhichMenu::Profile);
+        }
+    }
 }
 
 /// "Pause notifications"; while paused the paused-until line and "Resume notifications".
-fn pause_items(
-    s: &State,
-    item: &impl Fn(&str, String, Color, Option<fn(&mut State, &mut Tx)>) -> El,
-    t: &Theme,
-) -> Vec<El> {
+fn pause_items(s: &State, t: &Theme) -> Vec<El> {
     let dnd = &s.view_state().dnd_menu;
     let Some(until) = &dnd.paused_until_label else {
-        return vec![item(
-            "workspace-menu-pause",
-            "Pause notifications".into(),
-            t.text_strong,
-            Some(pause),
-        )];
+        let words = "Pause notifications".into();
+        let key = "profile-menu-pause";
+        return vec![item(key, words, t.text_strong, Some(pause), t)];
     };
+    let font = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);
     vec![
-        row()
-            .key("workspace-menu-paused")
-            .w_full()
-            .h(MENU_ITEM_H)
-            .px(MENU_ITEM_PAD_X)
-            .center_y()
-            .child(
-                text(until.clone())
-                    .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
-                    .color(t.text_secondary),
-            ),
+        menu_row("profile-menu-paused").child(label(until.clone(), font, t.text_secondary)),
         item(
-            "workspace-menu-resume",
+            "profile-menu-resume",
             "Resume notifications".into(),
             t.text_strong,
             Some(resume),
+            t,
         ),
     ]
 }
 
 fn preferences(s: &mut State, tx: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     s.open_prefs_from_menu(tx);
 }
 
 fn sign_in_again(s: &mut State, _: &mut Tx) {
-    s.ws_menu = false;
+    close(s);
     s.add_workspace();
 }
 
-/// The menu of the active workspace, while it is open.
-pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
-    if !s.ws_menu {
-        return None;
+/// Your own profile, beside the avatar, as a press on your name opens it.
+fn own_profile(s: &mut State, _: &mut Tx) {
+    close(s);
+    if let Some(id) = s.view_state().self_id.clone() {
+        s.open_profile(&id, SELF_KEY.into());
     }
+}
+
+/// The block over a menu's items: a bold line, then what `under` adds.
+fn header(key: &str, name: &str, under: Option<El>, t: &Theme) -> El {
+    let font = TextStyle::new(SIDEBAR_FONT, 700.0);
+    col()
+        .key(key.to_string())
+        .w_full()
+        .px(MENU_ITEM_PAD_X)
+        .py(z(6.0))
+        .children((!name.is_empty()).then(|| label(name.to_string(), font, t.text_strong).w_full()))
+        .children(under)
+}
+
+fn workspace_rows(s: &State, t: &Theme) -> Vec<El> {
     let v = s.view_state();
-    let name = v.workspace_name.clone();
-    let item = |key: &str, label: String, color, action: Option<fn(&mut State, &mut Tx)>| {
-        clickable(
-            row()
-                .key(key.to_string())
-                .role("menuitem")
-                .w_full()
-                .h(MENU_ITEM_H)
-                .px(MENU_ITEM_PAD_X)
-                .radius(MENU_ITEM_RADIUS)
-                .center_y()
-                .child(
-                    text(label)
-                        .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                        .color(color),
-                ),
-            t.hover_pane,
-            action,
-        )
-    };
-    let mut surface = col()
-        .key("workspace-menu")
-        .role("menu")
-        .min_w(WORKSPACE_MENU_MIN_W)
-        .padding(MENU_PAD)
-        .radius(MENU_RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        .child(
-            col()
-                .key("workspace-menu-header")
-                .w_full()
-                .px(MENU_ITEM_PAD_X)
-                .py(z(6.0))
-                .child(
-                    text(name.clone())
-                        .font(TextStyle::new(SIDEBAR_FONT, 700.0))
-                        .color(t.text_strong),
-                )
-                .child(
-                    text(v.workspace_url.clone())
-                        .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
-                        .color(t.text_secondary),
-                )
-                .children(v.self_presence.map(|p| presence_line(p, t))),
-        );
-    if s.view_state().status.session_ended() {
-        let add = s
-            .can_add_workspace()
-            .then_some(sign_in_again as fn(&mut State, &mut Tx));
-        surface = surface.child(item(
-            "workspace-menu-signin",
-            "Sign in again".into(),
-            t.text_strong,
-            add,
-        ));
-    }
-    surface = surface.children(status_items(s, &item, t));
+    let small = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);
+    let url = label(v.workspace_url.clone(), small, t.text_secondary).w_full();
+    let head = header("workspace-menu-header", &v.workspace_name, Some(url), t);
+    let mut rows = vec![head];
+    rows.extend(sign_in_item(s, "workspace-menu-signin", t));
+    rows.push(prefs_item("workspace-menu-prefs", t));
+    rows.push(super::shortcuts::menu_item(t));
+    rows.push(sign_out_item(s, "workspace-menu-signout", t));
+    rows
+}
+
+fn profile_rows(s: &State, t: &Theme) -> Vec<El> {
+    let v = s.view_state();
+    let presence = v.self_presence.map(|p| presence_line(p, t));
+    let head = header("profile-menu-header", &v.self_name, presence, t);
+    let mut rows = vec![head];
+    rows.extend(sign_in_item(s, "profile-menu-signin", t));
+    rows.extend(status_items(s, t));
     let away = if v.self_away {
         "Set yourself as active"
     } else {
         "Set yourself as away"
     };
-    surface = surface.child(item(
-        "workspace-menu-away",
+    rows.push(item(
+        "profile-menu-away",
         away.into(),
         t.text_strong,
         Some(toggle_away),
+        t,
     ));
-    surface = surface.children(pause_items(s, &item, t));
-    surface = surface
-        .child(item(
-            "workspace-menu-prefs",
-            "Preferences...".into(),
-            t.text_strong,
-            Some(preferences),
-        ))
-        .child(super::shortcuts::menu_item(t))
-        .child(item(
-            "workspace-menu-signout",
-            format!("Sign out of {name}"),
-            t.danger,
-            Some(State::ask_sign_out),
-        ))
+    rows.extend(pause_items(s, t));
+    rows.push(menu::separator(t).key("profile-menu-separator-1"));
+    let open = v.self_id.is_some().then_some(own_profile as Press);
+    let words = "Profile".into();
+    rows.push(item("profile-menu-profile", words, t.text_strong, open, t));
+    rows.push(prefs_item("profile-menu-prefs", t));
+    rows.push(menu::separator(t).key("profile-menu-separator-2"));
+    rows.push(sign_out_item(s, "profile-menu-signout", t));
+    rows
+}
+
+/// The rail menu that is open, the workspace's or your own.
+pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
+    let (key, rows, anchor, placement) = match s.rail_menu? {
+        WhichMenu::Workspace => (
+            "workspace-menu",
+            workspace_rows(s, t),
+            tile_key(&s.view_state().team_id),
+            Placement::RightStart,
+        ),
+        WhichMenu::Profile => (
+            "profile-menu",
+            profile_rows(s, t),
+            SELF_KEY.to_string(),
+            Placement::RightEnd,
+        ),
+    };
+    let list = col().key(format!("{key}-list")).w_full().children(rows);
+    let surface = bounds::surface(menu::surface(key, t))
+        .min_w(WORKSPACE_MENU_MIN_W)
+        .max_w(RAIL_MENU_MAX_W)
+        // It scrolls in a window too short for it.
+        .child(bounds::scrolling(list))
         // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.ws_menu = false);
-    let tile = tile_key(&v.team_id);
-    let placed = FloatingPlacement::new(Placement::RightStart)
+        .modal(true, close);
+    let placed = FloatingPlacement::new(placement)
         .gap(MENU_GAP)
-        .apply(surface, &tile);
+        .apply(surface, &anchor);
     Some(appear_now(placed))
 }

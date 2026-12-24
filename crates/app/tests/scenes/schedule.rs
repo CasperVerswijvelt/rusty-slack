@@ -3,7 +3,7 @@
 use super::{open_channel, type_text, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ViewKind, ViewStatus};
+use slack_core::{TopItem, ViewKind, ViewStatus};
 
 /// The send menu open over a composer with text.
 pub fn menu(rt: &mut Runtime<State>) {
@@ -19,11 +19,26 @@ pub fn custom(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
 }
 
+/// Scheduling is off (#70), so nothing loads the count or adds the sidebar row: the scene
+/// adds the row.
+fn add_row(rt: &mut Runtime<State>, count: usize) {
+    rt.state.edit_view(|v| {
+        v.top_items.retain(|t| t.kind != ViewKind::Scheduled);
+        v.top_items.push(TopItem {
+            kind: ViewKind::Scheduled,
+            title: "Scheduled".into(),
+            bold: false,
+            count: 0,
+            plain: count,
+        });
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
 /// The Scheduled view with its sidebar row.
 pub fn view(rt: &mut Runtime<State>) {
-    wait(rt, "the scheduled count", |s| {
-        s.view_state().scheduled_count > 0
-    });
+    add_row(rt, 2);
     rt.click("top-scheduled");
     wait(rt, "the scheduled view", |s| {
         s.view_state().view.as_ref().is_some_and(|d| {
@@ -32,6 +47,7 @@ pub fn view(rt: &mut Runtime<State>) {
                 && d.scheduled().is_some_and(|v| !v.rows.is_empty())
         })
     });
+    add_row(rt, 2);
     for _ in 0..40 {
         rt.frame(0.05);
     }

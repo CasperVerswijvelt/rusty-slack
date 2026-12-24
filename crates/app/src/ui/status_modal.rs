@@ -88,7 +88,7 @@ impl StatusModal {
 const CUSTOM_LABEL: &str = "Choose date and time";
 
 impl State {
-    /// Cmd+Shift+Y, the workspace menu and the profile's "Set a status": opens the modal with the
+    /// Cmd+Shift+Y, the profile menu and the profile's "Set a status": opens the modal with the
     /// current status in it. Nothing opens over another modal.
     pub(super) fn open_status_modal(&mut self, tx: &mut Tx) {
         if self.show_status_modal() {
@@ -323,7 +323,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                     .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
                     .radius(TOOLBAR_BUTTON_RADIUS)
                     .center()
-                    .child(icon(&icons::CLOSE, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+                    .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
                 t.hover_pane,
                 Some(|s: &mut State| s.close_status_modal()),
             )
@@ -332,7 +332,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         );
     let face = match &m.emoji {
         Some(e) => emoji_box(s, e, PRESET_EMOJI, "status-field", t),
-        None => icon(&icons::EMOJI, PRESET_EMOJI).color(t.toolbar_glyph),
+        None => icon(&icons::EMOJI_20, PRESET_EMOJI).color(t.toolbar_glyph),
     };
     let emoji_button = clickable(
         row()

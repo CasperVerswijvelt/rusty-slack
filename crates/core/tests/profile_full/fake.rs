@@ -210,6 +210,8 @@ impl PeopleSource for Fake {
     }
 }
 
+impl AppSource for Fake {}
+
 impl SlackSource for Fake {
     fn realtime(&self, _: &str) -> Option<Realtime> {
         self.1.lock().unwrap().take()

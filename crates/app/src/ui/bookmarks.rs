@@ -103,9 +103,9 @@ impl State {
             .iter()
             .map(|b| {
                 let glyph = if b.link.is_some() {
-                    &icons::LINK
+                    &icons::LINK_LINE
                 } else {
-                    &icons::FILES
+                    &icons::FILE
                 };
                 let item =
                     Item::new(format!("bookmark-more-{}", b.id), b.title.clone()).icon(glyph);
@@ -218,10 +218,10 @@ fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
         Some(BookmarkIcon::Image(k)) if s.image(k).is_some() => {
             Some(attachments::image_box(s, k, CHIP_ICON, CHIP_ICON, 3.0, t))
         }
-        Some(BookmarkIcon::Image(_)) => Some(mark(&icons::LINK, t)),
-        None if b.link.is_some() => Some(mark(&icons::LINK, t)),
+        Some(BookmarkIcon::Image(_)) => Some(mark(&icons::LINK_LINE_14, t)),
+        None if b.link.is_some() => Some(mark(&icons::LINK_LINE_14, t)),
         // No link: a file mark, the chip stays disabled.
-        None => Some(mark(&icons::FILES, t)),
+        None => Some(mark(&icons::FILE_14, t)),
     };
     let action = b
         .link
@@ -285,7 +285,7 @@ fn more_chip(t: &Theme) -> El {
                     .font(TextStyle::new(CHIP_FONT, 400.0))
                     .color(t.text_secondary),
             )
-            .child(icon(&icons::CHEVRON_DOWN, CHIP_ICON - 4.0).color(t.text_secondary)),
+            .child(icon(&icons::CHEVRON_DOWN_11, CHIP_ICON - 4.0).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State, _: &mut Tx| s.open_bookmark_more()),
     )
@@ -305,7 +305,7 @@ fn add_chip(t: &Theme) -> El {
             .gap(6.0)
             .radius(CHIP_RADIUS)
             .center_y()
-            .child(icon(&icons::PLUS, CHIP_ICON - 2.0).color(t.text_secondary))
+            .child(icon(&icons::PLUS_14, CHIP_ICON - 2.0).color(t.text_secondary))
             .child(
                 text("Add a bookmark")
                     .font(TextStyle::new(CHIP_FONT, 400.0))

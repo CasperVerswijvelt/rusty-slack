@@ -387,7 +387,7 @@ fn contact_row(
             .size(BUTTON_H, BUTTON_H)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
-            .child(icon(&icons::COPY, GLYPH).color(t.toolbar_glyph)),
+            .child(icon(&icons::COPY_16, GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.copy_confirmed(what.clone(), toast, tx)),
     );

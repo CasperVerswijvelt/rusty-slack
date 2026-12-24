@@ -9,6 +9,7 @@ use crate::model::{Names, Users};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
 use crate::search_filters::{Known, chips};
 use crate::search_tabs::{SearchStatus, SearchTabs, SearchView, TabView};
+use crate::status::StatusChip;
 use crate::view::{conversation_name, ts_num};
 use chrono::{TimeZone, Timelike};
 use slack_api::{ChannelInfo, Presence, SearchMatch};
@@ -54,6 +55,8 @@ pub struct SearchRow {
     /// "#name" for a channel, the person for a DM, the people for a group DM.
     pub channel_label: String,
     pub author: String,
+    /// The author's status emoji.
+    pub author_status: Option<StatusChip>,
     pub avatar: Option<MediaKey>,
     pub ts: String,
     /// The thread of a reply; `None` for any other message.
@@ -83,6 +86,8 @@ pub(crate) struct Parts<'a> {
     pub emoji: u64,
     pub presence_gen: u64,
     pub display_gen: u64,
+    /// [`crate::model::Model::status_key`]: changes when a status ends.
+    pub status: (u64, i64),
     pub me: Option<&'a str>,
     pub tz: chrono_tz::Tz,
 }
@@ -93,23 +98,37 @@ impl SearchState {
         let users = p.users.generation;
         let me = || p.me.map(Into::into);
         let messages = self.messages.rows(
-            (users, p.channel_names, p.emoji, me(), p.display_gen),
+            (
+                users,
+                p.channel_names,
+                p.emoji,
+                me(),
+                p.display_gen,
+                p.status,
+            ),
             |d| d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect(),
         );
         let files = self.files.rows(
-            (users, p.channel_names, p.emoji, me(), p.display_gen),
+            (users, p.channel_names, p.emoji, me(), p.display_gen, (0, 0)),
             |d| file_items(d, p.names, p.convs, p.tz),
         );
-        let people = self
-            .people
-            .rows((users, p.presence_gen, 0, None, p.display_gen), |d| {
-                let row = |u: &UserRecord| {
-                    // The loaded user is the newest.
-                    let u = p.users.get(&u.id).unwrap_or(u);
-                    person_row(u, p.presence.get(&u.id).copied(), p.names.form())
-                };
-                d.iter().map(row).collect()
-            });
+        let key = (
+            users,
+            p.presence_gen,
+            p.emoji,
+            None,
+            p.display_gen,
+            p.status,
+        );
+        let people = self.people.rows(key, |d| {
+            let row = |u: &UserRecord| {
+                // The loaded user is the newest.
+                let u = p.users.get(&u.id).unwrap_or(u);
+                let presence = p.presence.get(&u.id).copied();
+                person_row(u, presence, p.names.form(), p.names.status_of(u))
+            };
+            d.iter().map(row).collect()
+        });
         let opened = self.channels.state.status == SearchStatus::Loading;
         let words = &self.words;
         let only_mine = self.only_mine;
@@ -120,6 +139,7 @@ impl SearchState {
                 u64::from(opened) | u64::from(only_mine) << 1,
                 None,
                 p.display_gen,
+                (0, 0),
             ),
             |_| match opened {
                 true => {
@@ -213,6 +233,7 @@ fn row(
         channel_id: m.channel_id.clone(),
         channel_label: channel_label(m, names, convs),
         author,
+        author_status: m.user.as_deref().and_then(|u| names.status(u)),
         avatar: m
             .user
             .as_deref()

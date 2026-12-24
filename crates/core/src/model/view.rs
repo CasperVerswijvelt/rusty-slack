@@ -197,6 +197,7 @@ impl Model {
                 name: names.user(&t.user).unwrap_or_else(|| "Someone".into()),
             })
             .collect();
+        let status_key = self.status_key(tz);
         let search = self.search.as_mut().map(|s| {
             s.view(&crate::search_state::Parts {
                 names: &names,
@@ -208,6 +209,7 @@ impl Model {
                 // Both only grow, so the sum changes with either.
                 emoji: self.emoji_gen + self.groups_gen,
                 presence_gen: self.presence_gen,
+                status: status_key,
                 display_gen: self.display_gen,
                 me: self.self_id.as_deref(),
                 tz,
@@ -218,7 +220,8 @@ impl Model {
         let joined = crate::channels::joined_names(&self.convs);
         let browser = self.channels.browser_view(&joined, self.channel_names.1);
         let person = |u: &UserRecord| {
-            crate::channels::person_row(u, self.presence.get(&u.id).copied(), self.display.names)
+            let presence = self.presence.get(&u.id).copied();
+            crate::channels::person_row(u, presence, self.display.names, None)
         };
         let people = self.channels.people.iter().map(person).collect();
         let add_people = self
@@ -272,6 +275,10 @@ impl Model {
             (c.id.clone(), audience)
         })
         .collect();
+        let self_name = me
+            .and_then(|me| self.users.get(me))
+            .map_or("", |u| self.display.names.of(u))
+            .to_string();
         ViewState {
             audiences,
             absent_invite: self.details.invite.clone(),
@@ -305,10 +312,9 @@ impl Model {
             searches: self.searches.clone(),
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
             self_away: self.own.away_by_hand() == Some(true),
-            self_initial: crate::view::initial(
-                me.and_then(|me| self.users.get(me))
-                    .map_or("", |u| self.display.names.of(u)),
-            ),
+            self_id: me.map(str::to_string),
+            self_initial: crate::view::initial(&self_name),
+            self_name,
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),

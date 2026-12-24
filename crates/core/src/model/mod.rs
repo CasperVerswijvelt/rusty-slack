@@ -597,6 +597,15 @@ impl Model {
 }
 
 impl<'a> Names<'a> {
+    /// The status of `u`, loaded or not, as you see it now.
+    pub(crate) fn status_of(&self, u: &UserRecord) -> Option<crate::StatusChip> {
+        let fallback = self.users.tz.unwrap_or(chrono_tz::Tz::UTC);
+        let me = self.me.and_then(|me| self.users.get(me));
+        let tz = me.map_or(fallback, |me| crate::status::user_tz(me, fallback));
+        let now = crate::saved::now_secs();
+        crate::status::chip(u, now, tz, self.display.clock, |n| self.emoji.resolve(n))
+    }
+
     pub fn new(
         users: &'a Users,
         convs: &'a [ConversationRecord],
@@ -686,12 +695,7 @@ impl NameLookup for Names<'_> {
         self.users.get(id).is_some_and(|u| u.is_bot)
     }
     fn status(&self, id: &str) -> Option<crate::StatusChip> {
-        let u = self.users.get(id)?;
-        let fallback = self.users.tz.unwrap_or(chrono_tz::Tz::UTC);
-        let me = self.me.and_then(|me| self.users.get(me));
-        let tz = me.map_or(fallback, |me| crate::status::user_tz(me, fallback));
-        let now = crate::saved::now_secs();
-        crate::status::chip(u, now, tz, self.display.clock, |n| self.emoji.resolve(n))
+        self.status_of(self.users.get(id)?)
     }
     fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
         self.emoji.resolve(name)

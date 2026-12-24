@@ -3,6 +3,7 @@
 
 use super::decorate::emoji_pairs;
 use super::*;
+use crate::AppSource;
 use slack_api::SearchSort;
 
 mod content;
@@ -15,13 +16,76 @@ pub(super) use convert::{api_conv, api_user, range_page};
 pub(crate) use convert::{api_file, api_message};
 
 /// Writes apply to the demo store only (D23): nothing leaves the process.
+impl AppSource for DemoSource {
+    fn app_actions(&self) -> bool {
+        true
+    }
+    async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
+        Ok(self
+            .post(channel, text, None, false, Vec::new(), Vec::new())?
+            .ts)
+    }
+    async fn app_commands(&self) -> slack_api::Result<Vec<slack_api::SlashCommand>> {
+        Ok(super::slash::commands())
+    }
+    async fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        _: &str,
+        _: Option<&[slack_api::RichTextBlock]>,
+        thread_ts: Option<&str>,
+        _: &str,
+    ) -> slack_api::Result<slack_api::CommandReply> {
+        if command.trim_start_matches('/') == "giphy" {
+            self.emit(super::slash::giphy(channel, &self.next_ts(), thread_ts));
+            return Ok(Default::default());
+        }
+        Ok(super::slash::reply(command))
+    }
+    async fn bot_info(&self, id: &str) -> slack_api::Result<slack_api::Bot> {
+        Ok(super::dialogs::booker(id).unwrap_or_else(super::slash::giphy_bot))
+    }
+    async fn view_get(&self, id: &str) -> slack_api::Result<slack_api::View> {
+        super::dialogs::view_get(id).await
+    }
+    async fn view_submit(
+        &self,
+        s: &slack_api::ViewSubmit,
+    ) -> slack_api::Result<slack_api::SubmitReply> {
+        self.dialog_submitted(s).await
+    }
+    async fn block_action(&self, action: &slack_api::BlockAction) -> slack_api::Result<()> {
+        let event = super::slash::giphy_pressed(action).or_else(|| self.dialog_asked(action));
+        if let Some(event) = event {
+            self.emit(event);
+            return Ok(());
+        }
+        self.app_used(action).await
+    }
+    async fn attachment_action(
+        &self,
+        action: &slack_api::AttachmentAction,
+    ) -> slack_api::Result<()> {
+        self.legacy_app_used(action).await
+    }
+    async fn block_suggestions(
+        &self,
+        s: &slack_api::BlockSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.app_suggests(s).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        s: &slack_api::AttachmentSuggestions,
+    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
+        self.legacy_app_suggests(s).await
+    }
+}
+
 impl SlackSource for DemoSource {
     fn realtime(&self, _team_id: &str) -> Option<Realtime> {
         self.realtime_stream()
-    }
-
-    fn app_actions(&self) -> bool {
-        true
     }
 
     fn demo_dialogs(&self) -> bool {
@@ -261,11 +325,6 @@ impl SlackSource for DemoSource {
         found.truncate(count as usize);
         Ok(found)
     }
-    async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
-        Ok(self
-            .post(channel, text, None, false, Vec::new(), Vec::new())?
-            .ts)
-    }
     async fn set_presence(&self, away: bool) -> slack_api::Result<()> {
         self.away.store(away, Ordering::SeqCst);
         Ok(())
@@ -374,62 +433,6 @@ impl SlackSource for DemoSource {
                 .collect(),
         };
         Ok((users, None))
-    }
-    async fn app_commands(&self) -> slack_api::Result<Vec<slack_api::SlashCommand>> {
-        Ok(super::slash::commands())
-    }
-    async fn chat_command(
-        &self,
-        channel: &str,
-        command: &str,
-        _: &str,
-        _: Option<&[slack_api::RichTextBlock]>,
-        thread_ts: Option<&str>,
-        _: &str,
-    ) -> slack_api::Result<slack_api::CommandReply> {
-        if command.trim_start_matches('/') == "giphy" {
-            self.emit(super::slash::giphy(channel, &self.next_ts(), thread_ts));
-            return Ok(Default::default());
-        }
-        Ok(super::slash::reply(command))
-    }
-    async fn bot_info(&self, id: &str) -> slack_api::Result<slack_api::Bot> {
-        Ok(super::dialogs::booker(id).unwrap_or_else(super::slash::giphy_bot))
-    }
-    async fn view_get(&self, id: &str) -> slack_api::Result<slack_api::View> {
-        super::dialogs::view_get(id).await
-    }
-    async fn view_submit(
-        &self,
-        s: &slack_api::ViewSubmit,
-    ) -> slack_api::Result<slack_api::SubmitReply> {
-        self.dialog_submitted(s).await
-    }
-    async fn block_action(&self, action: &slack_api::BlockAction) -> slack_api::Result<()> {
-        let event = super::slash::giphy_pressed(action).or_else(|| self.dialog_asked(action));
-        if let Some(event) = event {
-            self.emit(event);
-            return Ok(());
-        }
-        self.app_used(action).await
-    }
-    async fn attachment_action(
-        &self,
-        action: &slack_api::AttachmentAction,
-    ) -> slack_api::Result<()> {
-        self.legacy_app_used(action).await
-    }
-    async fn block_suggestions(
-        &self,
-        s: &slack_api::BlockSuggestions,
-    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
-        self.app_suggests(s).await
-    }
-    async fn attachment_suggestions(
-        &self,
-        s: &slack_api::AttachmentSuggestions,
-    ) -> slack_api::Result<Vec<slack_api::OptionGroup>> {
-        self.legacy_app_suggests(s).await
     }
     async fn chat_share_message(
         &self,

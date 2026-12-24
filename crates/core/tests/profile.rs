@@ -78,6 +78,7 @@ fn counts(id: &str) -> ConversationCounts {
     }
 }
 
+impl AppSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
@@ -419,7 +420,7 @@ async fn profile_message_opens_existing_dm_or_creates_one() {
 }
 
 /// The demo has at least three users with a status, titles and zones, one status that ends a
-/// few minutes in, and none on the people of the first view.
+/// few minutes in, and one of the people of the first view: the author of a pinned message.
 #[tokio::test(start_paused = true)]
 async fn demo_has_users_with_statuses() {
     let core = Core::start_demo_in_runtime(
@@ -458,12 +459,14 @@ async fn demo_has_users_with_statuses() {
         with_status.iter().any(|s| s.1.starts_with("Until ")),
         "one with an end"
     );
-    // The people of #firehose have none, so its first view is as it was.
-    for id in (1..=5).map(|n| format!("UDEMO{n}")) {
-        profile(&id);
+    // Of the people of #firehose only the pinned author has one, and it does not end.
+    for n in 1..=5 {
+        let id = profile(&format!("UDEMO{n}"));
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(
-            core.view().profile.clone().unwrap().status.is_none(),
+        let status = core.view().profile.clone().unwrap().status.clone();
+        assert_eq!(
+            status.map(|s| s.2.is_empty()),
+            (n == 2).then_some(true),
             "{id}"
         );
     }

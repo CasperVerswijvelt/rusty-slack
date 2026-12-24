@@ -7,8 +7,10 @@ use super::{
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
+    profile,
     rail_icons::{self, Glyph},
     theme::*,
+    tooltip,
 };
 use rune::{
     Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text,
@@ -77,7 +79,14 @@ pub(super) struct SelfTile {
     pub presence: Option<Presence>,
     /// Notifications are paused: the zzz badge replaces the presence dot.
     pub paused: bool,
+    /// Your name, for the tooltip; empty until your profile is loaded.
+    pub name: String,
+    /// The open profile card hangs from the avatar.
+    pub opened_profile: bool,
 }
+
+/// The avatar's element key: its menus and your profile card hang from it.
+pub(super) const SELF_KEY: &str = "rail-self";
 
 /// Key of workspace `team`'s tile: the menu anchors to it.
 pub(super) fn tile_key(team: &str) -> String {
@@ -271,10 +280,11 @@ fn create_tile(t: &Theme) -> El {
     ))
 }
 
-/// Your avatar (29 square, x 13.5) with the presence dot at its bottom right.
+/// Your avatar (29 square, x 13.5) with the presence dot at its bottom right. A press opens the
+/// profile menu.
 fn self_tile(me: &SelfTile, t: &Theme) -> El {
     let face = el()
-        .key("rail-self")
+        .key("rail-self-face")
         .size(RAIL_SELF_SIZE, RAIL_SELF_SIZE)
         .radius(RAIL_TILE_RADIUS);
     let face = match &me.avatar {
@@ -312,11 +322,30 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
     } else {
         tile
     };
+    let name = match me.name.as_str() {
+        "" => "You",
+        name => name,
+    };
+    let button = el()
+        .key(SELF_KEY)
+        .role("button")
+        .label(name.to_string())
+        .has_popup(rune::HasPopup::Menu)
+        // Return on a button goes to the window otherwise.
+        .press_on_return()
+        .size(RAIL_SELF_SIZE, RAIL_SELF_SIZE)
+        .radius(RAIL_TILE_RADIUS)
+        .child(tile);
+    let button = clickable(
+        tooltip::tip(button, name, Vec::new()),
+        t.hover_rail,
+        Some(|s: &mut State| s.toggle_profile_menu()),
+    );
     row()
         .w_full()
         .pl(RAIL_TILE_X)
         .pb(RAIL_SELF_BOTTOM)
-        .child(tile)
+        .child(profile::report_anchor(button, me.opened_profile))
 }
 
 /// The zzz badge at the avatar's bottom right, ringed in the rail colour.

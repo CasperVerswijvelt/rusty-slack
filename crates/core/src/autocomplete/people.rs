@@ -77,6 +77,7 @@ fn person_entry(p: &AcPerson, data: &AcData) -> Entry {
             presence: data.presence.get(&p.id).copied(),
         },
     );
+    row.status = data.statuses.get(&p.id).cloned();
     row.secondary = Some(p.real_name.clone()).filter(|r| !r.is_empty() && *r != p.name);
     if data.members_known && !p.member {
         row.context = Some("Not in channel".into());

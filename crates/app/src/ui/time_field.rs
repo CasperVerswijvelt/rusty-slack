@@ -41,7 +41,7 @@ pub(super) fn select_field(
                     .shrink(),
             )
             .child(spacer())
-            .child(icon(&icons::CHEVRON_DOWN, z(12.0)).color(t.text_tertiary)),
+            .child(icon(&icons::CHEVRON_DOWN_16, z(12.0)).color(t.text_tertiary)),
         t.hover_pane,
         Some(open),
     )

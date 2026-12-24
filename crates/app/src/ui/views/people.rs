@@ -215,7 +215,7 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
             .border(z(0.8), t.composer_border)
             .center_y()
             .focus_within_ring(z(0.8), 0.0, t.accent_blue)
-            .child(icon(&icons::SEARCH, 15.0).color(t.text_tertiary))
+            .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
             .child(field),
     );
     let mut head = col()

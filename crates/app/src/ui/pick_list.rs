@@ -131,7 +131,7 @@ pub(super) fn chip<M>(
                     .size(scale(16.0), scale(16.0))
                     .radius(scale(8.0))
                     .center()
-                    .child(icon(&icons::CLOSE, scale(9.0)).color(t.text_secondary)),
+                    .child(icon(&icons::CLOSE_11, scale(9.0)).color(t.text_secondary)),
                 t.hover_pane,
                 Some(remove),
             )
