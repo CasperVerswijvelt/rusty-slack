@@ -246,7 +246,11 @@ Files: `ui/record/video.rs`, `ui/clips.rs` (visibility of `Transport` pieces onl
 Tests: `the_video_preview_plays_and_pauses` (fake players of `tests/clip_rig`, started as Video); `removing_it_frees_the_player_and_deletes_both_files`; `a_video_that_cannot_play_can_still_be_removed`; `focus_follows_the_preview_play_button`; `a_sent_video_leaves_no_files`; `the_plist_has_the_camera_usage_string`; `the_entitlements_name_the_camera` (update the exact key list in `only_the_app_signature_gets_the_microphone_entitlement`).
 Acceptance: fast gate green.
 
-### [ ] B4b. Snaps.
+### [x] B4b. Snaps.
+As built:
+- `microphone::demo_devices` reads `RUSTY_SLACK_DEMO_CAMERA=waiting|denied`, only in the demo; `demo/uploads.rs` reads `send-fails`. A demo with `RUSTY_SLACK_DEMO_DEVICES=1` gets the real devices and ignores `waiting` and `denied`; `send-fails` holds with either.
+- The bin of the video preview is one element, so it keeps the focus when the bar comes and goes.
+- The 20 snaps are 1200x800 pt at 2x; the narrow ones use `RUSTY_SLACK_DEMO_OPEN=CDEMOGEN`. No private page: the paths are the deliverable.
 Files: `main.rs`, `microphone.rs` or `recorder/camera_fake.rs`, core demo upload (`demo/uploads.rs`), `docs/motion.md`.
 - A demo only env, read like `RUSTY_SLACK_DEMO_UPDATE`: `RUSTY_SLACK_DEMO_CAMERA=waiting|denied|send-fails` (waiting: the permission request never answers; denied: camera refused; send-fails: the demo upload returns its `demo_error`).
 - States by script (`--script f.json --frames 45 --size 1200x1400 --settle`, as `scripts/gate`): recording is a tap on `composer-video`; preview adds a tap on `record-stop`; failed adds `send-fails` and a tap on `composer-send`; waiting and refused are the env plus the first tap. Thread: open a thread, `down`/`drag`/`up` on `inspector-grip` as `narrow_thread` does, then tap `thread-composer-plus` and `record-video`. `RUSTY_SLACK_DEMO_OPEN` picks the channel.

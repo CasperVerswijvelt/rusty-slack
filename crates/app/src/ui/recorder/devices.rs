@@ -73,7 +73,8 @@ impl FakeDevices {
         self
     }
 
-    /// The permission for `kind` is `answer`, already given.
+    /// The permission for `kind` is `answer`, already given; `Undetermined` is a prompt nobody
+    /// answers.
     pub fn refuse(mut self, kind: RecordKind, answer: MicPermission) -> Self {
         self.refused.push((kind, answer));
         self
@@ -87,7 +88,10 @@ impl Devices for FakeDevices {
     }
 
     fn request(&self, kind: RecordKind, done: Box<dyn FnOnce(MicPermission) + Send>) {
-        done(self.permission(kind));
+        match self.permission(kind) {
+            MicPermission::Undetermined => {}
+            answer => done(answer),
+        }
     }
 
     fn open_settings(&self, _: RecordKind) {}

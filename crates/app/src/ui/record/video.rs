@@ -144,14 +144,30 @@ pub(super) fn preview(
         .pin(Some(BAR_INSET), None, Some(BAR_INSET), Some(BAR_INSET))
         .items_end()
         .radius(BAR_RADIUS);
-    if under_way && !nothing {
+    // The bin is one element in every state, so it keeps the keyboard's focus: the bar of a
+    // video under way leaves its place free.
+    let barred = under_way && !nothing;
+    let right = if barred {
+        BAR_INSET + BAR_PAD
+    } else {
+        BAR_INSET
+    };
+    let corner = row()
+        .key(format!("{pre}record-corner"))
+        .pin(None, None, Some(right), Some(BAR_INSET))
+        .radius(BAR_RADIUS)
+        .child(bin);
+    if barred {
         let strip = strip
             .px(BAR_PAD)
             .fill(overlay_button_fill())
             // A press on the bar is not one on the video.
             .on_drag(|_: &mut State, _, _| {});
-        let controls = clip.bar(Some(bin));
-        return b.child(clip.hiding(strip.child(controls.grow(1.0))));
+        let room = el().size(clips::PLAY, clips::PLAY).shrink_by(0.0);
+        let controls = clip.bar(Some(room));
+        return b
+            .child(clip.hiding(strip.child(controls.grow(1.0))))
+            .child(clip.hiding(corner));
     }
     let length = clip.duration.map(|d| {
         row()
@@ -161,9 +177,6 @@ pub(super) fn preview(
             .fill(overlay_button_fill())
             .child(time(&time_label(d), Color::WHITE))
     });
-    let corner = row()
-        .radius(BAR_RADIUS)
-        .fill(overlay_button_fill())
-        .child(bin);
-    b.child(strip.children(length).child(el().grow(1.0)).child(corner))
+    b.child(strip.children(length))
+        .child(clip.hiding(corner.fill(overlay_button_fill())))
 }

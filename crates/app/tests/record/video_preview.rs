@@ -146,6 +146,26 @@ fn focus_follows_the_preview_play_button() {
     assert_eq!(focused_key(&rt).as_deref(), Some(BIG));
 }
 
+/// The bin lies in the corner of a still video and in the bar of one that plays: it keeps the
+/// keyboard's focus either way.
+#[test]
+fn the_focused_bin_stays_focused_when_playback_starts_and_ends() {
+    let (mut rt, players, _) = watching();
+    shoot(&mut rt);
+    // Still loading: the bin has the focus by the time it starts.
+    clip_rig::UNDRAWN.set(true);
+    click(&mut rt, BIG);
+    tab_to(&mut rt, BIN);
+    player(&players, 1).borrow_mut().state = PlayerState::Playing;
+    clip_rig::redraw(&mut rt);
+    assert!(has_key(&rt, SEEK), "playing");
+    assert_eq!(focused_key(&rt).as_deref(), Some(BIN), "after the start");
+    player(&players, 1).borrow_mut().state = PlayerState::Ended;
+    clip_rig::redraw(&mut rt);
+    assert!(!has_key(&rt, SEEK), "still again");
+    assert_eq!(focused_key(&rt).as_deref(), Some(BIN), "after the end");
+}
+
 #[test]
 fn the_frame_stays_while_sending() {
     let (mut rt, players, _) = watching();

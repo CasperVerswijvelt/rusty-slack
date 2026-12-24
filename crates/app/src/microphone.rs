@@ -4,7 +4,7 @@
 
 use crate::notify::real_allowed;
 use crate::startup::{INSPECT_ENV, RunMode};
-use crate::ui::{Devices, MicCapture, RecorderMic};
+use crate::ui::{Devices, FakeDevices, MicCapture, RecorderMic};
 use rune::privacy::{self, Permission, PermissionStatus, SystemSettingsPane};
 use rune::{MicPermission, Recorder};
 use slack_camera::CameraCapture;
@@ -26,6 +26,26 @@ pub fn devices_for(
     } else {
         None
     }
+}
+
+/// Fake devices in a state the demo cannot otherwise reach, for snaps:
+/// `RUSTY_SLACK_DEMO_CAMERA=waiting` never answers the camera prompt, `denied` refuses the
+/// camera. `None` without demo. A demo that asks for the real devices
+/// (`RUSTY_SLACK_DEMO_DEVICES=1`) gets those, not these. A third value, `send-fails`, is read by
+/// the demo's upload in `slack_core` and holds with either devices.
+pub fn demo_devices(
+    env: impl Fn(&str) -> Option<OsString>,
+    mode: RunMode,
+) -> Option<Box<dyn Devices>> {
+    let value = env("RUSTY_SLACK_DEMO_CAMERA").filter(|_| mode.demo)?;
+    let answer = match value.to_str()? {
+        "waiting" => MicPermission::Undetermined,
+        "denied" => MicPermission::Denied,
+        _ => return None,
+    };
+    Some(Box::new(
+        FakeDevices::default().refuse(RecordKind::Video, answer),
+    ))
 }
 
 /// A run a person started in a window ([`real_allowed`], and no tool attached), on a real
@@ -116,6 +136,26 @@ mod tests {
             found.map(|(_, value)| OsString::from(value))
         };
         real_microphone_allowed(env, mode, window, supported)
+    }
+
+    #[test]
+    fn the_demo_camera_env_is_ignored_without_demo() {
+        let real = RunMode {
+            demo: false,
+            headless: false,
+        };
+        let demo = RunMode { demo: true, ..real };
+        let video = |value: &str, mode| {
+            let env = |k: &str| (k == "RUSTY_SLACK_DEMO_CAMERA").then(|| value.into());
+            demo_devices(env, mode).map(|devices| devices.permission(RecordKind::Video))
+        };
+        for value in ["waiting", "denied", "send-fails", "other"] {
+            assert_eq!(video(value, real), None, "{value}");
+        }
+        assert_eq!(video("waiting", demo), Some(MicPermission::Undetermined));
+        assert_eq!(video("denied", demo), Some(MicPermission::Denied));
+        assert_eq!(video("send-fails", demo), None);
+        assert_eq!(video("other", demo), None);
     }
 
     #[test]
