@@ -4,6 +4,7 @@
 
 use super::{
     Pane, State,
+    absent_confirm::Answered,
     modal::{self, Kind},
     pane_info,
     theme::*,
@@ -24,8 +25,7 @@ pub(super) struct PendingSend {
 }
 
 impl State {
-    /// Whether `doc` waits for the confirm, which then opens. False for the send that the
-    /// confirm itself starts.
+    /// Whether `doc` waits for the confirm, which then opens.
     pub(super) fn ask_broadcast(
         &mut self,
         pane: Pane,
@@ -34,9 +34,6 @@ impl State {
         doc: &Doc,
         how: Sending,
     ) -> bool {
-        if self.broadcast_ok.take().as_ref() == Some(doc) {
-            return false;
-        }
         let Some(mention) = self.view.broadcast_ask(channel, doc, how) else {
             return false;
         };
@@ -56,12 +53,19 @@ impl State {
         let Some(p) = self.confirm_broadcast.take() else {
             return;
         };
-        self.broadcast_ok = Some(p.doc);
         if pane_info(&self.view, p.pane).is_some_and(|i| i.id == p.composer) {
+            self.answered = Some(Answered {
+                composer: p.composer,
+                doc: p.doc,
+                absent: false,
+            });
             self.submit(p.pane, tx);
-            self.focus_composer(p.pane);
+            self.answered = None;
+            // The next question may be open now: it keeps the focus.
+            if self.confirm_absent.is_none() {
+                self.focus_composer(p.pane);
+            }
         }
-        self.broadcast_ok = None;
     }
 
     /// "Edit message" and Esc: the focus goes back to the box, as it was.

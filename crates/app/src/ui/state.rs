@@ -90,8 +90,11 @@ pub struct WsUi {
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
-    /// The document the broadcast confirm is sending right now.
-    pub(super) broadcast_ok: Option<slack_core::Doc>,
+    pub(super) confirm_absent: Option<super::absent_confirm::PendingAbsent>,
+    /// The number of the last invite it asked for.
+    pub(super) absent_requests: u64,
+    /// What a confirm is sending right now, and the questions answered for it.
+    pub(super) answered: Option<super::absent_confirm::Answered>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
@@ -248,7 +251,9 @@ impl WsUi {
             confirm_scheduled: None,
             confirm_use: None,
             confirm_broadcast: None,
-            broadcast_ok: None,
+            confirm_absent: None,
+            absent_requests: 0,
+            answered: None,
             app_picker: Default::default(),
             control_popover: None,
             app_dialog: Default::default(),

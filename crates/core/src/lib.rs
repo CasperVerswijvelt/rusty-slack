@@ -1,6 +1,7 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
 mod a11y;
+mod absent;
 mod activity;
 pub mod autocomplete;
 mod background;
@@ -23,6 +24,7 @@ mod files;
 mod folds;
 mod follows;
 mod gifs;
+mod groups;
 mod header;
 mod image_fold;
 pub mod interact;
@@ -88,6 +90,9 @@ mod words;
 mod workspaces;
 
 pub use a11y::rail_tile_label;
+pub use absent::{
+    Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
+};
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
@@ -127,6 +132,7 @@ pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
+pub use groups::GroupView;
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use join_bar::JoinBar;
@@ -134,7 +140,7 @@ pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
 pub use link_route::{
-    LinkRoute, LinkWorkspace, channel_link, is_mention_link, route_link, user_link,
+    LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
 pub use media::{
     ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,

@@ -62,7 +62,7 @@ Files: `ui/profile/` (card, `full.rs`, `edit.rs`), `ui/details/members.rs`, `ui/
 - Shared components: `modal::layer`, `pick_list`, `switcher`, the app's text field, menu for options.
 - Tests: opens from member row (details gone), DM avatar, card; copy puts the right text on the clipboard; edit saves and shows the new name; refused save keeps text; Tab order and Esc; disabled custom field cannot be focused; scenes light and dark, narrow window.
 
-### T4 (B, after T6) Group mentions and the group dialog
+### T4 (B, after T6) Group mentions and the group dialog done
 Files: `core/src/mrkdwn.rs` and the rich text path, `core/src/link_route.rs`, `core/src/groups.rs`, `sync/groups.rs`, `ui/group.rs`.
 - `<!subteam^S1|@eng>`, `<!subteam^S1>` and the `usergroup` block element draw as a mention `@handle` (from the loaded groups, else the label, else "@group"), clickable (`slack-group:` route), your own group highlighted as a mention of you. Search results, threads and pins get the same.
 - `GroupView { id, name, handle, description, count, members: Vec<PersonRow>, load }`; `OpenGroup{id}`, `CloseGroup`. A deleted or unknown group says so. T4 adds `usergroup_users` only if T1 is not merged yet: merge `people` first.
@@ -73,7 +73,7 @@ Files: `core/src/views/data.rs`, `build.rs`, `state.rs`, `sync/people.rs`, `core
 - Find is debounced, an older answer never replaces a newer one, matches rank as autocomplete does. Up, Down and Enter work from the find field. Rows: photo, presence, name, display name, title. Click opens the full profile, or the group dialog. History back and forward restore the view.
 - Tests: local first then server without duplicates; bots and deactivated left out; stale answer dropped; failing server; empty result; `users.list` never called; shortcut table; Cmd+Shift+E opens and focuses the find field; groups tab and "no user groups" state.
 
-### T6 (B, first) Member check before sending
+### T6 (B, first) Member check before sending (done)
 Files: `core/src/absent.rs`, `core/src/sync/absent.rs`, `ui/absent_confirm.rs`, `ui/commands.rs`.
 - `absent_ask(&self, conversation, doc) -> Option<Absent{people, can_invite}>`; `Command::CheckMembers{conversation}`; `Command::InviteAbsent{conversation, users}` with state `Idle|Inviting|Failed(words)|Done`. Membership events keep the list right; a joined person is no longer asked about.
 - Tests: unknown, stale, too large or partial list sends at once; no list call without a mention, above 500, or again within 5 minutes; DM, bot, self, deactivated skipped; two people named; invite only on click; refused invite keeps the message; sent exactly once on each path; order with the @channel question; thread reply asks too; leaving the channel while inviting sends nothing.

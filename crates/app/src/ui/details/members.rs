@@ -163,7 +163,8 @@ fn add_row(t: &Theme) -> El {
     )
 }
 
-fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
+/// A person: picture, presence and names.
+pub(in crate::ui) fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
     let tile = avatar::tile(
         s,
         m.avatar.as_ref(),

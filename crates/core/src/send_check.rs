@@ -13,6 +13,8 @@ pub struct Audience {
     pub name: String,
     /// 0 while the count is not known.
     pub members: u32,
+    /// Its people, once a complete list is loaded.
+    pub roster: Option<crate::Roster>,
 }
 
 /// Where the document is being sent from.
@@ -33,9 +35,9 @@ pub struct BroadcastAsk {
     pub body: String,
 }
 
-/// The mentions of everyone that go out as mentions: a code block holds plain text only, and
-/// so does anything typed as code. A mention pill under inline code is still sent as a mention.
-fn mentions(doc: &Doc) -> Vec<Broadcast> {
+/// What goes out as more than text: a code block holds plain text only, and so does anything
+/// typed as code. A mention pill under inline code is still sent as a mention.
+pub(crate) fn sent_inlines(doc: &Doc) -> impl Iterator<Item = &Inline> {
     doc.blocks
         .iter()
         .flat_map(|b| match b {
@@ -44,6 +46,11 @@ fn mentions(doc: &Doc) -> Vec<Broadcast> {
             DocBlock::Code { .. } | DocBlock::Other(_) => &[],
         })
         .flatten()
+}
+
+/// The mentions of everyone.
+fn mentions(doc: &Doc) -> Vec<Broadcast> {
+    sent_inlines(doc)
         .filter_map(|i| match i {
             Inline::Broadcast(b, _) => Some(*b),
             _ => None,
@@ -127,6 +134,7 @@ mod tests {
         Audience {
             name: "launch".into(),
             members,
+            roster: None,
         }
     }
 

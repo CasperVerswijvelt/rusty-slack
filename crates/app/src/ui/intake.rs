@@ -52,6 +52,7 @@ impl State {
             self.ac.clear();
             self.confirm_delete = None;
             self.confirm_broadcast = None;
+            self.confirm_absent = None;
             self.pins_open = None;
             self.close_profile_from(false);
             // The list is a new one: it reports again.
@@ -111,6 +112,7 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.check_shown_boxes(&before);
         self.layout_swapped();
         self.report_read();
         self.load_older_if_needed();
@@ -160,6 +162,7 @@ impl State {
                 self.composer_with(&p.id, next).focused = true;
             }
         }
+        self.drop_stale_absent(next);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
             .msg_focus
@@ -455,6 +458,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         let gifs_id = self.gif_list_id();
+        let group_body = self.group_list_id();
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
         let fold_seq = self.folds.seq();
@@ -478,7 +482,9 @@ impl State {
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
         let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
-        // So does the body of an app control's menu.
+        // So do the group dialog's members and the body of an app control's menu.
+        let group_swapped = list_swap(group_body, self.group_list_id())
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
@@ -527,6 +533,7 @@ impl State {
             || self.status_ended(&before_view)
             || list_swapped
             || menu_swapped
+            || group_swapped
             || dialog_moved
             || gifs_swapped
             || saved.is_some()

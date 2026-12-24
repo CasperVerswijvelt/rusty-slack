@@ -14,7 +14,7 @@ use crate::view_sidebar::channel_row;
 use slack_store::{ConversationKind, ConversationRecord};
 use std::collections::HashMap;
 
-pub(crate) use members::{app_row, member_row, person_rows};
+pub(crate) use members::{app_row, id_rows, member_row, person_rows};
 pub(crate) use perms::{PERMISSIONS, Slack, rights};
 pub(crate) use rename::rename_error;
 pub use rename::{normalize_rename_name, validate_rename_name};
@@ -127,6 +127,12 @@ pub(crate) struct Facts {
     pub count: u32,
     /// The people ids once loaded.
     pub members: Option<Vec<String>>,
+    /// When `members` was last read whole; `None` for a cut or possibly outdated list.
+    pub complete_at: Option<tokio::time::Instant>,
+    /// When the member check last asked for the list.
+    pub asked_at: Option<tokio::time::Instant>,
+    /// Moves with every change of membership: a load it crosses is not whole.
+    pub changes: u64,
 }
 
 /// The modal's own state.
@@ -153,6 +159,8 @@ pub(crate) struct Details {
     pub open: Option<Open>,
     /// Bumped when a people list changes (the composer lists draw from it).
     pub members_gen: u64,
+    /// The member check's invite.
+    pub invite: crate::AbsentInvite,
     seq: u64,
 }
 
@@ -189,9 +197,11 @@ impl Details {
             .filter(|o| o.conversation == conversation)
     }
 
-    /// The people ids are known: the list is ready and the count is its length.
-    pub fn set_members(&mut self, conversation: &str, ids: Vec<String>) {
+    /// The people ids are known: the list is ready and the count is its length. `complete`
+    /// when nothing was left out.
+    pub fn set_members(&mut self, conversation: &str, ids: Vec<String>, complete: bool) {
         let f = self.facts.entry(conversation.into()).or_default();
+        f.complete_at = complete.then(tokio::time::Instant::now);
         f.count = ids.len() as u32;
         f.members = Some(ids);
         self.members_gen += 1;
@@ -205,6 +215,7 @@ impl Details {
         let Some(f) = self.facts.get_mut(conversation) else {
             return false;
         };
+        f.changes += 1;
         let Some(list) = f.members.as_mut() else {
             return false;
         };
@@ -225,6 +236,7 @@ impl Details {
         let Some(f) = self.facts.get_mut(conversation) else {
             return false;
         };
+        f.changes += 1;
         let Some(list) = f.members.as_mut() else {
             return false;
         };
@@ -244,6 +256,7 @@ impl Details {
             return false;
         };
         if f.members.is_none() {
+            f.changes += 1;
             f.count = if joined {
                 f.count + 1
             } else {
@@ -255,6 +268,15 @@ impl Details {
             self.add_members(conversation, &[id.to_string()])
         } else {
             self.remove_member(conversation, id)
+        }
+    }
+
+    /// Events were missed (a reconnect): no list is trusted until it is read again.
+    pub fn stale_members(&mut self) {
+        for f in self.facts.values_mut() {
+            f.complete_at = None;
+            f.asked_at = None;
+            f.changes += 1;
         }
     }
 
@@ -322,6 +344,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

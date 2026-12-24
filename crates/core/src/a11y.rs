@@ -128,7 +128,7 @@ fn spans_text(spans: &[Span]) -> String {
                 raw.push('#');
                 raw.push_str(name);
             }
-            Span::Broadcast { name, .. } => {
+            Span::Broadcast { name, .. } | Span::GroupMention { name, .. } => {
                 raw.push('@');
                 raw.push_str(name);
             }

@@ -171,6 +171,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -234,6 +235,7 @@ impl Model {
             kind,
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
+            groups: self.groups_gen,
             self_id: self.self_id.clone(),
             tz,
             dms,
@@ -349,6 +351,7 @@ impl Model {
         RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
+            groups: self.groups_gen,
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
@@ -364,6 +367,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -402,6 +406,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -448,6 +453,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

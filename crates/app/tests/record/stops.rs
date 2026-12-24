@@ -524,6 +524,7 @@ fn every_layer_over_the_window_is_judged() {
         "controls::picker_view",
         "controls::confirm_view",
         "broadcast_confirm::view",
+        "absent_confirm::view",
         "day_jump::calendar",
         "status_modal::calendar",
         "search_pickers::view",

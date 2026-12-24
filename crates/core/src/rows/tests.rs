@@ -281,6 +281,7 @@ fn incremental_rows_match_full_rebuild() {
             let names = Names::new(
                 &m.users,
                 &m.convs,
+                &m.groups,
                 &m.emoji,
                 m.self_id.as_deref(),
                 Default::default(),
@@ -600,6 +601,7 @@ fn cached_view_rows_match_full_rebuild() {
         let names = Names::new(
             &m.users,
             &m.convs,
+            &m.groups,
             &m.emoji,
             m.self_id.as_deref(),
             Default::default(),
@@ -679,6 +681,7 @@ fn row_key_changes_when_attachments_change() {
     let key = super::RowKey {
         display: 0,
         names: (0, 0),
+        groups: 0,
         emoji: 0,
         self_id: None,
         tz,

@@ -320,8 +320,14 @@ impl Model {
     /// The toast after muting `channel` until `until`: "Muted for 1 hour: #random". The outcome comes first, so a long
     /// name is what a narrow toast cuts.
     pub(crate) fn temp_mute_toast(&self, channel: &str, now: i64, until: i64) -> String {
-        let names =
-            crate::model::Names::new(&self.users, &self.convs, &self.emoji, None, self.display);
+        let names = crate::model::Names::new(
+            &self.users,
+            &self.convs,
+            &self.groups,
+            &self.emoji,
+            None,
+            self.display,
+        );
         let name = self
             .convs
             .iter()

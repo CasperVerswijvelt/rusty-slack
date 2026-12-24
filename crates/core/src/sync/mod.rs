@@ -1,5 +1,6 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+mod absent;
 mod ac;
 mod activity;
 mod availability;
@@ -18,6 +19,7 @@ mod element_records;
 mod files;
 mod full;
 mod gifs;
+mod groups;
 mod history;
 mod interact;
 mod later;
@@ -193,6 +195,8 @@ pub struct ViewState {
     pub selected: Option<String>,
     /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
+    /// The invite the member check's question started.
+    pub absent_invite: crate::AbsentInvite,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier
@@ -317,6 +321,8 @@ pub struct ViewState {
     /// The open full profile. Its edit form is taken from it once, with
     /// [`crate::FullProfileView::edit_form`].
     pub full_profile: Option<crate::FullProfileView>,
+    /// The open group dialog.
+    pub group: Option<crate::GroupView>,
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,

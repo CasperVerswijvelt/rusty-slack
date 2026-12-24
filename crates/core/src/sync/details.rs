@@ -212,22 +212,23 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, 
     ctx.publish();
 }
 
-enum Found {
+pub(super) enum Found {
     Ids(Vec<String>),
     Users(Vec<slack_api::User>),
 }
 
-/// Every page of an edge `users/list` for `channel`.
+/// Up to `pages` pages of an edge `users/list` for `channel`, and whether that was all.
 async fn edge_all<S: SlackSource>(
     ctx: &Ctx<S>,
     channel: &str,
     filter: EdgeFilter,
-) -> slack_api::Result<Vec<slack_api::User>> {
+    pages: usize,
+) -> slack_api::Result<(Vec<slack_api::User>, bool)> {
     let scope = ctx.model.lock().unwrap().edge_scope.clone();
     let scope = scope.ok_or(slack_api::Error::Unsupported)?;
     let mut out = Vec::new();
     let mut marker: Option<String> = None;
-    for _ in 0..PAGES {
+    for _ in 0..pages {
         let (page, next) = ctx
             .source
             .edge_channel_users(&scope, channel, filter, marker.as_deref())
@@ -235,18 +236,22 @@ async fn edge_all<S: SlackSource>(
         out.extend(page);
         marker = next.filter(|m| !m.is_empty());
         if marker.is_none() {
-            break;
+            return Ok((out, true));
         }
     }
-    Ok(out)
+    Ok((out, false))
 }
 
-/// The people ids by `conversations.members`; when Slack refuses it for this session
+/// The people ids, whether they are all of them, by `conversations.members`; when Slack refuses it for this session
 /// (`enterprise_is_restricted`) the edge list gives the people whole (D4).
-async fn fetch_members<S: SlackSource>(ctx: &Ctx<S>, channel: &str) -> slack_api::Result<Found> {
+pub(super) async fn fetch_members<S: SlackSource>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    pages: usize,
+) -> slack_api::Result<(Found, bool)> {
     let mut ids = Vec::new();
     let mut cursor: Option<String> = None;
-    for _ in 0..PAGES {
+    for _ in 0..pages {
         match ctx
             .source
             .conversation_members(channel, cursor.as_deref())
@@ -256,20 +261,19 @@ async fn fetch_members<S: SlackSource>(ctx: &Ctx<S>, channel: &str) -> slack_api
                 ids.extend(page);
                 cursor = next.filter(|c| !c.is_empty());
                 if cursor.is_none() {
-                    break;
+                    return Ok((Found::Ids(ids), true));
                 }
             }
             Err(slack_api::Error::Slack { code })
                 if code == "enterprise_is_restricted" && ids.is_empty() =>
             {
-                return edge_all(ctx, channel, EdgeFilter::Everyone)
-                    .await
-                    .map(Found::Users);
+                let (users, all) = edge_all(ctx, channel, EdgeFilter::Everyone, pages).await?;
+                return Ok((Found::Users(users), all));
             }
             Err(e) => return Err(e),
         }
     }
-    Ok(Found::Ids(ids))
+    Ok((Found::Ids(ids), false))
 }
 
 /// The people of a DM or group DM, from what the sidebar knows.
@@ -287,9 +291,10 @@ fn local_members<S>(ctx: &Ctx<S>, conversation: &str) -> Option<Vec<String>> {
 }
 
 async fn load_members<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, seq: u64) {
+    let before = changes(&ctx, &conversation);
     let found = match local_members(&ctx, &conversation) {
-        Some(ids) => Ok(Found::Ids(ids)),
-        None => fetch_members(&ctx, &conversation).await,
+        Some(ids) => Ok((Found::Ids(ids), true)),
+        None => fetch_members(&ctx, &conversation, PAGES).await,
     };
     let r = match found {
         Err(slack_api::Error::InvalidAuth) => {
@@ -303,7 +308,10 @@ async fn load_members<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: 
             drop(m);
             return ctx.publish();
         }
-        Ok(found) => show_members(&ctx, &conversation, found).await,
+        Ok((found, all)) => {
+            let complete = all && changes(&ctx, &conversation) == before;
+            show_members(&ctx, &conversation, found, complete).await
+        }
     };
     match r {
         Ok(()) => ctx.publish(),
@@ -311,13 +319,15 @@ async fn load_members<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: 
     }
 }
 
-/// The list shows with the people known so far; the rest are fetched and fill in.
-async fn show_members<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    conversation: &str,
-    found: Found,
-) -> Result<(), SyncError> {
-    let ids = match found {
+/// [`crate::details::Facts::changes`] of `conversation`.
+pub(super) fn changes<S>(ctx: &Ctx<S>, conversation: &str) -> u64 {
+    let m = ctx.model.lock().unwrap();
+    m.details.facts.get(conversation).map_or(0, |f| f.changes)
+}
+
+/// The ids of `found`; people the edge list gave whole are kept.
+pub(super) fn member_ids<S>(ctx: &Ctx<S>, found: Found) -> Result<Vec<String>, SyncError> {
+    Ok(match found {
         Found::Ids(ids) => ids,
         Found::Users(users) => {
             let records: Vec<_> = users.into_iter().map(user_record).collect();
@@ -325,13 +335,23 @@ async fn show_members<S: SlackSource + 'static>(
             ctx.add_listed_users(records)?;
             ids
         }
-    };
+    })
+}
+
+/// The list shows with the people known so far; the rest are fetched and fill in.
+async fn show_members<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: &str,
+    found: Found,
+    complete: bool,
+) -> Result<(), SyncError> {
+    let ids = member_ids(ctx, found)?;
     let missing = ctx.known_users(ids.iter().cloned().collect())?;
     ctx.model
         .lock()
         .unwrap()
         .details
-        .set_members(conversation, ids);
+        .set_members(conversation, ids, complete);
     ctx.publish();
     if !missing.is_empty() {
         let fetched = fetch_users(&ctx.source, missing).await?;
@@ -341,8 +361,8 @@ async fn show_members<S: SlackSource + 'static>(
 }
 
 async fn load_apps<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, seq: u64) {
-    let apps = match edge_all(&ctx, &conversation, EdgeFilter::Apps).await {
-        Ok(users) => Loadable::Ready(
+    let apps = match edge_all(&ctx, &conversation, EdgeFilter::Apps, PAGES).await {
+        Ok((users, _)) => Loadable::Ready(
             users
                 .into_iter()
                 .map(|u| app_row(&user_record(u)))
@@ -498,7 +518,7 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, raw
 }
 
 /// The people named are fetched when unknown, then the view publishes.
-async fn name_people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: Vec<String>) {
+pub(super) async fn name_people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: Vec<String>) {
     let r = async {
         let missing = ctx.known_users(ids.into_iter().collect())?;
         let fetched = fetch_users(&ctx.source, missing).await?;
@@ -511,6 +531,45 @@ async fn name_people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: Vec<Strin
     }
 }
 
+/// `conversations.invite`; on success the people are in the list and the view publishes.
+pub(super) async fn invite_people<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: &str,
+    users: &[String],
+) -> slack_api::Result<()> {
+    ctx.source.conversation_invite(conversation, users).await?;
+    add_people(ctx, conversation, users);
+    Ok(())
+}
+
+pub(super) fn add_people<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: &str,
+    users: &[String],
+) {
+    (ctx.model.lock().unwrap().details).add_members(conversation, users);
+    ctx.publish();
+}
+
+/// Why an invite was refused.
+pub(super) fn invite_words(e: &slack_api::Error) -> &'static str {
+    let slack_api::Error::Slack { code } = e else {
+        return "Couldn't add people. Try again.";
+    };
+    match code.as_str() {
+        "already_in_channel" => "They are already in this channel.",
+        "restricted_action" | "no_permission" => {
+            "You don't have permission to add people to this channel."
+        }
+        "cant_invite" | "org_user_not_in_team" => "They can't be added to this channel.",
+        "user_is_restricted" => "Guest accounts can't do this.",
+        "not_in_channel" => "You are not in this channel.",
+        "is_archived" => "This channel is archived.",
+        "ura_max_channels" => "A guest in this list can't join more channels.",
+        _ => "Couldn't add people. Try again.",
+    }
+}
+
 /// [`Command::Invite`]: the people join the list once Slack accepts.
 fn invite<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, users: Vec<String>) {
     if users.is_empty() || !ctx.has_conversation(&conversation) {
@@ -518,26 +577,10 @@ fn invite<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, use
     }
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        match ctx.source.conversation_invite(&conversation, &users).await {
-            Ok(()) => {
-                ctx.model
-                    .lock()
-                    .unwrap()
-                    .details
-                    .add_members(&conversation, &users);
-                ctx.publish();
-                name_people(&ctx, users).await;
-            }
+        match invite_people(&ctx, &conversation, &users).await {
+            Ok(()) => name_people(&ctx, users).await,
             Err(e) => {
-                let words = match &e {
-                    slack_api::Error::Slack { code } if code == "already_in_channel" => {
-                        "They are already in this channel."
-                    }
-                    slack_api::Error::Slack { code } if code == "restricted_action" => {
-                        "You don't have permission to add people to this channel."
-                    }
-                    _ => "Couldn't add people. Try again.",
-                };
+                let words = invite_words(&e);
                 ctx.write_failed(e, Some(words));
             }
         }

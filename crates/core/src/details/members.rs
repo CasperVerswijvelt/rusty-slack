@@ -29,10 +29,19 @@ pub(crate) fn person_rows(
     query: &str,
 ) -> Vec<MemberRow> {
     let me = m.self_id.as_deref().unwrap_or_default();
-    let mut rows: Vec<MemberRow> = f
-        .members
-        .iter()
-        .flatten()
+    let removable = |id: &str| !is_dm && can_remove(f, private, me, m.self_admin, id);
+    id_rows(m, names, f.members.iter().flatten(), query, removable)
+}
+
+/// The rows of the people `ids` matching `query`, as [`person_rows`] gives them.
+pub(crate) fn id_rows<'a>(
+    m: &Model,
+    names: &impl NameLookup,
+    ids: impl Iterator<Item = &'a String>,
+    query: &str,
+    removable: impl Fn(&str) -> bool,
+) -> Vec<MemberRow> {
+    let mut rows: Vec<MemberRow> = ids
         .filter_map(|id| {
             let user = m.users.get(id);
             if user.is_some_and(|u| u.deleted)
@@ -41,7 +50,7 @@ pub(crate) fn person_rows(
                 return None;
             }
             Some(MemberRow {
-                can_remove: !is_dm && can_remove(f, private, me, m.self_admin, id),
+                can_remove: removable(id),
                 ..member_row(m, names, id)
             })
         })
