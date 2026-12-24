@@ -1,4 +1,4 @@
-use slack_core::arrange::{Newcomer, Side, merged, moved, remembered, stepped};
+use slack_core::arrange::{Newcomer, Side, moved, remembered, stepped};
 
 const BOTH: [Newcomer; 2] = [Newcomer::AfterNeighbour, Newcomer::Last];
 
@@ -6,7 +6,6 @@ const BOTH: [Newcomer; 2] = [Newcomer::AfterNeighbour, Newcomer::Last];
 fn empty_local_gives_base() {
     for new in BOTH {
         assert_eq!(remembered(&[1, 2, 3], &[], new), [1, 2, 3]);
-        assert_eq!(merged(&[1, 2, 3], &[], new), [1, 2, 3]);
     }
 }
 
@@ -43,12 +42,11 @@ fn newcomers_in_a_row_keep_base_order() {
 }
 
 #[test]
-fn a_vanished_item_is_remembered_but_not_merged() {
+fn a_vanished_item_keeps_its_place() {
     for new in BOTH {
         assert_eq!(remembered(&[1, 2], &[2, 9, 1], new), [2, 9, 1]);
-        assert_eq!(merged(&[1, 2], &[2, 9, 1], new), [2, 1]);
         // It comes back to the place it had.
-        assert_eq!(merged(&[1, 2, 9], &[2, 9, 1], new), [2, 9, 1]);
+        assert_eq!(remembered(&[1, 2, 9], &[2, 9, 1], new), [2, 9, 1]);
     }
 }
 

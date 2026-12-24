@@ -2,7 +2,7 @@
 //! commands that collapse and sort. The writes are in `section_writes`.
 
 use super::reread::{List, Outcome, trigger};
-use super::section_list::{CHANNELS, PENDING, STARS, builtin, insert_section, listing, place};
+use super::section_list::{STARS, builtin, listing, place};
 use super::{Ctx, SyncError};
 use super::{section_layout, sidebar_filter};
 use crate::section_rules::{BUILT_INS, all_sections};
@@ -20,11 +20,21 @@ const MAX_PAGES: usize = 50;
 /// The pref [`Sort`] comes from.
 pub(crate) const SORT_PREF: &str = "channel_sort";
 
+/// A section list as Slack gave it, and where its read started ([`super::reread::Reread`]).
+pub(super) struct Fetched {
+    started: Option<u64>,
+    list: slack_api::Result<Vec<SectionRecord>>,
+}
+
+pub(super) async fn fetch_sections<S: SlackSource>(ctx: &Ctx<S>) -> Fetched {
+    let started = ctx.rereads.sections.start();
+    let list = every_section(&*ctx.source).await;
+    Fetched { started, list }
+}
+
 /// Every section page, following the cursor until it is empty or repeats. Sections listed
 /// twice keep their first place.
-pub(super) async fn fetch_sections<S: SlackSource>(
-    src: &S,
-) -> slack_api::Result<Vec<SectionRecord>> {
+async fn every_section<S: SlackSource>(src: &S) -> slack_api::Result<Vec<SectionRecord>> {
     let mut out: Vec<SectionRecord> = Vec::new();
     let mut ids = HashSet::new();
     let mut cursors = HashSet::new();
@@ -57,14 +67,15 @@ pub(crate) fn record(s: ChannelSection) -> SectionRecord {
 
 /// Stores a fetched section list and the boot's sort pref. A failed or empty list keeps the
 /// cached sections (fallback mode when there are none); no sort pref, or a sort change since
-/// the sync began (`sort_gen`), keeps the current one. Sections still being created stay.
-pub(super) fn apply<S: SlackSource>(
-    ctx: &Ctx<S>,
-    sections: slack_api::Result<Vec<SectionRecord>>,
+/// the sync began (`sort_gen`), keeps the current one. A list that crossed a write of ours is
+/// dropped and read again.
+pub(super) fn apply<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    fetched: Fetched,
     channel_sort: Option<&str>,
     sort_gen: u64,
 ) -> Result<(), SyncError> {
-    let mut sections = sections.ok().filter(|s| !s.is_empty());
+    let mut sections = fetched.list.ok().filter(|s| !s.is_empty());
     let (sort, collapsed, chosen) = {
         let mut m = ctx.model.lock().unwrap();
         let sort = channel_sort.filter(|_| m.sort_gen == sort_gen);
@@ -73,8 +84,11 @@ pub(super) fn apply<S: SlackSource>(
         }
         let mut collapsed = Vec::new();
         let mut chosen = false;
+        if sections.is_some() && !ctx.rereads.sections.unchanged(fetched.started) {
+            sections = None;
+            tokio::spawn(read_again(ctx.clone()));
+        }
         if let Some(list) = &mut sections {
-            keep_pending(m.layout.sections.as_deref(), list);
             keep_stars(m.layout.sections.as_deref(), list);
             // Collapsed in fallback mode under a built-in's kind: now under its id.
             for (_, kind) in BUILT_INS {
@@ -95,10 +109,10 @@ pub(super) fn apply<S: SlackSource>(
         sidebar_filter::save_sections(ctx);
     }
     section_layout::seen(ctx);
-    let store = ctx.store.lock().unwrap();
-    if let Some(list) = &sections {
-        store.replace_sections(list)?;
+    if sections.is_some() {
+        store_list(ctx)?;
     }
+    let store = ctx.store.lock().unwrap();
     if let Some(sort) = sort {
         store.set_pref(SORT_PREF, sort)?;
     }
@@ -109,22 +123,14 @@ pub(super) fn apply<S: SlackSource>(
     Ok(())
 }
 
-/// The sections of `old` still waiting for their id go into the fetched `list`, with their
-/// channels, so the create's answer still finds them.
-fn keep_pending(old: Option<&[SectionRecord]>, list: &mut Vec<SectionRecord>) {
-    for p in old.unwrap_or_default() {
-        if !p.id.starts_with(PENDING) {
-            continue;
-        }
-        let channels = builtin(list, CHANNELS).map(str::to_owned);
-        let rec = SectionRecord {
-            channel_ids: Vec::new(),
-            ..p.clone()
-        };
-        insert_section(list, rec, channels.as_deref());
-        for c in &p.channel_ids {
-            place(list, c, &p.id);
-        }
+/// Reads the section list once our writes are through.
+async fn read_again<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    ctx.rereads.sections.writes_settled().await;
+    let fetched = fetch_sections(&ctx).await;
+    if !*ctx.stop.borrow() {
+        // A cache that cannot be written only has the older list until the next sync.
+        let _ = apply(&ctx, fetched, None, 0);
+        ctx.publish();
     }
 }
 
@@ -220,9 +226,15 @@ async fn starred_from_list<S: SlackSource>(ctx: &Ctx<S>) -> slack_api::Result<Ve
 /// rewrites the list, so a failed write only loses the change until then.
 pub(super) fn persist<S>(ctx: &Ctx<S>) {
     section_layout::seen(ctx);
-    let list = ctx.model.lock().unwrap().layout.sections.clone();
-    if let Some(list) = list {
-        let _ = ctx.store.lock().unwrap().replace_sections(&list);
+    let _ = store_list(ctx);
+}
+
+/// Under the model lock, so the newest list is the one kept.
+pub(crate) fn store_list<S>(ctx: &Ctx<S>) -> slack_store::Result<()> {
+    let m = ctx.model.lock().unwrap();
+    match &m.layout.sections {
+        Some(list) => ctx.store.lock().unwrap().replace_sections(list),
+        None => Ok(()),
     }
 }
 

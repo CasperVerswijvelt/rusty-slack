@@ -35,16 +35,15 @@ pub(super) fn load(store: &Store, m: &mut Model) {
         .collect();
 }
 
-/// A store that cannot be written only loses the choice across a restart.
+/// A store that cannot be written only loses the choice across a restart. Stored under the
+/// model lock, so of two at once the newer order is the one kept.
 pub(super) fn save<S>(ctx: &Ctx<S>) {
-    let (order, sorts) = {
-        let m = ctx.model.lock().unwrap();
-        let all = m.layout.section_sort.iter();
-        let sorts: BTreeMap<String, &str> = all.map(|(k, s)| (k.clone(), s.pref())).collect();
-        (m.layout.order.clone(), sorts)
-    };
-    let store = ctx.store.lock().unwrap();
-    if let (Ok(order), Ok(sorts)) = (serde_json::to_string(&order), serde_json::to_string(&sorts)) {
+    let m = ctx.model.lock().unwrap();
+    let all = m.layout.section_sort.iter();
+    let sorts: BTreeMap<&String, &str> = all.map(|(k, s)| (k, s.pref())).collect();
+    let order = serde_json::to_string(&m.layout.order);
+    if let (Ok(order), Ok(sorts)) = (order, serde_json::to_string(&sorts)) {
+        let store = ctx.store.lock().unwrap();
         let _ = store.set_sidebar_local(ORDER, &order);
         let _ = store.set_sidebar_local(SORT, &sorts);
     }

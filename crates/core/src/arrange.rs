@@ -40,13 +40,6 @@ pub fn remembered<T: Clone + PartialEq>(base: &[T], local: &[T], new: Newcomer) 
     out
 }
 
-/// [`remembered`], limited to what the base has now.
-pub fn merged<T: Clone + PartialEq>(base: &[T], local: &[T], new: Newcomer) -> Vec<T> {
-    let mut out = remembered(base, local, new);
-    out.retain(|item| base.contains(item));
-    out
-}
-
 /// `item` next to `anchor`. Unchanged when either is absent or they are the same.
 pub fn moved<T: Clone + PartialEq>(order: &[T], item: &T, anchor: &T, side: Side) -> Vec<T> {
     let mut out = order.to_vec();

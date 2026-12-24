@@ -39,6 +39,8 @@ struct Fake {
     fail: Arc<AtomicBool>,
     /// Only the star of this conversation fails.
     fail_star: Option<String>,
+    /// The error it fails with.
+    fail_star_code: &'static str,
     /// Writes fail with a dead session instead.
     auth_dead: bool,
     /// `channel_sort` in every boot.
@@ -54,6 +56,8 @@ struct Fake {
     sections: Vec<ChannelSection>,
     /// What a later fetch returns instead.
     later_sections: Arc<Mutex<Option<Vec<ChannelSection>>>>,
+    /// When set, a section list waits for a permit; it holds what was true when asked.
+    sections_gate: Arc<Mutex<Option<Arc<Semaphore>>>>,
     /// What `stars.list` holds, one conversation per page; `None`: it is unsupported.
     star_list: Option<Vec<String>>,
     /// The `stars.list` page that fails with a rate limit.
@@ -270,13 +274,14 @@ impl SlackSource for Fake {
         if self.no_sections {
             return Err(slack_api::Error::Unsupported);
         }
+        let later = self.later_sections.lock().unwrap().clone();
+        let sections = later.unwrap_or_else(|| self.sections.clone());
+        let gate = self.sections_gate.lock().unwrap().clone();
+        if let Some(g) = gate {
+            g.acquire().await.unwrap().forget();
+        }
         Ok(SectionsPage {
-            sections: self
-                .later_sections
-                .lock()
-                .unwrap()
-                .clone()
-                .unwrap_or_else(|| self.sections.clone()),
+            sections,
             next_cursor: None,
         })
     }
@@ -335,7 +340,7 @@ impl SlackSource for Fake {
         self.write(Call::Star(channel.into(), starred)).await?;
         if self.fail_star.as_deref() == Some(channel) {
             return Err(slack_api::Error::Slack {
-                code: "internal_error".into(),
+                code: self.fail_star_code.into(),
             });
         }
         Ok(())
@@ -354,6 +359,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         no_sections: false,
         fail: Arc::default(),
         fail_star: None,
+        fail_star_code: "internal_error",
         auth_dead: false,
         channel_sort: None,
         boots: AtomicUsize::new(0),
@@ -369,6 +375,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         list_reads: Arc::default(),
         info_calls: Arc::default(),
         later_sections: Arc::default(),
+        sections_gate: Arc::default(),
         sections: vec![
             api_sec("LST", "", ApiSectionKind::Stars, Some("LPR"), &["C1", "D1"]),
             ChannelSection {
@@ -510,4 +517,5 @@ mod editing;
 mod events_toast;
 mod listings;
 mod moves;
+mod queue;
 mod several;

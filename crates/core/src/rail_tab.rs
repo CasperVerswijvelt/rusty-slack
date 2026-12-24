@@ -1,5 +1,5 @@
-//! The rail's views in the order it shows them, as the Ctrl keys step through them. More is a
-//! menu, not a view.
+//! The rail's views. Their order, and how the Ctrl keys step through them, come from
+//! `Settings.rail_order` (`nav_prefs`). More is a menu, not a view.
 
 use crate::{ActivityFilter, LaterTab, ViewKind};
 use serde::{Deserialize, Serialize};

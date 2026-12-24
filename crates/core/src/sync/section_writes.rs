@@ -1,23 +1,23 @@
 //! The section commands Slack hears of (D2, D5). Each changes model and cache at once, then
-//! calls Slack; a failed call puts back what it changed, unless something newer changed it
-//! since, and toasts.
+//! calls Slack in its turn ([`section_queue`](super::section_queue)); a failed call puts back
+//! what it changed, unless something newer changed it since, and toasts.
 
 use super::section_list::{
-    CHANNELS, CUSTOM, Flight, PENDING, STARS, builtin, custom, home, insert_section, listing,
-    put_back, remove_section, restore, settle_pending, shown_in, take_section,
+    CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, put_back,
+    remove_section, restore, settle_pending, shown_in, take_section,
 };
+use super::section_queue::{hold, section_gone, settle, turn};
 use super::sections::persist;
 use super::{Command, Ctx, section_layout, sidebar_filter};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::title;
-use crate::view_sidebar::{channel_row, is_bot_dm};
-use slack_store::{ConversationRecord, SectionRecord};
-use std::sync::Arc;
+use crate::view_sidebar::channel_row;
+use slack_store::SectionRecord;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, MutexGuard};
 
 static NEXT_PENDING: AtomicU64 = AtomicU64::new(1);
-static NEXT_MOVE: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
@@ -29,9 +29,15 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::RenameSection { id, name, emoji } => rename(ctx, id, &name, &emoji),
         Command::DeleteSection { id } => delete(ctx, id),
         Command::MoveToSection { channels, section } => {
-            move_with(ctx, &channels, &To::Section(section))
+            // A section still being made takes nothing yet.
+            if !section.starts_with(PENDING) {
+                let m = ctx.model.lock().unwrap();
+                move_with(ctx, m, &channels, &To::Section(section), "move");
+            }
         }
-        Command::MoveHome { channels } => move_with(ctx, &channels, &To::Home),
+        Command::MoveHome { channels } => {
+            move_with(ctx, ctx.model.lock().unwrap(), &channels, &To::Home, "move")
+        }
         Command::SetStarred { channels, starred } => set_starred(ctx, &channels, starred),
         _ => {}
     }
@@ -56,10 +62,11 @@ enum To {
     Home,
 }
 
+/// The verb of [`Command::SetStarred`] on: `stars.add` for each, no `bulkUpdate`.
+const STAR: &str = "star";
+
 /// A conversation moved in the model, on its way to Slack.
 struct Moved {
-    /// Its [`Flight`].
-    seq: u64,
     channel: String,
     /// "#name" for a channel, the names for a DM.
     label: String,
@@ -67,26 +74,27 @@ struct Moved {
     to: Option<String>,
     /// The built-in section it is in while no other lists it.
     home: Option<String>,
-    /// The sections that listed it, but Starred when it leaves that.
-    before: Vec<String>,
-    /// It leaves Starred: `stars.remove` does that, `bulkUpdate` is not known to.
-    unstar: bool,
 }
 
 impl Moved {
-    /// Whether `bulkUpdate` has work: out of Starred to its built-in section needs no more
-    /// than the star taken off.
-    fn bulk(&self) -> bool {
-        !self.unstar || !self.before.is_empty() || self.to != self.home
+    /// The sections that list it at Slack.
+    fn held<'a>(&self, m: &'a Model) -> &'a [String] {
+        m.held.get(&self.channel).map_or(&[], |h| &h.sections)
     }
 
-    /// The sections Slack takes it out of: every one that listed it, else the built-in one.
-    fn sources(&self) -> Vec<&String> {
-        if self.before.is_empty() {
-            return self.home.iter().collect();
+    /// Whether Slack has it where it goes.
+    fn there(&self, m: &Model) -> bool {
+        let held = self.held(m);
+        held.iter().all(|s| Some(s) == self.to.as_ref())
+            && (!held.is_empty() || self.to == self.home)
+    }
+
+    /// Slack took it.
+    fn landed(&self, m: &mut Model) {
+        if let Some(h) = m.held.get_mut(&self.channel) {
+            h.sections = self.to.iter().cloned().collect();
         }
-        let known = |s: &&String| Some(*s) != self.to.as_ref() && !s.starts_with(PENDING);
-        self.before.iter().filter(known).collect()
+        settle(m, &self.channel);
     }
 }
 
@@ -98,43 +106,13 @@ fn labels(moved: &[Moved]) -> String {
     }
 }
 
-/// Forgets the flights of `moved`: Slack took them.
-fn landed(m: &mut Model, moved: &[Moved]) {
-    m.flights.retain(|f| !moved.iter().any(|x| x.seq == f.seq));
-}
-
-/// Puts back those of `moved` still where the refused move left them. One that moved on since
-/// goes back past the refused place, should that move fail too.
-fn undo(m: &mut Model, moved: &[Moved]) {
-    for x in moved {
-        let Some(at) = m.flights.iter().position(|f| f.seq == x.seq) else {
-            continue;
-        };
-        let f = m.flights.remove(at);
-        let mut later = m.flights[at..].iter_mut();
-        if let Some(next) = later.find(|n| n.channel == f.channel) {
-            if next.before == f.after {
-                next.before = f.before;
-            }
-        } else if let Some(list) = m.layout.sections.as_mut()
-            && listing(list, &f.channel) == f.after
-        {
-            restore(list, &f.channel, &f.before);
-        }
-    }
-}
-
 /// Moves `channels` in the model; returns those that changed.
 fn place_all(m: &mut Model, channels: &[String], to: &To) -> Vec<Moved> {
-    let convs: Vec<(ConversationRecord, String, bool)> = {
+    let rows: Vec<_> = {
         let names = m.names();
         let known = |id: &String| m.convs.iter().find(|c| c.id == *id);
         let all = channels.iter().filter_map(known);
-        all.map(|c| {
-            let label = title(&channel_row(c, &names));
-            (c.clone(), label, is_bot_dm(c, &names))
-        })
-        .collect()
+        all.map(|c| channel_row(c, &names)).collect()
     };
     let Some(list) = m.layout.sections.as_mut() else {
         return Vec::new();
@@ -144,193 +122,169 @@ fn place_all(m: &mut Model, channels: &[String], to: &To) -> Vec<Moved> {
     {
         return Vec::new();
     }
-    let stars = builtin(list, STARS).map(str::to_owned);
     let mut moved = Vec::new();
-    for (c, label, bot) in convs {
-        let home = home(list, &c, bot);
+    for row in rows {
+        let home = home(list, row.home);
         let to = match to {
             To::Section(id) => Some(id.clone()),
             To::Home => home.clone(),
         };
-        let from = shown_in(list, &c, bot);
-        let mut before = listing(list, &c.id);
+        let from = shown_in(list, &row.id).or_else(|| home.clone());
         // Shown there already and listed nowhere else: nothing to do.
-        if from == to && before.iter().all(|s| Some(s) == to.as_ref()) {
+        if from == to
+            && listing(list, &row.id)
+                .iter()
+                .all(|s| Some(s) == to.as_ref())
+        {
             continue;
         }
-        let seq = NEXT_MOVE.fetch_add(1, Ordering::Relaxed);
+        hold(&mut m.held, list, &row.id);
         let after: Vec<String> = to.iter().cloned().collect();
-        restore(list, &c.id, &after);
-        m.flights.push(Flight {
-            seq,
-            channel: c.id.clone(),
-            before: before.clone(),
-            after,
-        });
-        let unstar = to != stars && stars.as_ref().is_some_and(|s| before.contains(s));
-        if unstar {
-            before.retain(|s| Some(s) != stars.as_ref());
-        }
+        restore(list, &row.id, &after);
         moved.push(Moved {
-            seq,
-            channel: c.id,
-            label,
+            label: title(&row),
+            channel: row.id,
             to,
             home,
-            before,
-            unstar,
         });
     }
     moved
 }
 
-/// [`Command::MoveToSection`] and [`Command::MoveHome`]: one write for all.
-fn move_with<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channels: &[String], to: &To) {
-    if matches!(to, To::Section(id) if id.starts_with(PENDING)) {
-        return;
-    }
-    let moved = place_all(&mut ctx.model.lock().unwrap(), channels, to);
+/// [`Command::MoveToSection`] and [`Command::MoveHome`]: shown at once, sent in its turn.
+fn move_with<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    mut m: MutexGuard<Model>,
+    channels: &[String],
+    to: &To,
+    verb: &'static str,
+) {
+    let moved = place_all(&mut m, channels, to);
     if moved.is_empty() {
         return;
     }
+    let turn = turn(ctx);
+    drop(m);
     persist(ctx);
     ctx.publish();
-    let ctx = ctx.clone();
-    // Any move can take a channel into or out of the stars.
-    let write = ctx.rereads.stars.write();
-    tokio::spawn(async move {
-        let _write = write;
-        send_moves(&ctx, moved).await;
-    });
+    let task = ctx.clone();
+    turn.run(ctx, async move { send_moves(&task, moved, verb).await });
 }
 
-/// [`Command::SetStarred`]: into the `stars` section, or out of it home (D5). One call each:
-/// those Slack refuses go back, in one toast.
+/// [`Command::SetStarred`]: into the `stars` section, or out of it home (D5).
 fn set_starred<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channels: &[String], starred: bool) {
-    let moved = {
-        let mut m = ctx.model.lock().unwrap();
-        let list = m.layout.sections.as_deref();
-        let Some(stars) = list.and_then(|l| builtin(l, STARS)).map(str::to_owned) else {
-            return;
-        };
-        if starred {
-            place_all(&mut m, channels, &To::Section(stars))
-        } else {
-            let shown = |id: &&String| {
-                let Some(c) = m.convs.iter().find(|c| c.id == **id) else {
-                    return false;
-                };
-                list.and_then(|l| shown_in(l, c, false)).as_ref() == Some(&stars)
-            };
-            let channels: Vec<String> = channels.iter().filter(shown).cloned().collect();
-            place_all(&mut m, &channels, &To::Home)
-        }
-    };
-    if moved.is_empty() {
+    let m = ctx.model.lock().unwrap();
+    let list = m.layout.sections.as_deref().unwrap_or_default();
+    let Some(stars) = builtin(list, STARS).map(str::to_owned) else {
         return;
+    };
+    if starred {
+        return move_with(ctx, m, channels, &To::Section(stars), STAR);
     }
-    persist(ctx);
-    ctx.publish();
-    let ctx = ctx.clone();
-    let write = ctx.rereads.stars.write();
-    tokio::spawn(async move {
-        let _write = write;
-        let mut error = None;
-        let (done, refused) = send_stars(&ctx, moved, starred, &mut error).await;
-        landed(&mut ctx.model.lock().unwrap(), &done);
-        if let Some(e) = error {
-            let verb = if starred { "star" } else { "unstar" };
-            let text = format!("Couldn't {verb} {}. Try again.", labels(&refused));
-            failed(&ctx, e, &text, |m| undo(m, &refused));
-        }
-    });
+    let shown = |id: &&String| shown_in(list, id).as_ref() == Some(&stars);
+    let channels: Vec<String> = channels.iter().filter(shown).cloned().collect();
+    move_with(ctx, m, &channels, &To::Home, "unstar");
 }
 
 fn signed_out(e: &Option<slack_api::Error>) -> bool {
     matches!(e, Some(slack_api::Error::InvalidAuth))
 }
 
-/// Stars or unstars each; returns those Slack took and those it refused, with its last `error`.
-async fn send_stars<S: SlackSource + 'static>(
+/// Stars or unstars `channel`; one that is so already is done.
+async fn set_star<S: SlackSource>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    starred: bool,
+) -> slack_api::Result<()> {
+    let done = ["not_starred", "already_starred"][usize::from(starred)];
+    match ctx.source.set_star(channel, starred).await {
+        Err(slack_api::Error::Slack { code }) if code == done => Ok(()),
+        r => r,
+    }
+}
+
+/// Sends moves made in the model, worked out from where Slack has each now: the stars that go
+/// on or come off, one call each (`bulkUpdate` is not known to), then one `bulkUpdate` for what
+/// goes into or out of another section. What Slack refuses goes back, in one toast.
+async fn send_moves<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     moved: Vec<Moved>,
-    starred: bool,
-    error: &mut Option<slack_api::Error>,
-) -> (Vec<Moved>, Vec<Moved>) {
-    let (mut done, mut refused) = (Vec::new(), Vec::new());
-    for m in moved {
-        // Signed out: the rest would fail the same way.
-        if !signed_out(error) {
-            match ctx.source.set_star(&m.channel, starred).await {
-                Ok(()) => {
-                    done.push(m);
-                    continue;
-                }
-                Err(e) => *error = Some(e),
-            }
-        }
-        refused.push(m);
-    }
-    (done, refused)
-}
-
-/// Sends moves made in the model: the stars that come off, one call each, then one `bulkUpdate`
-/// for what goes into or out of another section. What Slack refuses goes back, in one toast.
-async fn send_moves<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, moved: Vec<Moved>) {
+    verb: &'static str,
+) {
+    let star = verb == STAR;
     let mut error = None;
-    let (leaving, mut going): (Vec<_>, Vec<_>) = moved.into_iter().partition(|m| m.unstar);
-    let (unstarred, mut refused) = send_stars(ctx, leaving, false, &mut error).await;
-    going.extend(unstarred);
-    // In the order they were moved.
-    going.sort_by_key(|m| m.seq);
-    let (bulk, done): (Vec<_>, Vec<_>) = going.into_iter().partition(Moved::bulk);
-    landed(&mut ctx.model.lock().unwrap(), &done);
-    let sent = if signed_out(&error) {
-        false
-    } else {
+    let (mut refused, mut bulk) = (Vec::new(), Vec::new());
+    for x in moved {
+        // Signed out: the rest would fail the same way.
+        if signed_out(&error) {
+            refused.push(x);
+            continue;
+        }
+        let (stars, starred) = {
+            let m = ctx.model.lock().unwrap();
+            let list = m.layout.sections.as_deref().unwrap_or_default();
+            let stars = builtin(list, STARS).map(str::to_owned);
+            let starred = stars.as_ref().is_some_and(|s| x.held(&m).contains(s));
+            (stars, starred)
+        };
+        let unstar = starred && x.to != stars;
+        if (unstar || (star && !starred))
+            && let Err(e) = set_star(ctx, &x.channel, star).await
+        {
+            error = Some(e);
+            refused.push(x);
+            continue;
+        }
+        let mut m = ctx.model.lock().unwrap();
+        if unstar && let Some(h) = m.held.get_mut(&x.channel) {
+            h.sections.retain(|s| Some(s) != stars.as_ref());
+        }
+        if star || x.there(&m) {
+            x.landed(&mut m);
+        } else {
+            bulk.push((x, unstar));
+        }
+    }
+    if !bulk.is_empty() && !signed_out(&error) {
         match send_bulk(ctx, &bulk).await {
-            Ok(()) => true,
-            Err(e) => {
-                error = Some(e);
-                false
+            Ok(()) => {
+                let mut m = ctx.model.lock().unwrap();
+                bulk.drain(..).for_each(|(x, _)| x.landed(&mut m));
             }
+            Err(e) => error = Some(e),
         }
-    };
-    if sent {
-        landed(&mut ctx.model.lock().unwrap(), &bulk);
-    } else {
-        for m in bulk.iter().filter(|m| m.unstar) {
-            star_again(ctx, m, signed_out(&error)).await;
+    }
+    for (x, unstarred) in bulk {
+        if unstarred && !signed_out(&error) {
+            star_again(ctx, &x.channel).await;
         }
-        refused.extend(bulk);
+        refused.push(x);
     }
     if let Some(e) = error {
-        let text = format!("Couldn't move {}. Try again.", labels(&refused));
-        failed(ctx, e, &text, |m| undo(m, &refused));
+        let text = format!("Couldn't {verb} {}. Try again.", labels(&refused));
+        failed(ctx, e, &text, |m| {
+            for x in &refused {
+                settle(m, &x.channel);
+            }
+        });
     }
 }
 
-/// `x` lost its star, then its move was refused: the star goes back on. One that moved on since
-/// stays without, and one that cannot get it back is not shown as starred.
-async fn star_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, x: &Moved, signed_out: bool) {
-    let moved_on = {
-        let m = ctx.model.lock().unwrap();
-        let mut later = m.flights.iter().filter(|f| f.channel == x.channel);
-        later.any(|f| f.seq > x.seq)
-    };
-    if !moved_on && !signed_out && ctx.source.set_star(&x.channel, true).await.is_ok() {
+/// `channel` lost its star, then its move was refused: the star goes back on, unless it moved
+/// on since. One that cannot get it back is not shown as starred.
+async fn star_again<S: SlackSource>(ctx: &Ctx<S>, channel: &str) {
+    let moves = ctx.model.lock().unwrap().held.get(channel).map(|h| h.moves);
+    if moves != Some(1) || set_star(ctx, channel, true).await.is_err() {
         return;
     }
-    let mut m = ctx.model.lock().unwrap();
-    if let Some(f) = m.flights.iter_mut().find(|f| f.seq == x.seq) {
-        f.before = x.before.clone();
+    let m = &mut *ctx.model.lock().unwrap();
+    let list = m.layout.sections.as_deref().unwrap_or_default();
+    if let (Some(h), Some(stars)) = (m.held.get_mut(channel), builtin(list, STARS)) {
+        h.sections.push(stars.to_owned());
     }
 }
 
-async fn send_bulk<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    moved: &[Moved],
-) -> slack_api::Result<()> {
+async fn send_bulk<S: SlackSource>(ctx: &Ctx<S>, moved: &[(Moved, bool)]) -> slack_api::Result<()> {
     let mut insert: Vec<(String, Vec<String>)> = Vec::new();
     let mut remove = insert.clone();
     let add = |side: &mut Vec<(String, Vec<String>)>, section: &String, channel: &String| match side
@@ -340,12 +294,20 @@ async fn send_bulk<S: SlackSource + 'static>(
         Some((_, channels)) => channels.push(channel.clone()),
         None => side.push((section.clone(), vec![channel.clone()])),
     };
-    for m in moved {
-        if let Some(to) = &m.to {
-            add(&mut insert, to, &m.channel);
-        }
-        for from in m.sources() {
-            add(&mut remove, from, &m.channel);
+    {
+        let m = ctx.model.lock().unwrap();
+        for (x, _) in moved {
+            if let Some(to) = &x.to {
+                add(&mut insert, to, &x.channel);
+            }
+            // Out of every section that lists it, else out of the built-in one.
+            let mut from = x.held(&m);
+            if from.is_empty() {
+                from = x.home.as_slice();
+            }
+            for from in from.iter().filter(|s| Some(*s) != x.to.as_ref()) {
+                add(&mut remove, from, &x.channel);
+            }
         }
     }
     if insert.is_empty() && remove.is_empty() {
@@ -372,7 +334,7 @@ fn create<S: SlackSource + 'static>(
         return;
     }
     let pending = format!("{PENDING}{}", NEXT_PENDING.fetch_add(1, Ordering::Relaxed));
-    let mut moved = {
+    let (mut moved, turn) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(list) = m.layout.sections.as_mut() else {
             return;
@@ -387,21 +349,21 @@ fn create<S: SlackSource + 'static>(
             channel_ids: Vec::new(),
         };
         insert_section(list, rec, before.as_deref());
-        place_all(&mut m, channels, &To::Section(pending.clone()))
+        let moved = place_all(&mut m, channels, &To::Section(pending.clone()));
+        (moved, turn(ctx))
     };
     persist(ctx);
     ctx.publish();
-    let ctx = ctx.clone();
-    let write = (!moved.is_empty()).then(|| ctx.rereads.stars.write());
-    tokio::spawn(async move {
-        let _write = write;
+    let task = ctx.clone();
+    turn.run(ctx, async move {
+        let ctx = task;
         let id = match ctx.source.create_section(&name, &emoji).await {
             Ok(id) => id,
             Err(e) => {
                 let text = "Couldn't create the section. Try again.";
                 section_layout::forget(&ctx, &pending);
                 return failed(&ctx, e, text, |m| {
-                    undo(m, &moved);
+                    moved.iter().for_each(|x| settle(m, &x.channel));
                     if let Some(list) = m.layout.sections.as_mut() {
                         remove_section(list, &pending);
                     }
@@ -412,17 +374,15 @@ fn create<S: SlackSource + 'static>(
             let mut m = ctx.model.lock().unwrap();
             if let Some(list) = m.layout.sections.as_mut() {
                 settle_pending(list, &pending, &id);
-                // What moved on meanwhile is not taken back.
-                let here = |c: &Moved| listing(list, &c.channel) == [id.clone()];
-                let (stay, gone): (Vec<_>, Vec<_>) = moved.into_iter().partition(here);
-                moved = stay;
-                undo(&mut m, &gone);
             }
-            for f in &mut m.flights {
-                let ids = f.before.iter_mut().chain(&mut f.after);
-                ids.filter(|s| **s == pending)
-                    .for_each(|s| s.clone_from(&id));
-            }
+            // What moved on meanwhile stays where Slack has it, for its next move.
+            moved.retain(|x| {
+                let here = m.held.get(&x.channel).is_some_and(|h| h.moves == 1);
+                if !here {
+                    settle(&mut m, &x.channel);
+                }
+                here
+            });
             section_layout::follow(&mut m, &pending, &id);
             sidebar_filter::follow(&mut m, &pending, &id)
         };
@@ -435,14 +395,14 @@ fn create<S: SlackSource + 'static>(
         for c in &mut moved {
             c.to = Some(id.clone());
         }
-        send_moves(&ctx, moved).await;
+        send_moves(&ctx, moved, "move").await;
     });
 }
 
 /// [`Command::RenameSection`]: custom sections only.
 fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, emoji: &str) {
     let new = (name.trim().to_owned(), bare(emoji));
-    let old = {
+    let (old, turn) = {
         let mut m = ctx.model.lock().unwrap();
         let Some(list) = m.layout.sections.as_mut().filter(|l| custom(l, &id)) else {
             return;
@@ -453,12 +413,13 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
             return;
         }
         (s.name, s.emoji) = new.clone();
-        old
+        (old, turn(ctx))
     };
     persist(ctx);
     ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
+    let task = ctx.clone();
+    turn.run(ctx, async move {
+        let ctx = task;
         let Err(e) = ctx.source.rename_section(&id, &new.0, &new.1).await else {
             return;
         };
@@ -475,19 +436,36 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
 /// [`Command::DeleteSection`]: custom sections only; its channels return to the built-in
 /// sections. Its place and sort go once Slack agreed.
 fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
-    let removed = {
-        let mut m = ctx.model.lock().unwrap();
+    let (mut removed, turn) = {
+        let m = &mut *ctx.model.lock().unwrap();
         let Some(list) = m.layout.sections.as_mut().filter(|l| custom(l, &id)) else {
             return;
         };
-        take_section(list, &id).expect("custom")
+        for c in list
+            .iter()
+            .filter(|s| s.id == id)
+            .flat_map(|s| &s.channel_ids)
+        {
+            hold(&mut m.held, list, c);
+        }
+        (take_section(list, &id).expect("custom"), turn(ctx))
     };
+    // They go back to where Slack has them by then.
+    let channels = std::mem::take(&mut removed.rec.channel_ids);
     persist(ctx);
     ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
+    let task = ctx.clone();
+    turn.run(ctx, async move {
+        let ctx = task;
         let Err(e) = ctx.source.delete_section(&id).await else {
-            return section_layout::forget(&ctx, &id);
+            {
+                let mut m = ctx.model.lock().unwrap();
+                section_gone(&mut m.held, &id);
+                channels.iter().for_each(|c| settle(&mut m, c));
+            }
+            section_layout::forget(&ctx, &id);
+            persist(&ctx);
+            return ctx.publish();
         };
         failed(&ctx, e, "Couldn't delete the section. Try again.", |m| {
             if let Some(list) = m.layout.sections.as_mut()
@@ -495,6 +473,7 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             {
                 put_back(list, removed);
             }
+            channels.iter().for_each(|c| settle(m, c));
         });
     });
 }

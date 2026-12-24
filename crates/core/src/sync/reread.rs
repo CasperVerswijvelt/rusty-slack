@@ -35,6 +35,8 @@ pub(super) enum Outcome {
 pub(crate) struct Rereads {
     pub stars: Arc<Reread>,
     pub saved: Arc<Reread>,
+    /// The section list: read by the syncs, again when one crossed a write.
+    pub sections: Arc<Reread>,
     /// The first connect came: launch reads both lists itself.
     connected: AtomicBool,
 }

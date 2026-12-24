@@ -168,8 +168,8 @@ pub(crate) struct Model {
     pub closed: crate::sync::ClosedDms,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
-    /// Moves between sections Slack has not answered yet.
-    pub flights: Vec<crate::sync::Flight>,
+    /// Where Slack has the conversations whose moves it has not answered yet.
+    pub held: crate::sync::HeldMap,
     /// What the layout's filters come from.
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.

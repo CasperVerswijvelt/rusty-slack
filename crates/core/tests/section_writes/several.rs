@@ -241,13 +241,15 @@ async fn a_new_section_takes_only_the_conversations_still_in_it() {
     r.settle().await;
     let v = r.core.view();
     assert_eq!(places(&v, &["C1", "C2", "C3"]), ["LNEW", "LNEW", "LPR"]);
-    assert_eq!(
-        r.calls().last(),
-        Some(&Call::Move {
-            insert: pairs(&[("LNEW", &["C1", "C2"])]),
-            remove: pairs(&[("LCH", &["C1"]), ("LPR", &["C2"])]),
-        })
-    );
+    let into = Call::Move {
+        insert: pairs(&[("LNEW", &["C1", "C2"])]),
+        remove: pairs(&[("LCH", &["C1"]), ("LPR", &["C2"])]),
+    };
+    let on = Call::Move {
+        insert: pairs(&[("LPR", &["C3"])]),
+        remove: pairs(&[("LCH", &["C3"])]),
+    };
+    assert_eq!(r.calls()[2..], [into, on]);
 }
 
 #[tokio::test(start_paused = true)]

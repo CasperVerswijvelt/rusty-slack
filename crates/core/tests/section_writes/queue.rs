@@ -1,0 +1,280 @@
+//! Section writes go to Slack one after another, each worked out from what Slack holds when it
+//! is sent, and no older section list goes over them.
+
+use super::*;
+
+fn ids(channels: &[&str]) -> Vec<String> {
+    channels.iter().map(|c| c.to_string()).collect()
+}
+
+fn move_to(channels: &[&str], section: &str) -> Command {
+    Command::MoveToSection {
+        channels: ids(channels),
+        section: section.into(),
+    }
+}
+
+fn star(channels: &[&str], starred: bool) -> Command {
+    Command::SetStarred {
+        channels: ids(channels),
+        starred,
+    }
+}
+
+fn moved(insert: &[(&str, &[&str])], remove: &[(&str, &[&str])]) -> Call {
+    Call::Move {
+        insert: pairs(insert),
+        remove: pairs(remove),
+    }
+}
+
+fn starred(c: &str, on: bool) -> Call {
+    Call::Star(c.into(), on)
+}
+
+/// Projects lists C2; Team and Later are empty. Every write waits for a permit.
+fn gated() -> (Fake, UnboundedSender<GatewayEvent>, Arc<Semaphore>) {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    f.sections[2].channel_ids.clear();
+    let gate = Arc::new(Semaphore::new(0));
+    f.gate = Some(gate.clone());
+    (f, gw, gate)
+}
+
+fn place_of(r: &Run, id: &str) -> String {
+    section_of(&r.core.view(), id).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unstar_during_a_bulk_star_comes_after_it() {
+    let (f, gw, gate) = gated();
+    let r = start(f, gw).await;
+    r.send(star(&["C2", "C3"], true));
+    r.settle().await;
+    r.send(star(&["C3"], false));
+    r.settle().await;
+    assert_eq!(place_of(&r, "C3"), "LCH", "shown at once");
+    assert_eq!(r.calls(), [starred("C2", true)]);
+    gate.add_permits(3);
+    r.settle().await;
+    let sent = [
+        starred("C2", true),
+        starred("C3", true),
+        starred("C3", false),
+    ];
+    assert_eq!(r.calls(), sent);
+    assert_eq!(place_of(&r, "C3"), "LCH");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_move_waits_for_every_call_of_the_first() {
+    let (f, gw, gate) = gated();
+    let r = start(f, gw).await;
+    r.send(move_to(&["C1"], "LPR"));
+    r.send(Command::MoveHome {
+        channels: ids(&["C1"]),
+    });
+    r.settle().await;
+    assert_eq!(place_of(&r, "C1"), "LCH", "shown at once");
+    gate.add_permits(5);
+    r.settle().await;
+    let sent = [
+        starred("C1", false),
+        moved(&[("LPR", &["C1"])], &[("LCH", &["C1"])]),
+        moved(&[("LCH", &["C1"])], &[("LPR", &["C1"])]),
+    ];
+    assert_eq!(r.calls(), sent);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_refused_move_the_next_leaves_where_slack_has_it() {
+    let (f, gw, gate) = gated();
+    let fail = f.fail.clone();
+    fail.store(true, Ordering::SeqCst);
+    let r = start(f, gw).await;
+    r.send(move_to(&["C2"], "LTM"));
+    r.send(move_to(&["C2"], "LLA"));
+    r.settle().await;
+    gate.add_permits(1);
+    r.until(|v| v.toast.is_some()).await;
+    r.settle().await;
+    fail.store(false, Ordering::SeqCst);
+    gate.add_permits(1);
+    r.settle().await;
+    let from = |to| moved(&[(to, &["C2"])], &[("LPR", &["C2"])]);
+    assert_eq!(r.calls(), [from("LTM"), from("LLA")]);
+    assert_eq!(place_of(&r, "C2"), "LLA");
+}
+
+/// A refused star, then its unstar: Slack has no star to take off, but still lists it.
+#[tokio::test(start_paused = true)]
+async fn an_unstar_after_a_refused_star_takes_no_star_off() {
+    let (mut f, gw, gate) = gated();
+    f.fail_star = Some("C2".into());
+    let r = start(f, gw).await;
+    r.send(star(&["C2"], true));
+    r.send(star(&["C2"], false));
+    gate.add_permits(5);
+    r.settle().await;
+    let home = moved(&[("LCH", &["C2"])], &[("LPR", &["C2"])]);
+    assert_eq!(r.calls(), [starred("C2", true), home]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_moved_on_from_a_section_being_made_leaves_its_old_one() {
+    let (f, gw, gate) = gated();
+    let r = start(f, gw).await;
+    r.send(Command::CreateSection {
+        name: "New".into(),
+        emoji: String::new(),
+        channels: ids(&["C1", "C2"]),
+    });
+    r.until(|v| titles(v).contains(&"New")).await;
+    r.send(move_to(&["C1", "C2"], "LTM"));
+    r.settle().await;
+    gate.add_permits(5);
+    r.settle().await;
+    let sent = [
+        Call::Create("New".into(), String::new()),
+        starred("C1", false),
+        moved(
+            &[("LTM", &["C1", "C2"])],
+            &[("LCH", &["C1"]), ("LPR", &["C2"])],
+        ),
+    ];
+    assert_eq!(r.calls(), sent);
+    assert_eq!([place_of(&r, "C1"), place_of(&r, "C2")], ["LTM", "LTM"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_delete_leaves_what_moved_on_in_its_new_section() {
+    let (f, gw, gate) = gated();
+    let fail = f.fail.clone();
+    fail.store(true, Ordering::SeqCst);
+    let r = start(f, gw).await;
+    r.send(Command::DeleteSection { id: "LPR".into() });
+    r.send(move_to(&["C2"], "LTM"));
+    r.settle().await;
+    gate.add_permits(1);
+    r.until(|v| v.toast.is_some()).await;
+    r.settle().await;
+    assert_eq!(place_of(&r, "C2"), "LTM");
+    fail.store(false, Ordering::SeqCst);
+    gate.add_permits(1);
+    r.settle().await;
+    let out = moved(&[("LTM", &["C2"])], &[("LPR", &["C2"])]);
+    assert_eq!(r.calls(), [Call::Delete("LPR".into()), out]);
+    assert_eq!(place_of(&r, "C2"), "LTM");
+}
+
+/// Into a section, that section deleted, and the move refused: back where Slack has it.
+#[tokio::test(start_paused = true)]
+async fn a_refused_move_into_a_deleted_section_goes_back() {
+    let (f, gw, gate) = gated();
+    let fail = f.fail.clone();
+    fail.store(true, Ordering::SeqCst);
+    let r = start(f, gw).await;
+    r.send(move_to(&["C2"], "LTM"));
+    r.send(Command::DeleteSection { id: "LTM".into() });
+    r.settle().await;
+    gate.add_permits(1);
+    r.until(|v| v.toast.is_some()).await;
+    r.settle().await;
+    fail.store(false, Ordering::SeqCst);
+    gate.add_permits(1);
+    r.settle().await;
+    assert_eq!(place_of(&r, "C2"), "LPR");
+}
+
+/// The first move's event comes while the second waits.
+#[tokio::test(start_paused = true)]
+async fn an_event_does_not_undo_a_move_on_its_way() {
+    let (f, gw, gate) = gated();
+    let r = start(f, gw).await;
+    r.send(move_to(&["C2"], "LTM"));
+    r.send(move_to(&["C2"], "LLA"));
+    gate.add_permits(1);
+    r.settle().await;
+    r.event(Event::SectionChannelsUpserted {
+        section: "LTM".into(),
+        channels: ids(&["C2"]),
+    });
+    r.settle().await;
+    assert_eq!(place_of(&r, "C2"), "LLA");
+    gate.add_permits(1);
+    r.settle().await;
+    let last = moved(&[("LLA", &["C2"])], &[("LTM", &["C2"])]);
+    assert_eq!(r.calls().last(), Some(&last));
+    assert_eq!(place_of(&r, "C2"), "LLA");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_star_already_as_asked_is_no_failure() {
+    let (mut f, gw) = fake();
+    f.fail_star = Some("C1".into());
+    f.fail_star_code = "not_starred";
+    let r = start(f, gw).await;
+    r.send(move_to(&["C1"], "LPR"));
+    r.settle().await;
+    assert_eq!(place_of(&r, "C1"), "LPR");
+    assert_eq!(r.calls().len(), 2);
+    assert_eq!(r.core.view().toast, None);
+
+    let (mut f, gw) = fake();
+    f.fail_star = Some("C3".into());
+    f.fail_star_code = "already_starred";
+    let r = start(f, gw).await;
+    r.send(star(&["C3"], true));
+    r.settle().await;
+    assert_eq!(place_of(&r, "C3"), "LST");
+    assert_eq!(r.core.view().toast, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sign_out_drops_the_writes_that_wait() {
+    let (f, gw, gate) = gated();
+    let r = start(f, gw).await;
+    r.send(move_to(&["C2"], "LTM"));
+    r.send(move_to(&["C2"], "LLA"));
+    r.settle().await;
+    r.send(Command::SignOut);
+    r.settle().await;
+    gate.add_permits(5);
+    r.settle().await;
+    assert_eq!(r.calls().len(), 1);
+}
+
+/// A list asked for before a write and answered after it is old: it is read again.
+#[tokio::test(start_paused = true)]
+async fn an_older_section_list_does_not_undo_a_write() {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    let mut list = f.sections.clone();
+    let (later, sections_gate) = (f.later_sections.clone(), f.sections_gate.clone());
+    let r = start(f, gw).await;
+    let gate = Arc::new(Semaphore::new(0));
+    *sections_gate.lock().unwrap() = Some(gate.clone());
+    r.send(Command::Refresh);
+    r.settle().await;
+    r.send(Command::RenameSection {
+        id: "LPR".into(),
+        name: "Ops".into(),
+        emoji: "fire".into(),
+    });
+    r.send(Command::DeleteSection { id: "LLA".into() });
+    r.settle().await;
+    // What Slack has now, with a section another client made.
+    list[1].name = "Ops".into();
+    list[2].next_id = Some("LCH".into());
+    list[3] = api_sec("LX", "Extra", ApiSectionKind::Standard, None, &[]);
+    *later.lock().unwrap() = Some(list);
+    gate.add_permits(1);
+    r.settle().await;
+    let now = ["Starred", "Ops", "Team", "Channels"];
+    assert_eq!(titles(&r.core.view()), now, "the old answer");
+    gate.add_permits(1);
+    let v = r.until(|v| titles(v).contains(&"Extra")).await;
+    assert_eq!(titles(&v)[..3], now[..3]);
+    assert!(!titles(&v).contains(&"Later"));
+}

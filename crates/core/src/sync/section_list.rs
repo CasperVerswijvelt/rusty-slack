@@ -1,56 +1,32 @@
 //! The section list: pure edits, shared by the commands (`section_writes`), the sync
 //! (`sections`) and the section events (`realtime_sections`).
 
-use crate::view_sidebar::list_order;
-use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
+use crate::view_sidebar::{SectionKind, list_order};
+use slack_store::SectionRecord;
 
 /// Wire types of the sections commands treat specially.
 pub(super) const STARS: &str = "stars";
 pub(super) const CUSTOM: &str = "standard";
 pub(super) const CHANNELS: &str = "channels";
-const DIRECT_MESSAGES: &str = "direct_messages";
-const RECENT_APPS: &str = "recent_apps";
 /// Id prefix of a section being created, until Slack gives its id. Slack's ids start with `L`.
 pub(crate) const PENDING: &str = "pending:";
 
-/// A conversation's move Slack has not answered yet, in the order they were made.
-#[derive(Debug)]
-pub(crate) struct Flight {
-    pub seq: u64,
-    pub channel: String,
-    /// The sections that listed it: where it goes when Slack refuses.
-    pub before: Vec<String>,
-    /// Where the move lists it.
-    pub after: Vec<String>,
-}
-
-/// Slack's own section for what is in no other, `None` when the list lacks it: the sidebar then
-/// adds one. `bot` is a direct message with a bot or app.
-pub(super) fn home(list: &[SectionRecord], c: &ConversationRecord, bot: bool) -> Option<String> {
-    let kind = match c.kind {
-        ConversationKind::Channel => CHANNELS,
-        _ if bot => RECENT_APPS,
-        _ => DIRECT_MESSAGES,
-    };
-    builtin(list, kind).map(str::to_owned)
+/// Slack's own section of `kind`, `None` when the list lacks it: the sidebar then adds one.
+pub(super) fn home(list: &[SectionRecord], kind: SectionKind) -> Option<String> {
+    let is = |s: &&SectionRecord| SectionKind::from_wire(&s.kind) == kind;
+    list.iter().find(is).map(|s| s.id.clone())
 }
 
 pub(super) fn builtin<'a>(list: &'a [SectionRecord], kind: &str) -> Option<&'a str> {
     list.iter().find(|s| s.kind == kind).map(|s| s.id.as_str())
 }
 
-/// The section `c` shows in, as [`crate::view_sidebar::sidebar`] places it: the first in
-/// Slack's order that lists it, else its [`home`].
-pub(super) fn shown_in(
-    list: &[SectionRecord],
-    c: &ConversationRecord,
-    bot: bool,
-) -> Option<String> {
-    list_order(list)
-        .into_iter()
-        .find(|s| s.channel_ids.contains(&c.id))
-        .map(|s| s.id.clone())
-        .or_else(|| home(list, c, bot))
+/// The section that lists `channel` and shows it, as [`crate::view_sidebar::sidebar`] places
+/// it: the first in Slack's order.
+pub(super) fn shown_in(list: &[SectionRecord], channel: &str) -> Option<String> {
+    let lists = |s: &&SectionRecord| s.channel_ids.iter().any(|c| c == channel);
+    let all = list_order(list).into_iter();
+    all.filter(lists).map(|s| s.id.clone()).next()
 }
 
 /// The conversations the `stars` section lists, sorted.
@@ -92,7 +68,7 @@ pub(super) fn restore(list: &mut [SectionRecord], channel: &str, ids: &[String])
 /// A removed section: where it was, so a failed delete can put it back.
 pub(super) struct Removed {
     index: usize,
-    rec: SectionRecord,
+    pub rec: SectionRecord,
     /// The section that pointed to it.
     prev: Option<String>,
 }

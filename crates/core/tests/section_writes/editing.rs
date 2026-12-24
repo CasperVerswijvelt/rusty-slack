@@ -80,6 +80,7 @@ async fn sync_keeps_pending_section() {
     let (mut f, gw) = fake();
     let gate = Arc::new(Semaphore::new(0));
     f.gate = Some(gate.clone());
+    let (mut list, later) = (f.sections.clone(), f.later_sections.clone());
     let r = start(f, gw).await;
     r.send(Command::CreateSection {
         name: "Later".into(),
@@ -92,9 +93,22 @@ async fn sync_keeps_pending_section() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     let v = r.core.view();
     assert_eq!(titles(&v), ["Starred", "Projects", "Later"]);
+    // The list read again once the create is through has it.
+    let made = api_sec(
+        "LNEW",
+        "Later",
+        ApiSectionKind::Standard,
+        Some("LCH"),
+        &["C3"],
+    );
+    list[1].next_id = Some("LNEW".into());
+    list.insert(2, made);
+    *later.lock().unwrap() = Some(list);
     gate.add_permits(2);
-    r.until(|v| section_of(v, "C3").as_deref() == Some("LNEW"))
-        .await;
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(section_of(&v, "C3").as_deref(), Some("LNEW"));
+    assert_eq!(titles(&v), ["Starred", "Projects", "Later"]);
 }
 
 #[tokio::test(start_paused = true)]

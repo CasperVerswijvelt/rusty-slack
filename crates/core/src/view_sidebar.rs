@@ -227,18 +227,16 @@ pub fn sidebar(
     out
 }
 
-/// The built-in section `c` is in when no other lists it.
+/// The built-in section `c` is in when no other lists it: Apps for a direct message with a
+/// bot or app.
 fn home(c: &ConversationRecord, names: &impl NameLookup) -> SectionKind {
     match c.kind {
         ConversationKind::Channel => SectionKind::Channels,
-        _ if is_bot_dm(c, names) => SectionKind::Apps,
+        ConversationKind::Im if c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p)) => {
+            SectionKind::Apps
+        }
         _ => SectionKind::DirectMessages,
     }
-}
-
-/// Whether `c` is a direct message with a bot or app.
-pub(crate) fn is_bot_dm(c: &ConversationRecord, names: &impl NameLookup) -> bool {
-    c.kind == ConversationKind::Im && c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p))
 }
 
 fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> SidebarSection {

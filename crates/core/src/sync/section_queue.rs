@@ -1,0 +1,110 @@
+//! Section writes go to Slack one after another, in the order given, while the sidebar shows
+//! them at once. Until a conversation's last move is answered, [`Held`] keeps where Slack has it.
+
+use super::Ctx;
+use super::reread::Write;
+use super::section_list::{listing, restore};
+use crate::model::Model;
+use crate::source::SlackSource;
+use slack_store::SectionRecord;
+use std::collections::HashMap;
+use tokio::sync::oneshot;
+
+/// Where Slack has a conversation that moved here.
+#[derive(Debug)]
+pub(crate) struct Held {
+    /// The sections that list it at Slack.
+    pub sections: Vec<String>,
+    /// Its moves Slack has not answered, a delete of its section too.
+    pub moves: usize,
+}
+
+pub(crate) type HeldMap = HashMap<String, Held>;
+
+/// `channel` is about to move in `list`.
+pub(super) fn hold(held: &mut HeldMap, list: &[SectionRecord], channel: &str) {
+    let new = || Held {
+        sections: listing(list, channel),
+        moves: 0,
+    };
+    held.entry(channel.to_owned()).or_insert_with(new).moves += 1;
+}
+
+/// A move of `channel` is answered. After the last one the sidebar shows what Slack has.
+pub(super) fn settle(m: &mut Model, channel: &str) {
+    let Some(h) = m.held.get_mut(channel) else {
+        return;
+    };
+    h.moves -= 1;
+    if h.moves == 0
+        && let Some(h) = m.held.remove(channel)
+        && let Some(list) = m.layout.sections.as_mut()
+    {
+        restore(list, channel, &h.sections);
+    }
+}
+
+/// Slack says `section` lists `channel`. True when a move of it is on its way: the sidebar
+/// keeps that. The event can be an older one, so nothing is taken out of what Slack holds.
+pub(crate) fn heard(held: &mut HeldMap, channel: &str, section: &str) -> bool {
+    let Some(h) = held.get_mut(channel) else {
+        return false;
+    };
+    if !h.sections.iter().any(|s| s == section) {
+        h.sections.push(section.to_owned());
+    }
+    true
+}
+
+/// Slack has no section `id` any more.
+pub(crate) fn section_gone(held: &mut HeldMap, id: &str) {
+    for h in held.values_mut() {
+        h.sections.retain(|s| s != id);
+    }
+}
+
+/// A write's place in the queue, held until it ends however it ends. While one is held, no
+/// section or star list read before its end is applied.
+pub(super) struct Turn {
+    before: Option<oneshot::Receiver<()>>,
+    _done: oneshot::Sender<()>,
+    _writes: [Write; 2],
+}
+
+/// The next place. Taken under the model lock that shows the change, and always
+/// [`Turn::run`]: dropped unused it would let the next write pass those before it.
+pub(super) fn turn<S>(ctx: &Ctx<S>) -> Turn {
+    let (done, next) = oneshot::channel();
+    Turn {
+        before: ctx.section_queue.lock().unwrap().replace(next),
+        _done: done,
+        _writes: [ctx.rereads.stars.write(), ctx.rereads.sections.write()],
+    }
+}
+
+impl Turn {
+    /// Runs `write` once the writes before it ended. Sign-out drops it.
+    pub fn run<S: SlackSource + 'static>(
+        self,
+        ctx: &Ctx<S>,
+        write: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let mut stop = ctx.stop.subscribe();
+        tokio::spawn(async move {
+            // All of it, not only the field used below.
+            let mut turn = self;
+            let run = async {
+                if let Some(before) = turn.before.take() {
+                    // An error too: the one before is gone.
+                    let _ = before.await;
+                }
+                write.await;
+            };
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|s| *s) => {}
+                _ = run => {}
+            }
+        });
+    }
+}
