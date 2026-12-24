@@ -93,6 +93,27 @@ fn header_pin_button_opens_list_and_row_jumps() {
     assert!(!has_key(&rt, "pins-popover"));
 }
 
+/// The divider takes a whole point at 1x, not its 0.5: the popover's height has room for it, so
+/// its list does not scroll.
+#[test]
+fn the_pinned_list_fits_its_popover_at_every_scale() {
+    for scale in [1.0, 1.5, 2.0] {
+        let mut rt = open_general();
+        rt.set_viewport((1200.0, 800.0), scale);
+        rt.click("header-pins");
+        wait(&mut rt, "the pinned list", |s| {
+            s.view_state()
+                .pins
+                .as_ref()
+                .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+        });
+        settle(&mut rt);
+        settle(&mut rt);
+        let (_, max) = rt.scroll_max_f64("pins-list").expect("the list");
+        assert!(max < 0.01, "{scale}: {max}");
+    }
+}
+
 #[test]
 fn bookmark_chip_opens_link() {
     let mut rt = open_general();

@@ -137,6 +137,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .w_full()
         .grow(1.0)
         .key(list_key(root))
+        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Thread, r))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
         .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))

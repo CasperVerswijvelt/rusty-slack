@@ -203,10 +203,8 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
             .pb(SIDEBAR_RULE_GAP_BELOW)
             .px(SIDEBAR_RULE_INSET)
             .child(
-                col()
+                hairline(t.sidebar_text)
                     .w_full()
-                    .h(HAIRLINE)
-                    .fill(t.sidebar_text)
                     .opacity(SIDEBAR_RULE_OPACITY),
             ),
     );

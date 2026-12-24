@@ -120,18 +120,12 @@ fn settle_images(rt: &mut Runtime<State>) {
 }
 
 /// Ruling 16: #design (avatars on every message, an image every third) scrolls within 10% of the
-/// firehose, measured in the same run.
+/// firehose, measured in the same run. The two take turns and the best p95 of each counts: other
+/// work on the machine only ever slows a round down.
 #[test]
 #[ignore]
 fn design_bench() {
-    let mut rt = demo_runtime((1200.0, 800.0));
-    let firehose = scroll(
-        &mut rt,
-        "messages (#firehose)",
-        800.0,
-        400.0,
-        &[1.0, 1.0, -1.0, 1.0],
-    );
+    let mut plain = demo_runtime((1200.0, 800.0));
     let mut rt = demo_runtime((1200.0, 800.0));
     rt.click("CDEMODSN");
     for _ in 0..200 {
@@ -156,13 +150,15 @@ fn design_bench() {
         "{handles} images, {failed} failed"
     );
     assert!(rt.state.images_settled(), "every handle has its size");
-    let design = scroll(
-        &mut rt,
-        "messages (#design)",
-        800.0,
-        400.0,
-        &[1.0, 1.0, -1.0, 1.0],
-    );
+    // Each round ends where it began.
+    let flicks = [1.0, 1.0, -1.0, -1.0];
+    let (mut firehose, mut design) = (f64::MAX, f64::MAX);
+    for _ in 0..7 {
+        let p95 = scroll(&mut plain, "messages (#firehose)", 800.0, 400.0, &flicks);
+        firehose = firehose.min(p95);
+        let p95 = scroll(&mut rt, "messages (#design)", 800.0, 400.0, &flicks);
+        design = design.min(p95);
+    }
     println!("#design p95 {design:.2} ms, firehose p95 {firehose:.2} ms");
     assert!(
         design <= 1.10 * firehose,

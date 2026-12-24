@@ -6,7 +6,7 @@ use super::workspace_menu::{Press, menu_row, pressable};
 use super::{State, empty, icons, modal, switcher::fade_through, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, ScrollPos, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt,
-    el, icon, row, spacer, text, text_input,
+    icon, row, spacer, text, text_input,
 };
 use slack_core::shortcuts::{self, Action, Platform, Row, Section, WindowAction};
 
@@ -198,7 +198,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                 .child(title)
                 .child(find),
         )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(hairline(t.divider).w_full())
         .child(scroller);
     Some(modal::layer(
         "shortcuts-scrim",

@@ -86,7 +86,7 @@ pub(super) fn key(pane: Pane, ts: &str) -> String {
 
 /// Paint order of a chip row among the list's rows: over every message row and its hover
 /// toolbar, which reaches up into the chip. Only the chip itself takes the pointer.
-const CHIP_ORDER: i16 = 1;
+const CHIP_ORDER: i16 = super::message_row::HOVERED_ORDER + 1;
 
 /// The sticky row of a day: only its chip, centred. Its pointer events pass to the messages it
 /// covers while stuck.
@@ -135,7 +135,7 @@ pub(super) fn jump_row(
 /// above the message that opens the day, with a gap where the chip is. `lead` is where the line
 /// starts when that is past the gutter; the chip stays in the middle.
 pub(super) fn line(label: &str, lead: f32, t: &Theme) -> El {
-    let rule = || el().grow(1.0).h(HAIRLINE).fill(t.divider);
+    let rule = || hairline(t.divider).grow(1.0);
     // Both halves start at no width, so that they grow equal and the gap stays where the stuck
     // chip is. The room before the line is a child: padding would widen its half.
     let (left, right) = if lead > GUTTER {

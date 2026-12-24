@@ -126,7 +126,7 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
         .children(item.replies.iter().map(|m| messages::view_message(s, m, t)));
     col()
         .w_full()
-        .children((index > 0).then(|| el().w_full().h(HAIRLINE).fill(t.divider)))
+        .children((index > 0).then(|| hairline(t.divider).w_full()))
         .child(
             clickable(
                 card,
