@@ -1,0 +1,252 @@
+//! The join bar: a channel you are looking at without being in it, and joining it from there.
+
+use crate::sync_support::*;
+use slack_core::*;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use tokio::sync::Semaphore;
+
+const TS: &str = "1700000000.000100";
+
+/// `C9`, `#elsewhere`, outside the sidebar, with one message; `edit` changes what Slack says.
+fn elsewhere(edit: impl FnOnce(&mut slack_api::ConversationInfo)) -> Fake {
+    let mut f = fake(AuthResult::Ok);
+    let mut info = slack_api::ConversationInfo {
+        id: "C9".into(),
+        name: "elsewhere".into(),
+        ..blank_info()
+    };
+    edit(&mut info);
+    f.infos.insert("C9".into(), info);
+    f.full.insert("C9".into(), vec![api_msg(TS, "U1", "far")]);
+    f
+}
+
+fn visit(f: Fake) -> (Core, Receiver<()>) {
+    let (core, rx) = ready(f);
+    core.send(Command::OpenLinked {
+        channel: "C9".into(),
+        ts: None,
+        thread_ts: None,
+    });
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C9") && !v.messages.is_empty()
+    });
+    settle_quiet(&core, &rx);
+    (core, rx)
+}
+
+fn join(core: &Core) {
+    core.send(Command::JoinShown {
+        channel: "C9".into(),
+    });
+}
+
+fn listed(v: &ViewState) -> bool {
+    v.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .any(|r| r.id == "C9")
+}
+
+#[test]
+fn a_visited_channel_you_are_not_in_offers_to_join() {
+    let (core, rx) = visit(elsewhere(|_| {}));
+    let bar = core.view().join_bar.clone().expect("a join bar");
+    assert_eq!(
+        (
+            bar.channel.as_str(),
+            bar.name.as_str(),
+            bar.private,
+            bar.joining
+        ),
+        ("C9", "elsewhere", false, false)
+    );
+    assert_eq!(bar.button_label, "Join #elsewhere");
+    // A thread of it has the same bar.
+    core.send(Command::OpenThread {
+        channel: "C9".into(),
+        ts: TS.into(),
+    });
+    let v = wait_for(&core, &rx, |v| v.thread.is_some());
+    assert_eq!(v.thread.as_ref().unwrap().join_bar, Some(bar));
+}
+
+#[test]
+fn a_private_channel_says_so() {
+    let (core, _rx) = visit(elsewhere(|i| i.is_private = true));
+    assert!(core.view().join_bar.as_ref().is_some_and(|b| b.private));
+}
+
+#[test]
+fn no_bar_for_a_member_an_archived_channel_or_a_dm() {
+    for edit in [
+        (|i: &mut slack_api::ConversationInfo| i.is_member = Some(true)) as fn(&mut _),
+        |i| i.is_archived = true,
+        |i| i.is_im = true,
+        |i| i.is_member = None,
+    ] {
+        let (core, _rx) = visit(elsewhere(edit));
+        assert_eq!(core.view().join_bar, None);
+    }
+    // A channel of the sidebar, whatever its facts say.
+    let (core, rx) = visit(elsewhere(|_| {}));
+    core.send(Command::OpenChannel("C2".into()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    assert_eq!(v.join_bar, None);
+}
+
+#[test]
+fn membership_is_unknown_until_slack_answers() {
+    let mut f = elsewhere(|_| {});
+    f.infos.clear();
+    let (core, rx) = ready(f);
+    core.send(Command::JumpToMessage {
+        channel: "C9".into(),
+        ts: TS.into(),
+        thread_ts: None,
+    });
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+    settle_quiet(&core, &rx);
+    assert_eq!(core.view().join_bar, None);
+}
+
+#[test]
+fn a_jump_into_a_channel_you_are_not_in_offers_to_join() {
+    let (core, rx) = ready(elsewhere(|_| {}));
+    core.send(Command::JumpToMessage {
+        channel: "C9".into(),
+        ts: TS.into(),
+        thread_ts: None,
+    });
+    let v = wait_for(&core, &rx, |v| v.join_bar.is_some());
+    // Named as Slack names it, not by its id.
+    assert_eq!(v.join_bar.as_ref().unwrap().name, "elsewhere");
+    assert!(v.channel_title.contains("elsewhere"), "{}", v.channel_title);
+}
+
+fn jump_far(core: &Core) {
+    core.send(Command::JumpToMessage {
+        channel: "C9".into(),
+        ts: TS.into(),
+        thread_ts: None,
+    });
+}
+
+/// A jump to a conversation the sidebar lacks cannot know what it is until Slack says.
+#[test]
+fn a_jump_to_a_dm_or_group_dm_keeps_the_box() {
+    for edit in [
+        (|i: &mut slack_api::ConversationInfo| {
+            i.is_im = true;
+            i.user = Some("U1".into());
+            i.name = String::new();
+            i.is_member = None;
+        }) as fn(&mut _),
+        |i| {
+            i.is_mpim = true;
+            i.name = "mpdm-ann--bob-1".into();
+        },
+    ] {
+        let (core, rx) = ready(elsewhere(edit));
+        jump_far(&core);
+        wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+        settle_quiet(&core, &rx);
+        let v = core.view();
+        assert_eq!(v.join_bar, None);
+        assert!(!v.channel_title.contains("C9"), "{}", v.channel_title);
+    }
+}
+
+#[test]
+fn a_second_jump_names_the_channel_again_and_so_does_a_failed_join() {
+    let mut f = elsewhere(|_| {});
+    f.join_fails = true;
+    let (core, rx) = ready(f);
+    jump_far(&core);
+    wait_for(&core, &rx, |v| v.join_bar.is_some());
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    settle_quiet(&core, &rx);
+    jump_far(&core);
+    let named = |v: &ViewState| v.join_bar.as_ref().is_some_and(|b| b.name == "elsewhere");
+    wait_for(&core, &rx, named);
+    join(&core);
+    let v = wait_for(&core, &rx, |v| v.toast.is_some());
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't join #elsewhere. Try again."
+    );
+}
+
+#[test]
+fn joining_keeps_the_messages_and_the_draft() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(0));
+    f.join_gate = Some(gate.clone());
+    let calls = f.join_calls.clone();
+    let history = f.history_asked.clone();
+    let (core, rx) = visit(f);
+    core.send(Command::SaveDraft {
+        key: composer_key("C9", None),
+        text: "half a thought".into(),
+    });
+    let before = core.view();
+    let asked = history.lock().unwrap().len();
+    join(&core);
+    wait_for(&core, &rx, |v| {
+        v.join_bar.as_ref().is_some_and(|b| b.joining)
+    });
+    // A second click while the first runs asks nothing.
+    join(&core);
+    settle_quiet(&core, &rx);
+    gate.add_permits(2);
+    let v = wait_for(&core, &rx, |v| v.join_bar.is_none() && listed(v));
+    settle_quiet(&core, &rx);
+    assert_eq!(*calls.lock().unwrap(), ["C9"]);
+    assert_eq!(history.lock().unwrap().len(), asked, "no refetch");
+    assert_eq!(v.selected.as_deref(), Some("C9"));
+    assert_eq!(v.messages, before.messages);
+    assert_eq!(
+        v.drafts.get(&composer_key("C9", None)).map(String::as_str),
+        Some("half a thought")
+    );
+}
+
+#[test]
+fn a_refused_join_says_so_and_keeps_the_bar() {
+    let mut f = elsewhere(|_| {});
+    f.join_fails = true;
+    let calls = f.join_calls.clone();
+    let (core, rx) = visit(f);
+    join(&core);
+    let v = wait_for(&core, &rx, |v| v.toast.is_some());
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't join #elsewhere. Try again."
+    );
+    assert!(v.join_bar.as_ref().is_some_and(|b| !b.joining));
+    assert!(!listed(&v));
+    // It can be tried again.
+    join(&core);
+    wait_for(&core, &rx, |_| calls.lock().unwrap().len() == 2);
+}
+
+#[test]
+fn a_second_jump_shows_no_bar_named_by_the_id() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(1));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = ready(f);
+    jump_far(&core);
+    wait_for(&core, &rx, |v| v.join_bar.is_some());
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    jump_far(&core);
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+    assert_eq!(v.join_bar, None);
+    // One for #general's facts, queued first.
+    gate.add_permits(2);
+    let v = wait_for(&core, &rx, |v| v.join_bar.is_some());
+    assert_eq!(v.join_bar.as_ref().unwrap().name, "elsewhere");
+}

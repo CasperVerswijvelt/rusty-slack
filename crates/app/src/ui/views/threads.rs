@@ -3,9 +3,9 @@
 //! The list is virtual and asks for the next page when its end shows (once per page).
 
 use super::{State, conversation_name, error_line, footer_line, loading, message_line, not_ready};
-use crate::ui::{clickable::clickable, messages, theme::*};
-use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, spacer, text};
-use slack_core::{Command, ThreadItem, ViewData, ViewKind, ViewStatus};
+use crate::ui::{clickable::clickable, icons, messages, theme::*};
+use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use slack_core::{Command, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key};
 use std::borrow::Cow;
 
 /// The view's content and its id: another id fades through.
@@ -87,6 +87,20 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
                 .key(format!("thread-unread-{}-{}", item.channel, item.thread_ts))
                 .font(TextStyle::new(SECONDARY_FONT, 700.0))
                 .color(t.text_strong),
+        );
+    }
+    // The box has no draft mark here: only a recording shows.
+    let recording = s.recording_unsent(&composer_key(&item.channel, Some(&item.thread_ts)));
+    if recording {
+        title = title.child(
+            icon(&icons::MIC, z(13.0))
+                .key(format!(
+                    "thread-recording-{}-{}",
+                    item.channel, item.thread_ts
+                ))
+                .role("img")
+                .label("Unsent recording")
+                .color(t.text_secondary),
         );
     }
     let (channel, ts) = (item.channel.clone(), item.thread_ts.clone());

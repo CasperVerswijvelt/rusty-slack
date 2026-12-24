@@ -401,11 +401,11 @@ async fn archive_rules_general_dm_archived_nonmember_admin() {
     assert!(!details(&v).can_archive && !details(&v).can_rename);
     // Not a member: no, unless you are a workspace admin.
     let s = Shared::plain();
-    s.info_mut("C3", |i| i.is_member = false);
+    s.info_mut("C3", |i| i.is_member = Some(false));
     let v = facts(s, "C3").await;
     assert!(!details(&v).can_archive && !details(&v).can_rename);
     let s = Shared::plain();
-    s.info_mut("C3", |i| i.is_member = false);
+    s.info_mut("C3", |i| i.is_member = Some(false));
     s.admin.store(true, Ordering::SeqCst);
     let v = facts(s, "C3").await;
     assert!(details(&v).can_archive && details(&v).can_rename);

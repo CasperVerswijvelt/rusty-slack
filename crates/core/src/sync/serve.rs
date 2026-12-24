@@ -376,6 +376,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 thread_ts,
             } => link_open::open(&ctx, channel, ts, thread_ts),
+            // Demo only: a channel you are not in opens as from a link.
+            Command::OpenChannel(id) if demo::unjoined(&id) && !ctx.has_conversation(&id) => {
+                link_open::open(&ctx, id, None, None)
+            }
             Command::OpenChannel(id) => {
                 if !demo::open_dialog(&ctx, &id) {
                     open_recorded(&ctx, id);
@@ -464,6 +468,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::BrowseChannels { .. }
             | Command::CloseBrowser
             | Command::Join { .. }
+            | Command::JoinShown { .. }
             | Command::Leave { .. }
             | Command::CreateChannel { .. }
             | Command::CloseCreateChannel
@@ -537,10 +542,18 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     ctx.publish();
                 }
             }
+            Command::RowsShown { ask, shown } => {
+                if ctx.model.lock().unwrap().rows_shown(ask, &shown) {
+                    ctx.publish();
+                }
+            }
             Command::MarkRead { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
                     m.dismiss_bar(&channel);
+                    if m.selected.as_ref() == Some(&channel) {
+                        m.missed = None;
+                    }
                     if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                         m.pending_mark = None;
                     }
@@ -572,7 +585,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 media::open_download(&ctx, file_id, reveal)
             }
             Command::WindowFocus(focused) => {
-                ctx.model.lock().unwrap().unfocused = !focused;
+                let started = {
+                    let mut m = ctx.model.lock().unwrap();
+                    m.unfocused = !focused;
+                    !focused && m.start_missed()
+                };
+                if started {
+                    ctx.publish();
+                }
             }
             Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
@@ -635,6 +655,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::DemoTick => {
                 let open = ctx.model.lock().unwrap().selected.clone();
                 ctx.source.demo_tick(open.as_deref());
+            }
+            #[cfg(feature = "test-support")]
+            Command::DemoMiss(count) => {
+                let open = ctx.model.lock().unwrap().selected.clone();
+                ctx.source.demo_miss(open.as_deref(), count);
             }
             Command::ScrolledAway { channel } => {
                 ctx.model.lock().unwrap().scrolled_away(&channel);

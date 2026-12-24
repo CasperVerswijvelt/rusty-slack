@@ -127,14 +127,14 @@ impl State {
         used
     }
 
-    /// The open conversation's composer has the focus or text, or a message is being edited.
+    /// The open conversation's composer has the focus or text, or the open edit has the focus.
     fn composer_busy(&self) -> bool {
         let composer = self
             .view
             .selected
             .as_ref()
             .and_then(|id| self.composers.get(id));
-        self.editing.is_some() || composer.is_some_and(|c| c.focused || !c.text.is_empty())
+        self.edit_focused() || composer.is_some_and(|c| c.focused || !c.text.is_empty())
     }
 
     fn view_key_inner(&mut self, ev: &KeyEvent, data: &slack_core::ViewData, tx: &mut Tx) -> bool {

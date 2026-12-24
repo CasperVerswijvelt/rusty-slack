@@ -1,6 +1,7 @@
 //! A right-click on a message: its menu, or a link's, with "Copy" first while some of its text is
-//! selected. On a word outside the selection it selects that word, as the text's own Copy menu
-//! does on macOS (the row's handler replaces that menu).
+//! selected. On macOS a word outside the selection is selected, as the text's own Copy menu does
+//! there (the row's handler replaces that menu). Windows and Linux select nothing: a selection
+//! elsewhere stays, and "Copy" copies it only if it is in the clicked message.
 
 use super::{Pane, State, menu::Anchor};
 use rune::Tx;
@@ -34,6 +35,9 @@ impl State {
         tx: &mut Tx,
     ) {
         let copy = selected(tx, pane, ts);
+        if !self.right_click_picks_word {
+            return self.open_message_menu(pane, ts, Anchor::Point(x, y), copy);
+        }
         let marked: Vec<(String, Range<usize>)> = tx
             .text_selection()
             .into_iter()

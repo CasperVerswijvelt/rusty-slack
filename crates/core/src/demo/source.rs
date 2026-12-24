@@ -279,6 +279,22 @@ impl DemoSource {
         }
     }
 
+    /// The link drops, `count` messages reach `open` meanwhile, and it is back.
+    pub(super) fn miss(&self, open: Option<&str>, count: usize) {
+        let mut sim = self.sim.lock().unwrap();
+        let Some(tx) = sim.tx.clone() else { return };
+        let _ = tx.send(GatewayEvent::Disconnected {
+            retry_in: Duration::ZERO,
+        });
+        let convs = self.convs().unwrap_or_default();
+        if let Some(conv) = convs.iter().find(|c| Some(c.id.as_str()) == open) {
+            for _ in 0..count {
+                self.new_message(&mut sim, conv, None, None);
+            }
+        }
+        let _ = tx.send(GatewayEvent::Connected);
+    }
+
     /// Sends `event` over the "gateway".
     pub(super) fn emit(&self, event: Event) {
         if let Some(tx) = &self.sim.lock().unwrap().tx {

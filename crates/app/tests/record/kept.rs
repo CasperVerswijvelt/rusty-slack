@@ -14,7 +14,7 @@ use std::sync::mpsc::{Sender, channel};
 const SIGN_OUT: &str = "sign-out-confirm-signout";
 
 /// A recording an earlier run left in `dir`; `seconds`: it was finished.
-fn leave(dir: &Path, team: &str, composer: &str, n: u32, seconds: Option<f64>) -> String {
+pub fn leave(dir: &Path, team: &str, composer: &str, n: u32, seconds: Option<f64>) -> String {
     let store = RecordingStore::new(dir.to_path_buf());
     let id = format!("{n:013}-1-{n:06}");
     let target = RecordTarget {
@@ -432,4 +432,24 @@ fn a_delete_that_fails_says_so_and_keeps_the_card() {
     mode(&dir, 0o700);
     click(&mut rt, BIN);
     assert!(!has_key(&rt, PREVIEW) && !holds(&dir, &id));
+}
+
+#[test]
+fn after_a_restart_a_started_send_is_named_on_its_card() {
+    const MAYBE: &str =
+        "This may have been sent already. Check the conversation before you send it again.";
+    for started in [false, true] {
+        let dir = temp_dir();
+        let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
+        if started {
+            let store = RecordingStore::new(dir.to_path_buf());
+            store.set_send_started(&id, true).unwrap();
+        }
+        let rt = start_to_toast(demo_state(), &dir);
+        assert!(has_key(&rt, PREVIEW));
+        assert_eq!(has_text(&rt, MAYBE), started);
+        let toast = &toasts(&rt)[0];
+        assert_eq!(toast.ends_with("It may have been sent already."), started);
+        assert!(!disabled(&rt, "composer-send"));
+    }
 }

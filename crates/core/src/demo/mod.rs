@@ -27,6 +27,7 @@ mod tests;
 mod uploads;
 mod views;
 
+pub(crate) use channels::unjoined;
 pub(crate) use clips::remove_dead_media;
 pub use clips::{media_dir, remove_media};
 pub(crate) use decorate::{BROADCAST, decorate, fill, reaction};

@@ -118,6 +118,7 @@ impl Model {
         if self.selected.as_deref() == Some(channel) {
             self.divider_cursor = Some(cursor);
             self.bar_done = false;
+            self.missed = None;
         }
         self.reads.held.insert(channel.to_string());
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
@@ -234,6 +235,7 @@ impl Model {
     /// how many it marked and whether the drain must start.
     pub fn mark_all(&mut self) -> (usize, bool) {
         self.bar_done = true;
+        self.missed = None;
         let ids: Vec<(String, String)> = self
             .convs
             .iter()

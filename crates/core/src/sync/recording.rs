@@ -8,7 +8,7 @@ use super::uploads::{Post, advance, message, post_files, start, too_many_files};
 use super::{Command, Shared, THREAD_PAGE};
 use crate::compose::Outgoing;
 use crate::drafts;
-use crate::record::recorded_at;
+use crate::record::{RecordingStore, recorded_at};
 use crate::richtext::Doc;
 use crate::source::SlackSource;
 use crate::uploads::{
@@ -158,6 +158,25 @@ fn send<S: SlackSource + 'static>(
     advance(ctx, &key);
 }
 
+/// Writes into the sidecar beside `file` whether a send of recording `id` may have arrived.
+/// A write that fails does not stop the send.
+fn remember_send(id: &str, file: &Path, started: bool) {
+    let Some(dir) = file.parent() else {
+        return;
+    };
+    if let Err(e) = RecordingStore::new(dir.into()).set_send_started(id, started) {
+        eprintln!("recording: the send state was not saved: {}", e.kind());
+    }
+}
+
+/// What [`remember_send`] last wrote for recording `id`.
+fn send_remembered(id: &str, file: &Path) -> bool {
+    let store = file.parent().map(|dir| RecordingStore::new(dir.into()));
+    store
+        .and_then(|s| s.entry(id))
+        .is_some_and(|e| e.send_started)
+}
+
 /// The size of the recording's file, or why it cannot be sent.
 fn size_of(path: &Path) -> Result<u64, &'static str> {
     match std::fs::metadata(path) {
@@ -272,6 +291,9 @@ struct Failure {
     why: String,
     /// The session ended.
     auth: bool,
+    /// The sidecar's mark may go: this attempt posted nothing for certain, and no send the
+    /// mark stands for is still open.
+    unmark: bool,
 }
 
 impl From<&str> for Failure {
@@ -279,6 +301,7 @@ impl From<&str> for Failure {
         Failure {
             why: why.into(),
             auth: false,
+            unmark: false,
         }
     }
 }
@@ -286,6 +309,12 @@ impl From<&str> for Failure {
 /// Posts recording `id` with the other files of `post`, and reports how it ended.
 pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post, id: String) {
     let r = deliver(&ctx, &post, &id).await;
+    // The mark goes before the failure is reported, and outside the lock: the write syncs.
+    if matches!(&r, Err(failure) if failure.unmark)
+        && let Some(file) = sending_file(&ctx, &post.key, &id)
+    {
+        remember_send(&id, &file, false);
+    }
     {
         let mut m = ctx.model.lock().unwrap();
         let up = &mut m.uploads;
@@ -308,7 +337,9 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
                 let unsent = job.out.doc().filter(|_| !sent.text).cloned();
                 ctx.shared.report(id, &post.key, Ok(()), unsent);
             }
-            Err(failure) => report(&ctx, &post.key, job, Err(failure.why.clone())),
+            Err(failure) => {
+                report(&ctx, &post.key, job, Err(failure.why.clone()));
+            }
         }
         up.tidy(&post.key);
     }
@@ -328,19 +359,31 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
     }
 }
 
+/// The file of recording `id` while the composer `key` still sends it.
+fn sending_file<S: SlackSource>(ctx: &Ctx<S>, key: &str, id: &str) -> Option<PathBuf> {
+    let m = ctx.model.lock().unwrap();
+    let job = m.uploads.composers.get(key)?.send.as_ref()?;
+    let kept = m.uploads.recordings.get(id);
+    match (job.recording.as_deref() == Some(id), &kept?.file.source) {
+        (true, Source::Path(file)) => Some(file.clone()),
+        _ => None,
+    }
+}
+
 async fn deliver<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     post: &Post,
     id: &str,
 ) -> Result<Sent, Failure> {
-    let (doubt, file_id) = {
+    let (doubt, file_id, source) = {
         let m = ctx.model.lock().unwrap();
         let kept = m.uploads.recordings.get(id);
         let file_id = kept.and_then(|r| match &r.file.state {
             UploadState::Uploaded { file_id } => Some(file_id.clone()),
             _ => None,
         });
-        (kept.and_then(|r| r.doubt.clone()), file_id)
+        let source = kept.map(|r| r.file.source.clone());
+        (kept.and_then(|r| r.doubt.clone()), file_id, source)
     };
     let Some(file_id) = file_id else {
         return Err(UNREADABLE.into());
@@ -359,15 +402,27 @@ async fn deliver<S: SlackSource + 'static>(
             Look::Nothing => {}
         }
     }
+    // A mark that was there before this run's attempts stands for a send no look here can
+    // find. One they made, the look above has just answered for.
+    let marked = match &source {
+        Some(Source::Path(file)) => send_remembered(id, file),
+        _ => false,
+    };
+    let unmark = !marked || doubt.as_ref().is_some_and(|d| !d.marked_before);
     let now = chrono::Utc::now().timestamp() - CLOCK_SLACK;
     let mut doubt = doubt.unwrap_or_else(|| Doubt {
         files: Vec::new(),
         since: format!("{now}.000000"),
         out: post.out.clone(),
+        marked_before: marked,
     });
     // A document goes as its mrkdwn: the upload call takes text only.
     let custom = ctx.model.lock().unwrap().emoji.clone();
     let comment = post.out.wire_text(&custom);
+    // On disk before the call: a quit from here on must not look like a send never made.
+    if let Some(Source::Path(file)) = &source {
+        remember_send(id, file, true);
+    }
     let waits: &[Duration] = match post_files(ctx, post, comment.clone()).await {
         Ok((files, Some(ts))) => {
             return Ok(Sent {
@@ -378,7 +433,10 @@ async fn deliver<S: SlackSource + 'static>(
         }
         Ok((_, None)) => &TAKEN_WAITS,
         Err(e) if unclear(&e) => &LOST_WAITS,
-        Err(e) => return Err(refused(ctx, id, e)),
+        Err(e) => {
+            let failure = refused(ctx, id, e);
+            return Err(Failure { unmark, ..failure });
+        }
     };
     if !doubt.files.contains(&file_id) {
         doubt.files.push(file_id);
@@ -427,7 +485,11 @@ fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
     {
         kept.file.state = UploadState::Failed(why.clone());
     }
-    Failure { why, auth }
+    Failure {
+        why,
+        auth,
+        unmark: false,
+    }
 }
 
 /// What a look for the recording's message found.

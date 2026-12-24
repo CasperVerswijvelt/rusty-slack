@@ -150,7 +150,7 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         m.link_gen += 1;
         // An earlier gap still waiting for its page stays.
         if m.gap.is_none() {
-            m.note_gap();
+            m.note_gap(true);
         }
         m.link_gen
     };

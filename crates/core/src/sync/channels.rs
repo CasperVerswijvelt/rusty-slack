@@ -38,6 +38,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.publish();
         }
         Command::Join { channel } => join(ctx, channel),
+        Command::JoinShown { channel } => join_shown(ctx, channel),
         Command::Leave { channel } => drop(leave(ctx, channel)),
         Command::CreateChannel { name, private } => create(ctx, name, private),
         Command::CloseCreateChannel => {
@@ -160,12 +161,9 @@ fn label<S>(ctx: &Ctx<S>, channel: &str) -> String {
         .into_iter()
         .flatten()
         .find(|c| c.id == channel);
-    let name = listed.map(|c| c.name.as_str()).or_else(|| {
-        m.convs
-            .iter()
-            .find(|c| c.id == channel)
-            .map(|c| c.name.as_str())
-    });
+    let name = listed
+        .map(|c| c.name.as_str())
+        .or_else(|| m.details_conv(channel).map(|c| c.name.as_str()));
     match name {
         Some(n) if !n.is_empty() => format!("#{n}"),
         _ => "the channel".into(),
@@ -202,9 +200,41 @@ fn join<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
                 ctx.model.lock().unwrap().channels.query = None;
                 open_recorded(&ctx, id);
             }
+            Err(e) => join_failed(&ctx, &channel, e),
+        }
+    });
+}
+
+fn join_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str, e: slack_api::Error) {
+    let text = format!("Couldn't join {}. Try again.", label(ctx, channel));
+    ctx.write_failed(e, Some(&text));
+}
+
+/// [`Command::JoinShown`]: the channel stays as it is on screen and enters the sidebar.
+fn join_shown<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    if !ctx
+        .model
+        .lock()
+        .unwrap()
+        .channels
+        .joining
+        .insert(channel.clone())
+    {
+        return;
+    }
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let joined = ctx.source.join(&channel).await;
+        ctx.model.lock().unwrap().channels.joining.remove(&channel);
+        match joined {
+            Ok(info) => {
+                insert_channel(&ctx, &info);
+                ctx.publish();
+            }
             Err(e) => {
-                let text = format!("Couldn't join {}. Try again.", label(&ctx, &channel));
-                ctx.write_failed(e, Some(&text));
+                join_failed(&ctx, &channel, e);
+                ctx.publish();
             }
         }
     });

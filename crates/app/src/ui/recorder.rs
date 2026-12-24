@@ -214,6 +214,12 @@ impl State {
         self.recordings.records.view(&self.record_target(composer))
     }
 
+    /// The message box `composer` of this workspace holds an unsent recording.
+    pub(super) fn recording_unsent(&self, composer: &str) -> bool {
+        let team = &self.view_state().team_id;
+        self.recordings.records.unsent(team, composer)
+    }
+
     pub(super) fn can_record(&self, composer: &str) -> bool {
         let r = &self.recordings;
         let supported = r.kit.is_some() && !r.unsupported;

@@ -278,6 +278,8 @@ pub(crate) fn match_people<'a>(
 /// What the channel commands keep in the model.
 #[derive(Debug, Default)]
 pub(crate) struct Channels {
+    /// Channels whose join from the join bar runs.
+    pub joining: std::collections::HashSet<String>,
     /// The team's public channels, loaded once per run. Every change bumps `list_gen`.
     list: Option<Vec<ChannelInfo>>,
     /// Bumped by every change of `list`.

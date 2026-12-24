@@ -70,6 +70,7 @@ pub(super) fn open<S: SlackSource + 'static>(
             if m.nav_seq != asked {
                 return;
             }
+            super::details::apply_info(&mut m, &channel, &info);
             m.window.visiting = Some(record(&channel, info));
         }
         show(&task, channel, ts, thread_ts);
@@ -97,7 +98,7 @@ async fn load_user<S: SlackSource + 'static>(ctx: &Ctx<S>, user: &str) -> Result
 }
 
 /// The record of a conversation the sidebar lacks, from `conversations.info`.
-fn record(channel: &str, info: ConversationInfo) -> ConversationRecord {
+pub(super) fn record(channel: &str, info: ConversationInfo) -> ConversationRecord {
     let kind = if info.is_im {
         ConversationKind::Im
     } else if info.is_mpim {

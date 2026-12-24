@@ -37,7 +37,8 @@ pub(crate) struct Rights {
 /// workspace admin may rename and archive. Never archive #general or a channel the
 /// organisation requires, nor an archived one; a non-member acts only as an admin.
 pub(crate) fn rights(f: &Facts, me: &str, admin: bool, slack: Option<Slack>) -> Rights {
-    let present = f.member || admin;
+    let member = f.member == Some(true);
+    let present = member || admin;
     let live = !f.archived;
     let slack = slack.unwrap_or_else(|| {
         let own = admin || f.creator.as_deref() == Some(me);
@@ -49,7 +50,7 @@ pub(crate) fn rights(f: &Facts, me: &str, admin: bool, slack: Option<Slack>) -> 
     Rights {
         rename: live && present && slack.rename,
         archive: live && present && slack.archive && !f.general && !f.org_mandatory,
-        leave: f.member && !f.general && !f.org_mandatory,
+        leave: member && !f.general && !f.org_mandatory,
         edit_topic: live && present,
         invite: live && present,
     }
@@ -61,5 +62,5 @@ pub(crate) fn can_remove(f: &Facts, private: bool, me: &str, admin: bool, user: 
     user != me
         && !f.archived
         && !f.general
-        && (admin || (f.member && (private || f.creator.as_deref() == Some(me))))
+        && (admin || (f.member == Some(true) && (private || f.creator.as_deref() == Some(me))))
 }

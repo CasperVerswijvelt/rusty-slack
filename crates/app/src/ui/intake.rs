@@ -39,8 +39,9 @@ impl State {
             self.forget_clips(&view.team_id);
             self.drop_new_message();
             self.saved_glide.clear();
-            // An edit, menu or confirm belongs to the conversation it was opened in.
-            self.editing = None;
+            // An edit, menu or confirm belongs to the conversation it was opened in. The
+            // edit waits there.
+            self.park_edit(true);
             self.edit_glide = None;
             self.drop_app_popups();
             self.menu = None;
@@ -94,12 +95,15 @@ impl State {
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         let refocus = self.dialog_view_taken(&view);
-        self.view = view;
+        let before = std::mem::replace(&mut self.view, view);
         if let Some(to) = refocus {
             self.restore_focus(to);
         }
+        // After the focus is back: the box that returns does not take it.
+        self.reopen_parked_edit(&before);
         self.clip_view_taken();
         self.take_failed_edits();
+        self.unfocus_barred();
         self.track_browser();
         self.track_bookmark_add();
         self.track_scheduled_edit();
@@ -119,7 +123,12 @@ impl State {
         let gone = |pane: Pane, ts: &str| {
             pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
-        if let Some(e) = self.editing.take_if(|e| gone(e.pane, &e.ts)) {
+        let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
+        if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
+            // Its link dialog, which goes too, took the focus from it.
+            let dialog =
+                (self.link_dialog.as_ref()).is_some_and(|d| d.field == format_strip::Field::Edit);
+            self.park_edit(true);
             // Its emoji picker goes with it. The composer gets the focus back only when the edit
             // or its picker had it: the user may be typing in the other pane.
             let picker = self
@@ -131,8 +140,8 @@ impl State {
                     )
                 })
                 .is_some();
-            if picker || e.edit.focused {
-                self.focus_composer(e.pane);
+            if picker || dialog || focused {
+                self.focus_composer(pane);
             }
         }
         // The box that waits for the broadcast confirm is gone: the confirm goes with it, and
@@ -450,6 +459,7 @@ impl State {
         let fold_seq = self.folds.seq();
         let held = self.hold.rows.clone();
         self.refresh();
+        self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
         let placed = self.dialog_focus(tx);
@@ -458,6 +468,7 @@ impl State {
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
+        let join_swapped = self.join_bar_changed(&before_view, tx);
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
@@ -508,6 +519,7 @@ impl State {
             tx.instant();
         } else if ((always_swap || swapped) && status_fades(tx))
             || folded_all
+            || join_swapped
             || self.modal_kinds() != modals
             || list_swapped
             || menu_swapped

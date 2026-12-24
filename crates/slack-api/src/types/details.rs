@@ -37,7 +37,8 @@ pub struct ConversationInfo {
     pub is_private: bool,
     pub is_general: bool,
     pub is_archived: bool,
-    pub is_member: bool,
+    /// `None` when the reply leaves it out, as it may for a DM.
+    pub is_member: Option<bool>,
     pub is_im: bool,
     pub is_mpim: bool,
     pub is_org_mandatory: bool,
@@ -64,7 +65,7 @@ impl ConversationInfo {
             is_private: bool_at(c, "is_private"),
             is_general: bool_at(c, "is_general"),
             is_archived: bool_at(c, "is_archived"),
-            is_member: bool_at(c, "is_member"),
+            is_member: c.get("is_member").and_then(Value::as_bool),
             is_im: bool_at(c, "is_im"),
             is_mpim: bool_at(c, "is_mpim"),
             is_org_mandatory: bool_at(c, "is_org_mandatory"),

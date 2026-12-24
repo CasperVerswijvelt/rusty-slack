@@ -121,6 +121,7 @@ mod background;
 mod commands;
 mod inline;
 mod intake;
+mod join_bar;
 mod spelling;
 mod state;
 mod tray;

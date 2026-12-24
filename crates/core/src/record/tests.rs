@@ -355,6 +355,7 @@ fn entry(id: &str, composer: &str) -> Entry {
         duration: 12.0,
         levels: vec![10, 200],
         finished: true,
+        send_started: false,
     }
 }
 
@@ -406,6 +407,7 @@ fn recorder_shown_is_false_for_each_hidden_case() {
         team_id: "T1".into(),
         selected: Some("C1".into()),
         thread: Some(ThreadView {
+            join_bar: None,
             channel: "C1".into(),
             root_ts: "1.5".into(),
             title: String::new(),
@@ -700,4 +702,52 @@ fn open_is_offered_only_where_the_conversation_can_be_opened() {
         };
         assert_eq!(toast, expected);
     }
+}
+
+const MAYBE: &str =
+    "This may have been sent already. Check the conversation before you send it again.";
+
+fn started(id: &str, composer: &str) -> Entry {
+    Entry {
+        send_started: true,
+        ..entry(id, composer)
+    }
+}
+
+#[test]
+fn a_recording_whose_send_started_says_it_may_have_gone() {
+    let mut r = Records::default();
+    r.restore(entry("a", "C1"));
+    r.restore(started("b", "C2"));
+    assert_eq!(r.view(&target("C1")).unwrap().note, None);
+    let note = |r: &Records| r.view(&target("C2")).unwrap().note;
+    assert_eq!(note(&r).as_deref(), Some(MAYBE));
+    // While it is sent, and after a failure, the card says how that goes instead.
+    r.step("b", RecordEvent::Send);
+    assert_eq!(note(&r), None);
+    r.step("b", RecordEvent::SendFailed("It is empty.".into()));
+    assert_eq!(note(&r), None);
+}
+
+#[test]
+fn the_launch_message_of_one_recording_says_it_may_have_gone() {
+    let view = ViewState {
+        status: crate::Status::Ready,
+        team_id: "T1".into(),
+        ..ViewState::default()
+    };
+    let said = |entries: Vec<Entry>| {
+        let mut r = Records::default();
+        r.restore_all(Restored {
+            entries,
+            unread: false,
+        });
+        r.take_launch_message(&view, &[&view]).unwrap().0
+    };
+    let one = said(vec![started("a", "C1")]);
+    assert!(one.ends_with(". It may have been sent already."), "{one}");
+    let never = said(vec![entry("a", "C1")]);
+    assert!(!never.contains("may have"), "{never}");
+    let two = said(vec![started("a", "C1"), started("b", "C2")]);
+    assert!(!two.contains("may have"), "{two}");
 }

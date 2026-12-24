@@ -31,6 +31,8 @@ pub struct WsUi {
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     pub(super) editing: Option<Editing>,
+    /// Boxes left with changed text, by conversation, pane and message. In memory only.
+    pub(super) parked_edits: HashMap<(String, Pane, String), Editing>,
     /// The pane each saved edit came from, by ts: a refused one reopens there.
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
@@ -106,6 +108,8 @@ pub struct WsUi {
     /// last reported them.
     pub(super) shown_rows: Vec<String>,
     pub(super) shown_replies: Vec<String>,
+    /// The last [`ViewState::rows_asked`] taken.
+    pub(super) rows_asked: Option<u64>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
@@ -215,6 +219,7 @@ impl WsUi {
             view: Arc::new(ViewState::default()),
             composers: HashMap::new(),
             editing: None,
+            parked_edits: HashMap::new(),
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
             recording_seen: 0,
@@ -253,6 +258,7 @@ impl WsUi {
                 .collapsed(),
             saved_glide: HashSet::new(),
             shown_rows: Vec::new(),
+            rows_asked: None,
             shown_replies: Vec::new(),
             folding: HashMap::new(),
             thread_dismissed: false,
@@ -408,6 +414,8 @@ pub struct State {
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
     pub(super) force_contrast: bool,
+    /// A right-click on a message's text selects the word there: macOS only. Tests set it.
+    pub right_click_picks_word: bool,
     /// The screen area the window minimum was last set for (None inside: unknown); None until the first sync.
     pub(super) min_screen: Option<Option<(f32, f32)>>,
 }
@@ -432,6 +440,7 @@ impl DerefMut for State {
 
 /// The inline edit field of one message.
 pub(super) struct Editing {
+    pub(super) channel: String,
     pub(super) pane: Pane,
     pub(super) ts: String,
     /// The text the box opened with, if Slack had confirmed it: left like that, Enter sends
@@ -443,6 +452,9 @@ pub(super) struct Editing {
     /// `[unsupported]` labels the field held on open (a message may say the word): more than that
     /// means Rune dropped a pill, and saving would send the label and lose the element.
     pub(super) strays: usize,
+    /// While parked: whether the box comes back with its row, or only when its edit is
+    /// started again.
+    pub(super) reopen: bool,
 }
 
 impl State {
@@ -568,6 +580,7 @@ impl State {
             hoverless: Default::default(),
             updates: None,
             force_contrast: false,
+            right_click_picks_word: cfg!(target_os = "macos"),
             min_screen: None,
         };
         if let Some(source) = source {

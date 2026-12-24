@@ -1,10 +1,12 @@
 //! Recording voice and video clips: the state machine. The app holds the device, feeds what
 //! happens in as [`RecordEvent`]s and carries out the [`RecordEffect`]s.
 
+mod marker;
 mod notice;
 mod store;
 mod view;
 
+pub use marker::{Marker, composer_marker};
 pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, send_failed_toast};
 pub(crate) use store::recorded_at;
 pub use store::{Entry, RecordingStore, Restored, new_id};
@@ -22,6 +24,8 @@ pub const MAX_RECORD_SECONDS: f64 = 300.0;
 const LIMIT_NOTE: &str = "Reached the 5 minute limit";
 const INTERRUPTED_NOTE: &str = "The microphone changed, so recording stopped";
 const SAVE_FAILED_NOTE: &str = "Couldn't save the recording properly. It is kept.";
+const MAYBE_SENT_NOTE: &str =
+    "This may have been sent already. Check the conversation before you send it again.";
 
 /// What is recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,6 +350,7 @@ impl Records {
         let mut record = Record::new(entry.id, entry.target, entry.kind, RecordPhase::Preview);
         record.set_duration(entry.duration);
         record.levels = entry.levels;
+        record.note = entry.send_started.then(|| MAYBE_SENT_NOTE.into());
         // Ids sort by age.
         let at = self.list.partition_point(|r| r.id < record.id);
         self.list.insert(at, record);
