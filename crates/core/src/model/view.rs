@@ -24,6 +24,7 @@ impl Model {
         let dialog = self.dialog_view(tz);
         let view = self.view_data(tz);
         let side = self.side_data(tz);
+        let channel_files = self.channel_files_view(tz);
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
         let dnd_badge = self.dnd.active(now, self_tz);
         self.dnd_badge_shown = dnd_badge;
@@ -278,6 +279,8 @@ impl Model {
         ViewState {
             audiences,
             files_bar: self.files_bar(),
+            channel_tab: self.channel_files.tab,
+            channel_files,
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),

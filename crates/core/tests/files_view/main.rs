@@ -3,25 +3,30 @@
 
 use slack_api::{
     AuthTest, Conversation, ConversationKind as ConvKind, Counts, File, FileEntry, FilePage,
-    FileShare, FilesPage, FilesQuery, HistoryPage, Message, SearchPage, SearchSort, Team,
-    ThreadCounts, User, UserBoot,
+    FileShare, FilesPage, FilesQuery, GatewayEvent, HistoryPage, Message, SearchMatch, SearchPage,
+    SearchSort, Team, ThreadCounts, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, UserRecord};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{Notify, Semaphore};
 
+mod channel;
 mod rows;
 
 #[derive(Default)]
 struct Shared {
-    /// "list page|user|types", "search query|page", "info id".
+    /// "list page|user|types", "search query|page", "links query|page", "info id".
     calls: Mutex<Vec<String>>,
     /// Pages of `files.list` and of the file search.
     listed: Mutex<Vec<Vec<FileEntry>>>,
     found: Mutex<Vec<Vec<FileEntry>>>,
+    /// Pages of the message search.
+    matches: Mutex<Vec<Vec<SearchMatch>>>,
+    gateway: Mutex<Option<UnboundedReceiver<GatewayEvent>>>,
     info: Mutex<HashMap<String, FileEntry>>,
     /// Calls that fail once, and calls that wait for a permit.
     fail_once: Mutex<HashSet<String>>,
@@ -147,8 +152,12 @@ impl SlackSource for Fake {
             },
             channels: vec![conv("C1", "general"), conv("C2", "random")],
             ims: vec![],
-            mpims: vec![],
-            is_open: vec![],
+            mpims: vec![Conversation {
+                kind: ConvKind::Mpim,
+                members: vec!["U0".into(), "U1".into(), "U2".into()],
+                ..conv("G1", "mpdm-u0--u1--u2-1")
+            }],
+            is_open: vec!["G1".into()],
             muted: Default::default(),
             channel_sort: None,
             sidebar_behavior: None,
@@ -237,6 +246,26 @@ impl SlackSource for Fake {
             page,
             has_more: page < pages,
         })
+    }
+    async fn search_sorted(
+        &self,
+        query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> slack_api::Result<SearchPage> {
+        assert_eq!(sort, SearchSort::Newest);
+        self.0.call(format!("links {query}|{page}")).await?;
+        let pages = self.0.matches.lock().unwrap();
+        Ok(SearchPage {
+            total: 0,
+            page,
+            pages: pages.len() as u32,
+            matches: pages.get(page as usize - 1).cloned().unwrap_or_default(),
+        })
+    }
+    fn realtime(&self, _: &str) -> Option<Realtime> {
+        let rx = self.0.gateway.lock().unwrap().take()?;
+        Some(Realtime::from_channel(rx))
     }
     async fn files_info(&self, id: &str) -> slack_api::Result<FileEntry> {
         self.0.call(format!("info {id}")).await?;

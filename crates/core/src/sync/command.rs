@@ -140,6 +140,14 @@ pub enum Command {
     /// The clip is not needed any more: cancels its load, or lets the cache drop its file, and
     /// clears [`ViewState::clip_load`]. Ignored for another clip than that one.
     CancelClip(ClipKey),
+    /// Shows the open conversation's messages, or its files and links
+    /// ([`ViewState::channel_files`]). Opening a conversation (also the open one) and a jump to a
+    /// message or day go back to the messages.
+    SetChannelTab(crate::ChannelTab),
+    /// The next rows of the "Files and links" tab.
+    LoadMoreChannelFiles,
+    /// Asks again for what the tab could not load.
+    RetryChannelFiles,
     /// Downloading and opening files.
     Files(FilesCommand),
     /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
@@ -516,6 +524,13 @@ pub enum Command {
         channel: String,
         ts: String,
         to: String,
+        note: String,
+    },
+    /// Posts `url`, a file's page or a link, to conversation `to` under `note` (empty for none).
+    /// A toast says how it went; its "View" action opens `to`.
+    ShareLink {
+        to: String,
+        url: String,
         note: String,
     },
     /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").

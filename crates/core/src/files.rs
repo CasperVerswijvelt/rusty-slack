@@ -170,8 +170,11 @@ impl Model {
     /// File `id` among the lists that show files without their message: what Download, Jump
     /// and the large view read.
     pub(crate) fn listed_file(&self, id: &str) -> Option<&Entry> {
+        let tab = &self.channel_files.files.items;
         let files = self.views.files.entry(id);
-        files.or_else(|| self.search.as_ref()?.file(id))
+        files
+            .or_else(|| self.search.as_ref()?.file(id))
+            .or_else(|| tab.iter().find(|e| e.file.id == id))
     }
 
     /// Where a jump to `e` goes: the newest share in `channel`, without one the first share
@@ -215,49 +218,56 @@ pub(crate) fn file_items(
 ) -> Vec<FileItem> {
     entries
         .iter()
-        .map(|e| {
-            let row = file_row(&e.file);
-            let title = e.channel.as_deref().map_or_else(String::new, |id| {
-                match convs.iter().find(|c| c.id == id) {
-                    Some(c) => title(&channel_row(c, names)),
-                    None => names
-                        .channel(id)
-                        .map_or_else(String::new, |n| format!("#{n}")),
-                }
-            });
-            let date_label = e
-                .created
-                .and_then(|t| tz.timestamp_opt(t, 0).single())
-                .map_or_else(String::new, |t| {
-                    crate::search_state::stamp(&t, names.clock())
-                });
-            // Unknown shares are asked for at the jump.
-            let can_jump =
-                e.shares.is_empty() || e.shares.iter().any(|s| known(&s.channel, names, convs));
-            let large = row.full.map(|full| LargeView::Picture {
-                full,
-                placeholder: row.preview.map(|p| p.key),
-            });
-            FileItem {
-                permalink: row.permalink,
-                can_jump,
-                external: e.external,
-                large,
-                id: e.file.id.clone(),
-                name: row.name,
-                kind_label: row.kind_label,
-                class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
-                size_label: row.size_label,
-                sharer: e
-                    .user
-                    .as_deref()
-                    .and_then(|u| names.user(u))
-                    .unwrap_or_default(),
-                title,
-                date_label,
-            }
-        })
+        .map(|e| file_item(e, names, convs, tz))
         .collect()
+}
+
+/// The row of `e`.
+pub(crate) fn file_item(
+    e: &Entry,
+    names: &Names,
+    convs: &[ConversationRecord],
+    tz: chrono_tz::Tz,
+) -> FileItem {
+    let row = file_row(&e.file);
+    let title = e.channel.as_deref().map_or_else(String::new, |id| {
+        match convs.iter().find(|c| c.id == id) {
+            Some(c) => title(&channel_row(c, names)),
+            None => names
+                .channel(id)
+                .map_or_else(String::new, |n| format!("#{n}")),
+        }
+    });
+    let date_label = e
+        .created
+        .and_then(|t| tz.timestamp_opt(t, 0).single())
+        .map_or_else(String::new, |t| {
+            crate::search_state::stamp(&t, names.clock())
+        });
+    // Unknown shares are asked for at the jump.
+    let can_jump = e.shares.is_empty() || e.shares.iter().any(|s| known(&s.channel, names, convs));
+    let large = row.full.map(|full| LargeView::Picture {
+        full,
+        placeholder: row.preview.map(|p| p.key),
+    });
+    FileItem {
+        permalink: row.permalink,
+        can_jump,
+        external: e.external,
+        large,
+        id: e.file.id.clone(),
+        name: row.name,
+        kind_label: row.kind_label,
+        class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
+        size_label: row.size_label,
+        sharer: e
+            .user
+            .as_deref()
+            .and_then(|u| names.user(u))
+            .unwrap_or_default(),
+        title,
+        date_label,
+    }
 }
 
 #[cfg(test)]

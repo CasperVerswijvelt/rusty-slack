@@ -145,12 +145,11 @@ async fn step<S: SlackSource + 'static>(
     }
 }
 
-/// Loads the people `entries` name who are not known yet.
-async fn resolve<S: SlackSource + 'static>(
+/// Loads those of `people` who are not known yet.
+pub(super) async fn resolve<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
-    entries: &[Entry],
+    people: BTreeSet<String>,
 ) -> Result<(), SyncError> {
-    let people: BTreeSet<String> = entries.iter().filter_map(|e| e.user.clone()).collect();
     let missing = ctx.known_users(people)?;
     let fetched = fetch_users(&ctx.source, missing).await?;
     ctx.add_users(fetched)
@@ -191,7 +190,8 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
         (filter, query, seen)
     };
     let mut got = step(&ctx, &filter, query, from, seen).await;
-    if let Err(e) = resolve(&ctx, &got.found).await {
+    let people = got.found.iter().filter_map(|e| e.user.clone()).collect();
+    if let Err(e) = resolve(&ctx, people).await {
         got = Step {
             next: Some(from),
             failed: Some(e),
@@ -237,7 +237,10 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
 
 /// [`FilesCommand::Jump`].
 fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, channel: Option<String>) {
-    let place = |m: &Model| (m.selected.clone(), m.views.shown, m.search.is_some());
+    let place = |m: &Model| {
+        let tab = m.channel_files.tab;
+        (m.selected.clone(), tab, m.views.shown, m.search.is_some())
+    };
     let (share, seq, from) = {
         let mut m = ctx.model.lock().unwrap();
         m.views.files.jump_seq += 1;

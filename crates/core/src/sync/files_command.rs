@@ -16,7 +16,8 @@ pub enum FilesCommand {
     /// manager when `reveal`. Only a file this app saved in the downloads folder is opened;
     /// one gone from disk leaves [`ViewState::downloads`] (the card offers Download again).
     OpenDownload { file_id: String, reveal: bool },
-    /// Downloads file `id` of the loaded Files view or of the open search's files, as
+    /// Downloads file `id` of the loaded Files view, of the open search's files or of the open
+    /// conversation's "Files and links" tab, as
     /// [`FilesCommand::Download`].
     DownloadViewFile { id: String },
     /// Narrows the Files view. A type or person loads at once; changed search text waits
