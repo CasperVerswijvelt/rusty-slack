@@ -1,0 +1,88 @@
+Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom themes and sidebar filters.
+
+## Upgrading from beta 4
+
+- Quit Rusty Slack first (closing the window keeps it running), then replace the app.
+- The cache is fetched again. Sign-in, drafts and settings stay.
+- On macOS, the system asks for the microphone the first time you record a voice message. It does not ask for the camera yet.
+- You now get notifications for replies in threads you follow.
+- Coming from beta 3 or older? Also read the upgrade notes of [beta 4](https://github.com/CasperVerswijvelt/rusty-slack/releases/tag/v0.2.0-beta.4).
+
+## New
+
+**Voice messages (macOS)**
+- Record in a channel or thread, play it back and send it as an audio file.
+- An unsent recording is kept, also after a restart, and a microphone marks where it is.
+
+**Video clips (macOS, demo only for now)**
+- Record in the message box, play it back and send it as a video file. In the demo the camera is a made-up one.
+- On real accounts the video button stays off until recording has been checked on a real camera.
+
+**Messages**
+- A bar shows how many unread messages are above and since when. Click it to go there and mark the conversation as read.
+- Right-click a message for its menu.
+- Click a mention to open the person or the channel. Slack message links of a signed-in workspace open in the app.
+- Spell check in the message boxes and while editing.
+- You are asked before `@channel`, `@everyone` or `@here` goes to a channel with six or more people.
+- A channel you are viewing without being in it has a Join button.
+- Typed `www.` addresses are sent as links.
+
+**Search**
+- Sort messages and files by most relevant, newest or oldest.
+- Filter results by person, place, date and what they contain, with buttons that stay in step with what you type.
+- Show only your own channels on the Channels tab.
+
+**DMs, Activity and Later**
+- Find a direct message by name, and show only unread ones.
+- Activity can show only unread items, you choose which kinds All shows, and older items can be loaded.
+- Later has In progress, Archived and Completed tabs. Archiving itself is not possible yet.
+
+**Sidebar**
+- Right-click a conversation to mark it read, star, move or mute it, set its notifications, copy its name or link, leave it or close a direct message.
+- Show all conversations, unreads only or mentions only, for the whole sidebar or per section, and hide muted ones.
+
+**Preferences**
+- Light, dark or follow the system.
+- A custom theme of four colors, for all workspaces or one each. Copy and paste themes as text, or apply one sent in a message.
+- Full or display names, 12 or 24-hour clock, what Enter does, and whether pictures and previews start folded.
+- Also open it from the workspace menu, the tray menu or, on macOS, the app menu.
+
+**Notifications**
+- Replies in threads you follow notify you, as far as the app knows that you follow them.
+- `@channel`, `@everyone` and `@here` in a thread reply only notify its followers.
+
+**Look**
+- A new search bar in the title bar that grows into the search menu.
+- Color presets now also tint the sidebar in dark mode.
+- The sidebar and thread widths you drag are remembered.
+
+## Fixed
+
+- Switching back to a channel no longer makes rows glide.
+- An edit is no longer lost when you switch channels or close the thread before saving. It is kept until you quit.
+- The message list stays at the bottom when a message is saved while its channel loads.
+- Sidebar rows no longer jump while a section is folding.
+- Selected message text is now visible in light mode.
+- Notices at the bottom are no longer dimmed behind an open dialog.
+- A settings file that cannot be read is copied aside before it is overwritten, and a failed save now says so.
+- Emoji codes right after Chinese, Japanese or Korean text, and addresses typed without `https://`, are now handled correctly.
+- Enter on an empty New message no longer does anything.
+
+## Not finished yet
+
+- Buttons and menus of apps in channels, and app dialogs, still do not work. They are built but switched off until they have been checked against real Slack.
+- Video clips are not on for real accounts yet. The real camera, its permission prompt and the sound of a video are untested.
+- Voice and video recording are not available on Windows and Linux. Voice messages arrive in Slack as ordinary audio files, not as Slack clips.
+- Voice recording has only been tested with a fake microphone. The real microphone and the permission prompt are untested, so please report problems.
+- Much of what is new has only been tested on demo data and automated tests, not on a real account. This includes thread notifications, the sidebar actions and themes copied from Slack.
+- On Windows and Linux, clips have still never been played and spell check has not been tried.
+
+## Install
+
+Windows and Linux have only run with demo data.
+
+- macOS (Apple silicon): open the DMG and drag Rusty Slack to Applications.
+- Windows: unzip and run `rusty-slack.exe`. The build is not signed. It needs the WebView2 runtime, which current Windows includes.
+- Linux: unpack the tar.gz and run `rusty-slack`, or make the AppImage executable and run it. See [the system libraries](https://github.com/CasperVerswijvelt/rusty-slack/blob/v0.2.0-beta.5/docs/release.md#linux-host-needs). Playing clips needs GStreamer (optional).
+
+**Full changelog**: https://github.com/CasperVerswijvelt/rusty-slack/compare/v0.2.0-beta.4...v0.2.0-beta.5

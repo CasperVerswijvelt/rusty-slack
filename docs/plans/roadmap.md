@@ -48,7 +48,7 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
   `cargo clean --manifest-path <worktree>/Cargo.toml -p rusty-slack -p slack-core -p slack-api -p slack-store -p slack-auth`
   (keeps the dependencies). Put this in every build agent's prompt, and check the disk whenever an agent reports.
 - heavy-slot takes the git state from the caller's folder, not from the worktree in the command. So an agent must collect every result (rerun after exit 75 until it ends) before it changes code and runs the same command again, or it can get an old result.
-- Agents share one scratchpad: every log file name carries the worktree name, so two builds never write to the same log (seen 12-23).
+- Agents share one scratchpad: every log and rules file name carries the worktree name, so two builds never write to the same log (seen 12-23).
 
 ## Decisions by Casper still being carried out
 
@@ -69,7 +69,7 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | PR #118 folding pictures | on main (ba81f51) | done |
 | CI | on main (f5de038) | line endings and two app dialog tests fixed; confirm run 51471137841 is green |
 | App buttons and dialogs (#103) | on main (718bfe5) | done, works in the demo (#app-controls, "Book a room"), off on real accounts. #103 stays open for the live check (docs/live-testing.md A11, A12), which needs a test app of ours that does not exist yet. Defaults in docs/review-later.md |
-| Voice recording (#106) | voice on main (c39ae52), video plan on branch record-video | voice done, grade A, real microphone untested (steps in docs/live-testing.md). Default kept: minimizing or covering the window stops and keeps a recording. Video next, after sidebar-filters |
+| Voice and video recording (#106) | on main (c39ae52, 06661df) | both built. Voice works, real microphone untested. Video: grade A, full gate green (3004), never run on a camera, so off on real accounts (`VIDEO_CLIPS_AVAILABLE`). CI was red on Windows and Linux (a test pattern), fixed in 2643427 and 8b277d5: run 51520284635 green on both. Live checks in docs/live-testing.md. docs/decisions.md line 84 still names #131, should be #106 |
 | Search bar | on main (7179477) | done; docs/images/picture-*.png still show the old bar, retake before beta 5 |
 | Links in messages (piece 3) | on main (aeabbd6) | done |
 | Settings page and themes | on main (61a1671, ae7b1fd) | done, CI green. Defaults in docs/plans/settings.md on this branch. Left: double-click reset of the thread width does nothing in a too narrow window; a recent search stores a name as text. Covers piece 1 and parts of 5, 11, 12 |
@@ -77,10 +77,15 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | Issue batch 2 | on main (cefd7be) | done, #100 and #126 closed. Known: Shift+Enter while the Aa bar folds jumps a line |
 | Followed threads and new-messages bar (piece 6, part 1) | on main (0db4e51) | done, grade A. Defaults: threads list read once at connect; bar and New line restart for messages that arrive while the window is not focused; in DMs only a live unfollow silences thread replies; Slack's `threads_everything` off silences followed threads (meaning assumed, check live). Left of piece 6: follow button (needs a probe: record method, parameters and events when turning reply notifications on and off in the web client), Mark as read pane |
 | Sidebar filters and row menu (piece 4) | on main (bdd71ce) | done, grade A, but landed with one load dependent test red (jump.rs). Test fixed and the hover hold covers the header (b030683). Leftover: a built-in section vanishes without a fold only when its last conversation leaves the list. Not built: "Active only". Live checks in docs/live-testing.md |
-| Issue batch 3 | issues-3 | started 01:20 on 12-24: #132, #130, right-click, missed messages after sleep, Join channel bar, open edit on a jump |
-| Video recording (#106) | record-video | started 02:05 on 12-24. No camera spike without Casper, so the video buttons stay off on real accounts (a constant) until he ran the live check; demo works |
-| Themes (piece 5) | themes | started 02:05 on 12-24: custom four colours, share string, per workspace, all saved locally |
-| Next to start | - | search-controls (7), then side-lists (8) |
+| Issue batch 3 | on main (c4e0b2a) | done, grade A, full gate green (2880), CI green. #130 and #132 closed. Not fixed: Shift+Enter while the Aa strip folds (19 px jump); rows glide 10 px when switching back to a channel (docs/motion.md says instant): both for a motion pass. serve.rs (790 lines) and recorder.rs (782) need a split before the next feature there |
+| Themes (piece 5) | on main (0593f6a) | done, grade A, full gate green (2924), CI green. Defaults: one theme for all workspaces unless switched off; the copied string leaves out the sidebar switch; Previous keeps one replaced theme. Order of the colours in the string is inferred, check with a real Slack theme. Left out: gradient, colour vision themes, darker sidebar for presets |
+| Search controls (piece 7) | on main (ad5094c) | done, full gate green (3079), CI run 51523169125 to confirm. The last fix (8c8eff8) was reviewed afterwards: two majors, fixed and landed (9b1127c, grade A, full gate green 3083; CI to confirm). Leftover for a later batch: a chip change or retry can keep a person who was renamed mid-search. Defaults in docs/review-later.md (now over 800 lines: split or prune). `search.files` and has:link/file/reaction untried on a real account |
+| Motion pass and beta 5 preparation | on main (02b663a) | done, grade A-, full gate green (3014), its red CI tests fixed in 8b277d5. Growth stack warning is a Rune layout rule, noted in #127. **Beta 5 waits for his go** (asked 12-24): notes in docs/plans/beta-5-notes.md here; add search controls if they land first; tag only on a green main |
+| Side lists (piece 8) | on main (3e70b57) | done, grade A, full gate green (3129), CI run 51535047528 to confirm. Defaults: switches and kinds saved per workspace on this computer; a muted DM is unread only with a mention; Activity filters loaded items and loads at most 3 older pages by itself; Archived and Completed show at most 100. Filter names for those two tabs come from an open source client, check live. Archive needs a probe (#133) |
+| Availability (piece 9) | availability | started 06:10 on 12-24 |
+| Reading and layout (rest of 6 and 12) | reading | started 07:10 on 12-24: compact layout, Mark as read pane, media choices, all local |
+| Keys and input (piece 11) | keys-and-input | started 08:25 on 12-24, takes #134 and the renamed-person search leftover along |
+| Next to start | - | an issue batch (#84), people (13); notification-options (10) needs account writes he confirms |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -289,3 +294,8 @@ The notary profile `rusty-slack` is also stored in the login keychain file (12-2
 - Voice recording with the real microphone, and whether minimizing should stop it (it does now): steps in docs/live-testing.md, "Voice recording".
 - Sidebar filters and row menu (pictures: https://claude.ai/artifact/CMsXQtFAjEvo6FhCNVoDAU): place and look of the filter button, and how a read row stays under the pointer and then folds away.
 - Settings, second part (same page as Preferences and themes): dragging the sidebar and thread edges, both widths back after a restart, full names on the real workspace.
+- "Join channel" bar on a channel he has not joined, and how it swaps to the message box; the microphone mark for an unsent recording.
+- Custom themes (same page): paste a theme copied from the official client, picker feel, "Apply theme" under a message.
+- Video recording with the real camera, in the demo first (docs/live-testing.md "Video recording"; pictures: https://claude.ai/artifact/1qPNRz62PC47L38YX93KyJ).
+- Search sort and filters on the real account (page "Search sort and filters", steps in docs/live-testing.md).
+- DMs, Activity and Later lists (pictures: https://claude.ai/artifact/SnQ7dWqNuLoHhvnLAg64y6): Unreads, the Later tabs against the official client, how read rows fold away.
