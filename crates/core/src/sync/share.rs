@@ -1,5 +1,5 @@
 //! Forward (D16, D17): `chat.shareMessage`, else a post of the note and the message's link;
-//! the forward modal's destination list; and the quick reactions read once per sync (D19).
+//! a shared link; the forward modal's destination list; and the quick reactions read once per sync (D19).
 
 use super::serve::Ctx;
 use super::{Command, jump_items_of};
@@ -65,8 +65,42 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         } => {
             tokio::spawn(forward(ctx.clone(), channel, ts, to, note));
         }
+        Command::ShareLink { to, url, note } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let Some(link) = encode_outgoing(&url) else {
+                    return;
+                };
+                let note = wire_note(&ctx, &note);
+                match post_link(&ctx, &to, &note, &link).await {
+                    Ok(()) => ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to))),
+                    Err(e) => ctx.write_failed(e, Some("Could not share it.")),
+                }
+            });
+        }
         _ => {}
     }
+}
+
+/// `note` as a message sends it.
+fn wire_note<S>(ctx: &Ctx<S>, note: &str) -> String {
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    text_names(&encode_outgoing(note).unwrap_or_default(), &custom)
+}
+
+/// Posts `link` to `to`, under `note` when there is one.
+async fn post_link<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    to: &str,
+    note: &str,
+    link: &str,
+) -> slack_api::Result<()> {
+    let text = match note.trim() {
+        "" => link.to_string(),
+        _ => format!("{note}\n{link}"),
+    };
+    ctx.source.post_message(to, &text, None, false).await?;
+    Ok(())
 }
 
 /// Slack has no such call here: the web-only method is unknown or refused for this session.
@@ -87,8 +121,7 @@ async fn forward<S: SlackSource + 'static>(
     to: String,
     note: String,
 ) {
-    let custom = ctx.model.lock().unwrap().emoji.clone();
-    let note = text_names(&encode_outgoing(&note).unwrap_or_default(), &custom);
+    let note = wire_note(&ctx, &note);
     let mut r = ctx
         .source
         .chat_share_message(&channel, &ts, &to, &note)
@@ -103,16 +136,7 @@ async fn forward<S: SlackSource + 'static>(
             (m.workspace_url.clone(), root)
         };
         let link = permalink(&team, &channel, &ts, root.as_deref());
-        let text = if note.trim().is_empty() {
-            link
-        } else {
-            format!("{note}\n{link}")
-        };
-        r = ctx
-            .source
-            .post_message(&to, &text, None, false)
-            .await
-            .map(|_| ());
+        r = post_link(&ctx, &to, &note, &link).await;
     }
     match r {
         Ok(()) => ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to))),

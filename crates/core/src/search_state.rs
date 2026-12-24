@@ -17,7 +17,7 @@ use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, load_known, user_record};
 use slack_api::{SearchMatch, SearchSort};
-use slack_store::{FileRecord, UserRecord};
+use slack_store::UserRecord;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -599,10 +599,9 @@ impl SearchState {
         self.messages.data.iter().find(|m| m.channel_id == channel)
     }
 
-    /// The record of file `id` among the loaded results.
-    pub fn file(&self, id: &str) -> Option<&FileRecord> {
-        let mut files = self.files.data.iter().map(|e| &e.file);
-        files.find(|f| f.id == id)
+    /// File `id` among the loaded results.
+    pub fn file(&self, id: &str) -> Option<&Entry> {
+        self.files.data.iter().find(|e| e.file.id == id)
     }
 
     fn slot(&mut self, tab: SearchTab) -> (&mut u64, &mut TabState) {

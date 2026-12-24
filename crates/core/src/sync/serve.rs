@@ -7,10 +7,10 @@ use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
-    ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs, dnd,
-    files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile, read_marks,
-    recording, scheduled, sections, share, side_choices, sidebar_filter, slash, snippet, status,
-    text_files, unfurl, uploads, views,
+    ac, activity, availability, back, bookmarks, channel_files, channels, closed_dms, details,
+    dialogs, dnd, files, gifs, interact, later, link_open, notify, options, outgoing, pins,
+    profile, read_marks, recording, scheduled, sections, share, side_choices, sidebar_filter,
+    slash, snippet, status, text_files, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -130,7 +130,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
             }
             Command::OpenComposer(_) => {}
+            Command::SetChannelTab(_)
+            | Command::LoadMoreChannelFiles
+            | Command::RetryChannelFiles => channel_files::handle(&ctx, cmd),
             Command::ForwardMessage { .. }
+            | Command::ShareLink { .. }
             | Command::ForwardQuery { .. }
             | Command::OpenForward => share::handle(&ctx, cmd),
             Command::Files(cmd) => files::handle(&ctx, cmd),
@@ -349,8 +353,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     let mut m = ctx.model.lock().unwrap();
                     // Newer messages are not loaded: none of them is seen. Marked unread:
                     // read only once opened again (D12).
-                    // A view hides it: not seen.
-                    let hidden = m.views.shown.is_some();
+                    // A view or the files tab hides it: not seen.
+                    let hidden = m.shown_conversation().is_none();
                     if hidden || m.jumped(&channel) || m.auto_read_held(&channel) {
                         continue;
                     }
@@ -409,6 +413,7 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
 
 /// Opens conversation `id`, leaving the search results and any pane view. A side list stays.
 fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    ctx.model.lock().unwrap().show_messages();
     uncover(ctx, &id);
     ctx.spawn_pending(open_channel(ctx.clone(), id));
 }

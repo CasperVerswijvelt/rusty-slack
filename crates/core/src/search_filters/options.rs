@@ -49,6 +49,74 @@ pub struct PeopleOptions {
     pub dms: Arc<HashMap<String, DmPerson>>,
 }
 
+/// A person in a people list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonOption {
+    pub id: String,
+    /// The shown name; "Me" for you.
+    pub name: String,
+    pub avatar: Option<MediaKey>,
+    /// The avatar tile's text when there is no picture.
+    pub tile: String,
+}
+
+pub(crate) fn person_option(u: &UserRecord, known: &Known) -> PersonOption {
+    PersonOption {
+        id: u.id.clone(),
+        tile: initial(known.form.of(u)),
+        name: if Some(u.id.as_str()) == known.me {
+            "Me".to_string()
+        } else {
+            known.form.of(u).to_string()
+        },
+        avatar: u.avatar_url.clone().map(MediaKey),
+    }
+}
+
+/// The loaded and cached users by id.
+fn everyone<'a>(m: &'a Model, known: &Known<'a>) -> HashMap<&'a str, &'a UserRecord> {
+    let mut all: HashMap<&str, &UserRecord> =
+        known.cached.iter().map(|u| (u.id.as_str(), u)).collect();
+    // Loaded users are the newest.
+    all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
+    all
+}
+
+/// Whom a people list offers for `text`, you first; the one source of the search's From
+/// picker and the Files view's person filter. Without text, the people of recent direct
+/// messages.
+fn listed(
+    m: &Model,
+    known: &Known,
+    all: &HashMap<&str, &UserRecord>,
+    text: &str,
+) -> Vec<UserRecord> {
+    let needle = text.trim().to_lowercase();
+    let self_user = known.me.and_then(|id| all.get(id).copied());
+    let others: Vec<UserRecord> = if needle.is_empty() {
+        recent_people(m, all)
+    } else {
+        match_people(all.values().copied(), &needle, None, m.display.names)
+    };
+    // "Me" comes first.
+    let myself = self_user.filter(|u| {
+        needle.is_empty() || "me".starts_with(&needle) || others.iter().any(|o| o.id == u.id)
+    });
+    let rest = others
+        .into_iter()
+        .filter(|u| Some(u.id.as_str()) != known.me);
+    myself.cloned().into_iter().chain(rest).collect()
+}
+
+/// The person list for `text`, with no search open.
+pub(crate) fn people_list(m: &Model, text: &str) -> Vec<PersonOption> {
+    let known = Known::of(m);
+    listed(m, &known, &everyone(m, &known), text)
+        .iter()
+        .map(|u| person_option(u, &known))
+        .collect()
+}
+
 /// The positive tokens of `kind` in `query`.
 fn typed(query: &str, kind: FilterKind) -> Vec<Token> {
     filter_tokens(query)
@@ -99,41 +167,21 @@ pub(crate) fn answer_people(m: &mut Model, text: String) {
         return;
     };
     let known = Known::of(m);
-    let mut all: HashMap<&str, &UserRecord> =
-        known.cached.iter().map(|u| (u.id.as_str(), u)).collect();
-    // Loaded users are the newest.
-    all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
+    let all = everyone(m, &known);
     let owners = Owners::of(all.values().copied());
-    let needle = text.trim().to_lowercase();
-    let self_user = known.me.and_then(|id| all.get(id).copied());
-    let others: Vec<UserRecord> = if needle.is_empty() {
-        recent_people(m, &all)
-    } else {
-        match_people(all.values().copied(), &needle, None, m.display.names)
-    };
-    // "Me" comes first.
-    let myself = self_user.filter(|u| {
-        needle.is_empty() || "me".starts_with(&needle) || others.iter().any(|o| o.id == u.id)
-    });
-    let listed = myself
-        .into_iter()
-        .chain(others.iter().filter(|u| Some(u.id.as_str()) != known.me));
-
     let from = typed(&query, FilterKind::From);
-    let options = listed
+    let options = listed(m, &known, &all, &text)
+        .iter()
         .map(|u| {
             let who = identity(u, &known, &owners);
             let checked = from.iter().any(|t| named(t, &who.names));
             let token = format!("from:@{}", quoted(&who.write));
+            let p = person_option(u, &known);
             PickOption {
-                id: u.id.clone(),
-                tile: initial(known.form.of(u)),
-                name: if Some(u.id.as_str()) == known.me {
-                    "Me".to_string()
-                } else {
-                    known.form.of(u).to_string()
-                },
-                avatar: u.avatar_url.clone().map(MediaKey),
+                id: p.id,
+                tile: p.tile,
+                name: p.name,
+                avatar: p.avatar,
                 prefix: "",
                 private: false,
                 checked,

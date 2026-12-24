@@ -1,60 +1,291 @@
-//! The Files view's fetch (D17) and its downloads. Nothing here is cached.
+//! The Files view's fetch (D17), filters, jumps and downloads. Nothing here is cached.
 
 use super::FilesCommand;
+use super::channels::load_known;
+use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::fetch_users;
-use super::views::after;
-use crate::files::{Entry, FILES_PAGE};
+use super::views::{after, jump_to};
+use crate::files::{Busy, Entry, FILES_PAGE};
+use crate::files_filter::{FilesFilter, FilesPeople};
+use crate::model::Model;
 use crate::source::SlackSource;
 use crate::views::ViewStatus;
-use std::collections::BTreeSet;
+use slack_api::{FileShare, FilesQuery, SearchSort};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
-/// Loads the newest files; loaded ones stay shown meanwhile.
+/// A step of a text search asks further pages until it has this many of the chosen type,
+const MATCHES: usize = 20;
+/// or has asked this many.
+const PAGES: u32 = 5;
+const NO_MESSAGE: &str = "Couldn't find the message";
+
+/// Loads page 1; loaded files stay shown meanwhile.
 pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let seq = {
-        let mut m = ctx.model.lock().unwrap();
-        let f = &mut m.views.files;
-        f.seq += 1;
-        if f.entries.is_empty() {
-            f.state = ViewStatus::Loading;
-        }
-        f.seq
-    };
-    tokio::spawn(load(ctx.clone(), seq));
+    let seq = begin(&mut ctx.model.lock().unwrap(), Busy::First);
+    tokio::spawn(load(ctx.clone(), seq, 1, Duration::ZERO));
 }
 
-async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
-    let r = async {
-        let page = ctx.source.files_list(1, FILES_PAGE).await?;
-        let people: BTreeSet<String> = page.files.iter().filter_map(|f| f.user.clone()).collect();
-        let missing = ctx.known_users(people)?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)?;
-        Ok::<_, SyncError>(page.files.into_iter().map(Entry::from).collect::<Vec<_>>())
+/// Starts over: an answer still on its way is dropped.
+fn begin(m: &mut Model, busy: Busy) -> u64 {
+    let f = &mut m.views.files;
+    f.seq += 1;
+    f.busy = busy;
+    f.more_error = None;
+    f.state = match f.entries.is_empty() {
+        true => ViewStatus::Loading,
+        false => ViewStatus::Ready,
+    };
+    let seq = f.seq;
+    m.views.touch();
+    seq
+}
+
+fn filter<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, next: FilesFilter, now: bool) {
+    let started = {
+        let mut m = ctx.model.lock().unwrap();
+        let f = &mut m.views.files;
+        let old = std::mem::replace(&mut f.filter, next);
+        let new = &f.filter;
+        let same_choices = old.kind == new.kind && old.person == new.person;
+        let same = same_choices && old.text.trim() == new.text.trim();
+        let failed = matches!(f.state, ViewStatus::Error(_));
+        if same && !failed && !(now && f.busy == Busy::Waiting) {
+            None
+        } else {
+            let rest = !now && !same && same_choices && !new.text.trim().is_empty();
+            let (busy, wait) = match rest {
+                true => (Busy::Waiting, SEARCH_DELAY),
+                false => (Busy::First, Duration::ZERO),
+            };
+            Some((begin(&mut m, busy), wait))
+        }
+    };
+    ctx.publish();
+    if let Some((seq, wait)) = started {
+        tokio::spawn(load(ctx.clone(), seq, 1, wait));
     }
-    .await;
+}
+
+fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let (seq, page) = {
+        let mut m = ctx.model.lock().unwrap();
+        let f = &mut m.views.files;
+        let Some(page) = f.next.filter(|_| f.busy == Busy::Idle) else {
+            return;
+        };
+        f.busy = Busy::More;
+        f.more_error = None;
+        (f.seq, page)
+    };
+    ctx.publish();
+    tokio::spawn(load(ctx.clone(), seq, page, Duration::ZERO));
+}
+
+/// What a step brought.
+#[derive(Default)]
+struct Step {
+    found: Vec<Entry>,
+    /// The page to ask next: the failed one after an error.
+    next: Option<u32>,
+    failed: Option<SyncError>,
+}
+
+/// Asks from page `from` for `filter`: `files.list`, or with search text `search.files`,
+/// which knows no type, so its results are matched here and further pages asked.
+async fn step<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    filter: &FilesFilter,
+    query: Option<String>,
+    from: u32,
+    mut seen: HashSet<String>,
+) -> Step {
+    let mut out = Step::default();
+    let mut page = from;
+    loop {
+        let answer = match &query {
+            None => {
+                let asked = FilesQuery {
+                    user: filter.person.clone(),
+                    types: filter.kind.map(|k| k.types()),
+                    page,
+                    count: FILES_PAGE,
+                    ..FilesQuery::default()
+                };
+                let r = ctx.source.files_list(&asked).await;
+                r.map(|p| (p.files, page < p.pages))
+            }
+            Some(q) => {
+                let r = ctx.source.search_files_sorted(q, page, SearchSort::Newest);
+                r.await.map(|mut p| {
+                    p.files.retain(|e| filter.kind.is_none_or(|k| k.matches(e)));
+                    (p.files, p.has_more)
+                })
+            }
+        };
+        match answer {
+            Ok((files, more)) => {
+                let new = files.into_iter().filter(|e| seen.insert(e.file.id.clone()));
+                out.found.extend(new.map(Entry::from));
+                out.next = more.then_some(page + 1);
+            }
+            Err(e) => {
+                out.next = Some(page);
+                out.failed = Some(e.into());
+                return out;
+            }
+        }
+        let done = query.is_none() || out.found.len() >= MATCHES || page + 1 - from >= PAGES;
+        match out.next {
+            Some(n) if !done => page = n,
+            _ => return out,
+        }
+    }
+}
+
+/// Loads those of `people` who are not known yet.
+pub(super) async fn resolve<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    people: BTreeSet<String>,
+) -> Result<(), SyncError> {
+    let missing = ctx.known_users(people)?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)
+}
+
+/// The step from page `from` of load `seq`, after `wait`.
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, wait: Duration) {
+    if !wait.is_zero() {
+        tokio::time::sleep(wait).await;
+    }
+    let (filter, query, seen) = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.views.files.seq != seq {
+            return;
+        }
+        if m.views.files.busy == Busy::Waiting {
+            m.views.files.busy = Busy::First;
+        }
+        let filter = m.views.files.filter.clone();
+        let text = filter.text.trim();
+        let query = (!text.is_empty()).then(|| {
+            let mut q = crate::search_state::api_query(&m, text);
+            if let Some(id) = &filter.person {
+                q.push_str(&format!(" from:<@{id}>"));
+            }
+            q
+        });
+        let seen = match from {
+            1 => HashSet::new(),
+            _ => m
+                .views
+                .files
+                .entries
+                .iter()
+                .map(|e| e.file.id.clone())
+                .collect(),
+        };
+        (filter, query, seen)
+    };
+    let mut got = step(&ctx, &filter, query, from, seen).await;
+    let people = got.found.iter().filter_map(|e| e.user.clone()).collect();
+    if let Err(e) = resolve(&ctx, people).await {
+        got = Step {
+            next: Some(from),
+            failed: Some(e),
+            ..Step::default()
+        };
+    }
     let err = {
         let mut m = ctx.model.lock().unwrap();
         let f = &mut m.views.files;
         if f.seq != seq {
             return;
         }
-        let err = match r {
-            Ok(entries) => {
-                f.entries = entries;
+        f.busy = Busy::Idle;
+        let message = got.failed.as_ref().map(user_message);
+        match message {
+            Some(e) if from == 1 && got.found.is_empty() => {
+                // Rows of another filter would pass for this one's.
+                if f.shown != filter {
+                    f.entries.clear();
+                    f.next = None;
+                }
+                f.state = ViewStatus::Error(e);
+            }
+            message => {
+                if from == 1 {
+                    f.entries.clear();
+                }
+                f.entries.append(&mut got.found);
+                // Slack states no order.
+                let newest = |e: &Entry| std::cmp::Reverse(e.created);
+                f.entries.sort_by_key(newest);
+                f.shown = filter;
+                f.next = got.next;
+                f.more_error = message;
                 f.state = ViewStatus::Ready;
-                None
             }
-            Err(e) => {
-                f.state = ViewStatus::Error(user_message(&e));
-                Some(e)
-            }
-        };
+        }
         m.views.touch();
-        err
+        got.failed
     };
     after(&ctx, err);
+}
+
+/// [`FilesCommand::Jump`].
+fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, channel: Option<String>) {
+    let place = |m: &Model| {
+        let tab = m.channel_files.tab;
+        (m.selected.clone(), tab, m.views.shown, m.search.is_some())
+    };
+    let (share, seq, from) = {
+        let mut m = ctx.model.lock().unwrap();
+        m.views.files.jump_seq += 1;
+        let share = (m.listed_file(&id)).and_then(|e| m.share_of(e, channel.as_deref()));
+        (share, m.views.files.jump_seq, place(&m))
+    };
+    if let Some(s) = share {
+        return go(ctx, s);
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let answer = ctx.source.files_info(&id).await;
+        let share = {
+            let m = ctx.model.lock().unwrap();
+            // Another jump, or the user went elsewhere meanwhile.
+            if m.views.files.jump_seq != seq || place(&m) != from {
+                return;
+            }
+            match answer {
+                Ok(f) => Ok(m.share_of(&Entry::from(f), channel.as_deref())),
+                Err(e @ slack_api::Error::InvalidAuth) => Err(e),
+                Err(_) => Ok(None),
+            }
+        };
+        match share {
+            Ok(Some(s)) => go(&ctx, s),
+            Ok(None) => ctx.toast(NO_MESSAGE, None),
+            Err(e) => ctx.fail(e.into()),
+        }
+    });
+}
+
+fn go<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, s: FileShare) {
+    jump_to(ctx, s.channel, s.ts, s.thread_ts)
+}
+
+/// [`FilesCommand::People`]: answered from the cache before the next command is read.
+fn people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, text: String) {
+    load_known(ctx);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let options = Arc::new(crate::search_filters::people_list(&m, &text));
+        m.views.files.people = Some(FilesPeople { text, options });
+    }
+    ctx.publish();
 }
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesCommand) {
@@ -68,16 +299,20 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
             crate::media::open_download(ctx, file_id, reveal)
         }
         FilesCommand::DownloadViewFile { id } => download(ctx, id),
+        FilesCommand::Filter(f) => filter(ctx, f, false),
+        FilesCommand::FilterNow(f) => filter(ctx, f, true),
+        FilesCommand::LoadMore => load_more(ctx),
+        FilesCommand::Jump { id, channel } => jump(ctx, id, channel),
+        FilesCommand::People { text } => people(ctx, text),
     }
 }
 
-/// [`FilesCommand::DownloadViewFile`]: the file record comes from the loaded Files list
-/// or the open search (its file is on no loaded message).
+/// [`FilesCommand::DownloadViewFile`]: the file is on no loaded message, so its record comes
+/// from the list that shows it.
 fn download<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     let file = {
         let m = ctx.model.lock().unwrap();
-        let found = || m.search.as_ref()?.file(&id);
-        m.views.files.file(&id).or_else(found).cloned()
+        m.listed_file(&id).map(|e| e.file.clone())
     };
     crate::media::download_file(ctx, id, file);
 }

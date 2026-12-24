@@ -17,7 +17,8 @@ mod tests;
 
 pub use edit::set_filter;
 pub(crate) use options::answer_people;
-pub use options::{DmPerson, PeopleOptions, PickOption};
+pub use options::{DmPerson, PeopleOptions, PersonOption, PickOption};
+pub(crate) use options::{people_list, person_option};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterKind {

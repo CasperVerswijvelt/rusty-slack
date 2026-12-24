@@ -281,8 +281,11 @@ impl SlackSource for SessionClient {
     async fn saved_delete(&self, channel: &str, ts: &str) -> Result<()> {
         self.client().saved_delete(channel, ts).await
     }
-    async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
-        self.client().files_list(page, count).await
+    async fn files_list(&self, query: &FilesQuery) -> Result<FilesPage> {
+        self.client().files_list(query).await
+    }
+    async fn files_info(&self, file: &str) -> Result<FileEntry> {
+        self.client().files_info(file).await
     }
     async fn conversations_list(&self, cursor: Option<&str>, limit: u32) -> Result<ChannelsPage> {
         self.client().conversations_list(cursor, limit).await

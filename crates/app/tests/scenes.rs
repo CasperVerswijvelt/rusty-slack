@@ -17,6 +17,8 @@ mod autocomplete;
 mod channels;
 #[path = "scenes/details.rs"]
 mod details;
+#[path = "scenes/files.rs"]
+mod files;
 #[path = "scenes/forward.rs"]
 mod forward;
 #[path = "scenes/messaging.rs"]
@@ -148,6 +150,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("rail-activity-badge", rail_activity_badge),
     ("side-later", side_later),
     ("view-files", view_files),
+    ("files-filtered", files::filtered),
+    ("files-picker", files::picker),
+    ("files-no-match", files::no_match),
+    ("files-narrow", files::filtered),
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
@@ -227,7 +233,7 @@ const SCENES: &[(&str, Scene)] = &[
 ];
 
 /// Scenes shot in a 700 px wide window.
-const NARROW: &[&str] = &["search-controls-narrow"];
+const NARROW: &[&str] = &["search-controls-narrow", "files-narrow"];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
@@ -330,6 +336,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "rail-activity-badge",
     "side-later",
     "view-files",
+    "files-filtered",
+    "files-picker",
+    "files-no-match",
+    "files-narrow",
     "rail-more-menu",
     "message-saved",
     "remind-menu",

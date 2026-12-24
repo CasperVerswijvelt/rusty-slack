@@ -32,6 +32,7 @@ mod empty;
 mod enter_key;
 mod ephemeral;
 mod files;
+mod filter_chips;
 mod fit;
 mod folds;
 mod form_modal;

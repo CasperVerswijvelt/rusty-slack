@@ -159,6 +159,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         m.jump_seq += 1;
         m.thread_seq += 1;
         m.open(channel.clone(), Vec::new(), false);
+        m.show_messages();
         m.thread = None;
         m.window = Window {
             active: true,
@@ -357,6 +358,7 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
         if m.selected.as_deref() != Some(channel.as_str()) {
             return;
         }
+        m.show_messages();
         match m.loaded_target(&point.start) {
             Some(to) => {
                 m.scroll_to(to);

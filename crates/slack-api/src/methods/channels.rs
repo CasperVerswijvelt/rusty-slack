@@ -1,11 +1,12 @@
-//! Saved for later (`saved.*`, web only), channel browsing and membership, and `files.list`.
+//! Saved for later (`saved.*`, web only), channel browsing and membership, `files.list` and `files.info`.
 
 use serde::Deserialize;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
-    ChannelInfo, ChannelsPage, FilesPage, SavedFilter, SavedItem, SavedPage, SavedUpdate,
+    ChannelInfo, ChannelsPage, FileEntry, FileInfo, FileTypes, FilesPage, FilesQuery, SavedFilter,
+    SavedItem, SavedPage, SavedUpdate,
 };
 
 impl Client {
@@ -134,9 +135,25 @@ impl Client {
     }
 
     /// One page of `files.list` (1-based).
-    pub async fn files_list(&self, page: u32, count: u32) -> Result<FilesPage> {
-        let (page, count) = (page.to_string(), count.to_string());
-        self.call("files.list", &[("page", &page), ("count", &count)])
-            .await
+    pub async fn files_list(&self, query: &FilesQuery) -> Result<FilesPage> {
+        let number = |n: u32| (n > 0).then(|| n.to_string());
+        let (page, count) = (number(query.page), number(query.count));
+        let params: Vec<(&str, &str)> = [
+            ("channel", query.channel.as_deref()),
+            ("user", query.user.as_deref()),
+            ("types", query.types.map(FileTypes::id)),
+            ("page", page.as_deref()),
+            ("count", count.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value?)))
+        .collect();
+        self.call("files.list", &params).await
+    }
+
+    /// `files.info`: one file, with where it was shared.
+    pub async fn files_info(&self, file_id: &str) -> Result<FileEntry> {
+        let info: FileInfo = self.call("files.info", &[("file", file_id)]).await?;
+        Ok(info.0)
     }
 }

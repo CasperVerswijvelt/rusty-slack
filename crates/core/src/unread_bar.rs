@@ -360,12 +360,14 @@ impl Model {
 /// a window around the read cursor when it is not among the rows.
 pub(crate) fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     let (cursor, loaded) = {
-        let m = ctx.model.lock().unwrap();
+        let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() != Some(channel.as_str()) {
             return;
         }
+        m.show_messages();
         let Some(cursor) = m.divider_cursor.clone() else {
-            return;
+            drop(m);
+            return ctx.publish();
         };
         (cursor, m.unread_bar().and_then(|b| b.first))
     };

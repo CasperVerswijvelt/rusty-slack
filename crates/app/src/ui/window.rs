@@ -331,6 +331,7 @@ fn main_window(
             .chain(day_jump::calendar(s, t, dark))
             .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
+            .chain(views::files_picker(s, t))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t))
             .chain(autocomplete::popover(s, t))

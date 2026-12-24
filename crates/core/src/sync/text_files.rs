@@ -119,13 +119,13 @@ fn lookup<S: SlackSource + 'static>(
         return find_file(ctx, &channel, &ts, id);
     }
     let m = ctx.model.lock().unwrap();
-    let listed = || m.search.as_ref()?.file(id);
     let in_thread = || m.thread.as_ref().map(|t| &*t.messages);
     let loaded = || {
         let msgs = m.messages.iter().chain(in_thread().into_iter().flatten());
         msgs.flat_map(|msg| &msg.files).find(|f| f.id == id)
     };
-    let found = m.views.files.file(id).or_else(listed).or_else(loaded);
+    let listed = m.listed_file(id).map(|e| &e.file);
+    let found = listed.or_else(loaded);
     found.cloned()
 }
 

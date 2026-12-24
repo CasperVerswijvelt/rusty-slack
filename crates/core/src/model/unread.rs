@@ -126,6 +126,7 @@ impl Model {
     /// No conversation is shown any more.
     pub(crate) fn deselect(&mut self) {
         self.selected = None;
+        self.channel_files.reset(String::new(), false);
         // Another conversation closes the thread pane (D38), none does too.
         self.thread = None;
         self.messages.clear();

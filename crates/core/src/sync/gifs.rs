@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// How long typing must rest before a search goes out, as in the web client.
-const SEARCH_DELAY: Duration = Duration::from_millis(360);
+pub(super) const SEARCH_DELAY: Duration = Duration::from_millis(360);
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {

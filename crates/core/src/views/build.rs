@@ -41,12 +41,15 @@ impl Known {
 }
 
 impl Model {
-    /// The conversation shown: none while a pane view covers it, so nothing auto-marks or
+    /// The conversation whose messages show: none while a pane view or its "Files and links" tab
+    /// covers them, so nothing auto-marks or
     /// skips a notification for it. A side list leaves it shown (D21).
     pub fn shown_conversation(&self) -> Option<&str> {
         match self.views.shown {
-            None => self.selected.as_deref(),
-            Some(_) => None,
+            None if self.channel_files.tab == crate::ChannelTab::Messages => {
+                self.selected.as_deref()
+            }
+            _ => None,
         }
     }
 

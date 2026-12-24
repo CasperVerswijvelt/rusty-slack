@@ -3,7 +3,8 @@
 //! (200 x 150, animated), the GIF picker's `demo:gif-<n>` (200 wide, animated), custom emoji
 //! `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`, the clips
 //! `demo:clip-<name>` (`demo/clips.rs`), and the files
-//! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) so a demo download saves something.
+//! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) and the snippets' code files (a
+//! line of text) so a demo download saves something.
 
 use std::borrow::Cow;
 
@@ -80,6 +81,9 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
         return match file.rsplit_once('.')?.1 {
             "pdf" => Some((PDF.to_vec(), "application/pdf")),
             "zip" => Some((ZIP.to_vec(), "application/zip")),
+            "rs" | "sql" | "py" | "json" | "log" | "md" => {
+                Some((format!("Demo snippet {file}\n").into_bytes(), "text/plain"))
+            }
             _ => None,
         };
     }

@@ -236,6 +236,46 @@ async fn quick_reactions_from_emoji_use_when_no_frecency() {
         .await;
 }
 
+/// Shares `url` with D1.
+async fn share(r: &Run, url: &str, note: &str) {
+    r.send(Command::ShareLink {
+        to: "D1".into(),
+        url: url.into(),
+        note: note.into(),
+    });
+    r.until(|v| v.toast.is_some()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shared_link_is_a_plain_post_with_the_note_first() {
+    let url = "https://acme.slack.com/files/U1/F1?a=1&b=2";
+    let link = "https://acme.slack.com/files/U1/F1?a=1&amp;b=2";
+    for (note, sent) in [
+        ("a <b>", format!("a &lt;b&gt;\n{link}")),
+        (" ", link.to_string()),
+    ] {
+        let s = Shared::plain();
+        s.post_ok.store(true, Ordering::SeqCst);
+        let r = start(s).await;
+        share(&r, url, note).await;
+        assert_eq!(*r.s.posts.lock().unwrap(), [("D1".to_string(), sent)]);
+        assert!(r.s.shares.lock().unwrap().is_empty());
+        let v = r.core.view();
+        let toast = v.toast.as_ref().unwrap();
+        assert_eq!(toast.text, "Shared");
+        assert_eq!(toast.undo, Some(Command::OpenChannel("D1".into())));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_that_could_not_be_shared_says_so() {
+    let r = start(Shared::plain()).await;
+    share(&r, "https://a.io", "").await;
+    let v = r.core.view();
+    assert_eq!(v.toast.as_ref().unwrap().text, "Could not share it.");
+    assert!(r.s.shares.lock().unwrap().is_empty());
+}
+
 #[tokio::test(start_paused = true)]
 async fn quick_reactions_default_without_pref() {
     let defaults = ["slightly_smiling_face", "heart", "+1"];

@@ -5,6 +5,7 @@ mod activity;
 pub mod autocomplete;
 mod background;
 mod bookmarks;
+mod channel_files;
 mod channels;
 pub mod clip;
 mod compose;
@@ -20,6 +21,7 @@ mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
 mod files;
+mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
@@ -95,6 +97,7 @@ pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
     BookmarkAdd, BookmarkIcon, BookmarkRow, bar_change as bookmarks_bar_change, split_visible,
 };
+pub use channel_files::{ChannelFileRow, ChannelFilesView, ChannelTab, LinkItem};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
@@ -126,7 +129,8 @@ pub use display::{Display, HourClock, NameForm};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use failed_edits::FailedEdit;
-pub use files::{FileClass, FileItem};
+pub use files::{FileClass, FileItem, LargeView};
+pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
@@ -184,7 +188,7 @@ pub use search::{
 };
 pub use search_filters::{
     DateChoice, DmPerson, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
-    PickOption, set_filter,
+    PersonOption, PickOption, set_filter,
 };
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,

@@ -1,17 +1,20 @@
-//! The Files view (D17): the newest files visible to you, from `files.list`. In memory only;
-//! fetching lives in `sync/files.rs`.
+//! The Files view (D17): the newest files visible to you, from `files.list`, or a file
+//! search while there is search text. In memory only; fetching lives in `sync/files.rs`, the
+//! filters in `files_filter.rs`.
 
+use crate::files_filter::{FilesFilter, FilesPeople};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::sync::file_record;
-use crate::view::{file_row, title};
+use crate::view::{file_row, title, ts_num};
 use crate::view_sidebar::channel_row;
+use crate::viewer::FullImage;
 use crate::views::ViewStatus;
 use chrono::TimeZone;
-use slack_api::FileEntry;
+use slack_api::{FileEntry, FileShare};
 use slack_store::{ConversationRecord, FileRecord};
 
-/// Files the view loads: the first page of `files.list`.
+/// Files per page of `files.list`.
 pub(crate) const FILES_PAGE: u32 = 50;
 
 /// The look of a file's icon tile.
@@ -68,6 +71,27 @@ pub struct FileItem {
     pub title: String,
     /// When it was shared, such as "Dec 14th at 16:28"; empty when unknown.
     pub date_label: String,
+    /// The file's page, for Copy link and Share; `None` disables both.
+    pub permalink: Option<String>,
+    /// [`crate::FilesCommand::Jump`] has a message to look for.
+    pub can_jump: bool,
+    /// Kept outside Slack, or a post: opens in the browser and cannot be downloaded.
+    pub external: bool,
+    /// What the large view can show of it; `None` opens it as a plain file.
+    pub large: Option<LargeView>,
+}
+
+/// What the large view can show of a listed file.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LargeView {
+    /// [`crate::ImageViewer::for_item`].
+    Picture {
+        full: FullImage,
+        /// The thumbnail drawn while the full image loads.
+        placeholder: Option<crate::MediaKey>,
+    },
+    /// [`crate::TextFilesCommand::Open`].
+    Text,
 }
 
 /// Files state in the model.
@@ -77,6 +101,27 @@ pub(crate) struct Files {
     pub entries: Vec<Entry>,
     /// Numbers loads: an answer for an older one is dropped.
     pub seq: u64,
+    pub filter: FilesFilter,
+    /// The filter `entries` answer.
+    pub shown: FilesFilter,
+    pub busy: Busy,
+    /// The page [`crate::FilesCommand::LoadMore`] asks for; `None` after the last.
+    pub next: Option<u32>,
+    pub more_error: Option<String>,
+    pub people: Option<FilesPeople>,
+    /// Numbers jumps: a `files.info` answer for an older one is dropped.
+    pub jump_seq: u64,
+}
+
+/// What the Files list is waiting for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Busy {
+    #[default]
+    Idle,
+    /// The search text rests before it is asked.
+    Waiting,
+    First,
+    More,
 }
 
 pub(crate) struct Entry {
@@ -86,17 +131,30 @@ pub(crate) struct Entry {
     pub created: Option<i64>,
     /// The first channel, group or DM it was shared in.
     pub channel: Option<String>,
+    /// The messages it was shared in, where the answer says.
+    pub shares: Vec<FileShare>,
+    pub external: bool,
 }
 
 impl Files {
-    pub fn file(&self, id: &str) -> Option<&FileRecord> {
-        self.entries.iter().map(|e| &e.file).find(|f| f.id == id)
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.file.id == id)
+    }
+
+    pub fn loading(&self) -> bool {
+        matches!(self.busy, Busy::Waiting | Busy::First)
+    }
+
+    pub fn loading_more(&self) -> bool {
+        self.busy == Busy::More
     }
 }
 
 impl From<FileEntry> for Entry {
     fn from(f: FileEntry) -> Entry {
         Entry {
+            external: f.file.is_external || f.file.mode.as_deref() == Some("post"),
+            shares: f.shares,
             channel: f.channels.into_iter().chain(f.groups).chain(f.ims).next(),
             file: file_record(f.file),
             user: f.user,
@@ -105,7 +163,42 @@ impl From<FileEntry> for Entry {
     }
 }
 
+/// Whether the app knows conversation `id`, so it can be named and jumped to.
+fn known(id: &str, names: &Names, convs: &[ConversationRecord]) -> bool {
+    convs.iter().any(|c| c.id == id) || names.channel(id).is_some()
+}
+
 impl Model {
+    /// File `id` among the lists that show files without their message: what Download, Jump
+    /// and the large view read.
+    pub(crate) fn listed_file(&self, id: &str) -> Option<&Entry> {
+        let tab = &self.channel_files.files.items;
+        let files = self.views.files.entry(id);
+        files
+            .or_else(|| self.search.as_ref()?.file(id))
+            .or_else(|| tab.iter().find(|e| e.file.id == id))
+    }
+
+    /// Where a jump to `e` goes: the newest share in `channel`, without one the first share
+    /// in a conversation the app knows.
+    pub(crate) fn share_of(&self, e: &Entry, channel: Option<&str>) -> Option<FileShare> {
+        let names = Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+            self.display,
+        );
+        let mut shares = e.shares.iter();
+        match channel {
+            Some(c) => shares
+                .filter(|s| s.channel == c)
+                .max_by_key(|s| ts_num(&s.ts)),
+            None => shares.find(|s| known(&s.channel, &names, &self.convs)),
+        }
+        .cloned()
+    }
+
     pub(crate) fn file_rows(&self, tz: chrono_tz::Tz) -> Vec<FileItem> {
         let names = Names::new(
             &self.users,
@@ -127,38 +220,60 @@ pub(crate) fn file_items(
 ) -> Vec<FileItem> {
     entries
         .iter()
-        .map(|e| {
-            let row = file_row(&e.file);
-            let title = e.channel.as_deref().map_or_else(String::new, |id| {
-                match convs.iter().find(|c| c.id == id) {
-                    Some(c) => title(&channel_row(c, names)),
-                    None => names
-                        .channel(id)
-                        .map_or_else(String::new, |n| format!("#{n}")),
-                }
-            });
-            let date_label = e
-                .created
-                .and_then(|t| tz.timestamp_opt(t, 0).single())
-                .map_or_else(String::new, |t| {
-                    crate::search_state::stamp(&t, names.clock())
-                });
-            FileItem {
-                id: e.file.id.clone(),
-                name: row.name,
-                kind_label: row.kind_label,
-                class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
-                size_label: row.size_label,
-                sharer: e
-                    .user
-                    .as_deref()
-                    .and_then(|u| names.user(u))
-                    .unwrap_or_default(),
-                title,
-                date_label,
-            }
-        })
+        .map(|e| file_item(e, names, convs, tz))
         .collect()
+}
+
+/// The row of `e`.
+pub(crate) fn file_item(
+    e: &Entry,
+    names: &Names,
+    convs: &[ConversationRecord],
+    tz: chrono_tz::Tz,
+) -> FileItem {
+    let row = file_row(&e.file);
+    let title = e.channel.as_deref().map_or_else(String::new, |id| {
+        match convs.iter().find(|c| c.id == id) {
+            Some(c) => title(&channel_row(c, names)),
+            None => names
+                .channel(id)
+                .map_or_else(String::new, |n| format!("#{n}")),
+        }
+    });
+    let date_label = e
+        .created
+        .and_then(|t| tz.timestamp_opt(t, 0).single())
+        .map_or_else(String::new, |t| {
+            crate::search_state::stamp(&t, names.clock())
+        });
+    // Unknown shares are asked for at the jump.
+    let can_jump = e.shares.is_empty() || e.shares.iter().any(|s| known(&s.channel, names, convs));
+    let text = row.text.is_some_and(|t| t.open);
+    let large = row
+        .full
+        .map(|full| LargeView::Picture {
+            full,
+            placeholder: row.preview.map(|p| p.key),
+        })
+        .or_else(|| text.then_some(LargeView::Text));
+    FileItem {
+        permalink: row.permalink,
+        can_jump,
+        external: e.external,
+        large,
+        id: e.file.id.clone(),
+        name: row.name,
+        kind_label: row.kind_label,
+        class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
+        size_label: row.size_label,
+        sharer: e
+            .user
+            .as_deref()
+            .and_then(|u| names.user(u))
+            .unwrap_or_default(),
+        title,
+        date_label,
+    }
 }
 
 #[cfg(test)]

@@ -5,12 +5,13 @@
 use super::{
     State,
     clickable::clickable,
+    filter_chips::{self, Chip, pill, words},
     icons,
     menu::{Anchor, Item, Menu},
     search_pickers::{DayChoice, Open},
     theme::*,
 };
-use rune::{Color, El, TextStyle, Tx, icon, row, text};
+use rune::{El, Tx, icon, row};
 use rune_kit::{DatePickerState, Placement};
 use slack_core::{
     Command, DateChoice, FilterChip, FilterEdit, FilterKind, SearchSort, SearchTab, SearchView,
@@ -222,15 +223,8 @@ pub(super) fn row_of(v: &SearchView, t: &Theme) -> Option<El> {
         return None;
     }
     // One wrapping line: a narrow window takes the sort, still at the right, to its own.
-    let mut line = row()
-        .key("search-controls")
-        .w_full()
-        .flex_wrap()
-        .gap(SEARCH_CHIP_GAP)
-        .center_y()
-        .px(CHANNEL_TITLE_INSET)
-        .py(SEARCH_CONTROLS_PAD_Y)
-        .children(v.chips.iter().map(|c| chip(c, t)));
+    let mut line =
+        filter_chips::chip_row("search-controls").children(v.chips.iter().map(|c| chip(c, t)));
     if filtered(v) {
         line = line.child(clear_button("search-clear", t));
     }
@@ -240,114 +234,25 @@ pub(super) fn row_of(v: &SearchView, t: &Theme) -> Option<El> {
     Some(line)
 }
 
-fn words(label: String, weight: f32, color: Color) -> El {
-    text(label)
-        .font(TextStyle::new(SECONDARY_FONT, weight))
-        .color(color)
-        .truncate()
-        .min_w(0.0)
-        .shrink()
-        .max_w(SEARCH_CHIP_TEXT_MAX_W)
-}
-
-/// A button the size of a chip.
-fn pill(key: impl Into<String>, name: String) -> El {
-    row()
-        .key(key.into())
-        .role("button")
-        .label(name)
-        .h(SEARCH_CHIP_H)
-        .radius(SEARCH_CHIP_H / 2.0)
-        .gap(SEARCH_CHIP_ICON_GAP)
-        .min_w(0.0)
-        .center_y()
-}
-
-/// One filter: its button and, once set, the x that clears it.
+/// One filter of the results: the shared chip, on the query's filters.
 fn chip(c: &FilterChip, t: &Theme) -> El {
     let kind = c.kind;
-    let key = chip_key(kind);
-    let toggle = kind == FilterKind::OnlyMine;
-    let shown = match &c.value {
-        Some(value) => format!("{}: {value}", c.label),
-        None => c.label.to_string(),
-    };
-    let name = match (&c.value, toggle) {
-        (_, true) => c.label.to_string(),
-        (Some(value), false) => format!("{} filter, {value}", c.label),
-        (None, false) => format!("{} filter", c.label),
-    };
-    let clears = c.active && !toggle;
-    let ink = if c.active {
-        t.text_strong
-    } else {
-        t.text_secondary
-    };
-    let mut open = pill(format!("{key}-open"), name)
-        .pl(SEARCH_CHIP_PAD_X)
-        .pr(if clears {
-            SEARCH_CHIP_ICON_GAP
-        } else {
-            SEARCH_CHIP_PAD_X
-        })
-        .shrink();
-    if toggle {
-        open = open.checked(c.active);
-        if c.active {
-            open = open.child(icon(&icons::CHECK, SEARCH_CHIP_ICON).color(ink));
-        }
-    }
-    open = open.child(words(shown, if c.active { 700.0 } else { 600.0 }, ink));
-    if !toggle && !c.active {
-        open = open.child(icon(&icons::CHEVRON_DOWN_14, SEARCH_CHIP_ICON).color(ink));
-    }
-    let mut frame = row()
-        .key(key)
-        .max_w_full()
-        .min_w(0.0)
-        .radius(SEARCH_CHIP_H / 2.0)
-        .border(
-            HAIRLINE,
-            if c.active {
-                t.accent_blue
-            } else {
-                t.popup_ring
-            },
-        )
-        .center_y()
-        .child(
-            clickable(
-                open,
-                t.hover_pane,
-                Some(move |s: &mut State, tx: &mut Tx| s.chip_pressed(kind, tx)),
-            )
-            .press_on_return(),
-        );
-    if c.active {
-        frame = frame.fill(t.mention_tint);
-    }
-    if clears {
-        let label = format!("Clear {} filter", c.label);
-        let x = pill(format!("{key}-clear"), label.clone())
-            .help(label)
-            .w(SEARCH_CHIP_H)
-            .center()
-            .child(icon(&icons::CLOSE_11, SEARCH_CHIP_CLOSE_ICON).color(t.text_secondary));
-        let clear = Some(move |s: &mut State| s.search_edit(FilterEdit::Clear(kind)));
-        frame = frame.child(clickable(x, t.hover_pane, clear).press_on_return());
-    }
-    frame
+    filter_chips::chip(
+        Chip {
+            key: chip_key(kind),
+            label: c.label,
+            value: c.value.as_deref(),
+            active: c.active,
+            toggle: kind == FilterKind::OnlyMine,
+        },
+        move |s: &mut State, tx: &mut Tx| s.chip_pressed(kind, tx),
+        move |s: &mut State| s.search_edit(FilterEdit::Clear(kind)),
+        t,
+    )
 }
 
 pub(super) fn clear_button(key: &'static str, t: &Theme) -> El {
-    clickable(
-        pill(key, "Clear filters".into())
-            .px(SEARCH_CHIP_PAD_X)
-            .child(words("Clear filters".into(), 600.0, t.link)),
-        t.hover_pane,
-        Some(|s: &mut State| s.search_clear_filters()),
-    )
-    .press_on_return()
+    filter_chips::clear_button(key, |s: &mut State| s.search_clear_filters(), t)
 }
 
 fn sort_button(sort: SearchSort, t: &Theme) -> El {
