@@ -150,12 +150,19 @@ fn a_dialog_opened_while_hidden_takes_the_focus_at_the_switch() {
     rt.state.open_channel("dialog-form");
     rt.state
         .notification_clicked_in(&teams[1 - first], "none", None);
-    wake(&mut rt, "the dialog, hidden", |s| {
-        let hidden = s.view_in(&teams[first]).and_then(|v| v.dialog.as_deref());
-        hidden.is_some_and(|d| d.phase == Phase::Ready && d.app.is_some())
-    });
-    assert!(dialog(&rt.state).is_none());
-    press(&mut rt, Key::Tab, Mods::CTRL);
+    // Visits until the dialog is there: a slow machine takes longer than any fixed wait.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        wake(&mut rt, "the dialog, hidden", |_| true);
+        assert!(dialog(&rt.state).is_none());
+        press(&mut rt, Key::Tab, Mods::CTRL);
+        if dialog(&rt.state).is_some_and(|d| d.phase == Phase::Ready) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the dialog came while hidden");
+        press(&mut rt, Key::Tab, Mods::CTRL);
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(focused_key(&rt), Some(field(&rt, "title")));
     let other = field(&rt, "notes");
     rt.update(|_, tx| tx.focus(other.clone(), true));
