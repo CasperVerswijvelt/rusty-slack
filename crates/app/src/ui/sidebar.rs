@@ -3,7 +3,7 @@
 
 use super::{
     State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, folds::row_fold,
-    icons, profile, theme::*, tooltip,
+    icons, profile, sidebar_hold::section_fold, theme::*, tooltip,
 };
 use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
@@ -138,7 +138,7 @@ fn rows(s: &State, t: &Theme) -> El {
     if v.sections.is_empty() && v.status == Status::Loading {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
     }
-    if v.sections.is_empty() && v.status == Status::Ready {
+    if v.sections.is_empty() && s.hold.gone_sections.is_empty() && v.status == Status::Ready {
         return list.child(
             row()
                 .key("sidebar-empty")
@@ -153,9 +153,22 @@ fn rows(s: &State, t: &Theme) -> El {
                 ),
         );
     }
+    list.children(top_group(s, t)).children(sections(s, t))
+}
+
+/// The view's sections, and those still folding away in their places.
+fn sections(s: &State, t: &Theme) -> Vec<El> {
     let selected = s.selected_row();
-    list.children(top_group(s, t))
-        .children(v.sections.iter().map(|sec| section(s, sec, selected, t)))
+    let mut out: Vec<El> = (s.view_state().sections.iter())
+        .map(|sec| section(s, sec, selected, true, t))
+        .collect();
+    for gone in s.hold.gone_sections.iter().rev() {
+        if s.fold_moving(&section_fold(&gone.section.id)) {
+            let at = gone.at.min(out.len());
+            out.insert(at, section(s, &gone.section, None, false, t));
+        }
+    }
+    out
 }
 
 /// Unread messages, Threads and Later, then the divider.
@@ -288,10 +301,12 @@ fn placeholder(i: usize, t: &Theme) -> El {
         )
 }
 
-fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> El {
+/// A section in a fold of its own, shut once it is not `there` in the view.
+fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, there: bool, t: &Theme) -> El {
     // Section ids repeat between workspaces: a switch must not ease one into the other's.
-    col()
-        .key(format!("section-{}-{}", s.view_state().team_id, sec.id))
+    let team = &s.view_state().team_id;
+    let content = col()
+        .key(format!("section-{team}-{}", sec.id))
         .w_full()
         .child(section_header(s, sec, t))
         .child(
@@ -299,7 +314,14 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -
                 .key(format!("section-rows-{}", sec.id))
                 .w_full()
                 .children(section_rows(s, sec, selected, t)),
-        )
+        );
+    // Out of reach from the start, also while the fold waits to turn.
+    let content = if there { content } else { content.inert() };
+    super::switcher::fold(
+        format!("fold-section-{team}-{}", sec.id),
+        there != s.fold_waits(&section_fold(&sec.id)),
+        content,
+    )
 }
 
 /// The section's rows, each in a fold of its own. A row out of sight that is not moving builds

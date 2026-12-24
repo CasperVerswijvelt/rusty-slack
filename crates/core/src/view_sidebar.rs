@@ -399,3 +399,43 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoNames;
+
+    impl NameLookup for NoNames {
+        fn user(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        fn channel(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    /// The app folds a section away or in as it leaves or enters this list.
+    #[test]
+    fn a_built_in_section_goes_with_its_last_conversation() {
+        let dm = ConversationRecord {
+            id: "D1".into(),
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: Vec::new(),
+            last_read: None,
+        };
+        let layout = SidebarLayout::default();
+        let build = |hidden: &HashSet<String>| {
+            sidebar(std::slice::from_ref(&dm), &layout, None, hidden, &NoNames)
+        };
+        assert_eq!(build(&HashSet::new())[0].kind, SectionKind::DirectMessages);
+        assert!(build(&HashSet::from(["D1".to_string()])).is_empty());
+    }
+}
