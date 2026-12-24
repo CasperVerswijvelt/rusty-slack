@@ -11,7 +11,7 @@ use super::{
     switcher::{appear_now, fade_through},
     theme::*,
 };
-use rune::{El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::FloatingPlacement;
 use slack_core::{Command, MessageRow, PinsStatus};
 
@@ -162,7 +162,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .shadow(8.0, 24.0, t.modal_shadow)
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(title)
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(hairline(t.divider).w_full())
         .child(list)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.pins_open = None);

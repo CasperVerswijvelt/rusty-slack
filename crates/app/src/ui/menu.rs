@@ -492,7 +492,7 @@ pub(super) fn separator(t: &Theme) -> El {
     col()
         .w_full()
         .py(z(4.0))
-        .child(col().w_full().h(HAIRLINE).fill(t.divider))
+        .child(hairline(t.divider).w_full())
 }
 
 /// A heading over a group of items.

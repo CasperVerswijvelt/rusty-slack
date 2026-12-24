@@ -17,6 +17,12 @@ pub const fn z(v: f32) -> f32 {
     v * ZOOM_SCALE
 }
 
+/// A horizontal [`HAIRLINE`] in `color`, never under one device pixel: a 0.5 pt fill is lost on
+/// a 1x screen.
+pub fn hairline(color: Color) -> El {
+    rune::rule(HAIRLINE, color)
+}
+
 /// A 1 px rule over the top edge of its parent: a sibling between rows never drew.
 pub fn top_rule(key: String, t: &Theme) -> El {
     el().key(key)

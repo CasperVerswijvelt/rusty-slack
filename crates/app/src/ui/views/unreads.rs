@@ -293,7 +293,7 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
     // The rule above separates it from the group before.
     col()
         .w_full()
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(hairline(t.divider).w_full())
         .child(line)
 }
 
