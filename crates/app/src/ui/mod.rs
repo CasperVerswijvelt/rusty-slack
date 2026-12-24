@@ -66,6 +66,7 @@ mod rail_icons;
 mod reaction_tip;
 mod reactions;
 mod read_keys;
+mod read_report;
 mod record;
 mod recorder;
 mod rich_input;
