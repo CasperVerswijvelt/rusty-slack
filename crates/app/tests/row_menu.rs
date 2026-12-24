@@ -5,7 +5,9 @@ mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{ChannelKind, Command, Level, TempMuteFor, channel_url};
-use support::{count, demo_runtime_keys, has_key, has_text, hover, info, settle, wait};
+use support::{
+    count, demo_runtime_keys, has_key, has_text, hover, info, settle, wait, wait_synced,
+};
 
 /// Public, read, not open.
 const DESIGN: &str = "CDEMODSN";
@@ -16,7 +18,7 @@ const GROUP: &str = "GDEMO1";
 
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
-    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    wait_synced(&mut rt);
     assert_ne!(rt.state.view_state().selected.as_deref(), Some(DESIGN));
     rt
 }
@@ -134,6 +136,15 @@ fn a_dm_and_a_group_dm_offer_close_not_leave() {
 fn a_muted_row_offers_unmute() {
     let mut rt = ready();
     right_click(&mut rt, RANDOM);
+    eprintln!(
+        "DBG {:?}",
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref().is_some_and(|k| k.contains("menu"))
+                || e.text.as_deref().is_some_and(|t| t.contains("ute")))
+            .map(|e| (e.key, e.text, e.label, e.exiting))
+            .collect::<Vec<_>>()
+    );
     assert!(has_text(&rt, "Unmute channel"));
     rt.click("row-menu-mute");
     assert_eq!(

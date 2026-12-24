@@ -109,6 +109,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     s.apply_edit_reveal(tx);
     s.refocus_profile_edit(tx);
+    s.channel_tab_poll(tx);
     let clip_moved = s.clip_poll(clock, tx);
     // A pane edge let go of: its width is saved, and the other pane fits beside it.
     let refit = s.save_widths(false) && s.layout_swapped();
@@ -155,6 +156,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
+    s.arrange.drawn_in(&t);
     if contrast {
         // A wider ring, a step away from the control, in the link colour.
         cx.focus_ring(3.0, 2.0, t.link);
@@ -321,8 +323,8 @@ fn main_window(
                     s.active,
                     s.can_add_workspace(),
                     &s.self_tile(),
-                    (s.view_kind(), s.side_kind()),
-                    (s.view_state().activity_unread, s.more_menu_open()),
+                    &rail::Nav::new(s),
+                    |team, tile| arrange_drag::workspace_item(s, team, tile, t),
                     t,
                 ))
                 .child(card),
@@ -341,6 +343,7 @@ fn main_window(
             .chain(day_jump::calendar(s, t, dark))
             .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
+            .chain(views::files_picker(s, t))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))
@@ -360,6 +363,7 @@ fn main_window(
             .chain(nav_bar::popover(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
+            .chain(bulk_manage::view(s, t, window_h))
             .chain(shortcuts::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
             .chain(prefs::picker_view(s, t, dark))

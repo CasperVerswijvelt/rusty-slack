@@ -264,7 +264,8 @@ impl State {
 
     /// Ctrl+PageUp and Ctrl+PageDown: the rail's previous or next view.
     fn step_rail_tab(&mut self, forward: bool) -> bool {
-        let to = RailTab::of(self.view_kind(), self.side_kind()).step(forward);
+        let from = RailTab::of(self.view_kind(), self.side_kind());
+        let to = slack_core::step_tab(&self.settings, from, forward);
         unless_modal(self, |s| s.open_view(to.view()))
     }
 }

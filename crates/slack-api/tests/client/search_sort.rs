@@ -64,8 +64,9 @@ async fn search_files_sends_sort_and_reads_page() {
     assert_eq!(pdf.file.id, "F0FAKE0001");
     assert_eq!(pdf.user.as_deref(), Some("U0FAKE0001"));
     assert_eq!(pdf.created, Some(1_700_000_000));
-    // Rows look the same in every order: where it was shared is left out.
-    assert!(pdf.channels.is_empty() && pdf.groups.is_empty() && pdf.ims.is_empty());
+    assert_eq!(pdf.channels, ["C0FAKE0001"]);
+    assert_eq!(pdf.groups, ["G0FAKE0001"]);
+    assert_eq!(pdf.ims, ["D0FAKE0001"]);
 
     let last = client(&server)
         .search_files_sorted("report", 2, 20, SearchSort::Newest)

@@ -236,8 +236,12 @@ impl SlackSource for Client {
     fn starred_page(&self, page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         Client::stars_list(self, page)
     }
-    fn create_section(&self, name: &str) -> impl Future<Output = Result<String>> + Send {
-        Client::create_section(self, name)
+    fn create_section(
+        &self,
+        name: &str,
+        emoji: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        Client::create_section(self, name, emoji)
     }
     fn rename_section(
         &self,
@@ -323,8 +327,11 @@ impl SlackSource for Client {
     fn saved_delete(&self, channel: &str, ts: &str) -> impl Future<Output = Result<()>> + Send {
         Client::saved_delete(self, channel, ts)
     }
-    fn files_list(&self, page: u32, count: u32) -> impl Future<Output = Result<FilesPage>> + Send {
-        Client::files_list(self, page, count)
+    fn files_list(&self, query: &FilesQuery) -> impl Future<Output = Result<FilesPage>> + Send {
+        Client::files_list(self, query)
+    }
+    fn files_info(&self, file: &str) -> impl Future<Output = Result<FileEntry>> + Send {
+        Client::files_info(self, file)
     }
     fn conversations_list(
         &self,

@@ -4,7 +4,7 @@
 mod common;
 
 use common::{client, field, form, ok_body, ok_json, requests, slack_error};
-use slack_api::{Error, SavedFilter, SavedUpdate};
+use slack_api::{Error, FileShare, FileTypes, FilesQuery, SavedFilter, SavedUpdate};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -352,7 +352,12 @@ async fn files_list_parses() {
     let server = MockServer::start().await;
     mount(&server, "files.list", ok_json("files_list.json")).await;
 
-    let page = client(&server).files_list(1, 2).await.unwrap();
+    let query = FilesQuery {
+        page: 1,
+        count: 2,
+        ..FilesQuery::default()
+    };
+    let page = client(&server).files_list(&query).await.unwrap();
     // The file without an id is dropped.
     assert_eq!(page.files.len(), 2);
     assert_eq!((page.page, page.pages, page.total), (1, 4, 7));
@@ -370,7 +375,108 @@ async fn files_list_parses() {
     assert!(two.file.url_private_download.is_none());
     assert!(two.channels.is_empty());
 
+    let share = |channel: &str, ts: &str, thread_ts: Option<&str>| FileShare {
+        channel: channel.into(),
+        ts: ts.into(),
+        thread_ts: thread_ts.map(Into::into),
+    };
+    assert_eq!(
+        one.shares,
+        [
+            share("C0GENERAL", "1700000500.000100", None),
+            share("G0PRIV", "1700000700.000200", Some("1700000600.000100")),
+        ]
+    );
+    assert_eq!(one.mode.as_deref(), Some("hosted"));
+    assert!(!one.is_external);
+    assert!(two.shares.is_empty() && two.mode.is_none() && two.is_external);
+
     let sent = requests(&server, "files.list").await;
-    assert_eq!(field(&sent[0], "page").as_deref(), Some("1"));
-    assert_eq!(field(&sent[0], "count").as_deref(), Some("2"));
+    assert_eq!(
+        form(&sent[0]),
+        [("page".into(), "1".into()), ("count".into(), "2".into())]
+    );
+}
+
+#[tokio::test]
+async fn files_list_sends_only_the_params_set() {
+    let server = MockServer::start().await;
+    mount(&server, "files.list", ok_json("files_list.json")).await;
+    let c = client(&server);
+
+    c.files_list(&FilesQuery::default()).await.unwrap();
+    let all = FilesQuery {
+        channel: Some("C1".into()),
+        user: Some("U1".into()),
+        types: Some(FileTypes::Snippets),
+        page: 3,
+        count: 50,
+    };
+    c.files_list(&all).await.unwrap();
+
+    let sent = requests(&server, "files.list").await;
+    assert!(form(&sent[0]).is_empty());
+    for (key, value) in [
+        ("channel", "C1"),
+        ("user", "U1"),
+        ("types", "snippets"),
+        ("page", "3"),
+        ("count", "50"),
+    ] {
+        assert_eq!(field(&sent[1], key).as_deref(), Some(value), "{key}");
+    }
+    let ids = [
+        FileTypes::Images,
+        FileTypes::Pdfs,
+        FileTypes::Snippets,
+        FileTypes::Zips,
+        FileTypes::Spaces,
+        FileTypes::Gdocs,
+    ]
+    .map(FileTypes::id);
+    assert_eq!(
+        ids,
+        ["images", "pdfs", "snippets", "zips", "spaces", "gdocs"]
+    );
+}
+
+#[tokio::test]
+async fn files_info_parses() {
+    let server = MockServer::start().await;
+    let body = r#"{"ok":true,"file":{"id":"F0ONE","name":"run.py","mode":"snippet",
+        "user":"U1","created":1700000000,"channels":["C1"],
+        "shares":{"public":{"C1":[{"ts":"1700000001.000100"}]}}}}"#;
+    mount(&server, "files.info", ok_body(body)).await;
+
+    let file = client(&server).files_info("F0ONE").await.unwrap();
+    assert_eq!(file.file.id, "F0ONE");
+    assert_eq!(file.mode.as_deref(), Some("snippet"));
+    assert_eq!(file.channels, ["C1"]);
+    assert_eq!(file.shares[0].ts, "1700000001.000100");
+    let sent = requests(&server, "files.info").await;
+    assert_eq!(field(&sent[0], "file").as_deref(), Some("F0ONE"));
+}
+
+#[tokio::test]
+async fn files_search_reads_where_a_file_was_shared() {
+    let server = MockServer::start().await;
+    let body = r#"{"ok":true,"files":{"matches":[{"id":"F1","channels":["C1"],
+        "groups":["G1"],"ims":["D1"],"mode":"external","is_external":true,
+        "shares":{"private":{"G1":[{"ts":"2.0","thread_ts":"1.0"}]}}}],
+        "paging":{"pages":1,"total":1}}}"#;
+    mount(&server, "search.files", ok_body(body)).await;
+
+    let page = client(&server)
+        .search_files_sorted("x", 1, 20, slack_api::SearchSort::Newest)
+        .await
+        .unwrap();
+    let f = &page.files[0];
+    assert_eq!(
+        (&f.channels[..], &f.groups[..]),
+        (&["C1".to_string()][..], &["G1".to_string()][..])
+    );
+    assert_eq!(f.ims, ["D1"]);
+    assert!(f.is_external);
+    assert_eq!(f.shares[0].channel, "G1");
+    assert_eq!(f.shares[0].thread_ts.as_deref(), Some("1.0"));
 }

@@ -39,6 +39,8 @@ Preferences chooses the layout: Clean, or Compact without profile photos and wit
 
 Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only or mentions only, and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
 
+Drag a conversation onto a section to move it there, onto Starred to star it, or back onto Channels or Direct messages to take it out. With nothing starred there is no Starred section: use Star in the menu. Drag a section's header to move the section. The menus do the same: "Move to" and "Remove from section" on a conversation, "Move section up" and "down" on a header. A section can have an emoji, set when you create or rename it, and its own sort: alphabetical or by recent activity. "Manage my sidebar" sorts the whole sidebar, and "Bulk manage conversations" there moves several at once. Section order and each section's own sort are kept on this computer, per workspace: other Slack clients keep theirs.
+
 ### Direct messages, Activity and Later
 
 The DMs list has "Find a DM", which matches people by any of their names, and an "Unreads" switch. Activity lists mentions, thread replies and reactions, with tabs per kind, the same "Unreads" switch and, on the All tab, a menu that chooses which kinds show. Later has In progress, Archived and Completed tabs. In progress items can be completed, given a reminder or removed, and completed items moved back. Archiving an item and moving it out of the archive are not built yet. The "Unreads" switches and the kinds menu are kept on this computer.
@@ -62,6 +64,8 @@ Click a person's name or photo for their profile card, and "View full profile" f
 
 Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. With animations off, GIFs play only under the pointer and custom emoji stand still. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed. On macOS you can record a voice message in a channel or thread, play it back, and send it as an audio file; a microphone marks where one is still unsent.
 
+The Files view lists the files you can see, with search and filters by type and person. A conversation's "Files and links" tab lists what was posted in it, newest first. A row in either opens a picture large or downloads a file, and can be shared, copied as a link or traced back to its message. Links are not listed for group messages.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/picture-dark.png">
@@ -79,11 +83,11 @@ Your avatar at the bottom of the rail opens your profile menu: set or clear your
 
 ### Workspaces
 
-Sign in to Slack in a separate window and stay signed in to several workspaces at once. Switch between them on the left rail or with Cmd+1 to Cmd+9.
+Sign in to Slack in a separate window and stay signed in to several workspaces at once. Switch between them on the left rail or with Cmd+1 to Cmd+9. Drag their tiles, or use "Move workspace up" and "down" in the workspace menu, to change the order, which Cmd+1 to Cmd+9 follow. It is kept on this computer.
 
 ### Keyboard and appearance
 
-The main actions have shortcuts, listed with a find field under Cmd+/ (also in the workspace menu). A focused message takes single keys (E to edit, R to react, T or Right for its thread), Cmd+Shift+\\ reacts to the newest message without one, Cmd+Shift+S opens the workspace menu, and F6 moves between sections. Preferences (Cmd+, or the workspace or profile menu, the tray menu and, on macOS, Settings in the app menu) has light, dark or follow the system, color presets and a custom theme of four colors (navigation, selected item, presence, badge), with the sidebar in the navigation color if wanted, for all workspaces or one each. Themes can be copied and pasted as text, and a theme sent in a message can be applied. It also has zoom, notifications and the tray icon, and sets full or display names, a 12 or 24-hour clock, whether Enter sends or starts a new line, whether pictures and previews show or start folded, and how channels are sorted. The sidebar and thread widths you drag are remembered, as far as the window has room. There are VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home, DMs, Activity, Later, Files and More are Ctrl+1 to 5 and Ctrl+0 on macOS, and Alt with the same digits on Windows and Linux. Ctrl+Page Up and Ctrl+Page Down step through them.
+The main actions have shortcuts, listed with a find field under Cmd+/ (also in the workspace menu). A focused message takes single keys (E to edit, R to react, T or Right for its thread), Cmd+Shift+\\ reacts to the newest message without one, Cmd+Shift+S opens the workspace menu, and F6 moves between sections. Preferences (Cmd+, or the workspace or profile menu, the tray menu and, on macOS, Settings in the app menu) has light, dark or follow the system, color presets and a custom theme of four colors (navigation, selected item, presence, badge), with the sidebar in the navigation color if wanted, for all workspaces or one each. Themes can be copied and pasted as text, and a theme sent in a message can be applied. It also has zoom, notifications and the tray icon, and sets full or display names, a 12 or 24-hour clock, whether Enter sends or starts a new line, whether pictures and previews show or start folded, and how channels are sorted. Under Navigation you hide, show and reorder the rail's Home, DMs, Activity, Later and Files, by dragging or with arrows; hidden ones are listed under More, and Home cannot be hidden. That is kept on this computer for all workspaces. The sidebar and thread widths you drag are remembered, as far as the window has room. There are VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home, DMs, Activity, Later, Files and More are Ctrl+1 to 5 and Ctrl+0 on macOS, and Alt with the same digits on Windows and Linux. Ctrl+Page Up and Ctrl+Page Down step through the ones shown.
 
 ## What is missing
 
@@ -91,6 +95,7 @@ The main actions have shortcuts, listed with a find field under Cmd+/ (also in t
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
 - Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106)): works in the demo, off on real accounts until checked on a real camera
 - Recording voice messages on Windows and Linux ([#128](https://github.com/CasperVerswijvelt/rusty-slack/issues/128))
+- Previews of text, snippet and PDF files, and creating a snippet
 - Filtering search results by file type, limiting message results to your channels or excluding automations, and picking more than one person or place in a filter
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 

@@ -146,8 +146,8 @@ D21 is under "DMs and Activity views (T10)" below.
 
 - Phase 5 · D1 Sections use the web-only `users.channelSections.*`; a list call that fails or parses to nothing falls back to the built-in Channels and Direct messages sections, and writes then fail with an error toast · alt: local-only sections · cost: lenient parsers, and a wrong shape shows the fallback. List shape confirmed live 2026-12-20 (type `temporary_channels` is new); the writes were not run.
 - Phase 5 · D2 Collapse state is client-local, per workspace, in the store's cache table `collapsed` (no API found) · alt: a guessed `is_collapsed` on `set` · cost: collapse does not sync between devices, and a cache schema bump resets it.
-- Phase 5 · D3 Sort is one sidebar-wide `channel_sort` pref written with `users.prefs.set`: Alphabetical (`default`) and Recent activity (`recent`); `priority` and `recent_dms` read as Recent activity; DMs always sort by recent activity · alt: per-section sort in the `channel_sections` pref · cost: one parser.
-- Phase 5 · D4 Sections are not reordered (no API found); order is the API's linked list, unknown sections after · alt: guess `next_channel_section_id` on `set` · cost: a menu entry later.
+- Phase 5 · (superseded in part by "Sidebar arrange defaults": a section has its own local sort) D3 Sort is one sidebar-wide `channel_sort` pref written with `users.prefs.set`: Alphabetical (`default`) and Recent activity (`recent`); `priority` and `recent_dms` read as Recent activity; DMs always sort by recent activity · alt: per-section sort in the `channel_sections` pref · cost: one parser.
+- Phase 5 · (superseded by "Sidebar arrange defaults": sections are reordered locally) D4 Sections are not reordered (no API found); order is the API's linked list, unknown sections after · alt: guess `next_channel_section_id` on `set` · cost: a menu entry later.
 - Phase 5 · D6 A collapsed section still shows its unread rows and the selected row (Slack's behaviour) · alt: hide all rows · cost: none.
 - Phase 5 · D7 Later uses web-only `saved.*`; Remind me sets `date_due` only (In 20 minutes, In 1 hour, In 3 hours, Tomorrow 9:00, Next week) and fires nothing · alt: documented `todos.*` (token scope unconfirmed) · cost: one source swap.
 - Phase 5 · D8 Activity uses web-only `activity.feed` plus `messages.list` for bodies; filters All, Mentions, Threads, Reactions; R toggles read, C clears (marks read and hides until the next run, no clear API found) · alt: C = read only · cost: a hidden-key set. `activity.feed` confirmed live 2026-12-20; `messages.list` inconclusive (empty reply, ids may not have substituted).
@@ -159,9 +159,9 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D14 The browser lists public channels with `conversations.list` (200 per page, at most 10 pages), filters locally, joined ones marked; join only · alt: edge `channels/search` · cost: very large workspaces see the first 2000.
 - Phase 5 · D15 History back and forward: per workspace, 50 entries, records conversations and views, not thread panes · alt: unbounded · cost: none.
 - Phase 5 · D16 Option+Up/Down walk the visible sidebar rows (top items included, collapsed rows skipped); Option+Shift+Up/Down only unread rows, no wrapping; Cmd+J scrolls to the "New" divider message instantly, with no highlight hold (the divider marks the place), and does nothing without one · alt: wrap around, or highlight like a jump · cost: a flag.
-- Phase 5 · D17 Files uses documented `files.list`: the 50 newest files visible to you; a click downloads · alt: Files stays disabled · cost: one view.
+- Phase 5 · D17 Files uses documented `files.list` (files visible to you); paging, filters and row actions: see "Files defaults" · alt: Files stays disabled · cost: one view.
 - Phase 5 · D18 Create channel: name normalised to lowercase with spaces as `-`, a Private toggle, the new channel opens; no invite step · alt: Slack's multi-step flow · cost: more screens.
-- Phase 5 · D19 Menus: a row menu has Mark as read (when unread), Star or Unstar, Move to (sections and New section), Mute, Notifications, Copy, then Leave channel or Close conversation; a section header menu has Rename and Delete (custom only), Create new section, Filter, Sort and Collapse all · alt: Slack's full menus · cost: more items.
+- Phase 5 · (extended by "Sidebar arrange defaults": Remove from section, Move section up and down) D19 Menus: a row menu has Mark as read (when unread), Star or Unstar, Move to (sections and New section), Mute, Notifications, Copy, then Leave channel or Close conversation; a section header menu has Rename and Delete (custom only), Create new section, Filter, Sort and Collapse all · alt: Slack's full menus · cost: more items.
 - Phase 5 · D20 Section collapse animates its rows' height over MEDIUM (a size change); views swap instantly like conversations · alt: no animation · cost: none.
 
 ### Extra logged costs
@@ -185,7 +185,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · Due labels follow the 12 or 24 hour setting, without a leading zero ("Due tomorrow at 9:00"), "Due in N hours" only for later today, and refresh when the view publishes (keyed by minute).
 - Phase 5 · Remind me labels: "In 20 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 9:00", "Next week (Monday at 9:00)" · alt: Slack's right-aligned times · cost: copy only.
 - Phase 5 · Complete shows "Marked as complete" with Undo (`Command::UncompleteSaved`, added for it) · alt: no undo · cost: one command.
-- Phase 5 · Files lists page 1 of `files.list` (50), loaded again on each open, with the first channel, then private channel, then DM it was shared in · alt: paging · cost: one load-more command.
+- Phase 5 · A Files row shows the first channel, then private channel, then DM it was shared in · alt: all of them · cost: a longer line.
 
 ### Channels and new message (T7)
 
@@ -240,7 +240,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · The toolbar gets a Save button (bookmark, filled red when saved, "Remove from Later"); More now shows on every message, with Remind me about this (submenu) and Save for later above Edit and Delete (yours only) · alt: More stays yours only, Save and A and M the only ways for others' messages · cost: Remind me reachable only by M.
 - Phase 5 · A saves or removes the focused message; M opens the reminder options under its toolbar, a pick sends `SetDue` (which saves it); the message menu has no Remove reminder (a row does not know its time) · alt: add `due` to rows · cost: a field.
 - Phase 5 · "Saved for later" (bookmark, 10 pt, tertiary) sits above a saved message, level with its text, also in view rows · alt: a tint on the row · cost: none.
-- Phase 5 · A Files row is a type tile, the name, "sharer · place · date" and "TYPE · size"; a click downloads, the right edge then says Downloading, Downloaded or "Failed, click to retry"; rows are disabled while there is no downloads folder · alt: a Download button per row · cost: one control.
+- Phase 5 · A Files row is a type tile, the name, "sharer · place · date" and "TYPE · size"; a press opens a picture large, an external file in the browser, else downloads it · alt: a press always downloads · cost: none.
 - Phase 5 · Files rows show a type icon, no image thumbnails · alt: thumbnails through the media cache · cost: a media fetch per row
 - Phase 5 · Files opens in the message pane next to the Home sidebar · alt: its own sidebar column (All files, Canvases...) as Slack · cost: a side list like Later
 
@@ -605,6 +605,18 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
 - Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.
 
+## Files defaults
+
+- Files · D1 The "Files and links" tab replaces the messages and the box, per window, not saved; a conversation change, Cmd+J or a jump returns · alt: a side pane · cost: a second layout.
+- Files · D2 Files and links are one list, newest first, from two paged sources; one failing leaves the other with a Retry line · alt: a sub filter · cost: a control and its state.
+- Files · D3 One link row per http(s) URL per message, titled by its label or the URL; Slack message and file links, mentions and mailto are left out · alt: unfurl titles · cost: a fetch or parse per message.
+- Files · D4 A press opens or downloads a file, or follows a link; hover buttons and a menu hold the rest, and what cannot work is disabled (a link has no Download) · alt: one button per action · cost: row width.
+- Files · D5 Jump uses the file's shares, else `files.info`; nothing found toasts "Couldn't find the message" · alt: search for it · cost: a second path.
+- Files · D6 Share posts the permalink or link with `chat.postMessage` and relies on the unfurl · alt: `files.share` · cost: an undocumented call.
+- Files · D7 Filters are one type and one person, not saved; with search text the type is matched locally, up to 5 pages a step · alt: more filters · cost: more pickers, thin pages.
+- Files · D8 50 per page, the next when the last 10 rows come near; a reload keeps the rows · alt: a "Load more" button · cost: one control.
+- Files · D9 Empty states: "No files yet", "No files or links in this conversation yet", "No files match" with "Clear filters" · alt: one line for all · cost: copy only.
+
 ## Issue batch 4 defaults
 
 - Batch 4 · Preferences and Sign out are in both the profile menu (avatar) and the workspace menu; status, away and pause only in the profile menu · alt: each item in one menu · cost: a few lines.
@@ -637,6 +649,21 @@ What Slack documents and what is a guess: `docs/reference/preferences.md`.
 - The skin tone goes on what the picker, `:` autocomplete and the one-click reactions insert; the chosen three are stored without it · alt: per emoji · cost: one more store.
 - With animations off, custom emoji stand still, also under the pointer · alt: play on hover · cost: a hover state per emoji.
 - The text of "Mark everything as read?" is ours: Slack's is not known · alt: Slack's · cost: copy.
+
+## Sidebar arrange defaults
+
+- D4 Section order and per section sort are in a store table that survives a cache reset, per workspace · alt: `settings.json` · cost: a move of the values.
+- D6 Rail tabs and workspace order are in `settings.json` for all workspaces on this computer · alt: tabs per workspace · cost: a key per team.
+- A section's sort is "Same as sidebar", Alphabetical or Recent activity (Direct messages: only the last two, starting at Recent activity); Slack's Priority is left out · alt: guess what it means · cost: one sort and a menu item.
+- Slack's "Active only" filter is left out · alt: build it · cost: a filter value and a rule for "active".
+- A row drag adds no empty Starred section as a target; star from the menu then · alt: show one while dragging · cost: the list shifts under the pointer.
+- Once sections are ordered here, an order changed in Slack's other clients is not followed · alt: a "use Slack's order" item · cost: a command that forgets the local order.
+- Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden · cost: none.
+- What is dragged dims to 40% where it is · alt: hide it or leave it · cost: one token.
+- The drop line on the rail is white, in the sidebar the accent blue · alt: blue on both · cost: one colour.
+- Rows of Preferences > Navigation land at once, as swapped rows would cross · alt: glide them · cost: drawing the moved one above.
+- "New section…" from bulk manage closes the dialog first · alt: name it inside the dialog · cost: a field in the dialog.
+- A moved row folds out and in, a moved section and rail tiles glide over 250 ms; to be judged live · alt: everything at once, or a slide · cost: motion code and its tests.
 
 ## Issue batch 4 live check
 
@@ -701,12 +728,12 @@ Agents never touched your workspace, so every web-only API shape phase 5 uses is
 
 1. Sections: create, rename, move a channel in, star, unstar and delete one. Each shows on the phone and web client, and a change made there shows here.
 2. Collapse a section, collapse all with Option-click on a header, restart: the collapse stays (it is local, so the phone is not changed). Unread rows stay in a collapsed section.
-3. Sort Alphabetical and Recent activity from the header menu; the choice shows in Slack's other clients.
+3. Sort Alphabetical and Recent activity from "Manage my sidebar": the choice shows in Slack's other clients. A section's own sort, from its header menu, stays on this computer.
 4. Unreads (Cmd+Shift+A): groups with the messages after your cursor, Esc on a group, Mark all read and Undo.
 5. Threads (Cmd+Shift+T): unread first; opening one marks it read on the phone.
 6. Activity (Cmd+Shift+M): the All, Mentions, Threads and Reactions filters, R toggles read (also on the phone), C clears; the rail badge.
 7. Later: A saves a message, it shows on the phone; Remind me sets a due label ("Due in ..."), Complete removes it.
-8. Files: the list loads and a click downloads to ~/Downloads.
+8. Files: the list loads; a picture opens large, another file downloads to ~/Downloads.
 9. Browse channels (Cmd+Shift+L): join and leave a test channel, check the sidebar and the phone.
 10. Create a private test channel and open it.
 11. Cmd+N: start a DM with one known person, then a group DM with two.

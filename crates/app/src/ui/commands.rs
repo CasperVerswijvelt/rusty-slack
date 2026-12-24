@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 27;
+const MODAL_KINDS: usize = 28;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -15,6 +15,7 @@ impl State {
         if new_message::replaces_pane(&cmd) {
             self.close_new_message();
         }
+        self.arrange.sent(&cmd);
         if let Some(w) = self.ws() {
             w.core.send(cmd.clone());
         }
@@ -270,10 +271,10 @@ impl State {
     }
 
     /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
-    /// thread hides it. What is not seen is not read, and the keys of the conversation (Esc,
+    /// thread or "Files and links" tab hides it. What is not seen is not read, and the keys of the conversation (Esc,
     /// Cmd+J) leave it alone.
     pub(super) fn conversation_visible(&self) -> bool {
-        !self.view_shown() && !self.pane_full()
+        !self.view_shown() && !self.pane_full() && !self.files_tab()
     }
 
     /// A pane (New message, a view, the search results) opens: a thread or profile that covers
@@ -369,6 +370,7 @@ impl State {
             || self.app_picker.open.is_some()
             || self.picker.is_some()
             || self.search.controls.is_open()
+            || self.files_picker_open()
             || self.modal_open()
     }
 
@@ -378,7 +380,8 @@ impl State {
             && !(self.rail_menu.is_some()
                 || self.recent_open
                 || self.day_calendar_open()
-                || self.search.controls.is_open())
+                || self.search.controls.is_open()
+                || self.files_picker_open())
     }
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
@@ -412,10 +415,11 @@ impl State {
             self.recent_open,
             self.day_calendar_open(),
             self.view.dialog.is_some(),
-            self.search.controls.is_open(),
+            self.search.controls.is_open() || self.files_picker_open(),
             self.shortcut_list.is_some(),
             self.view.group.is_some(),
             self.profile_edit_shown().is_some(),
+            self.bulk.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -498,8 +502,9 @@ impl State {
         let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        (p.id == *id && !self.edit_focused() && !typing && list_shown && !self.overlay_open())
-            .then_some(())?;
+        let tabbed = *pane == Pane::Channel && self.files_tab();
+        let free = !self.edit_focused() && !typing && !tabbed && !self.overlay_open();
+        (p.id == *id && list_shown && free).then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
     }
 

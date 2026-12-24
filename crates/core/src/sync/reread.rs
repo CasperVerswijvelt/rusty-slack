@@ -35,6 +35,8 @@ pub(super) enum Outcome {
 pub(crate) struct Rereads {
     pub stars: Arc<Reread>,
     pub saved: Arc<Reread>,
+    /// The section list: read by the syncs, again when one crossed a write.
+    pub sections: Arc<Reread>,
     /// The first connect came: launch reads both lists itself.
     connected: AtomicBool,
 }
@@ -129,11 +131,16 @@ impl Drop for Write {
     }
 }
 
-/// The gateway connected. After the first time a gap may hide changes: both lists again.
+/// The gateway connected. After the first time a gap may hide changes: both lists again, and an
+/// open "Files and links" tab.
 pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     if ctx.rereads.connected.swap(true, Ordering::SeqCst) {
         trigger(ctx, List::Stars);
         trigger(ctx, List::Saved);
+        let open = ctx.model.lock().unwrap().selected.clone();
+        if let Some(c) = open {
+            super::channel_files::changed(ctx, &c);
+        }
     }
 }
 

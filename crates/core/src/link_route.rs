@@ -74,15 +74,21 @@ pub fn route_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Lin
     message_link(url, workspaces, active).unwrap_or(LinkRoute::Browser)
 }
 
-/// `https://<workspace>/archives/<channel>[/p<ts>][?thread_ts=<ts>]` of a signed-in workspace
-/// (what [`crate::permalink`] builds). `None` for anything else.
-fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Option<LinkRoute> {
+/// The host, path (without its first slash) and query of http(s) address `url`.
+pub(crate) fn host_and_path(url: &str) -> Option<(&str, &str, &str)> {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
     let rest = rest.split('#').next()?;
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let (host, path) = rest.split_once('/')?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    Some((host, path, query))
+}
+
+/// `https://<workspace>/archives/<channel>[/p<ts>][?thread_ts=<ts>]` of a signed-in workspace
+/// (what [`crate::permalink`] builds). `None` for anything else.
+fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Option<LinkRoute> {
+    let (host, path, query) = host_and_path(url)?;
     let signed_in = |w: &&LinkWorkspace| {
         !matches!(w.status, Status::SignedOut { .. } | Status::NoSession)
             && url_host(w.url).eq_ignore_ascii_case(host)

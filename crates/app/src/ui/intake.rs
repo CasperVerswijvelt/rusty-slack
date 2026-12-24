@@ -7,6 +7,7 @@ use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
+use slack_core::ChannelTab;
 
 impl State {
     /// Takes a view published by workspace `i`, drawn or not.
@@ -45,6 +46,7 @@ impl State {
             self.form = None;
             self.creating = None;
             self.browser = None;
+            self.bulk = None;
             self.search_closed_by_sign_in();
             self.new_msg_stash = None;
         }
@@ -126,6 +128,7 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.channel_tab_taken(&before);
         self.track_profile_edit();
         self.check_shown_boxes(&before);
         self.layout_swapped();
@@ -133,6 +136,8 @@ impl State {
         self.load_older_if_needed();
         self.search_view_taken();
         self.threads_page_if_needed();
+        self.files_page_if_needed();
+        self.channel_files_page_if_needed();
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
@@ -267,6 +272,7 @@ impl State {
                 .filter(|c| Some(*c) == self.view.selected.as_ref())
                 // A pane that opened over the closing thread has the focus, not the channel.
                 .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
+                .filter(|_| next.channel_tab == ChannelTab::Messages)
             {
                 self.composer_with(channel, next).focused = true;
             }
@@ -412,6 +418,16 @@ impl State {
     /// success), ask for it. Content keyed through `switcher::instant`, such as a channel
     /// switch in the same commit (leaving from the details), stays instant.
     pub fn wake_refresh(&mut self, tx: &mut Tx, always_swap: bool) {
+        self.wake_taking(tx, always_swap, State::refresh);
+    }
+
+    /// The wake-up that brings `view`: tests use it for one `Core` shows only in passing.
+    #[cfg(feature = "test-support")]
+    pub fn wake_with(&mut self, view: ViewState, tx: &mut Tx) {
+        self.wake_taking(tx, false, |s| s.take_view(Arc::new(view)));
+    }
+
+    fn wake_taking(&mut self, tx: &mut Tx, always_swap: bool, take: impl FnOnce(&mut State)) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
@@ -423,7 +439,7 @@ impl State {
         let fold_seq = self.folds.seq();
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
-        self.refresh();
+        take(self);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
@@ -431,6 +447,7 @@ impl State {
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);
         self.fold_side_rows(&before_view, &side_held, tx);
+        let section_moved = self.section_glides(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -493,11 +510,13 @@ impl State {
             || join_swapped
             || self.modal_kinds() != modals
             || self.status_ended(&before_view)
+            || self.channel_files_turned(&before_view)
             || list_swapped
             || menu_swapped
             || dialog_swapped
             || pane_swapped
             || dialog_moved
+            || section_moved
             || gifs_swapped
             || saved.is_some()
         {
@@ -516,12 +535,14 @@ impl State {
         }
         let loaded = before.status != Status::Loading && after.status != Status::Loading;
         for b in &before.sections {
-            let Some(a) = after.sections.iter().find(|a| a.id == b.id) else {
+            let id = self.drawn_as(&b.id).to_string();
+            let mut sections = after.sections.iter();
+            let Some(a) = sections.find(|a| self.drawn_as(&a.id) == id) else {
                 continue;
             };
             let turned = a.collapsed != b.collapsed;
             if turned {
-                self.fold_flips(&a.id, tx);
+                self.fold_flips(&id, tx);
             }
             if turned || loaded {
                 let was: HashMap<&str, bool> = b
@@ -535,7 +556,7 @@ impl State {
                 for r in &a.rows {
                     let now = self.row_drawn(r);
                     if was.get(r.id.as_str()).is_some_and(|d| *d != now) {
-                        self.fold_flips(&row_fold(&a.id, &r.id), tx);
+                        self.fold_flips(&row_fold(&id, &r.id), tx);
                     }
                 }
             }

@@ -101,7 +101,7 @@ async fn crossed_reread_runs_again_after_the_write() {
         // Both reads are out; the writes start and reach Slack only later.
         r.s.hold_writes.store(true, Ordering::SeqCst);
         r.send(Command::SetStarred {
-            channel: "C1".into(),
+            channels: vec!["C1".into()],
             starred: true,
         });
         r.send(Command::SaveMessage {

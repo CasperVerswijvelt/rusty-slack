@@ -267,7 +267,7 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
             let action = s.view.sections_editable.then_some({
                 move |s: &mut State| {
                     s.command(Command::SetStarred {
-                        channel: conversation.clone(),
+                        channels: vec![conversation.clone()],
                         starred: !starred,
                     })
                 }

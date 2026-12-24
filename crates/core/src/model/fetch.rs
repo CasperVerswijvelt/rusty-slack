@@ -82,6 +82,9 @@ impl Model {
             .iter()
             .find(|c| c.id == id)
             .and_then(|c| c.last_read.clone());
+        if self.channel_files.channel != id {
+            self.channel_files.reset(String::new(), false);
+        }
         self.selected = Some(id);
         self.messages.set(msgs);
         self.older = Older::opened(cached_older);

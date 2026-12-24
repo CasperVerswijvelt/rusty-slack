@@ -445,10 +445,18 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             crate::sync::on_bookmark_event(ctx, channel);
             Ok(false)
         }
-        Event::FileShared { file_id, .. } | Event::FileChange { file_id } => {
+        Event::FileShared { file_id, channel } => {
+            crate::sync::file_event(ctx, &file_id);
+            if let Some(c) = channel {
+                crate::sync::channel_files_changed(ctx, &c);
+            }
+            Ok(false)
+        }
+        Event::FileChange { file_id } => {
             crate::sync::file_event(ctx, &file_id);
             Ok(false)
         }
+        Event::FileDeleted { file_id } => Ok(ctx.model.lock().unwrap().file_gone(&file_id)),
     }
 }
 

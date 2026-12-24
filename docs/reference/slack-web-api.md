@@ -28,6 +28,8 @@ Sources:
 
 `users.channelSections.channels.bulkUpdate`: form fields `insert` and `remove`, each a JSON string `[{"channel_section_id":"L...","channel_ids":["C..."]}]`. A move sends both in one call (insert into a channel already in a section is ignored otherwise). Omit an empty field. Response `{ok}` even if nothing moved.
 
+`stars.add` answers `already_starred` and `stars.remove` `not_starred` when there is nothing to change (documented: `https://docs.slack.dev/reference/methods/stars.add`, `stars.remove`).
+
 Collapse state and section reorder: no API found. Collapse is client-local in the sources: gammons/slk sections spec (docs/superpowers/specs/2026-05-02-slack-native-sections-design.md: "Collapse/expand is client-local, Slack does not broadcast it"), oscarbc96/parla docs/providers/slack/web-client/sections.md (recorded web client calls, no collapse field), 3kh0/slack-datamine build/rtm-events.txt (section events, none for collapse).
 
 Gateway events:
@@ -100,7 +102,9 @@ Mark all read: no single web method confirmed. Clients loop `conversations.mark`
 - `conversations.open`: `users` (csv, 1 to 8 ids), `return_im=true`. Response `{channel{id}}`. With `channel` (the id of a DM or group DM) in place of `users` it resumes that one: used to open a closed conversation again, whose members may not be known. Unverified with a web session.
 - `conversations.close`: `channel` (a DM or group DM). Response `{ok}`, with `no_op` and `already_closed` when it was closed before (not an error). Tier 2, 20+ per minute. Unverified with a web session: that `im_close` or `mpim_close` comes back over the gateway, and that a new message opens it again.
 - `conversations.mark`: `channel`, `ts`. Marking unread sends the ts just before the chosen message (inferred, not documented). Advised spacing between calls.
-- `files.list`: `count`, `page`, optional `user`, `types`. Response `{files[], paging}`.
+- `files.list`: `count`, `page`, optional `channel`, `user`, `types` (all, spaces, snippets, images, gdocs, zips, pdfs). Response `{files[], paging{count,total,page,pages}}`. Sort order not stated: we sort by `created`. A file has `mode`, `permalink`, `is_external` and `shares.{public,private}.<channel>[]{ts,thread_ts}`.
+- `files.info`: `file`. Response `{file}`, used for where a file was shared.
+- `search.files`: `query`, `page`, `count`, `sort`, `sort_dir`. Unverified live.
 
 ## Phase 7: content features
 

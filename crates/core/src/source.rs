@@ -3,11 +3,11 @@
 use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CompletedUpload,
-    ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage, FilesShare, Gif,
-    HistoryPage, Media, MediaError, Message, NotifyTarget, OwnPresence, PeoplePage, PinnedItem,
-    PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem, SavedPage, SavedUpdate,
-    ScheduledMessage, SearchPage, SearchSort, SectionsPage, StarsPage, ThreadsView, UploadSlot,
-    User, UserBoot, UserGroup,
+    ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FileEntry, FilePage, FilesPage,
+    FilesQuery, FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget,
+    OwnPresence, PeoplePage, PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter,
+    SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage,
+    StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use std::collections::HashMap;
 use std::future::Future;
@@ -183,11 +183,15 @@ pub trait SlackSource: AppSource + PeopleSource {
     fn starred_page(&self, _page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.create`; returns the new section's id.
-    fn create_section(&self, _name: &str) -> impl Future<Output = Result<String>> + Send {
+    /// `users.channelSections.create`, `emoji` empty for none; returns the new section's id.
+    fn create_section(
+        &self,
+        _name: &str,
+        _emoji: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.set`: `emoji` is the section's current one, sent back.
+    /// `users.channelSections.set`: both are written, an empty `emoji` is none.
     fn rename_section(
         &self,
         _id: &str,
@@ -284,12 +288,12 @@ pub trait SlackSource: AppSource + PeopleSource {
     fn saved_delete(&self, _channel: &str, _ts: &str) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `files.list`: page `page` (from 1) of `count` files, newest first.
-    fn files_list(
-        &self,
-        _page: u32,
-        _count: u32,
-    ) -> impl Future<Output = Result<FilesPage>> + Send {
+    /// `files.list`: one page of the files `query` asks for, newest first.
+    fn files_list(&self, _query: &FilesQuery) -> impl Future<Output = Result<FilesPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `files.info`: one file, with where it was shared.
+    fn files_info(&self, _file: &str) -> impl Future<Output = Result<FileEntry>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `conversations.list`: one page of the team's public, not archived channels.

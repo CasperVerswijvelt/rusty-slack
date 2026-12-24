@@ -3,9 +3,12 @@
 mod a11y;
 mod absent;
 mod activity;
+pub mod arrange;
 pub mod autocomplete;
 mod background;
 mod bookmarks;
+mod bulk;
+mod channel_files;
 mod channels;
 pub mod clip;
 mod compose;
@@ -21,6 +24,7 @@ mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
 mod files;
+mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
@@ -37,6 +41,7 @@ mod min_window;
 mod model;
 mod mrkdwn;
 mod nav;
+mod nav_prefs;
 mod notify;
 mod notify_prefs;
 mod on_view;
@@ -67,6 +72,7 @@ mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
+mod section_rules;
 mod send_check;
 mod seq_list;
 mod settings;
@@ -104,6 +110,8 @@ pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
     BookmarkAdd, BookmarkIcon, BookmarkRow, bar_change as bookmarks_bar_change, split_visible,
 };
+pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
+pub use channel_files::{ChannelFileRow, ChannelFilesView, ChannelTab, LinkItem};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
@@ -136,7 +144,8 @@ pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
-pub use files::{FileClass, FileItem};
+pub use files::{FileClass, FileItem, LargeView};
+pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use groups::GroupView;
@@ -159,6 +168,10 @@ pub use mrkdwn::{
 };
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
+};
+pub use nav_prefs::{
+    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
+    shown_tabs, step_tab,
 };
 pub use notify::Notification;
 pub use notify_prefs::{
@@ -204,7 +217,7 @@ pub use search::{
 };
 pub use search_filters::{
     DateChoice, DmPerson, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
-    PickOption, set_filter,
+    PersonOption, PickOption, set_filter,
 };
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
@@ -214,6 +227,7 @@ pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
+pub use section_rules::{SectionDrop, drop_on};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{
     Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
@@ -233,8 +247,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, Command, Core, ForwardTarget, RailBadge, ScheduledCommand, Status, Toast,
-    ViewState,
+    Availability, Command, Core, FilesCommand, ForwardTarget, RailBadge, ScheduledCommand, Status,
+    Toast, ViewState,
 };
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,

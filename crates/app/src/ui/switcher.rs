@@ -40,6 +40,19 @@ fn fading(id: String, content: El) -> El {
         .enter_delay(Motion::fade_of(HALF).as_secs_f32())
 }
 
+/// `content` that another layer covers while `away`: it stays laid out, out of sight and
+/// reach, and fades back in as the second half of a swap.
+pub(super) fn covered(content: El, away: bool) -> El {
+    let (to, delay) = match away {
+        true => (0.0, Duration::ZERO),
+        false => (1.0, Motion::fade_of(HALF)),
+    };
+    let content = content
+        .opacity(to)
+        .opacity_motion(Motion::fade(HALF, delay));
+    if away { content.inert() } else { content }
+}
+
 /// Rows that fold shut beneath their header: laid out at an eased height and clipped to it, so
 /// what follows glides and nothing is drawn over it. Shut, they are out of reach. Only a change
 /// of `open` eases; a fold that mounts is whole at once. So it is there before it turns, with its

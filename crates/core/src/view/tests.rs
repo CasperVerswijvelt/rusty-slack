@@ -35,6 +35,7 @@ fn group_dm_tile_label() {
         search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
+        home: crate::SectionKind::Channels,
     };
     assert_eq!(r.tile_label(), "3");
     r.kind = ChannelKind::Im;
@@ -63,6 +64,7 @@ fn can_leave_channels_but_not_general_or_dms() {
         search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
+        home: crate::SectionKind::Channels,
     };
     assert!(r.can_leave());
     r.kind = ChannelKind::PrivateChannel;
@@ -72,35 +74,6 @@ fn can_leave_channels_but_not_general_or_dms() {
     r.kind = ChannelKind::Channel;
     r.general = true;
     assert!(!r.can_leave());
-}
-
-#[test]
-fn default_section_follows_kind() {
-    use crate::view_sidebar::SectionKind;
-    let mut r = ChannelRow {
-        id: "C1".into(),
-        name: "random".into(),
-        kind: ChannelKind::PrivateChannel,
-        unread: false,
-        mentions: 0,
-        avatar: None,
-        has_draft: false,
-        member_count: 0,
-        muted: false,
-        presence: None,
-        out_of_sight: false,
-        starred: false,
-        a11y_label: String::new(),
-        status: None,
-        general: false,
-        second_name: String::new(),
-        search_name: String::new(),
-        last_message: String::new(),
-        aliases: Vec::new(),
-    };
-    assert_eq!(r.default_section(), SectionKind::Channels);
-    r.kind = ChannelKind::Mpim;
-    assert_eq!(r.default_section(), SectionKind::DirectMessages);
 }
 
 #[test]

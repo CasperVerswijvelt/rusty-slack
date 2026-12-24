@@ -78,6 +78,8 @@ pub struct WsUi {
     pub(super) viewer: Option<slack_core::ImageViewer>,
     /// The message list the open viewer was opened from.
     pub(super) viewer_pane: Pane,
+    /// The key of the list row the viewer was opened from; `None` from a message.
+    pub(super) viewer_return: Option<String>,
     /// The root of the thread it was opened in, for a video in the thread pane.
     pub(super) viewer_thread: Option<String>,
     /// The link dialog (Cmd+Shift+U), while open.
@@ -174,6 +176,9 @@ pub struct WsUi {
     pub(super) view_ui: views::ViewUi,
     /// The same for the side list (DMs, Activity; D21).
     pub(super) side_ui: views::ViewUi,
+    /// The Files view's filters, search field and picker.
+    pub(super) files_ui: views::FilesUi,
+    pub(super) channel_ui: super::channel_files::ChannelUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
@@ -230,6 +235,7 @@ pub struct WsUi {
     pub(super) people: super::views::PeopleUi,
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
+    pub(super) bulk: Option<bulk_manage::BulkManage>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
     /// Measured chip widths of the bookmarks bar, for its "More" split.
@@ -263,6 +269,7 @@ impl WsUi {
             form: None,
             viewer: None,
             viewer_pane: Pane::Channel,
+            viewer_return: None,
             viewer_thread: None,
             link_dialog: None,
             creating: None,
@@ -316,6 +323,8 @@ impl WsUi {
             day_jump: day_jump::DayJump::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
+            files_ui: Default::default(),
+            channel_ui: Default::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
             hovered_picture: None,
@@ -343,6 +352,7 @@ impl WsUi {
             member_search: TextEdit::default(),
             people: Default::default(),
             add_people: None,
+            bulk: None,
             bookmark_wait: None,
             bookmark_bar: bookmarks::Measured::default(),
             fit: fit::Fit::default(),
@@ -351,7 +361,7 @@ impl WsUi {
 }
 
 pub struct State {
-    /// Every signed-in workspace, in the order of `sessions.json`; only `active` is drawn.
+    /// Every signed-in workspace, in the rail's order; only `active` is drawn.
     pub(super) workspaces: Vec<Workspace>,
     pub(super) active: usize,
     /// Stands in for the active workspace while there is none (the sign-in screen).
@@ -372,6 +382,8 @@ pub struct State {
     pub(super) confirm_sign_out: Option<String>,
     /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
     pub(super) hold: super::sidebar_hold::Hold,
+    /// The drags of the sidebar and its moved section (`arrange_drag.rs`).
+    pub(super) arrange: super::arrange_drag::Arrange,
     /// The same for the DMs and Activity lists (`views/side_hold.rs`).
     pub(super) side_hold: super::views::SideHold,
     /// What "Find a DM" filters by; it clears when the list closes.
@@ -589,6 +601,7 @@ impl State {
             late_toasts: Vec::new(),
             confirm_sign_out: None,
             hold: Default::default(),
+            arrange: Default::default(),
             side_hold: Default::default(),
             dm_query: super::search::single_line(),
             side_flip: None,

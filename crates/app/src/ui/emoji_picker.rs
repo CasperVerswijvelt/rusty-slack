@@ -38,6 +38,8 @@ pub(super) enum Target {
     Field(Field, Pane),
     /// The emoji of the status being set (the status modal).
     Status,
+    /// The emoji of the open form (a section's).
+    Form,
     /// One of your three one-click reactions (Preferences).
     QuickSlot(usize),
 }
@@ -134,7 +136,11 @@ impl Picker {
     pub fn message(&self) -> Option<(Pane, &str)> {
         match &self.target {
             Target::Message { pane, ts } => Some((*pane, ts)),
-            Target::Composer(_) | Target::Field(..) | Target::Status | Target::QuickSlot(_) => None,
+            Target::Composer(_)
+            | Target::Field(..)
+            | Target::Status
+            | Target::Form
+            | Target::QuickSlot(_) => None,
         }
     }
 
@@ -142,7 +148,7 @@ impl Picker {
     pub fn pane(&self) -> Pane {
         match self.target {
             Target::Message { pane, .. } | Target::Composer(pane) | Target::Field(_, pane) => pane,
-            Target::Status | Target::QuickSlot(_) => Pane::Channel,
+            Target::Status | Target::Form | Target::QuickSlot(_) => Pane::Channel,
         }
     }
 
@@ -177,6 +183,10 @@ impl State {
             && let Some(m) = self.status_modal.as_mut()
         {
             m.field.focused = true;
+            return;
+        }
+        if p.target == Target::Form {
+            self.focus_form();
             return;
         }
         match (&p.target, p.back) {
@@ -222,6 +232,7 @@ impl State {
                 }
             }
             Target::Status => self.set_status_emoji(e.clone()),
+            Target::Form => self.set_form_emoji(name.to_string()),
             Target::QuickSlot(at) => self.set_quick_slot(*at, name),
         }
         self.focus_picker_origin(&p);
@@ -253,11 +264,11 @@ impl State {
     }
 }
 
-/// The picker and nothing else, while one is open. `over_prefs` asks for the one Preferences
-/// opened, which lies over that modal; the others lie under every modal but their own.
-pub(super) fn popover(s: &State, t: &Theme, over_prefs: bool) -> Option<El> {
+/// The picker and nothing else, while one is open. `over_modals` asks for the one the form or
+/// Preferences opened, which lies over that modal; the others lie under every modal but their own.
+pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
     let p = s.picker.as_ref()?;
-    if matches!(p.target, Target::QuickSlot(_)) != over_prefs {
+    if matches!(p.target, Target::Form | Target::QuickSlot(_)) != over_modals {
         return None;
     }
     let (label, id, content) = match p.tab {

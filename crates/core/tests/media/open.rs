@@ -1,6 +1,7 @@
 //! The downloaded state: opening, a missing file, a restart. Nothing is launched.
 
 use crate::media_support::*;
+use slack_core::FilesCommand;
 
 type Log = Arc<Mutex<Vec<(OpenAction, PathBuf)>>>;
 
@@ -56,20 +57,20 @@ async fn open_channel(run: &Run) {
 
 /// Downloads F1 and waits for `Done`.
 async fn download(run: &Run) {
-    run.core.send(Command::Download {
+    run.core.send(Command::Files(FilesCommand::Download {
         channel: "C1".into(),
         ts: TS.into(),
         file_id: "F1".into(),
-    });
+    }));
     run.until(|_, v| v.downloads.get("F1") == Some(&DownloadState::Done))
         .await;
 }
 
 fn open_cmd(reveal: bool) -> Command {
-    Command::OpenDownload {
+    Command::Files(FilesCommand::OpenDownload {
         file_id: "F1".into(),
         reveal,
-    }
+    })
 }
 
 fn done(run: &Run) -> bool {

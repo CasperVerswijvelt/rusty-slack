@@ -1,0 +1,221 @@
+//! The header's tabs row (Messages, Files and links, Pins, "+") and what of it moves into the
+//! header menu in a narrow pane.
+
+use super::{
+    State,
+    channel_header::KEBAB_KEY,
+    clickable::clickable,
+    fit::measured,
+    icons,
+    menu::{Anchor, Item, Menu},
+    motion::Motion,
+    pins,
+    theme::*,
+};
+use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, el, icon, row, text};
+use rune_kit::Placement;
+use slack_core::ChannelTab;
+use std::time::Duration;
+
+pub(super) const TABS_ROW_H: f32 = 41.0;
+const TAB_PAD: f32 = 10.0;
+const TAB_LEFT: f32 = 18.0;
+const TAB_LABEL_GAP: f32 = 4.0;
+const PLUS_GLYPH: f32 = 14.0;
+const TAB_GAP: f32 = 4.0;
+const TAB_GLYPH: f32 = 16.0;
+const TAB_FONT: f32 = 14.5;
+const UNDERLINE: f32 = 2.0;
+const TAB_ADD_KEY: &str = "header-tab-add";
+const TABS_ROW_KEY: &str = "header-tabs-row";
+
+const TAB_KEYS: [&str; 4] = [
+    "header-tab-messages",
+    "header-tab-files",
+    pins::BUTTON_KEY,
+    TAB_ADD_KEY,
+];
+
+impl State {
+    /// How many of the tabs (Messages, Files and links, Pins, "+") fit the pane: the rest are in
+    /// the header menu. Messages always shows.
+    fn tabs_shown(&self) -> usize {
+        let w = self.fit.get(TABS_ROW_KEY);
+        let avail = if w > 0.0 {
+            (w - TAB_LEFT).max(0.001)
+        } else {
+            0.0
+        };
+        self.fit.leading(&TAB_KEYS, TAB_GAP, avail).max(1)
+    }
+
+    /// Where the Pins popover hangs: from the tab, else from the menu button.
+    pub(super) fn pins_anchor(&self) -> (&'static str, Placement) {
+        if self.tabs_shown() > 2 {
+            (pins::BUTTON_KEY, Placement::BottomStart)
+        } else {
+            (KEBAB_KEY, Placement::BottomEnd)
+        }
+    }
+
+    /// The header menu's items for the tabs a narrow pane left out.
+    pub(super) fn hidden_tab_items(&self) -> Vec<Item> {
+        let mut items = Vec::new();
+        // What the narrow tabs row left out.
+        let shown = self.tabs_shown();
+        if shown <= 1 {
+            items.push(
+                Item::new("header-menu-files", "Files and links")
+                    .icon(&icons::FILES_16)
+                    .on(|s: &mut State, _: &mut Tx| s.show_channel_tab(ChannelTab::Files)),
+            );
+        }
+        if shown <= 2 {
+            items.push(
+                Item::new("header-menu-pins", "Pins")
+                    .icon(&icons::PIN)
+                    .on(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
+            );
+        }
+        if shown <= 3 {
+            items.push(add_bookmark_item());
+        }
+        items
+    }
+}
+
+pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
+    let files = s.files_tab();
+    let pins_open = s.pins_open.is_some();
+    let pins = tab(
+        pins::BUTTON_KEY,
+        "Pins",
+        &icons::PIN_16,
+        None,
+        Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
+        t,
+    );
+    let tabs = [
+        tab(
+            TAB_KEYS[0],
+            "Messages",
+            &icons::REPLY_16,
+            Some(!files),
+            Some(|s: &mut State| s.show_channel_tab(ChannelTab::Messages)),
+            t,
+        ),
+        tab(
+            TAB_KEYS[1],
+            "Files and links",
+            &icons::FILES_16,
+            Some(files),
+            Some(|s: &mut State| s.show_channel_tab(ChannelTab::Files)),
+            t,
+        ),
+        if pins_open {
+            pins.fill(t.hover_pane)
+        } else {
+            pins
+        },
+        add_tab(t),
+    ];
+    // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
+    measured(row(), TABS_ROW_KEY)
+        .w_full()
+        .h(TABS_ROW_H)
+        .pl(TAB_LEFT)
+        .gap(TAB_GAP)
+        .children(
+            tabs.into_iter()
+                .zip(TAB_KEYS)
+                .take(s.tabs_shown())
+                .map(|(e, k)| measured(e, k)),
+        )
+}
+
+/// A tab: glyph and label. `selected` is `None` for one that opens something over the pane;
+/// else the selected one has the underline.
+fn tab<M>(
+    key: &str,
+    label: &'static str,
+    glyph: &'static Icon,
+    selected: Option<bool>,
+    action: Option<impl IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
+    let active = selected == Some(true);
+    let ink = if active {
+        t.text_strong
+    } else {
+        t.text_secondary
+    };
+    let weight = if active { 700.0 } else { 600.0 };
+    let mut tab = row().key(key).role("button").label(label);
+    if let Some(on) = selected {
+        tab = tab.role("tab").checked(on);
+    }
+    clickable(
+        tab.h(TABS_ROW_H)
+            .px(TAB_PAD)
+            .gap(TAB_LABEL_GAP)
+            .radius(MODAL_BUTTON_RADIUS)
+            .center_y()
+            .child(icon(glyph, TAB_GLYPH).color(ink))
+            .child(
+                text(label)
+                    .font(TextStyle::new(TAB_FONT, weight))
+                    .color(ink),
+            )
+            .children(selected.map(|on| underline(key, on, t))),
+        t.hover_pane,
+        action,
+    )
+}
+
+/// It stays in the tree and fades in and out.
+fn underline(key: &str, on: bool, t: &Theme) -> El {
+    el().key(format!("{key}-underline"))
+        .h(UNDERLINE)
+        .fill(t.tab_underline)
+        .opacity(if on { 1.0 } else { 0.0 })
+        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+}
+
+/// The "+" tab: its menu holds what can be added here, which is a bookmark.
+fn add_tab(t: &Theme) -> El {
+    clickable(
+        row()
+            .key(TAB_ADD_KEY)
+            .role("button")
+            .label("Add a tab")
+            .has_popup(rune::HasPopup::Menu)
+            .h(TABS_ROW_H)
+            .px(TAB_PAD)
+            .radius(MODAL_BUTTON_RADIUS)
+            .center()
+            .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
+        t.hover_pane,
+        Some(|s: &mut State| s.open_tab_add_menu()),
+    )
+}
+
+fn add_bookmark_item() -> Item {
+    Item::new("header-add-bookmark", "Add a bookmark")
+        .icon(&icons::BOOKMARK)
+        .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx))
+}
+
+impl State {
+    fn open_tab_add_menu(&mut self) {
+        self.open_menu(Menu::new(
+            "header-tab-add-menu",
+            Anchor::Element {
+                key: TAB_ADD_KEY.into(),
+                placement: Placement::BottomStart,
+                gap: MENU_GAP,
+            },
+            vec![add_bookmark_item()],
+        ));
+    }
+}

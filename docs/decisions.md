@@ -74,7 +74,7 @@
 - 2026-12-23 · The first page of followed threads is read once at connect · replies in older followed threads notify after a restart
 - 2026-12-23 · `threads_everything` explicitly false stops notifications for followed threads, not for mentions · Slack's own preference; its meaning is assumed, not checked on an account
 - 2026-12-23 · Sidebar filters are "All conversations", "Unreads only" and "Mentions only"; a section's own choice wins over the sidebar's and survives a change of it, "Same as sidebar" is its start · Slack documents that a section's filter wins, not the start values
-- 2026-12-23 · The sidebar's filter and hide muted are in "Manage my sidebar" beside compose, a section's filter in its header menu; sort stays in the header menu only · where Slack puts them
+- 2026-12-23 · (superseded in part 2026-12-24: the sidebar's sort is in "Manage my sidebar", a section's own in its header menu) The sidebar's filter and hide muted are in "Manage my sidebar" beside compose, a section's filter in its header menu; sort stays in the header menu only · where Slack puts them
 - 2026-12-23 · A row that stops matching because its state changed stays while the pointer is over the sidebar or a menu opened from it is open, then folds away; a changed filter applies at once; the open conversation always shows · rows do not move under the pointer
 - 2026-12-23 · Sidebar filters and hide muted are kept on this computer per workspace, never written to Slack · the server's prefs for them are unverified
 - 2026-12-24 · Theme strings are read and written as navigation, selected item, presence, badge; an old eight or ten colour one gives its values 1, 3, 7 and 8 with the sidebar coloured · Slack states no order, this one is inferred from published strings
@@ -107,3 +107,6 @@
 - 2026-12-24 · The People view searches the cached people plus the edge `users/search`, never `users.list` · `users.list` can log a session out
 - 2026-12-24 · The check for a mentioned person outside the channel uses member lists of up to 500 people and never holds a message back · a send must not wait on a load
 - 2026-12-24 · Cmd+Shift+E opens People (supersedes "stays unbound" above) · Slack's key, and the view now exists
+- 2026-12-24 · Section order and each section's sort are kept on this computer per workspace, never written to Slack; Slack's list only adds and removes sections once you reordered; a drop chooses the section, its sort the place · no reorder call is known
+- 2026-12-24 · A section's sort is in its header menu, the whole sidebar's in "Manage my sidebar" (and Preferences) · as Slack
+- 2026-12-24 · Rail tabs and workspace order are kept in `settings.json` for this computer, and Home is always shown · as Slack's Navigation preferences; the order is this app's own

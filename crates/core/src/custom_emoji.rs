@@ -91,4 +91,30 @@ impl CustomEmoji {
             })
             .collect()
     }
+    /// The emoji a bare `name` draws, custom or standard; `None` for "" and an unknown one.
+    pub fn named(&self, name: &str) -> Option<EmojiRef> {
+        let e = emoji_ref_with(name, |base| self.resolve(base));
+        (e.unicode.is_some() || e.custom.is_some()).then_some(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_knows_standard_custom_and_alias_only() {
+        let c = CustomEmoji::from_pairs([
+            ("dance".into(), "https://example.test/dance.gif".into()),
+            ("read".into(), "alias:books".into()),
+            ("dead".into(), "alias:nothing".into()),
+        ]);
+        assert!(c.named("books").unwrap().unicode.is_some());
+        assert!(c.named("wave::skin-tone-3").unwrap().unicode.is_some());
+        assert!(c.named("dance").unwrap().custom.is_some());
+        assert!(c.named("read").unwrap().unicode.is_some());
+        for unknown in ["", "no-such-emoji", "dead"] {
+            assert_eq!(c.named(unknown), None, "{unknown}");
+        }
+    }
 }

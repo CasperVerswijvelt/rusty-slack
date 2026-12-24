@@ -7,7 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
-use crate::sync::ScheduledCommand;
+use crate::sync::{FilesCommand, ScheduledCommand};
 use crate::window;
 use std::path::PathBuf;
 
@@ -143,21 +143,16 @@ pub enum Command {
     /// The clip is not needed any more: cancels its load, or lets the cache drop its file, and
     /// clears [`ViewState::clip_load`]. Ignored for another clip than that one.
     CancelClip(ClipKey),
-    /// Saves file `file_id` of loaded message `ts` to the downloads folder;
-    /// [`ViewState::downloads`] tracks it. Sent again after `Done`, it saves another copy
-    /// (`name (1)`): the app disables the button once done.
-    Download {
-        channel: String,
-        ts: String,
-        file_id: String,
-    },
-    /// Opens the file saved for `file_id` with the system's app, or shows it in the file
-    /// manager when `reveal`. Only a file this app saved in the downloads folder is opened;
-    /// one gone from disk leaves [`ViewState::downloads`] (the card offers Download again).
-    OpenDownload {
-        file_id: String,
-        reveal: bool,
-    },
+    /// Shows the open conversation's messages, or its files and links
+    /// ([`ViewState::channel_files`]). Opening a conversation (also the open one) and a jump to a
+    /// message or day go back to the messages.
+    SetChannelTab(crate::ChannelTab),
+    /// The next rows of the "Files and links" tab.
+    LoadMoreChannelFiles,
+    /// Asks again for what the tab could not load.
+    RetryChannelFiles,
+    /// Downloading and opening files.
+    Files(FilesCommand),
     /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
     /// after the last change; blank text deletes it.
     SaveDraft {
@@ -229,31 +224,50 @@ pub enum Command {
     HighlightSeen {
         pane: window::HighlightPane,
     },
-    /// Makes section `name` (D1), before Channels. With `with_channel`, that conversation
-    /// moves into it once Slack gave the section's id. Ignored in fallback mode, as are the
-    /// other section writes below.
+    /// Makes section `name` (D1), before Channels; `emoji` is empty for none. `channels` move
+    /// into it once Slack gave the section's id. Ignored in fallback mode, as are the other
+    /// section writes below.
     CreateSection {
         name: String,
-        with_channel: Option<String>,
+        emoji: String,
+        channels: Vec<String>,
     },
-    /// Renames custom section `id`.
+    /// Sets the name and emoji of custom section `id`: an empty `emoji` takes it away.
     RenameSection {
         id: String,
         name: String,
+        emoji: String,
     },
     /// Deletes custom section `id`; its conversations return to Channels or Direct messages.
     DeleteSection {
         id: String,
     },
-    /// Moves conversation `channel` into section `section`, out of the one it shows in.
+    /// Moves conversations into section `section`, out of the ones they show in.
     MoveToSection {
-        channel: String,
+        channels: Vec<String>,
         section: String,
     },
-    /// Moves `channel` into Starred, or out of it into Channels or Direct messages (D5).
+    /// Takes conversations out of their sections and Starred, back to Channels, Direct
+    /// messages or Apps.
+    MoveHome {
+        channels: Vec<String>,
+    },
+    /// Moves conversations into Starred, or out of it as [`Command::MoveHome`] (D5).
     SetStarred {
-        channel: String,
+        channels: Vec<String>,
         starred: bool,
+    },
+    /// Puts a section beside `anchor`, both ids as shown. Kept on this computer; works in
+    /// fallback mode, as the next one.
+    MoveSection {
+        section: String,
+        anchor: String,
+        side: crate::arrange::Side,
+    },
+    /// Sorts one section; `None` follows the sidebar. Kept on this computer.
+    SetSectionSort {
+        section: String,
+        sort: Option<crate::view_sidebar::Sort>,
     },
     /// Collapses or expands one section; local only (D2), fallback mode included.
     SetCollapsed {
@@ -408,11 +422,6 @@ pub enum Command {
         channel: String,
         link: String,
         title: Option<String>,
-    },
-    /// Downloads file `id` of the loaded Files view or of the open search's files, as
-    /// [`Command::Download`].
-    DownloadViewFile {
-        id: String,
     },
     /// The People view's find text; known matches show at once, Slack's once typing rests.
     SetPeopleQuery {
@@ -575,6 +584,13 @@ pub enum Command {
         channel: String,
         ts: String,
         to: String,
+        note: String,
+    },
+    /// Posts `url`, a file's page or a link, to conversation `to` under `note` (empty for none).
+    /// A toast says how it went; its "View" action opens `to`.
+    ShareLink {
+        to: String,
+        url: String,
         note: String,
     },
     /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").

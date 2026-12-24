@@ -7,21 +7,20 @@ use super::{
     State, avatar,
     clickable::{DISABLED, clickable},
     fit::measured,
+    header_tabs::{self, TABS_ROW_H},
     icons,
     menu::{Anchor, Item, Menu},
     notify_menu::HEADER_BELL,
-    pins,
     section_menus::leave_item,
     theme::*,
 };
-use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, icon, row, text};
 use rune_kit::Placement;
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, ViewState};
 
 // Pixels at 100%, measured 1:1 in `docs/reference/channel-header.md` (no `z()`).
 const TITLE_ROW_H: f32 = 54.0;
-const TABS_ROW_H: f32 = 41.0;
 /// Title row and tabs row; the divider under it is the pane's.
 const HEADER_H: f32 = TITLE_ROW_H + TABS_ROW_H;
 const PAD_LEFT: f32 = 20.0;
@@ -48,20 +47,10 @@ const FACE_RADIUS: f32 = 5.0;
 const FACE_PITCH: f32 = 18.0;
 const COUNT_GAP: f32 = 10.0;
 const COUNT_FONT: f32 = 14.0;
-const TAB_PAD: f32 = 10.0;
-const TAB_LEFT: f32 = 18.0;
-const TAB_LABEL_GAP: f32 = 4.0;
-const PLUS_GLYPH: f32 = 14.0;
-const TAB_GAP: f32 = 4.0;
-const TAB_GLYPH: f32 = 16.0;
-const TAB_FONT: f32 = 14.5;
-const UNDERLINE: f32 = 2.0;
 
 const AVATAR_KEY: &str = "header-avatar-button";
-const KEBAB_KEY: &str = "header-kebab";
-const TAB_ADD_KEY: &str = "header-tab-add";
+pub(super) const KEBAB_KEY: &str = "header-kebab";
 const TITLE_ROW_KEY: &str = "header-title-row";
-const TABS_ROW_KEY: &str = "header-tabs-row";
 const NAME_KEY: &str = "header-name";
 const NATURAL_KEY: &str = "header-name-natural";
 /// What the title row keeps besides the name's minimum and the controls: both paddings, the
@@ -88,7 +77,7 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
         .w_full()
         .h(HEADER_H)
         .child(title_row(s, v, &h, t))
-        .child(tabs_row(s, t))
+        .child(header_tabs::tabs_row(s, t))
 }
 
 fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
@@ -199,7 +188,7 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     let action = h.starred.map(|_| {
         move |s: &mut State| {
             s.command(Command::SetStarred {
-                channel: channel.clone(),
+                channels: vec![channel.clone()],
                 starred: !now,
             })
         }
@@ -449,26 +438,7 @@ fn kebab_button(t: &Theme) -> El {
     )
 }
 
-const TAB_KEYS: [&str; 4] = [
-    "header-tab-messages",
-    "header-tab-files",
-    pins::BUTTON_KEY,
-    TAB_ADD_KEY,
-];
-
 impl State {
-    /// How many of the tabs (Messages, Files and links, Pins, "+") fit the pane: the rest are in
-    /// the header menu. Messages always shows.
-    fn tabs_shown(&self) -> usize {
-        let w = self.fit.get(TABS_ROW_KEY);
-        let avail = if w > 0.0 {
-            (w - TAB_LEFT).max(0.001)
-        } else {
-            0.0
-        };
-        self.fit.leading(&TAB_KEYS, TAB_GAP, avail).max(1)
-    }
-
     /// How wide the Pins popover can be: `wanted`, or the pane less the header's right padding
     /// (it hangs from the menu button at the pane's right edge when the tab is left out).
     pub(super) fn within_pane(&self, wanted: f32) -> f32 {
@@ -476,146 +446,6 @@ impl State {
             w if w > 0.0 => wanted.min(w - PAD_RIGHT),
             _ => wanted,
         }
-    }
-
-    /// Where the Pins popover hangs: from the tab, else from the menu button.
-    pub(super) fn pins_anchor(&self) -> (&'static str, Placement) {
-        if self.tabs_shown() > 2 {
-            (pins::BUTTON_KEY, Placement::BottomStart)
-        } else {
-            (KEBAB_KEY, Placement::BottomEnd)
-        }
-    }
-}
-
-fn tabs_row(s: &State, t: &Theme) -> El {
-    let pins_open = s.pins_open.is_some();
-    let pins = tab(
-        pins::BUTTON_KEY,
-        "Pins",
-        &icons::PIN_16,
-        false,
-        Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
-        t,
-    );
-    let tabs = [
-        tab(
-            TAB_KEYS[0],
-            "Messages",
-            &icons::REPLY_16,
-            true,
-            Some(|s: &mut State| s.pins_open = None),
-            t,
-        ),
-        // No per-channel file list is loaded.
-        tab(
-            TAB_KEYS[1],
-            "Files and links",
-            &icons::FILES_16,
-            false,
-            DISABLED,
-            t,
-        ),
-        if pins_open {
-            pins.fill(t.hover_pane)
-        } else {
-            pins
-        },
-        add_tab(t),
-    ];
-    // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
-    measured(row(), TABS_ROW_KEY)
-        .w_full()
-        .h(TABS_ROW_H)
-        .pl(TAB_LEFT)
-        .gap(TAB_GAP)
-        .children(
-            tabs.into_iter()
-                .zip(TAB_KEYS)
-                .take(s.tabs_shown())
-                .map(|(e, k)| measured(e, k)),
-        )
-}
-
-/// A tab: glyph and label, with the underline under the active one.
-fn tab<M>(
-    key: &str,
-    label: &'static str,
-    glyph: &'static Icon,
-    active: bool,
-    action: Option<impl IntoPressHandler<M>>,
-    t: &Theme,
-) -> El {
-    let ink = if active {
-        t.text_strong
-    } else {
-        t.text_secondary
-    };
-    let weight = if active { 700.0 } else { 600.0 };
-    clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .h(TABS_ROW_H)
-            .px(TAB_PAD)
-            .gap(TAB_LABEL_GAP)
-            .radius(MODAL_BUTTON_RADIUS)
-            .center_y()
-            .child(icon(glyph, TAB_GLYPH).color(ink))
-            .child(
-                text(label)
-                    .font(TextStyle::new(TAB_FONT, weight))
-                    .color(ink),
-            )
-            .children(active.then(|| underline(t))),
-        t.hover_pane,
-        action,
-    )
-}
-
-fn underline(t: &Theme) -> El {
-    el().key("header-tab-underline")
-        .h(UNDERLINE)
-        .fill(t.tab_underline)
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-}
-
-/// The "+" tab: its menu holds what can be added here, which is a bookmark.
-fn add_tab(t: &Theme) -> El {
-    clickable(
-        row()
-            .key(TAB_ADD_KEY)
-            .role("button")
-            .label("Add a tab")
-            .has_popup(rune::HasPopup::Menu)
-            .h(TABS_ROW_H)
-            .px(TAB_PAD)
-            .radius(MODAL_BUTTON_RADIUS)
-            .center()
-            .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
-        t.hover_pane,
-        Some(|s: &mut State| s.open_tab_add_menu()),
-    )
-}
-
-fn add_bookmark_item() -> Item {
-    Item::new("header-add-bookmark", "Add a bookmark")
-        .icon(&icons::BOOKMARK)
-        .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx))
-}
-
-impl State {
-    fn open_tab_add_menu(&mut self) {
-        self.open_menu(Menu::new(
-            "header-tab-add-menu",
-            Anchor::Element {
-                key: TAB_ADD_KEY.into(),
-                placement: Placement::BottomStart,
-                gap: MENU_GAP,
-            },
-            vec![add_bookmark_item()],
-        ));
     }
 
     /// The kebab: details, mark as read, leave.
@@ -627,18 +457,7 @@ impl State {
             Item::new("header-menu-details", "Conversation details")
                 .on(|s: &mut State, _: &mut Tx| s.open_details(DetailsTab::About)),
         ];
-        // What the narrow tabs row left out.
-        let shown = self.tabs_shown();
-        if shown <= 2 {
-            items.push(
-                Item::new("header-menu-pins", "Pins")
-                    .icon(&icons::PIN)
-                    .on(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
-            );
-        }
-        if shown <= 3 {
-            items.push(add_bookmark_item());
-        }
+        items.extend(self.hidden_tab_items());
         if h.unread {
             let channel = h.id.clone();
             items.push(Item::new("header-menu-read", "Mark as read").on(

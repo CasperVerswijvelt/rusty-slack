@@ -148,7 +148,7 @@ fn recent(text: &str) -> StatusRecentRecord {
 
 /// A cache from before these tables opens with its rows.
 #[test]
-fn status_tables_are_added_without_losing_the_cache() {
+fn kept_tables_are_added_without_losing_the_cache() {
     let path =
         std::env::temp_dir().join(format!("slack-store-status-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);
@@ -157,12 +157,15 @@ fn status_tables_are_added_without_losing_the_cache() {
     drop(s);
     {
         let c = rusqlite::Connection::open(&path).unwrap();
-        c.execute_batch("DROP TABLE status_recents; DROP TABLE status_pause;")
-            .unwrap();
+        c.execute_batch(
+            "DROP TABLE status_recents; DROP TABLE status_pause; DROP TABLE sidebar_local;",
+        )
+        .unwrap();
     }
     let s = Store::open(&path).unwrap();
     assert_eq!(s.latest_messages("C1", 10).unwrap().len(), 1);
     assert_eq!(s.status_pause().unwrap(), None);
+    assert_eq!(s.sidebar_local("order").unwrap(), None);
     drop(s);
     let _ = std::fs::remove_file(&path);
 }
@@ -188,6 +191,8 @@ fn drafts_survive_schema_bump() {
             .unwrap();
         s.set_collapsed("L1", true).unwrap();
         s.set_pref("channel_sort", "recent").unwrap();
+        s.set_sidebar_local("order", "old").unwrap();
+        s.set_sidebar_local("order", "[]").unwrap();
     }
     {
         let c = rusqlite::Connection::open(&path).unwrap();
@@ -201,6 +206,7 @@ fn drafts_survive_schema_bump() {
         s.collapsed().unwrap().is_empty(),
         "collapse resets (logged cost)"
     );
+    assert_eq!(s.sidebar_local("order").unwrap().as_deref(), Some("[]"));
     assert_eq!(s.pref("channel_sort").unwrap(), None);
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     assert_eq!(

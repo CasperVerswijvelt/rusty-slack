@@ -8,12 +8,14 @@ use slack_api::SearchSort;
 
 mod content;
 mod convert;
+pub(crate) mod files;
 mod messages;
 mod people;
 mod session;
 
+pub(crate) use convert::api_message;
 pub(super) use convert::{api_conv, api_user, range_page};
-pub(crate) use convert::{api_file, api_message};
+pub(crate) use files::api_file;
 
 /// Writes apply to the demo store only (D23): nothing leaves the process.
 impl AppSource for DemoSource {
@@ -126,11 +128,11 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<slack_api::SectionsPage> {
         Ok(self.sections.page())
     }
-    async fn create_section(&self, name: &str) -> slack_api::Result<String> {
-        Ok(self.sections.create(name))
+    async fn create_section(&self, name: &str, emoji: &str) -> slack_api::Result<String> {
+        Ok(self.sections.create(name, emoji))
     }
-    async fn rename_section(&self, id: &str, name: &str, _: &str) -> slack_api::Result<()> {
-        self.sections.rename(id, name);
+    async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> slack_api::Result<()> {
+        self.sections.rename(id, name, emoji);
         Ok(())
     }
     async fn delete_section(&self, id: &str) -> slack_api::Result<()> {
@@ -443,8 +445,14 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<String> {
         self.forward(channel, ts, share_channel, text)
     }
-    async fn files_list(&self, _: u32, _: u32) -> slack_api::Result<slack_api::FilesPage> {
-        self.read(|s| super::saved::files(s, api_file))
+    async fn files_list(
+        &self,
+        query: &slack_api::FilesQuery,
+    ) -> slack_api::Result<slack_api::FilesPage> {
+        Ok(files::list(&*self.index()?, query))
+    }
+    async fn files_info(&self, file: &str) -> slack_api::Result<slack_api::FileEntry> {
+        files::info(&*self.index()?, file)
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {

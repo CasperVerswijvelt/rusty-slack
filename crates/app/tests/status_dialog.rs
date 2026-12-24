@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Availability, ClearAfter, Command};
-use support::{demo_state, has_key, info, press, settle, step, type_text, wait};
+use support::{demo_state, has_key, info, press, settle, step, type_text, wait, wait_synced};
 
 const SHIFT_CMD: Mods = Mods {
     shift: true,
@@ -17,7 +17,7 @@ fn open_at(size: (f32, f32)) -> Runtime<State> {
     rt.on_key = Some(ui::on_key);
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
-    settle(&mut rt);
+    wait_synced(&mut rt);
     open(&mut rt);
     rt
 }

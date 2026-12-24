@@ -233,6 +233,7 @@ icon!("rs-emoji", r#"<circle cx="12" cy="12" r="8.5"/><path d="M8.2 14a4.3 4.3 0
 icon!("rs-emoji-add", r#"<circle cx="11" cy="12.9" r="7.6"/><path d="M7.6 14.7a3.9 3.9 0 0 0 6.8 0M8.6 10.8v.4M13.4 10.8v.4M18.7 3.2v5M16.2 5.7h5"/>"#; EMOJI_ADD = 18, EMOJI_ADD_20 = 20);
 icon!("rs-mention", r#"<circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.4v4.7a2.45 2.45 0 0 0 4.9 0V12a8.5 8.5 0 1 0-3.4 6.8"/>"#; MENTION_16 = 16, MENTION = 18);
 icon!("rs-slash", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M14.3 7.5 9.7 16.5"/>"#; SLASH = 18);
+icon!("rs-chevron-up", r#"<path d="m6 15 6-6 6 6"/>"#; CHEVRON_UP_16 = 16);
 icon!("rs-chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#; CHEVRON_DOWN_11 = 11, CHEVRON_DOWN_14 = 14, CHEVRON_DOWN_16 = 16, CHEVRON_DOWN = 18);
 // File type tiles of the Files view.
 icon!("rs-file-image", r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="9.8" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.8 4.2"/>"#; FILE_IMAGE = 18, FILE_IMAGE_22 = 22);

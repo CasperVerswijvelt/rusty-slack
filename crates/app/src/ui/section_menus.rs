@@ -3,16 +3,18 @@
 //! `ViewState.sections_editable`); this builds the menus and sends the commands.
 
 use super::{
-    State, form_modal,
+    State, emoji_picker, form_modal,
     menu::{Anchor, Item, Menu},
     modal,
     notify_menu::bell_items,
     sidebar::{MANAGE_KEY, MANAGE_MENU},
+    theme::*,
 };
-use rune::Tx;
+use rune::{El, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::{
-    BellChoice, ChannelKind, ChannelRow, Command, SectionKind, Show, Sort, channel_url,
+    BellChoice, ChannelKind, ChannelRow, Command, SectionDrop, SectionKind, Show, SidebarSection,
+    Sort, channel_url, drop_on,
 };
 use std::sync::Arc;
 
@@ -62,6 +64,22 @@ const FILTERS: [(Show, &str, &str); 3] = [
     (Show::Mentions, "mentions", "Mentions only"),
 ];
 
+/// The two sorts, keyed `<key>-<sort>`, `current` checked.
+fn sort_items(key: &str, current: Option<Sort>, cmd: impl Fn(Sort) -> Command) -> Vec<Item> {
+    [
+        (Sort::Alphabetical, "alpha", "Alphabetical"),
+        (Sort::Recent, "recent", "Recent activity"),
+    ]
+    .into_iter()
+    .map(|(sort, slug, label)| {
+        let cmd = cmd(sort);
+        Item::new(format!("{key}-{slug}"), label)
+            .checked(current == Some(sort))
+            .on(move |s, _| s.command(cmd.clone()))
+    })
+    .collect()
+}
+
 /// One item per filter, keyed `<key>-<filter>`, `current` checked.
 fn filter_items(key: &str, current: Option<Show>, cmd: impl Fn(Show) -> Command) -> Vec<Item> {
     FILTERS
@@ -75,8 +93,45 @@ fn filter_items(key: &str, current: Option<Show>, cmd: impl Fn(Show) -> Command)
         .collect()
 }
 
+/// A section header's icon: its emoji at the icon's size, else `glyph` (also for an unknown
+/// name).
+pub(super) fn section_icon(
+    s: &State,
+    sec: &SidebarSection,
+    glyph: &'static rune::Icon,
+    t: &Theme,
+) -> El {
+    let emoji = sec
+        .emoji
+        .as_deref()
+        .and_then(|n| s.section_emoji(n, SIDEBAR_ICON_SIZE, &sec.id, t));
+    match emoji {
+        Some(e) => row()
+            .key(format!("section-emoji-{}", sec.id))
+            .size(SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE)
+            .center()
+            .child(e),
+        None => icon(glyph, SIDEBAR_ICON_SIZE).color(t.sidebar_text),
+    }
+}
+
 impl State {
-    /// "Manage my sidebar": the whole sidebar's filter, and hide muted.
+    /// Emoji `name` drawn at `size`; `None` for an unknown one or an image that failed.
+    pub(super) fn section_emoji(
+        &self,
+        name: &str,
+        size: f32,
+        scope: &str,
+        t: &Theme,
+    ) -> Option<El> {
+        let e = self.view.custom_emoji.named(name)?;
+        if e.custom.is_some() {
+            super::reactions::custom_pixels(self, &e, size)?;
+        }
+        Some(emoji_picker::glyph(self, &e, size, scope, t))
+    }
+
+    /// "Manage my sidebar": the whole sidebar's filter, sort and hide muted.
     pub(super) fn open_manage_menu(&mut self) {
         let (show, hide) = (self.view.show, self.view.hide_muted);
         let filters = filter_items("manage-filter", Some(show), |show| {
@@ -87,10 +142,17 @@ impl State {
         } else {
             "Hide muted conversations"
         };
+        let sorts = sort_items("manage-sort", Some(self.view.sort), Command::SetSort);
+        let mut bulk = Item::new("manage-bulk", "Bulk manage conversations");
+        if self.view.sections_editable {
+            bulk = bulk.on(|s, tx| s.open_bulk_manage(tx));
+        }
         let items = vec![
             Item::new("manage-filter", "Filter").submenu(filters),
+            Item::new("manage-sort", "Sort").submenu(sorts),
             Item::new("manage-muted", label)
                 .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
+            bulk,
         ];
         let anchor = Anchor::Element {
             key: MANAGE_KEY.into(),
@@ -117,12 +179,11 @@ impl State {
     /// Notifications, Copy; Leave, or Close conversation for a DM.
     pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
-        let Some((current, row)) = view.sections.iter().find_map(|sec| {
-            sec.rows
-                .iter()
-                .find(|r| r.id == id)
-                .map(|r| (sec.id.as_str(), r))
-        }) else {
+        let Some((current, row)) = view
+            .sections
+            .iter()
+            .find_map(|sec| sec.rows.iter().find(|r| r.id == id).map(|r| (sec, r)))
+        else {
             return;
         };
         let editable = view.sections_editable;
@@ -150,27 +211,19 @@ impl State {
             let c = channel.clone();
             star = star.on(move |s, _| {
                 s.command(Command::SetStarred {
-                    channel: c.clone(),
+                    channels: vec![c.clone()],
                     starred: !starred,
                 })
             });
             let mut sub: Vec<Item> = view
                 .sections
                 .iter()
-                .filter(|sec| {
-                    (sec.kind == SectionKind::Custom || sec.kind == row.default_section())
-                        && sec.id != current
-                })
-                .map(|sec| {
-                    let (c, section) = (channel.clone(), sec.id.clone());
-                    Item::new(format!("row-menu-section-{}", sec.id), sec.title.clone()).on(
-                        move |s, _| {
-                            s.command(Command::MoveToSection {
-                                channel: c.clone(),
-                                section: section.clone(),
-                            })
-                        },
-                    )
+                .filter_map(|sec| {
+                    // Star has its own item.
+                    let to = drop_on(row, current, sec).filter(|d| *d != SectionDrop::Star)?;
+                    let cmd = to.command(vec![channel.clone()]);
+                    let key = format!("row-menu-section-{}", sec.id);
+                    Some(Item::new(key, sec.title.clone()).on(move |s, _| s.command(cmd.clone())))
                 })
                 .collect();
             if !sub.is_empty() {
@@ -179,12 +232,20 @@ impl State {
             let c = channel.clone();
             sub.push(
                 Item::new("row-menu-new-section", "New section\u{2026}")
-                    .on(move |s, tx| s.ask_new_section(Some(c.clone()), tx)),
+                    .on(move |s, tx| s.ask_new_section(vec![c.clone()], tx)),
             );
             mv = mv.submenu(sub);
         }
         items.push(star);
         items.push(mv);
+        // Starred has Unstar for this.
+        if editable && current.kind == SectionKind::Custom {
+            let cmd = SectionDrop::Home.command(vec![channel.clone()]);
+            items.push(
+                Item::new("row-menu-home", "Remove from section")
+                    .on(move |s, _| s.command(cmd.clone())),
+            );
+        }
         items.push(Item::separator());
         items.extend(self.notify_items(&row.id, noun));
         items.push(copy_menu(row, &view.workspace_url));
@@ -240,7 +301,7 @@ impl State {
     }
 
     /// Right-click on a section header: Rename and Delete (custom sections), Create new
-    /// section, Filter, Sort, Collapse all.
+    /// section, Filter, Sort, Move up and down, Collapse all.
     pub(super) fn open_header_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
         let Some(sec) = view.sections.iter().find(|s| s.id == id) else {
@@ -249,9 +310,10 @@ impl State {
         let mut items = Vec::new();
         if sec.can_rename {
             let (id, name) = (sec.id.clone(), sec.title.clone());
+            let emoji = sec.emoji.clone().unwrap_or_default();
             items.push(
                 Item::new("section-menu-rename", "Rename section")
-                    .on(move |s, tx| s.ask_rename_section(&id, &name, tx)),
+                    .on(move |s, tx| s.ask_rename_section(&id, &name, &emoji, tx)),
             );
         }
         if sec.can_delete {
@@ -267,14 +329,9 @@ impl State {
         }
         let mut new = Item::new("section-menu-new", "Create new section");
         if view.sections_editable {
-            new = new.on(|s, tx| s.ask_new_section(None, tx));
+            new = new.on(|s, tx| s.ask_new_section(Vec::new(), tx));
         }
         items.push(new);
-        let sort_item = |key: &str, label: &str, sort: Sort| {
-            Item::new(key, label)
-                .checked(view.sort == sort)
-                .on(move |s, _| s.command(Command::SetSort(sort)))
-        };
         let section = sec.id.clone();
         let own = move |show| Command::SetSectionShow {
             section: section.clone(),
@@ -290,14 +347,38 @@ impl State {
             own(Some(show))
         }));
         items.push(Item::new("section-menu-filter", "Filter").submenu(filters));
-        items.push(Item::new("section-menu-sort", "Sort").submenu(vec![
-            sort_item(
-                "section-menu-sort-alpha",
-                "Alphabetical",
-                Sort::Alphabetical,
-            ),
-            sort_item("section-menu-sort-recent", "Recent activity", Sort::Recent),
-        ]));
+        let section = sec.id.clone();
+        let own = move |sort| Command::SetSectionSort {
+            section: section.clone(),
+            sort,
+        };
+        let mut sorts = Vec::new();
+        let mut ticked = sec.sort;
+        if sec.kind == SectionKind::DirectMessages {
+            // They do not follow the sidebar's sort: the start is Recent activity.
+            ticked = Some(sec.effective_sort);
+        } else {
+            let same = own(None);
+            sorts.push(
+                Item::new("section-menu-sort-same", "Same as sidebar")
+                    .checked(sec.sort.is_none())
+                    .on(move |s, _| s.command(same.clone())),
+            );
+        }
+        sorts.extend(sort_items("section-menu-sort", ticked, |sort| {
+            own(Some(sort))
+        }));
+        items.push(Item::new("section-menu-sort", "Sort").submenu(sorts));
+        for (key, label, up) in [
+            ("section-menu-up", "Move section up", true),
+            ("section-menu-down", "Move section down", false),
+        ] {
+            let mut item = Item::new(key, label);
+            if let Some(cmd) = view.section_step(&sec.id, up) {
+                item = item.on(move |s, _| s.command(cmd.clone()));
+            }
+            items.push(item);
+        }
         let all = view.sections.iter().all(|s| s.collapsed);
         let label = if all {
             "Expand all sections"
@@ -310,34 +391,36 @@ impl State {
         self.open_menu(Menu::new("section-menu", Anchor::Point(at.0, at.1), items).target(id));
     }
 
-    /// The "Create a section" form; with `with_channel` that conversation moves into it.
-    fn ask_new_section(&mut self, with_channel: Option<String>, tx: &mut Tx) {
+    /// The "Create a section" form; `channels` move into the new section.
+    pub(super) fn ask_new_section(&mut self, channels: Vec<String>, tx: &mut Tx) {
         let spec = form_modal::Spec {
             title: "Create a section".into(),
             label: "Section name".into(),
             placeholder: "e.g. Projects".into(),
             primary: "Create".into(),
-            toggle: None,
+            emoji: Some(String::new()),
             ..form_modal::Spec::default()
         };
         let submit: form_modal::Submit = Arc::new(move |s, _, name, _| {
+            let emoji = s.form_emoji();
             s.command(Command::CreateSection {
                 name,
-                with_channel: with_channel.clone(),
+                emoji,
+                channels: channels.clone(),
             });
             s.close_form();
         });
         self.open_form(spec, submit, tx);
     }
 
-    /// The "Rename section" form, with the current name in the field.
-    fn ask_rename_section(&mut self, id: &str, name: &str, tx: &mut Tx) {
+    /// The "Rename section" form, with the current name and emoji.
+    fn ask_rename_section(&mut self, id: &str, name: &str, emoji: &str, tx: &mut Tx) {
         let spec = form_modal::Spec {
             title: "Rename section".into(),
             label: "Section name".into(),
             placeholder: "Section name".into(),
             primary: "Save".into(),
-            toggle: None,
+            emoji: Some(emoji.to_string()),
             initial: name.to_string(),
             ..form_modal::Spec::default()
         };
@@ -346,6 +429,7 @@ impl State {
             s.command(Command::RenameSection {
                 id: id.clone(),
                 name,
+                emoji: s.form_emoji(),
             });
             s.close_form();
         });
