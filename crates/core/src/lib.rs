@@ -108,7 +108,8 @@ pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
     BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkKind, BookmarkRow,
-    bar_change as bookmarks_bar_change, bookmark_step, split_visible,
+    bar_change as bookmarks_bar_change, bookmark_find, bookmark_remove_words, bookmark_step,
+    same_bookmarks, split_visible,
 };
 pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
 pub use channel_admin::{

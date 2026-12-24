@@ -80,6 +80,35 @@ pub fn bookmark_step(rows: &[BookmarkRow], id: &str, left: bool) -> Option<(Stri
     stepped(&ids, &id.to_string(), left)
 }
 
+/// Bookmark `id`, on the bar or in a folder.
+pub fn bookmark_find<'a>(rows: &'a [BookmarkRow], id: &str) -> Option<&'a BookmarkRow> {
+    let inside = rows.iter().flat_map(|b| &b.children);
+    rows.iter().chain(inside).find(|b| b.id == id)
+}
+
+/// Whether a menu built from `a` still says what `b` holds: the same bookmarks in the same
+/// places with the same names and links. A write that starts or ends does not count.
+pub fn same_bookmarks(a: &[BookmarkRow], b: &[BookmarkRow]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            (&a.id, &a.title, &a.link, a.kind) == (&b.id, &b.title, &b.link, b.kind)
+                && same_bookmarks(&a.children, &b.children)
+        })
+}
+
+/// What removing `b` takes away, asked before it is done.
+pub fn bookmark_remove_words(b: &BookmarkRow) -> String {
+    let what = match (b.kind, b.children.len()) {
+        (BookmarkKind::Folder, 0) => {
+            return "The folder is removed from the channel for everyone.".into();
+        }
+        (BookmarkKind::Folder, 1) => "The folder and the 1 bookmark in it are".into(),
+        (BookmarkKind::Folder, n) => format!("The folder and the {n} bookmarks in it are"),
+        _ => "It is".to_string(),
+    };
+    format!("{what} removed from the channel for everyone.")
+}
+
 /// A bookmark's link and its title (the host when `title` is blank), or why it cannot be saved.
 /// Only http and https links are accepted.
 pub(crate) fn check_link(link: &str, title: Option<&str>) -> Result<(String, String), String> {
@@ -228,7 +257,56 @@ pub fn split_visible(widths: &[f32], avail: f32, more_w: f32) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{change, split_visible};
+    use super::{
+        BookmarkKind, BookmarkRow, bookmark_remove_words, change, same_bookmarks, split_visible,
+    };
+
+    fn row(id: &str, kind: BookmarkKind, children: Vec<BookmarkRow>) -> BookmarkRow {
+        BookmarkRow {
+            id: id.into(),
+            title: id.into(),
+            link: None,
+            icon: None,
+            kind,
+            children,
+            editable: true,
+            pending: false,
+        }
+    }
+
+    #[test]
+    fn a_pending_write_leaves_a_menu_current_and_a_change_does_not() {
+        let link = || row("a", BookmarkKind::Link, Vec::new());
+        let was = [row("f", BookmarkKind::Folder, vec![link()])];
+        let mut now = was.clone();
+        now[0].pending = true;
+        now[0].children[0].pending = true;
+        assert!(same_bookmarks(&was, &now));
+        now[0].children[0].title = "b".into();
+        assert!(!same_bookmarks(&was, &now));
+        now[0].children.clear();
+        assert!(!same_bookmarks(&was, &now));
+    }
+
+    #[test]
+    fn the_remove_question_counts_what_goes() {
+        let link = || row("a", BookmarkKind::Link, Vec::new());
+        let folder = |n| row("f", BookmarkKind::Folder, (0..n).map(|_| link()).collect());
+        let end = " removed from the channel for everyone.";
+        assert_eq!(bookmark_remove_words(&link()), format!("It is{end}"));
+        assert_eq!(
+            bookmark_remove_words(&folder(0)),
+            "The folder is removed from the channel for everyone."
+        );
+        assert_eq!(
+            bookmark_remove_words(&folder(1)),
+            format!("The folder and the 1 bookmark in it are{end}")
+        );
+        assert_eq!(
+            bookmark_remove_words(&folder(2)),
+            format!("The folder and the 2 bookmarks in it are{end}")
+        );
+    }
 
     #[test]
     fn the_bar_changes_only_over_the_rows_already_open() {

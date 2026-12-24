@@ -581,7 +581,7 @@ fn underline(t: &Theme) -> El {
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
 }
 
-/// The "+" tab: its menu holds what can be added here, which is a bookmark.
+/// The "+" tab: its menu holds what can be added here, a bookmark or a folder.
 fn add_tab(t: &Theme) -> El {
     clickable(
         row()
@@ -599,10 +599,16 @@ fn add_tab(t: &Theme) -> El {
     )
 }
 
-fn add_bookmark_item() -> Item {
-    Item::new("header-add-bookmark", "Add a bookmark")
-        .icon(&icons::BOOKMARK)
-        .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx))
+/// What can be added to the bookmarks bar.
+pub(super) fn add_bookmark_items() -> [Item; 2] {
+    [
+        Item::new("header-add-bookmark", "Add a bookmark")
+            .icon(&icons::BOOKMARK)
+            .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(None, tx)),
+        Item::new("header-add-folder", "Add a folder")
+            .icon(&icons::FOLDER_16)
+            .on(|s: &mut State, tx: &mut Tx| s.open_add_folder(tx)),
+    ]
 }
 
 impl State {
@@ -614,7 +620,7 @@ impl State {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             },
-            vec![add_bookmark_item()],
+            add_bookmark_items().into(),
         ));
     }
 
@@ -637,7 +643,7 @@ impl State {
             );
         }
         if shown <= 3 {
-            items.push(add_bookmark_item());
+            items.extend(add_bookmark_items());
         }
         if h.unread {
             let channel = h.id.clone();
