@@ -8,7 +8,7 @@ use super::{
     Pane, State, avatar,
     clickable::clickable,
     format_strip::Field,
-    icons,
+    icons, profile,
     richtext_edit::styled_replace_with_pill,
     switcher::appear_now,
     theme::{HAIRLINE, PRESENCE_DOT_LARGE, Theme},
@@ -422,7 +422,9 @@ fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool) -> El {
             .children(r.secondary.as_deref().map(note))
     } else {
         let line = row().grow(1.0).min_w(0.0).gap(ROW_GAP).center_y();
-        let line = line.child(name(&r.primary));
+        let key = format!("ac-status-{}", r.key);
+        let named = profile::with_status(s, name(&r.primary), r.status.as_ref(), key, t);
+        let line = line.child(named);
         // An emoji row is its glyph and `:name:`; the others carry a second text.
         match r.kind {
             AcKind::Emoji => line,
@@ -489,7 +491,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
             avatar::with_presence(&format!("ac-{}", r.key), picture, AVATAR, *presence, dot, t)
         }
         AcIcon::Channel { private: true } => {
-            glyph_box(icon(&icons::LOCK, CHANNEL_GLYPH).color(ink))
+            glyph_box(icon(&icons::LOCK_16, CHANNEL_GLYPH).color(ink))
         }
         AcIcon::Channel { private: false } => glyph_box(
             text("#")
@@ -497,7 +499,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
                 .color(ink),
         ),
         AcIcon::Group | AcIcon::Broadcast => {
-            glyph_box(icon(&icons::MENTION, CHANNEL_GLYPH).color(ink))
+            glyph_box(icon(&icons::MENTION_16, CHANNEL_GLYPH).color(ink))
         }
         AcIcon::Emoji { unicode, image } => match (unicode, image) {
             (Some(u), _) => glyph_box(

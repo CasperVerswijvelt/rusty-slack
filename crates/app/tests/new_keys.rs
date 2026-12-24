@@ -254,6 +254,15 @@ fn cmd_shift_s_opens_and_closes_the_workspace_menu() {
     assert!(!has_key(&rt, "workspace-menu"));
     type_text(&mut rt, "!");
     assert_eq!(rt.state.composer_text(), "draft!");
+    // It takes over from the profile menu.
+    rt.click("rail-self");
+    settle(&mut rt);
+    press(&mut rt, Key::Command('s'), CMD_SHIFT);
+    settle(&mut rt);
+    assert!(has_key(&rt, "workspace-menu"));
+    assert!(!has_key(&rt, "profile-menu"));
+    press(&mut rt, Key::Command('s'), CMD_SHIFT);
+    settle(&mut rt);
     press(&mut rt, Key::Command(','), Mods::CMD);
     settle(&mut rt);
     press(&mut rt, Key::Command('s'), CMD_SHIFT);

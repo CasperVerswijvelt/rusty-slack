@@ -25,12 +25,11 @@ pub fn bell_menu(rt: &mut Runtime<State>) {
     frames(rt);
 }
 
-/// The Pause notifications rows beside the active workspace tile.
+/// The Pause notifications rows beside your avatar.
 pub fn pause_menu(rt: &mut Runtime<State>) {
     open_random(rt);
-    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
-    rt.click(&tile);
-    rt.click("workspace-menu-pause");
+    rt.click("rail-self");
+    rt.click("profile-menu-pause");
     frames(rt);
 }
 

@@ -219,7 +219,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
             .size(z(20.0), z(20.0))
             .radius(z(4.0))
             .center()
-            .child(icon(&icons::CLOSE, z(10.0)).color(ink)),
+            .child(icon(&icons::CLOSE_14, z(10.0)).color(ink)),
         t.hover_accent,
         Some(move |s: &mut State| {
             if let Some(u) = &s.updates {

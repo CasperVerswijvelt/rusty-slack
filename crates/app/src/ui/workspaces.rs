@@ -1,6 +1,7 @@
 //! Workspace and rail management: adding, switching and removing workspaces, sign-out.
 
 use super::theme::{RAIL_SELF_SIZE, RAIL_TILE_H, RAIL_TILE_W};
+use super::workspace_menu::WhichMenu;
 use super::{Signin, State, Workspace, WsUi, downloads_dir, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
@@ -34,7 +35,7 @@ impl State {
             .then(|| self.workspaces.iter().position(|w| w.view.team_id == team))
             .flatten();
         if at.is_some() {
-            self.ws_menu = false;
+            self.rail_menu = None;
             self.confirm_sign_out = None;
         }
         self.put_core(core, at)
@@ -94,7 +95,7 @@ impl State {
         self.folding.clear();
         self.hold.rows.clear();
         self.leave_side_list(list == self.side_list_name());
-        self.ws_menu = false;
+        self.rail_menu = None;
         self.recent_open = false;
         self.confirm_sign_out = None;
         self.sync_focus();
@@ -127,7 +128,7 @@ impl State {
     pub(super) fn tile_pressed(&mut self, i: usize, tx: &mut Tx) {
         if i == self.active {
             self.msg_focus = None;
-            self.ws_menu = true;
+            self.rail_menu = Some(WhichMenu::Workspace);
         } else {
             self.switch_to(i, tx);
         }
@@ -150,7 +151,7 @@ impl State {
         self.forget_clips(&self.workspaces[i].view.team_id.clone());
         let gone = self.workspaces.remove(i);
         self.release_sends(&gone.view.team_id);
-        self.ws_menu = false;
+        self.rail_menu = None;
         self.recent_open = false;
         self.confirm_sign_out = None;
         let was_active = i == self.active;
@@ -220,7 +221,7 @@ impl State {
 
     /// Asks to sign out of the active workspace: the menu gives way to the confirm.
     pub(super) fn ask_sign_out(&mut self, tx: &mut Tx) {
-        self.ws_menu = false;
+        self.rail_menu = None;
         self.confirm_sign_out = self.ws().map(|w| w.view.team_id.clone());
         if let Some(team) = self.confirm_sign_out.clone() {
             self.sign_out_asked(&team);
@@ -264,6 +265,8 @@ impl State {
             initial: self.view.self_initial.clone(),
             presence: self.view.self_presence,
             paused: self.view.dnd_badge,
+            name: self.view.self_name.clone(),
+            opened_profile: self.profile_anchor.as_deref() == Some(rail::SELF_KEY),
         }
     }
 

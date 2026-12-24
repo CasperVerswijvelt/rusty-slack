@@ -31,6 +31,9 @@ const LEAD_RADIUS: f32 = 6.0;
 const LEAD_GLYPH: f32 = 16.0;
 const NAME_FONT: f32 = 18.0;
 const NAME_PAD: f32 = 6.0;
+const NAME_GAP: f32 = 6.0;
+/// The private channel lock before the name.
+const LOCK: f32 = 16.0;
 const TOPIC_FONT: f32 = 14.0;
 const TOPIC_GAP: f32 = 12.0;
 /// How much faster the topic shrinks than the name when the pane narrows.
@@ -183,9 +186,9 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     }
     let starred = h.starred == Some(true);
     let (glyph, ink) = if starred {
-        (&icons::STAR_FILLED, t.star_on)
+        (&icons::STAR_FILLED_16, t.star_on)
     } else {
-        (&icons::STAR, t.toolbar_glyph)
+        (&icons::STAR_16, t.toolbar_glyph)
     };
     let (channel, now) = (h.id.clone(), starred);
     let action = h.starred.map(|_| {
@@ -243,10 +246,14 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         .status
         .as_ref()
         .map(|c| super::profile::name_chip(s, c, "header-status".into(), t).ml(2.0));
+    let lock = h
+        .private
+        .then(|| icon(&icons::LOCK_16, LOCK).color(t.text_strong));
+    let locked = if h.private { LOCK + NAME_GAP } else { 0.0 };
     // No minimum until the hidden text has a width: a first frame has none, and a measured one
     // follows the title on its own (a layout that moves less than half a point is not reported).
     let least = match s.fit.get(NATURAL_KEY) {
-        w if w > 0.0 => (w + 2.0 * NAME_PAD).min(NAME_MIN_W),
+        w if w > 0.0 => (w + locked + 2.0 * NAME_PAD).min(NAME_MIN_W),
         _ => 0.0,
     };
     clickable(
@@ -260,7 +267,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
                     Platform::here(),
                     Action::Window(WindowAction::Details),
                 ))
-                .gap(6.0)
+                .gap(NAME_GAP)
                 .px(NAME_PAD)
                 .py(3.0)
                 .shrink()
@@ -268,6 +275,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
                 .radius(MODAL_BUTTON_RADIUS)
                 .center_y()
                 .child(natural)
+                .children(lock)
                 .child(title)
                 .children(status),
             NAME_KEY,
@@ -308,7 +316,7 @@ fn people_button(s: &State, h: &ChannelHeader, t: &Theme) -> Option<El> {
     let stack = if h.faces.is_empty() {
         row()
             .center()
-            .child(icon(&icons::PEOPLE, GLYPH).color(t.toolbar_glyph))
+            .child(icon(&icons::PEOPLE_20, GLYPH).color(t.toolbar_glyph))
     } else {
         row()
             .center_y()
@@ -358,8 +366,8 @@ fn huddle_button(t: &Theme) -> El {
             .gap(8.0)
             .radius(MODAL_BUTTON_RADIUS)
             .center_y()
-            .child(icon(&icons::HEADSET, GLYPH).color(t.toolbar_glyph))
-            .child(icon(&icons::CHEVRON_DOWN, 16.0).color(t.toolbar_glyph)),
+            .child(icon(&icons::HEADSET_20, GLYPH).color(t.toolbar_glyph))
+            .child(icon(&icons::CHEVRON_DOWN_16, 16.0).color(t.toolbar_glyph)),
         t.hover_pane,
         DISABLED,
     )
@@ -368,9 +376,9 @@ fn huddle_button(t: &Theme) -> El {
 /// The bell: opens the conversation's notification menu. Shown once its bell is known.
 fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
     let glyph = match v.bell.as_ref()?.choice() {
-        BellChoice::AllNewPosts => &icons::BELL,
-        BellChoice::JustMentions => &icons::BELL_AT,
-        BellChoice::MuteAndHide => &icons::BELL_OFF,
+        BellChoice::AllNewPosts => &icons::BELL_20,
+        BellChoice::JustMentions => &icons::BELL_AT_20,
+        BellChoice::MuteAndHide => &icons::BELL_OFF_20,
     };
     let el = row()
         .key(HEADER_BELL)
@@ -394,7 +402,7 @@ fn search_button(t: &Theme) -> El {
     glyph_button(
         "header-search",
         "Search in conversation",
-        &icons::SEARCH,
+        &icons::SEARCH_20,
         Some(|s: &mut State, tx: &mut rune::Tx| {
             s.focus_search(true, slack_core::MenuOpen::Click, tx);
         }),
@@ -463,7 +471,7 @@ fn tabs_row(s: &State, t: &Theme) -> El {
     let pins = tab(
         pins::BUTTON_KEY,
         "Pins",
-        &icons::PIN,
+        &icons::PIN_16,
         false,
         Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
         t,
@@ -472,7 +480,7 @@ fn tabs_row(s: &State, t: &Theme) -> El {
         tab(
             TAB_KEYS[0],
             "Messages",
-            &icons::DMS,
+            &icons::REPLY_16,
             true,
             Some(|s: &mut State| s.pins_open = None),
             t,
@@ -481,7 +489,7 @@ fn tabs_row(s: &State, t: &Theme) -> El {
         tab(
             TAB_KEYS[1],
             "Files and links",
-            &icons::FILES,
+            &icons::FILES_16,
             false,
             DISABLED,
             t,
@@ -563,7 +571,7 @@ fn add_tab(t: &Theme) -> El {
             .px(TAB_PAD)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
-            .child(icon(&icons::PLUS, PLUS_GLYPH).color(t.text_secondary)),
+            .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State| s.open_tab_add_menu()),
     )

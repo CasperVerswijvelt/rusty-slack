@@ -7,7 +7,7 @@ use rusty_slack::ui::State;
 use slack_core::{
     Command, DetailsTab, EmojiRef, EphemeralRow, Loadable, MediaKey, StatusChip, ViewKind,
 };
-use support::{demo_runtime_keys, demo_state, hover, info, launch, press, settle, wait};
+use support::{demo_runtime_keys, demo_state, hover, info, launch, press, settle, type_text, wait};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
 const BARBARA: &str = "UDEMO6";
@@ -194,6 +194,106 @@ fn hovering_a_status_emoji_in_the_members_list_tells_it() {
     rt.update(|_, tx| tx.scroll_into_view(key.clone()));
     settle(&mut rt);
     says(&mut rt, "members list", &key, label);
+}
+
+/// The demo's pinned author with a status, who also writes messages a search finds.
+const STATUS_AUTHOR: &str = "UDEMO2";
+
+#[test]
+fn a_search_message_row_shows_the_author_status() {
+    let mut rt = demo_runtime_keys();
+    settle(&mut rt);
+    search(&mut rt, "deploy");
+    let found = rt.state.view_state().search.clone().unwrap();
+    let (key, label) = found
+        .tabs
+        .messages
+        .rows
+        .iter()
+        .find_map(|r| {
+            let c = r.author_status.as_ref()?;
+            let key = format!("sr-status-{}-{}", r.channel_id, r.ts);
+            info(&rt, &key).map(|_| (key, c.label.clone()))
+        })
+        .expect("a drawn result by someone with a status");
+    says(&mut rt, "search message", &key, &label);
+}
+
+#[test]
+fn a_search_person_row_shows_the_status() {
+    let mut rt = demo_runtime_keys();
+    settle(&mut rt);
+    search(&mut rt, "knuth");
+    rt.click("search-tab-People");
+    wait(&mut rt, "people", |s| {
+        s.view_state()
+            .search
+            .as_ref()
+            .is_some_and(|v| !v.tabs.people.rows.is_empty())
+    });
+    settle(&mut rt);
+    let found = rt.state.view_state().search.clone().unwrap();
+    let person = &found.tabs.people.rows[0];
+    let label = person.status.clone().expect("a status").label;
+    let key = format!("sr-person-status-{}", person.id);
+    says(&mut rt, "search person", &key, &label);
+}
+
+#[test]
+fn a_pinned_row_shows_the_author_status() {
+    let mut rt = demo_runtime_keys();
+    settle(&mut rt);
+    open(&mut rt, "CDEMOGEN");
+    wait(&mut rt, "the pins", |s| {
+        !s.view_state().bookmarks.is_empty()
+    });
+    settle(&mut rt);
+    rt.click("header-pins");
+    wait(&mut rt, "the pinned list", |s| {
+        s.view_state()
+            .pins
+            .as_ref()
+            .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+    });
+    settle(&mut rt);
+    let rows = rt.state.view_state().pins.clone().unwrap().rows;
+    let row = rows
+        .iter()
+        .find(|m| m.author_id.as_deref() == Some(STATUS_AUTHOR))
+        .expect("a pin by someone with a status");
+    let label = row.author_status.clone().unwrap().label;
+    says(&mut rt, "pins", &format!("pin-status-{}", row.ts), &label);
+}
+
+#[test]
+fn an_at_row_shows_the_status() {
+    let mut rt = demo_runtime_keys();
+    settle(&mut rt);
+    rt.click("composer-input");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    type_text(&mut rt, "@dennis");
+    settle(&mut rt);
+    let ac = rt.state.autocomplete_list().expect("the list");
+    let row = &ac.rows()[0];
+    let label = row.status.clone().expect("a status").label;
+    let key = format!("ac-status-{}", row.key);
+    says(&mut rt, "@ list", &key, &label);
+    // The name alone goes into the message.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(!rt.state.composer_text().contains("palm"));
+}
+
+fn search(rt: &mut Runtime<State>, query: &str) {
+    press(rt, Key::Command('g'), Mods::CMD);
+    type_text(rt, query);
+    press(rt, Key::Enter, Mods::NONE);
+    wait(rt, "results", |s| {
+        s.view_state()
+            .search
+            .as_ref()
+            .is_some_and(|v| v.current().status == slack_core::SearchStatus::Done)
+    });
+    settle(rt);
 }
 
 fn header_status(rt: &Runtime<State>) -> StatusChip {

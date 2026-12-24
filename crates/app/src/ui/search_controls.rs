@@ -299,7 +299,7 @@ fn chip(c: &FilterChip, t: &Theme) -> El {
     }
     open = open.child(words(shown, if c.active { 700.0 } else { 600.0 }, ink));
     if !toggle && !c.active {
-        open = open.child(icon(&icons::CHEVRON_DOWN, SEARCH_CHIP_ICON).color(ink));
+        open = open.child(icon(&icons::CHEVRON_DOWN_14, SEARCH_CHIP_ICON).color(ink));
     }
     let mut frame = row()
         .key(key)
@@ -332,7 +332,7 @@ fn chip(c: &FilterChip, t: &Theme) -> El {
             .help(label)
             .w(SEARCH_CHIP_H)
             .center()
-            .child(icon(&icons::CLOSE, SEARCH_CHIP_CLOSE_ICON).color(t.text_secondary));
+            .child(icon(&icons::CLOSE_11, SEARCH_CHIP_CLOSE_ICON).color(t.text_secondary));
         let clear = Some(move |s: &mut State| s.search_edit(FilterEdit::Clear(kind)));
         frame = frame.child(clickable(x, t.hover_pane, clear).press_on_return());
     }
@@ -356,7 +356,7 @@ fn sort_button(sort: SearchSort, t: &Theme) -> El {
         pill(SORT_KEY, shown.clone())
             .px(SEARCH_CHIP_PAD_X)
             .child(words(shown, 600.0, t.text_secondary))
-            .child(icon(&icons::CHEVRON_DOWN, SEARCH_CHIP_ICON).color(t.text_secondary)),
+            .child(icon(&icons::CHEVRON_DOWN_14, SEARCH_CHIP_ICON).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State| s.open_sort_menu()),
     )

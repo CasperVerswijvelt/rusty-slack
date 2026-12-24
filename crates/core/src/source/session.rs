@@ -1,6 +1,6 @@
 //! `SlackSource` for a signed-in session whose API base can move.
 
-use super::SlackSource;
+use super::{AppSource, SlackSource};
 use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::*;
@@ -32,6 +32,58 @@ impl SessionClient {
     /// The current client. Cheap: the HTTP client is shared.
     fn client(&self) -> Client {
         self.client.read().unwrap().1.clone()
+    }
+}
+
+impl AppSource for SessionClient {
+    async fn me_message(&self, channel: &str, text: &str) -> Result<String> {
+        self.client().me_message(channel, text).await
+    }
+    async fn chat_command(
+        &self,
+        channel: &str,
+        command: &str,
+        disp: &str,
+        args: Option<&[RichTextBlock]>,
+        thread_ts: Option<&str>,
+        client_token: &str,
+    ) -> Result<CommandReply> {
+        self.client()
+            .chat_command(channel, command, disp, args, thread_ts, client_token)
+            .await
+    }
+    async fn bot_info(&self, bot: &str) -> Result<slack_api::Bot> {
+        self.client().bot_info(bot).await
+    }
+    async fn block_action(&self, action: &slack_api::BlockAction) -> Result<()> {
+        self.client().block_action(action).await
+    }
+    async fn block_suggestions(
+        &self,
+        search: &slack_api::BlockSuggestions,
+    ) -> Result<Vec<slack_api::OptionGroup>> {
+        self.client().block_suggestions(search).await
+    }
+    async fn attachment_action(&self, action: &slack_api::AttachmentAction) -> Result<()> {
+        self.client().attachment_action(action).await
+    }
+    async fn attachment_suggestions(
+        &self,
+        search: &slack_api::AttachmentSuggestions,
+    ) -> Result<Vec<slack_api::OptionGroup>> {
+        self.client().attachment_suggestions(search).await
+    }
+    async fn view_get(&self, id: &str) -> Result<slack_api::View> {
+        self.client().view_get(id).await
+    }
+    async fn view_submit(&self, submit: &slack_api::ViewSubmit) -> Result<slack_api::SubmitReply> {
+        self.client().view_submit(submit).await
+    }
+    async fn view_close(&self, close: &slack_api::ViewClose) -> Result<()> {
+        self.client().view_close(close).await
+    }
+    async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
+        self.client().app_commands().await
     }
 }
 
@@ -476,55 +528,6 @@ impl SlackSource for SessionClient {
         self.client()
             .prefs_set_notification(name, value, target, sync)
             .await
-    }
-    async fn me_message(&self, channel: &str, text: &str) -> Result<String> {
-        self.client().me_message(channel, text).await
-    }
-    async fn chat_command(
-        &self,
-        channel: &str,
-        command: &str,
-        disp: &str,
-        args: Option<&[RichTextBlock]>,
-        thread_ts: Option<&str>,
-        client_token: &str,
-    ) -> Result<CommandReply> {
-        self.client()
-            .chat_command(channel, command, disp, args, thread_ts, client_token)
-            .await
-    }
-    async fn bot_info(&self, bot: &str) -> Result<slack_api::Bot> {
-        self.client().bot_info(bot).await
-    }
-    async fn block_action(&self, action: &slack_api::BlockAction) -> Result<()> {
-        self.client().block_action(action).await
-    }
-    async fn block_suggestions(
-        &self,
-        search: &slack_api::BlockSuggestions,
-    ) -> Result<Vec<slack_api::OptionGroup>> {
-        self.client().block_suggestions(search).await
-    }
-    async fn attachment_action(&self, action: &slack_api::AttachmentAction) -> Result<()> {
-        self.client().attachment_action(action).await
-    }
-    async fn attachment_suggestions(
-        &self,
-        search: &slack_api::AttachmentSuggestions,
-    ) -> Result<Vec<slack_api::OptionGroup>> {
-        self.client().attachment_suggestions(search).await
-    }
-    async fn view_get(&self, id: &str) -> Result<slack_api::View> {
-        self.client().view_get(id).await
-    }
-    async fn view_submit(&self, submit: &slack_api::ViewSubmit) -> Result<slack_api::SubmitReply> {
-        self.client().view_submit(submit).await
-    }
-    async fn view_close(&self, close: &slack_api::ViewClose) -> Result<()> {
-        self.client().view_close(close).await
-    }
-    async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
-        self.client().app_commands().await
     }
     async fn usergroups_list(&self, include_users: bool) -> Result<Vec<UserGroup>> {
         self.client().usergroups_list(include_users).await

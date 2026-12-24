@@ -455,7 +455,7 @@ fn close_button() -> El {
     glyph_button(
         CLOSE_KEY,
         "Close",
-        &icons::CLOSE,
+        &icons::CLOSE_14,
         CLOSE_GLYPH,
         Some(|s: &mut State, tx: &mut Tx| s.close_viewer(tx)),
     )

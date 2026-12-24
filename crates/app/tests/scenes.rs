@@ -171,7 +171,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("names-status", profile::names),
     ("status-dms", profile::status_dms),
     ("status-members", profile::status_members),
-    ("status-menu-active", workspace_menu),
+    ("status-menu-active", profile::profile_menu),
+    ("profile-menu-paused", profile::profile_menu_paused),
+    ("profile-menu-small", profile::profile_menu_small),
     ("status-menu-away", profile::status_menu_away),
     ("status-narrow-sidebar", profile::status_narrow_sidebar),
     ("picture-gif", pictures::gif),
@@ -351,6 +353,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "status-dms",
     "status-members",
     "status-menu-active",
+    "profile-menu-paused",
+    "profile-menu-small",
     "status-menu-away",
     "status-narrow-sidebar",
     "autocomplete_people",
@@ -383,7 +387,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         chrono_tz::Tz::UTC,
     );
     // The smallest window: 732x540 at 150%.
-    let size = if name.starts_with("status-low") {
+    let size = if name.starts_with("status-low") || name == "profile-menu-small" {
         (488.0, 360.0)
     } else if name == "status-narrow-sidebar" {
         (732.0, 540.0)

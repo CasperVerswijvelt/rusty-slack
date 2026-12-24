@@ -15,7 +15,7 @@ pub(super) fn card(bar: &JoinBar, pane: Pane, t: &Theme) -> El {
     let style = |weight: f32| TextStyle::new(BODY_FONT, weight);
     let lock = bar
         .private
-        .then(|| icon(&icons::LOCK, BODY_FONT).color(t.text_secondary));
+        .then(|| icon(&icons::LOCK_16, BODY_FONT).color(t.text_secondary));
     let name = match bar.private {
         true => bar.name.clone(),
         false => format!("#{}", bar.name),

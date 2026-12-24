@@ -112,6 +112,8 @@ fn slack(code: &str) -> slack_api::Error {
     slack_api::Error::Slack { code: code.into() }
 }
 
+impl AppSource for Fake {}
+
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {

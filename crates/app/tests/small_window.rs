@@ -407,6 +407,44 @@ fn the_rail_pins_its_last_tiles() {
     }
 }
 
+/// The profile menu stays inside the smallest window, and each of its rows can be brought into
+/// sight.
+#[test]
+fn profile_menu_fits_smallest_window() {
+    let mut rt = at((488.0, 360.0), 100);
+    support::wait(&mut rt, "your profile", |s| {
+        !s.view_state().self_name.is_empty()
+    });
+    rt.click("rail-self");
+    rt.click("profile-menu-pause");
+    settle(&mut rt);
+    let pause = support::info(&rt, "pause-menu").expect("pause").rect;
+    assert!(inside(pause, (488.0, 360.0)), "{pause:?}");
+    rt.click("pause-0");
+    support::wait(&mut rt, "the pause", |s| s.view_state().dnd_badge);
+    rt.click("rail-self");
+    settle(&mut rt);
+    let menu = support::info(&rt, "profile-menu").expect("menu").rect;
+    assert!(inside(menu, (488.0, 360.0)), "{menu:?}");
+    for k in ["away", "resume", "profile", "prefs", "signout", "header"] {
+        let key = format!("profile-menu-{k}");
+        let scrolled = key.clone();
+        rt.update(move |_, tx| tx.scroll_into_view(scrolled));
+        settle(&mut rt);
+        let e = support::info(&rt, &key).unwrap_or_else(|| panic!("no {key}"));
+        assert!(
+            (e.visible[3] - e.rect[3]).abs() < 0.5,
+            "{key}: {:?} of {:?}",
+            e.visible,
+            e.rect
+        );
+    }
+}
+
+fn inside(r: [f32; 4], (w, h): (f32, f32)) -> bool {
+    r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= w + 0.5 && r[1] + r[3] <= h + 0.5
+}
+
 /// Pins and "Add a bookmark" are always reachable: a tab that does not fit moves into the
 /// header menu, and the Pins popover then hangs from the menu button inside the pane.
 fn assert_pins_and_add_reachable(rt: &mut Runtime<State>, what: &str) {
