@@ -1,7 +1,7 @@
 //! The full profile dialog: a person's photo and head, contact information and "About me".
 //! Core owns what is open (`ViewState.full_profile`); this draws it.
 
-use super::{facts, photo};
+use super::{edit, facts, photo};
 use crate::ui::{
     State, avatar, bounds,
     clickable::clickable,
@@ -48,8 +48,16 @@ impl State {
         self.command(Command::CloseFullProfile);
     }
 
+    /// A press outside: a changed edit form stays.
+    fn dismiss_full_profile(&mut self) {
+        if !self.profile_edit_changed() {
+            self.close_full_profile();
+        }
+    }
+
     /// The focus goes back once core has closed the dialog, which holds it until then.
     pub(crate) fn track_full_profile(&mut self) {
+        self.track_profile_edit();
         if self.view.full_profile.is_none()
             && let Some(to) = self.full_profile_back.take()
         {
@@ -59,6 +67,9 @@ impl State {
 
     /// What the dialog's body shows: a change fades through.
     pub(crate) fn full_profile_body_id(&self) -> Option<&'static str> {
+        if self.profile_edit_shown().is_some() {
+            return Some("full-profile-edit-form");
+        }
         self.view.full_profile.as_ref().map(body_id)
     }
 
@@ -84,14 +95,21 @@ fn body_id(p: &FullProfileView) -> &'static str {
 /// The dialog and its scrim, while core has a full profile open.
 pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
     let p = s.view.full_profile.as_ref()?;
+    let editing = s.profile_edit_shown();
+    let words = if editing.is_some() {
+        "Edit profile"
+    } else {
+        "Profile"
+    };
     let title = row()
         .w_full()
         .center_y()
-        .child(
-            text("Profile")
+        .child(fade_through(
+            format!("full-profile-title-{words}"),
+            text(words)
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
-        )
+        ))
         .child(spacer())
         .child(modal::glyph_button(
             "full-profile-close",
@@ -100,15 +118,25 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             State::close_full_profile,
         ));
-    let content = bounds::scrolling(
-        col()
-            .w_full()
-            .gap(z(16.0))
-            .child(head(s, p, t))
-            .child(fade_through(body_id(p), body(s, p, t)).w_full()),
-    )
-    .w_full();
-    Some(modal::scrim_pinned(
+    let (id, content) = match editing {
+        Some(e) => (
+            format!("full-profile-edit-{}", p.user_id),
+            edit::body(s, e, t),
+        ),
+        None => {
+            let content = col()
+                .w_full()
+                .gap(z(16.0))
+                .child(head(s, p, t))
+                .child(fade_through(body_id(p), body(s, p, t)).w_full());
+            // Another person fades through, scrolled to the top.
+            (
+                format!("full-profile-person-{}", p.user_id),
+                bounds::scrolling(content),
+            )
+        }
+    };
+    Some(modal::scrim_gliding(
         modal::Frame {
             key: "full-profile-dialog".into(),
             scrim_key: "full-profile-scrim".into(),
@@ -121,13 +149,12 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
         t,
         [
             title,
-            // Another person fades through, scrolled to the top.
-            fade_through(format!("full-profile-person-{}", p.user_id), content)
+            fade_through(id, content.w_full())
                 .w_full()
                 .shrink()
                 .min_h(0.0),
         ],
-        State::close_full_profile,
+        State::dismiss_full_profile,
     ))
 }
 
@@ -183,7 +210,7 @@ fn head(s: &State, p: &FullProfileView, t: &Theme) -> El {
             t.pane_bg,
             t,
         ))
-        .child(buttons(p, t))
+        .child(buttons(s, p, t))
 }
 
 fn line(key: &str, words: &str, color: Color) -> El {
@@ -196,7 +223,7 @@ fn line(key: &str, words: &str, color: Color) -> El {
 }
 
 /// Message, or on yourself Set a status, and the copies behind "…".
-fn buttons(p: &FullProfileView, t: &Theme) -> El {
+fn buttons(s: &State, p: &FullProfileView, t: &Theme) -> El {
     let main = if p.is_self {
         modal::button(
             "full-profile-set-status",
@@ -225,13 +252,13 @@ fn buttons(p: &FullProfileView, t: &Theme) -> El {
         .w_full()
         .gap(8.0)
         .child(main.grow(1.0))
-        .children(self_actions(p, t))
+        .children(self_actions(s, p, t))
         .child(more_button(p, t))
 }
 
 /// What you can do to your own profile besides your status: Edit comes here.
-fn self_actions(_p: &FullProfileView, _t: &Theme) -> Option<El> {
-    None
+fn self_actions(s: &State, p: &FullProfileView, t: &Theme) -> Option<El> {
+    p.is_self.then(|| edit::edit_button(s, t))
 }
 
 fn more_button(p: &FullProfileView, t: &Theme) -> El {

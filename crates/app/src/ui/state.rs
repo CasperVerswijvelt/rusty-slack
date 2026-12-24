@@ -203,6 +203,10 @@ pub struct WsUi {
     pub(super) details_back: Return,
     /// Where the focus goes when the full profile closes.
     pub(super) full_profile_back: Option<Return>,
+    /// The full profile's edit form, while open or saving.
+    pub(super) profile_edit: Option<profile::ProfileEditUi>,
+    /// The form closed: "Edit profile" takes the focus as it comes back.
+    pub(super) profile_edit_refocus: bool,
     /// The details were closed here and core still shows them.
     pub(super) details_closing: bool,
     /// Leave was chosen outside the details modal for this private channel: its confirm is asked
@@ -314,6 +318,8 @@ impl WsUi {
             details_confirm_for: None,
             details_back: Return::Composer(Pane::Channel),
             full_profile_back: None,
+            profile_edit: None,
+            profile_edit_refocus: false,
             details_closing: false,
             leave_pending: None,
             rename_wait: None,

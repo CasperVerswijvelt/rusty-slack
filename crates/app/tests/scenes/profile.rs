@@ -58,6 +58,57 @@ pub fn full_profile_end(rt: &mut Runtime<State>) {
     rt.update(|_, tx| tx.scroll_into_view(format!("full-profile-field-{last}")));
 }
 
+/// Your own profile's edit form, from the rail's menu.
+pub fn full_profile_edit(rt: &mut Runtime<State>) {
+    wait(rt, "your name", |s| !s.view_state().self_name.is_empty());
+    click(rt, "rail-self");
+    click(rt, "profile-menu-profile");
+    wait(rt, "your profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
+    });
+    click(rt, "full-profile-edit");
+}
+
+/// As [`full_profile_edit`] on a real account, scrolled to the read only fields.
+pub fn full_profile_edit_end(rt: &mut Runtime<State>) {
+    full_profile_edit(rt);
+    rt.state.lock_custom_profile_fields();
+    rt.invalidate();
+    let form = rt.state.view_state().full_profile.as_ref();
+    let form = form.and_then(|p| p.edit_form()).expect("your form");
+    let Some(slack_core::FieldId::Custom(last)) = form.fields.last().map(|f| f.id.clone()) else {
+        panic!("a custom field");
+    };
+    rt.update(|_, tx| tx.scroll_into_view(format!("profile-edit-{last}")));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// As [`full_profile_edit`], with the name cleared and a name Slack refused.
+pub fn full_profile_edit_error(rt: &mut Runtime<State>) {
+    full_profile_edit(rt);
+    retype(rt, "profile-edit-display-name", "slackbot");
+    click(rt, "profile-edit-save");
+    wait(rt, "the refusal", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| matches!(p.save, slack_core::SaveState::Failed(_)))
+    });
+    retype(rt, "profile-edit-full-name", "@you");
+}
+
+fn retype(rt: &mut Runtime<State>, key: &str, text: &str) {
+    click(rt, key);
+    for (key, mods) in [
+        (Key::Command('a'), Mods::CMD),
+        (Key::Text(text.into()), Mods::NONE),
+    ] {
+        rt.key(KeyEvent { key, mods });
+        rt.frame(1.0 / 60.0);
+    }
+}
+
 /// The dialog of @design over #announcements, opened from a mention in the newest message.
 pub fn group(rt: &mut Runtime<State>) {
     names(rt);

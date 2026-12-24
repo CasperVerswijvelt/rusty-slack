@@ -205,7 +205,9 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.people_enter(tx));
-    let search = row().w_full().px(GUTTER).pt(z(12.0)).child(
+    // The note brings its own gap under the field.
+    let under = if p.note.is_empty() { z(8.0) } else { 0.0 };
+    let search = row().w_full().px(GUTTER).pt(z(12.0)).pb(under).child(
         row()
             .w_full()
             .h(FIELD_H)

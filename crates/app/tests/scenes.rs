@@ -171,6 +171,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("full-profile", profile::full_profile),
     ("full-profile-end", profile::full_profile_end),
     ("full-profile-narrow", profile::full_profile),
+    ("full-profile-edit", profile::full_profile_edit),
+    ("full-profile-edit-error", profile::full_profile_edit_error),
+    ("full-profile-edit-narrow", profile::full_profile_edit),
+    ("full-profile-edit-end", profile::full_profile_edit_end),
     ("status-modal", profile::status),
     ("status-custom", profile::status_custom),
     ("status-calendar", profile::status_calendar),
@@ -360,6 +364,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "full-profile",
     "full-profile-end",
     "full-profile-narrow",
+    "full-profile-edit",
+    "full-profile-edit-error",
+    "full-profile-edit-narrow",
+    "full-profile-edit-end",
     "status-modal",
     "status-custom",
     "status-calendar",
@@ -407,7 +415,10 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     // The smallest window: 732x540 at 150%.
     let size = if name.starts_with("status-low") || name == "profile-menu-small" {
         (488.0, 360.0)
-    } else if name == "status-narrow-sidebar" || name == "full-profile-narrow" {
+    } else if name == "status-narrow-sidebar"
+        || name == "full-profile-narrow"
+        || name == "full-profile-edit-narrow"
+    {
         (732.0, 540.0)
     } else if NARROW.contains(&name) {
         (700.0, 800.0)

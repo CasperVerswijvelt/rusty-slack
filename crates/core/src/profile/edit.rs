@@ -190,7 +190,7 @@ impl EditForm {
     }
 
     /// Locks every custom field unless this run may send them.
-    pub(crate) fn allow_custom(&mut self, allowed: bool) {
+    pub fn allow_custom(&mut self, allowed: bool) {
         for f in &mut self.fields {
             if !allowed && matches!(f.id, FieldId::Custom(_)) {
                 f.locked = true;

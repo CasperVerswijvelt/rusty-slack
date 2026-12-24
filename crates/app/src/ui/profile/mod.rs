@@ -2,9 +2,11 @@
 //! names (D11), and what the card (`card`) and the full profile dialog (`full`) both draw.
 
 mod card;
+mod edit;
 mod full;
 
 pub(super) use card::popover;
+pub(super) use edit::ProfileEditUi;
 pub(super) use full::view as full_view;
 
 use super::{

@@ -157,6 +157,16 @@ impl DemoSource {
                 *to = Some(v.clone()).filter(|v| !v.is_empty());
             }
         };
+        // Slack reserves the name of its own bot.
+        let reserved = |name: &Option<String>| {
+            name.as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case("slackbot"))
+        };
+        if reserved(&change.real_name) || reserved(&change.display_name) {
+            return Err(slack_api::Error::Slack {
+                code: "reserved_name".into(),
+            });
+        }
         set(&mut p.real_name, &change.real_name);
         set(&mut p.display_name, &change.display_name);
         set(&mut p.title, &change.title);

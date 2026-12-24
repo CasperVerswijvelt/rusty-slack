@@ -5,6 +5,7 @@
 use super::{
     State,
     clickable::clickable,
+    motion::Motion,
     switcher::{dialog_panel, dialog_scrim},
     theme::*,
 };
@@ -319,6 +320,20 @@ pub(super) fn scrim_pinned(
 ) -> El {
     let scrim_key = f.scrim_key.clone();
     let surface = framed(f, t).children(children);
+    layer(&scrim_key, None, true, t, surface, close)
+}
+
+/// As [`scrim_pinned`], for a surface whose size eases when its content swaps.
+pub(super) fn scrim_gliding(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let scrim_key = f.scrim_key.clone();
+    let surface = framed(f, t)
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(children);
     layer(&scrim_key, None, true, t, surface, close)
 }
 
