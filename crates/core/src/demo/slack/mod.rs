@@ -260,8 +260,20 @@ impl SlackSource for DemoSource {
             .post(channel, text, None, false, Vec::new(), Vec::new())?
             .ts)
     }
-    async fn set_presence(&self, _: bool) -> slack_api::Result<()> {
+    async fn set_presence(&self, away: bool) -> slack_api::Result<()> {
+        self.away.store(away, Ordering::SeqCst);
         Ok(())
+    }
+    async fn users_get_presence(&self) -> slack_api::Result<slack_api::OwnPresence> {
+        let manual_away = self.away.load(Ordering::SeqCst);
+        Ok(slack_api::OwnPresence {
+            presence: if manual_away {
+                Presence::Away
+            } else {
+                Presence::Active
+            },
+            manual_away,
+        })
     }
     async fn dnd_info(&self) -> slack_api::Result<slack_api::DndInfo> {
         Ok(self.notify.dnd_info())

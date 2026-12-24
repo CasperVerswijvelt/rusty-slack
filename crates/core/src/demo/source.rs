@@ -28,6 +28,8 @@ pub(crate) struct DemoSource {
     pub(super) scheduled: super::scheduled::DemoScheduled,
     pub(super) notify: super::notify::DemoNotify,
     pub(super) dialogs: super::dialogs::DemoDialogs,
+    /// You set yourself as away.
+    pub(super) away: AtomicBool,
 }
 
 /// The simulated event sequence: seeded, so every run emits the same one.
@@ -98,6 +100,7 @@ impl DemoSource {
             scheduled: super::scheduled::DemoScheduled::new(data),
             notify: super::notify::DemoNotify::new(data.profile),
             dialogs: Default::default(),
+            away: Default::default(),
         };
         src.pin_state.mark(&src);
         src

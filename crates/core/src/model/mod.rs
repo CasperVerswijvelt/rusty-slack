@@ -133,6 +133,8 @@ pub(crate) struct Model {
     pub follows: crate::follows::Follows,
     /// Known presence by user id, from `presence_change` events.
     pub presence: HashMap<String, Presence>,
+    /// Your own presence; its dot is in [`Model::presence`] too.
+    pub own: crate::presence::Own,
     /// The ids this connection's last `presence_sub` named; `None` until one is sent.
     pub presence_sub: Option<Vec<String>>,
     /// Who is typing where, oldest first.

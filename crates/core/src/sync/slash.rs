@@ -4,7 +4,7 @@
 use super::interact::{ANSWER_WAIT, Call, report, send};
 use super::outgoing::send_outgoing;
 use super::serve::Ctx;
-use super::{Command, channels, dnd, mute, status};
+use super::{Command, channels, dnd, mute, presence, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::gifs::GifOpen;
@@ -12,7 +12,7 @@ use crate::image_fold::FoldAll;
 use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
-use slack_api::{AppRef, Bot, Container, ElementValue, Presence};
+use slack_api::{AppRef, Bot, Container, ElementValue};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 use tokio::time::Duration;
@@ -198,15 +198,12 @@ fn run<S: SlackSource + 'static>(
         if matches!(input.command.as_str(), "me" | "topic") {
             input.args_doc = input.args_doc.with_slack_names(&m.emoji);
         }
-        let me = m.self_id.clone();
         let pctx = PlanCtx {
             conversation: &conversation,
             thread: thread.as_deref(),
             commands: &m.slash.commands,
             runs_gif: m.runs_gif(),
-            self_away: me
-                .as_deref()
-                .is_some_and(|me| m.presence.get(me) == Some(&Presence::Away)),
+            self_away: crate::presence::is_away(&m),
             muted: &m.muted_ids(),
             recent_unknown: &m.slash.recent_unknown(&conversation),
         };
@@ -275,7 +272,13 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             let call = status::set(ctx, &text, &emoji, ClearAfter::Never);
             when_taken(c, at, call);
         }
-        SlashAction::Presence(change) => presence(ctx, at, change),
+        SlashAction::Presence(change) => {
+            let Some(call) = presence::set(ctx, change == PresenceChange::Away) else {
+                at.failed(ctx);
+                return ctx.publish();
+            };
+            tokio::spawn(async move { done(&c, &at, call.await) });
+        }
         SlashAction::DndSnooze(minutes) => {
             let until = crate::saved::now_secs() + i64::from(minutes) * 60;
             let call = dnd::snooze(ctx, until);
@@ -333,44 +336,6 @@ fn when_taken<S: SlackSource + 'static>(
             at.failed(&ctx);
             ctx.publish();
         }
-    });
-}
-
-/// `/away`: shown at once, put back when Slack refuses.
-fn presence<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, change: PresenceChange) {
-    let away = change == PresenceChange::Away;
-    let Some(me) = ctx.model.lock().unwrap().self_id.clone() else {
-        at.failed(ctx);
-        return ctx.publish();
-    };
-    let (me, prev) = {
-        let mut m = ctx.model.lock().unwrap();
-        let prev = m.presence.get(&me).copied();
-        crate::presence::set_self(
-            &mut m,
-            if away {
-                Presence::Away
-            } else {
-                Presence::Active
-            },
-        );
-        (me, prev)
-    };
-    ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = ctx.source.set_presence(away).await;
-        if r.is_err() {
-            let mut m = ctx.model.lock().unwrap();
-            match prev {
-                Some(p) => drop(crate::presence::set(&mut m, &[me], p)),
-                None => {
-                    m.presence.remove(&me);
-                    m.presence_gen += 1;
-                }
-            }
-        }
-        done(&ctx, &at, r);
     });
 }
 

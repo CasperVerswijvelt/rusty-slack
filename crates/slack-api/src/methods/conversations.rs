@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::types::{ConversationInfo, next_cursor, str_at, strs_at};
+use crate::gateway::Presence;
+use crate::types::{ConversationInfo, OwnPresence, next_cursor, str_at, strs_at};
 
 impl Client {
     /// `conversations.info` with the member count.
@@ -93,6 +94,17 @@ impl Client {
         let presence = if away { "away" } else { "auto" };
         self.call_ok("users.setPresence", &[("presence", presence)])
             .await
+    }
+
+    /// `users.getPresence` of the caller. A reply that does not say whether away was set by
+    /// hand is an error, not a no.
+    pub async fn users_get_presence(&self) -> Result<OwnPresence> {
+        let body: Value = self.call("users.getPresence", &[]).await?;
+        let manual_away = body.get("manual_away").and_then(Value::as_bool);
+        Ok(OwnPresence {
+            presence: Presence::parse(&body).ok_or_else(|| missing("presence"))?,
+            manual_away: manual_away.ok_or_else(|| missing("manual_away"))?,
+        })
     }
 }
 

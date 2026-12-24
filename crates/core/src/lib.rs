@@ -194,7 +194,7 @@ pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
-pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
+pub use sync::{Availability, Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
     ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,

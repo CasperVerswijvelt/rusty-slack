@@ -221,7 +221,7 @@ pub enum Presence {
 }
 
 impl Presence {
-    fn parse(v: &Value) -> Option<Self> {
+    pub(crate) fn parse(v: &Value) -> Option<Self> {
         match v.get("presence")?.as_str()? {
             "active" => Some(Self::Active),
             "away" => Some(Self::Away),

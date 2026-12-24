@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ClearAfter, Command};
+use slack_core::{Availability, ClearAfter, Command};
 use support::{count, demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
@@ -129,20 +129,20 @@ fn save_sends_set_status() {
     open_status_modal(&mut rt);
     // Nothing to save yet: Save is disabled.
     rt.click("status-save");
-    assert_eq!(count(&rt, |c| matches!(c, Command::SetStatus { .. })), 0);
+    assert_eq!(count(&rt, |c| matches!(c, Command::Availability(_))), 0);
     rt.click("status-preset-1");
     rt.click("status-save");
     assert_eq!(
         rt.state
             .sent_commands()
             .iter()
-            .filter(|c| matches!(c, Command::SetStatus { .. }))
+            .filter(|c| matches!(c, Command::Availability(_)))
             .collect::<Vec<_>>(),
-        [&Command::SetStatus {
+        [&Command::Availability(Availability::SetStatus {
             text: "Commuting".into(),
             emoji: "bus".into(),
             clear: ClearAfter::Minutes30,
-        }]
+        })]
     );
     settle(&mut rt);
     assert!(!has_key(&rt, "status-modal"));

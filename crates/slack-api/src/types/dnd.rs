@@ -4,6 +4,16 @@
 use serde_json::Value;
 
 use super::value::{bool_at, int_at};
+use crate::gateway::Presence;
+
+/// Your own presence (`users.getPresence` without a user).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnPresence {
+    /// What others see.
+    pub presence: Presence,
+    /// Set to away by hand, not by idling.
+    pub manual_away: bool,
+}
 
 /// The caller's Do Not Disturb state. Times are unix seconds; a field Slack leaves out is
 /// `None` or false. `dnd.setSnooze` answers only the snooze fields.

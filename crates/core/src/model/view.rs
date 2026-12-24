@@ -296,6 +296,7 @@ impl Model {
             recents: self.recents.clone(),
             searches: self.searches.clone(),
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
+            self_away: self.own.away_by_hand() == Some(true),
             self_initial: crate::view::initial(
                 me.and_then(|me| self.users.get(me))
                     .map_or("", |u| self.display.names.of(u)),

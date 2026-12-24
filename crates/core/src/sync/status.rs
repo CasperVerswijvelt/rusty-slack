@@ -1,7 +1,6 @@
 //! Your status (D8): written at once and put back with a toast when Slack refuses it; and the
 //! one timer that hides statuses as they end (D10).
 
-use super::Command;
 use super::serve::Ctx;
 use crate::emoji_names::{send_name, text_names};
 use crate::saved::now_secs;
@@ -11,15 +10,6 @@ use slack_store::UserRecord;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
-
-/// The status commands; others are not sent here.
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
-    match cmd {
-        Command::SetStatus { text, emoji, clear } => drop(set(ctx, &text, &emoji, clear)),
-        Command::ClearStatus => drop(set(ctx, "", "", ClearAfter::Never)),
-        _ => {}
-    }
-}
 
 /// Sets the status, empty to clear it. The handle answers whether Slack took it; `None` when
 /// nothing was sent.

@@ -6,6 +6,7 @@ mod catch_up;
 mod close_dm;
 mod connection;
 mod messages;
+mod own_presence;
 mod presence;
 mod sidebar_filter;
 mod threads;

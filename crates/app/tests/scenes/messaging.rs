@@ -181,6 +181,9 @@ fn press(rt: &mut Runtime<State>, key: Key) {
 
 /// The active workspace tile's menu.
 pub fn workspace_menu(rt: &mut Runtime<State>) {
+    wait(rt, "your presence", |s| {
+        s.view_state().self_presence.is_some()
+    });
     rt.click("workspace-tile-TDEMO");
 }
 

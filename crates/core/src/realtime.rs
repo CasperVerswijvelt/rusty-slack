@@ -121,6 +121,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 m.link_gen
             };
             presence::subscribe(ctx);
+            crate::sync::read_presence(ctx);
             crate::sync::reread_on_connect(ctx);
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);
@@ -327,9 +328,10 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             &users,
             presence,
         )),
-        Event::ManualPresenceChange { presence } => {
-            Ok(presence::set_self(&mut ctx.model.lock().unwrap(), presence))
-        }
+        Event::ManualPresenceChange { presence } => Ok(presence::set_by_hand(
+            &mut ctx.model.lock().unwrap(),
+            presence,
+        )),
         Event::UserTyping {
             channel,
             user,

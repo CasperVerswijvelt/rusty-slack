@@ -5,7 +5,7 @@ mod common;
 
 use common::{client, field, json_field, ok_body, requests, slack_error};
 use serde_json::json;
-use slack_api::Error;
+use slack_api::{Error, OwnPresence, Presence};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -243,4 +243,30 @@ async fn set_presence_sends_away_or_auto() {
     let sent = requests(&server, "users.setPresence").await;
     assert_eq!(field(&sent[0], "presence").as_deref(), Some("away"));
     assert_eq!(field(&sent[1], "presence").as_deref(), Some("auto"));
+}
+
+#[tokio::test]
+async fn get_presence_reads_your_own() {
+    let server = MockServer::start().await;
+    let reply = r#"{"ok":true,"presence":"away","online":true,"auto_away":false,"manual_away":true,"connection_count":1,"last_activity":1419027078}"#;
+    mount(&server, "users.getPresence", ok_body(reply)).await;
+    let own = client(&server).users_get_presence().await.unwrap();
+    assert_eq!(
+        own,
+        OwnPresence {
+            presence: Presence::Away,
+            manual_away: true
+        }
+    );
+    // No `user`: yourself.
+    let sent = requests(&server, "users.getPresence").await;
+    assert_eq!(field(&sent[0], "user"), None);
+}
+
+#[tokio::test]
+async fn get_presence_without_manual_away_is_an_error() {
+    let server = MockServer::start().await;
+    let reply = r#"{"ok":true,"presence":"away"}"#;
+    mount(&server, "users.getPresence", ok_body(reply)).await;
+    assert!(client(&server).users_get_presence().await.is_err());
 }

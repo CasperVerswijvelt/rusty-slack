@@ -13,7 +13,7 @@ use super::{
 };
 use rune::{Color, El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, EmojiRef, MessageRow, Presence, ProfileView, initial};
+use slack_core::{Command, EmojiRef, MessageRow, ProfileView, initial};
 
 /// Pixels at 100% (slack-ui.md "Profile popover", "Status emoji size next to names").
 const WIDTH: f32 = 300.0;
@@ -211,14 +211,10 @@ pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             ring_color: t.popup_bg,
             away_ink: t.text_secondary,
         };
-        let label = match presence {
-            Presence::Active => "Active",
-            Presence::Away => "Away",
-        };
         body = body.child(info_row(
             "profile-presence",
             avatar::dot(&p.user_id, presence, d, t),
-            label,
+            avatar::presence_word(presence),
             t,
         ));
     }

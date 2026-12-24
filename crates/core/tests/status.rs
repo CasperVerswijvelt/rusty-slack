@@ -403,11 +403,11 @@ async fn set_status_is_optimistic_and_reverts_on_error() {
     let r = start(s).await;
     assert!(r.core.view().self_status.is_none());
     let at = now();
-    r.send(Command::SetStatus {
+    r.send(Command::Availability(Availability::SetStatus {
         text: "In a meeting".into(),
         emoji: "calendar".into(),
         clear: ClearAfter::Hour1,
-    });
+    }));
     // Shown before Slack answered.
     let v = r.until(|v| v.self_status.is_some()).await;
     let st = v.self_status.clone().unwrap();
@@ -439,7 +439,7 @@ async fn clear_status_sends_empty_fields() {
     *s.me_status.lock().unwrap() = Some(("Lunch".into(), ":pizza:".into(), 0));
     let r = start(s).await;
     r.until(|v| v.self_status.is_some()).await;
-    r.send(Command::ClearStatus);
+    r.send(Command::Availability(Availability::ClearStatus));
     r.until(|v| v.self_status.is_none()).await;
     assert_eq!(
         *r.s.writes.lock().unwrap(),
@@ -561,11 +561,11 @@ async fn status_now_follows_wall_clock() {
     let r = start(Shared::default()).await;
     tokio::time::advance(Duration::from_secs(36_000)).await;
     let at = now();
-    r.send(Command::SetStatus {
+    r.send(Command::Availability(Availability::SetStatus {
         text: "Away".into(),
         emoji: "palm_tree".into(),
         clear: ClearAfter::Hour1,
-    });
+    }));
     r.until(|v| v.self_status.is_some()).await;
     let writes = r.s.writes.lock().unwrap().clone();
     assert!((at + 3590..=at + 3700).contains(&writes[0].2), "{writes:?}");
@@ -581,11 +581,11 @@ async fn editing_timed_status_keeps_its_end() {
     let st = v.self_status.clone().unwrap();
     assert_eq!(st.expires_at, Some(end));
     assert!(st.end_label.contains(" at "), "{}", st.end_label);
-    r.send(Command::SetStatus {
+    r.send(Command::Availability(Availability::SetStatus {
         text: "Late lunch".into(),
         emoji: "pizza".into(),
         clear: ClearAfter::At(end),
-    });
+    }));
     r.until(|v| {
         v.self_status
             .as_ref()

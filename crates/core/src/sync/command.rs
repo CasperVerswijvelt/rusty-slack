@@ -354,17 +354,8 @@ pub enum Command {
         channel: String,
         ts: String,
     },
-    /// Sets your status (D8), at once, then on Slack; a refusal puts the old one back with a
-    /// toast. `emoji` is a name with or without colons (`calendar`); text without an emoji gets
-    /// `:speech_balloon:`, text is cut to 100 characters, empty text and emoji clear the status.
-    /// `clear` is counted from now in your zone ([`crate::status::expiration`]).
-    SetStatus {
-        text: String,
-        emoji: String,
-        clear: crate::status::ClearAfter,
-    },
-    /// Clears your status: sends empty text, emoji and expiration.
-    ClearStatus,
+    /// Your status, or away and active.
+    Availability(super::Availability),
     /// Opens the profile popover of `user_id` ([`ViewState::profile`]). A user the cache lacks,
     /// or lacks the profile fields for, and that was not fetched this run, is fetched once with
     /// `users.info`. Its Message button sends [`Command::OpenDm`], which closes the popover.

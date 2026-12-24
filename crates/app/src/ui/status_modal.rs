@@ -11,7 +11,7 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::status::{MAX_TEXT, Preset, presets};
-use slack_core::{ClearAfter, Command, EmojiRef, emoji_ref};
+use slack_core::{Availability, ClearAfter, Command, EmojiRef, emoji_ref};
 
 /// Key of the text field: focused on open.
 pub(super) const INPUT_KEY: &str = "status-input";
@@ -114,17 +114,17 @@ impl State {
         let Some(m) = self.status_modal.as_ref().filter(|m| m.can_save()) else {
             return;
         };
-        let cmd = Command::SetStatus {
+        let cmd = Command::Availability(Availability::SetStatus {
             text: m.field.text.trim().to_string(),
             emoji: m.emoji.as_ref().map(|e| e.name.clone()).unwrap_or_default(),
             clear: m.clear,
-        };
+        });
         self.command(cmd);
         self.close_status_modal();
     }
 
     fn clear_status(&mut self) {
-        self.command(Command::ClearStatus);
+        self.command(Command::Availability(Availability::ClearStatus));
         self.close_status_modal();
     }
 

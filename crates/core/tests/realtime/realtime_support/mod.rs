@@ -5,7 +5,7 @@
 
 pub use slack_api::{
     AuthTest, Conversation, ConversationCounts, ConversationKind as ApiKind, Counts, Event,
-    GatewayEvent, GatewaySender, HistoryPage, Message, OutFrame, Team, User, UserBoot,
+    GatewayEvent, GatewaySender, HistoryPage, Message, OutFrame, OwnPresence, Team, User, UserBoot,
 };
 pub use slack_core::*;
 pub use slack_store::{Store, WorkspaceRecord};
@@ -62,6 +62,14 @@ pub struct Fake {
     pub close_gate: Gate,
     /// `conversations_close` fails.
     pub close_fails: Arc<AtomicBool>,
+    /// What `users.getPresence` answers, read as the call comes in; `None` refuses it.
+    pub own: Arc<Mutex<Option<OwnPresence>>>,
+    /// When set, `users.getPresence` waits for a permit after it read its answer.
+    pub own_gate: Gate,
+    /// When set, `users.setPresence` waits for a permit after it is recorded.
+    pub away_gate: Gate,
+    /// `users.setPresence` fails; read after the gate.
+    pub away_fails: Arc<AtomicBool>,
     /// Ids `user_info` was asked for.
     pub user_calls: Arc<Mutex<Vec<String>>>,
     pub posted: AtomicUsize,
@@ -146,6 +154,21 @@ impl SlackSource for Fake {
         self.user_calls.lock().unwrap().push(user.to_string());
         pass(&self.user_gate).await;
         Ok(user_of(user, &format!("Peer {user}")))
+    }
+    async fn users_get_presence(&self) -> slack_api::Result<OwnPresence> {
+        let own = *self.own.lock().unwrap();
+        pass(&self.own_gate).await;
+        own.ok_or(slack_api::Error::Unsupported)
+    }
+    async fn set_presence(&self, away: bool) -> slack_api::Result<()> {
+        self.call(format!("away {away}"));
+        pass(&self.away_gate).await;
+        if self.away_fails.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        Ok(())
     }
     async fn history_range(
         &self,
@@ -485,6 +508,10 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         user_gate: Arc::default(),
         close_gate: Arc::default(),
         close_fails: Arc::default(),
+        own: Arc::default(),
+        own_gate: Arc::default(),
+        away_gate: Arc::default(),
+        away_fails: Arc::default(),
         user_calls: Arc::default(),
         posted: AtomicUsize::new(0),
         realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),
