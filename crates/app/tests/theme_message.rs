@@ -55,6 +55,27 @@ fn theme_applies_only_on_click() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_failed_save_does_not_say_applied() {
+    // A file where the settings directory should be.
+    let file = std::env::temp_dir().join(format!("rs-theme-unsaved-{}", std::process::id()));
+    std::fs::write(&file, "").unwrap();
+    let mut state = demo_state();
+    state.set_settings_dir(file.clone());
+    state.open_channel(RELEASES);
+    let mut rt = launch(state, true);
+    wait(&mut rt, "the theme message", |s| {
+        s.view_state().messages.iter().any(|m| m.theme.is_some())
+    });
+    let mut messages = rt.state.view_state().messages.iter();
+    let ts = messages.find(|m| m.theme.is_some()).unwrap().ts.clone();
+    rt.click(&format!("theme-offer-apply-{ts}"));
+    wait(&mut rt, "the save error", |s| {
+        format!("{:?}", s.view_state().toast).contains("save your settings")
+    });
+    std::fs::remove_file(&file).unwrap();
+}
+
 fn space() -> Key {
     Key::Text(" ".into())
 }

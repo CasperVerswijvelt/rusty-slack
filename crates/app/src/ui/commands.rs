@@ -122,6 +122,11 @@ impl State {
     /// Changes the settings (zoom, theme) and saves them. A failed save keeps the change for
     /// this run and says so; a newer toast replaces the older one, so repeats do not stack.
     pub(super) fn change_settings(&mut self, f: impl FnOnce(&mut Settings)) {
+        self.save_changed(f);
+    }
+
+    /// [`State::change_settings`]; false when the save failed.
+    fn save_changed(&mut self, f: impl FnOnce(&mut Settings)) -> bool {
         f(&mut self.settings);
         let failed = self
             .settings_dir
@@ -132,6 +137,7 @@ impl State {
                 text: "Couldn't save your settings.".to_string(),
             });
         }
+        !failed
     }
 
     /// The theme of the workspace on screen.
@@ -140,13 +146,14 @@ impl State {
     }
 
     /// Changes the theme of the workspace on screen (or of all, as the settings say) and saves.
-    pub(super) fn change_theme(&mut self, f: impl FnOnce(&mut ThemeChoice)) {
+    /// False when the save failed.
+    pub(super) fn change_theme(&mut self, f: impl FnOnce(&mut ThemeChoice)) -> bool {
         let team = self.view.team_id.clone();
-        self.change_settings(|s| {
+        self.save_changed(|s| {
             let mut choice = *s.theme_for(&team);
             f(&mut choice);
             s.set_theme_for(&team, choice);
-        });
+        })
     }
 
     /// The `SaveDraft` commands recorded since [`State::record_commands`].

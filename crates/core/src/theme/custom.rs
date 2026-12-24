@@ -8,9 +8,9 @@ use super::{
 use crate::settings::{Rgb, ThemeId};
 
 /// What the app draws for a colour nobody picked, in light: its green presence dot and its red
-/// count pill (`presence_active` and `danger` in the app's tokens).
-const APP_PRESENCE: Rgb = Rgb(0x00, 0x7a, 0x5a);
-const APP_BADGE: Rgb = Rgb(0xe0, 0x1e, 0x5a);
+/// count pill. The app's tokens read them.
+pub const APP_PRESENCE: Rgb = Rgb(0x00, 0x7a, 0x5a);
+pub const APP_BADGE: Rgb = Rgb(0xe0, 0x1e, 0x5a);
 const PURE_BLACK: Rgb = Rgb(0, 0, 0);
 /// The letter tile on a selected row when a picked colour carries white text.
 const DARK_TILE: u32 = 0x00000040;

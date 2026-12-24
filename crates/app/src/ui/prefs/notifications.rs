@@ -5,7 +5,7 @@
 
 use super::{
     FIELD_H, FONT, Prefs, Section, heading, page,
-    rows::{radio_row, switch_row},
+    rows::{escape_closes_prefs, input_box, radio_row, switch_row},
 };
 use crate::ui::{
     State,
@@ -15,8 +15,7 @@ use crate::ui::{
     theme::*,
 };
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer,
-    text, text_input,
+    El, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{
@@ -139,30 +138,13 @@ fn keywords_section(p: &Prefs, t: &Theme) -> El {
         }))
         .on_submit(|s: &mut State, _: &mut Tx| s.save_keywords())
         .on_focus_lost(|s: &mut State, _: &mut Tx| s.save_keywords())
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
-            if ev.mods == Mods::NONE && ev.key == Key::Escape {
-                s.close_prefs();
-                return true;
-            }
-            false
-        });
+        .on_key_preview(escape_closes_prefs);
     section("Channel keywords", t)
         .child(note(
             "You will be notified about messages that contain these words, in any case.",
             t,
         ))
-        .child(
-            row()
-                .w_full()
-                .h(FIELD_H)
-                .px(10.0)
-                .radius(6.0)
-                .fill(t.pane_bg)
-                .border(1.0, t.border_strong)
-                .center_y()
-                .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
-                .child(field),
-        )
+        .child(input_box(false, t).w_full().child(field))
 }
 
 // Notification schedule.

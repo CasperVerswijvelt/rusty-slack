@@ -500,7 +500,7 @@ fn parse_rejects_with_reason() {
     );
     assert_eq!(
         WrongCount(5).to_string(),
-        "A theme has 4 colours (or 8 in the old form), this has 5."
+        "A theme has 4 colours (8 or 10 in the old form), this has 5."
     );
 }
 
@@ -541,6 +541,10 @@ fn finds_theme_in_text() {
         format!("{four}é"),
         format!("{four}#000000"),
         format!("#000000{four}"),
+        format!("{four},#FFF"),
+        format!("{four} , #11223344"),
+        format!("#11223344,{four}"),
+        format!("#FFF, {four}"),
     ];
     for text in no {
         assert_eq!(theme_in_text(&text), None, "{text}");

@@ -80,15 +80,24 @@ fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
                     )
                 }),
         )
-        .child(tiles(s, t, dark))
+        .children(s.settings.theme_per_workspace.then(|| {
+            text(format!("These colours are for {}.", s.view.workspace_name))
+                .key("theme-workspace-note")
+                .font(TextStyle::new(FONT, 400.0))
+                .color(t.text_tertiary)
+                .wrap()
+                .min_w(0.0)
+        }))
+        .child(tiles(s, p, t, dark))
         .child(el().h(8.0))
         .child(custom_theme::view(s, p, t))
 }
 
 /// The presets, then the saved custom theme and the one it replaced. They wrap to the width the
 /// section has.
-fn tiles(s: &State, t: &Theme, dark: bool) -> El {
+fn tiles(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
     let choice = s.drawn_theme();
+    let [custom, replaced] = p.custom.tiles(&choice);
     let shown = effective_theme(choice.theme, choice.custom.as_ref());
     let theme_tile = |id: ThemeId| {
         tile(
@@ -101,7 +110,7 @@ fn tiles(s: &State, t: &Theme, dark: bool) -> El {
             move |s: &mut State| s.pick_theme(id),
         )
     };
-    let previous = choice.previous.map(|previous| {
+    let previous = choice.previous.filter(|_| replaced).map(|previous| {
         tile(
             "theme-previous".to_string(),
             "Previous",
@@ -117,7 +126,7 @@ fn tiles(s: &State, t: &Theme, dark: bool) -> El {
         .gap(TILE_GAP)
         .flex_wrap()
         .children(PRESETS.iter().map(|&id| theme_tile(id)))
-        .children(choice.custom.map(|_| theme_tile(ThemeId::Custom)))
+        .children(custom.then(|| theme_tile(ThemeId::Custom)))
         .children(previous)
 }
 

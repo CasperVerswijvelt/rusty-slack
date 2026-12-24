@@ -1,7 +1,7 @@
 //! Preferences > Appearance: the custom theme, its picker and theme strings. Headless, demo.
 
 mod support;
-use rune::{Key, Mods, Runtime};
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{CustomTheme, Rgb, Settings, ThemeId};
 use support::{demo_state, has_key, info, launch, press, settle, type_text};
@@ -290,6 +290,49 @@ fn keyboard_opens_the_picker_and_steps_it() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert!(info(&rt, "theme-well-navigation").expect("well").focused);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The tiles an edit adds wait until the picker closes: nothing under the pointer moves.
+#[test]
+fn picker_stays_put_during_the_first_drag() {
+    let dir = temp_dir("still");
+    let mut state = demo_state();
+    state.set_settings_dir(dir.clone());
+    let size = (740.0, 700.0);
+    let mut rt = Runtime::new(state, rusty_slack::ui::view, size, Env::new(true, 1.0));
+    rt.on_key = Some(rusty_slack::ui::on_key);
+    rt.frame(0.0);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    click(&mut rt, "theme-well-badge");
+    let square = |rt: &Runtime<State>| info(rt, "square").expect("square").rect;
+    let channels = |rt: &Runtime<State>| {
+        let hex = field(rt, "theme-hex-badge");
+        [1, 3, 5].map(|i| i32::from(u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")))
+    };
+    let at = square(&rt);
+    let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    settle(&mut rt);
+    assert_eq!(square(&rt), at, "pressed");
+    let pressed = channels(&rt);
+    rt.pointer_move(x + 1.0, y);
+    settle(&mut rt);
+    assert_eq!(square(&rt), at, "dragged");
+    let moved = channels(&rt);
+    assert!(
+        pressed.iter().zip(moved).all(|(a, b)| (a - b).abs() <= 8),
+        "{pressed:?} to {moved:?}"
+    );
+    rt.pointer_up(x + 1.0, y);
+    settle(&mut rt);
+    assert_eq!(square(&rt), at, "released");
+    assert!(!has_key(&rt, "theme-custom"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, "theme-custom"), "shown once closed");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

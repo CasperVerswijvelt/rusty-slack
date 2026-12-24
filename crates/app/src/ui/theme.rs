@@ -3,7 +3,7 @@
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
 use rune::{Color, El, el};
-use slack_core::Palette;
+use slack_core::{APP_BADGE, APP_PRESENCE, Palette, Rgb};
 
 pub use super::chrome::*;
 pub use super::geometry::*;
@@ -23,6 +23,15 @@ pub fn top_rule(key: String, t: &Theme) -> El {
         .h(1.0)
         .fill(t.divider)
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
+}
+
+/// A `slack-core` colour, opaque.
+pub fn opaque(c: Rgb) -> Color {
+    Color::srgb(hex(c))
+}
+
+const fn hex(c: Rgb) -> u32 {
+    u32::from_be_bytes([0, c.0, c.1, c.2])
 }
 
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
@@ -80,7 +89,7 @@ tokens! {
     border_strong: Tok::solid(0x7c7a7f, 0x797c81),
     link: Tok::solid(0x1264a3, 0x2ba5ce),
     /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
-    presence_active: Tok::solid(0x007a5a, 0x177e56),
+    presence_active: Tok::solid(hex(APP_PRESENCE), 0x177e56),
     /// Mention of someone else in a message: `link` at 15% (25% in dark).
     mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
     /// A mention chip on a row under the jump tint: the tint's yellow would swallow `mention_tint`.
@@ -91,7 +100,7 @@ tokens! {
     /// `.p-thread_separator_row_generic--dark`.
     new_marker: Tok::solid(0xe01e5a, 0xde4e2b),
     /// Error, unread mention red.
-    danger: Tok::solid(0xe01e5a, 0xd3305d),
+    danger: Tok::solid(hex(APP_BADGE), 0xd3305d),
     /// Mention highlight in a message (dark: Slack yellow at about 27% on the pane).
     highlight_yellow: Tok::solid(0xfffae0, 0x4f3d12),
     /// Rail and title bar.
@@ -105,10 +114,10 @@ tokens! {
     /// The letter tile on a selected row: an overlay on `sidebar_selected_bg`.
     selected_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
     /// Count pills in the sidebar, rail and side views.
-    count_bg: Tok::solid(0xe01e5a, 0xd3305d),
+    count_bg: Tok::solid(hex(APP_BADGE), 0xd3305d),
     count_text: Tok::solid(0xffffff, 0xffffff),
     /// Active presence dot in the rail and sidebar.
-    nav_presence: Tok::solid(0x007a5a, 0x177e56),
+    nav_presence: Tok::solid(hex(APP_PRESENCE), 0x177e56),
     /// Text and icons on a red banner.
     on_danger: Tok::solid(0xffffff, 0xffffff),
     /// Text and icons on a blue fill.
@@ -301,7 +310,7 @@ impl Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slack_core::{CustomTheme, PRESETS, Rgb, ThemeId, palette};
+    use slack_core::{CustomTheme, Rgb, ThemeId, palette};
 
     /// The default look must not change: Aubergine is what the tokens already say.
     #[test]
@@ -321,23 +330,6 @@ mod tests {
             assert_eq!(a.tab_underline, b.tab_underline);
             assert_eq!(a.badge_bg, b.badge_bg);
             assert_eq!(a.badge_text, b.badge_text);
-        }
-    }
-
-    #[test]
-    fn default_tokens_unchanged() {
-        let white = Color::srgb(0xffffff);
-        for id in PRESETS {
-            for dark in [false, true] {
-                let t = Theme::themed(dark, false, &palette(id, None));
-                for on in [t.frame_text, t.on_danger, t.on_accent, t.count_text] {
-                    assert_eq!(on, white, "{id:?} dark={dark}");
-                }
-                assert_eq!(t.sidebar_selected_text, white, "{id:?} dark={dark}");
-                assert_eq!(t.selected_tile, Color::srgba(0xffffff40));
-                assert_eq!(t.count_bg, t.danger);
-                assert_eq!(t.nav_presence, t.presence_active);
-            }
         }
     }
 

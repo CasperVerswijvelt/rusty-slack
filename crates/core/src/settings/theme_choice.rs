@@ -100,10 +100,12 @@ impl Settings {
         let shared = &mut self.shared_theme;
         // As shown: `Custom` without colours must not pick up the shared ones.
         shared.theme = effective_theme(shown.theme, shown.custom.as_ref());
-        shared.previous = shown.previous.or(shared.previous);
+        // A different shared custom theme takes the previous slot, the team's previous stays in
+        // its entry. The same one leaves the slot alone: it may hold the only copy.
         if let Some(own) = shown.custom {
             shared.replace_custom(own);
         }
+        shared.previous = shared.previous.or(shown.previous);
     }
 }
 

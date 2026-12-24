@@ -269,6 +269,29 @@ fn turning_off_keeps_the_look_of_a_custom_theme_without_colors() {
     assert_eq!((c.theme, c.custom), (ThemeId::Aubergine, Some(four(1))));
 }
 
+/// Off, on and off without an edit drops nothing: the team's previous stays with the team.
+#[test]
+fn toggling_again_keeps_the_replaced_shared_theme() {
+    let mut s = Settings::default();
+    s.set_theme_for("A", chosen(four(1)));
+    s.set_theme_per_workspace(true, "A");
+    let own = ThemeChoice {
+        previous: Some(four(3)),
+        ..chosen(four(2))
+    };
+    s.set_theme_for("A", own);
+    let shared = ThemeChoice {
+        previous: Some(four(1)),
+        ..chosen(four(2))
+    };
+    for _ in 0..2 {
+        s.set_theme_per_workspace(false, "A");
+        assert_eq!(s.shared_theme, shared);
+        s.set_theme_per_workspace(true, "A");
+        assert_eq!(*s.theme_for("A"), own);
+    }
+}
+
 #[test]
 fn applying_keeps_the_replaced_theme() {
     let shared = |n: u8| SharedTheme {

@@ -2,12 +2,12 @@
 //! the sidebar switch, and theme strings. What an edit does is `slack_core`'s. The popover of the
 //! picker is `theme_picker.rs`.
 
-use super::{FIELD_H, FONT, Prefs, heading, rows::switch_row};
-use crate::ui::{State, clickable::clickable, form_modal::error_line, modal, theme::*};
-use rune::{
-    Color, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, text,
-    text_input,
+use super::{
+    FIELD_H, FONT, Prefs, heading,
+    rows::{escape_closes_prefs, input_box, switch_row},
 };
+use crate::ui::{State, clickable::clickable, form_modal::error_line, modal, theme::*};
+use rune::{El, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, text, text_input};
 use rune_kit::Hsv;
 use slack_core::{
     HexInput, Rgb, ThemeChoice, ThemeSlot, can_import, hex_input, parse_theme, theme_string,
@@ -62,6 +62,14 @@ pub(super) struct Picker {
     pub(super) hsv: Hsv,
     /// The colour of a running drag: drawn, never saved.
     preview: Option<Rgb>,
+    /// The tiles of [`saved_tiles`] as at the opening. An edit adds one only after the close,
+    /// else the wrapped row would move the well, and the popover, under the pointer.
+    tiles: [bool; 2],
+}
+
+/// Whether the custom theme and the one it replaced have a tile.
+fn saved_tiles(choice: &ThemeChoice) -> [bool; 2] {
+    [choice.custom.is_some(), choice.previous.is_some()]
 }
 
 fn field_text(choice: &ThemeChoice, slot: ThemeSlot) -> TextEdit {
@@ -69,6 +77,13 @@ fn field_text(choice: &ThemeChoice, slot: ThemeSlot) -> TextEdit {
 }
 
 impl CustomState {
+    /// Which of the two saved themes have a tile now.
+    pub(super) fn tiles(&self, choice: &ThemeChoice) -> [bool; 2] {
+        self.picker
+            .as_ref()
+            .map_or_else(|| saved_tiles(choice), |p| p.tiles)
+    }
+
     pub(super) fn new(choice: &ThemeChoice) -> Self {
         CustomState {
             hex: ThemeSlot::ALL.map(|slot| field_text(choice, slot)),
@@ -135,11 +150,13 @@ impl State {
 
     fn open_theme_picker(&mut self, slot: ThemeSlot) {
         let c = self.theme_choice().color(slot);
+        let tiles = saved_tiles(self.theme_choice());
         if let Some(p) = &mut self.prefs {
             p.custom.picker = Some(Picker {
                 slot,
                 hsv: Hsv::from_srgb8([c.0, c.1, c.2]),
                 preview: None,
+                tiles,
             });
         }
     }
@@ -255,30 +272,6 @@ fn note(key: &'static str, words: &'static str, t: &Theme) -> El {
         .min_w(0.0)
 }
 
-/// A hex or theme string field in its box.
-fn field_frame(key: String, error: bool, t: &Theme) -> El {
-    row()
-        .key(key)
-        .h(FIELD_H)
-        .px(10.0)
-        .radius(6.0)
-        .fill(t.pane_bg)
-        .border(
-            if error { 2.0 } else { 1.0 },
-            if error { t.danger } else { t.border_strong },
-        )
-        .center_y()
-        .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
-}
-
-fn escape_closes_prefs(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
-    if ev.mods == Mods::NONE && ev.key == Key::Escape {
-        s.close_prefs();
-        return true;
-    }
-    false
-}
-
 /// The name, the well that opens the picker, and the hex field.
 fn color_row(choice: &ThemeChoice, c: &CustomState, slot: ThemeSlot, t: &Theme) -> El {
     let i = slot as usize;
@@ -299,9 +292,7 @@ fn color_row(choice: &ThemeChoice, c: &CustomState, slot: ThemeSlot, t: &Theme) 
                 el().w_full()
                     .grow(1.0)
                     .radius(6.0 - WELL_INSET)
-                    .fill(Color::srgba(u32::from_be_bytes([
-                        color.0, color.1, color.2, 255,
-                    ]))),
+                    .fill(opaque(color)),
             ),
         t.hover_pane,
         Some(move |s: &mut State| s.open_theme_picker(slot)),
@@ -332,7 +323,8 @@ fn color_row(choice: &ThemeChoice, c: &CustomState, slot: ThemeSlot, t: &Theme) 
         )
         .child(
             row().gap(8.0).center_y().child(well).child(
-                field_frame(format!("{field_key}-box"), c.bad[i], t)
+                input_box(c.bad[i], t)
+                    .key(format!("{field_key}-box"))
                     .w(FIELD_W)
                     .child(input),
             ),
@@ -388,7 +380,8 @@ fn import(c: &CustomState, t: &Theme) -> El {
         .gap(8.0)
         .center_y()
         .child(
-            field_frame(format!("{IMPORT_KEY}-box"), c.import_error.is_some(), t)
+            input_box(c.import_error.is_some(), t)
+                .key(format!("{IMPORT_KEY}-box"))
                 .grow(1.0)
                 .min_w(0.0)
                 .max_w(IMPORT_W)

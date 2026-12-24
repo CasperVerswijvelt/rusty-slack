@@ -193,9 +193,9 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{Command, Core, ForwardTarget, RailBadge, Status, Toast, ViewState};
 pub use theme::{
-    CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme, ThemeSlot,
-    ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme, theme_in_text,
-    theme_string,
+    APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
+    ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,
+    theme_in_text, theme_string,
 };
 pub use tray::{
     TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,

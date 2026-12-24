@@ -50,7 +50,7 @@ impl fmt::Display for ThemeStringError {
             ),
             Self::WrongCount(n) => write!(
                 f,
-                "A theme has 4 colours (or 8 in the old form), this has {n}."
+                "A theme has 4 colours (8 or 10 in the old form), this has {n}."
             ),
         }
     }
@@ -94,6 +94,18 @@ fn next_color(text: &str, at: usize) -> Option<(Rgb, usize)> {
     color_at(text, text.len() - rest.trim_start_matches(' ').len())
 }
 
+/// A comma and another `#` item, of any length, beside the list at `start..end`.
+fn list_goes_on(text: &str, start: usize, end: usize) -> bool {
+    let before = text[..start].trim_end_matches(' ').strip_suffix(',');
+    let before = before.and_then(|rest| {
+        let rest = rest.trim_end_matches(' ');
+        rest.rsplit(|c: char| c == ',' || c.is_whitespace()).next()
+    });
+    let after = text[end..].trim_start_matches(' ').strip_prefix(',');
+    before.is_some_and(|item| item.starts_with('#'))
+        || after.is_some_and(|rest| rest.trim_start_matches(' ').starts_with('#'))
+}
+
 /// The first theme written in a message: a whole list of `#` colours separated by commas, not
 /// glued to a letter, digit or further colour.
 pub fn theme_in_text(text: &str) -> Option<SharedTheme> {
@@ -116,6 +128,7 @@ pub fn theme_in_text(text: &str) -> Option<SharedTheme> {
         if glued(text[..start].chars().next_back())
             || glued(text[end..].chars().next())
             || color_at(text, end).is_some()
+            || list_goes_on(text, start, end)
         {
             continue;
         }

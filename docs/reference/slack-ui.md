@@ -461,7 +461,7 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `sidebar_selected_bg` | #1164a3 | #1164a3 | Unsourced for the current client. Derived from the long-standing Aubergine "Active Item" value (C, #1164A3). The shots' green is the user's theme |
 | `sidebar_selected_text` | #ffffff | #ffffff | Same source as above (C "Active Item Text") |
 | `rail_selected_tile` | #ffffff at 25% over `frame` | #ffffff at 25% over `frame` | Derived: the shots' tile (#835389 over #5f1f66-ish, #6b4770 over #421347) is about 20 to 25% white over the frame. Not published |
-| `badge_bg` (rail count, Unread mentions pill) | #83388a | #cfa1de | Derived. Both equal the Slack ramp exactly (A `aubergine-70`; B dark `aubergine-70`), so they come from the Aubergine palette and not a custom pick. The default may be Slack red instead (`danger`) |
+| `badge_bg` (letter avatars, the Activity thread icon, loading shapes; count pills are `count_bg`, red like `danger`) | #83388a | #cfa1de | Derived. Both equal the Slack ramp exactly (A `aubergine-70`; B dark `aubergine-70`), so they come from the Aubergine palette and not a custom pick. |
 | `badge_text` | #f9edff | #200221 | Derived, same reason: A `aubergine-0`, B dark `aubergine-0` |
 | `tab_underline` | #83388a | #e3ceeb | Derived, same reason: A `aubergine-70`, B dark `aubergine-90` |
 | `scrim` | #1d1c1db3 | #10121499 | Sourced: A/B `base-overlay` |
