@@ -146,6 +146,9 @@ fn jumped(r: &SearchRow) -> impl Fn(&State) -> bool {
 #[test]
 fn result_click_opens_channel_and_highlights() {
     let mut rt = runtime();
+    // The target is in the conversation open at start: in a focused window a second of real
+    // time there reads it, so a slow search would leave the jump no unread bar to clear.
+    rt.window_focus(false);
     search_for(&mut rt, "the");
     let r = oldest_top(&mut rt);
     click_result(&mut rt, &r);
