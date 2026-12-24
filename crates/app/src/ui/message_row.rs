@@ -234,13 +234,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         let ts = m.ts.clone();
         // Only the row last entered and the one before build their toolbar. Neither is cleared
         // on leave, so the toolbar of the row just left still fades out with its hover group.
-        line = line.on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-            if inside
-                && s.hover_msg
-                    .as_ref()
-                    .is_none_or(|(p, t)| (*p, t) != (pane, &ts))
-            {
-                s.hover_prev = s.hover_msg.replace((pane, ts.clone()));
+        line = line.on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
+            if inside {
+                s.hover_row(pane, ts.clone(), tx);
             }
         });
     }

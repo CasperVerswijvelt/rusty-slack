@@ -52,6 +52,8 @@ pub struct WsUi {
     pub(super) hover_msg: Option<(Pane, String)>,
     /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
     pub(super) hover_prev: Option<(Pane, String)>,
+    /// How far above its row the toolbar of `hover_msg`, then of `hover_prev`, sits.
+    pub(super) hover_top: [f32; 2],
     /// The autocomplete lists, one per composer that had a trigger.
     pub(super) ac: HashMap<String, autocomplete::AcUi>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
@@ -231,6 +233,7 @@ impl WsUi {
             msg_focus: None,
             hover_msg: None,
             hover_prev: None,
+            hover_top: [0.0; 2],
             ac: HashMap::new(),
             composer_within: None,
             edit_within: None,

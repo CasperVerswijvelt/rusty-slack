@@ -271,6 +271,8 @@ pub const TOOLBAR_GLYPH: f32 = z(14.4);
 pub const TOOLBAR_TOP: f32 = z(12.8);
 /// The same for a row with no header (`c-message--adjacent`): 22.4.
 pub const TOOLBAR_TOP_CONTINUATION: f32 = z(22.4);
+/// Compact: the group ends just inside a following row's top, clear of its text.
+pub const TOOLBAR_RISE: f32 = TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD - COMPACT_FOLLOW_PAD_Y;
 /// Right edge 13.6 in from the row's right.
 pub const TOOLBAR_RIGHT: f32 = z(13.6);
 /// Group ring 0.8.

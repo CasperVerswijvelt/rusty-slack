@@ -11,19 +11,87 @@ use super::{
     emoji_picker::Target,
     icons,
     menu::{Anchor, Item, Menu},
+    messages,
     motion::Motion,
-    reactions,
+    reactions, right_click,
     saving::{remind_items, save_item},
     theme::*,
+    thread,
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Command, MessageRow};
+use slack_core::{Command, MessageLayout, MessageRow};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
 fn more_key(pane: Pane, ts: &str) -> String {
     format!("{}more-{ts}", pane.prefix())
+}
+
+/// How far above its row's top the toolbar sits.
+fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
+    if s.settings.layout == MessageLayout::Clean {
+        // A continuation row has no header line to overlap, so the group sits higher.
+        return if m.show_header {
+            TOOLBAR_TOP
+        } else {
+            TOOLBAR_TOP_CONTINUATION
+        };
+    }
+    [&s.hover_msg, &s.hover_prev]
+        .into_iter()
+        .zip(s.hover_top)
+        .find(|(h, _)| h.as_ref().is_some_and(|(p, t)| *p == pane && *t == m.ts))
+        .map_or(TOOLBAR_TOP_CONTINUATION, |(_, top)| top)
+}
+
+impl State {
+    /// The pointer came onto a row, which now builds its toolbar. A compact row has no header
+    /// line for the group to overlap: it goes above the row, so as not to cover the text, as
+    /// far as the row's list has room.
+    pub(super) fn hover_row(&mut self, pane: Pane, ts: String, tx: &mut Tx) {
+        if self
+            .hover_msg
+            .as_ref()
+            .is_some_and(|(p, t)| (*p, t) == (pane, &ts))
+        {
+            return;
+        }
+        if self.settings.layout == MessageLayout::Clean {
+            self.take_hover(pane, ts, 0.0);
+            return;
+        }
+        let list = match pane {
+            Pane::Channel => messages::LIST_KEY.to_string(),
+            Pane::Thread => self
+                .thread_shown()
+                .map(|t| thread::list_key(&t.root_ts))
+                .unwrap_or_default(),
+        };
+        let line = right_click::line_key(pane, &ts);
+        // The unread bar lies over the channel list's top.
+        let cover = match pane {
+            Pane::Channel => self.unread_bar_cover(),
+            Pane::Thread => 0.0,
+        };
+        tx.read_elements(move |s: &mut State, elements, _| {
+            let y = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                    .map(|e| e.rect[1])
+            };
+            let room = y(&line)
+                .zip(y(&list))
+                .map_or(0.0, |(l, top)| l - top - cover);
+            s.take_hover(pane, ts, room.clamp(0.0, TOOLBAR_RISE));
+        });
+    }
+
+    fn take_hover(&mut self, pane: Pane, ts: String, top: f32) {
+        self.hover_prev = self.hover_msg.replace((pane, ts));
+        self.hover_top = [top, self.hover_top[0]];
+    }
 }
 
 /// The toolbar of row `m`, or `None` for a row that is not sent yet (or is being edited).
@@ -64,13 +132,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     let button = |key: String, label: &'static str, glyph: &'static Icon, ink: Color| {
         base(key, label.to_string()).child(icon(glyph, TOOLBAR_GLYPH).color(ink))
     };
-    // A continuation row has no header line to overlap, so the group sits higher.
-    // A compact row has no header line: every one is as low as a continuation.
-    let top = if m.show_header && s.settings.layout == slack_core::MessageLayout::Clean {
-        TOOLBAR_TOP
-    } else {
-        TOOLBAR_TOP_CONTINUATION
-    };
+    let top = toolbar_top(s, m, pane);
     let mut group = row()
         .key(format!("{pre}actions-{ts}"))
         .pin(None, Some(-top), Some(TOOLBAR_RIGHT), None)
