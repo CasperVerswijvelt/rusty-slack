@@ -530,10 +530,28 @@ impl Shared {
     }
 
     /// Makes `v` the current view, without telling the UI.
-    fn store_view(&self, mut v: ViewState) {
+    fn store_view(&self, v: ViewState) {
+        self.fill(&mut self.view.lock().unwrap(), v);
+    }
+
+    /// Publishes the shown view again with `change` made to it: for whoever has no model to
+    /// build one from. No other view is stored in between.
+    fn republish(&self, change: impl FnOnce(&mut ViewState)) {
+        {
+            let mut view = self.view.lock().unwrap();
+            let mut v = ViewState::clone(&view);
+            change(&mut v);
+            self.fill(&mut view, v);
+        }
+        (self.on_change)();
+    }
+
+    /// Stores `v` in the locked `view`. The recordings are read under that lock: else a list
+    /// read earlier can be stored last and miss an answer.
+    fn fill(&self, view: &mut Arc<ViewState>, mut v: ViewState) {
         v.can_download = self.media.downloads_dir.is_some();
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
-        *self.view.lock().unwrap() = Arc::new(v);
+        *view = Arc::new(v);
     }
 }
 

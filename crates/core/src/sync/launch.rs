@@ -484,13 +484,13 @@ fn wait_without_session(
 
 /// Publishes the shown view again with `key`'s load failed.
 fn refuse_clip(shared: &Shared, key: ClipKey) {
-    let mut view = ViewState::clone(&shared.view.lock().unwrap());
-    view.clip_load = Some(ClipLoad {
-        key,
-        state: ClipLoadState::Failed,
-        seq: next_seq(),
+    shared.republish(|view| {
+        view.clip_load = Some(ClipLoad {
+            key,
+            state: ClipLoadState::Failed,
+            seq: next_seq(),
+        });
     });
-    shared.publish(view);
 }
 
 /// What [`Command::SignOut`] removes from disk once the cache is closed.
