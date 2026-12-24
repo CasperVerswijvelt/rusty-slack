@@ -189,7 +189,18 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message-files", new_message::new_message_files),
     ("profile", profile::profile),
     ("status-modal", profile::status),
+    ("status-custom", profile::status_custom),
+    ("status-calendar", profile::status_calendar),
+    ("status-past", profile::status_past),
+    ("status-low", profile::open_status),
+    ("status-low-custom", profile::status_low_custom),
+    ("status-low-calendar", profile::status_low_calendar),
     ("names-status", profile::names),
+    ("status-dms", profile::status_dms),
+    ("status-members", profile::status_members),
+    ("status-menu-active", workspace_menu),
+    ("status-menu-away", profile::status_menu_away),
+    ("status-narrow-sidebar", profile::status_narrow_sidebar),
     ("picture-gif", pictures::gif),
     ("picture-gif-folded", pictures::folded),
     ("picture-collapsed", pictures::collapsed),
@@ -379,7 +390,18 @@ const WHOLE_WINDOW: &[&str] = &[
     "new-message-chips",
     "profile",
     "status-modal",
+    "status-custom",
+    "status-calendar",
+    "status-past",
+    "status-low",
+    "status-low-custom",
+    "status-low-calendar",
     "names-status",
+    "status-dms",
+    "status-members",
+    "status-menu-active",
+    "status-menu-away",
+    "status-narrow-sidebar",
     "autocomplete_people",
     "autocomplete_emoji",
     "autocomplete_channels",
@@ -409,12 +431,17 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         }),
         chrono_tz::Tz::UTC,
     );
-    let width = if NARROW.contains(&name) {
-        700.0
+    // The smallest window: 732x540 at 150%.
+    let size = if name.starts_with("status-low") {
+        (488.0, 360.0)
+    } else if name == "status-narrow-sidebar" {
+        (732.0, 540.0)
+    } else if NARROW.contains(&name) {
+        (700.0, 800.0)
     } else {
-        1200.0
+        (1200.0, 800.0)
     };
-    let mut rt = Runtime::new(state, ui::view, (width, 800.0), Env::new(dark, 1.0));
+    let mut rt = Runtime::new(state, ui::view, size, Env::new(dark, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     setup(&mut rt);

@@ -3,7 +3,7 @@
 //! once and fades out over `Motion::SHORT`.
 
 use super::{
-    State,
+    State, avatar,
     clickable::clickable,
     menu::{Anchor, Item, Menu},
     profile,
@@ -13,6 +13,7 @@ use super::{
 };
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::{FloatingPlacement, Placement};
+use slack_core::{Availability, Command, Presence};
 
 /// The pause menu's width.
 const PAUSE_MENU_W: f32 = 220.0;
@@ -24,7 +25,34 @@ fn set_status(s: &mut State, tx: &mut Tx) {
 
 fn clear_status(s: &mut State, _: &mut Tx) {
     s.ws_menu = false;
-    s.command(slack_core::Command::ClearStatus);
+    s.command(Command::Availability(Availability::ClearStatus));
+}
+
+fn toggle_away(s: &mut State, _: &mut Tx) {
+    s.ws_menu = false;
+    let away = !s.view_state().self_away;
+    s.command(Command::Availability(Availability::SetPresence { away }));
+}
+
+/// Your dot and "Active" or "Away", as others see you.
+fn presence_line(presence: Presence, t: &Theme) -> El {
+    let dot = avatar::Dot {
+        place: avatar::Place::Pane,
+        size: PRESENCE_DOT_LARGE,
+        ring: 0.0,
+        ring_color: t.popup_bg,
+        away_ink: t.text_secondary,
+    };
+    row()
+        .key("workspace-menu-presence")
+        .gap(z(6.0))
+        .center_y()
+        .child(avatar::dot("workspace-menu", presence, dot, t))
+        .child(
+            text(avatar::presence_word(presence))
+                .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
+                .color(t.text_secondary),
+        )
 }
 
 /// "Set a status"; with one set, the status (opens the modal) and "Clear status".
@@ -41,10 +69,6 @@ fn status_items(
             Some(set_status),
         )];
     };
-    let mut label = st.text.clone();
-    if !st.until_label.is_empty() {
-        label = format!("{label} · {}", st.until_label);
-    }
     let current = clickable(
         row()
             .key("workspace-menu-status")
@@ -58,10 +82,14 @@ fn status_items(
             .children(
                 st.emoji
                     .as_ref()
-                    .map(|e| profile::status_chip(s, e, "workspace-menu-status-emoji".into(), t)),
+                    // No hover text: the row says it.
+                    .map(|e| {
+                        let key = "workspace-menu-status-emoji".into();
+                        profile::status_chip(s, e, "", 16.0, key, t)
+                    }),
             )
             .child(
-                text(label)
+                text(st.label.clone())
                     .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                     .color(t.text_strong)
                     .truncate(),
@@ -82,7 +110,7 @@ fn status_items(
 
 fn resume(s: &mut State, _: &mut Tx) {
     s.ws_menu = false;
-    s.command(slack_core::Command::EndSnooze);
+    s.command(Command::EndSnooze);
 }
 
 fn pause(s: &mut State, _: &mut Tx) {
@@ -99,9 +127,9 @@ impl State {
         for (i, o) in v.dnd_menu.options.iter().enumerate() {
             let item = Item::new(format!("pause-{i}"), o.label.clone());
             items.push(match o.kind {
-                Some(pause) => item.on(move |s: &mut State, _: &mut Tx| {
-                    s.command(slack_core::Command::Snooze { pause })
-                }),
+                Some(pause) => {
+                    item.on(move |s: &mut State, _: &mut Tx| s.command(Command::Snooze { pause }))
+                }
                 None => item.on(|s: &mut State, _: &mut Tx| s.open_pause_modal()),
             });
         }
@@ -217,7 +245,8 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                     text(v.workspace_url.clone())
                         .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
                         .color(t.text_secondary),
-                ),
+                )
+                .children(v.self_presence.map(|p| presence_line(p, t))),
         );
     if s.view_state().status.session_ended() {
         let add = s
@@ -231,6 +260,17 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         ));
     }
     surface = surface.children(status_items(s, &item, t));
+    let away = if v.self_away {
+        "Set yourself as active"
+    } else {
+        "Set yourself as away"
+    };
+    surface = surface.child(item(
+        "workspace-menu-away",
+        away.into(),
+        t.text_strong,
+        Some(toggle_away),
+    ));
     surface = surface.children(pause_items(s, &item, t));
     surface = surface
         .child(item(

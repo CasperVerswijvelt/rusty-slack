@@ -3,6 +3,7 @@
 use super::{open_channel, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
+use slack_core::{EmojiRef, Loadable, StatusChip};
 
 const BARBARA: &str = "UDEMO6";
 
@@ -34,9 +35,14 @@ pub fn profile(rt: &mut Runtime<State>) {
     }
 }
 
-/// The set-status modal with its presets.
+/// The set-status modal with its recents and presets.
 pub fn status(rt: &mut Runtime<State>) {
     names(rt);
+    open_status(rt);
+}
+
+/// The modal over whatever shows: a narrow window has no channel to open.
+pub fn open_status(rt: &mut Runtime<State>) {
     rt.on_key = Some(ui::on_key);
     rt.key(KeyEvent {
         key: Key::Command('y'),
@@ -46,4 +52,120 @@ pub fn status(rt: &mut Runtime<State>) {
         },
     });
     rt.frame(1.0 / 60.0);
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.update(|_, tx| tx.scroll_into_view(key.to_string()));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    rt.click(key);
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// A typed status, a chosen date and time, and "Pause notifications" ticked.
+pub fn status_custom(rt: &mut Runtime<State>) {
+    status(rt);
+    fill_custom(rt);
+}
+
+pub fn fill_custom(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Text("Heads down on the quarterly planning document until the review".into()),
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    click(rt, "status-clear-after");
+    click(rt, "status-clear-menu-custom");
+    click(rt, "status-pause");
+}
+
+pub fn status_low_custom(rt: &mut Runtime<State>) {
+    open_status(rt);
+    fill_custom(rt);
+}
+
+pub fn status_low_calendar(rt: &mut Runtime<State>) {
+    status_low_custom(rt);
+    click(rt, "status-date");
+}
+
+pub fn status_calendar(rt: &mut Runtime<State>) {
+    status_custom(rt);
+    click(rt, "status-date");
+}
+
+/// A chosen time that has passed, and no pause.
+pub fn status_past(rt: &mut Runtime<State>) {
+    status(rt);
+    click(rt, "status-clear-after");
+    click(rt, "status-clear-menu-custom");
+    click(rt, "status-date");
+    for key in [Key::Left, Key::Enter] {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::NONE,
+        });
+        rt.frame(1.0 / 60.0);
+    }
+    click(rt, "status-time");
+    click(rt, "status-time-menu-0");
+}
+
+/// The DMs view, scrolled to the people with a status.
+pub fn status_dms(rt: &mut Runtime<State>) {
+    super::view_dms(rt);
+    scroll_to(rt, "dm-row-DDEMO4");
+}
+
+/// The members list; two of the demo's members are given a status here.
+pub fn status_members(rt: &mut Runtime<State>) {
+    super::details::members_tab(rt);
+    let mut v = rt.state.view_state().clone();
+    let chip = |name: &str, unicode: &str| StatusChip {
+        emoji: EmojiRef {
+            name: name.into(),
+            unicode: Some(unicode.into()),
+            custom: None,
+        },
+        label: "In a meeting".into(),
+    };
+    let Some(Loadable::Ready(rows)) = v.details.as_mut().map(|d| &mut d.members) else {
+        panic!("the members");
+    };
+    rows[1].status = Some(chip("calendar", "\u{1f4c5}"));
+    rows[2].status = Some(chip("palm_tree", "\u{1f334}"));
+    rows[2].name = "Somebody With A Very Long Name That Cannot Fit The Row At All".into();
+    rt.state.publish_view(std::sync::Arc::new(v));
+}
+
+/// The workspace menu while away by hand.
+pub fn status_menu_away(rt: &mut Runtime<State>) {
+    super::workspace_menu(rt);
+    click(rt, "workspace-menu-away");
+    wait(rt, "away", |s| s.view_state().self_away);
+    click(rt, "workspace-tile-TDEMO");
+}
+
+/// A small window with the sidebar at its narrowest: a long name truncates, the emoji stays.
+pub fn status_narrow_sidebar(rt: &mut Runtime<State>) {
+    super::sidebar_narrow(rt);
+    rt.state.edit_view(|v| {
+        for row in v.sections.iter_mut().flat_map(|s| s.rows.iter_mut()) {
+            if row.id == "DDEMO4" {
+                row.name = "Somebody With A Very Long Name".into();
+            }
+        }
+    });
+    rt.invalidate();
+    scroll_to(rt, "DDEMO4");
+}
+
+fn scroll_to(rt: &mut Runtime<State>, key: &'static str) {
+    rt.update(|_, tx| tx.scroll_into_view(key.to_string()));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
 }

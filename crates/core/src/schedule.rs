@@ -7,11 +7,15 @@ use chrono_tz::Tz;
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
+/// The furthest a reminder or the end of a status may be.
+const YEAR: i64 = 365 * DAY;
 /// The hour "Later today", "Tomorrow" and "Monday" send at.
 const MORNING: u32 = 9;
 const AFTERNOON: u32 = 13;
 
 pub(crate) const BAD_DATE: &str = "Enter a date such as 2026-12-24, Dec 24 or tomorrow.";
+const PASSED: &str = "That time has passed.";
+const OVER_A_YEAR: &str = "Pick a time within a year.";
 pub(crate) const BAD_TIME: &str = "That time does not exist on that day.";
 
 /// What a custom time is for: its limits differ.
@@ -151,9 +155,9 @@ pub fn validate_custom(post_at: i64, now: i64, purpose: Purpose) -> Result<(), &
         ),
         Purpose::Remind => (
             MINUTE,
-            365 * DAY,
+            YEAR,
             "Pick a time at least 1 minute from now.",
-            "Pick a time within a year.",
+            OVER_A_YEAR,
         ),
     };
     match post_at - now {
@@ -161,6 +165,21 @@ pub fn validate_custom(post_at: i64, now: i64, purpose: Purpose) -> Result<(), &
         d if d > max => Err(late),
         _ => Ok(()),
     }
+}
+
+/// Whether a status may end at `end` when it is `now` (both unix seconds); the reason when not.
+/// `kept`: it has that end already, however far.
+pub(crate) fn check_status_end(end: i64, now: i64, kept: bool) -> Result<(), &'static str> {
+    match end - now {
+        ..=0 => Err(PASSED),
+        d if d > YEAR && !kept => Err(OVER_A_YEAR),
+        _ => Ok(()),
+    }
+}
+
+/// The last day a status may end on, at `now` in `tz`.
+pub(crate) fn last_status_day(now: i64, tz: Tz) -> NaiveDate {
+    local(now + YEAR, tz).date_naive()
 }
 
 /// The schedule dialog's start: tomorrow at 9:00. The date reads as `parse_custom` takes it.

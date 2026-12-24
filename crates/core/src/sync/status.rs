@@ -1,38 +1,30 @@
-//! Your status (D8): written at once and put back with a toast when Slack refuses it; and the
-//! one timer that hides statuses as they end (D10).
-//!
-//! [`crate::Command::SetStatus`]: Sets your status (D8), at once, then on Slack; a refusal puts the old one back with a
-//! toast. `emoji` is a name with or without colons (`calendar`); text without an emoji gets
-//! `:speech_balloon:`, text is cut to 100 characters, empty text and emoji clear the status.
-//! `clear` is counted from now in your zone ([`crate::status::expiration`]).
+//! Your status (D8): written at once and put back with a toast when Slack refuses it, then the
+//! notification pause that goes with it and your recent statuses; and the one timer that hides
+//! statuses as they end (D10).
 
-use super::Command;
+use super::dnd::{self, PAUSE_REFUSED, RESUME_REFUSED};
 use super::serve::Ctx;
 use crate::emoji_names::{send_name, text_names};
 use crate::saved::now_secs;
+use crate::schedule::check_status_end;
 use crate::source::SlackSource;
 use crate::status::{ClearAfter, expiration_in, wire};
+use crate::status_dialog::{PauseStep, remember};
 use slack_store::UserRecord;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
-/// The status commands; others are not sent here.
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
-    match cmd {
-        Command::SetStatus { text, emoji, clear } => drop(set(ctx, &text, &emoji, clear)),
-        Command::ClearStatus => drop(set(ctx, "", "", ClearAfter::Never)),
-        _ => {}
-    }
-}
+const REFUSED: &str = "Could not set the status.";
 
-/// Sets the status, empty to clear it. The handle answers whether Slack took it; `None` when
-/// nothing was sent.
+/// Sets the status, empty to clear it, and with `pause` holds notifications until its end. The
+/// handle answers whether Slack took the status; `None` when nothing was sent.
 pub(super) fn set<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     text: &str,
     emoji: &str,
     clear: ClearAfter,
+    pause: bool,
 ) -> Option<JoinHandle<bool>> {
     let custom = ctx.model.lock().unwrap().emoji.clone();
     let (text, emoji) = wire(
@@ -46,11 +38,22 @@ pub(super) fn set<S: SlackSource + 'static>(
         m.users.get(me).cloned()
     };
     let at = now_secs();
+    // Editing a status may keep its end, however far.
+    let kept_end = matches!(clear, ClearAfter::At(end)
+        if prev.as_ref().is_some_and(|p| p.status_expiration == Some(end)));
+    if let ClearAfter::At(end) = clear
+        && !clearing
+        && let Err(why) = check_status_end(end, at, kept_end)
+    {
+        ctx.toast(format!("{REFUSED} {why}"), None);
+        return None;
+    }
     let expiration = match (&prev, clearing) {
         (_, true) => 0,
         (Some(p), _) => expiration_in(clear, p.tz.as_deref(), p.tz_offset, ctx.tz, at),
         (None, _) => expiration_in(clear, None, None, ctx.tz, at),
     };
+    let id = ctx.model.lock().unwrap().status_kept.writes.begin();
     let next = prev.as_ref().map(|p| UserRecord {
         status_text: Some(text.clone()),
         status_emoji: Some(emoji.clone()),
@@ -60,22 +63,36 @@ pub(super) fn set<S: SlackSource + 'static>(
     if let Some(n) = &next {
         put(ctx, n.clone());
     }
+    if let (Some(prev), Some(next)) = (prev, next) {
+        let mut m = ctx.model.lock().unwrap();
+        m.status_kept.undo.push((id, prev, next));
+    }
     let failed = if clearing {
         "Could not clear the status."
     } else {
-        "Could not set the status."
+        REFUSED
     };
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
-        let Err(e) = ctx
+        let r = ctx
             .source
             .users_profile_set_status(&text, &emoji, expiration)
-            .await
-        else {
+            .await;
+        let end = if pause { expiration } else { 0 };
+        let wants = r.is_ok().then_some(end);
+        let mut m = ctx.model.lock().unwrap();
+        m.status_kept.writes.done(id, wants);
+        let undo = m.status_kept.answered(id, r.is_err());
+        drop(m);
+        tokio::spawn(settle_pause(ctx.clone()));
+        let Err(e) = r else {
+            if !clearing {
+                add_recent(&ctx, &text, &emoji, clear, kept_end);
+            }
             return true;
         };
         // Put back unless a live event changed the user since.
-        if let (Some(prev), Some(next)) = (prev, next) {
+        if let Some((prev, next)) = undo {
             let unchanged = ctx.model.lock().unwrap().users.get(&next.id) == Some(&next);
             if unchanged {
                 put(&ctx, prev);
@@ -84,6 +101,63 @@ pub(super) fn set<S: SlackSource + 'static>(
         ctx.write_failed(e, Some(failed));
         false
     }))
+}
+
+fn add_recent<S: Send + Sync + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    text: &str,
+    emoji: &str,
+    clear: ClearAfter,
+    kept_end: bool,
+) {
+    let recents = {
+        let mut m = ctx.model.lock().unwrap();
+        remember(&mut m.status_kept.recents, emoji, text, clear, kept_end);
+        m.status_kept.recents.clone()
+    };
+    let _ = ctx.store.lock().unwrap().replace_status_recents(&recents);
+    ctx.publish();
+}
+
+/// Starts, moves or ends your status's pause as the newest save or clear Slack took asks, once
+/// none newer is on its way.
+async fn settle_pause<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let turn = ctx.model.lock().unwrap().status_kept.turn.clone();
+    let _turn = turn.lock().await;
+    let ask = {
+        let m = ctx.model.lock().unwrap();
+        let Some(end) = m.status_kept.writes.due() else {
+            return;
+        };
+        !m.dnd.known && (end > 0 || m.status_kept.pause.is_some())
+    };
+    if ask {
+        dnd::refresh(ctx.clone()).await;
+    }
+    let (step, end, known) = {
+        let mut m = ctx.model.lock().unwrap();
+        // A newer save or a pause by hand may have come in between.
+        let Some(end) = m.status_kept.writes.take_due() else {
+            return;
+        };
+        (m.pause_step(end, now_secs()), end, m.dnd.known)
+    };
+    let refused = match step {
+        Some(PauseStep::Start) => PAUSE_REFUSED,
+        Some(PauseStep::End) => RESUME_REFUSED,
+        None => return,
+    };
+    // Unread, it may be a longer pause from another device: that is never cut short.
+    if !known {
+        return ctx.toast(refused, None);
+    }
+    let r = match step {
+        Some(PauseStep::Start) => dnd::snooze_for_status(&ctx, end).await,
+        _ => dnd::end_snooze_for_status(&ctx).await,
+    };
+    if let Err(e) = r {
+        ctx.write_failed(e, Some(refused));
+    }
 }
 
 fn put<S>(ctx: &Arc<Ctx<S>>, user: UserRecord) {

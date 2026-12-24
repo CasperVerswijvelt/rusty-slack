@@ -3,6 +3,8 @@
 
 #[path = "slash/app_ephemerals.rs"]
 mod app_ephemerals;
+#[path = "slash/away.rs"]
+mod away;
 mod pins_support;
 #[path = "slash/restore.rs"]
 mod restore;
@@ -242,29 +244,6 @@ async fn status_builtin_wins_over_list() {
     r.settle().await;
     assert_eq!(r.s.status_calls.lock().unwrap().len(), 1);
     assert!(r.s.command_calls.lock().unwrap().is_empty());
-}
-
-#[tokio::test(start_paused = true)]
-async fn away_toggles_from_current_presence() {
-    let r = start(Shared::plain()).await;
-    r.open("C1").await;
-    run(&r, typed("/away"));
-    let v = r.until(|v| v.self_presence == Some(Presence::Away)).await;
-    assert_eq!(v.self_presence, Some(Presence::Away));
-    r.settle().await;
-    // Away now: the next one goes back to automatic.
-    run(&r, typed("/away"));
-    r.until(|v| v.self_presence == Some(Presence::Active)).await;
-    r.settle().await;
-    assert_eq!(calls(&r), ["presence away", "presence auto"]);
-    // Slack's own report of being away counts as well.
-    r.event(Event::ManualPresenceChange {
-        presence: Presence::Away,
-    });
-    r.until(|v| v.self_presence == Some(Presence::Away)).await;
-    run(&r, typed("/away"));
-    r.settle().await;
-    assert_eq!(calls(&r).last().unwrap(), "presence auto");
 }
 
 #[test]

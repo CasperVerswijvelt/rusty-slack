@@ -35,8 +35,9 @@ pub(crate) struct RowKey {
     pub tz: chrono_tz::Tz,
     /// Changes whenever the saved set does (D7).
     pub saved: u64,
-    /// Changes whenever a status ends (D10); a changed status is a user change.
-    pub status: u64,
+    /// Changes whenever a status ends (D10), or the day its end is worded from; a changed status
+    /// is a user change.
+    pub status: (u64, i64),
     /// Changes whenever a pin does ("Pinned by").
     pub pins: u64,
     /// Your keywords, highlighted in rows.

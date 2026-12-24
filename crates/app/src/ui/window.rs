@@ -329,6 +329,7 @@ fn main_window(
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(day_jump::calendar(s, t, dark))
+            .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))

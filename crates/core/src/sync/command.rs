@@ -367,14 +367,8 @@ pub enum Command {
         channel: String,
         ts: String,
     },
-    /// Sets your status (D8). Rules: `sync/status.rs`.
-    SetStatus {
-        text: String,
-        emoji: String,
-        clear: crate::status::ClearAfter,
-    },
-    /// Clears your status: sends empty text, emoji and expiration.
-    ClearStatus,
+    /// Your status, or away and active.
+    Availability(super::Availability),
     /// Opens the profile popover of `user_id`. Rules: `sync/profile.rs`.
     OpenProfile {
         user_id: String,

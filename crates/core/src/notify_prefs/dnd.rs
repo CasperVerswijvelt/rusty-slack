@@ -23,6 +23,9 @@ pub struct DndState {
     /// `dnd.info`'s next scheduled hold (start, end) while its schedule is on; decides only
     /// while [`Self::schedule`] is unread.
     pub next_window: Option<(i64, i64)>,
+    /// Slack said what is paused, in `dnd.info`, an event or an answer, on this connection. A
+    /// break or a refused change ends that.
+    pub known: bool,
 }
 
 /// How long a pause lasts. The end is worked out when the command is handled, so a row of a
@@ -100,6 +103,7 @@ pub struct DndMenu {
 impl DndState {
     /// Takes a whole status: `dnd.info` or `dnd_updated`.
     pub fn take_info(&mut self, info: &DndInfo) {
+        self.known = true;
         self.take_snooze(info);
         self.next_window = match (info.dnd_enabled, info.next_start, info.next_end) {
             (true, Some(start), Some(end)) => Some((start, end)),

@@ -175,6 +175,8 @@ pub struct WsUi {
     pub(super) restored: u64,
     /// The set-status modal (Cmd+Shift+Y), while open.
     pub(super) status_modal: Option<status_modal::StatusModal>,
+    /// The calendar of the status dialog's date field.
+    pub(super) status_calendar: rune_kit::DatePickerState,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
     pub(super) status_seq: u64,
     /// The last `ViewState::gif_open` seen: a new one opens the GIF picker once.
@@ -298,6 +300,7 @@ impl WsUi {
             drop_hover: None,
             restored: 0,
             status_modal: None,
+            status_calendar: Default::default(),
             status_seq: 0,
             gif_seq: 0,
             schedule_modal: None,

@@ -403,11 +403,12 @@ async fn set_status_is_optimistic_and_reverts_on_error() {
     let r = start(s).await;
     assert!(r.core.view().self_status.is_none());
     let at = now();
-    r.send(Command::SetStatus {
+    r.send(Command::Availability(Availability::SetStatus {
         text: "In a meeting".into(),
         emoji: "calendar".into(),
         clear: ClearAfter::Hour1,
-    });
+        pause: false,
+    }));
     // Shown before Slack answered.
     let v = r.until(|v| v.self_status.is_some()).await;
     let st = v.self_status.clone().unwrap();
@@ -439,7 +440,7 @@ async fn clear_status_sends_empty_fields() {
     *s.me_status.lock().unwrap() = Some(("Lunch".into(), ":pizza:".into(), 0));
     let r = start(s).await;
     r.until(|v| v.self_status.is_some()).await;
-    r.send(Command::ClearStatus);
+    r.send(Command::Availability(Availability::ClearStatus));
     r.until(|v| v.self_status.is_none()).await;
     assert_eq!(
         *r.s.writes.lock().unwrap(),
@@ -455,8 +456,8 @@ async fn expired_status_is_hidden_and_republished_at_expiry() {
     let v = r.open_general().await;
     let shown = |v: &ViewState| {
         (
-            v.messages[0].author_status.clone().map(|e| e.name),
-            dm(v).status.clone().map(|e| e.name),
+            v.messages[0].author_status.clone().map(|c| c.emoji.name),
+            dm(v).status.clone().map(|c| c.emoji.name),
         )
     };
     let palm = Some("palm_tree".to_string());
@@ -468,6 +469,27 @@ async fn expired_status_is_hidden_and_republished_at_expiry() {
         .until(|v| v.messages.len() == 1 && v.messages[0].author_status.is_none())
         .await;
     assert_eq!(shown(&v), (None, None));
+}
+
+/// "Until Friday" becomes "Until 12:00" on Friday, with no side view open.
+#[tokio::test(start_paused = true)]
+async fn the_until_label_changes_when_a_day_begins() {
+    const DAY: i64 = 24 * 3600;
+    let r = start(Shared::default()).await;
+    let today = now() / DAY * DAY;
+    r.send(Command::Availability(Availability::SetStatus {
+        text: "Out".into(),
+        emoji: "bus".into(),
+        clear: ClearAfter::At(today + 3 * DAY + DAY / 2),
+        pause: false,
+    }));
+    // Past a full minute, so the day is known.
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    let until = || r.core.view().self_status.clone().unwrap().until_label;
+    assert!(!until().contains(':'), "{}", until());
+    slack_core::status::advance_test_clock(today + 3 * DAY + DAY / 4 - now());
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    assert!(until().contains(':'), "{}", until());
 }
 
 fn event_user(id: &str, f: impl FnOnce(&mut User)) -> User {
@@ -494,13 +516,13 @@ async fn user_change_updates_status_in_rows_and_sidebar() {
     let v = r
         .until(|v| v.messages.len() == 1 && v.messages[0].author_status.is_some())
         .await;
-    let pizza = v.messages[0].author_status.clone().unwrap();
+    let pizza = v.messages[0].author_status.clone().unwrap().emoji;
     assert_eq!(
         (pizza.name.as_str(), pizza.unicode.is_some()),
         ("pizza", true)
     );
     assert_eq!(
-        dm(&v).status.as_ref().map(|e| e.name.as_str()),
+        dm(&v).status.as_ref().map(|c| c.emoji.name.as_str()),
         Some("pizza")
     );
     // Cleared again.
@@ -543,7 +565,7 @@ async fn partial_status_event_merges_into_known_user() {
         v.messages[0]
             .author_status
             .as_ref()
-            .map(|e| e.name.as_str()),
+            .map(|c| c.emoji.name.as_str()),
         Some("bus")
     );
     // An unknown user is not added.
@@ -561,11 +583,12 @@ async fn status_now_follows_wall_clock() {
     let r = start(Shared::default()).await;
     tokio::time::advance(Duration::from_secs(36_000)).await;
     let at = now();
-    r.send(Command::SetStatus {
+    r.send(Command::Availability(Availability::SetStatus {
         text: "Away".into(),
         emoji: "palm_tree".into(),
         clear: ClearAfter::Hour1,
-    });
+        pause: false,
+    }));
     r.until(|v| v.self_status.is_some()).await;
     let writes = r.s.writes.lock().unwrap().clone();
     assert!((at + 3590..=at + 3700).contains(&writes[0].2), "{writes:?}");
@@ -581,11 +604,12 @@ async fn editing_timed_status_keeps_its_end() {
     let st = v.self_status.clone().unwrap();
     assert_eq!(st.expires_at, Some(end));
     assert!(st.end_label.contains(" at "), "{}", st.end_label);
-    r.send(Command::SetStatus {
+    r.send(Command::Availability(Availability::SetStatus {
         text: "Late lunch".into(),
         emoji: "pizza".into(),
         clear: ClearAfter::At(end),
-    });
+        pause: false,
+    }));
     r.until(|v| {
         v.self_status
             .as_ref()
@@ -594,4 +618,52 @@ async fn editing_timed_status_keeps_its_end() {
     .await;
     let writes = r.s.writes.lock().unwrap().clone();
     assert_eq!(writes[0].2, end, "{writes:?}");
+}
+
+/// The hover label is in your zone and on your clock, and follows a change of only the text,
+/// the end or the clock, in rows that are kept otherwise.
+#[tokio::test(start_paused = true)]
+async fn status_label_follows_text_end_and_clock() {
+    let r = start(Shared::default()).await;
+    r.open_general().await;
+    let status = |text: &str, end: i64| {
+        let text = text.to_string();
+        r.event(Event::UserStatusChanged(event_user("U1", |u| {
+            u.tz = Some("Pacific/Auckland".into());
+            u.status_text = Some(text);
+            u.status_emoji = Some(":bus:".into());
+            u.status_expiration = Some(end);
+        })));
+    };
+    let shows = |want: String| {
+        let r = &r;
+        async move {
+            r.until(|v| {
+                let row = v.messages.first().and_then(|m| m.author_status.as_ref());
+                let labels = [row, dm(v).status.as_ref()];
+                labels.iter().all(|c| c.is_some_and(|c| c.label == want))
+            })
+            .await
+        }
+    };
+    status("Away", 0);
+    shows("Away".into()).await;
+    status("Commuting", 0);
+    shows("Commuting".into()).await;
+    let end = now() + 3600;
+    status("Commuting", end);
+    let (at, today) = (
+        Brussels.timestamp_opt(end, 0).unwrap(),
+        Brussels.timestamp_opt(now(), 0).unwrap(),
+    );
+    let until = |time: &str| match at.date_naive() == today.date_naive() {
+        true => format!("Commuting \u{b7} Until {}", at.format(time)),
+        false => format!("Commuting \u{b7} Until {}", at.format("%A")),
+    };
+    shows(until("%H:%M")).await;
+    r.send(Command::SetDisplay(Display {
+        clock: HourClock::Twelve,
+        ..Default::default()
+    }));
+    shows(until("%-I:%M %p")).await;
 }

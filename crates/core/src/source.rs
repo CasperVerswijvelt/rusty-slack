@@ -5,10 +5,10 @@ use slack_api::{
     ActivityEntry, ActivityPage, AttachmentAction, AttachmentSuggestions, AuthTest, BlockAction,
     BlockSuggestions, Bookmark, ChannelInfo, ChannelsPage, CommandReply, CompletedUpload,
     ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage, FilesShare, Gif,
-    HistoryPage, Media, MediaError, Message, NotifyTarget, OptionGroup, PeoplePage, PinnedItem,
-    PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem, SavedPage, SavedUpdate,
-    ScheduledMessage, SearchPage, SearchSort, SectionsPage, SlashCommand, StarsPage, ThreadsView,
-    UploadSlot, User, UserBoot, UserGroup,
+    HistoryPage, Media, MediaError, Message, NotifyTarget, OptionGroup, OwnPresence, PeoplePage,
+    PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem, SavedPage,
+    SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage, SlashCommand, StarsPage,
+    ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use slack_auth::StoredSession;
 use std::collections::HashMap;
@@ -577,6 +577,10 @@ pub trait SlackSource: Send + Sync {
     }
     /// `users.setPresence`: away, or auto.
     fn set_presence(&self, _away: bool) -> impl Future<Output = Result<()>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `users.getPresence` of the caller.
+    fn users_get_presence(&self) -> impl Future<Output = Result<OwnPresence>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `dnd.info` of the caller.

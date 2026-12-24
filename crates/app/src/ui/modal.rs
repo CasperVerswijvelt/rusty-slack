@@ -290,6 +290,27 @@ pub(super) fn scrim(
     children: impl IntoIterator<Item = El>,
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    let scrim_key = f.scrim_key.clone();
+    let surface = framed(f, t)
+        .scroll(ScrollSpec::default())
+        .children(children);
+    layer(&scrim_key, None, true, t, surface, close)
+}
+
+/// As [`scrim`], but the surface does not scroll: one child shrinks and scrolls itself, so what
+/// is above and below it stays in view.
+pub(super) fn scrim_pinned(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let scrim_key = f.scrim_key.clone();
+    let surface = framed(f, t).children(children);
+    layer(&scrim_key, None, true, t, surface, close)
+}
+
+fn framed(f: Frame, t: &Theme) -> El {
     let mut surface = col()
         .key(f.key)
         .role(f.role)
@@ -301,14 +322,11 @@ pub(super) fn scrim(
     if f.shadow {
         surface = surface.shadow(18.0, 48.0, t.modal_shadow);
     }
-    let surface = surface
+    surface
         .px(MODAL_PAD_X)
         .pt(MODAL_TITLE_TOP)
         .pb(MODAL_FOOTER_PAD_Y)
         .gap(f.gap)
-        .scroll(ScrollSpec::default())
-        .children(children);
-    layer(&f.scrim_key, None, true, t, surface, close)
 }
 
 /// A modal `surface` over a scrim, shown at once, centred or `top` from the top edge. Esc calls

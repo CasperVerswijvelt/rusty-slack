@@ -188,7 +188,7 @@ pub(super) fn named<'a>(
     if let Some(e) = &m.author_status {
         cur.push(" ", |r| r);
         let key = format!("author-status-{}{}", pane.prefix(), m.ts);
-        let chip = profile::status_chip(s, e, key, t);
+        let chip = profile::status_chip(s, &e.emoji, &e.label, COMPACT_STATUS, key, t);
         let at = cur.text.len();
         cur.boxes
             .push((at, slot(COMPACT_STATUS, COMPACT_STATUS), chip));

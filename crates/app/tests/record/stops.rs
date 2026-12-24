@@ -222,12 +222,16 @@ fn sleep_lock_and_user_switch_stop_and_keep() {
 #[test]
 fn a_dialog_on_top_keeps_recording() {
     let (mut rt, dir) = recording();
+    // The status dialog leaves the card in sight in a large window, not in this one.
+    rt.set_viewport((1600.0, 1100.0), 1.0);
     cmd(&mut rt, 'y', CMD_SHIFT);
     assert!(rt.state.status_modal_fields().is_some());
     run(&mut rt, 2.0, 0.05);
     assert!(goes_on(&rt, &dir, STOP));
     // So do a menu and an open list.
     esc(&mut rt);
+    rt.set_viewport((1200.0, 800.0), 1.0);
+    settle(&mut rt);
     click(&mut rt, "composer-plus");
     run(&mut rt, 2.0, 0.05);
     assert!(has_key(&rt, "upload-menu"));
@@ -253,6 +257,14 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
     settle(&mut rt);
     kept(&rt, &dir, "preferences in a small window");
+
+    // At the usual size the status dialog covers the recorder.
+    let (mut rt, dir) = recording();
+    rt.set_viewport((1200.0, 800.0), 1.0);
+    cmd(&mut rt, 'y', CMD_SHIFT);
+    assert!(rt.state.status_modal_fields().is_some());
+    run(&mut rt, 2.0, 0.05);
+    kept(&rt, &dir, "the status dialog");
 }
 
 #[test]
@@ -514,6 +526,7 @@ fn every_layer_over_the_window_is_judged() {
         "broadcast_confirm::view",
         "mark_all_confirm::view",
         "day_jump::calendar",
+        "status_modal::calendar",
         "search_pickers::view",
         "reaction_tip::view",
         "autocomplete::popover",

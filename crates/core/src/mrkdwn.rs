@@ -140,8 +140,8 @@ pub trait NameLookup {
     fn is_bot(&self, _id: &str) -> bool {
         false
     }
-    /// The emoji of the user's status, when it has one that has not ended (D10).
-    fn status(&self, _id: &str) -> Option<EmojiRef> {
+    /// The user's status, when it has an emoji and has not ended (D10).
+    fn status(&self, _id: &str) -> Option<crate::StatusChip> {
         None
     }
     /// What custom emoji `name` (no colons, no skin tone) shows; `None` when not custom.

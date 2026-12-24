@@ -80,7 +80,7 @@ Taken while Casper was away, grouped by area.
 
 ### Presence and typing
 
-- Phase 3 · Presence is subscribed for self and open DM peers only (cap 500, over it the most recently active, ids sorted); dots on DM rows, DM header, switcher DM rows and the rail self avatar, never on message avatars (as Slack); away is a hollow ring; colour is the measured `presence_active` · alt: message avatars too, sidebar order for the cap · cost: subscription growth, one sort.
+- Phase 3 · Presence is subscribed for self and open DM peers only (cap 500, over it the most recently active, ids sorted); dots on DM rows, DM header, switcher DM rows and the rail self avatar, never on message avatars (as Slack); away is a hollow ring; colour is the measured `presence_active`; while you set yourself away by hand your own dot stays away, whatever Slack reports as your presence · alt: message avatars too, sidebar order for the cap · cost: subscription growth, one sort.
 - Phase 3 · Typing expires 6 s after the last event (undocumented); lines "X is typing", "X and Y are typing", "Several people are typing"; a not yet known user shows "Someone"; a thread uses the event's `thread_ts` when present, else the channel · alt: hide until named · cost: one fallback.
 - Phase 3 · Muted conversations never notify, DMs included, not even for mentions; the row is dimmed (text only, 50%), not bold, and keeps its mention badge; muted is the union of `muted_channels` and `all_notifications_prefs` (shapes unprobed), cached in a `muted` table (schema 8) · alt: mentions still notify, memory only (a muted row shows bold until sync) · cost: one rule, a table. Partly checked live 2026-12-20: both prefs are strings in `users.prefs.get`; their contents were hidden by the redaction.
 - Phase 3 · A sync keeps boot's mute lists unless a mute `pref_change` came in while it ran (one generation counter); a `pref_change` replaces only its own list, an unreadable value changes nothing · alt: per-pref generations · cost: a counter per pref.
@@ -336,7 +336,7 @@ Casper: "Even after phase 1, just keep going and take defaults for your decision
 - Phase 7 · T8 `MessageRow` gains `author_id: Option<String>` (core, one field; the row had no user id to open a profile with) · alt: a command by author name · cost: none.
 - Phase 7 · T8 The profile popover's picture is the popover's inner width (276 at 100%, 12 px padding all round), square, radius 8, with a 96 px initial until it loads; it opens below the name or avatar and Rune's placement flips it where there is no room · alt: edge to edge at 300 · cost: one padding.
 - Phase 7 · T8 The popover lists the status (with its until label), local time, then Active or Away; no email or phone (D12) · alt: more rows · cost: rows.
-- Phase 7 · T8 The status modal opens with your current text and emoji and "Don't clear" (core gives no remaining time); Save is disabled until there is an emoji or text; the text is cut at 100 characters as typed, no counter · alt: a counter, the remaining time · cost: a view-data field.
+- Phase 7 · T8 The status modal opens with your current text, emoji and end; Save is disabled until there is an emoji or text, and while a chosen end is in the past; the text is cut at 100 characters as typed, no counter · alt: a counter · cost: a view-data field.
 - Phase 7 · T8 Presets show only while the field is empty; the preset emoji are standard ones (no custom lookup) · alt: custom aware · cost: pass the custom map.
 - Phase 7 · T8 The modal, its menu and the emoji picker layer in that order (modal first, so the clear-after menu and the picker sit above it); `begin_modal` closes the workspace menu and picker first · alt: per-layer z order · cost: none.
 - Phase 7 · T8 The workspace menu shows "Set a status", or with a status its emoji, text and until label (opens the modal) above "Clear status" · alt: one row · cost: none.
@@ -685,6 +685,16 @@ Agents never touched your workspace, so everything live below is unverified agai
 - App dialogs · An optional field can be emptied: an x in the box of a menu or picker, "Clear" under radios. Not in the approved pictures · alt: no way back to empty · cost: remove two controls.
 - App dialogs · Every link in a dialog opens in the browser, so the form stays, and mentions are plain · alt: open in the app and hide the dialog · cost: a way back to it.
 - App dialogs · The space above the footer buttons is 9 pt less in the form than in the approved picture, the same in all states · alt: add the 9 pt · cost: one padding.
+
+## Availability defaults
+
+- Availability · D1 "Pause notifications" uses `dnd.setSnooze` for the minutes left until the status ends · alt: the unverified `status_is_dnd` on the status itself · cost: one field.
+- Availability · D2 With "Don't clear" the pause is not offered, so "Vacationing" does not pause notifications as in Slack · alt: pause without an end · cost: an endless snooze call.
+- Availability · D3 Clearing a status here ends the pause it started; clearing it in another client leaves the pause running · alt: end it on the event too · cost: one event branch.
+- Availability · D4 The menu's words follow whether you set yourself away by hand, the dot follows what others see · alt: both follow the dot · cost: one condition.
+- Availability · D5 Three recent statuses, so that "Pause notifications" stays in sight at 1200x800, kept on this computer, a chosen end stored as "Don't clear", no remove button · alt: Slack's own recents list · cost: web-only calls.
+- Availability · D6 Hovering a status emoji shows plain text in our normal tooltip, no large emoji · alt: Slack's card with the emoji · cost: a tooltip of our own.
+- Availability · D7 `/status` never pauses notifications · alt: a way to ask for it in the command · cost: syntax of our own.
 
 ## Search controls defaults
 

@@ -4,10 +4,11 @@
 use crate::model::Model;
 use crate::sync::Ctx;
 use crate::view::ts_num;
-use slack_api::{OutFrame, Presence};
+use slack_api::{OutFrame, OwnPresence, Presence};
 use slack_store::ConversationKind;
 use std::cmp::Reverse;
 use std::collections::HashSet;
+use tokio::sync::oneshot;
 
 /// Most users one `presence_sub` names.
 const SUB_CAP: usize = 500;
@@ -63,18 +64,178 @@ pub(crate) fn subscribe<S>(ctx: &Ctx<S>) {
 pub(crate) fn set(m: &mut Model, users: &[String], p: Presence) -> bool {
     let mut changed = false;
     for u in users {
-        changed |= m.presence.insert(u.clone(), p) != Some(p);
+        if m.self_id.as_ref() == Some(u) {
+            m.own.reported = Some(p);
+            m.own.reports += 1;
+            changed |= show_own(m);
+        } else {
+            changed |= m.presence.insert(u.clone(), p) != Some(p);
+        }
     }
     m.presence_gen += u64::from(changed);
     changed
 }
 
-/// `manual_presence_change`: your own presence.
-pub(crate) fn set_self(m: &mut Model, p: Presence) -> bool {
-    match m.self_id.clone() {
-        Some(me) => set(m, &[me], p),
-        None => false,
+/// Your own presence: what Slack last said, and your change on its way, which covers it.
+#[derive(Default)]
+pub(crate) struct Own {
+    /// Away set by hand; `None` until Slack said.
+    manual: Option<bool>,
+    /// What Slack last reported, shown while not away by hand.
+    reported: Option<Presence>,
+    /// Counts `presence_change`s: an answer to an older call leaves their dot.
+    reports: u64,
+    /// Moves when a read starts and when `manual` changes: an older read is dropped.
+    generation: u64,
+    /// What you want, until Slack answered. One call at a time carries it.
+    wanted: Option<bool>,
+    /// Who asked for `wanted`.
+    asked: Option<oneshot::Sender<slack_api::Result<()>>>,
+    sending: bool,
+    /// Reads in flight.
+    reads: u32,
+}
+
+impl Own {
+    /// Set as away by hand, as shown; `None` when unknown.
+    pub fn away_by_hand(&self) -> Option<bool> {
+        self.wanted.or(self.manual)
     }
+
+    /// Away by hand, but Slack reports you active: another client may have changed it.
+    fn doubtful(&self) -> bool {
+        self.manual == Some(true)
+            && self.wanted.is_none()
+            && self.reported == Some(Presence::Active)
+    }
+
+    fn dot(&self) -> Option<Presence> {
+        match (self.away_by_hand(), self.wanted) {
+            (Some(true), _) => Some(Presence::Away),
+            (_, Some(_)) => Some(Presence::Active),
+            _ => self.reported,
+        }
+    }
+
+    /// Slack has `away` as set by hand. `reports` is the count when it was asked.
+    fn confirm(&mut self, away: bool, presence: Presence, reports: u64) {
+        self.manual = Some(away);
+        self.generation += 1;
+        if self.reports == reports {
+            self.reported = Some(presence);
+        }
+    }
+}
+
+/// Puts your dot among everyone's; returns whether it changed.
+fn show_own(m: &mut Model) -> bool {
+    let Some(me) = m.self_id.clone() else {
+        return false;
+    };
+    match m.own.dot() {
+        Some(p) => m.presence.insert(me, p) != Some(p),
+        None => m.presence.remove(&me).is_some(),
+    }
+}
+
+/// Applies `change` to your own presence; returns whether the view changed.
+fn change_own(m: &mut Model, change: impl FnOnce(&mut Own)) -> bool {
+    let before = m.own.away_by_hand();
+    change(&mut m.own);
+    let dot = show_own(m);
+    m.presence_gen += u64::from(dot);
+    dot || m.own.away_by_hand() != before
+}
+
+/// `manual_presence_change`: you set yourself as away or active, here or elsewhere.
+pub(crate) fn set_by_hand(m: &mut Model, p: Presence) -> bool {
+    change_own(m, |o| o.confirm(p == Presence::Away, p, o.reports))
+}
+
+/// What `/away` sets next: the other of by hand, or of the dot while that is unknown.
+pub(crate) fn is_away(m: &Model) -> bool {
+    let away = m.own.dot() == Some(Presence::Away);
+    m.own.away_by_hand().unwrap_or(away)
+}
+
+/// A read or write begun: its place among the reads, the writes and the reports.
+#[derive(Clone, Copy)]
+pub(crate) struct Began {
+    generation: u64,
+    reports: u64,
+}
+
+/// Whether a report of `users` as `p` asks for a read: it has you active while away by hand. One
+/// in flight looks again itself.
+pub(crate) fn asks_read(m: &Model, users: &[String], p: Presence) -> bool {
+    let me = m.self_id.as_ref().is_some_and(|me| users.contains(me));
+    me && p == Presence::Active && m.own.doubtful() && m.own.reads == 0
+}
+
+pub(crate) fn read_began(m: &mut Model) -> Began {
+    m.own.reads += 1;
+    m.own.generation += 1;
+    Began {
+        generation: m.own.generation,
+        reports: m.own.reports,
+    }
+}
+
+/// `users.getPresence` answered, `None` when it failed; dropped when a newer read, write or event
+/// came first. Returns whether the view changed, and whether to read again: a report during the
+/// read has you active, and the answer does not.
+pub(crate) fn read_done(m: &mut Model, began: Began, own: Option<OwnPresence>) -> (bool, bool) {
+    m.own.reads -= 1;
+    let Some(own) = own.filter(|_| m.own.generation == began.generation) else {
+        return (false, false);
+    };
+    let changed = change_own(m, |o| {
+        o.confirm(own.manual_away, own.presence, began.reports)
+    });
+    let again = m.own.reports != began.reports && m.own.doubtful();
+    (changed, again)
+}
+
+/// You want `away`: shown from now on. The answer is of the call that carries it, or never comes
+/// when a later change overtakes it. True when the caller must start sending.
+pub(crate) fn want(m: &mut Model, away: bool) -> (oneshot::Receiver<slack_api::Result<()>>, bool) {
+    let (tx, rx) = oneshot::channel();
+    change_own(m, |o| {
+        o.wanted = Some(away);
+        o.asked = Some(tx);
+    });
+    (rx, !std::mem::replace(&mut m.own.sending, true))
+}
+
+/// What to send now; `None` when nothing is wanted any more.
+pub(crate) fn next_write(m: &Model) -> Option<(bool, u64)> {
+    m.own.wanted.map(|away| (away, m.own.reports))
+}
+
+/// `users.setPresence` for `away` answered. Gives who asked once nothing newer is wanted: a
+/// refusal then shows what Slack last confirmed.
+pub(crate) fn write_done(
+    m: &mut Model,
+    (away, reports): (bool, u64),
+    taken: bool,
+) -> Option<oneshot::Sender<slack_api::Result<()>>> {
+    let mut asked = None;
+    change_own(m, |o| {
+        if taken {
+            let p = if away {
+                Presence::Away
+            } else {
+                Presence::Active
+            };
+            o.confirm(away, p, reports);
+        }
+        if o.wanted == Some(away) {
+            o.wanted = None;
+            o.sending = false;
+            asked = o.asked.take();
+        }
+    });
+    asked
 }
 
 #[cfg(test)]

@@ -4,15 +4,16 @@
 //! modal shows at once and fades out over `Motion::SHORT`, like every modal.
 
 use super::edit_flow::Return;
+use super::time_field::{select_field, time_label, time_menu};
 use super::{Pane, State, clickable::clickable, icons, menu, modal, pane_info, theme::*};
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
-    text, text_input,
+    El, HasPopup, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
+    spacer, text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{
     Command, Doc, Purpose, ScheduledCommand, check_custom_now, custom_default_now,
-    date_choices_now, date_field_label, quarter_hours, schedule_options_now,
+    date_choices_now, date_field_label, schedule_options_now,
 };
 
 const DATE_KEY: &str = "schedule-date";
@@ -27,8 +28,6 @@ const FIELD_RADIUS: f32 = 8.0;
 const FIELD_GAP: f32 = 12.0;
 const TEXT_SIZE: f32 = 15.0;
 const NOTE_SIZE: f32 = 13.0;
-/// The quarter-hour menu scrolls inside this height.
-const TIME_MENU_H: f32 = 264.0;
 
 /// What the modal sets a time for.
 enum Target {
@@ -272,37 +271,18 @@ impl State {
         let Some(current) = self.schedule_modal.as_ref().map(|m| m.time) else {
             return;
         };
-        let items = quarter_hours(self.settings.clock)
-            .into_iter()
-            .enumerate()
-            .map(|(i, (hour, minute, label))| {
-                menu::Item::new(format!("schedule-time-menu-{i}"), label)
-                    .checked((hour, minute) == current)
-                    .on(move |s: &mut State, _: &mut Tx| {
-                        if let Some(m) = &mut s.schedule_modal {
-                            m.time = (hour, minute);
-                        }
-                    })
-            })
-            .collect();
-        let width = self.schedule_time_width();
-        self.open_menu(
-            menu::Menu::new(
-                "schedule-time-menu",
-                menu::Anchor::Element {
-                    key: TIME_KEY.into(),
-                    placement: Placement::BottomStart,
-                    gap: 4.0,
-                },
-                items,
-            )
-            .width(width)
-            .max_height(TIME_MENU_H),
-        );
-    }
-
-    fn schedule_time_width(&self) -> f32 {
-        field_widths().1
+        self.open_menu(time_menu(
+            "schedule-time-menu",
+            TIME_KEY,
+            current,
+            self.settings.clock,
+            field_widths().1,
+            |s, time| {
+                if let Some(m) = &mut s.schedule_modal {
+                    m.time = time;
+                }
+            },
+        ));
     }
 }
 
@@ -386,19 +366,21 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             DATE_SELECT_KEY,
             "Date",
             label,
-            date_w,
+            HasPopup::Menu,
             t,
-            |s: &mut State| s.open_date_menu(),
+            |s: &mut State, _: &mut Tx| s.open_date_menu(),
         )
+        .w(date_w)
     };
-    let time_label = quarter_hours(s.settings.clock)
-        .into_iter()
-        .find(|(h, mi, _)| (*h, *mi) == m.time)
-        .map(|(_, _, l)| l)
-        .unwrap_or_default();
-    let time_field = select_field(TIME_KEY, "Time", time_label, time_w, t, |s: &mut State| {
-        s.open_time_menu()
-    });
+    let time_field = select_field(
+        TIME_KEY,
+        "Time",
+        time_label(s.settings.clock, m.time),
+        HasPopup::Menu,
+        t,
+        |s: &mut State, _: &mut Tx| s.open_time_menu(),
+    )
+    .w(time_w);
     let mut body = col().w_full().gap(8.0).child(
         row()
             .w_full()
@@ -453,37 +435,4 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         [heading, body, footer],
         |s| s.close_schedule_modal(),
     ))
-}
-
-/// A select-style field: the value and a chevron, opening a menu on a click.
-fn select_field(
-    key: &'static str,
-    label: &'static str,
-    value: String,
-    w: f32,
-    t: &Theme,
-    open: fn(&mut State),
-) -> El {
-    clickable(
-        row()
-            .key(key)
-            .role("button")
-            .has_popup(rune::HasPopup::Menu)
-            .label(label)
-            .w(w)
-            .h(FIELD_H)
-            .px(12.0)
-            .radius(FIELD_RADIUS)
-            .border(z(0.8), t.composer_border)
-            .center_y()
-            .child(
-                text(value)
-                    .font(TextStyle::new(TEXT_SIZE, 400.0))
-                    .color(t.text_strong),
-            )
-            .child(spacer())
-            .child(icon(&icons::CHEVRON_DOWN, z(12.0)).color(t.text_tertiary)),
-        t.hover_pane,
-        Some(open),
-    )
 }

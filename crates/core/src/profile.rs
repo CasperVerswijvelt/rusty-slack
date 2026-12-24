@@ -21,19 +21,21 @@ pub struct ProfileView {
     pub local_time_label: String,
     /// Emoji, text and "Until 15:30" (empty when it has no end); none when unset or ended.
     pub status: Option<(EmojiRef, String, String)>,
+    /// What hovering the status emoji tells ([`crate::StatusChip::label`]); empty without one.
+    pub status_label: String,
     pub presence: Option<Presence>,
     pub is_self: bool,
     /// The direct message with this user, when the sidebar has one.
     pub dm_channel: Option<String>,
 }
 
-/// The view of `id` at `now` (unix seconds). `u` is `None` for a user not loaded yet. Presence,
-/// `is_self` and the DM are the caller's to fill in.
+/// The view of `id` at `now` (unix seconds) for a reader in `reader`. `u` is `None` for a user
+/// not loaded yet. Presence, `is_self` and the DM are the caller's to fill in.
 pub(crate) fn build(
     id: &str,
     u: Option<&UserRecord>,
     now: i64,
-    fallback: chrono_tz::Tz,
+    reader: chrono_tz::Tz,
     clock: crate::display::HourClock,
     custom: impl Fn(&str) -> Option<crate::custom_emoji::CustomTarget>,
 ) -> ProfileView {
@@ -45,6 +47,7 @@ pub(crate) fn build(
         avatar: None,
         local_time_label: String::new(),
         status: None,
+        status_label: String::new(),
         presence: None,
         is_self: false,
         dm_channel: None,
@@ -68,12 +71,13 @@ pub(crate) fn build(
     if u.tz.is_some() || u.tz_offset.is_some() {
         view.local_time_label = format!("{} local time", local_clock(u, now, clock));
     }
-    view.status = self_status(u, now, fallback, clock, &custom).map(|s| {
+    if let Some(s) = self_status(u, now, reader, clock, &custom) {
         // Slack gives a text without an emoji the speech balloon.
         let emoji = s
             .emoji
             .unwrap_or_else(|| emoji_ref_with("speech_balloon", &custom));
-        (emoji, s.text, s.until_label)
-    });
+        view.status = Some((emoji, s.text, s.until_label));
+        view.status_label = s.label;
+    }
     view
 }

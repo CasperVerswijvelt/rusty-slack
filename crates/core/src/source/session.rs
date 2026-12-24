@@ -448,6 +448,9 @@ impl SlackSource for SessionClient {
     async fn set_presence(&self, away: bool) -> Result<()> {
         self.client().set_presence(away).await
     }
+    async fn users_get_presence(&self) -> Result<OwnPresence> {
+        self.client().users_get_presence().await
+    }
     async fn dnd_info(&self) -> Result<DndInfo> {
         self.client().dnd_info().await
     }
