@@ -545,6 +545,10 @@ pub const DISABLED_OPACITY: f32 = 0.67;
 
 /// Opacity of a muted conversation's name in the sidebar (text only).
 pub const MUTED_OPACITY: f32 = 0.5;
+/// What is dragged, in the place it leaves (rusty-slack's own).
+pub const DRAG_SOURCE_OPACITY: f32 = 0.4;
+/// The line or outline that shows where a drop lands (rusty-slack's own).
+pub const DROP_LINE: f32 = 2.0;
 
 // Presence (phase 3 default 10).
 /// Sidebar dot: 6 across, no gutter ring (the row's hover tint would show around one).

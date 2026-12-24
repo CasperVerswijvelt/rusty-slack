@@ -154,6 +154,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
+    s.arrange.drawn_in(&t);
     if contrast {
         // A wider ring, a step away from the control, in the link colour.
         cx.focus_ring(3.0, 2.0, t.link);

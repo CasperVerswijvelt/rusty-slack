@@ -2,8 +2,8 @@
 //! side list (DMs, Activity; D21) in their place. The swap is instant.
 
 use super::{
-    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, folds::row_fold,
-    icons, profile, sidebar_hold::section_fold, theme::*,
+    State, arrange_drag, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit,
+    folds::row_fold, icons, profile, sidebar_hold::section_fold, theme::*,
 };
 use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
@@ -324,7 +324,11 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, there: bool,
     let content = col()
         .key(format!("section-{team}-{}", sec.id))
         .w_full()
-        .child(section_header(s, sec, t))
+        .child(arrange_drag::header_source(
+            s,
+            sec,
+            section_header(s, sec, t),
+        ))
         .child(
             col()
                 .key(format!("section-rows-{}", sec.id))
@@ -333,11 +337,12 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, there: bool,
         );
     // Out of reach from the start, also while the fold waits to turn.
     let content = if there { content } else { content.inert() };
-    super::switcher::fold(
+    let fold = super::switcher::fold(
         format!("fold-section-{team}-{}", sec.id),
         there != s.fold_waits(&section_fold(&sec.id)),
         content,
-    )
+    );
+    arrange_drag::section_item(s, &sec.id, there, fold, t)
 }
 
 /// The section's rows, each in a fold of its own. A row out of sight that is not moving builds
@@ -384,7 +389,7 @@ fn sidebar_row(
         super::switcher::fold(
             format!("fold-row-{section}-{}", r.id),
             drawn != s.fold_waits(&fold),
-            channel_row(s, r, selected, t),
+            arrange_drag::row_source(s, r, channel_row(s, r, selected, t)),
         )
     })
 }
@@ -423,7 +428,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
 
 /// Chevron and title. Click collapses or expands, Option-click does it for every section,
 /// right-click opens the header menu.
-fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
+pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let (id, collapsed) = (sec.id.clone(), sec.collapsed);
     let glyph = match sec.kind {
         SectionKind::Starred => &icons::STAR_16,
@@ -433,7 +438,13 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     };
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());
-    let (rest, hover) = if menu_open { (0.0, 1.0) } else { (1.0, 0.0) };
+    // During a drag no caret: nothing folds, and the preview draws both halves of the swap.
+    let dragging = s.arrange.dragging();
+    let (rest, hover) = match (menu_open, dragging) {
+        (_, true) => (1.0, 1.0),
+        (true, false) => (0.0, 1.0),
+        (false, false) => (1.0, 0.0),
+    };
     // Its own filter, not the sidebar's: that one shows on the Manage button.
     let filter = match sec.show {
         Some(Show::Unreads) => Some("unreads only"),
@@ -469,7 +480,8 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                     super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed != s.fold_waits(&sec.id))
                         .absolute(0.0, 0.0)
                         .color(t.sidebar_text)
-                        .group_opacity(hover, rest),
+                        .group_opacity(hover, rest)
+                        .opacity(if dragging { 0.0 } else { 1.0 }),
                 ),
         )
         .child(fit::name(
@@ -507,7 +519,7 @@ fn glyph_slot(glyph: El) -> El {
     row().w(GLYPH_W).min_w(GLYPH_W).center().child(glyph)
 }
 
-fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
+pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     let color = match (selected, r.unread) {
         (true, _) => t.sidebar_selected_text,
         (false, true) => t.sidebar_text_unread,

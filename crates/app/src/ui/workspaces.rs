@@ -146,6 +146,7 @@ impl State {
         self.active = i;
         self.folding.clear();
         self.hold.rows.clear();
+        self.arrange.clear();
         self.leave_side_list(list == self.side_list_name());
         self.rail_menu = None;
         self.recent_open = false;
@@ -163,6 +164,10 @@ impl State {
     /// [`State::set_active`] with a transaction at hand: the old search menu's focus goes,
     /// and a dialog of the new workspace gets the focus it asked for.
     pub(super) fn switch_to(&mut self, i: usize, tx: &mut Tx) {
+        // What is dragged belongs to the old one.
+        if i != self.active && tx.is_app_dragging() {
+            tx.cancel_pointer();
+        }
         if self.set_active(i) {
             tx.blur();
         }
@@ -215,6 +220,7 @@ impl State {
         if was_active {
             self.folding.clear();
             self.hold.rows.clear();
+            self.arrange.clear();
             self.leave_side_list(false);
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();

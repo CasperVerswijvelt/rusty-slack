@@ -47,6 +47,8 @@ mod search_controls;
 mod settings;
 #[path = "scenes/shell.rs"]
 mod shell;
+#[path = "scenes/sidebar_drag.rs"]
+mod sidebar_drag;
 #[path = "scenes/slash.rs"]
 mod slash;
 mod support;
@@ -175,6 +177,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-row-menu-dm", sidebar_row_menu_dm),
     ("sidebar-header-menu", sidebar_header_menu),
     ("create-section-modal", create_section_modal),
+    ("sidebar-drag-row", sidebar_drag::row),
+    ("sidebar-drag-section", sidebar_drag::section),
     ("view-unreads", view_unreads),
     ("view-unreads-empty", view_unreads_empty),
     ("view-threads", view_threads),
@@ -288,6 +292,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "people",
     "people-search",
     "people-groups",
+    "sidebar-drag-row",
+    "sidebar-drag-section",
     "picture-viewer",
     "compact-thread",
     "compact-narrow",

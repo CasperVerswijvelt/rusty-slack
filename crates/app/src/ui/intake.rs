@@ -406,6 +406,7 @@ impl State {
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);
         self.fold_side_rows(&before_view, &side_held, tx);
+        let section_moved = self.section_glides(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -470,6 +471,7 @@ impl State {
             || menu_swapped
             || dialog_swapped
             || dialog_moved
+            || section_moved
             || gifs_swapped
             || saved.is_some()
         {

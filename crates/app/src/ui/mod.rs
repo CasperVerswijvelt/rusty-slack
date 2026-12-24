@@ -6,6 +6,7 @@ mod animations;
 mod app_dialog;
 #[cfg(target_os = "macos")]
 mod app_menu;
+mod arrange_drag;
 mod attachments;
 mod autocomplete;
 mod avatar;

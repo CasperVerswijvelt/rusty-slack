@@ -14,6 +14,7 @@ impl State {
         if new_message::replaces_pane(&cmd) {
             self.close_new_message();
         }
+        self.arrange.sent(&cmd);
         if let Some(w) = self.ws() {
             w.core.send(cmd.clone());
         }

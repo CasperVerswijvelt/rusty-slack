@@ -41,14 +41,14 @@ pub(super) struct Gone {
     pub(super) row: ChannelRow,
 }
 
-/// The rows of `v` whose conversation has none in `other`: section, place, row.
+/// The rows of `v` that `other` does not have in the same section: section, place, row.
 fn only_in<'a>(v: &'a ViewState, other: &ViewState) -> Vec<(&'a str, usize, &'a ChannelRow)> {
-    let there: HashSet<&str> = (other.sections.iter())
-        .flat_map(|s| s.rows.iter().map(|r| r.id.as_str()))
+    let there: HashSet<(&str, &str)> = (other.sections.iter())
+        .flat_map(|s| s.rows.iter().map(|r| (s.id.as_str(), r.id.as_str())))
         .collect();
     (v.sections.iter())
         .flat_map(|s| (s.rows.iter().enumerate()).map(|(i, r)| (s.id.as_str(), i, r)))
-        .filter(|(_, _, r)| !there.contains(r.id.as_str()))
+        .filter(|(s, _, r)| !there.contains(&(*s, r.id.as_str())))
         .collect()
 }
 
@@ -64,9 +64,10 @@ impl State {
     }
 
     /// The pointer is over the sidebar, or the Manage menu or one about a row or header of
-    /// the list is open.
+    /// the list is open, or something of it is dragged.
     fn holds_rows(&self) -> bool {
         self.hold.pointer
+            || self.arrange.dragging()
             || self.menu_is_keyed(MANAGE_MENU)
             || self.menu_target().is_some_and(|t| {
                 t == ADD_CHANNELS_KEY
@@ -103,8 +104,9 @@ impl State {
         self.hold.rows = rows;
     }
 
-    /// One conversation left the list or came into it: its row folds out or in, or the whole
-    /// section when it goes or comes with it. Several at once (a sync) land at once. `held` is the hold before this view.
+    /// One conversation left the list, came into it or moved to another section: its row folds
+    /// out, in, or both, or the whole section when it goes or comes with it. Several at once (a
+    /// sync, a bulk move) land at once. `held` is the hold before this view.
     pub(super) fn fold_gone_or_new(
         &mut self,
         before: &ViewState,
@@ -113,25 +115,37 @@ impl State {
     ) {
         let after = self.view.clone();
         let (left, new) = (only_in(before, &after), only_in(&after, before));
+        let (left, new) = match (&left[..], &new[..]) {
+            (&[l], []) => (Some(l), None),
+            ([], &[n]) => (None, Some(n)),
+            (&[l], &[n]) if l.2.id == n.2.id => (Some(l), Some(n)),
+            _ => return,
+        };
         let has = |v: &ViewState, id: &str| v.sections.iter().any(|s| s.id == id);
-        let fold = match (&left[..], &new[..]) {
-            (&[(section, _, _)], []) if !has(&after, section) => {
+        let mut folds = Vec::new();
+        if let Some((section, at, row)) = left {
+            if !has(&after, section) {
                 self.keep_section(before, held, section);
-                section_fold(section)
-            }
-            (&[(section, at, row)], []) if !row.out_of_sight || held.contains_key(&row.id) => {
+                folds.push(section_fold(section));
+            } else if !row.out_of_sight || held.contains_key(&row.id) {
                 self.hold.gone.push(Gone {
                     section: section.into(),
                     at,
                     row: row.clone(),
                 });
-                row_fold(section, &row.id)
+                folds.push(row_fold(section, &row.id));
             }
-            ([], &[(section, _, _)]) if !has(before, section) => section_fold(section),
-            ([], &[(section, _, row)]) if self.row_drawn(row) => row_fold(section, &row.id),
-            _ => return,
-        };
-        self.fold_flips(&fold, tx);
+        }
+        if let Some((section, _, row)) = new {
+            if !has(before, section) {
+                folds.push(section_fold(section));
+            } else if self.row_drawn(row) {
+                folds.push(row_fold(section, &row.id));
+            }
+        }
+        for fold in folds {
+            self.fold_flips(&fold, tx);
+        }
     }
 
     /// Keeps section `id` of `before` as it was drawn, to fold away.
@@ -154,7 +168,9 @@ impl State {
         let view = self.view.clone();
         let mut gone = std::mem::take(&mut self.hold.gone);
         gone.retain(|g| {
-            let mut rows = view.sections.iter().flat_map(|s| &s.rows);
+            let mut rows = (view.sections.iter())
+                .filter(|s| s.id == g.section)
+                .flat_map(|s| &s.rows);
             self.fold_moving(&row_fold(&g.section, &g.row.id)) && !rows.any(|r| r.id == g.row.id)
         });
         self.hold.gone = gone;

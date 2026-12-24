@@ -369,6 +369,8 @@ pub struct State {
     pub(super) confirm_sign_out: Option<String>,
     /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
     pub(super) hold: super::sidebar_hold::Hold,
+    /// The drags of the sidebar and its moved section (`arrange_drag.rs`).
+    pub(super) arrange: super::arrange_drag::Arrange,
     /// The same for the DMs and Activity lists (`views/side_hold.rs`).
     pub(super) side_hold: super::views::SideHold,
     /// What "Find a DM" filters by; it clears when the list closes.
@@ -586,6 +588,7 @@ impl State {
             late_toasts: Vec::new(),
             confirm_sign_out: None,
             hold: Default::default(),
+            arrange: Default::default(),
             side_hold: Default::default(),
             dm_query: super::search::single_line(),
             side_flip: None,
