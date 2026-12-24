@@ -7,6 +7,9 @@ use slack_store::{ConversationKind, MessageRecord, Store};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
+/// Items of an older test page: enough to fill a list's column.
+const PER_PAGE: usize = 8;
+
 /// Items of each kind.
 const PER_KIND: usize = 2;
 
@@ -40,7 +43,7 @@ fn item(item_type: &str, m: &MessageRecord, ts: &str, unread: bool) -> ActivityI
 }
 
 impl DemoActivity {
-    /// One page with the items of `types`: everything on the first, nothing after.
+    /// One page with the items of `types`: everything on the first, then the older test pages.
     pub fn feed(
         &self,
         store: &Store,
@@ -48,8 +51,22 @@ impl DemoActivity {
         types: &[&str],
         cursor: Option<&str>,
     ) -> slack_store::Result<ActivityPage> {
-        if cursor.is_some() {
-            return Ok(ActivityPage::default());
+        let pages = super::older_activity();
+        let next = |page: usize| (page < pages).then(|| (page + 1).to_string());
+        if let Some(page) = cursor {
+            let page: usize = page.parse().unwrap_or(0);
+            let first = all(store, people)?.into_iter().next();
+            let older = |n: usize| {
+                let mut i = first.clone()?;
+                i.key = format!("older-{page}-{n}");
+                i.feed_ts = format!("{}.{n:06}", 1000 - page);
+                i.is_unread = page == pages && n + 1 == PER_PAGE;
+                Some(i)
+            };
+            return Ok(ActivityPage {
+                items: (0..PER_PAGE).filter_map(older).collect(),
+                next_cursor: next(page),
+            });
         }
         let marked = self.marked.lock().unwrap();
         let items = all(store, people)?
@@ -64,7 +81,7 @@ impl DemoActivity {
             .collect();
         Ok(ActivityPage {
             items,
-            next_cursor: None,
+            next_cursor: next(0),
         })
     }
 

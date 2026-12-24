@@ -8,8 +8,8 @@ use super::side::{self, Line};
 use super::side_controls;
 use super::side_hold::{ACTIVITY, fold_key};
 use super::{State, footer_line, not_ready};
-use crate::ui::{avatar, clickable::clickable, icons, reactions, theme::*};
-use rune::{Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, row, text};
+use crate::ui::{avatar, icons, reactions, theme::*};
+use rune::{El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, text};
 use slack_core::{
     ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, SideEmpty, ViewData,
     ViewKind, emoji_ref, initial,
@@ -27,68 +27,10 @@ fn item_key(key: &str) -> String {
     format!("activity-item-{key}")
 }
 
-/// The filter tabs under the header, compact to fit the card: the shown one is underlined and
-/// bold.
+/// The filter tabs under the header.
 pub(super) fn tabs(shown: ActivityFilter, t: &Theme) -> El {
-    let tabs = TABS.iter().map(|&(slug, label, filter)| {
-        let selected = filter == shown;
-        let ink = if selected {
-            t.sidebar_text_unread
-        } else {
-            t.sidebar_text
-        };
-        let mut tab = col()
-            .key(format!("activity-tab-{slug}"))
-            .role("tab")
-            .label(label)
-            .h_full()
-            .px(SIDE_TAB_PAD_X)
-            .items_center()
-            .child(
-                row().grow(1.0).center().child(
-                    text(label)
-                        .font(TextStyle::new(
-                            SIDE_TAB_FONT,
-                            if selected { 700.0 } else { 400.0 },
-                        ))
-                        .color(ink),
-                ),
-            )
-            .child(el().w_full().h(SIDE_TAB_UNDERLINE).fill(if selected {
-                t.sidebar_text_unread
-            } else {
-                Color::TRANSPARENT
-            }));
-        // The shown tab is the current place: nothing to press, and not dimmed like a disabled
-        // control (as the rail's selected item).
-        if selected {
-            return tab;
-        }
-        tab = clickable(
-            tab,
-            t.hover_sidebar,
-            Some(move |s: &mut State| {
-                s.open_view(ViewKind::Activity(filter));
-            }),
-        );
-        tab
-    });
-    col()
-        .w_full()
-        .child(
-            row()
-                .key("activity-tabs")
-                .w_full()
-                .h(SIDE_TABS_H)
-                .px(SIDE_ROW_PAD_X - SIDE_TAB_PAD_X)
-                .children(tabs),
-        )
-        .child(
-            el().w_full()
-                .h(HAIRLINE)
-                .fill(t.sidebar_text)
-                .opacity(SIDEBAR_RULE_OPACITY),
-        )
+    let tabs = TABS.map(|(slug, label, f)| (slug, label, ViewKind::Activity(f)));
+    side::tabs("activity", &tabs, ViewKind::Activity(shown), t)
 }
 
 /// The list and its id: another id fades through.
@@ -131,7 +73,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     s.activity_list()
                         .map(|l| match keys.get(n).and_then(|&i| l.items.get(i)) {
                             Some(it) => fold_key(ACTIVITY, &it.key),
-                            None if l.offers_older() => "activity-older-row".to_string(),
+                            None if l.offers_older() => "activity-older".to_string(),
                             None => "activity-more".to_string(),
                         });
                 Cow::Owned(key.unwrap_or_default())

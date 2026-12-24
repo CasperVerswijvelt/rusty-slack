@@ -6,7 +6,9 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ActivityKind, Command, ViewStatus};
 use support::folds::{FRAME, answered};
-use support::{demo_runtime_keys, has_key, info, press, settle, step, type_text, wait};
+use support::{
+    demo_runtime_keys, focused_key, has_key, info, press, settle, step, type_text, wait,
+};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -290,4 +292,39 @@ fn letters_typed_into_the_to_field_are_not_activity_keys() {
         )
     });
     assert!(!marked, "{:?}", rt.state.sent_commands());
+}
+
+/// Tabs the focus onto the control `key`.
+fn tab_to(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..80 {
+        if focused_key(rt).as_deref() == Some(key) {
+            return;
+        }
+        press(rt, Key::Tab, Mods::NONE);
+    }
+    panic!("Tab never reached {key}");
+}
+
+#[test]
+fn enter_and_space_on_a_header_control_act_on_it_and_open_no_item() {
+    for key in [Key::Enter, Key::Text(" ".into())] {
+        for control in ["side-unreads", "side-kinds", "activity-tab-mentions"] {
+            let mut rt = activity();
+            tab_to(&mut rt, control);
+            rt.state.record_commands();
+            press(&mut rt, key.clone(), Mods::NONE);
+            settle(&mut rt);
+            let sent = rt.state.sent_commands().to_vec();
+            let opened = sent
+                .iter()
+                .any(|c| matches!(c, Command::OpenActivityItem { .. }));
+            assert!(!opened, "{control} {key:?}: {sent:?}");
+            let acted = match control {
+                "side-kinds" => has_key(&rt, "kind-mentions"),
+                "side-unreads" => sent.iter().any(|c| matches!(c, Command::SetSideChoice(_))),
+                _ => sent.iter().any(|c| matches!(c, Command::OpenView(_))),
+            };
+            assert!(acted, "{control} {key:?}: {sent:?}");
+        }
+    }
 }

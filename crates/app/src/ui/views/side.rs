@@ -15,13 +15,14 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let (slug, title, (id, body)) = match data.kind {
         ViewKind::Dms => ("dms", "Direct messages", dms::body(s, data, t)),
         ViewKind::Activity(_) => ("activity", "Activity", activity::body(s, data, t)),
-        ViewKind::Later(_) => ("later", "Later", later::body(data, t)),
+        ViewKind::Later(tab) => ("later", "Later", later::body(data, tab, t)),
         _ => return None,
     };
-    // Under the header: the DMs search field, or Activity's tabs.
+    // Under the header: the DMs search field, or the tabs of Activity and Later.
     let under = match data.kind {
         ViewKind::Dms => Some(side_controls::find_field(s, t)),
         ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
+        ViewKind::Later(tab) => Some(later::tabs(tab, t)),
         _ => None,
     };
     let header = row()
@@ -61,6 +62,64 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
             .w_full()
             .h_full(),
     )
+}
+
+/// The tabs `(slug, label, view)` of list `list` under its header, compact to fit the card: the
+/// shown one is underlined and bold.
+pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind, t: &Theme) -> El {
+    let cells = tabs.iter().map(|&(slug, label, kind)| {
+        let selected = kind == shown;
+        let ink = if selected {
+            t.sidebar_text_unread
+        } else {
+            t.sidebar_text
+        };
+        let tab = col()
+            .key(format!("{list}-tab-{slug}"))
+            .role("tab")
+            .label(label)
+            .h_full()
+            .px(SIDE_TAB_PAD_X)
+            .items_center()
+            .child(
+                row().grow(1.0).center().child(
+                    text(label)
+                        .font(TextStyle::new(
+                            SIDE_TAB_FONT,
+                            if selected { 700.0 } else { 400.0 },
+                        ))
+                        .color(ink),
+                ),
+            )
+            .child(el().w_full().h(SIDE_TAB_UNDERLINE).fill(if selected {
+                t.sidebar_text_unread
+            } else {
+                Color::TRANSPARENT
+            }));
+        // The shown tab is the current place: nothing to press, and not dimmed like a disabled
+        // control (as the rail's selected item).
+        if selected {
+            return tab;
+        }
+        let open = move |s: &mut State| s.open_view(kind);
+        clickable(tab, t.hover_sidebar, Some(open)).press_on_return()
+    });
+    col()
+        .w_full()
+        .child(
+            row()
+                .key(format!("{list}-tabs"))
+                .w_full()
+                .h(SIDE_TABS_H)
+                .px(SIDE_ROW_PAD_X - SIDE_TAB_PAD_X)
+                .children(cells),
+        )
+        .child(
+            el().w_full()
+                .h(HAIRLINE)
+                .fill(t.sidebar_text)
+                .opacity(SIDEBAR_RULE_OPACITY),
+        )
 }
 
 /// One row of a side list: the face, then the title and the time, an optional line under them,

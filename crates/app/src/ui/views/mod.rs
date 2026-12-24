@@ -118,6 +118,18 @@ impl State {
             if !activity || self.composer_busy() || self.focused().is_some() {
                 return false;
             }
+            // Return and Space on a control the keyboard is on are that control's.
+            let space = matches!(&ev.key, Key::Text(t) if t == " ");
+            let controls = [
+                "side-header",
+                "activity-tabs",
+                "activity-older",
+                "side-clear-filter",
+            ];
+            let on_control = tx.focus_visible() && controls.iter().any(|k| tx.focus_within(k));
+            if (space || ev.key == Key::Enter) && on_control {
+                return false;
+            }
             let used = self.activity_key(ev, tx);
             if used {
                 self.side_ui.keyed = true;

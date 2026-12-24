@@ -85,7 +85,7 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
         .fill(fill)
         .child(icon(&icons::FILTER, COMPOSE_ICON_SIZE).color(color));
     let action = kinds.map(|_| |s: &mut State| s.open_kinds_menu());
-    clickable(button, hover, action)
+    clickable(button, hover, action).press_on_return()
 }
 
 /// The "Find a DM" field, under the header.
@@ -193,7 +193,9 @@ pub(super) fn older_row(t: &Theme) -> El {
                 .color(t.sidebar_text_unread),
         );
     let action = |s: &mut State| s.command(Command::LoadMoreActivity);
-    clickable(line, t.hover_sidebar, Some(action)).w_full()
+    clickable(line, t.hover_sidebar, Some(action))
+        .w_full()
+        .press_on_return()
 }
 
 impl State {

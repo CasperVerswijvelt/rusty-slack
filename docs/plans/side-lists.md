@@ -64,7 +64,7 @@ Files: `views/dms.rs`, `views/activity.rs`, `views/side.rs`, a shared switch tak
 States: loading, empty (each reason), failed, long names, scrolled, narrow. Switch and rows animate by existing tokens only.
 Tests: typing filters and Esc or the clear button restores; Unreads hides read rows and the empty state's button turns it off; a row read under the pointer stays, then goes when the pointer leaves; the same with the keyboard cursor; a switch change applies at once; key navigation skips hidden rows.
 
-### [ ] 5. App: Later tabs
+### [x] 5. App: Later tabs
 Files: `views/later.rs`, tabs row shared from `activity.rs` into `side.rs`.
 - Tabs In progress, Archived, Completed; actions per default 7; empty copy per tab ("Nothing in progress", "Nothing archived", "Nothing completed yet").
 Tests: Complete moves an item to Completed, "Move to in progress" brings it back; Archived offers only open and Remove.

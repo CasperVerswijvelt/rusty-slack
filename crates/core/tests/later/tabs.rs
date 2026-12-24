@@ -322,3 +322,26 @@ async fn a_long_completed_list_stops_at_two_pages() {
     assert_eq!(r.s.pages.load(Ordering::SeqCst), pages + 2);
     assert!(more(&v));
 }
+
+/// Slack's open list may drop a completed item: Undo still reopens it, with Completed never read.
+#[tokio::test(start_paused = true)]
+async fn undo_works_after_a_reread_dropped_the_completed_item() {
+    let r = start(vec![saved(T1, 10, None, None)]).await;
+    r.open_general().await;
+    r.tab(InProgress).await;
+    r.send(complete(T1));
+    r.settle().await;
+    r.s.saved.lock().unwrap().clear();
+    r.filters();
+    r.event(Event::SavedChanged);
+    tokio::time::sleep(MINUTE).await;
+    assert_eq!(r.filters(), [SavedFilter::Saved]);
+    r.send(reopen(T1));
+    r.settle().await;
+    assert_eq!(later_ts(&r.core.view()), [T1]);
+    let last = r.writes().pop().unwrap();
+    assert!(
+        matches!(&last, Write::Update(_, ts, SavedUpdate::Uncomplete) if ts == T1),
+        "{last:?}"
+    );
+}

@@ -145,6 +145,8 @@ pub(crate) struct Saved {
     /// The other tabs' items, each as last read; empty until its tab was opened.
     completed: Vec<Entry>,
     archived: Vec<Entry>,
+    /// The last item completed here, for Undo: a reread may drop it from `entries`.
+    undoable: Option<Entry>,
     /// The open (not completed) items by channel, then ts: what rows show as saved.
     open: OpenSet,
     /// Bumped when `open` changes: rows are built again ([`crate::rows::RowKey`]).
@@ -178,10 +180,14 @@ impl Saved {
         self.entries.iter().find(|e| e.is(channel, ts))
     }
 
-    /// The completed item, also when only the Completed tab has it.
+    /// The completed item, also when only the Completed tab has it, or no list does since a
+    /// reread but it can still be undone.
     pub fn completed_entry(&self, channel: &str, ts: &str) -> Option<&Entry> {
         let mut all = self.entries.iter().chain(&self.completed);
-        all.find(|e| e.completed.is_some() && e.is(channel, ts))
+        let found = all.find(|e| e.completed.is_some() && e.is(channel, ts));
+        let gone = || self.entry(channel, ts).is_none();
+        let undoable = self.undoable.as_ref().filter(|e| e.is(channel, ts));
+        found.or_else(|| undoable.filter(|_| gone()))
     }
 
     /// Replaces the items of `tab` with Slack's; `more`: it has more than these. One that
@@ -225,6 +231,13 @@ impl Saved {
     /// Moves `channel`/`ts` to where `entry` belongs (`None` removes it from every tab); returns
     /// where it was. A Completed tab not read yet gets it from Slack.
     pub fn place(&mut self, channel: &str, ts: &str, entry: Option<Entry>) -> Placed {
+        match &entry {
+            Some(e) if e.completed.is_some() => self.undoable = entry.clone(),
+            None if self.undoable.as_ref().is_some_and(|e| e.is(channel, ts)) => {
+                self.undoable = None
+            }
+            _ => {}
+        }
         let listed = self.tab(LaterTab::Completed).arrived;
         let completed = entry
             .clone()

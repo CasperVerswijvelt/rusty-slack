@@ -108,6 +108,8 @@ pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
+#[cfg(feature = "test-support")]
+pub use demo::set_older_activity as set_demo_older_activity;
 pub use demo::video as demo_video;
 pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
