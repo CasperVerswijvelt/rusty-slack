@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 /// [`crate::Command::RefineSearch`].
 pub(crate) fn refine<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String, sort: SearchSort) {
+    load_known(ctx);
     let load = begin(&mut ctx.model.lock().unwrap(), &query, sort);
     run(ctx, load);
 }
@@ -24,10 +25,13 @@ pub(super) fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load
     if s.query != query {
         let mut next = SearchState::after(Some(s), query, tab);
         next.sort = sort;
+        next.pins = std::mem::take(&mut s.pins);
+        next.pins.retain(|_, id| id.is_some());
         m.search = Some(next);
         m.search_closed = None;
     } else if s.sort != sort {
         s.sort = sort;
+        s.pins.retain(|_, id| id.is_some());
         // Their requests are dropped: no later one has their number.
         s.messages = Tab::default();
         s.files = Tab::default();

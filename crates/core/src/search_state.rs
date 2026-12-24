@@ -15,7 +15,7 @@ use crate::search::Filter;
 use crate::search_filters::{Known, PeopleOptions};
 use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
+use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, load_known, user_record};
 use slack_api::{SearchMatch, SearchSort};
 use slack_store::{FileRecord, UserRecord};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -64,6 +64,9 @@ impl Hit for UserRecord {
         (self.id.clone(), String::new())
     }
 }
+
+/// Lower case name to the id it means, `None` for nobody.
+pub(crate) type Pins = HashMap<String, Option<String>>;
 
 /// One tab in the model: raw results, rows built from them on publish.
 struct Tab<D, T> {
@@ -140,9 +143,10 @@ pub(crate) struct SearchState {
     only_mine: bool,
     /// The last [`crate::Command::SearchPeopleOptions`].
     people_options: Option<PeopleOptions>,
-    /// The id each name of a `from:` or `in:@` (lower case) meant first, so users loaded later
-    /// never make it another person.
-    pins: HashMap<String, String>,
+    /// What each name of a `from:` or `in:@` (lower case) meant at this run's page 1, `None`
+    /// for nobody, so users loaded later never make it another person. A refine carries the
+    /// resolved ones and retries the rest; a submitted query starts with none.
+    pins: Pins,
     messages: Tab<SearchMatch, SearchRow>,
     files: Tab<Entry, FileItem>,
     /// Rows come from the channel list and the sidebar's channels, so this holds no results;
@@ -267,12 +271,12 @@ pub(crate) fn api_query(m: &Model, query: &str) -> String {
     crate::search::api_query(&q, &|name| known.id(name))
 }
 
-/// Pins the names of the open search to the ids they mean now, loading a person only the
+/// Pins the names of the open search not pinned yet to what they mean now, loading a person only the
 /// cache has so the chip and the rows can name them.
 fn pin_names(m: &mut Model) {
     let Some(s) = m.search.as_ref() else { return };
     let filters = crate::search::parse(&s.query).filters;
-    let found: Vec<(String, String, Option<UserRecord>)> = {
+    let found: Vec<(String, Option<String>, Option<UserRecord>)> = {
         let known = Known::of(m);
         let names = filters.iter().filter_map(|f| match f {
             Filter::From { name, .. } => Some(name.as_str()),
@@ -280,10 +284,13 @@ fn pin_names(m: &mut Model) {
             _ => None,
         });
         names
-            .filter_map(|n| {
-                let id = known.id(n)?;
-                let user = known.user(&id).filter(|_| !m.users.contains_key(&id));
-                Some((n.to_ascii_lowercase(), id, user.cloned()))
+            .map(|n| {
+                let id = known.id(n);
+                let user = id
+                    .as_deref()
+                    .filter(|id| !m.users.contains_key(id))
+                    .and_then(|id| known.user(id));
+                (n.to_ascii_lowercase(), id, user.cloned())
             })
             .collect()
     };
@@ -300,14 +307,20 @@ fn pin_names(m: &mut Model) {
 /// [`crate::Command::SearchTab`]: the open search's `tab` from its first page. It was run or
 /// refined already, so it is not remembered again.
 pub(crate) fn show_tab<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, tab: SearchTab) {
-    let load = {
-        let mut m = ctx.model.lock().unwrap();
-        let Some(query) = m.search.as_ref().map(|s| s.query.clone()) else {
-            return;
-        };
-        begin(&mut m, &query, tab, 1)
-    };
+    let load = { press(&mut ctx.model.lock().unwrap(), tab) };
     run(ctx, load);
+}
+
+/// Nothing for the tab already shown unless it has to load: pressed twice before the page
+/// showed it, the run goes on as it is.
+fn press(m: &mut Model, tab: SearchTab) -> Option<Load> {
+    let s = m.search.as_ref()?;
+    let state = s.state(tab, &m.channels);
+    if s.tab == tab && state.status != SearchStatus::Idle && !state.first_failed() {
+        return None;
+    }
+    let query = s.query.clone();
+    begin(m, &query, tab, 1)
 }
 
 /// [`crate::Command::Search`]: publishes the loading state, then the answer of the tab's newest
@@ -318,6 +331,10 @@ pub(crate) fn search<S: SlackSource + 'static>(
     tab: SearchTab,
     page: u32,
 ) {
+    if page == 1 {
+        // What a name means is settled at page 1: the cached people count too.
+        load_known(ctx);
+    }
     let load = begin(&mut ctx.model.lock().unwrap(), &query, tab, page);
     if page == 1 && load.is_some() && !query.trim().is_empty() {
         remember(ctx, &query);
@@ -518,7 +535,7 @@ impl SearchState {
             sort: SearchSort::default(),
             only_mine: false,
             people_options: None,
-            pins: HashMap::new(),
+            pins: Pins::new(),
             messages: Tab::default(),
             files: Tab::default(),
             channels: Tab::default(),
@@ -531,7 +548,6 @@ impl SearchState {
         SearchState {
             sort: old.map(|s| s.sort).unwrap_or_default(),
             only_mine: old.is_some_and(|s| s.only_mine),
-            pins: old.map(|s| s.pins.clone()).unwrap_or_default(),
             ..SearchState::new(query, tab)
         }
     }
@@ -541,7 +557,7 @@ impl SearchState {
         &self.query
     }
 
-    pub fn pins(&self) -> &HashMap<String, String> {
+    pub fn pins(&self) -> &Pins {
         &self.pins
     }
 

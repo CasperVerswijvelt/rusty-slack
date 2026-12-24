@@ -5,10 +5,10 @@
 use crate::display::NameForm;
 use crate::model::{Model, Users};
 use crate::search::{DateRange, Filter, parse_at};
+use crate::search_state::Pins;
 use crate::search_tabs::SearchTab;
 use chrono::{Datelike, Days, NaiveDate};
 use slack_store::{ConversationRecord, UserRecord};
-use std::collections::HashMap;
 
 mod edit;
 mod options;
@@ -161,8 +161,8 @@ pub(crate) struct Known<'a> {
     pub me: Option<&'a str>,
     /// The cached users not necessarily loaded; empty until a picker read them.
     pub cached: &'a [UserRecord],
-    /// Lower case name to the id it meant first in the open search.
-    pub pins: Option<&'a HashMap<String, String>>,
+    /// What names meant in the open search.
+    pub pins: Option<&'a Pins>,
 }
 
 impl<'a> Known<'a> {
@@ -177,12 +177,15 @@ impl<'a> Known<'a> {
         }
     }
 
-    /// The user `value` (without `@`) means: what it meant before in this search, else a
+    /// The user `value` (without `@`) means: what it meant before in this search (maybe
+    /// nobody), else a
     /// loaded user by name or id, else the one cached user by that name, else you for "me".
     pub fn id(&self, value: &str) -> Option<String> {
-        self.pins
-            .and_then(|p| p.get(&value.to_ascii_lowercase()).cloned())
-            .or_else(|| self.users.find_by_name(value))
+        if let Some(meant) = self.pins.and_then(|p| p.get(&value.to_ascii_lowercase())) {
+            return meant.clone();
+        }
+        self.users
+            .find_by_name(value)
             .or_else(|| self.by_id(value))
             .or_else(|| self.cached_named(value))
             .or_else(|| {

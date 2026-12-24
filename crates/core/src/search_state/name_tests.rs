@@ -214,3 +214,54 @@ fn me_is_you_unless_someone_is_named_me() {
         assert_eq!(api_query(&m, "from:me"), "from:<@U5>");
     }
 }
+
+/// A loaded tab with another page to ask for.
+fn more(m: &mut Model) {
+    let state = &mut m.search.as_mut().unwrap().messages.state;
+    state.status = SearchStatus::Done;
+    state.has_more = true;
+    state.page = 1;
+}
+
+#[test]
+fn an_unresolved_name_stays_unresolved_until_a_refine() {
+    let mut m = model(&[9, 3], &[], &[]);
+    let q = "x from:@Sam";
+    let first = sent(begin(&mut m, q, SearchTab::Messages, 1));
+    assert_eq!(first, "from:@Sam x");
+    more(&mut m);
+    for u in [
+        person("U9", "sam.n", "Sam", "Sam Nine"),
+        person("U3", "sam.t", "Sam", "Sam Three"),
+    ] {
+        m.users.insert(u.id.clone(), u);
+    }
+    assert_eq!(sent(begin(&mut m, q, SearchTab::Messages, 2)), first);
+    assert_eq!(sent(press(&mut m, SearchTab::Files)), first);
+    // Pressed again before the page showed it: nothing starts over.
+    assert!(press(&mut m, SearchTab::Files).is_none());
+    let chips = m.view(chrono_tz::UTC).search.expect("open").chips;
+    let from = chips.iter().find(|c| c.kind == FilterKind::From);
+    assert_eq!(from.and_then(|c| c.value.as_deref()), Some("Sam"));
+    let (found, _) = picked(&mut m, "");
+    assert!(found.options.iter().all(|o| !o.checked));
+    assert_eq!(
+        sent(refine::begin(&mut m, q, SearchSort::Newest)),
+        "from:<@U3> x"
+    );
+}
+
+#[test]
+fn a_submitted_query_starts_with_no_pins() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], &[sam], &[]);
+    begin(&mut m, "x from:@Sam", SearchTab::Messages, 1);
+    let other = person("U3", "sam.t", "Sam", "Sam Three");
+    m.users.insert(other.id.clone(), other);
+    // What the completion writes for U3.
+    let name = m.users.search_name("U3", m.display.names).expect("loaded");
+    for q in [format!("y from:@{name}"), format!("x from:@{name}")] {
+        let got = sent(begin(&mut m, &q, SearchTab::Messages, 1));
+        assert!(got.starts_with("from:<@U3> "), "{q}: {got}");
+    }
+}
