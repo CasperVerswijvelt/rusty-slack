@@ -4,7 +4,7 @@
 //! answers onto Rune's field. Lists keep their keys in Rune itself: Enter continues an item and,
 //! on an empty one, leaves the list; Tab and Shift+Tab indent and outdent.
 
-use super::{State, format_strip::Field, keys};
+use super::{State, format_strip::Field, keys, richtext_edit::holds_block_pill};
 use rune::{Block, ClipboardContent, InputCause, KeyEvent, Mark, Tx};
 use slack_core::shortcuts::{Held, Key as K};
 use slack_core::{Style, fence_trigger, markdown_trigger, pasted_url, quote_trigger};
@@ -99,7 +99,11 @@ impl State {
             });
             return;
         }
-        if edit.active_block() == Block::Paragraph && fence_trigger(before) {
+        // As the Code block button: not over an element a code line cannot keep.
+        if edit.active_block() == Block::Paragraph
+            && fence_trigger(before)
+            && !holds_block_pill(edit)
+        {
             // One undo step, back to the three backticks.
             edit.undo_group(|e| {
                 e.set_block(Block::Code);

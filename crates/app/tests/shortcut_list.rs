@@ -3,6 +3,7 @@
 mod support;
 use rune::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::State;
+use slack_core::shortcuts::{self, Action, BoxAction, Platform};
 use support::{click, demo_runtime_keys, focused_key, has_key, has_text, press, settle, type_text};
 
 const LIST: &str = "shortcuts";
@@ -182,4 +183,19 @@ fn the_workspace_menu_opens_the_list() {
     assert!(!has_key(&rt, "workspace-menu"));
     assert!(has_key(&rt, LIST));
     assert_eq!(focused_key(&rt).as_deref(), Some(FIND));
+}
+
+#[test]
+fn a_filtered_list_still_says_the_keys_need_a_focused_message() {
+    let mut rt = demo_runtime_keys();
+    slash(&mut rt);
+    type_text(&mut rt, "edit your message");
+    settle(&mut rt);
+    assert_eq!(rows(&rt).len(), 1, "{:?}", rows(&rt));
+    assert!(has_text(&rt, "With a message focused"));
+    let key = shortcuts::label(Platform::here(), Action::Box(BoxAction::FocusNewest));
+    assert!(has_text(
+        &rt,
+        &format!("To focus one, press {key} in an empty message box")
+    ));
 }

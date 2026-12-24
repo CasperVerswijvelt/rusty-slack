@@ -79,6 +79,8 @@ pub struct Chord {
     pub shift: Held,
     pub logo: Held,
     pub key: Key,
+    /// False for the form a layout types the same key as: accepted, never listed.
+    pub listed: bool,
 }
 
 impl Chord {
@@ -98,7 +100,14 @@ impl Chord {
             shift: Held::from(shift),
             logo: Held::from(logo),
             key,
+            listed: true,
         }
+    }
+
+    /// See `listed`.
+    const fn layout(mut self) -> Self {
+        self.listed = false;
+        self
     }
 
     const fn bare(key: Key) -> Self {
@@ -341,14 +350,17 @@ pub enum Group {
     Basics,
     Conversations,
     Messages,
+    /// The plain keys of a focused message.
+    Focused,
     Formatting,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [
+    pub const ALL: [Group; 5] = [
         Group::Basics,
         Group::Conversations,
         Group::Messages,
+        Group::Focused,
         Group::Formatting,
     ];
 
@@ -357,6 +369,7 @@ impl Group {
             Group::Basics => "Basics",
             Group::Conversations => "Conversations",
             Group::Messages => "Messages",
+            Group::Focused => "With a message focused",
             Group::Formatting => "Formatting",
         }
     }
@@ -375,7 +388,7 @@ pub struct Binding {
     pub scope: Scope,
     pub group: Group,
     pub label: &'static str,
-    /// The first is shown, all are accepted.
+    /// All are accepted; the list shows the `listed` ones, menus the first.
     pub mac: &'static [Chord],
     pub other: &'static [Chord],
     pub by: By,
@@ -426,13 +439,15 @@ pub fn send_keycaps(platform: Platform, enter: EnterKey) -> Vec<String> {
 #[derive(Debug)]
 pub struct Section {
     pub title: &'static str,
+    /// What to do before the section's keys work.
+    pub note: Option<String>,
     pub rows: Vec<Row>,
 }
 
 #[derive(Debug)]
 pub struct Row {
     pub label: String,
-    /// One label per chord shown.
+    /// One label per chord shown, of every binding with this label in the section.
     pub keys: Vec<String>,
 }
 
@@ -452,32 +467,47 @@ fn shown(platform: Platform, enter: EnterKey, b: &Binding) -> Option<Vec<String>
             EnterKey::Sends => vec![of(new_line)],
             EnterKey::NewLine => vec![of(plain), of(new_line)],
         },
-        a => vec![of(a)],
+        _ => (b.chords(platform).iter())
+            .filter(|c| c.listed)
+            .map(|c| c.label(platform))
+            .collect(),
     })
+}
+
+/// The rows of `group`; bindings with one label share a row.
+fn group_rows(platform: Platform, enter: EnterKey, group: Group) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for b in BINDINGS.iter().filter(|b| b.group == group) {
+        let Some(keys) = shown(platform, enter, b) else {
+            continue;
+        };
+        match rows.iter_mut().find(|r| r.label == b.label) {
+            Some(row) => row.keys.extend(keys),
+            None => rows.push(Row {
+                label: b.label.to_string(),
+                keys,
+            }),
+        }
+    }
+    rows
 }
 
 /// The list of shortcuts, narrowed to rows whose label or key name holds `query`.
 pub fn sections(platform: Platform, enter: EnterKey, query: &str) -> Vec<Section> {
     let query = query.trim().to_lowercase();
+    let holds = |s: &String| s.to_lowercase().contains(&query);
     Group::ALL
         .iter()
         .filter_map(|&group| {
-            let rows: Vec<Row> = BINDINGS
-                .iter()
-                .filter(|b| b.group == group)
-                .filter_map(|b| {
-                    let keys = shown(platform, enter, b)?;
-                    let found = std::iter::once(b.label)
-                        .chain(keys.iter().map(String::as_str))
-                        .any(|s| s.to_lowercase().contains(&query));
-                    found.then(|| Row {
-                        label: b.label.to_string(),
-                        keys,
-                    })
-                })
-                .collect();
+            let mut rows = group_rows(platform, enter, group);
+            rows.retain(|r| holds(&r.label) || r.keys.iter().any(holds));
+            let note = (group == Group::Focused).then(|| {
+                let key = label(platform, Action::Box(BoxAction::FocusNewest));
+                format!("To focus one, press {key} in an empty message box")
+            });
             (!rows.is_empty()).then_some(Section {
                 title: group.title(),
+                note,
                 rows,
             })
         })

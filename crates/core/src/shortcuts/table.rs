@@ -56,7 +56,7 @@ macro_rules! message {
             Action::Message(MessageAction::$action),
             Message,
             App,
-            Messages,
+            Focused,
             $label,
             &[$(Chord::bare($key)),+],
             &[$(Chord::bare($key)),+]
@@ -170,8 +170,14 @@ pub static BINDINGS: &[Binding] = &[
         Basics,
         "Keyboard shortcuts",
         // Some layouts need Shift for the slash.
-        &[C::cmd(Ch('/')).any_shift(), C::cmd(Ch('?')).any_shift()],
-        &[C::win(Ch('/')).any_shift(), C::win(Ch('?')).any_shift()]
+        &[
+            C::cmd(Ch('/')).any_shift(),
+            C::cmd(Ch('?')).any_shift().layout()
+        ],
+        &[
+            C::win(Ch('/')).any_shift(),
+            C::win(Ch('?')).any_shift().layout()
+        ]
     ),
     window!(
         Preferences,
@@ -197,7 +203,7 @@ pub static BINDINGS: &[Binding] = &[
     window!(
         HideRightPane,
         Basics,
-        "Close the right pane",
+        "Close the thread",
         &[C::cmd(Ch('.'))],
         &[C::win(Ch('.'))]
     ),
@@ -205,8 +211,14 @@ pub static BINDINGS: &[Binding] = &[
         ZoomIn,
         Basics,
         "Zoom in",
-        &[C::cmd(Ch('=')).any_shift(), C::cmd(Ch('+')).any_shift()],
-        &[C::win(Ch('=')).any_shift(), C::win(Ch('+')).any_shift()]
+        &[
+            C::cmd(Ch('=')).any_shift(),
+            C::cmd(Ch('+')).any_shift().layout()
+        ],
+        &[
+            C::win(Ch('=')).any_shift(),
+            C::win(Ch('+')).any_shift().layout()
+        ]
     ),
     window!(
         ZoomOut,
@@ -255,12 +267,26 @@ pub static BINDINGS: &[Binding] = &[
     window!(
         Home,
         Conversations,
-        "Home",
+        "Open Home",
         &[mac_ctrl(Ch('1'))],
         &[alt_digit(Ch('1'))]
     ),
-    rail!(Dms, '2', "DMs in the rail"),
-    rail!(Activity, '3', "Activity in the rail"),
+    window!(
+        Dms,
+        Conversations,
+        "Direct messages",
+        &[C::cmd(Ch('k')).shift()],
+        &[C::win(Ch('k')).shift()]
+    ),
+    rail!(Dms, '2', "Direct messages"),
+    window!(
+        Activity,
+        Conversations,
+        "Activity",
+        &[C::cmd(Ch('m')).shift()],
+        &[C::win(Ch('m')).shift()]
+    ),
+    rail!(Activity, '3', "Activity"),
     rail!(Later, '4', "Later in the rail"),
     rail!(Files, '5', "Files in the rail"),
     window!(
@@ -280,7 +306,7 @@ pub static BINDINGS: &[Binding] = &[
     window!(
         More,
         Conversations,
-        "More",
+        "Open the More menu",
         &[mac_ctrl(Ch('0'))],
         &[alt_digit(Ch('0'))]
     ),
@@ -297,20 +323,6 @@ pub static BINDINGS: &[Binding] = &[
         "Threads",
         &[C::cmd(Ch('t')).shift()],
         &[C::win(Ch('t')).shift()]
-    ),
-    window!(
-        Dms,
-        Conversations,
-        "Direct messages",
-        &[C::cmd(Ch('k')).shift()],
-        &[C::win(Ch('k')).shift()]
-    ),
-    window!(
-        Activity,
-        Conversations,
-        "Activity",
-        &[C::cmd(Ch('m')).shift()],
-        &[C::win(Ch('m')).shift()]
     ),
     window!(
         NewMessage,
@@ -417,16 +429,16 @@ pub static BINDINGS: &[Binding] = &[
         "React to the focused or newest message",
         &[
             C::cmd(Ch('\\')).shift(),
-            C::cmd(Ch('|')).any_shift(),
-            C::cmd(Ch('`')).shift(),
-            C::cmd(Ch('~')).any_shift(),
-            C::cmd(Ch('#')).any_shift()
+            C::cmd(Ch('|')).any_shift().layout(),
+            C::cmd(Ch('`')).shift().layout(),
+            C::cmd(Ch('~')).any_shift().layout(),
+            C::cmd(Ch('#')).any_shift().layout()
         ],
         &[
             C::win(Ch('\\')).shift(),
-            C::win(Ch('|')).any_shift(),
-            C::win(Ch('`')).shift(),
-            C::win(Ch('~')).any_shift()
+            C::win(Ch('|')).any_shift().layout(),
+            C::win(Ch('`')).shift().layout(),
+            C::win(Ch('~')).any_shift().layout()
         ]
     ),
     // The keys of these two rows follow the Return setting: see `sections`.
@@ -514,9 +526,19 @@ pub static BINDINGS: &[Binding] = &[
     format_key!(Strike, "Strikethrough", C::format('x')),
     format_key!(Link, "Link", C::format('u')),
     // Shifted digits arrive as the digit or as the symbol on its key.
-    format_key!(Ordered, "Numbered list", C::format('7'), C::format('&')),
-    format_key!(Bullet, "Bulleted list", C::format('8'), C::format('*')),
-    format_key!(Quote, "Quote", C::format('9'), C::format('(')),
+    format_key!(
+        Ordered,
+        "Numbered list",
+        C::format('7'),
+        C::format('&').layout()
+    ),
+    format_key!(
+        Bullet,
+        "Bulleted list",
+        C::format('8'),
+        C::format('*').layout()
+    ),
+    format_key!(Quote, "Quote", C::format('9'), C::format('(').layout()),
     format_key!(Code, "Code", C::format('c')),
     format_key!(CodeBlock, "Code block", C::format('c').alt()),
     format_key!(Markdown, "Apply markdown formatting", C::format('f')),

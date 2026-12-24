@@ -391,8 +391,9 @@ fn every_binding_is_listed_once() {
             .iter()
             .map(|s| s.rows.len())
             .sum();
-        // The two Return bindings share the send row with Cmd+Return.
-        assert_eq!(rows, BINDINGS.len() - 1);
+        // The two Return bindings share the send row with Cmd+Return, and the rail's DMs and
+        // Activity share their rows with the chords of the same views.
+        assert_eq!(rows, BINDINGS.len() - 3);
     }
 }
 
@@ -410,4 +411,94 @@ fn a_query_matches_label_or_key_name_in_any_case() {
     assert_eq!(found(Platform::Mac, "\u{21e7}\u{2318}x"), ["Strikethrough"]);
     assert!(found(Platform::Other, "no such thing").is_empty());
     assert!(sections(Platform::Other, EnterKey::Sends, "no such thing").is_empty());
+}
+
+#[test]
+fn keys_of_a_focused_message_have_their_own_section_saying_how_to_focus_one() {
+    for (p, up) in [
+        (Platform::Mac, "\u{21e7}\u{2191}"),
+        (Platform::Other, "Shift+Up"),
+    ] {
+        for q in ["", "edit"] {
+            let all = sections(p, EnterKey::Sends, q);
+            let s = all
+                .iter()
+                .find(|s| s.title == "With a message focused")
+                .unwrap_or_else(|| panic!("no section for {q:?}"));
+            let note = format!("To focus one, press {up} in an empty message box");
+            assert_eq!(s.note.as_deref(), Some(note.as_str()));
+            assert!(s.rows.iter().any(|r| r.label == "Edit your message"));
+            assert!(
+                all.iter()
+                    .filter(|o| o.title != s.title)
+                    .all(|o| o.note.is_none())
+            );
+        }
+    }
+    let focused = sections(Platform::Other, EnterKey::Sends, "")
+        .into_iter()
+        .find(|s| s.title == "With a message focused")
+        .unwrap();
+    let message = BINDINGS
+        .iter()
+        .filter(|b| b.scope == Scope::Message)
+        .count();
+    assert_eq!(focused.rows.len(), message);
+}
+
+#[test]
+fn alternates_are_listed_and_layout_forms_are_not() {
+    let (mac, other) = (Platform::Mac, Platform::Other);
+    let on = |p, label| row(p, EnterKey::Sends, label);
+    assert_eq!(on(other, "Open the thread"), ["T", "Right"]);
+    assert_eq!(on(other, "Delete your message"), ["Backspace", "Delete"]);
+    assert_eq!(
+        on(other, "Edit your last message (empty box)"),
+        ["Up", "Ctrl+Up"]
+    );
+    assert_eq!(
+        on(mac, "Edit your last message (empty box)"),
+        ["\u{2191}", "\u{2318}\u{2191}"]
+    );
+    assert_eq!(on(other, "Back in history"), ["Ctrl+[", "Alt+Left"]);
+    assert_eq!(on(other, "Forward in history"), ["Ctrl+]", "Alt+Right"]);
+    assert_eq!(on(mac, "Back in history"), ["\u{2318}["]);
+    for p in PLATFORMS {
+        for (label, keys) in [
+            ("React to the focused or newest message", 1),
+            ("Keyboard shortcuts", 1),
+            ("Zoom in", 1),
+            ("Numbered list", 1),
+            ("Bulleted list", 1),
+            ("Quote", 1),
+        ] {
+            assert_eq!(on(p, label).len(), keys, "{p:?} {label}");
+        }
+    }
+    let found = |q: &str| -> Vec<String> {
+        sections(other, EnterKey::Sends, q)
+            .into_iter()
+            .flat_map(|s| s.rows)
+            .map(|r| r.label)
+            .collect()
+    };
+    assert_eq!(found("alt+left"), ["Back in history"]);
+    assert_eq!(found("right"), ["Forward in history", "Open the thread"]);
+    for hidden in ["|", "`", "#", "~", "&", "*", "("] {
+        let hits = found(hidden);
+        assert!(
+            hits.iter().all(|l| l.contains(hidden)),
+            "{hidden}: {hits:?}"
+        );
+    }
+}
+
+#[test]
+fn one_row_per_view_with_both_chords() {
+    let on = |label| row(Platform::Other, EnterKey::Sends, label);
+    assert_eq!(on("Direct messages"), ["Ctrl+Shift+K", "Alt+2"]);
+    assert_eq!(on("Activity"), ["Ctrl+Shift+M", "Alt+3"]);
+    assert_eq!(on("Open Home"), ["Alt+1"]);
+    assert_eq!(on("Open the More menu"), ["Alt+0"]);
+    assert_eq!(on("Close the thread"), ["Ctrl+."]);
 }

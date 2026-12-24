@@ -25,6 +25,7 @@ const ROW_H: f32 = 32.0;
 const FONT: f32 = 14.0;
 const HEADING_FONT: f32 = 13.0;
 const CAP_FONT: f32 = 12.5;
+const NOTE_FONT: f32 = 12.5;
 const CAP_H: f32 = z(22.0);
 /// What an arrow key scrolls.
 const STEP: f32 = 2.0 * ROW_H;
@@ -218,14 +219,22 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
 fn rows(sections: &[Section], t: &Theme) -> El {
     let mut all = col().key(ROWS_KEY).w_full().px(PAD).pb(PAD * 0.6);
     for section in sections {
-        all = all.child(
-            row().w_full().pt(z(16.0)).pb(z(4.0)).child(
-                text(section.title)
-                    .role("heading")
-                    .font(TextStyle::new(HEADING_FONT, 900.0))
-                    .color(t.text_secondary),
-            ),
+        let mut head = col().w_full().pt(z(16.0)).pb(z(4.0)).gap(z(2.0)).child(
+            text(section.title)
+                .role("heading")
+                .font(TextStyle::new(HEADING_FONT, 900.0))
+                .color(t.text_secondary),
         );
+        if let Some(note) = &section.note {
+            head = head.child(
+                text(note.clone())
+                    .font(TextStyle::new(NOTE_FONT, 400.0))
+                    .color(t.text_tertiary)
+                    .wrap()
+                    .w_full(),
+            );
+        }
+        all = all.child(head);
         all = all.children(section.rows.iter().map(|r| line(section.title, r, t)));
     }
     all

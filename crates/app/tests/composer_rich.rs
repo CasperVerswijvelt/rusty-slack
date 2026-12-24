@@ -625,6 +625,26 @@ fn quote_marker_typed_over_a_selection_converts() {
     );
 }
 
+/// As the Code block button: a line holding an element a code line cannot keep stays as it is.
+#[test]
+fn typed_fence_leaves_a_line_with_an_unsupported_pill() {
+    let date = Inline::Other(serde_json::json!({"type": "date"}));
+    let doc = Doc {
+        blocks: vec![para(vec![date.clone()])],
+    };
+    let mut rt = launch(state_with_own(&doc), true);
+    press(&mut rt, Key::Up, Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Left, Mods::NONE);
+    for _ in 0..3 {
+        type_text(&mut rt, "`");
+    }
+    assert_eq!(
+        rt.state.edit_field_doc().unwrap().blocks,
+        vec![para(vec![text("```", Style::default()), date])]
+    );
+}
+
 #[test]
 fn pasted_quote_marker_stays() {
     let mut rt = demo_runtime();

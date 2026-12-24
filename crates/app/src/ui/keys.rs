@@ -241,13 +241,17 @@ impl State {
         true
     }
 
-    /// Cmd+Shift+S. False when something else is open over the window.
-    fn toggle_workspace_menu(&mut self) -> bool {
+    /// Cmd+Shift+S. The search menu gives way to it; false when something else is open over
+    /// the window.
+    fn toggle_workspace_menu(&mut self, tx: &mut Tx) -> bool {
         if !self.ws_menu {
             if self.shows_signin() || self.overlay_open() {
                 return false;
             }
             self.msg_focus = None;
+            if self.search_menu_open() {
+                self.close_menu(tx);
+            }
         }
         self.ws_menu = !self.ws_menu;
         true
@@ -258,32 +262,6 @@ impl State {
         let to = RailTab::of(self.view_kind(), self.side_kind()).step(forward);
         unless_modal(self, |s| s.open_view(to.view()))
     }
-}
-
-/// The primary shortcut modifier held with no Alt, as the table's chords take it.
-#[cfg(test)]
-fn primary_on(m: rune::Mods, mac: bool) -> bool {
-    let ev = KeyEvent {
-        key: Key::Command('n'),
-        mods: m,
-    };
-    let found = chord(&ev).and_then(|c| shortcuts::find(platform(mac), Scope::Window, c));
-    found == Some(Action::Window(WindowAction::NewMessage))
-}
-
-/// The Home (`'1'`) and More (`'0'`) keys of the table.
-#[cfg(test)]
-fn home_more_key(ev: &KeyEvent, mac: bool) -> Option<char> {
-    match shortcuts::find(platform(mac), Scope::Window, chord(ev)?)? {
-        Action::Window(WindowAction::Home) => Some('1'),
-        Action::Window(WindowAction::More) => Some('0'),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-fn platform(mac: bool) -> Platform {
-    if mac { Platform::Mac } else { Platform::Other }
 }
 
 /// Cmd+. closes the thread pane.
@@ -361,7 +339,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // `hide_right_sidebar` ran first and had nothing to close.
         W::HideRightPane => false,
         W::Shortcuts => s.toggle_shortcuts(tx),
-        W::WorkspaceMenu => s.toggle_workspace_menu(),
+        W::WorkspaceMenu => s.toggle_workspace_menu(tx),
         W::React => s.react_key(tx),
         W::Tab(tab) => unless_modal(s, |s| s.open_view(tab.view())),
         W::PreviousTab => s.step_rail_tab(false),
@@ -420,6 +398,29 @@ mod tests {
         logo: true,
         ..Mods::NONE
     };
+
+    /// The primary shortcut modifier held with no Alt, as the table's chords take it.
+    fn primary_on(m: rune::Mods, mac: bool) -> bool {
+        let ev = KeyEvent {
+            key: Key::Command('n'),
+            mods: m,
+        };
+        let found = chord(&ev).and_then(|c| shortcuts::find(platform(mac), Scope::Window, c));
+        found == Some(Action::Window(WindowAction::NewMessage))
+    }
+
+    /// The Home (`'1'`) and More (`'0'`) keys of the table.
+    fn home_more_key(ev: &KeyEvent, mac: bool) -> Option<char> {
+        match shortcuts::find(platform(mac), Scope::Window, chord(ev)?)? {
+            Action::Window(WindowAction::Home) => Some('1'),
+            Action::Window(WindowAction::More) => Some('0'),
+            _ => None,
+        }
+    }
+
+    fn platform(mac: bool) -> Platform {
+        if mac { Platform::Mac } else { Platform::Other }
+    }
 
     #[test]
     fn ctrl_is_the_primary_modifier_off_macos() {
