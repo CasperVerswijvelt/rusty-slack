@@ -56,7 +56,7 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
 
 ### People
 
-Click a person's name or photo for their profile card, and "View full profile" for the rest: how to reach them, their local time and the workspace's own fields. Edit your own full name, display name, title and phone there; custom fields are changed in Slack. Cmd+Shift+E, or People in the sidebar, lists the people you have come across and the user groups, and finds anyone in the workspace. A group mention opens the group and its members. Before you mention someone who is not in the channel, it offers to invite them (in channels of up to 500 people).
+Click a person's name or photo for their profile card, and "View full profile" for the rest, in the pane on the right: how to reach them, their local time and the workspace's own fields. Edit your own full name, display name, title and phone there; custom fields are changed in Slack. Cmd+Shift+E, or People in the sidebar, lists the people you have come across and the user groups, and finds anyone in the workspace. A group mention opens the group and its members. Before you mention someone who is not in the channel, it offers to invite them (in channels of up to 500 people).
 
 ### Pictures, GIFs and files
 

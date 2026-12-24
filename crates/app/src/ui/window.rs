@@ -108,6 +108,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.window_title = title;
     }
     s.apply_edit_reveal(tx);
+    s.refocus_profile_edit(tx);
     let clip_moved = s.clip_poll(clock, tx);
     // A pane edge let go of: its width is saved, and the other pane fits beside it.
     let refit = s.save_widths(false) && s.layout_swapped();
@@ -182,7 +183,12 @@ fn main_window(
     size: Option<(f32, f32)>,
 ) -> El {
     let kit = Kit::neutral(dark);
-    let full = s.thread_full();
+    let full = s.pane_full();
+    let side_label = if side_pane::profile_shown(s).is_some() {
+        "Profile"
+    } else {
+        "Thread"
+    };
     let pane = new_message::pane(s, t)
         .or_else(|| search_results::pane(s, t))
         .or_else(|| views::pane(s, t))
@@ -207,11 +213,11 @@ fn main_window(
         .fill(t.pane_bg);
     let label = if full {
         main = main.child(pane.hidden(true)).child(
-            switcher::fade_through("thread-main", thread::view(s, t))
+            switcher::fade_through("thread-main", side_pane::view(s, t))
                 .w_full()
                 .h_full(),
         );
-        "Thread".to_string()
+        side_label.to_string()
     } else {
         main = main.child(pane);
         label
@@ -230,7 +236,7 @@ fn main_window(
             .inspector(
                 &s.thread_pane,
                 |s: &mut State| &mut s.thread_pane,
-                edge_rule(thread::view(s, t), Edge::Left, t),
+                edge_rule(side_pane::view(s, t), Edge::Left, t),
             )
             .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w));
     }
@@ -239,7 +245,7 @@ fn main_window(
         .grip_tab_stop(true)
         // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
         // makes them the F6 stops for the sidebar and the thread.
-        .region_labels("Channels and direct messages", "Thread")
+        .region_labels("Channels and direct messages", side_label)
         .main_min_width(s.split_main_min())
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())
@@ -279,10 +285,11 @@ fn main_window(
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        // Whatever has focus, Cmd+. closes the thread pane and the global keys work. A running
+        // Whatever has focus, Cmd+. closes the right pane and the global keys work. A running
         // recording takes Esc before what Esc does otherwise.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             s.esc_stops_recording(ev, tx)
+                || s.esc_closes_profile(ev)
                 || hide_right_sidebar(s, ev)
                 || s.view_key(ev, tx)
                 || global_keys(s, ev, tx)
@@ -322,7 +329,7 @@ fn main_window(
         );
     root(
         window,
-        profile::full_view(s, t)
+        profile::edit_dialog(s, t)
             .into_iter()
             .chain(status_modal::view(s, t))
             .chain(schedule_modal::view(s, t))

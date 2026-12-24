@@ -517,7 +517,7 @@ fn every_layer_over_the_window_is_judged() {
         "status_modal::view",
         "schedule_modal::view",
         "forward::view",
-        "profile::full_view",
+        "profile::edit_dialog",
         "details::view",
         "group::view",
         "add_people::view",

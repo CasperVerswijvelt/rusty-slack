@@ -68,7 +68,7 @@ impl State {
     /// The composer key `pane` attaches to, `None` when it has no composer to take files (no
     /// conversation, or a thread covers it). The New message pane covers the channel's.
     fn upload_key(&self, pane: Pane) -> Option<String> {
-        if pane == Pane::Channel && self.thread_full() {
+        if pane == Pane::Channel && self.pane_full() {
             return None;
         }
         if pane == Pane::Channel && self.new_msg.is_some() {

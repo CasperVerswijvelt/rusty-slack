@@ -128,13 +128,19 @@ impl Model {
     pub(crate) fn deselect(&mut self) {
         self.selected = None;
         self.open_mark = None;
-        // Another conversation closes the thread pane (D38), none does too.
-        self.thread = None;
+        // Another conversation closes the right pane (D38), none does too.
+        self.close_right_pane();
         self.messages.clear();
         self.divider_cursor = None;
         self.missed = None;
         self.older = Older::default();
         self.window = Window::default();
+    }
+
+    /// The right pane, a thread or a full profile, closes.
+    pub(crate) fn close_right_pane(&mut self) {
+        self.thread = None;
+        self.full_profile.open = None;
     }
 
     /// Removes a conversation the user left; when open, nothing is selected any more.

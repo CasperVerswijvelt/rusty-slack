@@ -238,9 +238,7 @@ impl State {
         if query.is_empty() {
             return;
         }
-        if self.view.thread.is_some() {
-            self.command(Command::CloseThread);
-        }
+        self.close_right_pane();
         // Enter again on the open search searches again on the tab shown.
         let tab = self
             .view
@@ -269,7 +267,7 @@ impl State {
 
     /// The channel's messages and composer are on screen: nothing covers the main pane.
     fn channel_drawn(&self) -> bool {
-        !self.thread_full()
+        !self.pane_full()
             && self.new_msg.is_none()
             && self.view.search.is_none()
             && !self.view_shown()
@@ -291,7 +289,7 @@ impl State {
                     .is_some_and(|c| c.focused)
         };
         // A covering thread hides whatever the main pane holds.
-        let main = !self.thread_full();
+        let main = !self.pane_full();
         let new_msg = self.new_msg.as_ref();
         let scheduled = new_msg.is_none()
             && self.view.search.is_none()

@@ -1,5 +1,5 @@
 //! Profiles: the clickable author name and avatar that open the card, the status emoji next to
-//! names (D11), and what the card (`card`) and the full profile dialog (`full`) both draw.
+//! names (D11), and what the card (`card`) and the full profile pane (`full`) both draw.
 
 mod card;
 mod edit;
@@ -7,7 +7,7 @@ mod full;
 
 pub(super) use card::popover;
 pub(super) use edit::ProfileEditUi;
-pub(super) use full::view as full_view;
+pub(super) use full::{edit_dialog, pane};
 
 use super::{
     Pane, State,

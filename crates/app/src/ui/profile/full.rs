@@ -1,19 +1,19 @@
-//! The full profile dialog: a person's photo and head, contact information and "About me".
-//! Core owns what is open (`ViewState.full_profile`); this draws it.
+//! The full profile: a person's photo and head, contact information and "About me", in the
+//! right pane, and the dialog that edits your own. Core owns what is open
+//! (`ViewState.full_profile`); this draws it.
 
 use super::{edit, facts, photo};
 use crate::ui::{
-    State, avatar, bounds,
+    State, avatar,
     clickable::clickable,
     details::person_row,
-    edit_flow::Return,
     icons,
     menu::{Anchor, Item, Menu},
-    modal,
-    switcher::fade_through,
+    modal, side_pane,
+    switcher::{fade_through, fade_through_pane},
     theme::*,
 };
-use rune::{Color, El, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::Placement;
 use slack_core::{AboutGroup, Command, FieldView, FullProfileView, Loadable, initial};
 
@@ -29,14 +29,12 @@ const GLYPH: f32 = 16.0;
 const MORE_KEY: &str = "full-profile-more";
 
 impl State {
-    /// Opens the full profile of `user_id`, in place of the card or the details.
+    /// Opens the full profile of `user_id` in the right pane, in place of the card, the details
+    /// or the thread.
     pub(crate) fn open_full_profile(&mut self, user_id: &str, tx: &mut Tx) {
         if self.view.full_profile.is_none() {
             // The details close for it: the focus goes where theirs would have.
-            self.full_profile_back = match self.view.details {
-                Some(_) => Some(self.details_back),
-                None => self.begin_modal_unless(false),
-            };
+            self.details_closing |= self.view.details.is_some();
             self.list_opened = tx.clock();
         }
         self.command(Command::OpenFullProfile {
@@ -44,43 +42,16 @@ impl State {
         });
     }
 
-    fn close_full_profile(&mut self) {
-        self.command(Command::CloseFullProfile);
-    }
-
-    /// A press outside: a changed edit form stays.
-    fn dismiss_full_profile(&mut self) {
+    /// A press outside the edit dialog: a changed form stays.
+    fn dismiss_profile_edit(&mut self) {
         if !self.profile_edit_changed() {
-            self.close_full_profile();
+            self.leave_profile_edit();
         }
     }
 
-    /// The focus goes back once core has closed the dialog, which holds it until then.
-    pub(crate) fn track_full_profile(&mut self) {
-        self.track_profile_edit();
-        if self.view.full_profile.is_none()
-            && let Some(to) = self.full_profile_back.take()
-        {
-            self.restore_focus(to);
-        }
-    }
-
-    /// What the dialog's body shows: a change fades through.
+    /// What the pane's body shows: a change fades through.
     pub(crate) fn full_profile_body_id(&self) -> Option<&'static str> {
-        if self.profile_edit_shown().is_some() {
-            return Some("full-profile-edit-form");
-        }
         self.view.full_profile.as_ref().map(body_id)
-    }
-
-    fn set_status_from_profile(&mut self, tx: &mut Tx) {
-        let back = self
-            .full_profile_back
-            .take()
-            .unwrap_or(Return::Composer(crate::ui::Pane::Channel));
-        self.close_full_profile();
-        // The dialog is still in the view: the status dialog takes over from it.
-        self.show_status_modal_from(back, tx);
     }
 }
 
@@ -92,50 +63,68 @@ fn body_id(p: &FullProfileView) -> &'static str {
     }
 }
 
-/// The dialog and its scrim, while core has a full profile open.
-pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
+/// The profile as the right pane draws it: the header, then everything else, scrolling.
+pub(crate) fn pane(s: &State, p: &FullProfileView, t: &Theme) -> El {
+    let content = col()
+        .w_full()
+        .gap(z(16.0))
+        .px(MODAL_PAD_X)
+        .py(MODAL_PAD_X)
+        .child(head(s, p, t))
+        .child(fade_through(body_id(p), body(s, p, t)).w_full());
+    let scroll = col()
+        .w_full()
+        .h_full()
+        .scroll(ScrollSpec::default())
+        .child(content);
+    let [bar, rule] = side_pane::header(
+        "profile",
+        "Profile",
+        None,
+        "full-profile-close",
+        "Close profile",
+        |s: &mut State| {
+            s.close_full_profile();
+        },
+        t,
+    );
+    col()
+        .key("profile-pane")
+        .label(p.name.clone())
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        .child(bar)
+        .child(rule)
+        .child(
+            // Another person fades through, scrolled to the top.
+            fade_through_pane(format!("full-profile-person-{}", p.user_id), scroll)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0),
+        )
+}
+
+/// The edit form's dialog, over the pane with your profile.
+pub(crate) fn edit_dialog(s: &State, t: &Theme) -> Option<El> {
+    let e = s.profile_edit_shown()?;
     let p = s.view.full_profile.as_ref()?;
-    let editing = s.profile_edit_shown();
-    let words = if editing.is_some() {
-        "Edit profile"
-    } else {
-        "Profile"
-    };
     let title = row()
         .w_full()
         .center_y()
-        .child(fade_through(
-            format!("full-profile-title-{words}"),
-            text(words)
+        .child(
+            text("Edit profile")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
-        ))
+        )
         .child(spacer())
         .child(modal::glyph_button(
-            "full-profile-close",
+            "full-profile-edit-close",
             "Close",
             &icons::CLOSE,
             t,
-            State::close_full_profile,
+            State::leave_profile_edit,
         ));
-    let (id, content) = match editing {
-        Some(e) => (
-            format!("full-profile-edit-{}", p.user_id),
-            edit::body(s, e, t),
-        ),
-        None => {
-            let content = col()
-                .w_full()
-                .gap(z(16.0))
-                .child(head(s, p, t))
-                .child(fade_through(body_id(p), body(s, p, t)).w_full());
-            // Another person fades through, scrolled to the top.
-            (
-                format!("full-profile-person-{}", p.user_id),
-                bounds::scrolling(content),
-            )
-        }
-    };
     Some(modal::scrim_gliding(
         modal::Frame {
             key: "full-profile-dialog".into(),
@@ -147,14 +136,8 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
             shadow: true,
         },
         t,
-        [
-            title,
-            fade_through(id, content.w_full())
-                .w_full()
-                .shrink()
-                .min_h(0.0),
-        ],
-        State::dismiss_full_profile,
+        [title, edit::body(s, e, t).w_full().shrink().min_h(0.0)],
+        State::dismiss_profile_edit,
     ))
 }
 
@@ -231,7 +214,7 @@ fn buttons(s: &State, p: &FullProfileView, t: &Theme) -> El {
             modal::Kind::Outline,
             modal::MEDIUM,
             t,
-            State::set_status_from_profile,
+            State::open_status_modal,
         )
     } else {
         let user = p.user_id.clone();

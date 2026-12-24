@@ -20,16 +20,24 @@ pub(super) fn fade_through_slot(content: Option<(String, El)>) -> El {
     let Some((id, content)) = content else {
         return slot;
     };
-    slot.child(
-        content
-            .key(id)
-            .transition(Transition::opacity())
-            .transition_opacity_motion(
-                Motion::fade(HALF, Duration::ZERO),
-                Motion::fade(HALF, Duration::ZERO),
-            )
-            .enter_delay(Motion::fade_of(HALF).as_secs_f32()),
-    )
+    slot.child(fading(id, content))
+}
+
+/// As [`fade_through`] for content that fills a pane: the pane's size is the slot's, so nothing
+/// eases it and a drag of the pane's edge follows the pointer.
+pub(super) fn fade_through_pane(id: impl Into<String>, content: El) -> El {
+    col().child(fading(id.into(), content))
+}
+
+fn fading(id: String, content: El) -> El {
+    content
+        .key(id)
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(HALF, Duration::ZERO),
+            Motion::fade(HALF, Duration::ZERO),
+        )
+        .enter_delay(Motion::fade_of(HALF).as_secs_f32())
 }
 
 /// Rows that fold shut beneath their header: laid out at an eased height and clipped to it, so

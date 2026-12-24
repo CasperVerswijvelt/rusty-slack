@@ -1,6 +1,6 @@
 //! The full profile's calls: reading a profile and the team's fields, and saving your own.
 //!
-//! [`crate::Command::OpenFullProfile`] closes the popover and the details, shows what is known
+//! [`crate::Command::OpenFullProfile`] closes the popover, the details and the thread, shows what is known
 //! and reads the profile again when it is older than [`FRESH`], changed since or failed. The
 //! team's fields are read once per run. Bots are shown from the user cache.
 
@@ -39,6 +39,10 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         let mut m = ctx.model.lock().unwrap();
         m.profile = None;
         m.details.open = None;
+        // It takes the thread's place, also that of one still on its way.
+        m.thread = None;
+        m.thread_seq += 1;
+        m.window.thread_highlight = None;
         let app = m.is_app(&id);
         let state = &mut m.full_profile;
         let failed = state

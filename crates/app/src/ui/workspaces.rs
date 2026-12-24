@@ -83,11 +83,8 @@ impl State {
         }
         self.tell_seen(None);
         self.stop_clip();
-        // The old workspace's full profile does not wait for the way back.
-        if self.view.full_profile.is_some() {
-            self.full_profile_back = None;
-            self.command(Command::CloseFullProfile);
-        }
+        // A save still out says how it went in the workspace switched to.
+        self.leave_sent_profile_edit();
         if self.view.group.is_some() {
             self.command(Command::CloseGroup);
         }
@@ -112,7 +109,7 @@ impl State {
         self.sync_focus();
         // Its panes mount as the window is now: nothing to swap.
         self.fit_panes();
-        self.layout_full = self.thread_full();
+        self.layout_full = self.pane_full();
         self.report_read();
         self.save_active_team();
         self.prefs_theme_moved();

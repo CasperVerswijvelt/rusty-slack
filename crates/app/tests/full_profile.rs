@@ -1,4 +1,4 @@
-//! The full profile dialog and the ways into it. Headless, on demo data: Barbara (UDEMO6)
+//! The full profile pane and the ways into it. Headless, on demo data: Barbara (UDEMO6)
 //! posts in #announcements and has a direct message (DDEMO3).
 
 mod support;
@@ -6,7 +6,9 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, FullProfileView, Loadable};
 use std::sync::Arc;
-use support::{count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, wait};
+use support::{
+    count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, type_text, wait,
+};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
 const HELP_DESK: &str = "CDEMOHLP";
@@ -37,7 +39,7 @@ fn loaded(rt: &mut Runtime<State>) {
         p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
     });
     settle(rt);
-    assert!(has_key(rt, "full-profile-dialog"));
+    assert!(has_key(rt, "profile-pane"));
 }
 
 fn closed(rt: &mut Runtime<State>) {
@@ -45,7 +47,7 @@ fn closed(rt: &mut Runtime<State>) {
         s.view_state().full_profile.is_none()
     });
     settle(rt);
-    assert!(!has_key(rt, "full-profile-dialog"));
+    assert!(!rt.state.right_pane_is_open());
 }
 
 /// Barbara's profile card from the header avatar of her DM, then its button.
@@ -260,16 +262,9 @@ fn a_deactivated_person_cannot_be_messaged() {
 }
 
 #[test]
-fn tab_stays_in_the_dialog_and_escape_closes_it() {
+fn escape_closes_the_profile_from_the_message_box_too() {
     let mut rt = open_from_dm();
-    for _ in 0..12 {
-        press(&mut rt, Key::Tab, Mods::NONE);
-        let key = focused_key(&rt).expect("a focus");
-        assert!(
-            key.starts_with("full-profile") || key.starts_with("member-"),
-            "{key}"
-        );
-    }
+    rt.click("composer-input");
     press(&mut rt, Key::Escape, Mods::NONE);
     closed(&mut rt);
 }
@@ -286,12 +281,13 @@ fn set_a_status_on_yourself_opens_the_status_dialog() {
     loaded(&mut rt);
     assert!(!has_key(&rt, "full-profile-message"));
     rt.click("full-profile-set-status");
-    closed(&mut rt);
+    settle(&mut rt);
     assert!(has_key(&rt, "status-modal"));
+    assert!(has_key(&rt, "profile-pane"));
 }
 
 #[test]
-fn a_switch_of_workspace_closes_the_profile() {
+fn a_switch_of_workspace_leaves_the_profile_as_it_does_a_thread() {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     let mut rt = support::launch(state, true);
@@ -309,5 +305,54 @@ fn a_switch_of_workspace_closes_the_profile() {
     rt.click("profile-full");
     loaded(&mut rt);
     rt.state.notification_clicked_in("TDEMO2", "", None);
-    assert_eq!(count(&rt, |c| matches!(c, Command::CloseFullProfile)), 1);
+    assert_eq!(count(&rt, |c| matches!(c, Command::CloseFullProfile)), 0);
+}
+
+/// From a name in a thread the profile takes the pane, the message box beside it stays usable,
+/// and the reply typed before is there when the thread comes back.
+#[test]
+fn a_profile_takes_the_threads_place_and_the_reply_draft_stays() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let root = rt.state.view_state().messages.iter();
+    let root = { root }.rfind(|m| m.author_id.is_some());
+    let root = root.expect("a message").ts.clone();
+    let thread = Command::OpenThread {
+        channel: ANNOUNCEMENTS.into(),
+        ts: root.clone(),
+    };
+    let open_thread = |rt: &mut Runtime<State>| {
+        rt.state.send(thread.clone());
+        wait(rt, "the thread", |s| s.view_state().thread.is_some());
+        settle(rt);
+    };
+    open_thread(&mut rt);
+    type_text(&mut rt, "half a reply");
+    assert_eq!(rt.state.thread_composer_text(), "half a reply");
+    rt.click(&format!("author-thread-{root}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    assert!(rt.state.view_state().thread.is_none());
+    assert!(!has_key(&rt, "thread-header"));
+    rt.click("composer-input");
+    type_text(&mut rt, "beside it");
+    assert!(has_text(&rt, "beside it"));
+    assert!(has_key(&rt, "profile-pane"));
+
+    open_thread(&mut rt);
+    assert!(rt.state.view_state().full_profile.is_none());
+    assert!(!has_key(&rt, "profile-pane"));
+    assert_eq!(rt.state.thread_composer_text(), "half a reply");
+    assert!(rt.state.right_pane_is_open());
+
+    rt.click(&format!("author-thread-{root}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+    assert!(rt.state.view_state().thread.is_none());
+    assert!(!has_key(&rt, "thread-header"));
 }

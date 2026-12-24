@@ -507,7 +507,7 @@ impl State {
         let pane = pane_of(target);
         let flags = ScreenFlags {
             new_message: self.new_msg.is_some(),
-            thread_full: self.thread_full(),
+            thread_full: self.pane_full(),
             thread_closing: self.thread_dismissed,
             sign_in: self.shows_signin(),
             window_closed: known.window_closed || self.closed,

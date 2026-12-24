@@ -759,3 +759,9 @@ Agents never touched your workspace, so everything live below is unverified agai
 - Compact hover toolbar with no room above its row (top of the message area) goes below the row, over the next message, so the hovered text stays readable. Slack keeps it above, cut off by the top · alt: Slack's cut-off toolbar · cost: one branch in `slack_core::toolbar_rise`.
 - A message taller than the whole message area has the toolbar at the area's top, over its text · alt: no toolbar there · cost: the same function.
 - Scrolling past pictures still rebuilds the view on each new row in the thread pane and in a channel list under 700 pt: those boxes use `aspect_fit` to shrink (`attachments::sized`).
+
+## Issues batch 6
+
+- The full profile is in the right pane. Esc closes it from the message box too (before marking read), Set a status leaves it open, and a workspace switch keeps it as it keeps a thread · alt: close it on a status or a switch · cost: a few lines.
+- Opening another conversation closes the profile, as it closes a thread · alt: keep the profile across conversations · cost: one call.
+- A changed edit form whose profile went (a notification took you elsewhere) is kept, and Edit profile brings it back · alt: keep the dialog up · cost: core would have to know the form is open.

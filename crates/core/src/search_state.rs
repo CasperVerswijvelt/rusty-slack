@@ -522,7 +522,7 @@ pub(crate) fn close(m: &mut Model) {
 pub(crate) fn reopen<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let load = {
         let mut m = ctx.model.lock().unwrap();
-        m.thread = None;
+        m.close_right_pane();
         m.window.thread_highlight = None;
         if m.search.is_some() {
             drop(m);

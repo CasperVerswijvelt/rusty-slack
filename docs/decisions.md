@@ -101,7 +101,7 @@
 - 2026-12-24 · "Leave unseen messages unread" marks only by what the user does: Esc, Mark as read, mark all, the Unreads view; never by opening, scrolling, focus or a reconnect · one function in core decides for every automatic mark
 - 2026-12-24 · "Mark as read" choices are about channels and direct messages; threads and Activity keep their own rule · the wording says "channel"
 - 2026-12-24 · Compact has no profile photos and no option for them · as Slack's help page describes it
-- 2026-12-24 · The full profile is an in-window dialog, not Slack's right pane, and the profile card stays the first step · it works from every view and leaves the thread pane alone
+- 2026-12-24 · The full profile opens in the right pane, where a thread opens, and each takes the other's place; editing your own stays a dialog and the profile card stays the first step · as Slack does it, with the channel usable beside it
 - 2026-12-24 · Email, phone, pronouns and custom fields are held in memory only, never in SQLite · other people's contact data does not belong in a cache on disk
 - 2026-12-24 · Custom profile fields are not edited on real accounts, behind `PROFILE_FIELDS_AVAILABLE`; the demo edits them · Slack's docs do not say that a partial `fields` map leaves the others alone
 - 2026-12-24 · The People view searches the cached people plus the edge `users/search`, never `users.list` · `users.list` can log a session out

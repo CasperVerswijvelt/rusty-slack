@@ -161,7 +161,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         m.jump_seq += 1;
         m.thread_seq += 1;
         m.open(channel.clone(), Vec::new(), false);
-        m.thread = None;
+        m.close_right_pane();
         m.window = Window {
             active: true,
             newer: true,
