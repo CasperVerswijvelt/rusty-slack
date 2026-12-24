@@ -117,6 +117,8 @@ impl State {
     /// Deletes the files of recording `id`. False when its sound is still there: the recording
     /// is back in its composer then, with its bin.
     fn delete_files(&mut self, id: &str) -> bool {
+        // Its player goes before its file.
+        self.drop_poster(id);
         let Some(kit) = &self.recordings.kit else {
             return true;
         };

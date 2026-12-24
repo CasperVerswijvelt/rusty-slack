@@ -557,7 +557,9 @@ impl State {
         if swapped {
             tx.animated();
         }
-        swapped || ticked
+        // After the answers: a card they bring or take counts now.
+        let posters = self.sync_posters(known);
+        swapped || ticked || posters
     }
 }
 

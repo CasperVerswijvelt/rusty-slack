@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 const EARLY: &str = "Recording stopped early. What was recorded is kept.";
 const BOX: &str = "record-camera";
+/// The preview's play button before it plays.
+pub(super) const BIG: &str = "record-big";
 const NO_CAMERA_ALLOWED: &str = "Rusty Slack can't use the camera";
 
 /// The conversation the demo opens.
@@ -34,11 +36,11 @@ fn the_video_button_records_in_demo() {
     assert!(disabled(&rt, VIDEO) && disabled(&rt, MIC));
     run(&mut rt, 1.0, 0.05);
     click(&mut rt, STOP);
-    assert!(has_key(&rt, PLAY) && kept(&dir));
+    assert!(has_key(&rt, BIG) && kept(&dir));
 }
 
 /// `inner` lies inside `outer`.
-fn within(rt: &Runtime<State>, inner: &str, outer: &str) -> bool {
+pub(super) fn within(rt: &Runtime<State>, inner: &str, outer: &str) -> bool {
     let rect = |key| {
         let shown = info(rt, key).unwrap_or_else(|| panic!("{key} not shown"));
         shown.rect
@@ -59,7 +61,7 @@ fn the_camera_box_shows_stop_and_bin() {
     assert!(has_key(&rt, BOX) && disabled(&rt, STOP) && !disabled(&rt, BIN));
     camera.release_finish();
     settle(&mut rt);
-    assert!(!has_key(&rt, BOX) && has_key(&rt, PLAY));
+    assert!(!has_key(&rt, BOX) && has_key(&rt, BIG));
 }
 
 #[test]
@@ -92,7 +94,7 @@ fn a_covered_camera_box_stops_recording() {
     );
     settle(&mut rt);
     assert!(has_key(&rt, "channel-browser"));
-    assert!(has_key(&rt, PLAY) && !ticking(&rt));
+    assert!(has_key(&rt, BIG) && !ticking(&rt));
     // Nothing covers it, but there is no room.
     let (mut rt, dir) = on(&FakeCamera::default());
     click(&mut rt, VIDEO);
@@ -112,7 +114,7 @@ fn video_records_and_reaches_preview() {
     assert!(has_text(&rt, "0:02"), "the running time");
     assert_eq!(camera.released(), 0);
     click(&mut rt, STOP);
-    assert!(has_key(&rt, PLAY) && !has_key(&rt, STOP));
+    assert!(has_key(&rt, BIG) && !has_key(&rt, STOP));
     assert_eq!((camera.built(), camera.released()), (1, 1));
     let video = files(&dir, "mov");
     assert_eq!(video.len(), 1);
@@ -306,7 +308,7 @@ fn switching_away_releases_the_camera() {
         settle(&mut rt);
         assert!(camera.holds_a_file(), "{what}: told to stop");
         assert!(!kept(&dir) && files(&dir, "mov").len() == 1, "{what}");
-        assert!(!has_key(&rt, PLAY), "{what}");
+        assert!(!has_key(&rt, BIG), "{what}");
         // Nothing records meanwhile.
         if has_key(&rt, MIC) {
             assert!(disabled(&rt, MIC), "{what}");
@@ -326,13 +328,13 @@ fn a_finishing_video_becomes_a_preview() {
     let (mut rt, dir, camera) = filming();
     tab_to(&mut rt, STOP);
     enter(&mut rt);
-    assert!(has_key(&rt, BIN) && !has_key(&rt, PLAY));
+    assert!(has_key(&rt, BIN) && !has_key(&rt, BIG));
     camera.release_finish();
     settle(&mut rt);
-    assert!(has_key(&rt, PLAY) && kept(&dir));
+    assert!(has_key(&rt, BIG) && kept(&dir));
     let sidecar = fs::read_to_string(&files(&dir, "json")[0]).unwrap();
     assert!(!sidecar.contains("\"duration\":0.0"), "{sidecar}");
-    assert_eq!(focused_key(&rt).as_deref(), Some(PLAY));
+    assert_eq!(focused_key(&rt).as_deref(), Some(BIG));
 }
 
 #[test]
@@ -369,10 +371,10 @@ fn an_interrupted_video_is_kept_once_its_file_is_closed() {
     let (mut rt, dir, camera) = filming();
     camera.interrupt();
     settle(&mut rt);
-    assert!(!has_key(&rt, PLAY) && !kept(&dir), "the file is still open");
+    assert!(!has_key(&rt, BIG) && !kept(&dir), "the file is still open");
     camera.release_finish();
     settle(&mut rt);
-    assert!(has_key(&rt, PLAY) && has_text(&rt, EARLY));
+    assert!(has_key(&rt, BIG) && has_text(&rt, EARLY));
     assert!(kept(&dir));
     // Told to stop after it was interrupted.
     let (mut rt, dir, camera) = filming();
@@ -393,7 +395,7 @@ fn a_video_that_ends_by_itself_says_why() {
         let (mut rt, dir, camera) = filming();
         camera.end(reason, seconds);
         settle(&mut rt);
-        assert!(has_key(&rt, PLAY) && has_text(&rt, note), "{note}");
+        assert!(has_key(&rt, BIG) && has_text(&rt, note), "{note}");
         assert!(kept(&dir), "{note}");
     }
 }
@@ -413,7 +415,7 @@ fn a_video_that_cannot_be_saved_says_so() {
 }
 
 /// Signs out of the open workspace through its menu.
-fn sign_out(rt: &mut Runtime<State>) {
+pub(super) fn sign_out(rt: &mut Runtime<State>) {
     let (teams, active) = rt.state.workspace_teams();
     click(rt, &format!("workspace-tile-{}", teams[active]));
     click(rt, "workspace-menu-signout");

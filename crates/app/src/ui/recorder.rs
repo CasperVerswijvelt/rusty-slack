@@ -13,15 +13,15 @@ pub use camera_fake::FakeCamera;
 pub(crate) use devices::RecorderMic;
 pub use devices::{Devices, FakeDevices, MicCapture};
 
-use super::{Pane, State};
+use super::{Pane, State, pane_info};
 use capture::{Answers, Asked, Capture};
 use rune::{Key, KeyEvent, LiveRegion, Mods, NativeSurface, Tx};
-use slack_core::NEW_MESSAGE_KEY;
 use slack_core::record::{
     NOT_DELETED, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordEffect, RecordEvent, RecordKind,
     RecordPhase, RecordTarget, RecordView, RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags,
     SignOutNote, UNSUPPORTED_HELP, VIDEO_HELP, recorder_shown,
 };
+use slack_core::{ClipKind, NEW_MESSAGE_KEY};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -242,6 +242,34 @@ impl State {
         (seconds > 0.0).then_some(seconds)
     }
 
+    /// The kind of player recording `id` plays on.
+    pub(super) fn recording_clip_kind(&self, id: &str) -> ClipKind {
+        let records = &self.recordings.records;
+        let view = records.target_of(id).and_then(|t| records.view(t));
+        match view.map(|v| v.kind) {
+            Some(RecordKind::Video) => ClipKind::Video,
+            _ => ClipKind::Audio,
+        }
+    }
+
+    /// Keeps a still poster for each finished video recording whose card is on screen. True
+    /// when one came or went.
+    fn sync_posters(&mut self, known: ScreenFlags) -> bool {
+        use RecordPhase as P;
+        let shown = [Pane::Channel, Pane::Thread]
+            .into_iter()
+            .filter_map(|pane| {
+                let composer = pane_info(&self.view, pane)?.id;
+                let view = self.recording_view(&composer)?;
+                let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));
+                let video = view.kind == RecordKind::Video && ready;
+                (video && self.recorder_shown(&self.record_target(&composer), known))
+                    .then_some(view.id)
+            });
+        let shown: Vec<String> = shown.collect();
+        self.show_posters(&shown)
+    }
+
     /// Playback of a recording stops when its card goes: its composer is hidden, or the
     /// recording is being sent or is gone. The recording stays.
     fn check_playback(&mut self, known: ScreenFlags) {
@@ -288,9 +316,14 @@ impl State {
         // The composer's next recording shows: its Play, not its bin, has the focus, or its card
         // while another composer records.
         let next = self.recordings.records.view(target);
+        let next_kind = next.as_ref().map(|v| v.kind);
         if held && next.is_some_and(|v| v.id != id) {
             let pre = pane_of(target).prefix();
-            let part = if self.mic_busy() { "card" } else { "play" };
+            let part = match next_kind {
+                _ if self.mic_busy() => "card",
+                Some(RecordKind::Video) => "big",
+                _ => "play",
+            };
             tx.focus_when_shown(format!("{pre}record-{part}"), tx.focus_visible());
         }
     }
@@ -392,7 +425,11 @@ impl State {
             Some((P::Preview, _))
                 if held && matches!(before, Some(P::Recording | P::Finishing)) =>
             {
-                tx.focus_when_shown(format!("{pre}record-play"), ring);
+                let part = match after.as_ref().map(|v| v.kind) {
+                    Some(RecordKind::Video) => "big",
+                    _ => "play",
+                };
+                tx.focus_when_shown(format!("{pre}record-{part}"), ring);
             }
             None if held && before.is_some() => self.focus_composer(pane),
             _ => {}

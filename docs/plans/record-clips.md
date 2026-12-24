@@ -235,7 +235,10 @@ Files: new `ui/record/video.rs`, `ui/record.rs`, `composer.rs`, `pending_files.r
 Tests: `the_video_button_records_in_demo`; `the_video_controls_are_off_on_a_real_account_and_say_why` (button and menu item, help `VIDEO_HELP`; replaces `video_controls_stay_disabled_and_say_why`); `the_camera_box_shows_stop_and_bin`; `the_plus_menu_records_video_in_a_narrow_thread` (box inside the thread composer's width); `a_covered_camera_box_stops_recording` (in `stops.rs` style).
 Acceptance: fast gate green; a demo `--script` snap shows the figure in the box.
 
-### [ ] B4a. Preview, permissions files.
+### [x] B4a. Preview, permissions files.
+As built:
+- `ui/clips/transport.rs` holds `Transport` (play, position bar, video bar, big button), shared by messages and recordings.
+- `ui/clip_player/posters.rs`: one still player per video recording on screen, synced by the record poll. It goes with its card or before its files. A failed one is remembered until the recording goes.
 Files: `ui/record/video.rs`, `ui/clips.rs` (visibility of `Transport` pieces only), `ui/clip_player.rs`, `recorder/send.rs`, `packaging/macos/Info.plist.in`, `packaging/macos/entitlements.plist`, `tests/record/video.rs`, `tests/startup.rs`.
 - Preview: box of core's video box for a 16:9 clip (288 x 162 design units, 360 x 202.5 pt, max the panel width), `.video(player, SurfaceFit::Fit)`, big play button 55 pt (`BIG_PLAY`), then the clip control bar while playing, bin at its end. Idle uses a poster `Player::file` held per recording id, dropped in `free_recording` before the file is deleted.
 - `toggle_recording` passes the recording's kind. Focus moves from the big button to the bar's play, since `move_focus` ignores recordings.
@@ -289,6 +292,10 @@ Live check steps (for `docs/live-testing.md`):
 | A camera whose device went away, while its file closes | the card stays as recording with a still time, then the preview with its note | one core event |
 | A recording whose file is lost at the stop | the preview with "Couldn't save the recording.", voice too | copy, or a card of its own |
 | Picture as the camera box leaves | the last one fades out with the box | one call |
+| Bin of the video preview before and after it plays | a corner button where the bar's end is | one layout |
+| Length on the still preview | bottom left, as a message's video | one badge |
+| Video preview with no file, or unplayable | a dark box with the bin, "Can't play this here" only when unplayable | copy |
+| A press on the preview's picture | plays or pauses, as a message's video | one element |
 | Glyph of a video refused for its microphone | the video glyph; only Open Settings follows the fault | one line in `record.rs` |
 
 ## Lasting choices (for Casper)

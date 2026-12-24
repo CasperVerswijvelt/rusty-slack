@@ -114,6 +114,10 @@ fn card(
                 P::Failed(_) => "failed",
                 _ => "preview",
             };
+            let playable = !matches!(view.phase, P::Sending);
+            if view.kind == RecordKind::Video {
+                return (name, video::preview(s, t, (pane, composer), view, playable));
+            }
             // A recording without levels (restored after a crash) shows a flat line.
             let flat = [0.0; 32];
             let heights: &[f32] = if view.preview_bars.is_empty() {
@@ -122,7 +126,6 @@ fn card(
                 &view.preview_bars
             };
             let shell = shell.key(format!("{pre}record-card"));
-            let playable = !matches!(view.phase, P::Sending);
             let card = preview(s, t, shell, pane, view, heights, playable);
             (name, card.child(bin))
         }
