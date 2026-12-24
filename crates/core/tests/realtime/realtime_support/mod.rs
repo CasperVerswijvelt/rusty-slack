@@ -60,6 +60,10 @@ pub struct Fake {
     pub user_gate: Gate,
     /// When set, `conversations_close` waits for a permit before Slack closes it.
     pub close_gate: Gate,
+    /// When set, `leave` waits for a permit after it is recorded.
+    pub leave_gate: Gate,
+    /// `leave` fails.
+    pub leave_fails: Arc<AtomicBool>,
     /// `conversations_close` fails.
     pub close_fails: Arc<AtomicBool>,
     /// What `users.getPresence` answers, read as the call comes in; `None` refuses it.
@@ -254,6 +258,16 @@ impl SlackSource for Fake {
     }
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.call(format!("mark {channel} {ts}"));
+        Ok(())
+    }
+    async fn leave(&self, channel: &str) -> slack_api::Result<()> {
+        self.call(format!("leave {channel}"));
+        pass(&self.leave_gate).await;
+        if self.leave_fails.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
         Ok(())
     }
     async fn conversations_close(&self, channel: &str) -> slack_api::Result<()> {
@@ -511,6 +525,8 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         boot_gate: Arc::default(),
         user_gate: Arc::default(),
         close_gate: Arc::default(),
+        leave_gate: Arc::default(),
+        leave_fails: Arc::default(),
         close_fails: Arc::default(),
         own: Arc::default(),
         own_gate: Arc::default(),

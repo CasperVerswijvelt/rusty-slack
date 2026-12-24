@@ -524,11 +524,16 @@ impl Shared {
         self.flushed.1.notify_all();
     }
 
-    fn publish(&self, mut v: ViewState) {
+    fn publish(&self, v: ViewState) {
+        self.store_view(v);
+        (self.on_change)();
+    }
+
+    /// Makes `v` the current view, without telling the UI.
+    fn store_view(&self, mut v: ViewState) {
         v.can_download = self.media.downloads_dir.is_some();
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *self.view.lock().unwrap() = Arc::new(v);
-        (self.on_change)();
     }
 }
 

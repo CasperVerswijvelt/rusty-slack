@@ -158,6 +158,11 @@ pub(crate) struct Model {
     pub muted: BTreeMap<String, HashSet<String>>,
     /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
     pub mute_gen: u64,
+    /// Joins and leaves since the start: the count, and per channel the count at its last one
+    /// and whether it joined. A sync begun before it has an older list. The count is
+    /// `u64::MAX` while a leave of ours is unanswered.
+    pub member_gen: u64,
+    pub member_changes: HashMap<String, (u64, bool)>,
     /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer
     /// message, or until they are opened.
     pub closed: crate::sync::ClosedDms,

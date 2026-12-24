@@ -108,10 +108,13 @@ fn a_message_link_to_another_channel_lands_on_the_message() {
         }],
     );
     rt.click(&url);
+    // The jump first publishes the highlight with no rows: the history around the message
+    // comes after.
     wait(&mut rt, "the message", |s| {
         let v = s.view_state();
         v.selected.as_deref() == Some(ENGINEERING)
             && v.highlight.as_ref().is_some_and(|h| h.1 == ts)
+            && v.messages.iter().any(|m| m.ts == ts)
     });
     settle(&mut rt);
     assert!(has_key(&rt, &ts));

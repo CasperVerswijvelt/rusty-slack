@@ -331,6 +331,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
         let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
         let next = open.then(|| neighbour(&order, &channel)).flatten();
         m.left(&channel);
+        m.member_changes.insert(channel.clone(), (u64::MAX, false));
         (rec, at, next)
     };
     persist(ctx);
@@ -341,10 +342,12 @@ pub(super) fn leave<S: SlackSource + 'static>(
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
         let Err(e) = ctx.source.leave(&channel).await else {
+            ctx.model.lock().unwrap().leave_taken(&channel);
             return true;
         };
         {
             let mut m = ctx.model.lock().unwrap();
+            m.member_changes.remove(&channel);
             if !m.convs.iter().any(|c| c.id == channel) {
                 let at = at.min(m.convs.len());
                 m.convs.insert(at, rec.clone());
@@ -359,6 +362,8 @@ pub(super) fn leave<S: SlackSource + 'static>(
             _ => format!("Couldn't leave {name}. Try again."),
         };
         ctx.write_failed(e, Some(&text));
+        // A sync during the call dropped the row it read: the one put back is the old one.
+        tokio::spawn(sync_fresh(ctx));
         false
     }))
 }
