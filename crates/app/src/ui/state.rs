@@ -346,6 +346,8 @@ pub struct State {
     pub(super) side_hold: super::views::SideHold,
     /// What "Find a DM" filters by; it clears when the list closes.
     pub(super) dm_query: TextEdit,
+    /// The People view's find field and highlight.
+    pub(super) people: super::views::PeopleUi,
     /// A side list's Unreads switch as just pressed, until core's answer lands: the knob
     /// moves with the press.
     pub(super) side_flip: Option<bool>,
@@ -559,6 +561,7 @@ impl State {
             hold: Default::default(),
             side_hold: Default::default(),
             dm_query: super::search::single_line(),
+            people: Default::default(),
             side_flip: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.

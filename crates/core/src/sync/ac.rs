@@ -9,9 +9,10 @@ use crate::source::SlackSource;
 use std::sync::Arc;
 
 /// Reads the user groups with their members; a failure keeps the groups held.
-pub(crate) async fn refresh_groups<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+/// Returns whether Slack answered.
+pub(crate) async fn refresh_groups<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) -> bool {
     let Ok(groups) = ctx.source.usergroups_list(true).await else {
-        return;
+        return false;
     };
     let changed = {
         let mut m = ctx.model.lock().unwrap();
@@ -25,6 +26,7 @@ pub(crate) async fn refresh_groups<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if changed {
         ctx.publish();
     }
+    true
 }
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {

@@ -30,6 +30,7 @@ mod new_message;
 mod notify;
 mod options;
 mod outgoing;
+mod people;
 mod pins;
 mod posted;
 mod presence;

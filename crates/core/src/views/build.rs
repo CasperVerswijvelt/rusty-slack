@@ -162,6 +162,13 @@ impl Model {
                 plain: scheduled,
             });
         }
+        items.push(TopItem {
+            kind: ViewKind::People,
+            title: "People".into(),
+            bold: false,
+            count: 0,
+            plain: 0,
+        });
         items
     }
 
@@ -251,6 +258,11 @@ impl Model {
             saved: self.views.saved.generation,
             status: self.status_key(tz),
             display: self.display_gen,
+            presence: if kind == ViewKind::People {
+                self.presence_gen
+            } else {
+                0
+            },
             unread: if kind == ViewKind::Unreads {
                 self.unread_group_ids()
             } else {
@@ -324,6 +336,10 @@ impl Model {
             ViewKind::Scheduled => {
                 let v = self.scheduled_view(now, tz);
                 (v.status.clone(), ViewBody::Scheduled(v))
+            }
+            ViewKind::People => {
+                let (status, v) = self.people_view();
+                (status, ViewBody::People(v))
             }
             ViewKind::Home => (ViewStatus::Loading, ViewBody::None),
         };

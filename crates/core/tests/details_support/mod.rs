@@ -66,6 +66,15 @@ pub struct Shared {
     /// What `usergroups.users.list` answers; `None` fails.
     pub group_members: Mutex<Option<Vec<String>>>,
     pub group_member_calls: AtomicUsize,
+    /// What the edge people search answers; `None` fails.
+    pub found: Mutex<Option<Vec<User>>>,
+    /// The people searches as `<query>|<page>`.
+    pub people_queries: Mutex<Vec<String>>,
+    /// People searches wait for `release_people` while set.
+    pub hold_people: AtomicBool,
+    pub release_people: Notify,
+    /// `usergroups.list` fails while set.
+    pub fail_groups: AtomicBool,
 }
 
 pub fn user(id: &str) -> User {
@@ -220,7 +229,31 @@ impl PeopleSource for Fake {
 
 impl SlackSource for Fake {
     async fn usergroups_list(&self, _: bool) -> slack_api::Result<Vec<UserGroup>> {
+        if self.s.fail_groups.load(Ordering::SeqCst) {
+            return Err(slack("internal_error"));
+        }
         Ok(self.s.groups.lock().unwrap().clone())
+    }
+    async fn search_people(
+        &self,
+        _: &str,
+        query: &str,
+        page: u32,
+    ) -> slack_api::Result<slack_api::PeoplePage> {
+        let call = format!("{query}|{page}");
+        self.s.people_queries.lock().unwrap().push(call);
+        // What the server knew when it was asked.
+        let found = self.s.found.lock().unwrap().clone();
+        if self.s.hold_people.load(Ordering::SeqCst) {
+            self.s.release_people.notified().await;
+        }
+        let people = found.ok_or_else(|| slack("internal_error"))?;
+        Ok(slack_api::PeoplePage {
+            people,
+            total: None,
+            page,
+            has_more: false,
+        })
     }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {

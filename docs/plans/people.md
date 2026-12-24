@@ -68,7 +68,7 @@ Files: `core/src/mrkdwn.rs` and the rich text path, `core/src/link_route.rs`, `c
 - `GroupView { id, name, handle, description, count, members: Vec<PersonRow>, load }`; `OpenGroup{id}`, `CloseGroup`. A deleted or unknown group says so. T4 adds `usergroup_users` only if T1 is not merged yet: merge `people` first.
 - Tests: each token form; handle change redraws; a mention in code stays text; unknown group; member list refresh failing keeps the known one; click opens the dialog; click a member opens the profile.
 
-### T5 (A, after merging B) People view
+### T5 (A, after merging B) People view done
 Files: `core/src/views/data.rs`, `build.rs`, `state.rs`, `sync/people.rs`, `core/src/people_view.rs`, `ui/views/people.rs`, `core/src/shortcuts/table.rs`, sidebar top row.
 - Find is debounced, an older answer never replaces a newer one, matches rank as autocomplete does. Up, Down and Enter work from the find field. Rows: photo, presence, name, display name, title. Click opens the full profile, or the group dialog. History back and forward restore the view.
 - Tests: local first then server without duplicates; bots and deactivated left out; stale answer dropped; failing server; empty result; `users.list` never called; shortcut table; Cmd+Shift+E opens and focuses the find field; groups tab and "no user groups" state.
