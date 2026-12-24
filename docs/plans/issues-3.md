@@ -9,7 +9,7 @@ One worktree, one task at a time, in this order. Rulings under each task are set
   as before. Plus Shift+Enter while the formatting strip folds: fix only when about 30 production lines or fewer, otherwise leave.
 - [x] C. Model: opus. Missed messages after a reconnect with the window focused: bar and New line start at the first of them when it is
   not on screen once the rows are in. All on screen: nothing changes. A read mark that lands first must not hide them.
-- [ ] D. An open edit survives leaving: kept in memory per message (channel, thread pane too), the text and selection of the
+- [x] D. An open edit survives leaving: kept in memory per message (channel, thread pane too), the text and selection of the
   edit come back with the row, nothing is sent. Lost only by Save, Cancel, deletion of the message, or quitting.
 - [ ] E. Join bar in place of the box for a channel not joined (also a thread's box there). Archived channels stay as they are.
   Swap follows docs/motion.md. A draft for that channel is kept.
@@ -42,3 +42,10 @@ C:
 - A conversation opened while the link is down keeps its line at the read cursor, on screen or not.
 - An older "New" line in view goes as the line starts again, so the rows below it move up by its height, as when unfocused.
 - Join messages count, as they do in the bar today.
+
+D:
+- Only changed text is kept. An unchanged box is dropped when you leave it. A box on refused or unconfirmed text counts as changed.
+- There is still one edit box. A box replaced by starting another edit (either pane) returns only when its edit is started again.
+  One left by navigating returns with its row, unless another box is open then: it waits for the next time or its edit.
+- A session that expires on its own keeps the boxes; signing out removes them with the workspace.
+- A message deleted while its box is away is never shown again; the unused text stays in memory until quit.

@@ -38,8 +38,9 @@ impl State {
             self.forget_clips(&view.team_id);
             self.drop_new_message();
             self.saved_glide.clear();
-            // An edit, menu or confirm belongs to the conversation it was opened in.
-            self.editing = None;
+            // An edit, menu or confirm belongs to the conversation it was opened in. The
+            // edit waits there.
+            self.park_edit(true);
             self.edit_glide = None;
             self.drop_app_popups();
             self.menu = None;
@@ -93,10 +94,12 @@ impl State {
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         let refocus = self.dialog_view_taken(&view);
-        self.view = view;
+        let before = std::mem::replace(&mut self.view, view);
         if let Some(to) = refocus {
             self.restore_focus(to);
         }
+        // After the focus is back: the box that returns does not take it.
+        self.reopen_parked_edit(&before);
         self.clip_view_taken();
         self.take_failed_edits();
         self.track_browser();
@@ -118,7 +121,9 @@ impl State {
         let gone = |pane: Pane, ts: &str| {
             pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
-        if let Some(e) = self.editing.take_if(|e| gone(e.pane, &e.ts)) {
+        let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
+        if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
+            self.park_edit(true);
             // Its emoji picker goes with it. The composer gets the focus back only when the edit
             // or its picker had it: the user may be typing in the other pane.
             let picker = self
@@ -130,8 +135,8 @@ impl State {
                     )
                 })
                 .is_some();
-            if picker || e.edit.focused {
-                self.focus_composer(e.pane);
+            if picker || focused {
+                self.focus_composer(pane);
             }
         }
         // The box that waits for the broadcast confirm is gone: the confirm goes with it, and

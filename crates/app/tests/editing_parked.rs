@@ -1,0 +1,316 @@
+//! An open message edit survives leaving its rows: a channel switch, a jump that replaces them, a
+//! closed thread. It comes back with its row, without the focus, and nothing is sent. Headless, on
+//! demo data with messages sent by the test.
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, Doc, SearchStatus};
+use std::sync::Arc;
+use support::{
+    channel, count, demo_runtime_keys, focused_key, has_key, hover, info, press, settle, type_text,
+    wait, wait_sent, wait_state,
+};
+
+const HOME: &str = "CDEMOFIRE";
+const AWAY: &str = "CDEMOGEN";
+
+fn open(rt: &mut Runtime<State>, id: &str) {
+    rt.click(id);
+    wait(rt, id, |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some(id) && !v.messages.is_empty()
+    });
+}
+
+fn start() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    rt.state.open_channel(HOME);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(HOME) && s.view_state().messages.len() > 20
+    });
+    rt
+}
+
+/// Empties the focused field.
+fn clear(rt: &mut Runtime<State>) {
+    press(rt, Key::Command('a'), Mods::CMD);
+    press(rt, Key::Backspace, Mods::NONE);
+}
+
+/// Sends `text` from the channel's composer and returns the message's ts.
+fn send(rt: &mut Runtime<State>, text: &str) -> String {
+    rt.click("composer-input");
+    clear(rt);
+    type_text(rt, text);
+    press(rt, Key::Enter, Mods::NONE);
+    wait_sent(rt, text, |s| &s.view_state().messages)
+}
+
+/// Up in the empty composer, then `more` typed in bold at the end.
+fn edit_newest(rt: &mut Runtime<State>, ts: &str, more: &str) -> Doc {
+    press(rt, Key::Up, Mods::NONE);
+    settle(rt);
+    assert_eq!(rt.state.editing(), Some(ts));
+    press(rt, Key::Command('b'), Mods::CMD);
+    type_text(rt, more);
+    rt.state.edit_field_doc().unwrap()
+}
+
+/// Edits the message `ts` from its More menu.
+fn edit_from_menu(rt: &mut Runtime<State>, ts: &str) {
+    hover(rt, ts);
+    rt.click(&format!("more-{ts}"));
+    settle(rt);
+    rt.click("menu-edit");
+    settle(rt);
+}
+
+fn nothing_sent(rt: &Runtime<State>) {
+    let writes = |c: &Command| matches!(c, Command::EditDoc { .. } | Command::Delete { .. });
+    assert_eq!(count(rt, writes), 0);
+}
+
+/// The box is back as it was, and the typing focus stayed in the message box.
+fn came_back(rt: &Runtime<State>, ts: &str, doc: &Doc) {
+    assert_eq!(rt.state.editing(), Some(ts));
+    assert_eq!(rt.state.edit_field_doc().as_ref(), Some(doc));
+    assert!(has_key(rt, "edit-input"), "the box is drawn");
+    assert_eq!(focused_key(rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn a_channel_switch_keeps_the_edit_and_its_selection() {
+    let mut rt = start();
+    let ts = send(&mut rt, "first words");
+    let doc = edit_newest(&mut rt, &ts, " and more");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    open(&mut rt, AWAY);
+    assert_eq!(rt.state.editing(), None);
+    assert!(!has_key(&rt, "edit-input"));
+
+    // The rows and the box land in one frame.
+    rt.click(HOME);
+    wait_state(&mut rt.state, "back", |s| {
+        s.view_state().messages.iter().any(|m| m.ts == ts)
+    });
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    let height = |rt: &Runtime<State>| info(rt, &ts).expect("the row").rect[3];
+    let first = height(&rt);
+    assert!(has_key(&rt, "edit-input"), "there in the first frame");
+    settle(&mut rt);
+    assert_eq!(height(&rt), first, "the box does not ease in");
+    came_back(&rt, &ts, &doc);
+
+    // Up from the message box goes into the same box, with its selection: typing replaces it.
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("edit-input"));
+    assert_eq!(rt.state.edit_field_doc(), Some(doc));
+    type_text(&mut rt, "z");
+    assert_eq!(rt.state.edit_field_text(), Some("z"));
+    nothing_sent(&rt);
+}
+
+/// Searches and clicks the oldest result of the open channel: its window replaces the rows,
+/// and `gone` is not in it.
+fn jump_to_an_old_message(rt: &mut Runtime<State>, gone: &str) {
+    press(rt, Key::Command('g'), Mods::CMD);
+    type_text(rt, "the");
+    press(rt, Key::Enter, Mods::NONE);
+    wait(rt, "results", |s| {
+        let search = s.view_state().search.as_ref();
+        search.is_some_and(|v| v.current().status == SearchStatus::Done)
+    });
+    let old = {
+        let search = rt.state.view_state().search.as_ref().unwrap();
+        let rows = search.tabs.messages.rows.iter().rev();
+        let mut top = rows.filter(|r| r.channel_id == HOME && r.thread_ts.is_none());
+        let r = top.next().expect("an old result");
+        format!("{}-{}", r.channel_id, r.ts)
+    };
+    let whole = |rt: &Runtime<State>| {
+        info(rt, &old).is_some_and(|e| (e.visible[3] - e.rect[3]).abs() < 0.5)
+    };
+    for _ in 0..200 {
+        if whole(rt) {
+            break;
+        }
+        rt.wheel(600.0, 400.0, -200.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.click(&old);
+    wait(rt, "the jumped window", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.messages.iter().all(|m| m.ts != gone)
+    });
+}
+
+#[test]
+fn a_jump_that_replaces_the_rows_keeps_the_edit() {
+    let mut rt = start();
+    let ts = send(&mut rt, "first words");
+    let doc = edit_newest(&mut rt, &ts, " and more");
+    jump_to_an_old_message(&mut rt, &ts);
+    assert_eq!(rt.state.editing(), None);
+    assert!(!has_key(&rt, "edit-input"));
+
+    // Back to latest.
+    open(&mut rt, HOME);
+    wait(&mut rt, "the latest rows", |s| {
+        s.view_state().messages.iter().any(|m| m.ts == ts)
+    });
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    assert_eq!(rt.state.edit_field_doc(), Some(doc));
+    assert_ne!(focused_key(&rt).as_deref(), Some("edit-input"));
+    nothing_sent(&rt);
+}
+
+#[test]
+fn a_closed_thread_keeps_its_edit() {
+    let mut rt = start();
+    open(&mut rt, AWAY);
+    let root = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    let open_thread = |rt: &mut Runtime<State>| {
+        rt.click(&format!("replies-{root}"));
+        wait(rt, "the thread", |s| {
+            (s.view_state().thread.as_ref()).is_some_and(|t| !t.rows.is_empty())
+        });
+    };
+    open_thread(&mut rt);
+    rt.click("thread-composer-input");
+    clear(&mut rt);
+    type_text(&mut rt, "a reply");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let ts = wait_sent(&mut rt, "a reply", |s| {
+        &s.view_state().thread.as_ref().unwrap().rows
+    });
+    let doc = edit_newest(&mut rt, &ts, " and more");
+    rt.click("thread-close");
+    wait(&mut rt, "no thread", |s| s.view_state().thread.is_none());
+    assert_eq!(rt.state.editing(), None);
+
+    open_thread(&mut rt);
+    assert_eq!(rt.state.editing(), Some(ts.as_str()));
+    assert_eq!(rt.state.edit_field_doc(), Some(doc));
+    assert_ne!(focused_key(&rt).as_deref(), Some("edit-input"));
+    nothing_sent(&rt);
+}
+
+#[test]
+fn two_channels_each_keep_their_edit() {
+    let mut rt = start();
+    let here = send(&mut rt, "here");
+    let here_doc = edit_newest(&mut rt, &here, " changed");
+    open(&mut rt, AWAY);
+    let there = send(&mut rt, "there");
+    let there_doc = edit_newest(&mut rt, &there, " changed too");
+    open(&mut rt, HOME);
+    came_back(&rt, &here, &here_doc);
+    open(&mut rt, AWAY);
+    came_back(&rt, &there, &there_doc);
+    nothing_sent(&rt);
+}
+
+#[test]
+fn a_second_edit_parks_the_first_until_it_is_started_again() {
+    let mut rt = start();
+    let first = send(&mut rt, "one");
+    let second = send(&mut rt, "two");
+    edit_from_menu(&mut rt, &first);
+    type_text(&mut rt, " kept");
+    let doc = rt.state.edit_field_doc().unwrap();
+    edit_from_menu(&mut rt, &second);
+    assert_eq!(rt.state.editing(), Some(second.as_str()));
+    assert_eq!(rt.state.edit_field_text(), Some("two"));
+
+    // Unchanged, it is dropped; the parked one does not come back by itself.
+    open(&mut rt, AWAY);
+    open(&mut rt, HOME);
+    assert_eq!(rt.state.editing(), None);
+
+    edit_from_menu(&mut rt, &first);
+    assert_eq!(rt.state.edit_field_doc(), Some(doc));
+    nothing_sent(&rt);
+}
+
+#[test]
+fn cancel_and_escape_leave_nothing_behind() {
+    let mut rt = start();
+    let ts = send(&mut rt, "words");
+    for cancel in [true, false] {
+        edit_newest(&mut rt, &ts, " gone");
+        // Back through a switch first: a box that returned can be cancelled too.
+        open(&mut rt, AWAY);
+        open(&mut rt, HOME);
+        assert_eq!(rt.state.editing(), Some(ts.as_str()));
+        if cancel {
+            rt.click("edit-cancel");
+        } else {
+            press(&mut rt, Key::Up, Mods::NONE);
+            press(&mut rt, Key::Escape, Mods::NONE);
+        }
+        settle(&mut rt);
+        open(&mut rt, AWAY);
+        open(&mut rt, HOME);
+        assert_eq!(rt.state.editing(), None);
+        assert!(!has_key(&rt, "edit-input"));
+    }
+    nothing_sent(&rt);
+}
+
+#[test]
+fn a_message_deleted_elsewhere_takes_its_edit() {
+    let mut rt = start();
+    let ts = send(&mut rt, "words");
+    edit_newest(&mut rt, &ts, " gone");
+    let mut without = rt.state.view_state().clone();
+    without.messages.retain(|m| m.ts != ts);
+    without.last_own_ts = None;
+    open(&mut rt, AWAY);
+    // Back, and the message is not there any more.
+    rt.state.publish_view(Arc::new(without));
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(channel(&rt), HOME);
+    assert_eq!(rt.state.editing(), None);
+    assert!(!has_key(&rt, "edit-input"));
+    nothing_sent(&rt);
+}
+
+/// The delete confirm from an open edit's message leaves no parked box behind.
+#[test]
+fn delete_forgets_a_parked_edit() {
+    let mut rt = start();
+    let first = send(&mut rt, "one");
+    let second = send(&mut rt, "two");
+    edit_from_menu(&mut rt, &first);
+    type_text(&mut rt, " kept");
+    edit_from_menu(&mut rt, &second);
+    let before = rt.state.view_state().clone();
+    hover(&mut rt, &first);
+    rt.click(&format!("more-{first}"));
+    settle(&mut rt);
+    rt.click("menu-delete");
+    settle(&mut rt);
+    rt.click("delete-confirm-delete");
+    wait(&mut rt, "the delete", |s| {
+        s.view_state().messages.iter().all(|m| m.ts != first)
+    });
+    // Were the row ever shown again, its edit starts from the message.
+    rt.state.publish_view(Arc::new(before));
+    rt.invalidate();
+    settle(&mut rt);
+    edit_from_menu(&mut rt, &first);
+    assert_eq!(rt.state.edit_field_text(), Some("one"));
+}

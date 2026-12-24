@@ -31,6 +31,8 @@ pub struct WsUi {
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     pub(super) editing: Option<Editing>,
+    /// Boxes left with changed text, by conversation, pane and message. In memory only.
+    pub(super) parked_edits: HashMap<(String, Pane, String), Editing>,
     /// The pane each saved edit came from, by ts: a refused one reopens there.
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
@@ -224,6 +226,7 @@ impl WsUi {
             view: Arc::new(ViewState::default()),
             composers: HashMap::new(),
             editing: None,
+            parked_edits: HashMap::new(),
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
             recording_seen: 0,
@@ -441,6 +444,7 @@ impl DerefMut for State {
 
 /// The inline edit field of one message.
 pub(super) struct Editing {
+    pub(super) channel: String,
     pub(super) pane: Pane,
     pub(super) ts: String,
     /// The text the box opened with, if Slack had confirmed it: left like that, Enter sends
@@ -452,6 +456,9 @@ pub(super) struct Editing {
     /// `[unsupported]` labels the field held on open (a message may say the word): more than that
     /// means Rune dropped a pill, and saving would send the label and lose the element.
     pub(super) strays: usize,
+    /// While parked: whether the box comes back with its row, or only when its edit is
+    /// started again.
+    pub(super) reopen: bool,
 }
 
 /// The [`State::folded`] entry of picture `key` (`ts|id`) of conversation `channel`.
