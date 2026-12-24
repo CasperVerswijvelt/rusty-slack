@@ -7,39 +7,35 @@ use rune::{Key, Mods, Runtime, Tx};
 use rusty_slack::ui::State;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+use support::folds::answered;
 use support::{demo_runtime, info, message_rows, press, settle, step, type_text};
 
 const LIST: &str = "message-list";
-/// Has bookmarks.
-const GENERAL: &str = "CDEMOGEN";
-/// Has none.
-const FIREHOSE: &str = "CDEMOFIRE";
+/// A channel of the demo and how many bookmarks it has.
+const GENERAL: (&str, usize) = ("CDEMOGEN", 3);
+const FIREHOSE: (&str, usize) = ("CDEMOFIRE", 0);
+/// Both channels have more messages than one page of history, which core loads.
+const PAGE: usize = 100;
 
 fn wake(rt: &mut Runtime<State>) {
     rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
 }
 
-/// Opens `id` and waits until its rows stop changing and moving.
-fn open(rt: &mut Runtime<State>, id: &str) {
+/// Opens a channel and waits for its bookmarks and its page of messages.
+fn open(rt: &mut Runtime<State>, (id, bookmarks): (&str, usize)) {
     rt.click(id);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let (mut quiet, mut last) = (0, (0, 0));
-    while quiet < 8 {
-        assert!(Instant::now() < deadline, "{id} never loaded");
-        std::thread::sleep(Duration::from_millis(10));
-        wake(rt);
-        let v = rt.state.view_state();
-        let now = (v.messages.len(), v.bookmarks.len());
-        let open = v.selected.as_deref() == Some(id) && now.0 > 0;
-        quiet = if open && now == last { quiet + 1 } else { 0 };
-        last = now;
-    }
+    answered(rt, id, |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some(id)
+            && v.bookmarks.len() == bookmarks
+            && v.messages.len() >= PAGE
+    });
     rt.settle_all();
     settle(rt);
 }
 
 /// Opens `id`, open before, a frame at a time: every row stays where it was first drawn.
-fn switch_back(rt: &mut Runtime<State>, id: &str) {
+fn switch_back(rt: &mut Runtime<State>, (id, _): (&str, usize)) {
     rt.click(id);
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut first = HashMap::new();
@@ -69,9 +65,7 @@ fn switch_back(rt: &mut Runtime<State>, id: &str) {
 fn going_back_to_a_channel_moves_no_row() {
     let mut rt = demo_runtime();
     open(&mut rt, GENERAL);
-    assert!(!rt.state.view_state().bookmarks.is_empty());
     open(&mut rt, FIREHOSE);
-    assert!(rt.state.view_state().bookmarks.is_empty());
     switch_back(&mut rt, GENERAL);
     settle(&mut rt);
     switch_back(&mut rt, FIREHOSE);

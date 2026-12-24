@@ -329,8 +329,9 @@ fn field_of(id: &str, new: bool) -> Field {
     }
 }
 
-/// The strip's slot: a fold ([`switcher::fold`]) that Aa opens and shuts. The strip is in it
-/// while it shows or is on the move.
+/// The strip's slot, which Aa opens and shuts: a fold ([`switcher::fold`]) in an edit or
+/// scheduled box, a slot that eases its frame in a composer. The strip is in it while it shows or
+/// is on the move.
 pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: &TextEdit) -> El {
     let shown = !s.strip_hidden;
     let strip = (shown || s.fold_moving(format_strip::FOLD)).then(|| {

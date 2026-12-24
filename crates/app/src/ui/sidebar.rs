@@ -138,7 +138,10 @@ fn rows(s: &State, t: &Theme) -> El {
     if v.sections.is_empty() && v.status == Status::Loading {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
     }
-    if v.sections.is_empty() && s.hold.gone_sections.is_empty() && v.status == Status::Ready {
+    // A section gone from the view stays listed until core next wakes us: only a moving one counts.
+    let folding =
+        (s.hold.gone_sections.iter()).any(|g| s.fold_moving(&section_fold(&g.section.id)));
+    if v.sections.is_empty() && !folding && v.status == Status::Ready {
         return list.child(
             row()
                 .key("sidebar-empty")

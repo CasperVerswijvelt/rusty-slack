@@ -74,7 +74,7 @@ impl Case {
             wait(&mut rt, "sections", |s| s.view_state().sections_editable);
             rt.click("workspace-tile-TDEMO2");
             rt.frame(0.0);
-            settle(&mut rt);
+            wait(&mut rt, "the other workspace", |s| lists(s, self.row));
         } else {
             pick(&mut rt, "CDEMOFIRE", "row-menu-leave");
             answered(&mut rt, "left", |s| !lists(s, "CDEMOFIRE"));
