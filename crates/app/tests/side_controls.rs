@@ -313,3 +313,29 @@ fn enter_and_space_on_a_header_control_act_on_it_and_open_no_item() {
         }
     }
 }
+
+#[test]
+fn enter_and_space_on_a_control_beside_the_list_open_no_item() {
+    for key in [Key::Enter, Key::Text(" ".into())] {
+        let mut rt = activity();
+        press(&mut rt, Key::Command('g'), Mods::CMD);
+        type_text(&mut rt, "the");
+        press(&mut rt, Key::Enter, Mods::NONE);
+        wait(&mut rt, "results", |s| {
+            s.view_state()
+                .search
+                .as_ref()
+                .is_some_and(|v| v.current().status == slack_core::SearchStatus::Done)
+        });
+        assert!(activity_list(&rt.state).is_some(), "the list stays");
+        tab_to(&mut rt, "search-chip-date-open");
+        rt.state.record_commands();
+        press(&mut rt, key.clone(), Mods::NONE);
+        settle(&mut rt);
+        let sent = rt.state.sent_commands();
+        let opened = sent
+            .iter()
+            .any(|c| matches!(c, Command::OpenActivityItem { .. }));
+        assert!(!opened, "{key:?}: {sent:?}");
+    }
+}

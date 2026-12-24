@@ -1,20 +1,7 @@
 //! Scheduled messages (D21, D23): the list, scheduling, deleting, sending now, rescheduling
 //! and editing. A message is never deleted before its replacement exists, and a composer is
 //! cleared only after Slack accepted the schedule.
-//!
-//! [`ScheduledCommand::Schedule`]: Schedules `text` as typed for `post_at` (unix seconds; 5 minutes to 120 days ahead, D22)
-//! in `channel` or its thread. Nothing changes until Slack accepts it: then the composer's
-//! draft goes, [`ViewState::composer_cleared`] tells the app to clear it, and a toast says
-//! "Message scheduled for ..." with a "See all" action opening [`ViewKind::Scheduled`]. A
-//! refusal keeps the text and shows a toast with the reason.
-//!
-//! [`ScheduledCommand::Reschedule`]: Moves scheduled message `id` to `post_at`: the new one is scheduled first, the old one
-//! deleted after, so a failure never loses the message.
-//!
-//! [`ScheduledCommand::EditScheduled`]: Replaces scheduled message `id` with `doc` at the same time, in the same conversation
-//! and thread: the new one is scheduled first, the old one deleted after, so a failure never
-//! loses the message (a failed delete leaves both). An edit starts from
-//! [`crate::ScheduledRow::edit_doc`]. A blank `doc` does nothing.
+//! The rules of each command are on [`ScheduledCommand`].
 
 use super::serve::{Ctx, SyncError, user_message};
 use super::{Command, ScheduledCommand, views};

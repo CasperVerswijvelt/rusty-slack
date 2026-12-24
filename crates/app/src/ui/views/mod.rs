@@ -121,17 +121,9 @@ impl State {
             if !activity || self.composer_busy() || self.focused().is_some() {
                 return false;
             }
-            // Return and Space on a control the keyboard is on are that control's.
+            // Enter and Space act on the control the keyboard is on, if any.
             let space = matches!(&ev.key, Key::Text(t) if t == " ");
-            let controls = [
-                "side-header",
-                "activity-tabs",
-                "activity-older",
-                "side-clear-filter",
-                "side-retry",
-            ];
-            let on_control = tx.focus_visible() && controls.iter().any(|k| tx.focus_within(k));
-            if (space || ev.key == Key::Enter) && on_control {
+            if (space || ev.key == Key::Enter) && tx.focus_visible() && tx.focused().is_some() {
                 return false;
             }
             let used = self.activity_key(ev, tx);
