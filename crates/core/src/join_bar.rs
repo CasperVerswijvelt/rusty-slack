@@ -27,6 +27,10 @@ impl Model {
             .visiting
             .as_ref()
             .filter(|v| v.id == channel && v.kind == ConversationKind::Channel)?;
+        // A repeat jump knows your membership before the name: no bar that shows the id.
+        if visiting.name == channel {
+            return None;
+        }
         let facts = self.details.facts.get(channel)?;
         if facts.member != Some(false) || facts.archived {
             return None;

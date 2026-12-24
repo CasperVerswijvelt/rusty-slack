@@ -231,3 +231,22 @@ fn a_refused_join_says_so_and_keeps_the_bar() {
     join(&core);
     wait_for(&core, &rx, |_| calls.lock().unwrap().len() == 2);
 }
+
+#[test]
+fn a_second_jump_shows_no_bar_named_by_the_id() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(1));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = ready(f);
+    jump_far(&core);
+    wait_for(&core, &rx, |v| v.join_bar.is_some());
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    jump_far(&core);
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+    assert_eq!(v.join_bar, None);
+    // One for #general's facts, queued first.
+    gate.add_permits(2);
+    let v = wait_for(&core, &rx, |v| v.join_bar.is_some());
+    assert_eq!(v.join_bar.as_ref().unwrap().name, "elsewhere");
+}
