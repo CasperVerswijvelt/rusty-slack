@@ -651,3 +651,49 @@ async fn demo_channel_list_follows_archive_and_private() {
     assert!(listed(false, true).await.is_none());
     assert!(listed(true, false).await.unwrap().is_private);
 }
+
+/// Archive a channel, see it under Archived, open it again: each time a sync agrees.
+#[tokio::test(start_paused = true)]
+async fn demo_archives_a_channel_and_brings_it_back() {
+    const CHANNEL: &str = "CDEMORND";
+    let core =
+        crate::Core::start_demo_in_runtime(false, DemoWorkspace::Main, chrono_tz::UTC, || {});
+    let settle = async || tokio::time::sleep(Duration::from_secs(1)).await;
+    let listed = |v: &crate::ViewState| {
+        let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+        rows.any(|r| r.id == CHANNEL)
+    };
+    let browsed = |v: &crate::ViewState| {
+        let browser = v.browser.as_ref().expect("the browser");
+        browser.rows.iter().any(|r| r.id == CHANNEL)
+    };
+    settle().await;
+    core.send(crate::Command::OpenChannel(CHANNEL.into()));
+    core.send(crate::Command::Archive {
+        conversation: CHANNEL.into(),
+    });
+    core.send(crate::Command::BrowseKindOf(crate::BrowseKind::Archived));
+    core.send(crate::Command::BrowseChannels {
+        query: String::new(),
+    });
+    settle().await;
+    core.send(crate::Command::Refresh);
+    settle().await;
+    let v = core.view();
+    assert!(!listed(&v) && browsed(&v));
+    let bar = v.composer_bar.as_ref().and_then(|b| b.archived());
+    assert!(bar.is_some_and(|b| b.can_unarchive), "{bar:?}");
+
+    core.send(crate::Command::ChannelAdmin(
+        crate::ChannelAdminCommand::Unarchive {
+            channel: CHANNEL.into(),
+        },
+    ));
+    settle().await;
+    core.send(crate::Command::Refresh);
+    settle().await;
+    let v = core.view();
+    assert!(listed(&v) && !browsed(&v));
+    assert_eq!(v.composer_bar, None);
+    assert_eq!(v.selected.as_deref(), Some(CHANNEL));
+}

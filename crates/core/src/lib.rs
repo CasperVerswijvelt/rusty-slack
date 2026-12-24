@@ -13,6 +13,7 @@ mod channel_files;
 mod channels;
 pub mod clip;
 mod compose;
+mod composer_bar;
 mod custom_emoji;
 mod day_chip;
 mod demo;
@@ -115,6 +116,7 @@ pub use bookmarks::{
 pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
 pub use channel_admin::{
     CONVERT_PRIVATE_AVAILABLE, ChannelSwitches, POSTING_PERMISSIONS_AVAILABLE, Posting, PostingWho,
+    SettingRight,
 };
 pub use channel_files::{ChannelFileRow, ChannelFilesView, ChannelTab, LinkItem};
 pub use channels::{
@@ -126,6 +128,7 @@ pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
+pub use composer_bar::{ArchivedBar, ComposerBar};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,

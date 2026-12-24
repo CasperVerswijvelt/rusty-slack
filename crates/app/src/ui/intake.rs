@@ -426,7 +426,7 @@ impl State {
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        let join_swapped = self.join_bar_changed(&before_view, tx);
+        let join_swapped = self.composer_bar_changed(&before_view, tx);
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.

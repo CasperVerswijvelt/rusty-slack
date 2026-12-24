@@ -145,6 +145,7 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
     } else {
         BROWSE_PAGES
     };
+    let since = ctx.model.lock().unwrap().member_gen;
     let mut all: Vec<ChannelInfo> = Vec::new();
     let mut ids = HashSet::new();
     let mut cursors = HashSet::new();
@@ -184,6 +185,7 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
                 c.partial = failed.is_some() || cursor.is_some();
                 all.retain(|c| c.is_archived == archived);
                 c.list = Some(all);
+                m.relist(since);
             }
         }
     }
@@ -279,7 +281,10 @@ fn join_shown<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
 }
 
 /// Adds a joined or created channel to the sidebar, the cache and the browser list; its id.
-fn insert_channel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, info: &ChannelInfo) -> String {
+pub(super) fn insert_channel<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    info: &ChannelInfo,
+) -> String {
     let conv = Conversation {
         id: info.id.clone(),
         name: info.name.clone(),
@@ -324,7 +329,7 @@ fn put_conv<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, rec: ConversationRecord
 }
 
 /// Writes the sidebar's conversations to the cache.
-fn persist<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+pub(super) fn persist<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let convs = ctx.model.lock().unwrap().convs.clone();
     if let Err(e) = ctx.store.lock().unwrap().replace_conversations(&convs) {
         ctx.fail(e.into());
@@ -380,7 +385,14 @@ pub(super) fn leave<S: SlackSource + 'static>(
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
         let Err(e) = ctx.source.leave(&channel).await else {
-            ctx.model.lock().unwrap().leave_taken(&channel);
+            let mut m = ctx.model.lock().unwrap();
+            m.leave_taken(&channel);
+            // Nobody can find it from outside.
+            if rec.is_private {
+                m.channels.forget(&channel);
+            }
+            drop(m);
+            ctx.publish();
             return true;
         };
         {

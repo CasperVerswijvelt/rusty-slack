@@ -1,42 +1,83 @@
-//! The bar in place of a composer in a channel you are not in ([`slack_core::JoinBar`]), and
-//! what that means for the focus. Same place, margins and width as the message box.
+//! The bar in place of a composer in a channel you are not in, or an archived one
+//! ([`slack_core::ComposerBar`]), and what that means for the focus. Same place, margins and
+//! width as the message box.
 
 use super::{Pane, State, icons, modal, pane_info, theme::*};
 use rune::{El, TextStyle, Tx, icon, row, text};
-use slack_core::{Command, JoinBar, ViewState};
+use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
-/// The key of `pane`'s "Join channel" button.
+/// The key of `pane`'s first button: "Join channel" or "Unarchive".
 fn button_key(pane: Pane) -> String {
     format!("{}join-button", pane.prefix())
 }
 
-/// The card: "You are viewing #name" and the button. A long name is cut, the button stays whole.
-pub(super) fn card(bar: &JoinBar, pane: Pane, t: &Theme) -> El {
-    let style = |weight: f32| TextStyle::new(BODY_FONT, weight);
-    let lock = bar
-        .private
-        .then(|| icon(&icons::LOCK_16, BODY_FONT).color(t.text_secondary));
-    let name = match bar.private {
-        true => bar.name.clone(),
-        false => format!("#{}", bar.name),
-    };
+/// The key of the bar's card, without the pane's prefix.
+pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
+    match bar {
+        ComposerBar::Join(_) => "join-bar",
+        ComposerBar::Archived(_) => "archived-bar",
+    }
+}
+
+pub(super) fn card(bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
+    let key = format!("{}{}", pane.prefix(), card_key(bar));
+    match bar {
+        ComposerBar::Join(bar) => {
+            let line = viewing(&bar.name, bar.private, None, t);
+            frame(key, t).child(line).child(join_button(bar, pane, t))
+        }
+        ComposerBar::Archived(bar) => {
+            let line = viewing(&bar.name, bar.private, Some(", an archived channel"), t);
+            frame(key, t)
+                .child(line)
+                .children(bar.can_unarchive.then(|| unarchive_button(bar, pane, t)))
+                .child(close_button(bar, pane, t))
+        }
+    }
+}
+
+fn join_button(bar: &JoinBar, pane: Pane, t: &Theme) -> El {
     let channel = bar.channel.clone();
     let join = (!bar.joining).then_some(move |s: &mut State, _: &mut Tx| {
         let channel = channel.clone();
         s.command(Command::JoinShown { channel });
     });
-    let button = modal::button_opt(
-        &button_key(pane),
-        "Join channel",
-        modal::Kind::Primary,
-        modal::MEDIUM,
-        t,
-        join,
-    )
-    .label(bar.button_label.clone())
-    .shrink_by(0.0);
+    let key = button_key(pane);
+    let kind = modal::Kind::Primary;
+    modal::button_opt(&key, "Join channel", kind, modal::MEDIUM, t, join)
+        .label(bar.button_label.clone())
+        .shrink_by(0.0)
+}
+
+fn unarchive_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
+    let channel = bar.channel.clone();
+    let go = (!bar.unarchiving).then_some(move |s: &mut State, _: &mut Tx| {
+        let channel = channel.clone();
+        s.command(Command::ChannelAdmin(ChannelAdminCommand::Unarchive {
+            channel,
+        }));
+    });
+    let key = button_key(pane);
+    let kind = modal::Kind::Primary;
+    modal::button_opt(&key, "Unarchive", kind, modal::MEDIUM, t, go).shrink_by(0.0)
+}
+
+fn close_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
+    let channel = bar.channel.clone();
+    let go = Some(move |s: &mut State, _: &mut Tx| {
+        let channel = channel.clone();
+        s.command(Command::ChannelAdmin(ChannelAdminCommand::Close {
+            channel,
+        }));
+    });
+    let key = format!("{}archived-close", pane.prefix());
+    let kind = modal::Kind::Outline;
+    modal::button_opt(&key, "Close Channel", kind, modal::MEDIUM, t, go).shrink_by(0.0)
+}
+
+fn frame(key: String, t: &Theme) -> El {
     row()
-        .key(format!("{}join-bar", pane.prefix()))
+        .key(key)
         .w_full()
         .px(COMPOSER_INSET)
         .py(COMPOSER_INSET)
@@ -45,52 +86,65 @@ pub(super) fn card(bar: &JoinBar, pane: Pane, t: &Theme) -> El {
         .radius(COMPOSER_RADIUS)
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
+}
+
+/// "You are viewing #name", then `after`. A long name is cut, the buttons stay whole.
+fn viewing(name: &str, private: bool, after: Option<&str>, t: &Theme) -> El {
+    let style = |weight: f32| TextStyle::new(BODY_FONT, weight);
+    let plain = |words: &str| {
+        text(words.to_string())
+            .font(style(400.0))
+            .color(t.text_body)
+            .shrink_by(0.0)
+    };
+    let lock = private.then(|| icon(&icons::LOCK_16, BODY_FONT).color(t.text_secondary));
+    let name = match private {
+        true => name.to_string(),
+        false => format!("#{name}"),
+    };
+    let name = row()
+        .shrink()
+        .min_w(0.0)
+        .gap(z(2.0))
+        .center_y()
+        .children(lock)
         .child(
-            row()
+            text(name)
+                .font(style(700.0))
+                .color(t.text_strong)
+                .truncate()
                 .shrink()
-                .min_w(0.0)
-                .gap(z(4.0))
-                .center_y()
-                .child(
-                    text("You are viewing")
-                        .font(style(400.0))
-                        .color(t.text_body)
-                        .shrink_by(0.0),
-                )
-                .child(
-                    row()
-                        .shrink()
-                        .min_w(0.0)
-                        .gap(z(2.0))
-                        .center_y()
-                        .children(lock)
-                        .child(
-                            text(name)
-                                .font(style(700.0))
-                                .color(t.text_strong)
-                                .truncate()
-                                .shrink()
-                                .min_w(0.0),
-                        ),
-                ),
-        )
-        .child(button)
+                .min_w(0.0),
+        );
+    let named = row()
+        .shrink()
+        .min_w(0.0)
+        .center_y()
+        .child(name)
+        .children(after.map(plain));
+    row()
+        .shrink()
+        .min_w(0.0)
+        .gap(z(4.0))
+        .center_y()
+        .child(plain("You are viewing"))
+        .child(named)
 }
 
 impl State {
     /// The bar that stands in for `pane`'s composer now.
-    pub(super) fn join_bar(&self, pane: Pane) -> Option<&JoinBar> {
+    pub(super) fn composer_bar(&self, pane: Pane) -> Option<&ComposerBar> {
         match pane {
             Pane::Channel if self.new_msg.is_some() => None,
-            Pane::Channel => self.view.join_bar.as_ref(),
-            Pane::Thread => self.thread_shown()?.join_bar.as_ref(),
+            Pane::Channel => self.view.composer_bar.as_ref(),
+            Pane::Thread => self.thread_shown()?.composer_bar.as_ref(),
         }
     }
 
     /// A composer the bar stands in for has no focus: nothing typed or pressed reaches it.
     pub(super) fn unfocus_barred(&mut self) {
         for pane in [Pane::Channel, Pane::Thread] {
-            if self.join_bar(pane).is_none() {
+            if self.composer_bar(pane).is_none() {
                 continue;
             }
             let Some(id) = pane_info(&self.view, pane).map(|p| p.id) else {
@@ -105,16 +159,17 @@ impl State {
     /// A bar of the open conversation or thread came or went since `before`: the swap animates.
     /// When one went, its box takes the focus if the button or nothing had it: no element and
     /// no message.
-    pub(super) fn join_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+    pub(super) fn composer_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
         let same_channel = before.selected == self.view.selected;
         let root = |v: &ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
         let same_thread = root(before) == root(&self.view);
-        let thread_bar = |v: &ViewState| v.thread.as_ref().is_some_and(|t| t.join_bar.is_some());
-        let channel = (before.join_bar.is_some(), self.view.join_bar.is_some());
-        let thread = (thread_bar(before), thread_bar(&self.view));
+        let in_channel = |v: &ViewState| v.composer_bar.as_ref().map(card_key);
+        let in_thread = |v: &ViewState| v.thread.as_ref()?.composer_bar.as_ref().map(card_key);
+        let channel = (in_channel(before), in_channel(&self.view));
+        let thread = (in_thread(before), in_thread(&self.view));
         let went = |pane: Pane| match pane {
-            Pane::Channel => same_channel && channel == (true, false),
-            Pane::Thread => same_thread && thread == (true, false),
+            Pane::Channel => same_channel && matches!(channel, (Some(_), None)),
+            Pane::Thread => same_thread && matches!(thread, (Some(_), None)),
         };
         let held = tx.focused().map(str::to_string);
         let to = [Pane::Thread, Pane::Channel]

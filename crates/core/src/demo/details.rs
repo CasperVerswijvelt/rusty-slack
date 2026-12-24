@@ -7,7 +7,7 @@ use super::*;
 use crate::channel_admin::Posting;
 use slack_api::{ConversationInfo, ConversationNote};
 
-/// 2025-05-17 12:00 UTC.
+/// When a channel without a date of its own was made: 2025-05-17 12:00 UTC.
 const CREATED: i64 = 1_747_483_200;
 
 /// What a channel's details changed from the generated data.
@@ -72,7 +72,7 @@ impl DemoSource {
             .ok_or_else(|| slack("channel_not_found"))
     }
 
-    fn archived_demo(&self, channel: &str) -> bool {
+    pub(super) fn archived_demo(&self, channel: &str) -> bool {
         let edited = self.details.edit(channel, |e| e.archived);
         edited.unwrap_or_else(|| starts_archived(channel))
     }
@@ -93,6 +93,7 @@ impl DemoSource {
             Err(e) => return Err(e),
         };
         let known = info(&c.id, &c.name, c.is_private, member);
+        let created = known.created.unwrap_or(CREATED);
         let archived = self.archived_demo(channel);
         let (topic, purpose) = self
             .details
@@ -100,7 +101,7 @@ impl DemoSource {
         let note = |value: String| ConversationNote {
             value,
             creator: Some(self.p.users[1].0.into()),
-            last_set: Some(CREATED + 60),
+            last_set: Some(created + 60),
         };
         Ok(ConversationInfo {
             id: c.id.clone(),
@@ -115,7 +116,7 @@ impl DemoSource {
             is_starred: false,
             creator: Some(self.p.users[1].0.into()),
             user: c.dm_peer.clone(),
-            created: Some(CREATED),
+            created: Some(created),
             topic: note(topic.or(known.topic).unwrap_or_default()),
             purpose: note(purpose.unwrap_or_else(|| format!("A place to talk about {}", c.name))),
             num_members: Some(self.member_ids(channel).len() as u32),

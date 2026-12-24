@@ -276,6 +276,8 @@ struct RowsKey {
 pub(crate) struct Channels {
     /// Channels whose join from the join bar runs.
     pub joining: std::collections::HashSet<String>,
+    /// Channels whose unarchive runs.
+    pub unarchiving: std::collections::HashSet<String>,
     /// The team's channels that are not archived: the public ones and your private ones.
     pub open: ChannelList,
     /// The archived ones, loaded when the browser first asks for them.
@@ -324,6 +326,38 @@ impl Channels {
             &mut self.archived
         } else {
             &mut self.open
+        }
+    }
+
+    /// Channel `id` of either list.
+    pub fn find(&self, id: &str) -> Option<&ChannelInfo> {
+        let lists = [&self.open, &self.archived];
+        let mut all = lists.into_iter().flat_map(|l| l.list.iter().flatten());
+        all.find(|c| c.id == id)
+    }
+
+    /// Puts `info` in the loaded list it belongs to, and out of the other.
+    pub fn place(&mut self, info: ChannelInfo) {
+        self.list_gen += 1;
+        let (to, from) = match info.is_archived {
+            true => (&mut self.archived, &mut self.open),
+            false => (&mut self.open, &mut self.archived),
+        };
+        if let Some(list) = &mut from.list {
+            list.retain(|c| c.id != info.id);
+        }
+        let Some(list) = &mut to.list else { return };
+        match list.iter_mut().find(|c| c.id == info.id) {
+            Some(c) => *c = info,
+            None => list.push(info),
+        }
+    }
+
+    /// Channel `id` cannot be found any more.
+    pub fn forget(&mut self, id: &str) {
+        self.list_gen += 1;
+        for list in [&mut self.open, &mut self.archived] {
+            list.list.iter_mut().for_each(|l| l.retain(|c| c.id != id));
         }
     }
 

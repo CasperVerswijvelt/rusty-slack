@@ -80,6 +80,7 @@ pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub use availability::Availability;
 pub use bookmark_command::BookmarkCommand;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
+pub(crate) use channel_admin::{on_archived, on_deleted};
 pub use channel_admin_command::ChannelAdminCommand;
 pub(crate) use channel_files::changed as channel_files_changed;
 pub use channels::MPIM_MAX;
@@ -89,9 +90,7 @@ pub(crate) use closed_dms::{
     opening as opening_dm,
 };
 pub use command::Command;
-pub(crate) use details::{
-    on_archived, on_member, on_note_message, on_open as details_on_open, on_renamed,
-};
+pub(crate) use details::{on_member, on_note_message, on_open as details_on_open, on_renamed};
 pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
@@ -425,8 +424,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
-    /// Stands in for the composer of the open channel when you are not in it.
-    pub join_bar: Option<crate::JoinBar>,
+    /// Stands in for the composer of an open channel you are not in, or an archived one.
+    pub composer_bar: Option<crate::ComposerBar>,
     /// Ids of the conversations that can be opened, in the sidebar or not.
     pub conversations: Arc<HashSet<String>>,
 }

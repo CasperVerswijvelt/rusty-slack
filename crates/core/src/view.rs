@@ -247,8 +247,8 @@ pub struct ThreadView {
     pub broadcast_target: Option<String>,
     /// The newest reply (or parent) of the signed-in user.
     pub last_own_ts: Option<String>,
-    /// Stands in for the reply composer in a channel you are not in.
-    pub join_bar: Option<crate::JoinBar>,
+    /// Stands in for the reply composer in a channel you are not in, or an archived one.
+    pub composer_bar: Option<crate::ComposerBar>,
 }
 
 /// The conversation's title: "#name" for channels, the sidebar name otherwise.

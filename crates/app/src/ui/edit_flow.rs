@@ -422,7 +422,7 @@ impl State {
         }
         // Hidden under the "Files and links" tab: nothing typed reaches it.
         let tabbed = pane == Pane::Channel && self.files_tab();
-        if tabbed || self.join_bar(pane).is_some() {
+        if tabbed || self.composer_bar(pane).is_some() {
             return;
         }
         if let Some(p) = pane_info(&self.view, pane) {

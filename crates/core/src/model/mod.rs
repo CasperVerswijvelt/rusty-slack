@@ -1,6 +1,7 @@
 //! In-memory state behind the view, and name lookup from it.
 
 mod ac;
+mod channel_admin;
 mod dialog;
 mod fetch;
 mod menu;
@@ -11,6 +12,7 @@ mod owners;
 mod unread;
 mod view;
 
+pub(crate) use channel_admin::Settled;
 pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
@@ -160,7 +162,8 @@ pub(crate) struct Model {
     pub mute_gen: u64,
     /// Joins and leaves since the start: the count, and per channel the count at its last one
     /// and whether it joined. A sync begun before it has an older list. The count is
-    /// `u64::MAX` while a leave of ours is unanswered.
+    /// `u64::MAX` while a leave of ours is unanswered. Archiving, unarchiving and making private
+    /// count too ([`Settled`]).
     pub member_gen: u64,
     pub member_changes: HashMap<String, (u64, bool)>,
     /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer

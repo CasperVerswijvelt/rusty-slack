@@ -42,6 +42,10 @@ fn join(core: &Core) {
     });
 }
 
+fn bar(v: &ViewState) -> Option<&JoinBar> {
+    v.composer_bar.as_ref()?.join()
+}
+
 fn listed(v: &ViewState) -> bool {
     v.sections
         .iter()
@@ -52,7 +56,7 @@ fn listed(v: &ViewState) -> bool {
 #[test]
 fn a_visited_channel_you_are_not_in_offers_to_join() {
     let (core, rx) = visit(elsewhere(|_| {}));
-    let bar = core.view().join_bar.clone().expect("a join bar");
+    let bar = bar(&core.view()).cloned().expect("a join bar");
     assert_eq!(
         (
             bar.channel.as_str(),
@@ -69,31 +73,33 @@ fn a_visited_channel_you_are_not_in_offers_to_join() {
         ts: TS.into(),
     });
     let v = wait_for(&core, &rx, |v| v.thread.is_some());
-    assert_eq!(v.thread.as_ref().unwrap().join_bar, Some(bar));
+    assert_eq!(
+        v.thread.as_ref().unwrap().composer_bar,
+        Some(ComposerBar::Join(bar))
+    );
 }
 
 #[test]
 fn a_private_channel_says_so() {
     let (core, _rx) = visit(elsewhere(|i| i.is_private = true));
-    assert!(core.view().join_bar.as_ref().is_some_and(|b| b.private));
+    assert!(bar(&core.view()).is_some_and(|b| b.private));
 }
 
 #[test]
-fn no_bar_for_a_member_an_archived_channel_or_a_dm() {
+fn no_bar_for_a_member_or_a_dm() {
     for edit in [
         (|i: &mut slack_api::ConversationInfo| i.is_member = Some(true)) as fn(&mut _),
-        |i| i.is_archived = true,
         |i| i.is_im = true,
         |i| i.is_member = None,
     ] {
         let (core, _rx) = visit(elsewhere(edit));
-        assert_eq!(core.view().join_bar, None);
+        assert_eq!(core.view().composer_bar, None);
     }
     // A channel of the sidebar, whatever its facts say.
     let (core, rx) = visit(elsewhere(|_| {}));
     core.send(Command::OpenChannel("C2".into()));
     let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
-    assert_eq!(v.join_bar, None);
+    assert_eq!(v.composer_bar, None);
 }
 
 #[test]
@@ -108,7 +114,7 @@ fn membership_is_unknown_until_slack_answers() {
     });
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
     settle_quiet(&core, &rx);
-    assert_eq!(core.view().join_bar, None);
+    assert_eq!(core.view().composer_bar, None);
 }
 
 #[test]
@@ -119,9 +125,9 @@ fn a_jump_into_a_channel_you_are_not_in_offers_to_join() {
         ts: TS.into(),
         thread_ts: None,
     });
-    let v = wait_for(&core, &rx, |v| v.join_bar.is_some());
+    let v = wait_for(&core, &rx, |v| v.composer_bar.is_some());
     // Named as Slack names it, not by its id.
-    assert_eq!(v.join_bar.as_ref().unwrap().name, "elsewhere");
+    assert_eq!(bar(&v).unwrap().name, "elsewhere");
     assert!(v.channel_title.contains("elsewhere"), "{}", v.channel_title);
 }
 
@@ -153,7 +159,7 @@ fn a_jump_to_a_dm_or_group_dm_keeps_the_box() {
         wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
         settle_quiet(&core, &rx);
         let v = core.view();
-        assert_eq!(v.join_bar, None);
+        assert_eq!(v.composer_bar, None);
         assert!(!v.channel_title.contains("C9"), "{}", v.channel_title);
     }
 }
@@ -164,12 +170,12 @@ fn a_second_jump_names_the_channel_again_and_so_does_a_failed_join() {
     f.join_fails = true;
     let (core, rx) = ready(f);
     jump_far(&core);
-    wait_for(&core, &rx, |v| v.join_bar.is_some());
+    wait_for(&core, &rx, |v| v.composer_bar.is_some());
     core.send(Command::OpenChannel("C2".into()));
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
     settle_quiet(&core, &rx);
     jump_far(&core);
-    let named = |v: &ViewState| v.join_bar.as_ref().is_some_and(|b| b.name == "elsewhere");
+    let named = |v: &ViewState| bar(v).is_some_and(|b| b.name == "elsewhere");
     wait_for(&core, &rx, named);
     join(&core);
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
@@ -194,14 +200,12 @@ fn joining_keeps_the_messages_and_the_draft() {
     let before = core.view();
     let asked = history.lock().unwrap().len();
     join(&core);
-    wait_for(&core, &rx, |v| {
-        v.join_bar.as_ref().is_some_and(|b| b.joining)
-    });
+    wait_for(&core, &rx, |v| bar(v).is_some_and(|b| b.joining));
     // A second click while the first runs asks nothing.
     join(&core);
     settle_quiet(&core, &rx);
     gate.add_permits(2);
-    let v = wait_for(&core, &rx, |v| v.join_bar.is_none() && listed(v));
+    let v = wait_for(&core, &rx, |v| v.composer_bar.is_none() && listed(v));
     settle_quiet(&core, &rx);
     assert_eq!(*calls.lock().unwrap(), ["C9"]);
     assert_eq!(history.lock().unwrap().len(), asked, "no refetch");
@@ -225,7 +229,7 @@ fn a_refused_join_says_so_and_keeps_the_bar() {
         v.toast.as_ref().unwrap().text,
         "Couldn't join #elsewhere. Try again."
     );
-    assert!(v.join_bar.as_ref().is_some_and(|b| !b.joining));
+    assert!(bar(&v).is_some_and(|b| !b.joining));
     assert!(!listed(&v));
     // It can be tried again.
     join(&core);
@@ -239,14 +243,14 @@ fn a_second_jump_shows_no_bar_named_by_the_id() {
     f.info_gate = Some(gate.clone());
     let (core, rx) = ready(f);
     jump_far(&core);
-    wait_for(&core, &rx, |v| v.join_bar.is_some());
+    wait_for(&core, &rx, |v| v.composer_bar.is_some());
     core.send(Command::OpenChannel("C2".into()));
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
     jump_far(&core);
     let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
-    assert_eq!(v.join_bar, None);
+    assert_eq!(v.composer_bar, None);
     // One for #general's facts, queued first.
     gate.add_permits(2);
-    let v = wait_for(&core, &rx, |v| v.join_bar.is_some());
-    assert_eq!(v.join_bar.as_ref().unwrap().name, "elsewhere");
+    let v = wait_for(&core, &rx, |v| v.composer_bar.is_some());
+    assert_eq!(bar(&v).unwrap().name, "elsewhere");
 }

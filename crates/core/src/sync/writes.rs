@@ -81,7 +81,13 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.echo = None;
             }
             drop(m);
-            return ctx.write_failed(e, None);
+            let words = match &e {
+                slack_api::Error::Slack { code } if code == "is_archived" => {
+                    Some("This channel is archived, so your message wasn't sent.")
+                }
+                _ => None,
+            };
+            return ctx.write_failed(e, words);
         }
     };
     let key = composer_key(&channel, thread_ts.as_deref());

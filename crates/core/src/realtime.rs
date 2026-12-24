@@ -308,6 +308,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 let me = m.self_id.clone().unwrap_or_default();
                 let rec = conv_record(&conversation, None, &me);
                 m.joined(rec.clone());
+                m.list_channel(&rec.id);
                 rec
             };
             store_convs(ctx, vec![rec])
@@ -315,6 +316,15 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::Left { channel } => {
             let (left, convs) = {
                 let mut m = ctx.model.lock().unwrap();
+                let conv = m.details_conv(&channel).cloned();
+                let archived = m.details.facts.get(&channel).is_some_and(|f| f.archived);
+                // Archived while open: it stays to be read.
+                if archived && conv.is_some() && m.selected.as_deref() == Some(&channel) {
+                    return Ok(false);
+                }
+                if conv.is_some_and(|c| c.is_private) {
+                    m.channels.forget(&channel);
+                }
                 (m.left(&channel), m.convs.clone())
             };
             if left {
@@ -416,7 +426,12 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         }
         Event::ChannelRenamed { channel, name } => crate::sync::on_renamed(ctx, &channel, &name),
         Event::ChannelArchived { channel, archived } => {
-            Ok(crate::sync::on_archived(ctx, &channel, archived))
+            crate::sync::on_archived(ctx, &channel, archived);
+            Ok(true)
+        }
+        Event::ChannelDeleted { channel } => {
+            crate::sync::on_deleted(ctx, &channel);
+            Ok(true)
         }
         Event::MemberJoined { channel, user } => {
             Ok(crate::sync::on_member(ctx, &channel, user, true))

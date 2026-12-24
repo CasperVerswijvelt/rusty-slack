@@ -4,7 +4,7 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::Command;
+use slack_core::{ChannelAdminCommand, Command, ComposerBar};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use support::{
@@ -31,7 +31,9 @@ fn visit(mut rt: Runtime<State>) -> Runtime<State> {
     rt.state.open_channel(BOOK_CLUB);
     woken(&mut rt, "the visited channel", |s| {
         let v = s.view_state();
-        v.selected.as_deref() == Some(BOOK_CLUB) && !v.messages.is_empty() && v.join_bar.is_some()
+        v.selected.as_deref() == Some(BOOK_CLUB)
+            && !v.messages.is_empty()
+            && v.composer_bar.is_some()
     });
     rt
 }
@@ -92,7 +94,9 @@ fn joining_brings_the_box_back_with_the_focus() {
     let top = info(&rt, &first).expect("the first message").rect;
     assert!(!listed(&rt.state));
     click(&mut rt, "join-button");
-    woken(&mut rt, "the join", |s| s.view_state().join_bar.is_none());
+    woken(&mut rt, "the join", |s| {
+        s.view_state().composer_bar.is_none()
+    });
     assert_eq!(joins(&rt), 1);
     assert!(!has_key(&rt, "join-bar"));
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
@@ -115,14 +119,14 @@ fn a_thread_there_shows_the_bar_too() {
         s.view_state()
             .thread
             .as_ref()
-            .is_some_and(|t| t.join_bar.is_some())
+            .is_some_and(|t| t.composer_bar.is_some())
     });
     assert!(has_key(&rt, "thread-join-bar"));
     assert!(!has_key(&rt, "thread-composer-input"));
     click(&mut rt, "thread-join-button");
     woken(&mut rt, "the join", |s| {
         let v = s.view_state();
-        v.join_bar.is_none() && v.thread.as_ref().is_some_and(|t| t.join_bar.is_none())
+        v.composer_bar.is_none() && v.thread.as_ref().is_some_and(|t| t.composer_bar.is_none())
     });
     assert!(has_key(&rt, "composer-input"));
     assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
@@ -136,7 +140,7 @@ fn a_narrow_window_keeps_the_button_whole() {
     let mut rt = visit(rt);
     let short = info(&rt, "join-button").expect("the button").rect;
     rt.state.edit_view(|v| {
-        if let Some(bar) = &mut v.join_bar {
+        if let Some(ComposerBar::Join(bar)) = &mut v.composer_bar {
             bar.name = "a-very-long-channel-name-".repeat(6);
         }
     });
@@ -190,13 +194,13 @@ fn a_bar_that_goes_leaves_a_focused_message_alone() {
     assert!(held.is_some());
     // The bar as if you had left the channel, then you join in another client.
     rt.state.edit_view(|v| {
-        v.join_bar = Some(slack_core::JoinBar {
+        v.composer_bar = Some(ComposerBar::Join(slack_core::JoinBar {
             channel: v.selected.clone().unwrap_or_default(),
             name: "here".into(),
             private: false,
             joining: false,
             button_label: "Join #here".into(),
-        })
+        }))
     });
     rt.invalidate();
     settle(&mut rt);
@@ -205,4 +209,31 @@ fn a_bar_that_goes_leaves_a_focused_message_alone() {
     assert!(!has_key(&rt, "join-bar"));
     assert_eq!(rt.state.focused_message(), held.as_deref());
     assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn an_archived_channel_has_its_own_bar_in_place_of_the_box() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    rt.state.edit_view(|v| {
+        v.composer_bar = Some(ComposerBar::Archived(slack_core::ArchivedBar {
+            channel: v.selected.clone().unwrap_or_default(),
+            name: "here".into(),
+            private: false,
+            can_unarchive: true,
+            unarchiving: false,
+        }))
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(has_key(&rt, "archived-bar") && has_key(&rt, "archived-close"));
+    assert!(!has_key(&rt, "composer-input"));
+    click(&mut rt, "join-button");
+    let sent = count(&rt, |c| {
+        matches!(
+            c,
+            Command::ChannelAdmin(ChannelAdminCommand::Unarchive { .. })
+        )
+    });
+    assert_eq!(sent, 1);
 }

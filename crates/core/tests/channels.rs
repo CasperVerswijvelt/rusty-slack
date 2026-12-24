@@ -547,12 +547,12 @@ async fn joining_elsewhere_ends_the_join_bar() {
         ts: None,
         thread_ts: None,
     });
-    r.until(|v| v.join_bar.is_some()).await;
+    r.until(|v| v.composer_bar.is_some()).await;
     r.gw.send(GatewayEvent::Event(Event::Joined {
         conversation: conv("C5", "linked", ConvKind::Channel, None),
     }))
     .unwrap();
-    let v = r.until(|v| v.join_bar.is_none()).await;
+    let v = r.until(|v| v.composer_bar.is_none()).await;
     assert_eq!(v.selected.as_deref(), Some("C5"));
 }
 

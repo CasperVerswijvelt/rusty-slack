@@ -1,0 +1,68 @@
+//! What stands in for the message box of a channel you cannot write in.
+
+use crate::details::rights;
+use crate::join_bar::JoinBar;
+use crate::model::Model;
+use slack_store::ConversationKind;
+
+/// The bar in place of a composer. Whoever asks whether there is a box to write in asks for
+/// this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ComposerBar {
+    /// You are not in the channel.
+    Join(JoinBar),
+    Archived(ArchivedBar),
+}
+
+/// "You are viewing #name, an archived channel", with "Unarchive" and "Close Channel".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedBar {
+    pub channel: String,
+    pub name: String,
+    pub private: bool,
+    /// "Unarchive" is offered.
+    pub can_unarchive: bool,
+    /// The unarchive runs: the button is disabled.
+    pub unarchiving: bool,
+}
+
+impl ComposerBar {
+    pub fn join(&self) -> Option<&JoinBar> {
+        match self {
+            ComposerBar::Join(bar) => Some(bar),
+            ComposerBar::Archived(_) => None,
+        }
+    }
+
+    pub fn archived(&self) -> Option<&ArchivedBar> {
+        match self {
+            ComposerBar::Archived(bar) => Some(bar),
+            ComposerBar::Join(_) => None,
+        }
+    }
+}
+
+impl Model {
+    /// The bar in place of the composers of `channel`.
+    pub(crate) fn composer_bar(&self, channel: &str) -> Option<ComposerBar> {
+        let archived = self.archived_bar(channel).map(ComposerBar::Archived);
+        archived.or_else(|| self.join_bar(channel).map(ComposerBar::Join))
+    }
+
+    fn archived_bar(&self, channel: &str) -> Option<ArchivedBar> {
+        let facts = self.details.facts.get(channel).filter(|f| f.archived)?;
+        let conv = self.details_conv(channel)?;
+        // A repeat jump knows it is archived before the name: no bar that shows the id.
+        if conv.kind != ConversationKind::Channel || conv.name == channel {
+            return None;
+        }
+        let me = self.self_id.as_deref().unwrap_or_default();
+        Some(ArchivedBar {
+            channel: channel.into(),
+            name: conv.name.clone(),
+            private: conv.is_private || facts.private,
+            can_unarchive: rights(facts, me, self.self_admin, self.switches).unarchive,
+            unarchiving: self.channels.unarchiving.contains(channel),
+        })
+    }
+}

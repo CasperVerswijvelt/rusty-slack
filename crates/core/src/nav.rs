@@ -240,6 +240,16 @@ impl History {
         self.entries.get(self.index).cloned()
     }
 
+    /// The conversation opened last that `keep` takes.
+    pub fn last_conversation(&self, keep: impl Fn(&str) -> bool) -> Option<String> {
+        let shown = self.entries.iter().take(self.index + 1).rev();
+        let mut ids = shown.filter_map(|e| match &e.target {
+            NavTarget::Conversation(id) => Some(id),
+            _ => e.beside.as_ref(),
+        });
+        ids.find(|id| keep(id)).cloned()
+    }
+
     /// Whether [`History::step`] would move.
     pub fn can_step(&self, forward: bool, reachable: impl Fn(&Place) -> bool) -> bool {
         self.reach(forward, reachable).is_some()
