@@ -194,6 +194,12 @@ pub(crate) fn extend(data: &mut Data) {
             u.status_expiration = Some(if after == 0 { 0 } else { start + after });
         }
     }
+    // The author of a pinned message in #general has a status that does not end.
+    if let Some(u) = data.users.iter_mut().find(|u| u.id == "UDEMO2") {
+        u.status_emoji = Some(":books:".into());
+        u.status_text = Some("Reading week".into());
+        u.status_expiration = Some(0);
+    }
     for (id, peer, seed, before) in DMS {
         let mut c = conv(id, "", ConversationKind::Im);
         c.dm_peer = Some(peer.into());
