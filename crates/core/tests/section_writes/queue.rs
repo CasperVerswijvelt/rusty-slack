@@ -278,3 +278,94 @@ async fn an_older_section_list_does_not_undo_a_write() {
     assert_eq!(titles(&v)[..3], now[..3]);
     assert!(!titles(&v).contains(&"Later"));
 }
+
+fn rename(name: &str, emoji: &str) -> Command {
+    Command::RenameSection {
+        id: "LPR".into(),
+        name: name.into(),
+        emoji: emoji.into(),
+    }
+}
+
+/// Name and emoji the sidebar shows for Projects, `None` without the section.
+fn look(r: &Run) -> Option<(String, String)> {
+    let v = r.core.view();
+    let s = v.sections.iter().find(|s| s.id == "LPR")?;
+    Some((s.title.clone(), s.emoji.clone().unwrap_or_default()))
+}
+
+fn named(name: &str, emoji: &str) -> Option<(String, String)> {
+    Some((name.into(), emoji.into()))
+}
+
+/// Another client's or our own change of the section, as Slack reports it.
+fn renamed(name: Option<&str>, emoji: Option<&str>) -> Event {
+    Event::SectionUpserted {
+        id: "LPR".into(),
+        name: name.map(Into::into),
+        emoji: emoji.map(Into::into),
+        kind: None,
+        next_id: None,
+        last_update: None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn refused_renames_end_on_what_slack_holds() {
+    for (first_ok, elsewhere) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("first taken: {first_ok}, changed elsewhere: {elsewhere}");
+        let (f, gw, gate) = gated();
+        let fail = f.fail.clone();
+        fail.store(!first_ok, Ordering::SeqCst);
+        let r = start(f, gw).await;
+        r.send(rename("Ops", "rocket"));
+        r.send(rename("Ops", "fire"));
+        r.settle().await;
+        gate.add_permits(1);
+        r.settle().await;
+        assert_eq!(look(&r), named("Ops", "fire"), "{case}");
+        if elsewhere {
+            r.event(renamed(None, Some("tada")));
+            r.settle().await;
+            assert_eq!(look(&r), named("Ops", "fire"), "{case}");
+        }
+        fail.store(true, Ordering::SeqCst);
+        gate.add_permits(1);
+        r.settle().await;
+        let name = if first_ok { "Ops" } else { "Projects" };
+        let emoji = if elsewhere { "tada" } else { "rocket" };
+        assert_eq!(look(&r), named(name, emoji), "{case}");
+        assert_eq!(r.calls().len(), 2, "{case}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_delete_puts_back_the_name_slack_holds() {
+    for first_ok in [false, true] {
+        let (f, gw, gate) = gated();
+        let fail = f.fail.clone();
+        fail.store(!first_ok, Ordering::SeqCst);
+        let r = start(f, gw).await;
+        r.send(rename("Ops", "fire"));
+        r.send(Command::DeleteSection { id: "LPR".into() });
+        r.settle().await;
+        gate.add_permits(1);
+        r.settle().await;
+        if first_ok {
+            // Its own event does not bring the section back.
+            r.event(renamed(Some("Ops"), Some("fire")));
+            r.settle().await;
+        }
+        assert_eq!(look(&r), None, "first taken: {first_ok}");
+        fail.store(true, Ordering::SeqCst);
+        gate.add_permits(1);
+        r.settle().await;
+        let now = if first_ok {
+            named("Ops", "fire")
+        } else {
+            named("Projects", "rocket")
+        };
+        assert_eq!(look(&r), now, "first taken: {first_ok}");
+        assert_eq!(titles(&r.core.view())[2..], ["Team", "Later", "Channels"]);
+    }
+}

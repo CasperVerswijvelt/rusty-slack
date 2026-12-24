@@ -6,7 +6,7 @@ use super::section_list::{
     CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, put_back,
     remove_section, restore, settle_pending, shown_in, take_section,
 };
-use super::section_queue::{hold, section_gone, settle, turn};
+use super::section_queue::{hold, hold_name, section_gone, settle, settle_name, turn};
 use super::sections::persist;
 use super::{Command, Ctx, section_layout, sidebar_filter};
 use crate::model::Model;
@@ -402,18 +402,18 @@ fn create<S: SlackSource + 'static>(
 /// [`Command::RenameSection`]: custom sections only.
 fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, emoji: &str) {
     let new = (name.trim().to_owned(), bare(emoji));
-    let (old, turn) = {
-        let mut m = ctx.model.lock().unwrap();
+    let turn = {
+        let m = &mut *ctx.model.lock().unwrap();
         let Some(list) = m.layout.sections.as_mut().filter(|l| custom(l, &id)) else {
             return;
         };
         let s = list.iter_mut().find(|s| s.id == id).expect("custom");
-        let old = (s.name.clone(), s.emoji.clone());
-        if new.0.is_empty() || old == new {
+        if new.0.is_empty() || (&s.name, &s.emoji) == (&new.0, &new.1) {
             return;
         }
+        hold_name(&mut m.held_names, s);
         (s.name, s.emoji) = new.clone();
-        (old, turn(ctx))
+        turn(ctx)
     };
     persist(ctx);
     ctx.publish();
@@ -421,14 +421,10 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
     turn.run(ctx, async move {
         let ctx = task;
         let Err(e) = ctx.source.rename_section(&id, &new.0, &new.1).await else {
-            return;
+            return settle_name(&mut ctx.model.lock().unwrap(), &id, Some(new));
         };
         failed(&ctx, e, "Couldn't rename the section. Try again.", |m| {
-            let list = m.layout.sections.iter_mut().flatten();
-            let mut ours = list.filter(|s| s.id == id);
-            if let Some(s) = ours.find(|s| s.name == new.0 && s.emoji == new.1) {
-                (s.name, s.emoji) = old;
-            }
+            settle_name(m, &id, None)
         });
     });
 }
@@ -448,7 +444,9 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         {
             hold(&mut m.held, list, c);
         }
-        (take_section(list, &id).expect("custom"), turn(ctx))
+        let removed = take_section(list, &id).expect("custom");
+        hold_name(&mut m.held_names, &removed.rec);
+        (removed, turn(ctx))
     };
     // They go back to where Slack has them by then.
     let channels = std::mem::take(&mut removed.rec.channel_ids);
@@ -461,6 +459,7 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             {
                 let mut m = ctx.model.lock().unwrap();
                 section_gone(&mut m.held, &id);
+                m.held_names.remove(&id);
                 channels.iter().for_each(|c| settle(&mut m, c));
             }
             section_layout::forget(&ctx, &id);
@@ -473,6 +472,7 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             {
                 put_back(list, removed);
             }
+            settle_name(m, &id, None);
             channels.iter().for_each(|c| settle(m, c));
         });
     });

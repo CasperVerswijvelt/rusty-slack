@@ -1,5 +1,6 @@
 //! Section writes go to Slack one after another, in the order given, while the sidebar shows
-//! them at once. Until a conversation's last move is answered, [`Held`] keeps where Slack has it.
+//! them at once. Until a conversation's last move is answered, [`Held`] keeps where Slack has it,
+//! and [`HeldName`] keeps a section's name until its last rename or delete is.
 
 use super::Ctx;
 use super::reread::Write;
@@ -61,6 +62,65 @@ pub(crate) fn section_gone(held: &mut HeldMap, id: &str) {
     for h in held.values_mut() {
         h.sections.retain(|s| s != id);
     }
+}
+
+/// The name and emoji Slack has for a section renamed or deleted here.
+#[derive(Debug)]
+pub(crate) struct HeldName {
+    name: String,
+    emoji: String,
+    /// Its renames and deletes Slack has not answered.
+    writes: usize,
+}
+
+pub(crate) type HeldNames = HashMap<String, HeldName>;
+
+/// `s` is about to be renamed or deleted.
+pub(super) fn hold_name(held: &mut HeldNames, s: &SectionRecord) {
+    let new = || HeldName {
+        name: s.name.clone(),
+        emoji: s.emoji.clone(),
+        writes: 0,
+    };
+    held.entry(s.id.clone()).or_insert_with(new).writes += 1;
+}
+
+/// A rename (`taken`: the name and emoji Slack took) or a refused delete of section `id` is
+/// answered. After the last one the sidebar shows what Slack has.
+pub(super) fn settle_name(m: &mut Model, id: &str, taken: Option<(String, String)>) {
+    let Some(h) = m.held_names.get_mut(id) else {
+        return;
+    };
+    if let Some(taken) = taken {
+        (h.name, h.emoji) = taken;
+    }
+    h.writes -= 1;
+    if h.writes == 0
+        && let Some(h) = m.held_names.remove(id)
+        && let Some(s) = m.layout.sections.iter_mut().flatten().find(|s| s.id == id)
+    {
+        (s.name, s.emoji) = (h.name, h.emoji);
+    }
+}
+
+/// Slack says section `id` has this name or emoji. True when a rename or delete of it is on
+/// its way: the sidebar keeps that.
+pub(crate) fn name_heard(
+    held: &mut HeldNames,
+    id: &str,
+    name: Option<&str>,
+    emoji: Option<&str>,
+) -> bool {
+    let Some(h) = held.get_mut(id) else {
+        return false;
+    };
+    if let Some(name) = name {
+        h.name = name.to_owned();
+    }
+    if let Some(emoji) = emoji {
+        h.emoji = emoji.to_owned();
+    }
+    true
 }
 
 /// A write's place in the queue, held until it ends however it ends. While one is held, no

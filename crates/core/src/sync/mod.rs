@@ -101,7 +101,9 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use section_layout::{forget as forget_section, seen as sections_seen};
 pub(crate) use section_list::{PENDING, insert_section, place, remove_section, starred};
-pub(crate) use section_queue::{HeldMap, heard as section_heard, section_gone};
+pub(crate) use section_queue::{
+    HeldMap, HeldNames, heard as section_heard, name_heard as section_name_heard, section_gone,
+};
 pub(crate) use sections::{SORT_PREF, record as section_record, store_list as store_sections};
 pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;

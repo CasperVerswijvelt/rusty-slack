@@ -170,6 +170,8 @@ pub(crate) struct Model {
     pub layout: SidebarLayout,
     /// Where Slack has the conversations whose moves it has not answered yet.
     pub held: crate::sync::HeldMap,
+    /// The same for the names of the sections being renamed or deleted.
+    pub held_names: crate::sync::HeldNames,
     /// What the layout's filters come from.
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.

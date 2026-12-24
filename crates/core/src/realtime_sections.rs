@@ -4,7 +4,7 @@
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SORT_PREF, SyncError, forget_section, insert_section, place, remove_section, section_gone,
-    section_heard, sections_seen, starred, store_sections,
+    section_heard, section_name_heard, sections_seen, starred, store_sections,
 };
 use crate::view_sidebar::Sort;
 use slack_api::{Event, SectionKind};
@@ -13,7 +13,7 @@ use slack_store::SectionRecord;
 /// Applies a section event; `None` for any other event. Returns whether the view changed.
 /// Without a section list (fallback mode) they wait for the next sync. One that changes the
 /// stars makes a star read in flight stale. A conversation with a move of ours on its way
-/// stays where that put it.
+/// stays where that put it; a section with a rename or delete of ours keeps that.
 pub(crate) fn on_section_event<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     e: &Event,
@@ -43,9 +43,19 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                     ..
                 },
                 Some(list),
-            ) => upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref()),
+            ) => {
+                let (mut name, mut emoji) = (name.as_deref(), emoji.as_deref());
+                if section_name_heard(&mut m.held_names, id, name, emoji) {
+                    if !list.iter().any(|s| s.id == *id) {
+                        return Some(Ok(false));
+                    }
+                    (name, emoji) = (None, None);
+                }
+                upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref())
+            }
             (Event::SectionDeleted { id }, Some(list)) => {
                 section_gone(&mut m.held, id);
+                m.held_names.remove(id);
                 remove_section(list, id)
             }
             (Event::SectionChannelsUpserted { section, channels }, Some(list)) => {
@@ -91,17 +101,17 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
 fn upsert(
     list: &mut Vec<SectionRecord>,
     id: &str,
-    [name, emoji]: [&Option<String>; 2],
+    [name, emoji]: [Option<&str>; 2],
     kind: Option<&SectionKind>,
     next_id: Option<&str>,
 ) -> bool {
     if let Some(s) = list.iter_mut().find(|s| s.id == id) {
         let before = s.clone();
         if let Some(name) = name {
-            s.name.clone_from(name);
+            s.name = name.to_owned();
         }
         if let Some(emoji) = emoji {
-            s.emoji.clone_from(emoji);
+            s.emoji = emoji.to_owned();
         }
         if let Some(kind) = kind {
             s.kind = kind.as_str().to_owned();
@@ -113,8 +123,8 @@ fn upsert(
     }
     let rec = SectionRecord {
         id: id.to_owned(),
-        name: name.clone().unwrap_or_default(),
-        emoji: emoji.clone().unwrap_or_default(),
+        name: name.unwrap_or_default().to_owned(),
+        emoji: emoji.unwrap_or_default().to_owned(),
         kind: kind.map_or("standard", SectionKind::as_str).to_owned(),
         next_id: None,
         channel_ids: Vec::new(),
