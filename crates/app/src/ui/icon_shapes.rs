@@ -1,5 +1,5 @@
-//! Shapes drawn both in the rail and elsewhere, or both as an outline and solid: one source each.
-//! Our own drawings.
+//! Shapes drawn by more than one glyph (in the rail and elsewhere, outline and solid, or under two
+//! names): one source each. Our own drawings.
 
 // A house with a round door; the door is a hole when solid.
 macro_rules! home {
@@ -55,6 +55,24 @@ macro_rules! star {
         r#"<path d="M11.6 4.4Q12.0 3.5 12.4 4.4L14.7 9.2L19.9 9.9Q20.9 10.0 20.2 10.7L16.4 14.3L17.3 19.5Q17.5 20.5 16.6 20.0L12.0 17.5L7.4 20.0Q6.5 20.5 6.7 19.5L7.6 14.3L3.8 10.7Q3.1 10.0 4.1 9.9L9.3 9.2z"/>"#
     };
 }
+// Two links of a chain.
+macro_rules! chain {
+    () => {
+        r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#
+    };
+}
+// Angle brackets.
+macro_rules! code {
+    () => {
+        r#"<path d="m9 7-5 5 5 5M15 7l5 5-5 5"/>"#
+    };
+}
+// A speech bubble with a square tail.
+macro_rules! bubble {
+    () => {
+        r#"<path d="M5.5 4h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H11l-4.2 3.6v-3.6H5.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>"#
+    };
+}
 macro_rules! bell {
     () => {
         concat!(bell_body!(), bell_clapper!())
@@ -62,6 +80,6 @@ macro_rules! bell {
 }
 
 pub(in crate::ui) use {
-    bell, bell_body, bell_clapper, bookmark, dms_back, dms_front, home, sheet_back, sheet_front,
-    star,
+    bell, bell_body, bell_clapper, bookmark, bubble, chain, code, dms_back, dms_front, home,
+    sheet_back, sheet_front, star,
 };

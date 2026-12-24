@@ -618,6 +618,7 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 ## Memory defaults
 
 - Memory · The decoded image budget (64 MB) counts `Image::decoded_bytes()` (every animation frame and mip), floored at width x height x 4; it counted only the first frame, so animated emoji and GIFs held up to their frame count times the budget (120 animated 128 px emoji of 30 frames: 236 MB held, 63 MB after) Animations over 4 MB decoded stream (two frames held), so one huge GIF stays bounded; stills keep Rune's 256 MiB decode limit so a large photo still shows; handles sharing a decode count once · alt: first-frame-only decode for emoji · cost: no animation. Bench: `memory_bench` `scroll_growth` (live heap by `malloc_zone_statistics`): a 10,000-message channel adds about 55 MB live while open and is freed on leaving; no growth per channel switch.
+- Memory · Rune's element pool grows per frame in headless runs; it is bounded and trimmed at rest, not a leak. Real-window behaviour at rest not measured · alt: measure the app at rest on a real window · cost: a small probe task.
 
 ## App dialog defaults
 
@@ -651,6 +652,20 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
 - People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
 - Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.
+
+## Issue batch 4 defaults
+
+- Batch 4 · Preferences and Sign out are in both the profile menu (avatar) and the workspace menu; status, away and pause only in the profile menu · alt: each item in one menu · cost: a few lines.
+- Batch 4 · The rail menus are used with Tab and Enter, no arrow keys · alt: arrow keys as in other menus · cost: focus handling in the shared menu code.
+- Batch 4 · The pause menu opens beside the avatar · alt: replace the profile menu's content in place · cost: small.
+- Batch 4 · The profile menu says "You" until your profile loads · alt: an empty line or a placeholder bar · cost: one line.
+- Batch 4 · Status emoji next to names are added in search, pins and @ only, not in Later, the switcher, forward and other pickers · alt: everywhere a name shows · cost: a field per row type and its cache key.
+- Batch 4 · #84 · The icon restyle was judged by a reviewer without Casper's own look (sidebar icons 13 to 16.5 pt, compose is a page with a pencil, the Messages tab a single bubble, DMs two bubbles) · alt: a mockup round first · cost: redrawn shapes, one source each.
+
+## Issue batch 4 live check
+
+1. Tab to the avatar and use its menu with a real keyboard.
+2. On a non-Retina display, look for the 0.5 pt menu separators: 1x snaps drop some.
 
 ## Phase 10 live check
 

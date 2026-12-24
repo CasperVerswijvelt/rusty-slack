@@ -37,6 +37,7 @@ async fn details_view_has_topic_description_created_by() {
     let d = details(&v);
     assert_eq!(d.conversation, "C2");
     assert_eq!(d.title, "#project");
+    assert_eq!(d.heading(), "#project");
     assert_eq!((d.is_private, d.is_dm), (false, false));
     assert_eq!(d.topic, "Ship it");
     assert_eq!(d.description, "Project work");
@@ -448,6 +449,7 @@ async fn remove_offered_per_rules() {
     // A member of a private channel: everyone else.
     let r = start(Shared::plain()).await;
     let v = r.members("P1").await;
+    assert!(!details(&v).heading().starts_with('#'));
     assert_eq!(can_remove(&v).iter().filter(|(_, c)| *c).count(), 4);
     // A workspace admin in a public channel.
     let s = Shared::plain();

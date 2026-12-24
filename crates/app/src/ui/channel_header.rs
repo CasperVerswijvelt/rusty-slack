@@ -31,6 +31,9 @@ const LEAD_RADIUS: f32 = 6.0;
 const LEAD_GLYPH: f32 = 16.0;
 const NAME_FONT: f32 = 18.0;
 const NAME_PAD: f32 = 6.0;
+const NAME_GAP: f32 = 6.0;
+/// The private channel lock before the name.
+const LOCK: f32 = 16.0;
 const TOPIC_FONT: f32 = 14.0;
 const TOPIC_GAP: f32 = 12.0;
 /// How much faster the topic shrinks than the name when the pane narrows.
@@ -243,10 +246,14 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         .status
         .as_ref()
         .map(|c| super::profile::name_chip(s, c, "header-status".into(), t).ml(2.0));
+    let lock = h
+        .private
+        .then(|| icon(&icons::LOCK_16, LOCK).color(t.text_strong));
+    let locked = if h.private { LOCK + NAME_GAP } else { 0.0 };
     // No minimum until the hidden text has a width: a first frame has none, and a measured one
     // follows the title on its own (a layout that moves less than half a point is not reported).
     let least = match s.fit.get(NATURAL_KEY) {
-        w if w > 0.0 => (w + 2.0 * NAME_PAD).min(NAME_MIN_W),
+        w if w > 0.0 => (w + locked + 2.0 * NAME_PAD).min(NAME_MIN_W),
         _ => 0.0,
     };
     clickable(
@@ -260,7 +267,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
                     Platform::here(),
                     Action::Window(WindowAction::Details),
                 ))
-                .gap(6.0)
+                .gap(NAME_GAP)
                 .px(NAME_PAD)
                 .py(3.0)
                 .shrink()
@@ -268,6 +275,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
                 .radius(MODAL_BUTTON_RADIUS)
                 .center_y()
                 .child(natural)
+                .children(lock)
                 .child(title)
                 .children(status),
             NAME_KEY,

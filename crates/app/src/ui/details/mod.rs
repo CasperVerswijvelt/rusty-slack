@@ -224,7 +224,7 @@ fn close_button(t: &Theme) -> El {
 
 /// A channel's header: `#name` or a lock and the name, the close button, and the buttons row.
 fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
-    let title = text(d.title.clone())
+    let title = text(d.heading().to_string())
         .key("details-title")
         .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
         .color(t.text_strong)

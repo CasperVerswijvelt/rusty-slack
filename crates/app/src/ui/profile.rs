@@ -154,13 +154,8 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
         }
         None => name,
     };
-    fit::fit(row().gap(NAME_STATUS_GAP).center_y())
-        .child(name)
-        .children(
-            m.author_status
-                .as_ref()
-                .map(|c| name_chip(s, c, author_key("author-status", pane, &m.ts), t)),
-        )
+    let key = author_key("author-status", pane, &m.ts);
+    with_status(s, name, m.author_status.as_ref(), key, t)
         .children(m.app.then(|| avatar::app_badge(t)))
 }
 
