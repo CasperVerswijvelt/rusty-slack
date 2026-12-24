@@ -76,7 +76,7 @@ fn source<T: Listed>(items: Vec<T>, next: Option<u32>) -> Source<T> {
 }
 
 fn order(files: &Source<Entry>, links: &Source<Link>) -> Vec<String> {
-    merge(files, links)
+    merge(files, links, None)
         .into_iter()
         .map(|f| match f {
             Found::File(e) => e.file.id.clone(),
@@ -183,19 +183,50 @@ fn matches_left_out_still_count_as_seen() {
     assert_eq!(order(&files, &links), ["F50"]);
 }
 
+fn ids(s: &Source<Entry>) -> Vec<&str> {
+    s.items.iter().map(|e| e.file.id.as_str()).collect()
+}
+
 #[test]
 fn a_reload_of_page_1_keeps_the_rows_after_it() {
     let mut s = source(vec![file("F9", 90), file("F8", 80)], Some(2));
     s.take(2, page(vec![file("F8", 80), file("F7", 70)], Some(3)));
     // F10 is new and F9 is gone.
     s.take(1, page(vec![file("F10", 100), file("F8", 80)], Some(2)));
-    let ids =
-        |s: &Source<Entry>| -> Vec<String> { s.items.iter().map(|e| e.file.id.clone()).collect() };
     assert_eq!(ids(&s), ["F10", "F8", "F7"]);
     assert_eq!(s.next, Some(3));
     // A page that does not reach the old rows starts the list over.
     s.take(1, page(vec![file("F20", 200), file("F19", 190)], Some(2)));
     assert_eq!(ids(&s), ["F20", "F19"]);
+    assert_eq!(s.next, Some(2));
+}
+
+#[test]
+fn a_reload_keeps_later_rows_whatever_their_time() {
+    // Later rows of the same second as the end of page 1, and page 1 with an old one in it.
+    let ties = [("F9", 90), ("F8", 80), ("F7", 80), ("F6", 80)];
+    let mixed = [("F9", 90), ("F1", 10), ("F8", 80), ("F7", 70)];
+    for all in [ties, mixed] {
+        let part = |r: std::ops::Range<usize>| all[r].iter().map(|f| file(f.0, f.1)).collect();
+        let mut s = source(part(0..2), Some(2));
+        s.take(2, page(part(2..4), Some(3)));
+        s.take(1, page(part(0..2), Some(2)));
+        assert_eq!(ids(&s), all.map(|f| f.0));
+        assert_eq!(s.next, Some(3));
+        // A new file moved the end of page 1 to page 2: it is not gone.
+        let first = vec![file("FNEW", 99), file("F9", 90)];
+        s.take(1, page(first, Some(2)));
+        assert_eq!(ids(&s), ["FNEW", "F9", all[1].0, all[2].0, all[3].0]);
+    }
+}
+
+#[test]
+fn a_row_removed_from_page_1_goes_and_the_page_before_is_asked_again() {
+    let mut s = source(vec![file("F9", 90), file("F8", 80)], Some(2));
+    s.take(2, page(vec![file("F7", 70), file("F6", 60)], Some(3)));
+    // F7 moved up, so what was first on page 3 is on page 2.
+    s.take(1, page(vec![file("F8", 80), file("F7", 70)], Some(2)));
+    assert_eq!(ids(&s), ["F8", "F7", "F6"]);
     assert_eq!(s.next, Some(2));
 }
 

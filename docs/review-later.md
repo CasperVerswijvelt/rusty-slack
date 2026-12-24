@@ -241,7 +241,6 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · A saves or removes the focused message; M opens the reminder options under its toolbar, a pick sends `SetDue` (which saves it); the message menu has no Remove reminder (a row does not know its time) · alt: add `due` to rows · cost: a field.
 - Phase 5 · "Saved for later" (bookmark, 10 pt, tertiary) sits above a saved message, level with its text, also in view rows · alt: a tint on the row · cost: none.
 - Phase 5 · A Files row is a type tile, the name, "sharer · place · date" and "TYPE · size"; a press opens a picture large, an external file in the browser, else downloads it · alt: a press always downloads · cost: none.
-- Phase 5 · More holds Unread messages, Threads and Browse channels (all rail tabs are shown, so nothing hidden) · alt: Slack's hidden-tab list (Canvases, Lists, Huddles...) · cost: none until those views exist
 - Phase 5 · Files rows show a type icon, no image thumbnails · alt: thumbnails through the media cache · cost: a media fetch per row
 - Phase 5 · Files opens in the message pane next to the Home sidebar · alt: its own sidebar column (All files, Canvases...) as Slack · cost: a side list like Later
 
@@ -611,7 +610,7 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - Files · D1 The "Files and links" tab replaces the messages and the box, per window, not saved; a conversation change, Cmd+J or a jump returns · alt: a side pane · cost: a second layout.
 - Files · D2 Files and links are one list, newest first, from two paged sources; one failing leaves the other with a Retry line · alt: a sub filter · cost: a control and its state.
 - Files · D3 One link row per http(s) URL per message, titled by its label or the URL; Slack message and file links, mentions and mailto are left out · alt: unfurl titles · cost: a fetch or parse per message.
-- Files · D4 A press opens or downloads a file, or follows a link; hover buttons and a menu hold the rest, and what cannot work is disabled · alt: one button per action · cost: row width.
+- Files · D4 A press opens or downloads a file, or follows a link; hover buttons and a menu hold the rest, and what cannot work is disabled (a link has no Download) · alt: one button per action · cost: row width.
 - Files · D5 Jump uses the file's shares, else `files.info`; nothing found toasts "Couldn't find the message" · alt: search for it · cost: a second path.
 - Files · D6 Share posts the permalink or link with `chat.postMessage` and relies on the unfurl · alt: `files.share` · cost: an undocumented call.
 - Files · D7 Filters are one type and one person, not saved; with search text the type is matched locally, up to 5 pages a step · alt: more filters · cost: more pickers, thin pages.

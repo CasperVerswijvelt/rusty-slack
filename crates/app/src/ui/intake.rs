@@ -471,7 +471,7 @@ impl State {
             || join_swapped
             || self.modal_kinds() != modals
             || self.status_ended(&before_view)
-            || self.channel_files_loaded(&before_view)
+            || self.channel_files_turned(&before_view)
             || list_swapped
             || menu_swapped
             || dialog_swapped

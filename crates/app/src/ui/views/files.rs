@@ -7,7 +7,7 @@ use super::{
 use crate::ui::{
     clickable::clickable,
     empty,
-    file_actions::{Listed, row_with_actions},
+    file_actions::{Listed, item_key, joined, row_with_actions},
     files::{REVEAL_LABEL, card_button},
     icons,
     motion::Motion,
@@ -75,8 +75,8 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     .view_state()
                     .view
                     .as_ref()
-                    .and_then(|d| d.files()?.get(i).map(|f| format!("file-row-{}", f.id)));
-                Cow::Owned(key.map(|k| format!("{k}-item")).unwrap_or_default())
+                    .and_then(|d| d.files()?.get(i).map(|f| item_key(&row_key(f))));
+                Cow::Owned(key.unwrap_or_default())
             },
             move |s: &State, i| match s.view_state().view.as_ref().and_then(|d| d.files()?.get(i)) {
                 Some(f) => file_row(s, f, None, &t),
@@ -99,15 +99,15 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
 /// The next page of the view failed.
 fn load_error(msg: &str, t: &Theme) -> El {
     let load = Command::Files(FilesCommand::LoadMore);
-    more_error(msg, "files-more-error", "files-retry", load, t)
+    more_error(msg, "files-more-error", "files-retry", Some(load), t)
 }
 
-/// A page failed: what Slack said and Retry, which sends `again`.
+/// A page failed: what Slack said and Retry, which sends `again`; `None` while it is asked.
 pub(in crate::ui) fn more_error(
     msg: &str,
     key: &'static str,
     retry_key: &'static str,
-    again: Command,
+    again: Option<Command>,
     t: &Theme,
 ) -> El {
     let retry = row()
@@ -123,7 +123,13 @@ pub(in crate::ui) fn more_error(
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
                 .color(t.text_strong),
         );
-    let load = move |s: &mut State| s.command(again.clone());
+    let load = again.map(|again| move |s: &mut State| s.command(again.clone()));
+    let enabled = load.is_some();
+    let retry = clickable(retry, t.hover_pane, load);
+    let retry = match enabled {
+        true => retry.press_on_return(),
+        false => retry,
+    };
     row()
         .key(key)
         .w_full()
@@ -136,30 +142,29 @@ pub(in crate::ui) fn more_error(
             TextStyle::new(SECONDARY_FONT, 400.0),
             t.text_tertiary,
         ))
-        .child(clickable(retry, t.hover_pane, Some(load)).press_on_return())
+        .child(retry)
+}
+
+/// The next page is asked when this many rows are left below those in sight.
+pub(in crate::ui) const NEAR_END: usize = 10;
+
+/// Between the parts of a line under a title.
+pub(in crate::ui) const DOT: &str = " \u{b7} ";
+
+/// The key of the row of `f`.
+pub(in crate::ui) fn row_key(f: &FileItem) -> String {
+    format!("file-row-{}", f.id)
 }
 
 /// "sharer · #channel · date", leaving out what is not known, and the channel without `place`.
 fn detail(f: &FileItem, place: bool) -> String {
-    [&f.sharer, &f.title, &f.date_label]
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| place || *i != 1)
-        .map(|(_, p)| p)
-        .filter(|p| !p.is_empty())
-        .map(|p| p.as_str())
-        .collect::<Vec<_>>()
-        .join(" \u{b7} ")
+    let title = if place { &f.title } else { "" };
+    joined(&[&f.sharer, title, &f.date_label], DOT)
 }
 
 /// The type and size, as the right edge of an idle row says them.
 fn about(f: &FileItem) -> String {
-    [&f.kind_label, &f.size_label]
-        .iter()
-        .filter(|p| !p.is_empty())
-        .map(|p| p.as_str())
-        .collect::<Vec<_>>()
-        .join(" \u{b7} ")
+    joined(&[&f.kind_label, &f.size_label], DOT)
 }
 
 fn status_text(f: &FileItem, status: String, t: &Theme) -> El {
@@ -177,7 +182,7 @@ pub(in crate::ui) fn file_row(s: &State, f: &FileItem, channel: Option<&str>, t:
         Some(DownloadState::Failed) => "Failed".to_string(),
         None => about(f),
     };
-    let key = format!("file-row-{}", f.id);
+    let key = row_key(f);
     let status = under_buttons(s, &key, status_text(f, status, t));
     let content = file_look(f, channel.is_none(), t).child(status);
     let listed = Listed::File { file: f, channel };
@@ -208,7 +213,7 @@ fn file_look(f: &FileItem, place: bool, t: &Theme) -> El {
         FileClass::Spreadsheet => (&icons::FILE_22, t.file_image, Color::WHITE),
         FileClass::Other => (&icons::FILE_22, t.reaction_fill, t.text_tertiary),
     };
-    let key = format!("file-row-{}", f.id);
+    let key = row_key(f);
     row_look(key, (glyph, fill, ink), f.name.clone(), detail(f, place), t)
 }
 

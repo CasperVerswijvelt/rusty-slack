@@ -70,8 +70,10 @@ pub(super) struct Forward {
     /// The highlighted row of the dropdown.
     selected: usize,
     note: TextEdit,
-    /// The field that had the focus: it gets it back on close.
+    /// The field that had the focus: it gets it back on close,
     from: Return,
+    /// unless it was opened from a list: then the row of this key does.
+    row: Option<String>,
 }
 
 impl State {
@@ -90,20 +92,28 @@ impl State {
             message: Box::new(message),
             place: self.view.channel_title.clone(),
         };
-        self.open_share_dialog(subject, tx);
+        self.open_share_dialog(subject, None, tx);
     }
 
-    /// Share on a listed file or link: the same modal, sending `url`.
-    pub(super) fn open_share(&mut self, title: &str, url: String, name: String, tx: &mut Tx) {
+    /// Share on a listed file or link: the same modal, sending `url`. The focus returns to the
+    /// row keyed `row`.
+    pub(super) fn open_share(
+        &mut self,
+        title: &str,
+        url: String,
+        name: String,
+        row: String,
+        tx: &mut Tx,
+    ) {
         let subject = Subject::Link {
             title: title.to_string(),
             url,
             name,
         };
-        self.open_share_dialog(subject, tx);
+        self.open_share_dialog(subject, Some(row), tx);
     }
 
-    fn open_share_dialog(&mut self, subject: Subject, tx: &mut Tx) {
+    fn open_share_dialog(&mut self, subject: Subject, row: Option<String>, tx: &mut Tx) {
         let Some(from) = self.begin_modal() else {
             return;
         };
@@ -114,15 +124,19 @@ impl State {
             selected: 0,
             note: TextEdit::default(),
             from,
+            row,
         });
         self.command(Command::OpenForward);
         tx.focus(DEST_KEY, true);
     }
 
-    /// Closes the modal; the focus goes back to the composer it came from.
-    pub(super) fn close_forward(&mut self) {
+    /// Closes the modal; the focus goes back to the row or the field it came from.
+    pub(super) fn close_forward(&mut self, tx: &mut Tx) {
         if let Some(f) = self.forward.take() {
-            self.restore_focus(f.from);
+            match f.row {
+                Some(row) => tx.focus(row, tx.focus_visible()),
+                None => self.restore_focus(f.from),
+            }
         }
     }
 
@@ -192,7 +206,7 @@ impl State {
     }
 
     /// Forward, or Enter in the note: sends the message and closes. Nothing without a destination.
-    fn forward_send(&mut self) {
+    fn forward_send(&mut self, tx: &mut Tx) {
         let Some(f) = self.forward.as_ref() else {
             return;
         };
@@ -214,7 +228,7 @@ impl State {
             },
         };
         self.command(cmd);
-        self.close_forward();
+        self.close_forward(tx);
     }
 }
 
@@ -242,7 +256,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                     .center()
                     .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
                 t.hover_pane,
-                Some(|s: &mut State| s.close_forward()),
+                Some(|s: &mut State, tx: &mut Tx| s.close_forward(tx)),
             )
             .focusable(false),
         );
@@ -278,7 +292,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             s.forward.as_mut().map(|f| &mut f.note)
         }))
         .on_key_preview(esc_closes)
-        .on_submit(|s: &mut State, _: &mut Tx| s.forward_send());
+        .on_submit(|s: &mut State, tx: &mut Tx| s.forward_send(tx));
     let note = col()
         .w_full()
         .min_h(NOTE_MIN_H)
@@ -297,7 +311,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let send = f
         .chosen
         .is_some()
-        .then_some(|s: &mut State, _: &mut Tx| s.forward_send());
+        .then_some(|s: &mut State, tx: &mut Tx| s.forward_send(tx));
     let footer = row()
         .w_full()
         .gap(MODAL_BUTTON_GAP)
@@ -308,7 +322,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             modal::Kind::Outline,
             modal::MEDIUM,
             t,
-            |s: &mut State, _: &mut Tx| s.close_forward(),
+            |s: &mut State, tx: &mut Tx| s.close_forward(tx),
         ))
         .child(modal::button_opt(
             SEND_KEY,
@@ -318,7 +332,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             send,
         ));
-    Some(modal::scrim(
+    Some(modal::scrim_tx(
         modal::Frame {
             key: "forward-modal".into(),
             scrim_key: "forward-scrim".into(),
@@ -330,14 +344,14 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         },
         t,
         [title, field, note, preview, footer],
-        |s| s.close_forward(),
+        |s, tx| s.close_forward(tx),
     ))
 }
 
 /// Esc closes the modal from either field.
-fn esc_closes(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+fn esc_closes(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape && ev.mods == Mods::NONE {
-        s.close_forward();
+        s.close_forward(tx);
         return true;
     }
     false

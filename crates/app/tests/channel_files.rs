@@ -10,7 +10,7 @@ use slack_core::{
 mod support;
 use support::{
     channel, click, demo_runtime_keys, demo_state, focused_key, has_key, has_text, hover, info,
-    press, settle, topmost_in, type_text, wait,
+    press, settle, step, topmost_in, type_text, wait,
 };
 
 const LIST: &str = "message-list";
@@ -226,15 +226,87 @@ fn a_source_that_failed_offers_retry() {
     assert!(!has_text(&rt, "No files or links in this conversation yet"));
 }
 
-#[test]
-fn a_group_message_says_why_no_link_is_listed() {
-    let mut rt = start();
-    rt.state.open_channel("GDEMO1");
-    wait(&mut rt, "the group", |s| {
-        s.view_state().selected.as_deref() == Some("GDEMO1")
+/// Publishes the tab with this error line for the links, as core's wake-up does.
+fn links_line(rt: &mut Runtime<State>, line: Option<&'static str>) {
+    let mut v = rt.state.view_state().clone();
+    std::sync::Arc::make_mut(v.channel_files.as_mut().unwrap()).links_error = line;
+    let before = rt.state.view_state().clone();
+    rt.state.publish_view(std::sync::Arc::new(v));
+    let eases = rt.state.channel_files_turned(&before);
+    rt.update(|_, tx| {
+        if eases {
+            tx.animated();
+        }
     });
-    open_tab(&mut rt);
-    assert!(has_text(&rt, "Links are not listed for group messages"));
+}
+
+/// The top of the list in each of `n` frames of a 60th of a second.
+fn tops(rt: &mut Runtime<State>, n: usize) -> Vec<f32> {
+    (0..n)
+        .map(|_| {
+            step(rt, 1.0 / 60.0);
+            info(rt, "channel-files-list").unwrap().rect[1]
+        })
+        .collect()
+}
+
+#[test]
+fn an_error_line_comes_and_goes_without_a_jump() {
+    let mut rt = general_tab();
+    rt.core_mut().enable_motion_needs_cause();
+    let shut = info(&rt, "channel-files-list").unwrap().rect[1];
+    let mut from = shut;
+    for line in [Some("Couldn't load links."), None] {
+        links_line(&mut rt, line);
+        let y = tops(&mut rt, 30);
+        let end = y[29];
+        let way = (end - from).abs();
+        assert!(way > 20.0, "it moves: {y:?}");
+        // MEDIUM is 250 ms: under way at 100 ms, there at 300 ms.
+        assert!(
+            (y[5] - from).abs() > 2.0 && (y[5] - end).abs() > 2.0,
+            "{y:?}"
+        );
+        assert!((y[17] - end).abs() < 0.5, "{y:?}");
+        let mut last = from;
+        for y in &y {
+            assert!((y - last).abs() < way * 0.5, "a jump: {from} {y:?}");
+            last = *y;
+        }
+        from = end;
+    }
+    assert!((from - shut).abs() < 0.5);
+}
+
+/// The messages fade out over the first half of `MEDIUM` and back in over the second.
+#[test]
+fn the_messages_fade_under_the_tab_and_back() {
+    let mut rt = start();
+    let messages_at = |rt: &Runtime<State>| info(rt, LIST).unwrap().opacity;
+    assert_eq!(messages_at(&rt), 1.0);
+    for tab in [ChannelTab::Files, ChannelTab::Messages] {
+        rt.state.edit_view(|v| {
+            v.channel_tab = tab;
+        });
+        rt.update(|_, tx| tx.animated());
+        step(&mut rt, 0.06);
+        let early = messages_at(&rt);
+        step(&mut rt, 0.08);
+        let half = messages_at(&rt);
+        step(&mut rt, 0.12);
+        let end = messages_at(&rt);
+        match tab {
+            ChannelTab::Files => {
+                assert!(early > 0.0 && early < 1.0, "{early}");
+                assert_eq!((half, end), (0.0, 0.0));
+            }
+            ChannelTab::Messages => {
+                assert_eq!(early, 0.0, "the tab goes first");
+                assert!(half < 1.0, "{half}");
+                assert_eq!(end, 1.0);
+            }
+        }
+    }
 }
 
 #[test]
@@ -248,14 +320,18 @@ fn a_link_row_follows_shares_and_jumps() {
     assert!(has_text(&rt, "Share this link"));
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(key.as_str()));
     rt.take_url_requests();
     click(&mut rt, &key);
     settle(&mut rt);
     let asked = format!("{:?}", rt.take_url_requests());
     assert!(asked.contains(&link.url), "{asked}");
     hover(&mut rt, &key);
+    // A link cannot be downloaded: nothing offers it.
+    assert!(!has_key(&rt, &format!("{key}-download")));
     click(&mut rt, &format!("{key}-more"));
     settle(&mut rt);
+    assert!(!has_key(&rt, "row-action-download"));
     click(&mut rt, "row-action-jump");
     wait(&mut rt, "the messages", messages);
     assert_eq!(

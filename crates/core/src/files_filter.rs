@@ -97,7 +97,7 @@ pub struct FilesBar {
     /// Something is set: an empty list reads "No files match", with "Clear filters"
     /// (a [`crate::FilesCommand::Filter`] of the default).
     pub active: bool,
-    /// The first page of this filter has not answered; rows of the last one may still show.
+    /// The first page of this filter has not answered. The rows of another one are gone.
     pub loading: bool,
     pub loading_more: bool,
     /// [`crate::FilesCommand::LoadMore`] has a page to load.

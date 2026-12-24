@@ -4,20 +4,18 @@
 
 use super::{
     Pane, State, empty,
-    file_actions::{Listed, row_with_actions},
+    file_actions::{Listed, item_key, joined, row_with_actions},
     icons, messages, pane_info, switcher,
     theme::*,
-    views::files::{file_row, more_error, row_look, under_buttons},
+    views::files::{DOT, NEAR_END, file_row, more_error, row_key, row_look, under_buttons},
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, text};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el};
 use slack_core::{
     ChannelFileRow, ChannelFilesView, ChannelTab, Command, LinkItem, ViewState, ViewStatus,
 };
 use std::borrow::Cow;
 
 const LIST_KEY: &str = "channel-files-list";
-/// The next rows are asked for this many rows before the end.
-const NEAR_END: usize = 10;
 const EMPTY: &str = "No files or links in this conversation yet";
 
 /// What the UI keeps of the tab, per workspace.
@@ -27,6 +25,8 @@ pub(super) struct ChannelUi {
     seen_end: usize,
     /// Cmd+J left the tab: the list scrolls to its divider once it shows.
     pub(super) to_divider: bool,
+    /// The last error lines for the files and the links: they fold shut with their words.
+    lines: [Option<&'static str>; 2],
 }
 
 impl State {
@@ -58,6 +58,10 @@ impl State {
             return;
         }
         if before.channel_tab == self.view.channel_tab {
+            if let Some(f) = &self.view.channel_files {
+                let [files, links] = self.channel_ui.lines;
+                self.channel_ui.lines = [f.files_error.or(files), f.links_error.or(links)];
+            }
             return;
         }
         if self.files_tab() {
@@ -87,11 +91,14 @@ impl State {
         }
     }
 
-    /// The first pages of the tab just arrived.
-    pub(super) fn channel_files_loaded(&self, before: &ViewState) -> bool {
-        let status = |v: &ViewState| v.channel_files.as_ref().map(|f| f.status.clone());
-        status(before) == Some(ViewStatus::Loading)
-            && status(&self.view).is_some_and(|s| s != ViewStatus::Loading)
+    /// The first pages of the tab just arrived, or an error line came or went.
+    pub fn channel_files_turned(&self, before: &ViewState) -> bool {
+        let (Some(old), Some(new)) = (&before.channel_files, &self.view.channel_files) else {
+            return false;
+        };
+        let lines = |f: &ChannelFilesView| (f.files_error.is_some(), f.links_error.is_some());
+        lines(old) != lines(new)
+            || (old.status == ViewStatus::Loading && new.status != ViewStatus::Loading)
     }
 
     /// Asks for the next rows when the end is near, or none came yet and there is more. Core
@@ -125,30 +132,39 @@ pub(super) fn pane(s: &State, t: &Theme) -> El {
     let Some(files) = s.view_state().channel_files.as_deref() else {
         return tab;
     };
-    let failed = |msg: &'static str, key, retry| {
-        more_error(msg, key, retry, Command::RetryChannelFiles, t).py(SEARCH_RETRY_PAD_Y)
+    // In the tree before it opens and with its words until it is shut, so the list glides.
+    let failed = |i: usize, now: Option<&'static str>, slug: &str, retry| {
+        let again = (!files.loading_more).then_some(Command::RetryChannelFiles);
+        let line = now
+            .or(s.channel_ui.lines[i])
+            .map(|msg| more_error(msg, "tab-lost-line", retry, again, t).py(SEARCH_RETRY_PAD_Y));
+        let line = col().w_full().children(line);
+        switcher::fold(format!("tab-{slug}-error"), now.is_some(), line)
     };
-    let files_error = files
-        .files_error
-        .map(|m| failed(m, "tab-files-error", "tab-files-retry"));
-    let links_error = files
-        .links_error
-        .map(|m| failed(m, "tab-links-error", "tab-links-retry"));
-    let (id, content) = body(files, t);
-    tab.children(files_error).children(links_error).child(
-        switcher::fade_through(id, content)
+    let files_error = failed(0, files.files_error, "files", "tab-files-retry");
+    let links_error = failed(1, files.links_error, "links", "tab-links-retry");
+    let note = files.links_note.map(|n| {
+        let line = secondary(n, t).key("tab-links-note");
+        col()
             .w_full()
-            .grow(1.0)
-            .min_h(0.0),
-    )
+            .items_center()
+            .py(SEARCH_RETRY_PAD_Y)
+            .child(line)
+    });
+    let (id, content) = body(files, t);
+    let body = switcher::fade_through(id, content);
+    tab.child(files_error)
+        .child(links_error)
+        .children(note)
+        .child(body.w_full().grow(1.0).min_h(0.0))
+}
+
+fn secondary(copy: &str, t: &Theme) -> El {
+    empty::line(copy, TextStyle::new(SECONDARY_FONT, 400.0), t.text_tertiary)
 }
 
 /// What the tab shows and its id: another id fades through.
 fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
-    let line = |key: &'static str, copy: &str| {
-        empty::line(copy, TextStyle::new(SECONDARY_FONT, 400.0), t.text_tertiary).key(key)
-    };
-    let note = files.links_note.map(|n| line("tab-links-note", n));
     if files.rows.is_empty() {
         return match &files.status {
             ViewStatus::Loading => ("tab-loading", messages::placeholders(t)),
@@ -158,7 +174,7 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
                     msg,
                     "tab-error-line",
                     "tab-retry",
-                    Command::RetryChannelFiles,
+                    Some(Command::RetryChannelFiles),
                     t,
                 )),
             ),
@@ -167,36 +183,27 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
                 match () {
                     _ if files.more && !lost => ("tab-loading", messages::placeholders(t)),
                     // The error line above says why there is nothing.
-                    _ if lost => ("tab-lost", col().w_full().children(note)),
+                    _ if lost => ("tab-lost", col().w_full()),
                     _ => (
                         "tab-empty",
-                        empty::block("tab-nothing")
-                            .gap(SEARCH_HEADER_GAP)
-                            .child(empty::line(
-                                EMPTY,
-                                TextStyle::new(BODY_FONT, 400.0),
-                                t.text_tertiary,
-                            ))
-                            .children(note),
+                        empty::block("tab-nothing").child(empty::line(
+                            EMPTY,
+                            TextStyle::new(BODY_FONT, 400.0),
+                            t.text_tertiary,
+                        )),
                     ),
                 }
             }
         };
     }
-    let footer = note
-        .into_iter()
-        .chain(
-            files
-                .loading_more
-                .then(|| line("tab-loading-more", "Loading more")),
-        )
-        .map(|l| {
-            col()
-                .w_full()
-                .items_center()
-                .py(SEARCH_RETRY_PAD_Y)
-                .child(l)
-        });
+    let footer = files.loading_more.then(|| {
+        let line = secondary("Loading more", t).key("tab-loading-more");
+        col()
+            .w_full()
+            .items_center()
+            .py(SEARCH_RETRY_PAD_Y)
+            .child(line)
+    });
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -210,7 +217,7 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
         .virtual_rows(
             files.rows.len(),
             FILE_ROW_H,
-            |s: &State, i| Cow::Owned(row_at(s, i).map_or_else(String::new, item_key)),
+            |s: &State, i| Cow::Owned(row_at(s, i).map_or_else(String::new, key_of)),
             move |s: &State, i| match row_at(s, i) {
                 Some(ChannelFileRow::File(f)) => {
                     file_row(s, f, s.view_state().selected.as_deref(), &t)
@@ -243,27 +250,20 @@ fn link_key(l: &LinkItem) -> String {
     format!("link-row-{}-{}", l.ts, l.url)
 }
 
-/// The key of the virtual row, as `row_with_actions` sets it.
-fn item_key(row: &ChannelFileRow) -> String {
-    match row {
-        ChannelFileRow::File(f) => format!("file-row-{}-item", f.id),
-        ChannelFileRow::Link(l) => format!("{}-item", link_key(l)),
-    }
+/// The key of the virtual row.
+fn key_of(row: &ChannelFileRow) -> String {
+    item_key(&match row {
+        ChannelFileRow::File(f) => row_key(f),
+        ChannelFileRow::Link(l) => link_key(l),
+    })
 }
 
 /// A link: its title over "host · sender · date".
 fn link_row(s: &State, l: &LinkItem, t: &Theme) -> El {
     let key = link_key(l);
-    let under = [&l.host, &l.sender, &l.date_label]
-        .iter()
-        .filter(|p| !p.is_empty())
-        .map(|p| p.as_str())
-        .collect::<Vec<_>>()
-        .join(" \u{b7} ");
+    let under = joined(&[&l.host, &l.sender, &l.date_label], DOT);
     let tile = (&icons::LINK_LINE, t.reaction_fill, t.text_tertiary);
-    let kind = text("Link")
-        .font(TextStyle::new(SECONDARY_FONT, 400.0))
-        .color(t.text_tertiary);
+    let kind = secondary("Link", t);
     let content =
         row_look(key.clone(), tile, l.title.clone(), under, t).child(under_buttons(s, &key, kind));
     row_with_actions(s, Listed::Link(l), &key, FILE_ROW_H, content, t)

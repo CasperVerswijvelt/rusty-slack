@@ -308,11 +308,21 @@ pub(super) fn scrim(
     children: impl IntoIterator<Item = El>,
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    scrim_tx(f, t, children, move |s, _| close(s))
+}
+
+/// As [`scrim`], for a `close` that needs the transaction.
+pub(super) fn scrim_tx(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let scrim_key = f.scrim_key.clone();
     let surface = framed(f, t)
         .scroll(ScrollSpec::default())
         .children(children);
-    layer(&scrim_key, None, true, t, surface, close)
+    layer_tx(&scrim_key, None, true, t, surface, close)
 }
 
 /// As [`scrim`], but the surface does not scroll: one child shrinks and scrolls itself, so what
@@ -372,6 +382,17 @@ pub(super) fn layer(
     surface: El,
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    layer_tx(key, top, click_outside, t, surface, move |s, _| close(s))
+}
+
+fn layer_tx(
+    key: &str,
+    top: Option<f32>,
+    click_outside: bool,
+    t: &Theme,
+    surface: El,
+    close: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let l = col()
         .key(key.to_string())
         .absolute(0.0, 0.0)
@@ -386,7 +407,7 @@ pub(super) fn layer(
     // A window smaller than the surface shrinks it, 8 px inside the window all round; its own
     // scroll areas or `scrim`'s scroll take the rest.
     let surface = surface.max_w_full().max_h_full().min_w(0.0).min_h(0.0);
-    dialog_scrim(l.child(dialog_panel(surface.modal(click_outside, close))))
+    dialog_scrim(l.child(dialog_panel(surface.modal_tx(click_outside, close))))
 }
 
 /// The square glyph button of a modal's title line. The fields keep the focus a modal gives.

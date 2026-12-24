@@ -34,6 +34,11 @@ fn begin(m: &mut Model, busy: Busy) -> u64 {
     f.seq += 1;
     f.busy = busy;
     f.more_error = None;
+    // Rows of another filter would pass for this one's.
+    if f.shown != f.filter {
+        f.entries.clear();
+        f.next = None;
+    }
     f.state = match f.entries.is_empty() {
         true => ViewStatus::Loading,
         false => ViewStatus::Ready,
@@ -160,7 +165,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
     if !wait.is_zero() {
         tokio::time::sleep(wait).await;
     }
-    let (filter, query, seen) = {
+    let (filter, query, seen, more) = {
         let mut m = ctx.model.lock().unwrap();
         if m.views.files.seq != seq {
             return;
@@ -177,17 +182,12 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
             }
             q
         });
-        let seen = match from {
-            1 => HashSet::new(),
-            _ => m
-                .views
-                .files
-                .entries
-                .iter()
-                .map(|e| e.file.id.clone())
-                .collect(),
-        };
-        (filter, query, seen)
+        // Page 1 is more too, after a deleted file.
+        let f = &m.views.files;
+        let more = f.busy == Busy::More;
+        let shown = f.entries.iter().filter(|_| more);
+        let seen = shown.map(|e| e.file.id.clone()).collect();
+        (filter, query, seen, more)
     };
     let mut got = step(&ctx, &filter, query, from, seen).await;
     let people = got.found.iter().filter_map(|e| e.user.clone()).collect();
@@ -207,24 +207,20 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
         f.busy = Busy::Idle;
         let message = got.failed.as_ref().map(user_message);
         match message {
-            Some(e) if from == 1 && got.found.is_empty() => {
-                // Rows of another filter would pass for this one's.
-                if f.shown != filter {
-                    f.entries.clear();
-                    f.next = None;
-                }
-                f.state = ViewStatus::Error(e);
-            }
+            Some(e) if !more && got.found.is_empty() => f.state = ViewStatus::Error(e),
             message => {
-                if from == 1 {
+                if !more {
                     f.entries.clear();
+                }
+                // Else a file was deleted meanwhile: the page before is asked again.
+                if !more || f.next == Some(from) {
+                    f.next = got.next;
                 }
                 f.entries.append(&mut got.found);
                 // Slack states no order.
                 let newest = |e: &Entry| std::cmp::Reverse(e.created);
                 f.entries.sort_by_key(newest);
                 f.shown = filter;
-                f.next = got.next;
                 f.more_error = message;
                 f.state = ViewStatus::Ready;
             }

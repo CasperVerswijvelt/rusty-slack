@@ -1,6 +1,7 @@
 //! A row of a list of files and links (the Files view, the channel tab): what a press does (D4),
 //! the Download, Share and More buttons on hover or keyboard focus, and the same menu on a
-//! right-click. The caller draws the row; this makes it act. What cannot be done is disabled.
+//! right-click. The caller draws the row; this makes it act. What cannot be done is disabled;
+//! a link has no download at all.
 
 use super::{
     State,
@@ -34,16 +35,16 @@ type Run = Rc<dyn Fn(&mut State, &mut Tx)>;
 
 /// What can be done with a row; `None` is impossible now.
 struct Actions {
-    name: String,
+    /// What a screen reader says of the row.
+    label: String,
     press: Option<Run>,
     open: Option<Run>,
-    /// The download button's label and glyph.
-    download_look: (&'static str, &'static rune::Icon),
+    /// The download button's label and glyph; `None` for a link, which has no download items.
+    download_look: Option<(&'static str, &'static rune::Icon)>,
     download: Option<Run>,
     /// The download button once there is a file: opens it.
     button_open: Option<Run>,
-    /// `None` for a link, which has no such item.
-    reveal: Option<Option<Run>>,
+    reveal: Option<Run>,
     share: Option<Run>,
     copy: Option<Run>,
     jump: Option<Run>,
@@ -57,14 +58,21 @@ fn send(command: Command) -> Run {
     run(move |s, _| s.command(command.clone()))
 }
 
-fn share(title: &'static str, url: &str, name: &str) -> Run {
+fn share(title: &'static str, url: &str, name: &str, row_key: &str) -> Run {
     let (url, name) = (url.to_string(), name.to_string());
-    run(move |s, tx| s.open_share(title, url.clone(), name.clone(), tx))
+    let row = row_key.to_string();
+    run(move |s, tx| s.open_share(title, url.clone(), name.clone(), row.clone(), tx))
 }
 
 fn copy(url: &str) -> Run {
     let url = url.to_string();
     run(move |s, tx| s.copy_confirmed(url.clone(), "Link copied", tx))
+}
+
+/// What is known of `parts`, `sep` between.
+pub(in crate::ui) fn joined(parts: &[&str], sep: &str) -> String {
+    let known: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
+    known.join(sep)
 }
 
 fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -> Actions {
@@ -106,6 +114,12 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         Some(DownloadState::Failed) => ("Retry download", &icons::DOWNLOAD),
         None => ("Download", &icons::DOWNLOAD),
     };
+    let says = match state {
+        Some(DownloadState::Done) => "Downloaded",
+        Some(DownloadState::Running) => "Downloading",
+        Some(DownloadState::Failed) => "Download failed",
+        None => "",
+    };
     let jump = f.can_jump.then(|| {
         send(Command::Files(FilesCommand::Jump {
             id: f.id.clone(),
@@ -113,31 +127,34 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         }))
     });
     Actions {
-        name: f.name.clone(),
+        label: joined(
+            &[&f.name, &f.kind_label, &f.sharer, &f.date_label, says],
+            ", ",
+        ),
         press,
         open: open_saved(false).or(here),
-        download_look,
+        download_look: Some(download_look),
         download,
         button_open: open_saved(false),
-        reveal: Some(open_saved(true)),
-        share: (f.permalink.as_deref()).map(|url| share("Share this file", url, &f.name)),
+        reveal: open_saved(true),
+        share: (f.permalink.as_deref()).map(|url| share("Share this file", url, &f.name, row_key)),
         copy: f.permalink.as_deref().map(copy),
         jump,
     }
 }
 
-fn link_actions(l: &LinkItem) -> Actions {
+fn link_actions(l: &LinkItem, row_key: &str) -> Actions {
     let url = l.url.clone();
     let follow = run(move |s, tx| s.follow_link(&url, tx));
     Actions {
-        name: l.title.clone(),
+        label: joined(&[&l.title, &l.host, &l.sender, &l.date_label], ", "),
         press: Some(follow.clone()),
         open: Some(follow),
-        download_look: ("Download", &icons::DOWNLOAD),
+        download_look: None,
         download: None,
         button_open: None,
         reveal: None,
-        share: Some(share("Share this link", &l.url, &l.title)),
+        share: Some(share("Share this link", &l.url, &l.title, row_key)),
         copy: Some(copy(&l.url)),
         jump: Some(send(Command::JumpToMessage {
             channel: l.channel.clone(),
@@ -155,12 +172,10 @@ fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
             None => item,
         }
     };
-    let mut items = vec![
-        item("open", "Open", &a.open),
-        item("download", "Download", &a.download),
-    ];
-    if let Some(reveal) = &a.reveal {
-        items.push(item("reveal", REVEAL_LABEL, reveal));
+    let mut items = vec![item("open", "Open", &a.open)];
+    if a.download_look.is_some() {
+        items.push(item("download", "Download", &a.download));
+        items.push(item("reveal", REVEAL_LABEL, &a.reveal));
     }
     items.extend([
         Item::separator(),
@@ -169,6 +184,11 @@ fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
         item("jump", "Jump to message", &a.jump),
     ]);
     Menu::new(MENU_KEY, anchor, items).target(row_key)
+}
+
+/// The key of the element [`row_with_actions`] returns: what a virtual list calls the row.
+pub(in crate::ui) fn item_key(row_key: &str) -> String {
+    format!("{row_key}-item")
 }
 
 /// `content` (the row's look, keyed `row_key`, `height` tall) with its press, its hover
@@ -193,13 +213,13 @@ pub(in crate::ui) fn row_with_actions(
         let key = row_key.to_string();
         Rc::new(move |s: &State| match &listed {
             Owned::File(f, channel) => file_actions(s, f, channel.as_deref(), &key),
-            Owned::Link(l) => link_actions(l),
+            Owned::Link(l) => link_actions(l, &key),
         })
     };
     let a = build(s);
     let press = a.press.clone();
     let main = clickable(
-        content.role("button").label(a.name.clone()),
+        content.role("button").label(a.label.clone()),
         t.row_hover,
         press.map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
     )
@@ -227,7 +247,10 @@ pub(in crate::ui) fn row_with_actions(
             s.open_menu(menu);
         }
     };
-    let (label, glyph) = a.download_look;
+    let download = a.download_look.map(|(label, glyph)| {
+        let run = a.button_open.as_ref().or(a.download.as_ref());
+        button("download", label, glyph, &run.cloned())
+    });
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let mut bar = row()
         .key(actions_key)
@@ -239,16 +262,7 @@ pub(in crate::ui) fn row_with_actions(
         .on_press(|_: &mut State| {})
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
-        .child(button(
-            "download",
-            label,
-            glyph,
-            if a.button_open.is_some() {
-                &a.button_open
-            } else {
-                &a.download
-            },
-        ))
+        .children(download)
         .child(button("share", "Share", &icons::FORWARD, &a.share))
         .child(
             hover_action(
@@ -266,7 +280,7 @@ pub(in crate::ui) fn row_with_actions(
     }
     let key = row_key.to_string();
     col()
-        .key(format!("{row_key}-item"))
+        .key(item_key(row_key))
         .w_full()
         .h(height)
         .hover_group()
