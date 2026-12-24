@@ -285,7 +285,7 @@ fn more_chip(t: &Theme) -> El {
                     .font(TextStyle::new(CHIP_FONT, 400.0))
                     .color(t.text_secondary),
             )
-            .child(icon(&icons::CHEVRON_DOWN, CHIP_ICON - 4.0).color(t.text_secondary)),
+            .child(icon(&icons::CHEVRON_DOWN_11, CHIP_ICON - 4.0).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State, _: &mut Tx| s.open_bookmark_more()),
     )

@@ -669,7 +669,7 @@ fn bottom_row(
             } else {
                 "Schedule message"
             })
-            .child(icon(&icons::CHEVRON_DOWN, z(8.0)).color(glyph_color)),
+            .child(icon(&icons::CHEVRON_DOWN_11, z(8.0)).color(glyph_color)),
         t.hover_send,
         (can_schedule && slack_core::SCHEDULING_AVAILABLE)
             .then_some(move |s: &mut State| s.open_schedule_menu(pane)),

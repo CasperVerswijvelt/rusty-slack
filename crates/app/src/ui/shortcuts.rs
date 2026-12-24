@@ -157,7 +157,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .border(z(0.8), t.composer_border)
         .center_y()
         .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
-        .child(icon(&icons::SEARCH, 15.0).color(t.text_tertiary))
+        .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
         .child(field);
     let sections = shortcuts::sections(Platform::here(), s.settings.enter, &list.query.text);
     let (id, content) = if sections.is_empty() {

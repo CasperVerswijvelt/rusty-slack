@@ -490,7 +490,7 @@ fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enab
         .radius(REMOVE / 2.0)
         .center()
         .fill(Color::srgba(REMOVE_FILL))
-        .child(icon(&icons::CLOSE, REMOVE_GLYPH).color(Color::WHITE));
+        .child(icon(&icons::CLOSE_11, REMOVE_GLYPH).color(Color::WHITE));
     let button = if always {
         button
     } else {

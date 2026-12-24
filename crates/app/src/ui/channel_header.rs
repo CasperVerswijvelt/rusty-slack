@@ -472,7 +472,7 @@ fn tabs_row(s: &State, t: &Theme) -> El {
         tab(
             TAB_KEYS[0],
             "Messages",
-            &icons::DMS_16,
+            &icons::REPLY_16,
             true,
             Some(|s: &mut State| s.pins_open = None),
             t,

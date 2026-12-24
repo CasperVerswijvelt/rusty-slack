@@ -258,7 +258,7 @@ fn select_box(c: &Control, input: &InputRow, key: String, clear: Option<El>, t: 
         )
         .child(spacer())
         .children(clear.filter(|_| c.enabled))
-        .child(icon(&icons::CHEVRON_DOWN, CONTROL_CHEVRON).color(t.text_secondary));
+        .child(icon(&icons::CHEVRON_DOWN_11, CONTROL_CHEVRON).color(t.text_secondary));
     if c.busy {
         return waiting(frame).opacity(CONTROL_DISABLED_OPACITY);
     }
@@ -296,7 +296,7 @@ fn clear_x(c: &Control, label: &str, key: &str, t: &Theme) -> El {
             .size(z(16.0), z(16.0))
             .radius(z(8.0))
             .center()
-            .child(icon(&icons::CLOSE, z(9.0)).color(t.text_secondary)),
+            .child(icon(&icons::CLOSE_11, z(9.0)).color(t.text_secondary)),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.dialog_clear(&anchor, &anchor, &c, tx)),
     )

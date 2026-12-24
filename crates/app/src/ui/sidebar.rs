@@ -20,6 +20,8 @@ pub(super) const MANAGE_MENU: &str = "manage-menu";
 
 /// The glyph column before a row's name (`CHANNEL_TEXT_INSET` less the row's own icon start).
 const GLYPH_W: f32 = z(18.0);
+/// Twice what the private channel lock is raised by, as a margin under a centred glyph.
+const LOCK_LIFT: f32 = 2.0;
 const BADGE_H: f32 = z(16.0);
 /// The mark of a section with a filter of its own.
 const SECTION_FILTER_SIZE: f32 = z(13.0);
@@ -392,13 +394,9 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(
-            row()
-                .w(GLYPH_W)
-                .center_y()
-                .pl(z(1.5))
-                .child(icon(&icons::PLUS_14, z(11.0)).color(t.sidebar_text)),
-        )
+        .child(glyph_slot(
+            icon(&icons::PLUS_14, z(11.0)).color(t.sidebar_text),
+        ))
         .child(
             text("Add channels")
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
@@ -520,7 +518,11 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
             .font(TextStyle::new(SIDEBAR_FONT, weight))
             .color(color)
             .opacity(dim),
-        ChannelKind::PrivateChannel => icon(&icons::LOCK_16, glyph_size).color(color).opacity(dim),
+        // The lock's weight is low in its box: raised to sit on the row like the "#".
+        ChannelKind::PrivateChannel => icon(&icons::LOCK_16, glyph_size)
+            .color(color)
+            .opacity(dim)
+            .mb(LOCK_LIFT),
         ChannelKind::Im | ChannelKind::Mpim => {
             let label = r.tile_label();
             let colors = if selected {

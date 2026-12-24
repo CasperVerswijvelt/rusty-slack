@@ -4,7 +4,7 @@
 //!
 //! The rendered stroke is 1.33 pt as in the rail (accepted: 1.2 to 1.45), so the stroke on the
 //! grid follows the drawn size: a glyph has one static per size it is drawn at, from one shape.
-//! The plain name is the 18 pt one; `_14`, `_16`, `_20` and `_22` go with the nearest size.
+//! The plain name is the 18 pt one; `_11`, `_14`, `_16`, `_20` and `_22` go with the nearest size.
 
 use rune::Icon;
 
@@ -31,6 +31,9 @@ macro_rules! line_icon {
 
 /// The stroke on the 24 grid for a drawn size in pt.
 macro_rules! stroke {
+    (11) => {
+        "2.9" // 10 to 12 pt
+    };
     (14) => {
         "2.35" // 12.5 to 14.5 pt
     };
@@ -195,8 +198,8 @@ icon!("rs-home", home!(); HOME_16 = 16);
 icon!("rs-dms", concat!(dms_front!(), dms_back!()); DMS_16 = 16);
 icon!("rs-bell", bell!(); BELL_14 = 14, BELL_20 = 20);
 // The header bell per level: mentions get an "@" in the body, muted a slash.
-icon!("rs-bell-at", concat!(bell!(), r#"<circle cx="11.6" cy="11" r="1.9"/><path d="M13.5 9.1v2.3a1.2 1.2 0 0 0 1.9 1"/>"#); BELL_AT_20 = 20);
-icon!("rs-bell-off", concat!(bell!(), r#"<path d="M3.5 3.5l17 17"/>"#); BELL_OFF_20 = 20);
+icon!("rs-bell-at", concat!(bell!(), r#"<circle cx="11.6" cy="11" r="1.9"/><path d="M13.5 9.1v2.3a1.2 1.2 0 0 0 1.9 1"/>"#); BELL_AT_14 = 14, BELL_AT_20 = 20);
+icon!("rs-bell-off", concat!(bell!(), r#"<path d="M3.5 3.5l17 17"/>"#); BELL_OFF_14 = 14, BELL_OFF_20 = 20);
 icon!("rs-bookmark", bookmark!(); BOOKMARK_16 = 16, BOOKMARK = 18);
 // The bookmark of a saved message: solid.
 icon!("rs-bookmark-filled", concat!(r#"<g fill="currentColor">"#, bookmark!(), "</g>"); BOOKMARK_FILLED = 18);
@@ -205,12 +208,12 @@ icon!("rs-files", concat!(sheet_front!(), sheet_back!()); FILES_16 = 16);
 icon!("rs-file", r#"<path d="M7 3.5h6.7L19 8.8v9.7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM13.5 3.5V7a2 2 0 0 0 2 2H19"/>"#; FILE_14 = 14, FILE = 18, FILE_22 = 22);
 icon!("rs-star", star!(); STAR_14 = 14, STAR_16 = 16);
 // The star of a starred conversation: solid.
-icon!("rs-star-filled", concat!(r#"<g fill="currentColor">"#, star!(), "</g>"); STAR_FILLED_16 = 16);
+icon!("rs-star-filled", concat!(r#"<g fill="currentColor">"#, star!(), "</g>"); STAR_FILLED_14 = 14, STAR_FILLED_16 = 16);
 icon!("rs-channels", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M10.7 7.6 9.5 16.4M14.7 7.6l-1.2 8.8M7.8 10.2h8.8M7.4 13.8h8.8"/>"#; CHANNELS_16 = 16, CHANNELS = 18);
 icon!("rs-folder", r#"<path d="M5.5 4.8h3.7a2 2 0 0 1 1.5.7l1.6 1.9h6.2a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.8a2 2 0 0 1 2-2z"/>"#; FOLDER_16 = 16);
 icon!("rs-unreads", r#"<path d="M5.5 4h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H11l-4.2 3.6v-3.6H5.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M7.5 8.4h9M7.5 12.2h5.5"/>"#; UNREADS_16 = 16, UNREADS = 18);
-icon!("rs-reply", r#"<path d="M5.5 4h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H11l-4.2 3.6v-3.6H5.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>"#; REPLY = 18);
-icon!("rs-threads", r#"<path d="M5.5 3.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.2l-3.2 2.8v-2.8h-.5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/><path d="M18.6 8.8a2 2 0 0 1 1.9 2v5a2 2 0 0 1-2 2H18v2.7l-3.2-2.7H12a2 2 0 0 1-1.9-1.6"/>"#; THREADS_16 = 16, THREADS = 18);
+icon!("rs-reply", r#"<path d="M5.5 4h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H11l-4.2 3.6v-3.6H5.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>"#; REPLY_16 = 16, REPLY = 18);
+icon!("rs-threads", r#"<path d="M5.5 3.5h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.2l-3.2 2.8v-2.8h-.5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/><path d="M18.6 8.8a2 2 0 0 1 1.9 2v5a2 2 0 0 1-2 2H18v2.7l-3.2-2.7H13"/>"#; THREADS_16 = 16, THREADS = 18);
 icon!("rs-clock", r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/>"#; CLOCK_16 = 16, CLOCK = 18, CLOCK_20 = 20);
 icon!("rs-lock", r#"<rect x="4.8" y="10.3" width="14.4" height="10.2" rx="2"/><path d="M8 10.3V7.5a4 4 0 0 1 8 0v2.8"/>"#; LOCK_14 = 14, LOCK_16 = 16, LOCK = 18, LOCK_20 = 20);
 icon!("rs-filter", r#"<path d="M3.5 6.8h17M6.8 12h10.4M10 17.2h4"/>"#; FILTER_16 = 16, FILTER_20 = 20);
@@ -225,7 +228,7 @@ icon!("rs-arrow-left", r#"<path d="M20 12H4M10.5 5.5 4 12l6.5 6.5"/>"#; ARROW_LE
 icon!("rs-arrow-right", r#"<path d="M4 12h16M13.5 5.5 20 12l-6.5 6.5"/>"#; ARROW_RIGHT_20 = 20);
 icon!("rs-plus", r#"<path d="M12 4.5v15M4.5 12h15"/>"#; PLUS_14 = 14, PLUS = 18);
 icon!("rs-minus", r#"<path d="M4.5 12h15"/>"#; MINUS_14 = 14, MINUS = 18);
-icon!("rs-close", r#"<path d="m5.5 5.5 13 13M18.5 5.5l-13 13"/>"#; CLOSE_14 = 14, CLOSE_16 = 16, CLOSE = 18, CLOSE_20 = 20);
+icon!("rs-close", r#"<path d="m5.5 5.5 13 13M18.5 5.5l-13 13"/>"#; CLOSE_11 = 11, CLOSE_14 = 14, CLOSE_16 = 16, CLOSE = 18, CLOSE_20 = 20);
 icon!("rs-rotate", r#"<path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1L20 8"/><path d="M20.3 3.6V8h-4.4"/>"#; ROTATE_16 = 16, ROTATE = 18);
 icon!("rs-send", r#"<path d="M5 4 19.6 11.1a1 1 0 0 1 0 1.8L5 20a1 1 0 0 1-1.4-1.2L5.8 12 3.6 5.2A1 1 0 0 1 5 4zM5.8 12h6.7"/>"#; SEND_14 = 14, SEND_16 = 16, SEND = 18);
 icon!("rs-trash", r#"<path d="M3.8 6.7h16.4M9 6.7V5.3a1.8 1.8 0 0 1 1.8-1.8h2.4A1.8 1.8 0 0 1 15 5.3v1.4M5.7 6.7l.8 12a2 2 0 0 0 2 1.8h7a2 2 0 0 0 2-1.8l.8-12M10 10.8v5.6M14 10.8v5.6"/>"#; TRASH_16 = 16, TRASH = 18, TRASH_20 = 20);
@@ -235,7 +238,7 @@ icon!("rs-emoji", r#"<circle cx="12" cy="12" r="8.5"/><path d="M8.2 14a4.3 4.3 0
 icon!("rs-emoji-add", r#"<circle cx="11" cy="12.9" r="7.6"/><path d="M7.6 14.7a3.9 3.9 0 0 0 6.8 0M8.6 10.8v.4M13.4 10.8v.4M18.7 3.2v5M16.2 5.7h5"/>"#; EMOJI_ADD = 18, EMOJI_ADD_20 = 20);
 icon!("rs-mention", r#"<circle cx="12" cy="12" r="3.6"/><path d="M15.6 8.4v4.7a2.45 2.45 0 0 0 4.9 0V12a8.5 8.5 0 1 0-3.4 6.8"/>"#; MENTION_16 = 16, MENTION = 18);
 icon!("rs-slash", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M14.3 7.5 9.7 16.5"/>"#; SLASH = 18);
-icon!("rs-chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#; CHEVRON_DOWN_14 = 14, CHEVRON_DOWN_16 = 16, CHEVRON_DOWN = 18);
+icon!("rs-chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#; CHEVRON_DOWN_11 = 11, CHEVRON_DOWN_14 = 14, CHEVRON_DOWN_16 = 16, CHEVRON_DOWN = 18);
 icon!("rs-file-image", r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="9.8" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.8 4.2"/>"#; FILE_IMAGE = 18, FILE_IMAGE_22 = 22);
 icon!("rs-file-archive", r#"<rect x="3.5" y="4" width="17" height="4.8" rx="1.5"/><path d="M5 8.8V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.8M10 12.8h4"/>"#; FILE_ARCHIVE = 18, FILE_ARCHIVE_22 = 22);
 icon!("rs-code-line", r#"<path d="m9 7-5 5 5 5M15 7l5 5-5 5"/>"#; CODE_LINE_22 = 22);
