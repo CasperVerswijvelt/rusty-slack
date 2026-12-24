@@ -398,3 +398,41 @@ fn a_cleared_people_tab_asks_for_a_name() {
     });
     assert!(has_text(&rt, "Type a name to search."));
 }
+
+/// Tabs to the control keyed `key` and presses Enter on it.
+fn enter_on(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..80 {
+        if focused_key(rt).as_deref() == Some(key) {
+            press(rt, Key::Enter, Mods::NONE);
+            settle(rt);
+            return;
+        }
+        press(rt, Key::Tab, Mods::NONE);
+    }
+    panic!("Tab never reaches {key}");
+}
+
+#[test]
+fn enter_opens_a_focused_chip_and_the_sort() {
+    let mut rt = search_for("the");
+    for (chip, open) in [
+        ("search-chip-from-open", "search-picker"),
+        ("search-chip-date-open", "search-filter-menu"),
+        ("search-sort", "search-filter-menu"),
+    ] {
+        enter_on(&mut rt, chip);
+        assert!(has_key(&rt, open), "{chip}");
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        assert!(!has_key(&rt, open), "{chip}");
+    }
+}
+
+#[test]
+fn enter_clears_from_a_chip_and_the_clear_button() {
+    for key in ["search-chip-from-clear", "search-clear"] {
+        let mut rt = search_for("the from:me");
+        enter_on(&mut rt, key);
+        assert_eq!(refined_to(&mut rt), "the", "{key}");
+    }
+}
