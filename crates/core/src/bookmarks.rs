@@ -1,13 +1,17 @@
-//! Channel bookmarks (D14): the bar's chips, a link check for adding one, and the per-channel
-//! lists. Loaded with the channel's open, once per channel per run, and again on bookmark events.
+//! Channel bookmarks (D14): the bar's chips with their folders, the checks of the forms, and the
+//! per-channel lists (`lists.rs`). Loaded with the channel's open, once per channel per run, and
+//! again on bookmark events.
 
+mod lists;
+
+pub(crate) use lists::{Bookmarks, Call, Change, Job, Patch};
+
+use crate::arrange::{Side, stepped};
 use crate::custom_emoji::CustomTarget;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use crate::sync::ViewState;
-use slack_api::Bookmark;
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use slack_api::{Bookmark, BookmarkChange};
 
 /// Whether bookmarks can be put in another order on a real account: Slack documents no call for
 /// it, and `bookmarks.reorder` is web-only with guessed arguments. The request must be added to
@@ -22,7 +26,16 @@ pub enum BookmarkIcon {
     Image(MediaKey),
 }
 
-/// One chip of the bookmarks bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookmarkKind {
+    Link,
+    /// Opens a menu of its [`BookmarkRow::children`].
+    Folder,
+    /// A file, a message and the like: removed and moved, never edited.
+    Other,
+}
+
+/// One chip of the bookmarks bar, or one bookmark in a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookmarkRow {
     pub id: String,
@@ -30,23 +43,82 @@ pub struct BookmarkRow {
     /// Opened in the browser; a bookmark without one (a file, a message) is not clickable.
     pub link: Option<String>,
     pub icon: Option<BookmarkIcon>,
+    pub kind: BookmarkKind,
+    /// What a folder holds, in order; empty for the rest.
+    pub children: Vec<BookmarkRow>,
+    /// Takes [`BookmarkCommand::Edit`](crate::BookmarkCommand::Edit): a folder its name only.
+    pub editable: bool,
+    /// A change to it waits for Slack's answer.
+    pub pending: bool,
 }
 
-/// The result of the last [`BookmarkCommand::Add`](crate::BookmarkCommand::Add): the form closes
-/// when `seq` moves and `error` is `None`, and shows `error` otherwise.
+/// The result of the last add, add folder or edit ([`BookmarkCommand`](crate::BookmarkCommand)):
+/// the form closes when `seq` moves and `error` is `None`, and shows `error` otherwise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookmarkAdd {
     pub seq: u64,
     pub error: Option<String>,
 }
 
-/// The id prefix of a bookmark shown before Slack confirmed it.
-const LOCAL: &str = "local-";
-/// Sorts after every rank Slack gives.
-const LAST_RANK: &str = "~";
+/// The kinds of `Bookmark::kind` this app makes.
+const LINK: &str = "link";
+const FOLDER: &str = "local_folder";
+/// In characters.
+const TITLE_MAX: usize = 256;
+const LINK_MAX: usize = 2048;
 
-/// A chip's bookmark: its link and its title (the host when `title` is blank), or why the link
-/// cannot be added. Only http and https links are accepted.
+/// The anchor and side of a [`BookmarkCommand::Move`](crate::BookmarkCommand::Move) one step to
+/// the left or right, on the bar or in the bookmark's folder; `None` at the end.
+pub fn bookmark_step(rows: &[BookmarkRow], id: &str, left: bool) -> Option<(String, Side)> {
+    let holds = |list: &[BookmarkRow]| list.iter().any(|b| b.id == id);
+    let list = if holds(rows) {
+        rows
+    } else {
+        &rows.iter().find(|b| holds(&b.children))?.children
+    };
+    let ids: Vec<String> = list.iter().map(|b| b.id.clone()).collect();
+    stepped(&ids, &id.to_string(), left)
+}
+
+/// Bookmark `id`, on the bar or in a folder.
+pub fn bookmark_find<'a>(rows: &'a [BookmarkRow], id: &str) -> Option<&'a BookmarkRow> {
+    let inside = rows.iter().flat_map(|b| &b.children);
+    rows.iter().chain(inside).find(|b| b.id == id)
+}
+
+/// Whether a menu built from `a` still says what `b` holds: the same bookmarks in the same
+/// places with the same names and links. A write that starts or ends does not count.
+pub fn same_bookmarks(a: &[BookmarkRow], b: &[BookmarkRow]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(a, b)| {
+            (&a.id, &a.title, &a.link, a.kind) == (&b.id, &b.title, &b.link, b.kind)
+                && same_bookmarks(&a.children, &b.children)
+        })
+}
+
+/// The question asked before `b` is removed.
+pub fn bookmark_remove_title(b: &BookmarkRow) -> &'static str {
+    match b.kind {
+        BookmarkKind::Folder => "Remove this folder?",
+        _ => "Remove this bookmark?",
+    }
+}
+
+/// What removing `b` takes away, asked before it is done.
+pub fn bookmark_remove_words(b: &BookmarkRow) -> String {
+    let what = match (b.kind, b.children.len()) {
+        (BookmarkKind::Folder, 0) => {
+            return "The folder is removed from the channel for everyone.".into();
+        }
+        (BookmarkKind::Folder, 1) => "The folder and the 1 bookmark in it are".into(),
+        (BookmarkKind::Folder, n) => format!("The folder and the {n} bookmarks in it are"),
+        _ => "It is".to_string(),
+    };
+    format!("{what} removed from the channel for everyone.")
+}
+
+/// A bookmark's link and its title (the host when `title` is blank), or why it cannot be saved.
+/// Only http and https links are accepted.
 pub(crate) fn check_link(link: &str, title: Option<&str>) -> Result<(String, String), String> {
     let link = link.trim();
     let url = url::Url::parse(link)
@@ -54,25 +126,100 @@ pub(crate) fn check_link(link: &str, title: Option<&str>) -> Result<(String, Str
         .filter(|u| matches!(u.scheme(), "http" | "https"))
         .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
         .ok_or_else(|| "Enter a link that starts with http:// or https://".to_string())?;
-    let title = title
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| url.host_str().unwrap_or_default().to_string());
+    if link.chars().count() > LINK_MAX {
+        return Err(format!("Use a link of at most {LINK_MAX} characters."));
+    }
+    let title = match title.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(title) => check_title(title)?,
+        None => url.host_str().unwrap_or_default().to_string(),
+    };
     Ok((link.to_string(), title))
 }
 
-/// Top-level bookmarks in the order given (rank order); folder children stay out (D14).
-fn rows(list: &[Bookmark], custom: &impl Fn(&str) -> Option<CustomTarget>) -> Vec<BookmarkRow> {
-    list.iter()
-        .filter(|b| b.parent_id.is_none())
-        .map(|b| BookmarkRow {
-            id: b.id.clone(),
-            title: b.title.clone(),
-            link: b.link.clone().filter(|l| !l.is_empty()),
-            icon: icon(b, custom),
+/// The trimmed name, which a folder needs, or why it cannot be saved.
+pub(crate) fn check_title(title: &str) -> Result<String, String> {
+    let title = title.trim();
+    match title.chars().count() {
+        0 => Err("Enter a name.".into()),
+        n if n > TITLE_MAX => Err(format!("Use a name of at most {TITLE_MAX} characters.")),
+        _ => Ok(title.to_string()),
+    }
+}
+
+/// What `change` changes of `b`, `None` when nothing, or why it cannot be saved. A folder takes
+/// a name only.
+pub(crate) fn check_edit(b: &Bookmark, change: &BookmarkChange) -> Result<Option<Patch>, String> {
+    let patch = match kind(b) {
+        BookmarkKind::Other => return Err("This bookmark can't be edited.".into()),
+        BookmarkKind::Folder => Patch {
+            title: Some(check_title(&change.title)?),
+            ..Patch::default()
+        },
+        BookmarkKind::Link => {
+            let link = change.link.as_deref().or(b.link.as_deref());
+            let (link, title) = check_link(link.unwrap_or_default(), Some(&change.title))?;
+            Patch {
+                title: Some(title),
+                link: Some(link),
+                emoji: change.emoji.clone(),
+            }
+        }
+    };
+    let patch = Patch {
+        title: patch.title.filter(|t| *t != b.title),
+        link: patch.link.filter(|l| b.link.as_ref() != Some(l)),
+        emoji: patch
+            .emoji
+            .filter(|e| e.as_str() != b.emoji.as_deref().unwrap_or_default()),
+    };
+    Ok((patch != Patch::default()).then_some(patch))
+}
+
+fn kind(b: &Bookmark) -> BookmarkKind {
+    match b.kind.as_str() {
+        LINK => BookmarkKind::Link,
+        FOLDER => BookmarkKind::Folder,
+        _ => BookmarkKind::Other,
+    }
+}
+
+/// The folder `b` shows in. `None` is the bar, also for a child whose folder is not listed there.
+fn folder_of<'a>(list: &'a [Bookmark], b: &Bookmark) -> Option<&'a str> {
+    let folder = |id: &str| list.iter().find(|f| f.id == id && f.kind == FOLDER);
+    let parent = folder(b.parent_id.as_deref()?)?;
+    let nested = parent.parent_id.as_deref().and_then(folder).is_some();
+    (!nested).then_some(parent.id.as_str())
+}
+
+/// The bar's chips in the order given (rank order), each folder with its bookmarks. `pending`:
+/// the ids with a change under way.
+fn rows(
+    list: &[Bookmark],
+    pending: &[&str],
+    custom: &impl Fn(&str) -> Option<CustomTarget>,
+) -> Vec<BookmarkRow> {
+    let level = |folder: Option<&str>| {
+        let here = list.iter().filter(move |b| folder_of(list, b) == folder);
+        here.map(|b| {
+            let kind = kind(b);
+            BookmarkRow {
+                id: b.id.clone(),
+                title: b.title.clone(),
+                link: b.link.clone().filter(|l| !l.is_empty()),
+                icon: icon(b, custom),
+                kind,
+                children: Vec::new(),
+                editable: kind != BookmarkKind::Other,
+                pending: pending.contains(&b.id.as_str()),
+            }
         })
-        .collect()
+        .collect::<Vec<_>>()
+    };
+    let mut bar = level(None);
+    for f in bar.iter_mut().filter(|f| f.kind == BookmarkKind::Folder) {
+        f.children = level(Some(&f.id));
+    }
+    bar
 }
 
 fn icon(b: &Bookmark, custom: &impl Fn(&str) -> Option<CustomTarget>) -> Option<BookmarkIcon> {
@@ -82,137 +229,6 @@ fn icon(b: &Bookmark, custom: &impl Fn(&str) -> Option<CustomTarget>) -> Option<
     }
     let url = b.icon_url.as_deref().filter(|u| !u.is_empty())?;
     crate::rows::content::media_key(url).map(BookmarkIcon::Image)
-}
-
-#[derive(Default)]
-struct Entry {
-    list: Vec<Bookmark>,
-    /// Built with this emoji generation.
-    built: Option<(u64, Arc<Vec<BookmarkRow>>)>,
-}
-
-#[derive(Default)]
-pub(crate) struct Bookmarks {
-    map: HashMap<String, Entry>,
-    requested: HashSet<String>,
-    /// Channels with an event refetch waiting to run.
-    refetch: HashSet<String>,
-    next_local: u64,
-}
-
-impl Bookmarks {
-    /// First call per channel (until [`Bookmarks::unrequest`]) is true: the open loads the list.
-    pub fn request(&mut self, channel: &str) -> bool {
-        self.requested.insert(channel.to_string())
-    }
-
-    pub fn unrequest(&mut self, channel: &str) {
-        self.requested.remove(channel);
-    }
-
-    /// A list was asked for or is loaded: an event refetches it.
-    pub fn known(&self, channel: &str) -> bool {
-        self.requested.contains(channel) || self.map.contains_key(channel)
-    }
-
-    /// An event for `channel`: true when its list is known and no refetch is waiting yet, so
-    /// the caller schedules one. Later events join it until [`Bookmarks::refetch_due`].
-    pub fn want_refetch(&mut self, channel: &str) -> bool {
-        self.known(channel) && self.refetch.insert(channel.to_string())
-    }
-
-    /// The waiting refetch runs now: the next event schedules a new one.
-    pub fn refetch_due(&mut self, channel: &str) {
-        self.refetch.remove(channel);
-    }
-
-    /// Replaces the list with Slack's; bookmarks still waiting for Slack's answer stay at the end.
-    pub fn set(&mut self, channel: &str, mut list: Vec<Bookmark>) {
-        let e = self.map.entry(channel.to_string()).or_default();
-        let waiting = e
-            .list
-            .iter()
-            .filter(|b| b.id.starts_with(LOCAL))
-            .filter(|l| {
-                // Slack's list already has it (the event came first).
-                !list.iter().any(|b| b.link == l.link && b.title == l.title)
-            });
-        list.extend(waiting.cloned().collect::<Vec<_>>());
-        e.list = list;
-        e.built = None;
-    }
-
-    /// Shows a link at the end, or in folder `parent`, at once; returns its temporary id.
-    pub fn add_local(
-        &mut self,
-        channel: &str,
-        title: &str,
-        link: &str,
-        emoji: Option<String>,
-        parent: Option<String>,
-    ) -> String {
-        self.next_local += 1;
-        let id = format!("{LOCAL}{}", self.next_local);
-        let e = self.map.entry(channel.to_string()).or_default();
-        e.list.push(Bookmark {
-            id: id.clone(),
-            title: title.into(),
-            link: Some(link.into()),
-            emoji,
-            icon_url: None,
-            kind: "link".into(),
-            rank: LAST_RANK.into(),
-            parent_id: parent,
-        });
-        e.built = None;
-        id
-    }
-
-    /// Slack confirmed `local`: it becomes Slack's bookmark, or stays as it was without one.
-    pub fn confirm(&mut self, channel: &str, local: &str, real: Option<Bookmark>) {
-        let Some(e) = self.map.get_mut(channel) else {
-            return;
-        };
-        let Some(real) = real else { return };
-        if e.list.iter().any(|b| b.id == real.id) {
-            // A refetch brought it already.
-            e.list.retain(|b| b.id != local);
-        } else if let Some(b) = e.list.iter_mut().find(|b| b.id == local) {
-            *b = Bookmark {
-                rank: LAST_RANK.into(),
-                ..real
-            };
-        }
-        e.built = None;
-    }
-
-    /// Slack refused `local`: it goes.
-    pub fn drop_local(&mut self, channel: &str, local: &str) {
-        if let Some(e) = self.map.get_mut(channel) {
-            e.list.retain(|b| b.id != local);
-            e.built = None;
-        }
-    }
-
-    /// The chips of `channel`, shared until the list or the custom emoji change.
-    pub fn rows(
-        &mut self,
-        channel: &str,
-        emoji_gen: u64,
-        custom: impl Fn(&str) -> Option<CustomTarget>,
-    ) -> Arc<Vec<BookmarkRow>> {
-        let Some(e) = self.map.get_mut(channel) else {
-            return Arc::default();
-        };
-        match &e.built {
-            Some((g, rows)) if *g == emoji_gen => rows.clone(),
-            _ => {
-                let built = Arc::new(rows(&e.list, &custom));
-                e.built = Some((emoji_gen, built.clone()));
-                built
-            }
-        }
-    }
 }
 
 /// The bar came (`Some(true)`) or went (`Some(false)`) in the conversation already open, over
@@ -249,7 +265,56 @@ pub fn split_visible(widths: &[f32], avail: f32, more_w: f32) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{change, split_visible};
+    use super::{
+        BookmarkKind, BookmarkRow, bookmark_remove_words, change, same_bookmarks, split_visible,
+    };
+
+    fn row(id: &str, kind: BookmarkKind, children: Vec<BookmarkRow>) -> BookmarkRow {
+        BookmarkRow {
+            id: id.into(),
+            title: id.into(),
+            link: None,
+            icon: None,
+            kind,
+            children,
+            editable: true,
+            pending: false,
+        }
+    }
+
+    #[test]
+    fn a_pending_write_leaves_a_menu_current_and_a_change_does_not() {
+        let link = || row("a", BookmarkKind::Link, Vec::new());
+        let was = [row("f", BookmarkKind::Folder, vec![link()])];
+        let mut now = was.clone();
+        now[0].pending = true;
+        now[0].children[0].pending = true;
+        assert!(same_bookmarks(&was, &now));
+        now[0].children[0].title = "b".into();
+        assert!(!same_bookmarks(&was, &now));
+        now[0].children.clear();
+        assert!(!same_bookmarks(&was, &now));
+    }
+
+    #[test]
+    fn the_remove_question_counts_what_goes() {
+        let link = || row("a", BookmarkKind::Link, Vec::new());
+        let folder = |n| row("f", BookmarkKind::Folder, (0..n).map(|_| link()).collect());
+        let end = " removed from the channel for everyone.";
+        assert_eq!(bookmark_remove_words(&link()), format!("It is{end}"));
+        assert_eq!(
+            bookmark_remove_words(&folder(0)),
+            "The folder is removed from the channel for everyone."
+        );
+        assert_eq!(
+            bookmark_remove_words(&folder(1)),
+            format!("The folder and the 1 bookmark in it are{end}")
+        );
+        assert_eq!(
+            bookmark_remove_words(&folder(2)),
+            format!("The folder and the 2 bookmarks in it are{end}")
+        );
+    }
 
     #[test]
     fn the_bar_changes_only_over_the_rows_already_open() {

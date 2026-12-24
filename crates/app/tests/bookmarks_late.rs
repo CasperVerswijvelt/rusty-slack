@@ -5,7 +5,7 @@
 mod support;
 use rune::{Env, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::{BookmarkRow, Command};
+use slack_core::{BookmarkKind, BookmarkRow, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::{demo_runtime, demo_state, hover, info, message_rows, settle, step};
@@ -158,6 +158,10 @@ fn with_bar(from_end: f64) -> Runtime<State> {
             title: "Roadmap".into(),
             link: None,
             icon: None,
+            kind: BookmarkKind::Other,
+            children: Vec::new(),
+            editable: false,
+            pending: false,
         }]);
     });
     rt.invalidate();

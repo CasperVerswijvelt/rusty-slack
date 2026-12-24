@@ -124,7 +124,7 @@ impl State {
         self.track_browser();
         self.track_bookmark_add();
         self.track_scheduled_edit();
-        self.track_bookmark_more();
+        self.track_bookmarks();
         self.track_create();
         self.track_details();
         self.channel_tab_taken(&before);
@@ -423,6 +423,7 @@ impl State {
         self.fold_sections(&before_view, &held, tx);
         self.fold_side_rows(&before_view, &side_held, tx);
         let section_moved = self.section_glides(&before_view, tx);
+        let chip_moved = self.chip_glides(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -489,6 +490,7 @@ impl State {
             || dialog_swapped
             || dialog_moved
             || section_moved
+            || chip_moved
             || gifs_swapped
             || saved.is_some()
         {

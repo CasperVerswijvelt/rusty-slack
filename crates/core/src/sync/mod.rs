@@ -359,9 +359,9 @@ pub struct ViewState {
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,
-    /// The open channel's bookmarks, top-level only, in rank order (D14).
+    /// The open channel's bookmarks in rank order, a folder with its own (D14).
     pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
-    /// The result of the last [`BookmarkCommand::Add`]; `None` before one.
+    /// The result of the last add, add folder or edit of a [`BookmarkCommand`]; `None` before one.
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
     /// The bookmark and channel settings Slack takes from this app.
     pub switches: crate::ChannelSwitches,

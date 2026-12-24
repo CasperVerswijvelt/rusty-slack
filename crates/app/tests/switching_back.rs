@@ -12,7 +12,7 @@ use support::{demo_runtime, info, message_rows, press, settle, step, type_text};
 
 const LIST: &str = "message-list";
 /// A channel of the demo and how many bookmarks it has.
-const GENERAL: (&str, usize) = ("CDEMOGEN", 3);
+const GENERAL: (&str, usize) = ("CDEMOGEN", 4);
 const FIREHOSE: (&str, usize) = ("CDEMOFIRE", 0);
 /// Both channels have more messages than one page of history, which core loads.
 const PAGE: usize = 100;

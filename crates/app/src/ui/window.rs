@@ -346,6 +346,7 @@ fn main_window(
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
+            .chain(bookmarks::confirm(s, t))
             .chain(broadcast_confirm::view(s, t))
             .chain(absent_confirm::view(s, t))
             .chain(mark_all_confirm::view(s, t))

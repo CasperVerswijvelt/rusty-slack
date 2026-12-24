@@ -1,5 +1,6 @@
-//! Dragging: a conversation onto a section, and the items of a vertical list into another order
-//! ([`ListDrag`]: the sections, the workspace tiles, the rail tabs in Preferences). Rune's payload drag does
+//! Dragging: a conversation onto a section, and the items of a list into another order
+//! ([`ListDrag`]: the sections, the workspace tiles, the rail tabs in Preferences, the bookmark
+//! chips). Rune's payload drag does
 //! the edge scroll, Escape, the window losing the focus and the click that no longer comes; here
 //! is what may drop where, the mark that shows it, and the glide of a moved section.
 
@@ -8,7 +9,7 @@ use rune::{
     Color, DragPayload, El, PayloadHover, PresentedOutcome, Transition, Tx, col, el, spacer,
 };
 use slack_core::arrange::{Side, moved};
-use slack_core::{ChannelRow, Command, SidebarSection, ViewState, drop_on};
+use slack_core::{BookmarkCommand, ChannelRow, Command, SidebarSection, ViewState, drop_on};
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -45,7 +46,9 @@ pub(super) struct Arrange {
     mark: Option<Mark>,
     /// The sections asked to move whose new place core has not shown yet.
     asked: Vec<String>,
-    /// The moved section while it and those it passes glide, and since when.
+    /// The bookmark asked to move whose new place core has not shown yet.
+    asked_chip: Option<String>,
+    /// The moved section or chip while it and those it passes glide, and since when.
     glide: Option<(String, f64)>,
     /// The colours last drawn: a preview is built outside the view.
     theme: Cell<Option<Theme>>,
@@ -67,11 +70,20 @@ impl Arrange {
         self.dragging.is_some()
     }
 
-    /// Any way a section moves goes through a command: a drop, a menu, a key.
+    /// Any way a section or a chip moves goes through a command: a drop, a menu, a key.
     pub(super) fn sent(&mut self, cmd: &Command) {
-        if let Command::MoveSection { section, .. } = cmd {
-            self.asked.push(section.clone());
+        match cmd {
+            Command::MoveSection { section, .. } => self.asked.push(section.clone()),
+            Command::Bookmark(BookmarkCommand::Move { id, .. }) => {
+                self.asked_chip = Some(id.clone());
+            }
+            _ => {}
         }
+    }
+
+    /// The section or chip that glides now.
+    pub(super) fn gliding(&self) -> Option<&str> {
+        self.glide.as_ref().map(|(id, _)| id.as_str())
     }
 
     fn drags<P: PartialEq + Send + Sync + 'static>(&self, what: &P) -> bool {
@@ -79,7 +91,14 @@ impl Arrange {
     }
 }
 
-/// A vertical list whose items the user puts in order by dragging them. A line shows where the
+/// Which way a [`ListDrag`]'s items follow each other.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Axis {
+    Vertical,
+    Horizontal,
+}
+
+/// A list whose items the user puts in order by dragging them. A line shows where the
 /// item would land: before or after the hovered one, by its middle, and none where the order
 /// would not change. The item is its own drop target, so [`ListDrag::target`] goes on its
 /// outermost element and [`ListDrag::source`] on the part that is grabbed.
@@ -87,9 +106,11 @@ impl Arrange {
 pub(super) struct ListDrag {
     /// Names the list, with its workspace when it has one: it takes no item of another list.
     pub(super) name: String,
-    /// The items as drawn, top to bottom.
+    pub(super) axis: Axis,
+    /// The items as drawn, in order.
     pub(super) order: fn(&State) -> Vec<String>,
-    /// The space each item starts with; the line goes in its middle.
+    /// The space before each item; the line goes in its middle. In a vertical list the item
+    /// starts with it, in a horizontal one it lies between the items.
     pub(super) gap: f32,
     /// The line's colour: one that shows on what the list is drawn on.
     pub(super) color: fn(&Theme) -> Color,
@@ -121,7 +142,8 @@ impl ListDrag {
                 s.arrange.mark = hover.mark(s, h, &hover_id);
             })
             .on_payload_drop_as(move |s: &mut State, d: &ItemDrag, at, _: &mut Tx| {
-                drop.dropped(s, d, &drop_id, (at.y, at.h));
+                let at = drop.along((at.x, at.w), (at.y, at.h));
+                drop.dropped(s, d, &drop_id, at);
             })
     }
 
@@ -136,9 +158,17 @@ impl ListDrag {
         (p.downcast_ref::<ItemDrag>()).is_some_and(|d| d.list == self.name)
     }
 
-    /// Which side of `over` the item lands on with the pointer at `y` of its height `h`.
-    fn side(&self, s: &State, d: &ItemDrag, over: &str, (y, h): (f32, f32)) -> Option<Side> {
-        let side = if y < h / 2.0 {
+    /// Of the pointer's `(place, length)` across and down an item, the one along the list.
+    fn along(&self, x: (f32, f32), y: (f32, f32)) -> (f32, f32) {
+        match self.axis {
+            Axis::Vertical => y,
+            Axis::Horizontal => x,
+        }
+    }
+
+    /// Which side of `over` the item lands on with the pointer at `at` of its length `len`.
+    fn side(&self, s: &State, d: &ItemDrag, over: &str, (at, len): (f32, f32)) -> Option<Side> {
+        let side = if at < len / 2.0 {
             Side::Before
         } else {
             Side::After
@@ -150,7 +180,8 @@ impl ListDrag {
 
     fn mark(&self, s: &State, h: &PayloadHover, over: &str) -> Option<Mark> {
         let at = h.point()?;
-        let side = self.side(s, h.downcast_ref()?, over, (at.y, at.h))?;
+        let along = self.along((at.x, at.w), (at.y, at.h));
+        let side = self.side(s, h.downcast_ref()?, over, along)?;
         Some(Mark::Line {
             list: self.name.clone(),
             over: over.to_string(),
@@ -172,6 +203,17 @@ impl ListDrag {
             return None;
         }
         let half = DROP_LINE / 2.0;
+        if self.axis == Axis::Horizontal {
+            let out = Some(-(self.gap / 2.0 + half));
+            let (left, right) = match side {
+                Side::Before => (out, None),
+                Side::After => (None, out),
+            };
+            let line = el().key("drop-line").w(DROP_LINE).radius(half);
+            let line = line.fill((self.color)(t)).inert();
+            let line = line.transition(Transition::none());
+            return Some(line.pin(left, Some(0.0), right, Some(0.0)));
+        }
         // Below the last item nothing follows: the line stays inside it.
         let last = (self.order)(s).last().is_some_and(|l| l == id);
         let y = match side {
@@ -286,6 +328,7 @@ pub(super) fn row_source(s: &State, r: &ChannelRow, e: El) -> El {
 
 fn sections(s: &State) -> ListDrag {
     ListDrag {
+        axis: Axis::Vertical,
         name: format!("sections-{}", s.view_state().team_id),
         order: |s| {
             let sections = s.view_state().sections.iter();
@@ -305,6 +348,7 @@ fn sections(s: &State) -> ListDrag {
 
 fn workspaces() -> ListDrag {
     ListDrag {
+        axis: Axis::Vertical,
         name: "workspaces".to_string(),
         order: |s| s.team_ids(),
         gap: rail::TILE_GAP,
@@ -447,6 +491,33 @@ impl State {
             return false;
         }
         self.arrange.glide = moved.map(|id| (id, tx.clock()));
+        glide_ends(tx);
+        true
+    }
+}
+
+impl State {
+    /// Whether the view just taken shows a chip the user moved in its new place: the chips then
+    /// glide there in this commit.
+    pub(super) fn chip_glides(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        let Some(moved) = self.arrange.asked_chip.clone() else {
+            return false;
+        };
+        if before.team_id != self.view.team_id || before.selected != self.view.selected {
+            self.arrange.asked_chip = None;
+            return false;
+        }
+        let ids =
+            |v: &ViewState| -> Vec<String> { v.bookmarks.iter().map(|b| b.id.clone()).collect() };
+        let now = ids(&self.view);
+        if ids(before) == now || !now.contains(&moved) {
+            return false;
+        }
+        self.arrange.asked_chip = None;
+        if Motion::reduced() {
+            return false;
+        }
+        self.arrange.glide = Some((moved, tx.clock()));
         glide_ends(tx);
         true
     }

@@ -1,15 +1,18 @@
-//! Bookmarks (D14): the channel's list with its open (once per run) and on bookmark events,
-//! and adding a link: shown at once, put back with a toast when Slack refuses it.
+//! Bookmarks (D14): the channel's list with its open (once per run) and on bookmark events, and
+//! your changes to it. A change shows at once and goes back alone, with a toast that names the
+//! reason, when Slack refuses it. The changes of one channel are sent one at a time, in order.
 //!
-//! [`BookmarkCommand::Add`]: shown at once, then added on Slack; a refusal removes it with a
-//! toast. Only http and https links are accepted, a blank `title` is the link's host.
-//! [`ViewState::bookmark_add`] answers each call: an error for the form, else the form
-//! closes.
+//! Only http and https links are accepted, a blank title is the link's host, a folder needs a
+//! name. [`crate::ViewState::bookmark_add`] answers each add, add folder and edit: an error for
+//! the form, else the form closes. A move is ignored while the source takes no order.
 
 use super::BookmarkCommand;
 use super::serve::{Ctx, SyncError};
-use crate::bookmarks::{BookmarkAdd, check_link};
+use crate::bookmarks::{
+    BookmarkAdd, Bookmarks, Call, Change, Job, check_edit, check_link, check_title,
+};
 use crate::source::SlackSource;
+use slack_api::Bookmark;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,12 +27,53 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: BookmarkC
             title,
             link,
             emoji,
-        } => add(ctx, channel, folder, link, title, emoji),
-        // Nothing sends these yet: T2 of docs/plans/channel-admin.md.
-        BookmarkCommand::AddFolder { .. }
-        | BookmarkCommand::Edit { .. }
-        | BookmarkCommand::Remove { .. }
-        | BookmarkCommand::Move { .. } => {}
+        } => form(ctx, channel, |lists, _| {
+            let (link, title) = check_link(&link, title.as_deref())?;
+            Ok(Some(lists.draft(title, Some(link), emoji, folder)))
+        }),
+        BookmarkCommand::AddFolder {
+            channel,
+            title,
+            emoji,
+        } => form(ctx, channel, |lists, _| {
+            Ok(Some(lists.draft(check_title(&title)?, None, emoji, None)))
+        }),
+        BookmarkCommand::Edit {
+            channel,
+            id,
+            change,
+        } => form(ctx, channel, |lists, channel| {
+            let now = lists.find(channel, &id).ok_or(GONE)?;
+            let was = now.title.clone();
+            Ok(check_edit(now, &change)?.map(|patch| Change::Edit { id, patch, was }))
+        }),
+        BookmarkCommand::Remove { channel, id } => {
+            let mut m = ctx.model.lock().unwrap();
+            if m.bookmarks.find(&channel, &id).is_none() {
+                return;
+            }
+            let start = m.bookmarks.push(&channel, Change::Remove { id });
+            drop(m);
+            pushed(ctx, channel, start);
+        }
+        BookmarkCommand::Move {
+            channel,
+            id,
+            anchor,
+            side,
+        } => {
+            let mut m = ctx.model.lock().unwrap();
+            if !ctx.source.bookmark_order_editable()
+                || !m.bookmarks.moves(&channel, &id, &anchor, side)
+            {
+                return;
+            }
+            let start = m
+                .bookmarks
+                .push(&channel, Change::Move { id, anchor, side });
+            drop(m);
+            pushed(ctx, channel, start);
+        }
     }
 }
 
@@ -55,9 +99,14 @@ pub(crate) fn on_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: Str
 }
 
 async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, on_open: bool) {
+    let read = ctx.model.lock().unwrap().bookmarks.begin_read();
     match ctx.source.bookmarks_list(&channel).await {
         Ok(list) => {
-            ctx.model.lock().unwrap().bookmarks.set(&channel, list);
+            ctx.model
+                .lock()
+                .unwrap()
+                .bookmarks
+                .set(&channel, read, list);
             ctx.publish();
         }
         Err(e) => {
@@ -72,53 +121,116 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, on_op
     }
 }
 
-/// [`BookmarkCommand::Add`]. The form's result is in [`crate::ViewState::bookmark_add`].
-fn add<S: SlackSource + 'static>(
+/// Answers the form with what `check` finds wrong, or queues the change it returns.
+fn form<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
-    folder: Option<String>,
-    link: String,
-    title: Option<String>,
-    emoji: Option<String>,
+    check: impl FnOnce(&mut Bookmarks, &str) -> Result<Option<Change>, String>,
 ) {
-    let checked = check_link(&link, title.as_deref());
-    let local = {
+    let start = {
         let mut m = ctx.model.lock().unwrap();
+        let checked = check(&mut m.bookmarks, &channel);
         let seq = m.bookmark_add.as_ref().map_or(0, |a| a.seq) + 1;
         let error = checked.as_ref().err().cloned();
         m.bookmark_add = Some(BookmarkAdd { seq, error });
-        checked.as_ref().ok().map(|(link, title)| {
-            m.bookmarks
-                .add_local(&channel, title, link, emoji.clone(), folder.clone())
-        })
+        match checked {
+            Ok(Some(change)) => m.bookmarks.push(&channel, change),
+            _ => false,
+        }
     };
-    let (Ok((link, title)), Some(local)) = (checked, local) else {
-        return ctx.publish();
-    };
+    pushed(ctx, channel, start);
+}
+
+/// Publishes a queued change and, with `start`, sends the channel's queue.
+fn pushed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, start: bool) {
     ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match ctx
-            .source
-            .bookmarks_add(&channel, &title, &link, emoji.as_deref(), folder.as_deref())
-            .await
-        {
+    if start {
+        tokio::spawn(send_all(ctx.clone(), channel));
+    }
+}
+
+/// Sends the channel's changes in turn, then reads its list again, together with the refetch of
+/// Slack's own events: it has the ranks and icons Slack gave, and the truth after a refusal.
+async fn send_all<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String) {
+    loop {
+        let Some(job) = ctx.model.lock().unwrap().bookmarks.next(&channel) else {
+            break;
+        };
+        match send(&ctx, &channel, &job.call).await {
             Ok(real) => {
-                ctx.model
-                    .lock()
-                    .unwrap()
-                    .bookmarks
-                    .confirm(&channel, &local, real);
+                let mut m = ctx.model.lock().unwrap();
+                m.bookmarks.taken(&channel, &job, real);
+                drop(m);
                 ctx.publish();
             }
             Err(e) => {
-                ctx.model
-                    .lock()
-                    .unwrap()
-                    .bookmarks
-                    .drop_local(&channel, &local);
-                ctx.write_failed(e, Some("Could not add the bookmark."));
+                ctx.model.lock().unwrap().bookmarks.refused(&channel, &job);
+                let words = refusal(&job, &e);
+                ctx.write_failed(e, Some(&words));
             }
         }
-    });
+    }
+    ctx.publish();
+    on_event(&ctx, channel);
+}
+
+/// The new bookmark of an add, when Slack returns it.
+async fn send<S: SlackSource>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    call: &Call,
+) -> slack_api::Result<Option<Bookmark>> {
+    let source = &ctx.source;
+    match call {
+        Call::Add(b) => {
+            let (emoji, parent) = (b.emoji.as_deref(), b.parent_id.as_deref());
+            match &b.link {
+                Some(link) => {
+                    let added = source.bookmarks_add(channel, &b.title, link, emoji, parent);
+                    added.await
+                }
+                None => source.bookmark_folder_add(channel, &b.title, emoji).await,
+            }
+        }
+        Call::Edit(id, change) => source.bookmark_edit(channel, id, change).await,
+        Call::Remove(id) => source.bookmark_remove(channel, id).await.map(|()| None),
+        Call::Order(ids) => source.bookmark_reorder(channel, ids).await.map(|()| None),
+    }
+}
+
+const GONE: &str = "This bookmark is no longer in the channel.";
+
+/// What did not happen, and why when Slack's code says so.
+fn refusal(job: &Job, e: &slack_api::Error) -> String {
+    let verb = match &job.call {
+        Call::Add(_) => "add",
+        Call::Edit(..) => "change",
+        Call::Remove(_) => "remove",
+        Call::Order(_) => "move",
+    };
+    let what = if job.folder { "folder" } else { "bookmark" };
+    let why = match e {
+        slack_api::Error::Slack { code } => match code.as_str() {
+            "permission_denied" | "restricted_action" | "no_permission" => {
+                " You don't have permission to change this channel's bookmarks."
+            }
+            "enterprise_is_restricted" | "user_is_restricted" => " Your account can't do this.",
+            "not_in_channel" => " You are not in this channel.",
+            "channel_not_found" => " This channel is no longer available.",
+            "is_archived" => " This channel is archived.",
+            "not_found" => " It is no longer in the channel.",
+            "too_many_tabs" => " A channel can have at most 15 tabs, and each folder is one.",
+            "too_many_bookmarks" => " A channel can have at most 100 bookmarks.",
+            "invalid_link" => " Slack doesn't accept this link.",
+            "invalid_emoji" => " Slack doesn't know this emoji.",
+            "parent_with_link" => " A folder can't have a link.",
+            "invalid_parent_type" | "parent_bookmark_disabled" => " This folder can't hold links.",
+            "folder_not_empty" => " It holds more than links. Empty it in Slack first.",
+            _ => "",
+        },
+        slack_api::Error::RateLimited { .. } => " Slack is busy. Try again in a moment.",
+        slack_api::Error::Http(_) => " Check your connection and try again.",
+        _ => "",
+    };
+    format!("Could not {verb} the {what}.{why}")
 }

@@ -618,7 +618,16 @@ async fn demo_orders_bookmarks_and_removes_a_folder_with_its_links() {
         .unwrap();
     assert_eq!(
         ids().await,
-        ["BkDemo1", "BkDemo2", "BkDemo3", "BkDemo4", "BkDemo5"]
+        [
+            "BkDemo1",
+            "BkDemo2",
+            "BkDemo3",
+            "BkDemoDir",
+            "BkDemoDir1",
+            "BkDemoDir2",
+            "BkDemo4",
+            "BkDemo5"
+        ]
     );
 
     let wanted = [folder.clone(), "BkDemo2".into(), "BkDemo1".into()];
@@ -626,10 +635,20 @@ async fn demo_orders_bookmarks_and_removes_a_folder_with_its_links() {
     // The three trade places; the others stay.
     assert_eq!(
         ids().await,
-        ["BkDemo4", "BkDemo2", "BkDemo3", "BkDemo1", "BkDemo5"]
+        [
+            "BkDemo4",
+            "BkDemo2",
+            "BkDemo3",
+            "BkDemoDir",
+            "BkDemoDir1",
+            "BkDemoDir2",
+            "BkDemo1",
+            "BkDemo5"
+        ]
     );
 
     src.bookmark_remove(GENERAL, &folder).await.unwrap();
+    src.bookmark_remove(GENERAL, "BkDemoDir").await.unwrap();
     assert_eq!(ids().await, ["BkDemo2", "BkDemo3", "BkDemo1"]);
 }
 
