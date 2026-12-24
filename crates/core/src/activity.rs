@@ -8,7 +8,7 @@ use crate::notify::{plain, truncate};
 use crate::rows::EntryRows;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
-use crate::views::{ActivityFilter, ViewStatus};
+use crate::views::{ActivityFilter, ActivityKinds, SideChoices, ViewStatus};
 use chrono::TimeZone;
 use slack_store::MessageRecord;
 use std::collections::{HashMap, HashSet};
@@ -17,6 +17,12 @@ use std::time::Duration;
 
 /// Items per `activity.feed` page.
 pub(crate) const ACTIVITY_PAGE: u32 = 30;
+
+/// While a filter hides items, older pages load by themselves until this many are in sight...
+const ENOUGH_IN_SIGHT: usize = 10;
+/// ...but at most this many pages per opening, choice change or
+/// [`crate::Command::LoadMoreActivity`].
+pub(crate) const PAGES_IN_A_ROW: u8 = 3;
 
 /// Least time between two badge reloads on live events (#32).
 pub(crate) const ACTIVITY_REFRESH: Duration = Duration::from_secs(10);
@@ -35,6 +41,19 @@ pub enum ActivityKind {
     Reaction,
 }
 
+impl ActivityKind {
+    pub const ALL: [ActivityKind; 3] = [Self::Mention, Self::Thread, Self::Reaction];
+
+    /// Its name in the cached choice.
+    pub(crate) fn pref(self) -> &'static str {
+        match self {
+            Self::Mention => "mentions",
+            Self::Thread => "threads",
+            Self::Reaction => "reactions",
+        }
+    }
+}
+
 /// One item of the Activity view, ready to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivityItem {
@@ -42,6 +61,8 @@ pub struct ActivityItem {
     pub key: String,
     pub kind: ActivityKind,
     pub unread: bool,
+    /// A choice leaves it out ([`ActivityList::visible`]).
+    pub out_of_sight: bool,
     /// Who acted: the author, or for a reaction who reacted.
     pub actor: Option<String>,
     /// Their name; empty while unknown.
@@ -113,10 +134,14 @@ impl ActivityItem {
     }
 }
 
-/// The Activity view's list, newest first.
+/// The Activity view's list, newest first. Items a choice leaves out are flagged, never dropped.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActivityList {
     pub filter: ActivityFilter,
+    /// The Unreads switch.
+    pub unreads: bool,
+    /// What the kinds menu of the All tab has ticked.
+    pub kinds: ActivityKinds,
     pub items: Vec<ActivityItem>,
     /// [`crate::Command::LoadMoreActivity`] has a page to load.
     pub has_more: bool,
@@ -168,15 +193,25 @@ pub(crate) struct Activity {
     pub hidden: HashSet<String>,
     /// The badge's load after the first sync was started.
     pub badge_started: bool,
-    /// Keys whose read state changed here since the running badge reload began: the reload
-    /// keeps their local state.
-    pub toggled: HashSet<String>,
+    /// Read states set here, by key.
+    marks: HashMap<String, Mark>,
+    /// Counts what happens to `marks`; a load remembers where it was when it asked Slack.
+    pub mark_seq: u64,
     /// A badge reload waits or runs; triggers meanwhile set `refresh_again`.
     pub refresh_running: bool,
     /// A trigger came after the running reload started: one more after it.
     pub refresh_again: bool,
     /// When the last badge reload started.
     pub refresh_last: Option<tokio::time::Instant>,
+}
+
+/// The read state set here for an item.
+struct Mark {
+    unread: bool,
+    /// Requests on their way to Slack.
+    pending: u32,
+    /// [`Activity::mark_seq`] when it was set or last answered.
+    at: u64,
 }
 
 #[derive(Default)]
@@ -186,6 +221,12 @@ pub(crate) struct Feed {
     /// The next page's cursor; `None` when none is left.
     pub cursor: Option<String>,
     pub loading_more: bool,
+    /// The first page is on its way: older ones wait for it.
+    pub loading_first: bool,
+    /// [`crate::Command::LoadMoreActivity`] asked for the next page.
+    pub wanted: bool,
+    /// Pages that may still load by themselves while a filter hides items.
+    pub budget: u8,
     /// Numbers first-page loads: a page for an older one is dropped.
     pub seq: u64,
     /// The rows of the items, kept between publishes.
@@ -198,7 +239,41 @@ pub(crate) struct Entry {
     pub msg: Option<MessageRecord>,
 }
 
+impl Entry {
+    /// The conversation and timestamp of its message. An entry without is not listed.
+    pub fn place(&self) -> Option<(&str, &str)> {
+        let body = self.msg.as_ref().map(|m| &m.ts);
+        Some((self.item.channel.as_ref()?, self.item.ts.as_ref().or(body)?))
+    }
+}
+
 impl Feed {
+    /// Takes the next page to load: one that was asked for, or while `choices` hide items and
+    /// few are in sight. Returns its cursor.
+    pub fn take_next(
+        &mut self,
+        filter: ActivityFilter,
+        choices: SideChoices,
+        cleared: &HashSet<String>,
+    ) -> Option<String> {
+        if self.loading_more || self.loading_first || self.state != ViewStatus::Ready {
+            return None;
+        }
+        let cursor = self.cursor.clone()?;
+        let listed = self.entries.iter();
+        let listed = listed.filter(|e| e.place().is_some() && !cleared.contains(&e.item.key));
+        let (hidden, in_sight): (Vec<_>, Vec<_>) =
+            listed.partition(|e| choices.hides(filter, e.kind, e.item.is_unread));
+        let short = !hidden.is_empty() && in_sight.len() < ENOUGH_IN_SIGHT;
+        if !self.wanted && (self.budget == 0 || !short) {
+            return None;
+        }
+        self.wanted = false;
+        self.budget = self.budget.saturating_sub(1);
+        self.loading_more = true;
+        Some(cursor)
+    }
+
     /// Adds a page, one entry per key.
     pub fn add(&mut self, page: Vec<Entry>) {
         for e in page {
@@ -208,21 +283,13 @@ impl Feed {
     }
 
     /// A fresh page 1 on top (#32): its entries replace theirs by key, older entries, the
-    /// cursor and paging stay. Keys in `toggled` keep their local read state, and an entry
-    /// without a body keeps the loaded one. A feed not loaded yet takes the page as its first.
-    pub fn refresh_first(
-        &mut self,
-        page: Vec<Entry>,
-        next: Option<String>,
-        toggled: &HashSet<String>,
-    ) {
+    /// cursor and paging stay. An entry without a body keeps the loaded one. A feed not loaded
+    /// yet takes the page as its first.
+    pub fn refresh_first(&mut self, page: Vec<Entry>, next: Option<String>) {
         let mut old = std::mem::take(&mut self.entries);
         for mut e in page {
             if let Some(at) = old.iter().position(|o| o.item.key == e.item.key) {
                 let o = old.remove(at);
-                if toggled.contains(&e.item.key) {
-                    e.item.is_unread = o.item.is_unread;
-                }
                 if e.msg.is_none() {
                     e.msg = o.msg;
                 }
@@ -256,18 +323,60 @@ impl Activity {
             .find(|e| e.item.key == key)
     }
 
-    /// Sets the unread state of `key` in every feed; returns the state before, `None` when
-    /// no feed has it.
-    pub fn set_unread(&mut self, key: &str, unread: bool) -> Option<bool> {
-        self.toggled.insert(key.to_string());
-        let mut before = None;
-        for e in self.feeds.values_mut().flat_map(|f| &mut f.entries) {
-            if e.item.key == key {
-                before.get_or_insert(e.item.is_unread);
-                e.item.is_unread = unread;
+    /// Sets the unread state of `key` in every feed, for a request that is about to go out.
+    /// Returns its entry for Slack; `None` when no feed has it or it already is so.
+    pub fn mark(&mut self, key: &str, unread: bool) -> Option<slack_api::ActivityEntry> {
+        // One feed may be older than another: any that differs counts.
+        let mut items = self
+            .feeds
+            .values()
+            .flat_map(|f| &f.entries)
+            .map(|e| &e.item);
+        let item = items.find(|i| i.key == key && i.is_unread != unread)?;
+        let entry = item.entry();
+        self.mark_seq += 1;
+        let at = self.mark_seq;
+        let mark = self.marks.entry(key.to_string()).or_insert(Mark {
+            unread,
+            pending: 0,
+            at,
+        });
+        (mark.unread, mark.at) = (unread, at);
+        mark.pending += 1;
+        self.show_unread(key, unread);
+        Some(entry)
+    }
+
+    /// Slack answered a request of [`Self::mark`]; a refused one puts back `undo`.
+    pub fn marked(&mut self, key: &str, undo: Option<bool>) {
+        self.mark_seq += 1;
+        if let Some(mark) = self.marks.get_mut(key) {
+            mark.pending = mark.pending.saturating_sub(1);
+            mark.at = self.mark_seq;
+            mark.unread = undo.unwrap_or(mark.unread);
+        }
+        if let Some(unread) = undo {
+            self.show_unread(key, unread);
+        }
+    }
+
+    fn show_unread(&mut self, key: &str, unread: bool) {
+        let entries = self.feeds.values_mut().flat_map(|f| &mut f.entries);
+        for e in entries.filter(|e| e.item.key == key) {
+            e.item.is_unread = unread;
+        }
+    }
+
+    /// Keeps the read states set here in a page asked for when [`Self::mark_seq`] was `since`:
+    /// Slack may not have known them yet.
+    pub fn keep_marks(&self, page: &mut [Entry], since: u64) {
+        for e in page {
+            if let Some(m) = self.marks.get(&e.item.key)
+                && (m.pending > 0 || m.at > since)
+            {
+                e.item.is_unread = m.unread;
             }
         }
-        before
     }
 }
 
@@ -280,6 +389,11 @@ impl Model {
         now: i64,
         tz: chrono_tz::Tz,
     ) -> ActivityList {
+        let SideChoices {
+            activity_unreads: unreads,
+            kinds,
+            ..
+        } = self.side_choices;
         let key = self.row_parts(tz);
         let mut cache = self
             .views
@@ -306,6 +420,8 @@ impl Model {
         let Some(feed) = a.feeds.get(&filter) else {
             return ActivityList {
                 filter,
+                unreads,
+                kinds,
                 items: Vec::new(),
                 has_more: false,
                 loading_more: false,
@@ -315,7 +431,11 @@ impl Model {
             .entries
             .iter()
             .filter(|e| !a.hidden.contains(&e.item.key))
-            .filter_map(|e| self.activity_item(e, &names, ctx, (now, tz), &mut cache))
+            .filter_map(|e| {
+                let mut item = self.activity_item(e, &names, ctx, (now, tz), &mut cache)?;
+                item.out_of_sight = self.side_choices.hides(filter, item.kind, item.unread);
+                Some(item)
+            })
             .collect();
         cache.finish();
         let (has_more, loading_more) = (feed.cursor.is_some(), feed.loading_more);
@@ -324,6 +444,8 @@ impl Model {
         }
         ActivityList {
             filter,
+            unreads,
+            kinds,
             items,
             has_more,
             loading_more,
@@ -344,10 +466,8 @@ impl Model {
         cache: &mut EntryRows<String>,
     ) -> Option<ActivityItem> {
         let i = &e.item;
-        let channel = i.channel.clone()?;
-        let ts =
-            i.ts.clone()
-                .or_else(|| e.msg.as_ref().map(|m| m.ts.clone()))?;
+        let (channel, ts) = e.place()?;
+        let (channel, ts) = (channel.to_string(), ts.to_string());
         let actor = match e.kind {
             ActivityKind::Reaction => i.reactor.clone(),
             _ => i
@@ -370,6 +490,7 @@ impl Model {
             key: i.key.clone(),
             kind: e.kind,
             unread: i.is_unread,
+            out_of_sight: false,
             actor_name: actor
                 .as_deref()
                 .map(|a| names.user(a).unwrap_or_default())
@@ -408,6 +529,7 @@ mod tests {
             key: "k".into(),
             kind,
             unread: true,
+            out_of_sight: false,
             actor: None,
             actor_name: actor.into(),
             actor_avatar: None,

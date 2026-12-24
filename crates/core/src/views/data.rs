@@ -1,5 +1,6 @@
 //! The data of a view, ready to draw.
 
+use super::DmList;
 use crate::media::MediaKey;
 use crate::view::{ChannelKind, MessageRow};
 use slack_api::Presence;
@@ -60,7 +61,7 @@ pub enum ViewBody {
     None,
     Unreads(Vec<UnreadGroup>),
     Threads(ThreadList),
-    Dms(Vec<DmRow>),
+    Dms(DmList),
     Activity(crate::activity::ActivityList),
     /// Open saved items (D7): with a due time first, soonest first, then the newest saved.
     Later(Vec<crate::saved::SavedItem>),
@@ -91,9 +92,13 @@ impl ViewData {
     }
 
     pub fn dms(&self) -> &[DmRow] {
+        self.dm_list().map_or(&[], |l| &l.rows)
+    }
+
+    pub fn dm_list(&self) -> Option<&DmList> {
         match &self.body {
-            ViewBody::Dms(d) => d,
-            _ => &[],
+            ViewBody::Dms(d) => Some(d),
+            _ => None,
         }
     }
 
@@ -165,6 +170,10 @@ pub struct ThreadItem {
 pub struct DmRow {
     pub id: String,
     pub name: String,
+    /// What a search finds the row by: `name`, and every name of its people (not you).
+    pub names: Vec<String>,
+    /// The Unreads switch leaves it out ([`DmList::visible`]).
+    pub out_of_sight: bool,
     pub kind: ChannelKind,
     pub avatar: Option<MediaKey>,
     /// A group DM's people, you included; 0 for a DM.

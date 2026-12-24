@@ -34,6 +34,7 @@ mod recording;
 mod reread;
 mod scheduled;
 mod sections;
+mod side_choices;
 mod sidebar_filter;
 pub(crate) use sidebar_filter::FilterChoices;
 mod serve;

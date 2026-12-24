@@ -271,6 +271,8 @@ pub enum Command {
     SetHideMuted {
         hide: bool,
     },
+    /// Changes a filter of the DMs or Activity list; kept on this computer.
+    SetSideChoice(crate::SideChoice),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
     /// just before it, with the divider when open. Seeing the newest message does not mark it
     /// read again until the conversation is opened again; Esc ([`Command::MarkRead`]) does.

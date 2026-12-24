@@ -25,7 +25,7 @@ pub const HISTORY_CAP: usize = 50;
 impl ViewState {
     /// What Option+Up/Down walk: the top group items, then the drawn sidebar rows in section
     /// order; rows a collapsed section hides are skipped (D16). While a side list shows (D21),
-    /// its conversations in list order instead, each once.
+    /// its conversations in list order instead, each once, without what its filters hide.
     pub fn sidebar_order(&self) -> Vec<NavTarget> {
         if let Some(side) = &self.side {
             return side_order(side);
@@ -44,8 +44,14 @@ impl ViewState {
 /// The conversations of side list `data`, in list order, each once.
 fn side_order(data: &ViewData) -> Vec<NavTarget> {
     let ids: Vec<&String> = match &data.body {
-        ViewBody::Dms(rows) => rows.iter().map(|r| &r.id).collect(),
-        ViewBody::Activity(list) => list.items.iter().map(|i| &i.channel).collect(),
+        ViewBody::Dms(list) => {
+            let rows = list.rows.iter().filter(|r| !r.out_of_sight);
+            rows.map(|r| &r.id).collect()
+        }
+        ViewBody::Activity(list) => {
+            let items = list.items.iter().filter(|i| !i.out_of_sight);
+            items.map(|i| &i.channel).collect()
+        }
         ViewBody::Later(items) => items.iter().map(|i| &i.channel).collect(),
         _ => Vec::new(),
     };

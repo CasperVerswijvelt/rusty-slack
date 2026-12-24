@@ -223,8 +223,8 @@ pub use view::{
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
 pub use views::{
-    ActivityFilter, DmRow, ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData,
-    ViewKind, ViewStatus,
+    ActivityFilter, ActivityKinds, DmList, DmRow, SideChoice, SideEmpty, ThreadItem, ThreadList,
+    TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use words::word_at;

@@ -8,7 +8,8 @@ use super::{Command, FlushTicket, Shared, Status, display};
 use super::{
     ac, activity, back, bookmarks, channels, closed_dms, details, dialogs, dnd, files, gifs,
     interact, later, link_open, notify, options, outgoing, pins, profile, read_marks, recording,
-    reread, scheduled, sections, share, sidebar_filter, slash, status, unfurl, uploads, views,
+    reread, scheduled, sections, share, side_choices, sidebar_filter, slash, status, unfurl,
+    uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -646,6 +647,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetSidebarShow { .. }
             | Command::SetSectionShow { .. }
             | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
+            Command::SetSideChoice(choice) => side_choices::set(&ctx, choice),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

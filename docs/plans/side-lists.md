@@ -37,7 +37,7 @@ Decide yourself: spacing within existing tokens, icon choice from the existing s
 
 Order 1, 2, 3, 4, 5, 6 in one worktree. Each commits.
 
-### [ ] 1. Core: choices, DMs, Activity. Model: opus
+### [x] 1. Core: choices, DMs, Activity. Model: opus
 Files: `core/src/sync/side_choices.rs` (new, pattern of sidebar_filter.rs), `views/data.rs`, `views/build.rs`, `activity.rs`, `sync/activity.rs`, `sync/command.rs`, a names matcher (new small module or display.rs), `details/members.rs`.
 - `Command::SetDmsUnreads(bool)`, `SetActivityUnreads(bool)`, `SetActivityKind { kind: ActivityKindChoice, on: bool }`; an extra "load 5 more" command or the existing page command reused.
 - `DmRow` gains `names: Vec<String>` or equivalent (all forms, per member) and `out_of_sight: bool`; `ActivityItem` rows gain `out_of_sight: bool`; the lists carry their choices. Core never drops a filtered row, it flags it, so the app can hold it. Include the choices and the open conversation in the build key (`cached_view`).
