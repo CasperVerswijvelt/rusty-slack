@@ -28,6 +28,8 @@ Sources:
 
 `users.channelSections.channels.bulkUpdate`: form fields `insert` and `remove`, each a JSON string `[{"channel_section_id":"L...","channel_ids":["C..."]}]`. A move sends both in one call (insert into a channel already in a section is ignored otherwise). Omit an empty field. Response `{ok}` even if nothing moved.
 
+`stars.add` answers `already_starred` and `stars.remove` `not_starred` when there is nothing to change (documented: `https://docs.slack.dev/reference/methods/stars.add`, `stars.remove`).
+
 Collapse state and section reorder: no API found. Collapse is client-local in the sources: gammons/slk sections spec (docs/superpowers/specs/2026-05-02-slack-native-sections-design.md: "Collapse/expand is client-local, Slack does not broadcast it"), oscarbc96/parla docs/providers/slack/web-client/sections.md (recorded web client calls, no collapse field), 3kh0/slack-datamine build/rtm-events.txt (section events, none for collapse).
 
 Gateway events:

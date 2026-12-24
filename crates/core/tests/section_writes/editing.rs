@@ -10,6 +10,7 @@ async fn rename_section_failure_restores_name() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Ops".into(),
+        emoji: "rocket".into(),
     });
     r.until(|v| titles(v).contains(&"Ops")).await;
     gate.add_permits(1);
@@ -32,6 +33,7 @@ async fn rename_keeps_section_emoji() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Ops".into(),
+        emoji: "rocket".into(),
     });
     r.until(|v| titles(v).contains(&"Ops")).await;
     // An emoji set elsewhere arrives by event.
@@ -47,6 +49,7 @@ async fn rename_keeps_section_emoji() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Work".into(),
+        emoji: "fire".into(),
     });
     r.until(|v| titles(v).contains(&"Work")).await;
     r.settle().await;
@@ -77,10 +80,12 @@ async fn sync_keeps_pending_section() {
     let (mut f, gw) = fake();
     let gate = Arc::new(Semaphore::new(0));
     f.gate = Some(gate.clone());
+    let (mut list, later) = (f.sections.clone(), f.later_sections.clone());
     let r = start(f, gw).await;
     r.send(Command::CreateSection {
         name: "Later".into(),
-        with_channel: Some("C3".into()),
+        emoji: String::new(),
+        channels: vec!["C3".into()],
     });
     r.until(|v| titles(v).contains(&"Later")).await;
     // A sync while Slack has not answered the create yet.
@@ -88,9 +93,22 @@ async fn sync_keeps_pending_section() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     let v = r.core.view();
     assert_eq!(titles(&v), ["Starred", "Projects", "Later"]);
+    // The list read again once the create is through has it.
+    let made = api_sec(
+        "LNEW",
+        "Later",
+        ApiSectionKind::Standard,
+        Some("LCH"),
+        &["C3"],
+    );
+    list[1].next_id = Some("LNEW".into());
+    list.insert(2, made);
+    *later.lock().unwrap() = Some(list);
     gate.add_permits(2);
-    r.until(|v| section_of(v, "C3").as_deref() == Some("LNEW"))
-        .await;
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(section_of(&v, "C3").as_deref(), Some("LNEW"));
+    assert_eq!(titles(&v), ["Starred", "Projects", "Later"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -125,6 +143,7 @@ async fn delete_section_returns_channels() {
     r.send(Command::RenameSection {
         id: "LST".into(),
         name: "Fav".into(),
+        emoji: String::new(),
     });
     r.settle().await;
     assert_eq!(r.calls().len(), 1);

@@ -11,8 +11,12 @@ use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/arrange.rs"]
+mod arrange;
 #[path = "scenes/autocomplete.rs"]
 mod autocomplete;
+#[path = "scenes/bulk_manage.rs"]
+mod bulk_manage;
 #[path = "scenes/channels.rs"]
 mod channels;
 #[path = "scenes/compact.rs"]
@@ -27,6 +31,8 @@ mod files;
 mod forward;
 #[path = "scenes/messaging.rs"]
 mod messaging;
+#[path = "scenes/navigation.rs"]
+mod navigation;
 #[path = "scenes/new_message.rs"]
 mod new_message;
 #[path = "scenes/notify.rs"]
@@ -47,6 +53,8 @@ mod search_controls;
 mod settings;
 #[path = "scenes/shell.rs"]
 mod shell;
+#[path = "scenes/sidebar_drag.rs"]
+mod sidebar_drag;
 #[path = "scenes/slash.rs"]
 mod slash;
 mod support;
@@ -54,6 +62,17 @@ mod support;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("arrange-emoji", arrange::emoji),
+    ("bulk-checked", bulk_manage::checked),
+    ("bulk-menu", bulk_manage::menu),
+    ("arrange-custom-emoji", arrange::custom_emoji),
+    ("arrange-header-sort", arrange::header_sort),
+    ("arrange-manage-sort", arrange::manage_sort),
+    ("arrange-row-menu", arrange::row_menu),
+    ("arrange-rename", arrange::rename),
+    ("navigation-pane", navigation::pane),
+    ("navigation-rail", navigation::rail),
+    ("navigation-more", navigation::more),
     ("people", people::everyone),
     ("people-search", people::search),
     ("people-groups", people::groups),
@@ -172,6 +191,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-row-menu-dm", sidebar_row_menu_dm),
     ("sidebar-header-menu", sidebar_header_menu),
     ("create-section-modal", create_section_modal),
+    ("sidebar-drag-row", sidebar_drag::row),
+    ("sidebar-drag-section", sidebar_drag::section),
+    ("sidebar-drag-tall", sidebar_drag::tall),
+    ("rail-drag-tile", sidebar_drag::tile),
+    ("navigation-drag-row", sidebar_drag::tab),
     ("view-unreads", view_unreads),
     ("view-unreads-empty", view_unreads_empty),
     ("view-threads", view_threads),
@@ -287,9 +311,17 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "navigation-pane",
+    "navigation-rail",
+    "navigation-more",
     "people",
     "people-search",
     "people-groups",
+    "sidebar-drag-row",
+    "sidebar-drag-section",
+    "sidebar-drag-tall",
+    "rail-drag-tile",
+    "navigation-drag-row",
     "picture-viewer",
     "compact-thread",
     "compact-narrow",
@@ -385,6 +417,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-sections",
     "sidebar-collapsed",
     "sidebar-manage-menu",
+    "bulk-checked",
+    "bulk-menu",
     "sidebar-unreads",
     "sidebar-mentions",
     "sidebar-section-filter",
@@ -504,7 +538,10 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
             rt.frame(1.0 / 60.0);
         }
     }
-    let root = if WHOLE_WINDOW.contains(&name) || name.starts_with("search-controls-") {
+    let root = if WHOLE_WINDOW.contains(&name)
+        || name.starts_with("search-controls-")
+        || name.starts_with("arrange-")
+    {
         "kit-root"
     } else {
         "pane"

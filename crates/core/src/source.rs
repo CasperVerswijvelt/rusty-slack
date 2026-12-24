@@ -183,11 +183,15 @@ pub trait SlackSource: AppSource + PeopleSource {
     fn starred_page(&self, _page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.create`; returns the new section's id.
-    fn create_section(&self, _name: &str) -> impl Future<Output = Result<String>> + Send {
+    /// `users.channelSections.create`, `emoji` empty for none; returns the new section's id.
+    fn create_section(
+        &self,
+        _name: &str,
+        _emoji: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.set`: `emoji` is the section's current one, sent back.
+    /// `users.channelSections.set`: both are written, an empty `emoji` is none.
     fn rename_section(
         &self,
         _id: &str,

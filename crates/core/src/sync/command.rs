@@ -224,31 +224,50 @@ pub enum Command {
     HighlightSeen {
         pane: window::HighlightPane,
     },
-    /// Makes section `name` (D1), before Channels. With `with_channel`, that conversation
-    /// moves into it once Slack gave the section's id. Ignored in fallback mode, as are the
-    /// other section writes below.
+    /// Makes section `name` (D1), before Channels; `emoji` is empty for none. `channels` move
+    /// into it once Slack gave the section's id. Ignored in fallback mode, as are the other
+    /// section writes below.
     CreateSection {
         name: String,
-        with_channel: Option<String>,
+        emoji: String,
+        channels: Vec<String>,
     },
-    /// Renames custom section `id`.
+    /// Sets the name and emoji of custom section `id`: an empty `emoji` takes it away.
     RenameSection {
         id: String,
         name: String,
+        emoji: String,
     },
     /// Deletes custom section `id`; its conversations return to Channels or Direct messages.
     DeleteSection {
         id: String,
     },
-    /// Moves conversation `channel` into section `section`, out of the one it shows in.
+    /// Moves conversations into section `section`, out of the ones they show in.
     MoveToSection {
-        channel: String,
+        channels: Vec<String>,
         section: String,
     },
-    /// Moves `channel` into Starred, or out of it into Channels or Direct messages (D5).
+    /// Takes conversations out of their sections and Starred, back to Channels, Direct
+    /// messages or Apps.
+    MoveHome {
+        channels: Vec<String>,
+    },
+    /// Moves conversations into Starred, or out of it as [`Command::MoveHome`] (D5).
     SetStarred {
-        channel: String,
+        channels: Vec<String>,
         starred: bool,
+    },
+    /// Puts a section beside `anchor`, both ids as shown. Kept on this computer; works in
+    /// fallback mode, as the next one.
+    MoveSection {
+        section: String,
+        anchor: String,
+        side: crate::arrange::Side,
+    },
+    /// Sorts one section; `None` follows the sidebar. Kept on this computer.
+    SetSectionSort {
+        section: String,
+        sort: Option<crate::view_sidebar::Sort>,
     },
     /// Collapses or expands one section; local only (D2), fallback mode included.
     SetCollapsed {

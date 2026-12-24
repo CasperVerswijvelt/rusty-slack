@@ -8,20 +8,22 @@ async fn fallback_ignores_section_writes() {
     let before = r.core.view();
     assert!(!before.sections_editable);
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "channels".into(),
     });
     r.send(Command::SetStarred {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         starred: true,
     });
     r.send(Command::CreateSection {
         name: "X".into(),
-        with_channel: None,
+        emoji: String::new(),
+        channels: Vec::new(),
     });
     r.send(Command::RenameSection {
         id: "channels".into(),
         name: "X".into(),
+        emoji: String::new(),
     });
     r.send(Command::DeleteSection {
         id: "channels".into(),
@@ -40,12 +42,13 @@ async fn toast_clears_after_timeout() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Ops".into(),
+        emoji: "rocket".into(),
     });
     let first = r.until(|v| v.toast.is_some()).await.toast.clone().unwrap();
     tokio::time::sleep(Duration::from_secs(3)).await;
     // A newer toast replaces the older one, and keeps its own 5 s.
     r.send(Command::SetStarred {
-        channel: "C3".into(),
+        channels: vec!["C3".into()],
         starred: true,
     });
     let v = r

@@ -248,6 +248,13 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     assert!(has_key(&rt, "channel-browser"));
     kept(&rt, &dir, "the channel browser");
 
+    let (mut rt, dir) = recording();
+    click(&mut rt, "sidebar-manage");
+    click(&mut rt, "manage-bulk");
+    assert!(has_key(&rt, "bulk-manage"));
+    run(&mut rt, 2.0, 0.05);
+    kept(&rt, &dir, "bulk manage");
+
     // Preferences leave the card in sight in a large window, not in the smallest.
     let (mut rt, dir) = recording();
     rt.set_viewport((1600.0, 1100.0), 1.0);
@@ -547,6 +554,7 @@ fn every_layer_over_the_window_is_judged() {
         "nav_bar::popover",
         "new_message::dropdown",
         "channel_browser::view",
+        "bulk_manage::view",
         "shortcuts::view",
         "prefs::modal",
         "prefs::picker_view",

@@ -55,6 +55,7 @@ fn rail_badge_counts_unread_and_mentions() {
         search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
+        home: SectionKind::Channels,
         status: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
@@ -69,6 +70,11 @@ fn rail_badge_counts_unread_and_mentions() {
                 effective_show: Show::All,
                 can_rename: false,
                 can_delete: false,
+                emoji: None,
+                sort: None,
+                effective_sort: Default::default(),
+                can_move_up: false,
+                can_move_down: false,
             },
             SidebarSection {
                 title: "Direct messages".into(),
@@ -80,6 +86,11 @@ fn rail_badge_counts_unread_and_mentions() {
                 effective_show: Show::All,
                 can_rename: false,
                 can_delete: false,
+                emoji: None,
+                sort: None,
+                effective_sort: Default::default(),
+                can_move_up: false,
+                can_move_down: false,
             },
         ],
         ..ViewState::default()
@@ -140,6 +151,7 @@ fn dm_row_uses_display_name() {
             search_name: String::new(),
             last_message: String::new(),
             aliases: Vec::new(),
+            home: SectionKind::DirectMessages,
             status: None,
         }
     );

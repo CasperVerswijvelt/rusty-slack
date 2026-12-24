@@ -2,6 +2,8 @@
 //! pictures, pane widths, the active workspace and the tray icon, in
 //! `<data dir>/settings.json`. No secrets.
 
+use crate::RailTab;
+use crate::arrange::{Newcomer, remembered};
 use crate::display::{Display, HourClock, NameForm};
 use crate::on_view::{Choices, OnView, Prefs};
 use crate::quick_reactions::OneClick;
@@ -123,6 +125,12 @@ pub struct Settings {
     /// default width.
     pub sidebar_width: Option<u32>,
     pub thread_width: Option<u32>,
+    /// Every rail tab, in the rail's order, for all workspaces.
+    pub rail_order: Vec<RailTab>,
+    /// Tabs listed under More instead of the rail; never Home.
+    pub rail_hidden: Vec<RailTab>,
+    /// Team ids in the rail's order; empty until the first move. A signed out team keeps its place.
+    pub workspace_order: Vec<String>,
 }
 
 /// The file: the settings, and the one custom colour older versions read.
@@ -157,6 +165,9 @@ impl Default for Settings {
             skin_tone: None,
             sidebar_width: None,
             thread_width: None,
+            rail_order: RailTab::ALL.to_vec(),
+            rail_hidden: Vec::new(),
+            workspace_order: Vec::new(),
         }
     }
 }
@@ -230,7 +241,18 @@ impl Settings {
                 .map(|t| t as u8),
             sidebar_width: width("sidebar_width"),
             thread_width: width("thread_width"),
+            rail_order: remembered(
+                &RailTab::ALL,
+                &entries(field("rail_order")),
+                Newcomer::AfterNeighbour,
+            ),
+            rail_hidden: entries(field("rail_hidden")),
+            workspace_order: entries(field("workspace_order")),
         };
+        s.rail_hidden = remembered(&[], &s.rail_hidden, Newcomer::Last);
+        s.rail_hidden.retain(|t| *t != RailTab::Home);
+        s.workspace_order.retain(|t| !t.is_empty());
+        s.workspace_order = remembered(&[], &s.workspace_order, Newcomer::Last);
         s.zoom_percent = s
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
@@ -313,6 +335,17 @@ impl Settings {
     pub fn zoom_reset(&mut self) {
         self.zoom_percent = Settings::default().zoom_percent;
     }
+}
+
+/// The entries of a list that read; the others are skipped.
+fn entries<T: serde::de::DeserializeOwned>(v: Option<serde_json::Value>) -> Vec<T> {
+    let list = match v {
+        Some(serde_json::Value::Array(list)) => list,
+        _ => Vec::new(),
+    };
+    list.into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect()
 }
 
 fn keep_unreadable(dir: &Path) -> io::Result<()> {
@@ -424,6 +457,15 @@ mod tests {
             skin_tone: Some(1),
             sidebar_width: Some(300),
             thread_width: Some(512),
+            rail_order: vec![
+                RailTab::Files,
+                RailTab::Home,
+                RailTab::Dms,
+                RailTab::Activity,
+                RailTab::Later,
+            ],
+            rail_hidden: vec![RailTab::Later],
+            workspace_order: vec!["T2".into(), "T1".into()],
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);

@@ -6,6 +6,7 @@ mod animations;
 mod app_dialog;
 #[cfg(target_os = "macos")]
 mod app_menu;
+mod arrange_drag;
 mod attachments;
 mod autocomplete;
 mod avatar;
@@ -14,6 +15,7 @@ mod blocks;
 mod bookmarks;
 mod bounds;
 mod broadcast_confirm;
+mod bulk_manage;
 mod channel_browser;
 mod channel_files;
 mod channel_header;

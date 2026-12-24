@@ -1,9 +1,11 @@
-//! The rail's views in the order it shows them, as the Ctrl keys step through them. More is a
-//! menu, not a view.
+//! The rail's views. Their order, and how the Ctrl keys step through them, come from
+//! `Settings.rail_order` (`nav_prefs`). More is a menu, not a view.
 
 use crate::{ActivityFilter, LaterTab, ViewKind};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RailTab {
     Home,
     Dms,
@@ -13,7 +15,8 @@ pub enum RailTab {
 }
 
 impl RailTab {
-    const ALL: [RailTab; 5] = [
+    /// In the order of a new install.
+    pub(crate) const ALL: [RailTab; 5] = [
         RailTab::Home,
         RailTab::Dms,
         RailTab::Activity,
@@ -33,11 +36,26 @@ impl RailTab {
         }
     }
 
-    /// The next tab, or the previous one, wrapping.
-    pub fn step(self, forward: bool) -> Self {
-        let n = Self::ALL.len();
-        let at = Self::ALL.iter().position(|t| *t == self).unwrap_or(0);
-        Self::ALL[(at + if forward { 1 } else { n - 1 }) % n]
+    /// Its name in settings and element keys, as serde writes it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Dms => "dms",
+            Self::Activity => "activity",
+            Self::Later => "later",
+            Self::Files => "files",
+        }
+    }
+
+    /// The name under its icon.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Home => "Home",
+            Self::Dms => "DMs",
+            Self::Activity => "Activity",
+            Self::Later => "Later",
+            Self::Files => "Files",
+        }
     }
 
     /// The view that shows the tab.
@@ -55,23 +73,6 @@ impl RailTab {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_keys_step_through_the_tabs_and_wrap() {
-        let mut tab = RailTab::Home;
-        for next in [
-            RailTab::Dms,
-            RailTab::Activity,
-            RailTab::Later,
-            RailTab::Files,
-            RailTab::Home,
-        ] {
-            tab = tab.step(true);
-            assert_eq!(tab, next);
-        }
-        assert_eq!(RailTab::Home.step(false), RailTab::Files);
-        assert_eq!(RailTab::Dms.step(false), RailTab::Home);
-    }
 
     #[test]
     fn a_view_without_a_tab_counts_as_home() {

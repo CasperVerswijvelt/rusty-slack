@@ -155,6 +155,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
+    s.arrange.drawn_in(&t);
     if contrast {
         // A wider ring, a step away from the control, in the link colour.
         cx.focus_ring(3.0, 2.0, t.link);
@@ -315,8 +316,8 @@ fn main_window(
                     s.active,
                     s.can_add_workspace(),
                     &s.self_tile(),
-                    (s.view_kind(), s.side_kind()),
-                    (s.view_state().activity_unread, s.more_menu_open()),
+                    &rail::Nav::new(s),
+                    |team, tile| arrange_drag::workspace_item(s, team, tile, t),
                     t,
                 ))
                 .child(card),
@@ -355,6 +356,7 @@ fn main_window(
             .chain(nav_bar::popover(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
+            .chain(bulk_manage::view(s, t, window_h))
             .chain(shortcuts::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
             .chain(prefs::picker_view(s, t, dark))

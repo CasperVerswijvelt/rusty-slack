@@ -42,6 +42,10 @@ mod recording;
 mod reread;
 mod scheduled;
 mod scheduled_command;
+mod section_layout;
+mod section_list;
+mod section_queue;
+mod section_writes;
 mod sections;
 mod side_choices;
 mod sidebar_filter;
@@ -99,9 +103,12 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 mod files_command;
 pub use files_command::FilesCommand;
-pub(crate) use sections::{
-    SORT_PREF, insert_section, place, record as section_record, remove_section, starred,
+pub(crate) use section_layout::{forget as forget_section, seen as sections_seen};
+pub(crate) use section_list::{PENDING, insert_section, place, remove_section, starred};
+pub(crate) use section_queue::{
+    HeldMap, HeldNames, heard as section_heard, name_heard as section_name_heard, section_gone,
 };
+pub(crate) use sections::{SORT_PREF, record as section_record, store_list as store_sections};
 pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;

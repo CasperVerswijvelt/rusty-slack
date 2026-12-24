@@ -108,7 +108,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     // Sections load alongside; their failure never fails the sync.
     let (boot_counts, sections) = tokio::join!(
         async { tokio::try_join!(src.user_boot(), src.counts()) },
-        super::sections::fetch_sections(&**src),
+        super::sections::fetch_sections(ctx),
     );
     let (boot, counts) = boot_counts?;
     tokio::spawn(super::gifs::refresh_allowed(

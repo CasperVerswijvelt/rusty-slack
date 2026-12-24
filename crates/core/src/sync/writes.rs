@@ -196,7 +196,9 @@ pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: Strin
         match r {
             Ok(()) => {
                 drop(m);
-                match ctx.store.lock().unwrap().delete_message(&channel, &ts) {
+                // The store guard ends here: `publish` locks the model.
+                let deleted = ctx.store.lock().unwrap().delete_message(&channel, &ts);
+                match deleted {
                     Ok(()) => ctx.publish(),
                     Err(e) => ctx.fail(e.into()),
                 }

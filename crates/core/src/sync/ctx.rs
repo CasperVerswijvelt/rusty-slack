@@ -95,6 +95,8 @@ pub(crate) struct Ctx<S> {
     pub(super) starred_fetched: AtomicBool,
     /// Rereads of the stars and the saved messages, and our writes to them.
     pub(crate) rereads: reread::Rereads,
+    /// Ends with the last section write in the queue ([`super::section_queue`]).
+    pub(super) section_queue: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.
@@ -186,6 +188,7 @@ impl<S> Ctx<S> {
             follows_loaded: AtomicBool::new(false),
             starred_fetched: AtomicBool::new(false),
             rereads: reread::Rereads::default(),
+            section_queue: Mutex::default(),
             stop: watch::Sender::new(false),
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),

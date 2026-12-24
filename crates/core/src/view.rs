@@ -70,6 +70,9 @@ pub struct ChannelRow {
     pub last_message: String,
     /// A direct message's person by every name besides the shown one, for matching.
     pub aliases: Vec<String>,
+    /// The built-in section the conversation is in when no other lists it: Channels, Direct
+    /// messages or Apps.
+    pub home: crate::view_sidebar::SectionKind,
 }
 
 /// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks
@@ -85,15 +88,6 @@ impl ChannelRow {
         match self.kind {
             ChannelKind::Mpim => self.member_count.to_string(),
             _ => initial(&self.name),
-        }
-    }
-
-    /// The built-in section the conversation belongs in when it is in none of the user's own.
-    pub fn default_section(&self) -> crate::view_sidebar::SectionKind {
-        use crate::view_sidebar::SectionKind;
-        match self.kind {
-            ChannelKind::Channel | ChannelKind::PrivateChannel => SectionKind::Channels,
-            ChannelKind::Im | ChannelKind::Mpim => SectionKind::DirectMessages,
         }
     }
 
@@ -123,6 +117,15 @@ pub struct SidebarSection {
     /// Custom sections only.
     pub can_rename: bool,
     pub can_delete: bool,
+    /// The emoji drawn in the icon's place: a bare name, which may be unknown.
+    pub emoji: Option<String>,
+    /// The section's own sort; `None` is "Same as sidebar".
+    pub sort: Option<crate::view_sidebar::Sort>,
+    /// The sort in force here.
+    pub effective_sort: crate::view_sidebar::Sort,
+    /// Another section is above or below it ([`crate::ViewState::section_step`]).
+    pub can_move_up: bool,
+    pub can_move_down: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

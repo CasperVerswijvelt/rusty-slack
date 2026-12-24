@@ -23,6 +23,7 @@ async fn demo_has_starred_and_projects_sections() {
     core.send(Command::RenameSection {
         id: v.sections[1].id.clone(),
         name: "Work".into(),
+        emoji: String::new(),
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(core.view().sections[1].title, "Work");
@@ -45,14 +46,14 @@ async fn move_removes_channel_from_every_listing_section() {
     assert_eq!(section_of(&r.core.view(), "C2").as_deref(), Some("LPR"));
     // A refused move puts both listings back.
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LLA".into(),
     });
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(section_of(&v, "C2").as_deref(), Some("LPR"));
     fail.store(false, Ordering::SeqCst);
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LLA".into(),
     });
     r.until(|v| section_of(v, "C2").as_deref() == Some("LLA"))
@@ -71,7 +72,7 @@ async fn star_leaves_every_other_listing_section() {
     two_listings(&mut f);
     let r = start(f, gw).await;
     r.send(Command::SetStarred {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         starred: true,
     });
     r.until(|v| section_of(v, "C2").as_deref() == Some("LST"))
@@ -87,7 +88,7 @@ async fn move_to_shown_section_removes_other_listing() {
     let r = start(f, gw).await;
     // C2 shows in Projects, Team lists it too.
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LPR".into(),
     });
     r.settle().await;
@@ -101,7 +102,7 @@ async fn move_to_shown_section_removes_other_listing() {
     assert_eq!(section_of(&r.core.view(), "C2").as_deref(), Some("LPR"));
     // Listed only there now: a second move sends nothing.
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LPR".into(),
     });
     r.settle().await;

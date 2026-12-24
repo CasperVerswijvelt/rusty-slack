@@ -3,9 +3,11 @@
 mod a11y;
 mod absent;
 mod activity;
+pub mod arrange;
 pub mod autocomplete;
 mod background;
 mod bookmarks;
+mod bulk;
 mod channel_files;
 mod channels;
 pub mod clip;
@@ -39,6 +41,7 @@ mod min_window;
 mod model;
 mod mrkdwn;
 mod nav;
+mod nav_prefs;
 mod notify;
 mod notify_prefs;
 mod on_view;
@@ -69,6 +72,7 @@ mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
+mod section_rules;
 mod send_check;
 mod seq_list;
 mod settings;
@@ -106,6 +110,7 @@ pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
     BookmarkAdd, BookmarkIcon, BookmarkRow, bar_change as bookmarks_bar_change, split_visible,
 };
+pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
 pub use channel_files::{ChannelFileRow, ChannelFilesView, ChannelTab, LinkItem};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
@@ -164,6 +169,10 @@ pub use mrkdwn::{
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
 };
+pub use nav_prefs::{
+    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
+    shown_tabs, step_tab,
+};
 pub use notify::Notification;
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
@@ -218,6 +227,7 @@ pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
+pub use section_rules::{SectionDrop, drop_on};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{
     Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
