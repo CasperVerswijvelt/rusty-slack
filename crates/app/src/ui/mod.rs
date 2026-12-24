@@ -130,7 +130,7 @@ pub use background::{on_close, on_close_request, on_power, on_quit, on_reopen};
 pub(crate) use clip_player::ClipSource;
 pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
 pub(crate) use recorder::RecorderMic;
-pub use recorder::{Devices, FakeDevices, MicCapture};
+pub use recorder::{Devices, FakeCamera, FakeDevices, MicCapture};
 use state::{Editing, Workspace, downloads_dir};
 pub use state::{State, WsUi, demo_downloads};
 pub use window::{on_placement, on_visibility, on_window, poll, view};

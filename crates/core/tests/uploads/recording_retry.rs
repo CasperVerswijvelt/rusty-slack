@@ -297,14 +297,18 @@ async fn a_flush_deletes_only_what_no_message_holds_and_retry_uploads_again() {
 
 /// A sidecar for [`ID`] beside its file, as the app leaves it after Stop.
 fn kept(dir: &Path, started: bool) -> (PathBuf, RecordingStore) {
+    kept_as(dir, RecordKind::Voice, "m4a", started)
+}
+
+fn kept_as(dir: &Path, kind: RecordKind, ext: &str, started: bool) -> (PathBuf, RecordingStore) {
     let store = RecordingStore::new(dir.into());
     let target = RecordTarget {
         team: "T1".into(),
         composer: "C1".into(),
     };
-    let name = format!("{ID}.m4a");
-    store.create(&target, RecordKind::Voice, &name).unwrap();
-    let path = recording(dir);
+    let name = format!("{ID}.{ext}");
+    store.create(&target, kind, &name).unwrap();
+    let path = write(dir, &name, b"clip");
     store.finish(ID, 1.0, &[1]).unwrap();
     store.set_send_started(ID, started).unwrap();
     (path, store)
@@ -411,5 +415,19 @@ async fn a_later_refusal_keeps_the_mark_of_an_open_attempt() {
     let o = run.outcome(0).await;
     run.record(ID, "C404", &path, "hi", false);
     assert!(run.outcome(o.seq).await.result.is_err());
+    assert!(marked(&store));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_videos_send_is_marked_and_a_refusal_clears_it() {
+    let dir = temp_dir("record-mark-video");
+    let (path, store) = kept_as(&dir, RecordKind::Video, "mov", false);
+    let run = Run::start(fake(&[Answer::Refused("not_in_channel"), Answer::Posted])).await;
+    run.record(ID, "C1", &path, "", false);
+    let o = run.outcome(0).await;
+    assert!(o.result.is_err());
+    assert!(!marked(&store));
+    run.record(ID, "C1", &path, "", false);
+    assert!(run.outcome(o.seq).await.result.is_ok());
     assert!(marked(&store));
 }

@@ -1,5 +1,5 @@
 //! The recordings on disk: read back at launch, named once, and deleted. A file goes only here
-//! or with a start that was cancelled (`MicCapture::cancel`), and only when core says so or the
+//! or with a start that was cancelled (`Device::cancel`), and only when core says so or the
 //! user signs out.
 
 use super::super::State;
@@ -117,6 +117,8 @@ impl State {
     /// Deletes the files of recording `id`. False when its sound is still there: the recording
     /// is back in its composer then, with its bin.
     fn delete_files(&mut self, id: &str) -> bool {
+        // Its player goes before its file.
+        self.drop_poster(id);
         let Some(kit) = &self.recordings.kit else {
             return true;
         };
@@ -159,10 +161,7 @@ impl State {
     pub(in crate::ui) fn forget_recordings(&mut self, team: &str) -> bool {
         self.free_recording(|of, _| of == team);
         let gone = self.recordings.records.sign_out(team);
-        let capture = &mut self.recordings.capture;
-        if let Some(c) = capture.take_if(|c| c.target.team == team) {
-            c.mic.cancel();
-        }
+        self.cancel_capture(|c| c.target.team == team, false);
         let mut done = true;
         for (id, _) in gone {
             done &= self.delete_files(&id);

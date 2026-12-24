@@ -3,10 +3,12 @@
 
 mod backend;
 mod playing;
+mod posters;
 
 use backend::platform_player;
 pub use backend::{ClipPlayer, ClipPlayers};
 use playing::{Kept, Playing, Read};
+use posters::Posters;
 
 use super::files::fallback_key;
 use super::motion::Motion;
@@ -79,10 +81,7 @@ impl Clips {
     /// The focus on the video's inline button `from` of `at` goes to `to`, which takes its
     /// place.
     fn move_focus(&mut self, at: &At, from: &str, to: &str) {
-        let Some(key) = at.source.message() else {
-            return;
-        };
-        let id = |part| video_key(false, at.pane, part, &key.file_id);
+        let id = |part| control_key(false, at.pane, &at.source, part);
         if let Some(f) = self.focused.as_ref().filter(|f| f.key == id(from)) {
             self.focus_next = Some((id(to), f.ring));
         }
@@ -100,6 +99,14 @@ pub(super) fn gone(view: &ViewState, pane: Pane, thread: Option<&str>, key: &Cli
 pub(super) fn video_key(large: bool, pane: Pane, part: &str, file_id: &str) -> String {
     let place = if large { "viewer-" } else { pane.prefix() };
     format!("{place}clip-{part}-{file_id}")
+}
+
+/// The key of control `part` of `source`: a recording's is in its composer only.
+pub(super) fn control_key(large: bool, pane: Pane, source: &ClipSource, part: &str) -> String {
+    match source {
+        ClipSource::Message(key) => video_key(large, pane, part, &key.file_id),
+        ClipSource::Recording(_) => format!("{}record-{part}", pane.prefix()),
+    }
 }
 
 /// What a video's fold is kept under. Each video folds on its own.
@@ -126,6 +133,8 @@ pub(super) struct Clips {
     playing: Option<Playing>,
     kept: HashMap<At, Kept>,
     players: ClipPlayers,
+    /// The still first frames of the video recordings on screen.
+    posters: Posters,
     /// The clock of the next tick, while one is armed.
     tick: Option<f64>,
     /// The clip control that has the keyboard focus.
@@ -143,6 +152,7 @@ impl Default for Clips {
             playing: None,
             kept: HashMap::new(),
             players: Box::new(platform_player),
+            posters: Posters::default(),
             tick: None,
             focused: None,
             focus_next: None,
@@ -220,7 +230,7 @@ impl State {
             return;
         };
         let duration = self.recording_length(id);
-        if self.start_clip(at, None, ClipKind::Audio, duration) {
+        if self.start_clip(at, None, self.recording_clip_kind(id), duration) {
             self.start_player(&path);
         }
     }
@@ -433,7 +443,11 @@ impl State {
     }
 
     pub fn toggle_clip_sound(&mut self, pane: Pane, key: &ClipKey) {
-        self.with_clip(pane, &ClipSource::Message(key.clone()), |kept, playing| {
+        self.toggle_source_sound(pane, &ClipSource::Message(key.clone()));
+    }
+
+    pub(super) fn toggle_source_sound(&mut self, pane: Pane, source: &ClipSource) {
+        self.with_clip(pane, source, |kept, playing| {
             kept.muted = !kept.muted;
             if let Some((player, _)) = playing {
                 player.set_muted(kept.muted);
@@ -553,6 +567,10 @@ impl State {
         let Some(at) = self.clips.playing.as_ref().map(|p| p.at.clone()) else {
             return;
         };
+        // A video's poster goes too, and no other is made.
+        if let ClipSource::Recording(id) = &at.source {
+            self.clips.posters.cant_play(id);
+        }
         // Its controls give way to Download and Open.
         if let Some(f) = self.clips.focused.as_ref().filter(|f| f.at == at) {
             let key = match &at.source {
@@ -575,14 +593,17 @@ impl State {
         if let Some(p) = self.clips.playing.as_mut() {
             p.advance(clock);
             let size = p.player.as_ref().and_then(|p| p.natural_size());
-            let (at, over) = (p.at.clone(), p.over());
+            let (at, over, kind) = (p.at.clone(), p.over(), p.kind);
             if let Some(key) = at.source.message() {
                 self.fit_clip_viewer(at.pane, key, size);
             }
             match over {
                 Some(true) => self.cant_play(),
                 Some(false) => {
-                    self.clips.move_focus(&at, "play", "big");
+                    // A voice recording has no big button to go to.
+                    if at.source.message().is_some() || kind == ClipKind::Video {
+                        self.clips.move_focus(&at, "play", "big");
+                    }
                     self.free_clip();
                     self.clips.kept.entry(at).or_default().position = 0.0;
                 }

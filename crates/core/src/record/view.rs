@@ -1,6 +1,9 @@
 //! What the app draws of a recording, and what it asks before doing something.
 
-use super::{Fault, MAYBE_SENT_NOTE, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records};
+use super::{
+    Fault, MAYBE_SENT_NOTE, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records,
+    VIDEO_CLIPS_AVAILABLE,
+};
 use crate::ViewState;
 use crate::clip::{WAVE_BARS, time_label, wave_bars};
 use crate::header::APP_NAME;
@@ -13,6 +16,12 @@ pub const DISMISS_LABEL: &str = "Dismiss";
 pub const UNSUPPORTED_HELP: &str = "Recording isn't available on this system yet";
 /// Why the video buttons are off.
 pub const VIDEO_HELP: &str = "Video clips are not available yet";
+
+/// Whether this run may record video: the demo, and a real account once
+/// [`VIDEO_CLIPS_AVAILABLE`] is on.
+pub fn video_available(demo: bool) -> bool {
+    demo || VIDEO_CLIPS_AVAILABLE
+}
 
 /// Free space a recording needs to start.
 const VOICE_FLOOR: u64 = 50_000_000;
@@ -172,10 +181,13 @@ pub fn capture_event(state: &CaptureState, kind: RecordKind, elapsed: f64) -> Op
     })
 }
 
-/// The fault behind the recorder's error text.
+/// The fault behind the recorder's error text: Rune's for a voice clip, `slack-camera`'s for a
+/// video, which needs the microphone too.
 fn fault_of(error: &str, kind: RecordKind) -> Fault {
     if error.contains("no microphone is connected") {
-        Fault::NoDevice(kind)
+        Fault::NoDevice(RecordKind::Voice)
+    } else if error.contains("no camera is connected") {
+        Fault::NoDevice(RecordKind::Video)
     } else if error.contains("access is denied") {
         Fault::Denied(kind)
     } else if error.contains("access is restricted") {
@@ -224,12 +236,17 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
         // A view or the search results leave the thread beside them.
         Some((channel, root)) => {
             let open = v.thread.as_ref();
-            !flags.thread_closing && open.is_some_and(|t| t.channel == channel && t.root_ts == root)
+            let here = |t: &crate::ThreadView| {
+                t.channel == channel && t.root_ts == root && t.join_bar.is_none()
+            };
+            !flags.thread_closing && open.is_some_and(here)
         }
         None => {
             v.selected.as_deref() == Some(target.composer.as_str())
                 && v.view.is_none()
                 && v.search.is_none()
+                // The join bar stands where the box would be.
+                && v.join_bar.is_none()
                 && !flags.new_message
                 && !flags.thread_full
         }

@@ -1,6 +1,8 @@
 use super::*;
 use crate::{ThreadView, ViewBody, ViewData, ViewKind, ViewState, ViewStatus};
 
+mod video;
+
 fn target(composer: &str) -> RecordTarget {
     RecordTarget {
         team: "T1".into(),
@@ -89,6 +91,7 @@ fn files_are_deleted_only_by_the_deletion_rule() {
         E::Sent,
         E::SendFailed("no".into()),
         E::SaveFailed,
+        E::Lost,
         E::SignedOutByUser,
     ];
     type Build<'a> = &'a dyn Fn() -> Records;
@@ -149,16 +152,23 @@ fn a_stop_error_keeps_the_file_with_the_last_elapsed_time() {
 }
 
 #[test]
-fn a_failed_save_keeps_the_recording_and_says_so() {
-    let mut r = preview();
-    let said = "Couldn't save the recording properly. It is kept.".to_string();
-    assert_eq!(
-        r.step("a", RecordEvent::SaveFailed),
-        [RecordEffect::Announce(said.clone())]
-    );
-    let view = r.view(&target("C1")).unwrap();
-    assert_eq!(view.phase, RecordPhase::Preview);
-    assert_eq!(view.note, Some(said));
+fn a_failed_save_says_whether_the_file_is_kept() {
+    for (event, said) in [
+        (
+            RecordEvent::SaveFailed,
+            "Couldn't save the recording properly. It is kept.",
+        ),
+        (RecordEvent::Lost, "Couldn't save the recording."),
+    ] {
+        let mut r = preview();
+        assert_eq!(
+            r.step("a", event),
+            [RecordEffect::Announce(said.to_string())]
+        );
+        let view = r.view(&target("C1")).unwrap();
+        assert_eq!(view.phase, RecordPhase::Preview);
+        assert_eq!(view.note.as_deref(), Some(said));
+    }
 }
 
 #[test]
@@ -496,6 +506,19 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     assert_eq!(changed(&|v| v.team_id = "T2".into()), (false, false));
     assert_eq!(changed(&|v| v.selected = Some("C2".into())), (false, true));
     assert_eq!(changed(&|v| v.thread = None), (true, false));
+    // The join bar stands where the box would be, in each pane by itself.
+    let bar = crate::JoinBar {
+        channel: "C1".into(),
+        name: "general".into(),
+        private: false,
+        joining: false,
+        button_label: String::new(),
+    };
+    assert_eq!(changed(&|v| v.join_bar = Some(bar.clone())), (false, true));
+    let barred = |v: &mut ViewState| {
+        v.thread.as_mut().unwrap().join_bar = Some(bar.clone());
+    };
+    assert_eq!(changed(&barred), (true, false));
     let signed_out = crate::Status::SignedOut { by_user: false };
     assert_eq!(changed(&|v| v.status = signed_out.clone()), (false, false));
     assert_eq!(
