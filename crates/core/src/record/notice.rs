@@ -1,7 +1,7 @@
 //! What the app says of kept recordings: the launch message, the sign-out confirm, and a send or
 //! delete that failed. The texts name conversations: never log them.
 
-use super::{Record, RecordTarget, Records};
+use super::{MAYBE_SENT_NOTE, Record, RecordTarget, Records};
 use crate::{Command, Status, ViewState};
 
 pub const NOT_DELETED: &str = "Couldn't delete the recording. Try again.";
@@ -33,14 +33,19 @@ impl SignOutNote {
 }
 
 /// The message at launch. `newest` names the newest kept recording's conversation, of `count`;
-/// `unread`: some could not be read.
-fn launch_message(newest: Option<&str>, count: usize, unread: bool) -> String {
+/// `maybe_sent`: its send started; `unread`: some could not be read.
+fn launch_message(newest: Option<&str>, count: usize, maybe_sent: bool, unread: bool) -> String {
     let mut text = match (newest, count) {
         (None, _) => return "Couldn't read your unsent recordings. They are kept.".to_string(),
         (Some(newest), 0 | 1) => format!("Unsent recording in {newest}"),
         (Some(newest), n) => format!("Unsent recordings in {newest} and {} more", n - 1),
     };
-    if unread {
+    if maybe_sent && count == 1 {
+        text.push_str(". It may have been sent already.");
+        if unread {
+            text.push_str(" Some couldn't be read.");
+        }
+    } else if unread {
         text.push_str(". Some couldn't be read.");
     }
     text
@@ -120,7 +125,10 @@ impl Records {
             return None;
         }
         let named_place = newest.as_ref().map(|target| place(views, target));
-        let text = launch_message(named_place.as_deref(), here.len(), self.unread);
+        let maybe_sent = here
+            .iter()
+            .any(|(r, _)| r.note.as_deref() == Some(MAYBE_SENT_NOTE));
+        let text = launch_message(named_place.as_deref(), here.len(), maybe_sent, self.unread);
         let named: Vec<String> = here.iter().map(|(r, _)| r.id.clone()).collect();
         self.unnamed.retain(|id| !named.contains(id));
         self.unread = false;

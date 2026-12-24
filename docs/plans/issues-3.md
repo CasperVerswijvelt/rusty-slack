@@ -1,0 +1,27 @@
+# Issue batch 3 (removed before landing)
+
+One worktree, one task at a time, in this order. Rulings under each task are settled.
+
+- [x] A. #132: the sidecar remembers a started send. Flag with a serde default (old sidecars load as not started), on disk
+  before the send leaves. A sure failure clears it, an unclear one keeps it. After a restart the card says
+  "This may have been sent already. Check the conversation before you send it again."; the launch message for a single recording says it too.
+- [ ] B. Right-click selects the word only on macOS (decided in one testable place). Elsewhere: no selection, the menu opens
+  as before. Plus Shift+Enter while the formatting strip folds: fix only when about 30 production lines or fewer, otherwise leave.
+- [ ] C. Model: opus. Missed messages after a reconnect with the window focused: bar and New line start at the first of them when it is
+  not on screen once the rows are in. All on screen: nothing changes. A read mark that lands first must not hide them.
+- [ ] D. An open edit survives leaving: kept in memory per message (channel, thread pane too), the text and selection of the
+  edit come back with the row, nothing is sent. Lost only by Save, Cancel, deletion of the message, or quitting.
+- [ ] E. Join bar in place of the box for a channel not joined (also a thread's box there). Archived channels stay as they are.
+  Swap follows docs/motion.md. A draft for that channel is kept.
+- [ ] F. #130: microphone in the pencil's place, size and colour, for a conversation; in the Threads list for a thread. Both: microphone.
+  A thread's recording does not mark the channel row (as with drafts). Shown until sent or deleted, not while still recording.
+
+## Defaults taken and notes
+
+A (#132):
+- The card's note shows on the restored preview only. While sending, and after a failure, the status or error line stands alone.
+- An early failure (file, upload, refused at once) clears the mark of an earlier run, though it proves nothing about that run's
+  attempt (as ruled: a sure failure clears). In the same run an open attempt keeps it.
+- A send ended by sign-out or by discarding the message box keeps the mark.
+- A reply also sent to the channel is marked before the completing call that precedes the share.
+- No demo snap: the demo's recordings folder is new on each run.

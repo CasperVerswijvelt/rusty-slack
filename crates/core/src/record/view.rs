@@ -1,6 +1,6 @@
 //! What the app draws of a recording, and what it asks before doing something.
 
-use super::{Fault, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records};
+use super::{Fault, MAYBE_SENT_NOTE, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records};
 use crate::ViewState;
 use crate::clip::{WAVE_BARS, time_label, wave_bars};
 use crate::header::APP_NAME;
@@ -81,7 +81,8 @@ impl Records {
             remove_label,
             live_bars,
             preview_bars: wave_bars(&r.levels, WAVE_BARS),
-            note: r.note.clone(),
+            // While a send runs or after it failed, the card says how that goes.
+            note: (r.note.clone()).filter(|n| r.phase == P::Preview || n != MAYBE_SENT_NOTE),
         })
     }
 }

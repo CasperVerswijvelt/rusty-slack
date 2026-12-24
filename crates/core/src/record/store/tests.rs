@@ -201,7 +201,14 @@ fn the_sidecar_holds_no_url_or_token() {
     assert_eq!(
         keys,
         [
-            "composer", "duration", "file", "finished", "kind", "levels", "team"
+            "composer",
+            "duration",
+            "file",
+            "finished",
+            "kind",
+            "levels",
+            "send_started",
+            "team"
         ]
     );
     assert!(!text.contains("http") && !text.contains("xox"));
@@ -284,4 +291,37 @@ fn holds_and_has_team_look_at_the_disk() {
 fn free_bytes_reads_the_disk_before_the_folder_exists() {
     let dir = Dir::new();
     assert!(dir.store().free_bytes().is_some_and(|b| b > 0));
+}
+
+#[test]
+fn an_old_sidecar_loads_as_never_sent() {
+    let dir = Dir::new();
+    let store = dir.store();
+    let e = make(&store, "T1", b"sound");
+    let old = format!(
+        r#"{{"team":"T1","composer":"C1","kind":"Voice","file":"{}.m4a","duration":2.0,"levels":[1],"finished":true}}"#,
+        e.id
+    );
+    fs::write(sidecar(&store, &e.id), old).unwrap();
+    let restored = store.restore().entries;
+    assert_eq!(restored.len(), 1);
+    assert!(!restored[0].send_started);
+}
+
+#[test]
+fn the_send_flag_round_trips() {
+    let dir = Dir::new();
+    let store = dir.store();
+    let e = make(&store, "T1", b"sound");
+    assert!(!e.send_started);
+    store.set_send_started(&e.id, true).unwrap();
+    // A later finish keeps it.
+    store.finish(&e.id, 3.0, &[4]).unwrap();
+    assert!(dir.store().restore().entries[0].send_started);
+    store.set_send_started(&e.id, false).unwrap();
+    assert!(!store.entry(&e.id).unwrap().send_started);
+    // Nothing is made for a recording that is gone.
+    store.delete(&e.id).unwrap();
+    assert!(store.set_send_started(&e.id, true).is_err());
+    assert!(!sidecar(&store, &e.id).exists());
 }

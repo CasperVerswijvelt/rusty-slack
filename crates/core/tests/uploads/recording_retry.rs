@@ -1,6 +1,7 @@
 //! A recording is reported sent only when its message is on Slack, and never posts twice.
 use super::recording::{ID, failed, recording};
 use super::*;
+use slack_core::record::{RecordKind, RecordTarget, RecordingStore};
 
 const UNCONFIRMED: &str = "Slack did not confirm it. Try again to check.";
 
@@ -292,4 +293,100 @@ async fn a_flush_deletes_only_what_no_message_holds_and_retry_uploads_again() {
         assert_eq!(run.outcome(o.seq).await.result, Ok(()), "{name}");
         assert_eq!(slots.lock().unwrap().len(), 1 + gone.len(), "{name}");
     }
+}
+
+/// A sidecar for [`ID`] beside its file, as the app leaves it after Stop.
+fn kept(dir: &Path, started: bool) -> (PathBuf, RecordingStore) {
+    let store = RecordingStore::new(dir.into());
+    let target = RecordTarget {
+        team: "T1".into(),
+        composer: "C1".into(),
+    };
+    let name = format!("{ID}.m4a");
+    store.create(&target, RecordKind::Voice, &name).unwrap();
+    let path = recording(dir);
+    store.finish(ID, 1.0, &[1]).unwrap();
+    store.set_send_started(ID, started).unwrap();
+    (path, store)
+}
+
+fn marked(store: &RecordingStore) -> bool {
+    store.entry(ID).expect("the sidecar").send_started
+}
+
+/// Quitting now, the message may still arrive: the disk says so before the call leaves.
+#[tokio::test]
+async fn the_disk_says_a_send_started_before_the_call_that_posts() {
+    let (path, store) = kept(&temp_dir("record-mark-pending"), false);
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        complete_gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    run.record(ID, "C1", &path, "hi", false);
+    while completed.lock().unwrap().is_empty() {
+        run.settle().await;
+    }
+    assert!(marked(&store));
+    gate.add_permits(1);
+    assert!(run.outcome(0).await.result.is_ok());
+    // Still marked: the app deletes it, and may not get to that.
+    assert!(marked(&store));
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_an_unclear_failure_leaves_the_send_marked() {
+    for (name, answer, stays) in [
+        ("lost", Answer::Lost, true),
+        ("lost-posted", Answer::LostPosted, true),
+        ("unclear", Answer::Refused("internal_error"), true),
+        ("refused", Answer::Refused("not_in_channel"), false),
+        ("unreached", Answer::Unreached, false),
+    ] {
+        // Marked by an earlier run or not: the answer decides.
+        for before in [false, true] {
+            let (path, store) = kept(&temp_dir(&format!("record-mark-{name}-{before}")), before);
+            let f = fake(&[answer]);
+            f.offline.store(true, Ordering::SeqCst);
+            let run = Run::start(f).await;
+            run.record(ID, "C1", &path, "hi", false);
+            assert!(run.outcome(0).await.result.is_err());
+            assert_eq!(marked(&store), stays, "{name} {before}");
+        }
+    }
+}
+
+/// An upload that fails posts nothing, nor does a send refused at once.
+#[tokio::test]
+async fn a_failure_before_the_post_clears_an_earlier_mark() {
+    let (path, store) = kept(&temp_dir("record-mark-upload"), true);
+    let f = Fake {
+        fail_once: Mutex::new(["Audio clip 2025-12-20 at 14.03.22.m4a".to_string()].into()),
+        ..Fake::default()
+    };
+    let run = Run::start(f).await;
+    run.record(ID, "C1", &path, "hi", false);
+    let o = run.outcome(0).await;
+    assert_eq!(failed(&o), "The upload did not go through.");
+    assert!(!marked(&store));
+    store.set_send_started(ID, true).unwrap();
+    run.record(ID, "C404", &path, "hi", false);
+    assert!(run.outcome(o.seq).await.result.is_err());
+    assert!(!marked(&store));
+}
+
+/// While an attempt's answer is open, a later one that fails early proves nothing.
+#[tokio::test(start_paused = true)]
+async fn a_later_refusal_keeps_the_mark_of_an_open_attempt() {
+    let (path, store) = kept(&temp_dir("record-mark-open"), false);
+    let f = fake(&[Answer::LostPosted]);
+    f.offline.store(true, Ordering::SeqCst);
+    let run = Run::start(f).await;
+    run.record(ID, "C1", &path, "hi", false);
+    let o = run.outcome(0).await;
+    run.record(ID, "C404", &path, "hi", false);
+    assert!(run.outcome(o.seq).await.result.is_err());
+    assert!(marked(&store));
 }

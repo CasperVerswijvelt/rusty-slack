@@ -41,6 +41,9 @@ struct Sidecar {
     duration: f64,
     levels: Vec<u8>,
     finished: bool,
+    /// A send of it may have reached Slack.
+    #[serde(default)]
+    send_started: bool,
 }
 
 /// A recording on disk.
@@ -56,6 +59,8 @@ pub struct Entry {
     pub duration: f64,
     pub levels: Vec<u8>,
     pub finished: bool,
+    /// A send of it may have reached Slack.
+    pub send_started: bool,
 }
 
 /// What [`RecordingStore::restore`] found.
@@ -185,6 +190,7 @@ impl RecordingStore {
             duration: s.duration,
             levels: s.levels,
             finished: s.finished,
+            send_started: s.send_started,
         }
     }
 
@@ -228,6 +234,7 @@ impl RecordingStore {
             duration: 0.0,
             levels: Vec::new(),
             finished: false,
+            send_started: false,
         };
         // Before the sidecar, which is what another copy finds.
         self.lock(id)?;
@@ -252,6 +259,19 @@ impl RecordingStore {
         let written = self.write(id, &sidecar);
         self.unlock(id);
         written
+    }
+
+    /// Records whether a send of `id` may have reached Slack. Writes only on a change. Only
+    /// the core's sends call this, after [`RecordingStore::finish`] had its turn.
+    pub fn set_send_started(&self, id: &str, started: bool) -> io::Result<()> {
+        let mut sidecar = self
+            .read(id)
+            .ok_or_else(|| io::Error::from(ErrorKind::NotFound))?;
+        if sidecar.send_started == started {
+            return Ok(());
+        }
+        sidecar.send_started = started;
+        self.write(id, &sidecar)
     }
 
     /// Removes `id`'s media file, then its sidecar.

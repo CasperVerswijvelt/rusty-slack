@@ -419,6 +419,13 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let own = recorded.and_then(PendingFile::failure).map(String::from);
         if let Some(why) = own.or(other.is_some().then(|| recording::OTHER_FAILED.into())) {
             let job = c.send.take().expect("checked above");
+            let kept = job
+                .recording
+                .as_ref()
+                .and_then(|id| up.recordings.get_key_value(id));
+            if let Some((id, kept)) = kept {
+                recording::not_sent(id, kept);
+            }
             recording::report(ctx, key, job, Err(why));
             up.tidy(key);
             drop(m);

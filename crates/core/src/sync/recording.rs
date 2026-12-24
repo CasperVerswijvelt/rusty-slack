@@ -8,7 +8,7 @@ use super::uploads::{Post, advance, message, post_files, start, too_many_files};
 use super::{Command, Shared, THREAD_PAGE};
 use crate::compose::Outgoing;
 use crate::drafts;
-use crate::record::recorded_at;
+use crate::record::{RecordingStore, recorded_at};
 use crate::richtext::Doc;
 use crate::source::SlackSource;
 use crate::uploads::{
@@ -121,6 +121,9 @@ fn send<S: SlackSource + 'static>(
         let size = match size {
             Ok(size) => size,
             Err(why) => {
+                if up.recordings.get(&id).is_none_or(|r| r.doubt.is_none()) {
+                    remember_send(&id, &path, false);
+                }
                 ctx.shared.report(id, &key, Err(why), Some(doc));
                 drop(m);
                 return ctx.publish();
@@ -156,6 +159,25 @@ fn send<S: SlackSource + 'static>(
     }
     ctx.publish();
     advance(ctx, &key);
+}
+
+/// Writes into the sidecar beside `file` whether a send of recording `id` may have arrived.
+/// A write that fails does not stop the send.
+fn remember_send(id: &str, file: &Path, started: bool) {
+    let Some(dir) = file.parent() else {
+        return;
+    };
+    if let Err(e) = RecordingStore::new(dir.into()).set_send_started(id, started) {
+        eprintln!("recording: the send state was not saved: {}", e.kind());
+    }
+}
+
+/// [`remember_send`] for a send that surely posted nothing. An earlier attempt whose answer
+/// is still open keeps the mark.
+pub(super) fn not_sent(id: &str, kept: &KeptRecording) {
+    if let (Source::Path(file), None) = (&kept.file.source, &kept.doubt) {
+        remember_send(id, file, false);
+    }
 }
 
 /// The size of the recording's file, or why it cannot be sent.
@@ -272,6 +294,8 @@ struct Failure {
     why: String,
     /// The session ended.
     auth: bool,
+    /// Nothing was posted, for certain.
+    sure: bool,
 }
 
 impl From<&str> for Failure {
@@ -279,6 +303,7 @@ impl From<&str> for Failure {
         Failure {
             why: why.into(),
             auth: false,
+            sure: false,
         }
     }
 }
@@ -308,7 +333,14 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
                 let unsent = job.out.doc().filter(|_| !sent.text).cloned();
                 ctx.shared.report(id, &post.key, Ok(()), unsent);
             }
-            Err(failure) => report(&ctx, &post.key, job, Err(failure.why.clone())),
+            Err(failure) => {
+                // Slack's refusal answers for this attempt and any earlier one looked for.
+                let kept = up.recordings.get(&id).filter(|_| failure.sure);
+                if let Some(Source::Path(file)) = kept.map(|r| &r.file.source) {
+                    remember_send(&id, file, false);
+                }
+                report(&ctx, &post.key, job, Err(failure.why.clone()));
+            }
         }
         up.tidy(&post.key);
     }
@@ -333,14 +365,15 @@ async fn deliver<S: SlackSource + 'static>(
     post: &Post,
     id: &str,
 ) -> Result<Sent, Failure> {
-    let (doubt, file_id) = {
+    let (doubt, file_id, source) = {
         let m = ctx.model.lock().unwrap();
         let kept = m.uploads.recordings.get(id);
         let file_id = kept.and_then(|r| match &r.file.state {
             UploadState::Uploaded { file_id } => Some(file_id.clone()),
             _ => None,
         });
-        (kept.and_then(|r| r.doubt.clone()), file_id)
+        let source = kept.map(|r| r.file.source.clone());
+        (kept.and_then(|r| r.doubt.clone()), file_id, source)
     };
     let Some(file_id) = file_id else {
         return Err(UNREADABLE.into());
@@ -368,6 +401,10 @@ async fn deliver<S: SlackSource + 'static>(
     // A document goes as its mrkdwn: the upload call takes text only.
     let custom = ctx.model.lock().unwrap().emoji.clone();
     let comment = post.out.wire_text(&custom);
+    // On disk before the call: a quit from here on must not look like a send never made.
+    if let Some(Source::Path(file)) = &source {
+        remember_send(id, file, true);
+    }
     let waits: &[Duration] = match post_files(ctx, post, comment.clone()).await {
         Ok((files, Some(ts))) => {
             return Ok(Sent {
@@ -427,7 +464,11 @@ fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
     {
         kept.file.state = UploadState::Failed(why.clone());
     }
-    Failure { why, auth }
+    Failure {
+        why,
+        auth,
+        sure: true,
+    }
 }
 
 /// What a look for the recording's message found.
