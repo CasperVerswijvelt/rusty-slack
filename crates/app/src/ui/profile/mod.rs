@@ -83,12 +83,7 @@ fn author_key(what: &str, pane: Pane, ts: &str) -> String {
 /// While `key` is the opener of the open profile, it reports where it sits, so the card can be
 /// placed against that rect.
 pub(super) fn track(e: El, s: &State, key: &str) -> El {
-    report_anchor(e, s.profile_anchor.as_deref() == Some(key))
-}
-
-/// [`track`] for a caller that already knows whether `e` is the opener.
-pub(super) fn report_anchor(e: El, opener: bool) -> El {
-    if opener {
+    if s.profile_anchor.as_deref() == Some(key) {
         e.on_layout(|s: &mut State, r: [f32; 4]| s.profile_anchor_rect = Some(r))
     } else {
         e

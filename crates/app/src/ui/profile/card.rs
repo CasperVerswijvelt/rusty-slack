@@ -109,17 +109,18 @@ fn buttons(p: &ProfileView, t: &Theme) -> El {
         )
     } else {
         let user = p.user_id.clone();
-        modal::button(
+        let open = move |s: &mut State, _: &mut Tx| {
+            s.command(Command::OpenDm {
+                users: vec![user.clone()],
+            })
+        };
+        modal::button_opt(
             "profile-message",
             "Message",
             modal::Kind::Outline,
             modal::MEDIUM,
             t,
-            move |s: &mut State, _: &mut Tx| {
-                s.command(Command::OpenDm {
-                    users: vec![user.clone()],
-                })
-            },
+            (!p.deactivated).then_some(open),
         )
     };
     let user = p.user_id.clone();

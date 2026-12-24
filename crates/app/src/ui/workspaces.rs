@@ -271,7 +271,6 @@ impl State {
             presence: self.view.self_presence,
             paused: self.view.dnd_badge,
             name: self.view.self_name.clone(),
-            opened_profile: self.profile_anchor.as_deref() == Some(rail::SELF_KEY),
         }
     }
 

@@ -403,17 +403,16 @@ fn profile_menu_opens_own_profile() {
     rt.click("rail-self");
     frames(&mut rt, 2);
     rt.click("profile-menu-profile");
-    wait(&mut rt, "the profile", |s| s.view_state().profile.is_some());
+    wait(&mut rt, "the profile", |s| {
+        let v = s.view_state();
+        v.full_profile.as_ref().is_some_and(|p| p.is_self)
+    });
     assert!(find(&rt, "profile-menu").is_none());
-    // Your own card: it offers the status, and sits beside the avatar.
-    let card = find(&rt, "profile-set-status").expect("own card").rect;
-    let avatar = find(&rt, "rail-self").unwrap().rect;
-    assert!(card[0] >= avatar[0] + avatar[2], "{card:?} {avatar:?}");
-    assert!(card[1] + card[3] <= 800.0, "{card:?}");
+    assert!(find(&rt, "full-profile-dialog").is_some());
     // Not loaded yet: nothing to open.
     press(&mut rt, Key::Escape, Mods::NONE);
-    wait(&mut rt, "the card gone", |s| {
-        s.view_state().profile.is_none()
+    wait(&mut rt, "the dialog gone", |s| {
+        s.view_state().full_profile.is_none()
     });
     rt.state.edit_view(|v| v.self_id = None);
     rt.invalidate();

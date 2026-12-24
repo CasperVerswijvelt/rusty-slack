@@ -218,13 +218,14 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
             .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
             .child(field),
     );
-    let mut head = col()
+    let head = col()
         .key("people-head")
         .w_full()
         .child(bar)
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(search);
-    head = head.child(
+    // The user groups have no note.
+    let note = (!p.note.is_empty()).then(|| {
         row()
             .key("people-note")
             .w_full()
@@ -236,9 +237,9 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
                     .color(t.text_tertiary)
                     .wrap()
                     .min_w(0.0),
-            ),
-    );
-    head
+            )
+    });
+    head.children(note)
 }
 
 /// The list and its id: another id fades through.

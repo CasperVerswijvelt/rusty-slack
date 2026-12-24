@@ -174,6 +174,10 @@ impl SlackSource for Fake {
                 (u.status_text, u.status_emoji, u.status_expiration) =
                     (Some("Old".into()), Some(":bus:".into()), Some(at - 60));
             }
+            "U6" => {
+                u.real_name = Some("Lee Vale".into());
+                u.deleted = true;
+            }
             // Nothing a profile shows: asked once, never again.
             _ => {}
         }
@@ -417,6 +421,13 @@ async fn profile_message_opens_existing_dm_or_creates_one() {
         .until(|v| v.profile.as_ref().is_some_and(|p| p.user_id == ME))
         .await;
     assert!(v.profile.clone().unwrap().is_self);
+}
+
+#[tokio::test(start_paused = true)]
+async fn profile_knows_a_deactivated_account() {
+    let r = start().await;
+    assert!(!r.profile("U1").await.deactivated);
+    assert!(r.profile("U6").await.deactivated);
 }
 
 /// The demo has at least three users with a status, titles and zones, one status that ends a
