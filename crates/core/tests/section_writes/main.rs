@@ -136,6 +136,8 @@ fn api_sec(
     }
 }
 
+impl PeopleSource for Fake {}
+
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {

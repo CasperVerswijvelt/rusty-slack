@@ -40,7 +40,7 @@ Out: photo upload, editing pronouns, start date or email, group edits, a downloa
 
 Lane A in worktree `people`, lane B in worktree `people-b` (branch `people-b` from `people`), merged into `people` before T5. Commit per task.
 
-### T1 (A) API and demo source for profiles
+### T1 (A) API and demo source for profiles done
 Files: `slack-api/src/methods/profile.rs`, `types/profile_full.rs`, `core/src/source/people.rs` (supertrait `PeopleSource` with default bodies `Error::Unsupported`; same shape as `source/apps.rs` on branch `issues-4`), client and session impls, `core/src/demo/slack/people.rs`, `demo/people.rs`.
 - `profile_get(&self, user: &str) -> Result<FullProfile>`; `team_profile(&self) -> Result<TeamProfile>`; `profile_set(&self, change: &ProfileChange) -> Result<FullProfile>`; `usergroup_users(&self, id: &str) -> Result<Vec<String>>`.
 - `ProfileChange { real_name, display_name, title, phone: Option<String>, fields: BTreeMap<String, FieldValue> }`, serialises changed keys only.

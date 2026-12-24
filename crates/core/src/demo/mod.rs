@@ -12,6 +12,7 @@ mod dialogs;
 mod links;
 mod media;
 mod notify;
+mod people;
 mod pins;
 mod saved;
 mod scheduled;
