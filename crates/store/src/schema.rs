@@ -4,12 +4,13 @@
 pub const VERSION: i32 = 21;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 5] = [
+pub const KEPT: [(&str, &str); 6] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
     (DOWNLOADS_TABLE, DOWNLOADS_SQL),
     (SCHEDULED_THREADS_TABLE, SCHEDULED_THREADS_SQL),
     (STATUS_RECENTS_TABLE, STATUS_RECENTS_SQL),
     (STATUS_PAUSE_TABLE, STATUS_PAUSE_SQL),
+    (SIDEBAR_LOCAL_TABLE, SIDEBAR_LOCAL_SQL),
 ];
 
 /// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
@@ -62,6 +63,15 @@ const STATUS_PAUSE_SQL: &str = "
 CREATE TABLE IF NOT EXISTS status_pause (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     until INTEGER NOT NULL
+);
+";
+
+/// How the user arranged the sidebar here (section order and sorts): Slack does not know it.
+const SIDEBAR_LOCAL_TABLE: &str = "sidebar_local";
+const SIDEBAR_LOCAL_SQL: &str = "
+CREATE TABLE IF NOT EXISTS sidebar_local (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 ";
 

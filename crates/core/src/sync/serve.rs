@@ -9,8 +9,8 @@ use super::{Command, FlushTicket, display};
 use super::{
     absent, ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs,
     dnd, files, gifs, groups, interact, later, link_open, notify, options, outgoing, people, pins,
-    profile, profile_full, read_marks, recording, scheduled, sections, share, side_choices,
-    sidebar_filter, slash, status, unfurl, uploads, views,
+    profile, profile_full, read_marks, recording, scheduled, section_layout, section_writes,
+    sections, share, side_choices, sidebar_filter, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -319,16 +319,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 tz,
             } => window::jump_to_date(&ctx, channel, crate::jump_point(target, now, tz)),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
-            Command::CreateSection { name, with_channel } => {
-                sections::create(&ctx, name, with_channel)
-            }
-            Command::RenameSection { id, name } => sections::rename(&ctx, id, name),
-            Command::DeleteSection { id } => sections::delete(&ctx, id),
-            Command::MoveToSection { channel, section } => {
-                sections::move_to(&ctx, channel, section)
-            }
-            Command::SetStarred { channel, starred } => {
-                sections::set_starred(&ctx, channel, starred)
+            Command::CreateSection { .. }
+            | Command::RenameSection { .. }
+            | Command::DeleteSection { .. }
+            | Command::MoveToSection { .. }
+            | Command::MoveHome { .. }
+            | Command::SetStarred { .. } => section_writes::handle(&ctx, cmd),
+            Command::MoveSection { .. } | Command::SetSectionSort { .. } => {
+                section_layout::handle(&ctx, cmd)
             }
             Command::SetCollapsed { section, collapsed } => {
                 sections::set_collapsed(&ctx, section, collapsed)

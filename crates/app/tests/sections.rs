@@ -125,7 +125,7 @@ fn row_menu_star_moves_row() {
     assert_eq!(
         rt.state.sent_commands(),
         [Command::SetStarred {
-            channel: DESIGN.into(),
+            channels: vec![DESIGN.into()],
             starred: true
         }]
     );
@@ -156,7 +156,7 @@ fn row_menu_move_to_lists_other_sections_and_moves() {
     assert_eq!(
         rt.state.sent_commands(),
         [Command::MoveToSection {
-            channel: "CDEMOANN".into(),
+            channels: vec!["CDEMOANN".into()],
             section: PROJECTS.into()
         }]
     );
@@ -196,7 +196,8 @@ fn row_menu_move_to_new_section_opens_form_with_channel() {
         rt.state.sent_commands(),
         [Command::CreateSection {
             name: "Ops".into(),
-            with_channel: Some(DESIGN.into())
+            emoji: String::new(),
+            channels: vec![DESIGN.into()]
         }]
     );
     assert!(!rt.state.form_open());
@@ -217,7 +218,8 @@ fn new_section_modal_creates() {
         rt.state.sent_commands(),
         [Command::CreateSection {
             name: "Ops".into(),
-            with_channel: None
+            emoji: String::new(),
+            channels: Vec::new()
         }]
     );
     assert!(!rt.state.form_open());
@@ -240,7 +242,8 @@ fn rename_section_prefilled_and_sends() {
         rt.state.sent_commands(),
         [Command::RenameSection {
             id: PROJECTS.into(),
-            name: "Projects 2".into()
+            name: "Projects 2".into(),
+            emoji: String::new(),
         }]
     );
     assert!(!rt.state.form_open());

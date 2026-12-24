@@ -1,4 +1,4 @@
-//! Sidebar sections, prefs and the collapsed set.
+//! Sidebar sections, prefs, the collapsed set and the local arrangement.
 
 use crate::{Result, SectionRecord, Store};
 use rusqlite::{OptionalExtension, params};
@@ -72,6 +72,26 @@ impl Store {
             .conn
             .query_row(
                 "SELECT value FROM prefs WHERE name = ?1",
+                params![name],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Keeps `value` of the local sidebar arrangement, through a schema reset too.
+    pub fn set_sidebar_local(&self, name: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO sidebar_local (name, value) VALUES (?1, ?2)",
+            params![name, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn sidebar_local(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM sidebar_local WHERE name = ?1",
                 params![name],
                 |r| r.get(0),
             )

@@ -199,7 +199,7 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     let action = h.starred.map(|_| {
         move |s: &mut State| {
             s.command(Command::SetStarred {
-                channel: channel.clone(),
+                channels: vec![channel.clone()],
                 starred: !now,
             })
         }

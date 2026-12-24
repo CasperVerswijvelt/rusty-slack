@@ -2,7 +2,10 @@
 //! writes come back as events too: applying one again changes nothing.
 
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SORT_PREF, SyncError, insert_section, place, remove_section, starred};
+use crate::sync::{
+    Ctx, SORT_PREF, SyncError, forget_section, insert_section, place, remove_section,
+    sections_seen, starred,
+};
 use crate::view_sidebar::Sort;
 use slack_api::{Event, SectionKind};
 use slack_store::SectionRecord;
@@ -14,6 +17,9 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     e: &Event,
 ) -> Option<Result<bool, SyncError>> {
+    if let Event::SectionDeleted { id } = e {
+        forget_section(ctx, id);
+    }
     let changed = {
         let mut m = ctx.model.lock().unwrap();
         let stars = m.layout.sections.as_deref().map(starred);
@@ -67,6 +73,7 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
     if !changed {
         return Some(Ok(false));
     }
+    sections_seen(ctx);
     let list = ctx.model.lock().unwrap().layout.sections.clone();
     let stored = match list {
         Some(list) => ctx.store.lock().unwrap().replace_sections(&list),

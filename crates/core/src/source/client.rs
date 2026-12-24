@@ -236,8 +236,12 @@ impl SlackSource for Client {
     fn starred_page(&self, page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         Client::stars_list(self, page)
     }
-    fn create_section(&self, name: &str) -> impl Future<Output = Result<String>> + Send {
-        Client::create_section(self, name)
+    fn create_section(
+        &self,
+        name: &str,
+        emoji: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
+        Client::create_section(self, name, emoji)
     }
     fn rename_section(
         &self,

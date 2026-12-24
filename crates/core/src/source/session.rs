@@ -234,8 +234,8 @@ impl SlackSource for SessionClient {
     async fn starred_page(&self, page: u32) -> Result<StarsPage> {
         self.client().starred_page(page).await
     }
-    async fn create_section(&self, name: &str) -> Result<String> {
-        self.client().create_section(name).await
+    async fn create_section(&self, name: &str, emoji: &str) -> Result<String> {
+        self.client().create_section(name, emoji).await
     }
     async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> Result<()> {
         self.client().rename_section(id, name, emoji).await

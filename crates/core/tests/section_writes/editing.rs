@@ -10,6 +10,7 @@ async fn rename_section_failure_restores_name() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Ops".into(),
+        emoji: "rocket".into(),
     });
     r.until(|v| titles(v).contains(&"Ops")).await;
     gate.add_permits(1);
@@ -32,6 +33,7 @@ async fn rename_keeps_section_emoji() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Ops".into(),
+        emoji: "rocket".into(),
     });
     r.until(|v| titles(v).contains(&"Ops")).await;
     // An emoji set elsewhere arrives by event.
@@ -47,6 +49,7 @@ async fn rename_keeps_section_emoji() {
     r.send(Command::RenameSection {
         id: "LPR".into(),
         name: "Work".into(),
+        emoji: "fire".into(),
     });
     r.until(|v| titles(v).contains(&"Work")).await;
     r.settle().await;
@@ -80,7 +83,8 @@ async fn sync_keeps_pending_section() {
     let r = start(f, gw).await;
     r.send(Command::CreateSection {
         name: "Later".into(),
-        with_channel: Some("C3".into()),
+        emoji: String::new(),
+        channels: vec!["C3".into()],
     });
     r.until(|v| titles(v).contains(&"Later")).await;
     // A sync while Slack has not answered the create yet.
@@ -125,6 +129,7 @@ async fn delete_section_returns_channels() {
     r.send(Command::RenameSection {
         id: "LST".into(),
         name: "Fav".into(),
+        emoji: String::new(),
     });
     r.settle().await;
     assert_eq!(r.calls().len(), 1);

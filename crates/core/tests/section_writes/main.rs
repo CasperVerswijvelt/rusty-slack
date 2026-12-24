@@ -20,10 +20,14 @@ type Pairs = Vec<(String, Vec<String>)>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Call {
-    Create(String),
+    /// Name and emoji.
+    Create(String, String),
     Rename(String, String, String),
     Delete(String),
-    Move { insert: Pairs, remove: Pairs },
+    Move {
+        insert: Pairs,
+        remove: Pairs,
+    },
     Star(String, bool),
     Pref(String, String),
 }
@@ -33,6 +37,8 @@ struct Fake {
     no_sections: bool,
     /// Every write fails.
     fail: Arc<AtomicBool>,
+    /// Only the star of this conversation fails.
+    fail_star: Option<String>,
     /// Writes fail with a dead session instead.
     auth_dead: bool,
     /// `channel_sort` in every boot.
@@ -46,6 +52,8 @@ struct Fake {
     realtime: Mutex<Option<Realtime>>,
     /// The section list every fetch returns.
     sections: Vec<ChannelSection>,
+    /// What a later fetch returns instead.
+    later_sections: Arc<Mutex<Option<Vec<ChannelSection>>>>,
     /// What `stars.list` holds, one conversation per page; `None`: it is unsupported.
     star_list: Option<Vec<String>>,
     /// The `stars.list` page that fails with a rate limit.
@@ -263,12 +271,17 @@ impl SlackSource for Fake {
             return Err(slack_api::Error::Unsupported);
         }
         Ok(SectionsPage {
-            sections: self.sections.clone(),
+            sections: self
+                .later_sections
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| self.sections.clone()),
             next_cursor: None,
         })
     }
-    async fn create_section(&self, name: &str) -> slack_api::Result<String> {
-        self.write(Call::Create(name.into())).await?;
+    async fn create_section(&self, name: &str, emoji: &str) -> slack_api::Result<String> {
+        self.write(Call::Create(name.into(), emoji.into())).await?;
         Ok("LNEW".into())
     }
     async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> slack_api::Result<()> {
@@ -319,7 +332,13 @@ impl SlackSource for Fake {
         })
     }
     async fn set_star(&self, channel: &str, starred: bool) -> slack_api::Result<()> {
-        self.write(Call::Star(channel.into(), starred)).await
+        self.write(Call::Star(channel.into(), starred)).await?;
+        if self.fail_star.as_deref() == Some(channel) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        Ok(())
     }
     async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
         self.write(Call::Pref(name.into(), value.into())).await
@@ -334,6 +353,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
     let f = Fake {
         no_sections: false,
         fail: Arc::default(),
+        fail_star: None,
         auth_dead: false,
         channel_sort: None,
         boots: AtomicUsize::new(0),
@@ -348,6 +368,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         star_list_endless: false,
         list_reads: Arc::default(),
         info_calls: Arc::default(),
+        later_sections: Arc::default(),
         sections: vec![
             api_sec("LST", "", ApiSectionKind::Stars, Some("LPR"), &["C1", "D1"]),
             ChannelSection {
@@ -386,9 +407,11 @@ fn two_listings(f: &mut Fake) {
     );
 }
 
-/// How many sidebar rows show `id`.
 fn store() -> Store {
-    let store = Store::open_in_memory().unwrap();
+    seeded(Store::open_in_memory().unwrap())
+}
+
+fn seeded(store: Store) -> Store {
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),
@@ -443,11 +466,15 @@ impl Run {
 }
 
 async fn start(f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
+    start_on(store(), f, gw).await
+}
+
+async fn start_on(store: Store, f: Fake, gw: UnboundedSender<GatewayEvent>) -> Run {
     let n = Arc::new(Notify::new());
     let notify = n.clone();
     let calls = f.calls.clone();
     let core = Core::start_in_runtime(
-        store(),
+        store,
         f,
         chrono_tz::UTC,
         MediaOptions::default(),
@@ -478,7 +505,9 @@ fn pairs(p: &[(&str, &[&str])]) -> Pairs {
         .collect()
 }
 
+mod arranging;
 mod editing;
 mod events_toast;
 mod listings;
 mod moves;
+mod several;

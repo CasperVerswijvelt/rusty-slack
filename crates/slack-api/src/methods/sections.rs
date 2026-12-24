@@ -34,8 +34,9 @@ impl Client {
             .await
     }
 
-    /// `users.channelSections.create` without an emoji. Returns the new section's id.
-    pub async fn create_section(&self, name: &str) -> Result<String> {
+    /// `users.channelSections.create`; `emoji` is a bare name, empty for none. Returns the new
+    /// section's id.
+    pub async fn create_section(&self, name: &str, emoji: &str) -> Result<String> {
         #[derive(Deserialize)]
         struct Created {
             channel_section_id: String,
@@ -43,7 +44,7 @@ impl Client {
         let created: Created = self
             .call(
                 "users.channelSections.create",
-                &[("name", name), ("emoji", "")],
+                &[("name", name), ("emoji", emoji)],
             )
             .await?;
         Ok(created.channel_section_id)

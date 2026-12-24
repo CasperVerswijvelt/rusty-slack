@@ -118,6 +118,7 @@ mod tests {
             search_name: String::new(),
             last_message: String::new(),
             aliases: Vec::new(),
+            home: crate::SectionKind::Channels,
         };
         row.a11y_label = row.read_label();
         assert_eq!(row.spoken_label(false), "general, draft");

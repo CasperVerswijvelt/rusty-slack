@@ -68,6 +68,7 @@ mod search_menu;
 mod search_state;
 mod search_tabs;
 mod search_ui;
+mod section_rules;
 mod send_check;
 mod seq_list;
 mod settings;
@@ -214,6 +215,7 @@ pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
+pub use section_rules::{SectionDrop, drop_on};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{
     Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,

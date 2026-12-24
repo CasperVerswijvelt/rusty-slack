@@ -106,18 +106,17 @@ async fn sections_list_restricted_is_slack_error() {
 }
 
 #[tokio::test]
-async fn create_section_sends_name_and_empty_emoji() {
+async fn create_section_sends_name_and_emoji() {
     let server = MockServer::start().await;
     Mock::given(path("/api/users.channelSections.create"))
         .respond_with(ok_body(r#"{"ok":true,"channel_section_id":"L0NEW"}"#))
-        .expect(1)
+        .expect(2)
         .mount(&server)
         .await;
 
-    let id = client(&server)
-        .create_section("Side projects")
-        .await
-        .unwrap();
+    let client = client(&server);
+    let id = client.create_section("Side projects", "").await.unwrap();
+    client.create_section("Launch", "rocket").await.unwrap();
     assert_eq!(id, "L0NEW");
     let sent = requests(&server, "users.channelSections.create").await;
     assert_eq!(
@@ -127,6 +126,7 @@ async fn create_section_sends_name_and_empty_emoji() {
             ("emoji".to_owned(), String::new())
         ]
     );
+    assert!(form(&sent[1]).contains(&("emoji".to_owned(), "rocket".to_owned())));
 }
 
 #[tokio::test]

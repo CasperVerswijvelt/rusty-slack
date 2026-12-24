@@ -12,7 +12,7 @@ use super::{
 use rune::Tx;
 use rune_kit::Placement;
 use slack_core::{
-    BellChoice, ChannelKind, ChannelRow, Command, SectionKind, Show, Sort, channel_url,
+    BellChoice, ChannelKind, ChannelRow, Command, SectionDrop, Show, Sort, channel_url, drop_on,
 };
 use std::sync::Arc;
 
@@ -117,12 +117,11 @@ impl State {
     /// Notifications, Copy; Leave, or Close conversation for a DM.
     pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
-        let Some((current, row)) = view.sections.iter().find_map(|sec| {
-            sec.rows
-                .iter()
-                .find(|r| r.id == id)
-                .map(|r| (sec.id.as_str(), r))
-        }) else {
+        let Some((current, row)) = view
+            .sections
+            .iter()
+            .find_map(|sec| sec.rows.iter().find(|r| r.id == id).map(|r| (sec, r)))
+        else {
             return;
         };
         let editable = view.sections_editable;
@@ -150,27 +149,19 @@ impl State {
             let c = channel.clone();
             star = star.on(move |s, _| {
                 s.command(Command::SetStarred {
-                    channel: c.clone(),
+                    channels: vec![c.clone()],
                     starred: !starred,
                 })
             });
             let mut sub: Vec<Item> = view
                 .sections
                 .iter()
-                .filter(|sec| {
-                    (sec.kind == SectionKind::Custom || sec.kind == row.default_section())
-                        && sec.id != current
-                })
-                .map(|sec| {
-                    let (c, section) = (channel.clone(), sec.id.clone());
-                    Item::new(format!("row-menu-section-{}", sec.id), sec.title.clone()).on(
-                        move |s, _| {
-                            s.command(Command::MoveToSection {
-                                channel: c.clone(),
-                                section: section.clone(),
-                            })
-                        },
-                    )
+                .filter_map(|sec| {
+                    // Star has its own item.
+                    let to = drop_on(row, current, sec).filter(|d| *d != SectionDrop::Star)?;
+                    let cmd = to.command(vec![channel.clone()]);
+                    let key = format!("row-menu-section-{}", sec.id);
+                    Some(Item::new(key, sec.title.clone()).on(move |s, _| s.command(cmd.clone())))
                 })
                 .collect();
             if !sub.is_empty() {
@@ -249,9 +240,10 @@ impl State {
         let mut items = Vec::new();
         if sec.can_rename {
             let (id, name) = (sec.id.clone(), sec.title.clone());
+            let emoji = sec.emoji.clone().unwrap_or_default();
             items.push(
                 Item::new("section-menu-rename", "Rename section")
-                    .on(move |s, tx| s.ask_rename_section(&id, &name, tx)),
+                    .on(move |s, tx| s.ask_rename_section(&id, &name, &emoji, tx)),
             );
         }
         if sec.can_delete {
@@ -323,15 +315,16 @@ impl State {
         let submit: form_modal::Submit = Arc::new(move |s, _, name, _| {
             s.command(Command::CreateSection {
                 name,
-                with_channel: with_channel.clone(),
+                emoji: String::new(),
+                channels: with_channel.iter().cloned().collect(),
             });
             s.close_form();
         });
         self.open_form(spec, submit, tx);
     }
 
-    /// The "Rename section" form, with the current name in the field.
-    fn ask_rename_section(&mut self, id: &str, name: &str, tx: &mut Tx) {
+    /// The "Rename section" form, with the current name in the field; the emoji stays.
+    fn ask_rename_section(&mut self, id: &str, name: &str, emoji: &str, tx: &mut Tx) {
         let spec = form_modal::Spec {
             title: "Rename section".into(),
             label: "Section name".into(),
@@ -341,11 +334,12 @@ impl State {
             initial: name.to_string(),
             ..form_modal::Spec::default()
         };
-        let id = id.to_string();
+        let (id, emoji) = (id.to_string(), emoji.to_string());
         let submit: form_modal::Submit = Arc::new(move |s, _, name, _| {
             s.command(Command::RenameSection {
                 id: id.clone(),
                 name,
+                emoji: emoji.clone(),
             });
             s.close_form();
         });

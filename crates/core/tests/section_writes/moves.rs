@@ -6,7 +6,7 @@ async fn move_to_section_sends_insert_and_remove() {
     let r = start(f, gw).await;
     assert_eq!(section_of(&r.core.view(), "C2").as_deref(), Some("LPR"));
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LST".into(),
     });
     let v = r
@@ -24,7 +24,7 @@ async fn move_to_section_sends_insert_and_remove() {
     assert_eq!(r.core.view().toast, None);
     // Moving into the section it is already in sends nothing.
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LST".into(),
     });
     r.settle().await;
@@ -38,7 +38,7 @@ async fn star_moves_into_stars_section() {
     // C3 is in no section's list: it shows under Channels.
     assert_eq!(section_of(&r.core.view(), "C3").as_deref(), Some("LCH"));
     r.send(Command::SetStarred {
-        channel: "C3".into(),
+        channels: vec!["C3".into()],
         starred: true,
     });
     r.until(|v| section_of(v, "C3").as_deref() == Some("LST"))
@@ -53,7 +53,7 @@ async fn unstar_returns_dm_to_direct_messages() {
     let r = start(f, gw).await;
     assert_eq!(section_of(&r.core.view(), "D1").as_deref(), Some("LST"));
     r.send(Command::SetStarred {
-        channel: "D1".into(),
+        channels: vec!["D1".into()],
         starred: false,
     });
     r.until(|v| section_of(v, "D1").as_deref() == Some("LDM"))
@@ -62,7 +62,7 @@ async fn unstar_returns_dm_to_direct_messages() {
     assert_eq!(r.calls(), [Call::Star("D1".into(), false)]);
     // Unstarring what is not starred sends nothing.
     r.send(Command::SetStarred {
-        channel: "C3".into(),
+        channels: vec!["C3".into()],
         starred: false,
     });
     r.settle().await;
@@ -77,7 +77,7 @@ async fn failed_move_rolls_back_and_toasts() {
     f.gate = Some(gate.clone());
     let r = start(f, gw).await;
     r.send(Command::MoveToSection {
-        channel: "C2".into(),
+        channels: vec!["C2".into()],
         section: "LST".into(),
     });
     // Optimistic first.
@@ -154,7 +154,7 @@ async fn stars_list_read_during_a_star_write_is_dropped() {
     f.gate = Some(write_gate.clone());
     let r = start(f, gw).await;
     r.send(Command::SetStarred {
-        channel: "D1".into(),
+        channels: vec!["D1".into()],
         starred: false,
     });
     r.until(|v| section_of(v, "D1").as_deref() == Some("LDM"))
@@ -187,7 +187,7 @@ async fn unstarring_a_bot_dm_returns_it_to_apps() {
     let r = start(f, gw).await;
     assert_eq!(section_of(&r.core.view(), "D9").as_deref(), Some("LST"));
     r.send(Command::SetStarred {
-        channel: "D9".into(),
+        channels: vec!["D9".into()],
         starred: false,
     });
     r.until(|v| section_of(v, "D9").as_deref() == Some("LAP"))
@@ -202,7 +202,7 @@ async fn failed_star_reverts_and_toasts() {
     f.gate = Some(gate.clone());
     let r = start(f, gw).await;
     r.send(Command::SetStarred {
-        channel: "C3".into(),
+        channels: vec!["C3".into()],
         starred: true,
     });
     r.until(|v| section_of(v, "C3").as_deref() == Some("LST"))
@@ -218,7 +218,8 @@ async fn create_section_with_channel_moves_it() {
     let r = start(f, gw).await;
     r.send(Command::CreateSection {
         name: "Later".into(),
-        with_channel: Some("C3".into()),
+        emoji: String::new(),
+        channels: vec!["C3".into()],
     });
     let v = r
         .until(|v| section_of(v, "C3").as_deref() == Some("LNEW"))
@@ -233,7 +234,7 @@ async fn create_section_with_channel_moves_it() {
     assert_eq!(
         r.calls(),
         [
-            Call::Create("Later".into()),
+            Call::Create("Later".into(), String::new()),
             Call::Move {
                 insert: pairs(&[("LNEW", &["C3"])]),
                 remove: pairs(&[("LCH", &["C3"])]),
