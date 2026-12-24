@@ -1,4 +1,5 @@
 use super::*;
+use crate::RailTab;
 
 const PLATFORMS: [Platform; 2] = [Platform::Mac, Platform::Other];
 
@@ -38,7 +39,7 @@ impl M {
 }
 
 fn keys() -> Vec<Key> {
-    let mut keys: Vec<Key> = "abcdefghijklmnopqrstuvwxyz0123456789=+-,.[]&*( /`\\#"
+    let mut keys: Vec<Key> = "abcdefghijklmnopqrstuvwxyz0123456789=+-,.[]&*( /`\\#?|~"
         .chars()
         .map(Key::Char)
         .collect();
@@ -59,7 +60,7 @@ fn keys() -> Vec<Key> {
     keys
 }
 
-/// The window's keys as the app matched them before the table.
+/// The window's keys as the app takes them.
 fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
     use WindowAction::*;
     let mac = p == Platform::Mac;
@@ -81,6 +82,33 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
             Key::Char('0') => return Some(More),
             _ => {}
         }
+    }
+    let ctrl_held = if mac {
+        m.ctrl && !m.alt && !m.shift && !m.cmd
+    } else {
+        m.alt && !m.ctrl && !m.logo && !m.cmd
+    };
+    let tab = |t| Some(Tab(t));
+    if ctrl_held {
+        match key {
+            Key::Char('2') => return tab(RailTab::Dms),
+            Key::Char('3') => return tab(RailTab::Activity),
+            Key::Char('4') => return tab(RailTab::Later),
+            Key::Char('5') => return tab(RailTab::Files),
+            _ => {}
+        }
+    }
+    let page = if mac {
+        m.ctrl && !m.alt && !m.shift && !m.cmd
+    } else {
+        m.primary(p) && !m.shift
+    };
+    if page && matches!(key, Key::PageUp | Key::PageDown) {
+        return Some(if key == Key::PageUp {
+            PreviousTab
+        } else {
+            NextTab
+        });
     }
     if key == Key::Esc && m.shift && !m.cmd && !m.alt && !m.ctrl {
         return Some(MarkAllRead);
@@ -127,6 +155,10 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
         ('0', _) => ZoomReset,
         ('.', false) => HideRightPane,
         ('d', true) => ToggleSidebar,
+        ('/' | '?', _) => Shortcuts,
+        ('s', true) => WorkspaceMenu,
+        ('\\' | '`', true) | ('|' | '~', _) => React,
+        ('#', _) if mac => React,
         _ => return None,
     })
 }
@@ -148,7 +180,7 @@ fn old_message(m: M, key: Key) -> Option<MessageAction> {
         Key::Char('f') => MessageAction::Forward,
         Key::Char('u') => MarkUnread,
         Key::Char('m') => Remind,
-        Key::Char('t') => OpenThread,
+        Key::Char('t') | Key::Right => OpenThread,
         _ => return None,
     })
 }
@@ -189,9 +221,9 @@ fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
     Some(BoxAction::Format(format))
 }
 
-/// The table accepts exactly the chords the app accepted before it, on both platforms.
+/// The table accepts exactly these chords, on both platforms.
 #[test]
-fn accepts_the_same_chords_as_before() {
+fn accepts_exactly_these_chords() {
     for p in PLATFORMS {
         for m in M::all() {
             for key in keys() {
@@ -311,6 +343,20 @@ fn names_follow_the_platform() {
     assert_eq!(
         send_keycaps(Platform::Other, EnterKey::NewLine),
         ["Ctrl", "Enter"]
+    );
+}
+
+#[test]
+fn the_new_keys_are_listed_with_their_names() {
+    let on = |a| label(Platform::Other, Action::Window(a));
+    assert_eq!(on(WindowAction::Shortcuts), "Ctrl+/");
+    assert_eq!(on(WindowAction::React), "Ctrl+Shift+\\");
+    assert_eq!(on(WindowAction::WorkspaceMenu), "Ctrl+Shift+S");
+    assert_eq!(on(WindowAction::Tab(RailTab::Files)), "Alt+5");
+    assert_eq!(on(WindowAction::NextTab), "Ctrl+Page Down");
+    assert_eq!(
+        label(Platform::Mac, Action::Window(WindowAction::PreviousTab)),
+        "\u{2303}Page Up"
     );
 }
 

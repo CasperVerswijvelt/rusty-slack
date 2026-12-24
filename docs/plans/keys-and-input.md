@@ -22,13 +22,13 @@ A (this worktree, branch keys-and-input): A1 then A2. B (worktree keys-and-input
 - Tests, core: no chord twice in one scope per platform; every binding has a label, group and a chord on both platforms (or is marked mac only with a reason); names per platform; Enter rows in both modes; query matches label and key name, no case. App: existing key tests stay green unchanged; a rule test that app source matches primary chords only through the table (short allow list with reasons); each Toolkit chord does its thing in a box.
 
 ## A2. The list and the missing keys
-- [ ] Keyboard shortcuts panel: a modal like the channel browser (`modal::layer`, `begin_modal`, `restore_focus`, `modal_kinds`), new file `ui/shortcuts.rs`. Title "Keyboard shortcuts", find box focused on open, sections with rows of label and keycaps, "No shortcuts match" when empty. Cmd+/ toggles it from anywhere, also while typing; the "/" may need Shift on some layouts, so both count. Esc closes and gives the focus back. The list scrolls with wheel, Up/Down and Page keys. Not over another modal: then Cmd+/ does nothing. Motion: the shared modal tokens only.
-- [ ] Workspace menu item "Keyboard shortcuts" with its key, under Preferences.
-- [ ] Cmd+Shift+\ opens the emoji picker for reacting: the focused message, else the newest message that can take a reaction in the pane that has the focus (thread box: the thread). Also accepts the shifted character and Slack's alternates "`" (and on macOS "#", the same key on AZERTY). Nothing when no message can take one or a modal is open. Picker closing gives the focus back to the box it came from.
-- [ ] Right opens the thread of a focused message, as T.
-- [ ] Ctrl+2 and up open the rail's views in the order shown (Alt off macOS, as Ctrl+1 and Ctrl+0 today). Ctrl+PageUp and Ctrl+PageDown go to the previous and next one, wrapping.
-- [ ] Cmd+Shift+S opens and closes the workspace menu.
-- [ ] Cmd+. closes whichever right pane is open, if the app has others than the thread.
+- [x] Keyboard shortcuts panel: a modal like the channel browser (`modal::layer`, `begin_modal`, `restore_focus`, `modal_kinds`), new file `ui/shortcuts.rs`. Title "Keyboard shortcuts", find box focused on open, sections with rows of label and keycaps, "No shortcuts match" when empty. Cmd+/ toggles it from anywhere, also while typing; the "/" may need Shift on some layouts, so both count. Esc closes and gives the focus back. The list scrolls with wheel, Up/Down and Page keys. Not over another modal: then Cmd+/ does nothing. Motion: the shared modal tokens only.
+- [x] Workspace menu item "Keyboard shortcuts" with its key, under Preferences.
+- [x] Cmd+Shift+\ opens the emoji picker for reacting: the focused message, else the newest message that can take a reaction in the pane that has the focus (thread box: the thread). Also accepts the shifted character and Slack's alternates "`" (and on macOS "#", the same key on AZERTY). Nothing when no message can take one or a modal is open. Picker closing gives the focus back to the box it came from.
+- [x] Right opens the thread of a focused message, as T.
+- [x] Ctrl+2 and up open the rail's views in the order shown (Alt off macOS, as Ctrl+1 and Ctrl+0 today). Ctrl+PageUp and Ctrl+PageDown go to the previous and next one, wrapping.
+- [x] Cmd+Shift+S opens and closes the workspace menu.
+- [x] Cmd+. closes whichever right pane is open, if the app has others than the thread.
 - Not bound: Cmd+Shift+E (Slack: People, which the app lacks), F1, Cmd+Z unsend.
 - UI states: open, found, nothing found, long list scrolled, both themes, minimum window size.
 - Tests: Cmd+/ opens, toggles, keeps the draft and restores focus; find filters; the list shows the Enter keys of the chosen mode, live; react targets (focused, newest, thread, none, modal open); Right; rail keys; Cmd+Shift+S. A demo scene for the list, a snap script for light and dark.

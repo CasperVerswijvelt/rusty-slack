@@ -1,11 +1,14 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
+use super::edit_flow::Return;
 use super::{Pane, State, emoji_picker, pane_info, saving, window};
-use rune::{Key, KeyEvent, Tx};
+use rune::{Key, KeyEvent, PhysicalKeyCode, Tx};
 use slack_core::shortcuts::{
     self, Action, BoxAction, Chord, MessageAction, Platform, Scope, WindowAction,
 };
-use slack_core::{ActivityFilter, DetailsTab, MenuOpen, NavDir, RailKey, Settings, ViewKind};
+use slack_core::{
+    ActivityFilter, DetailsTab, MenuOpen, NavDir, RailKey, RailTab, Settings, ViewKind,
+};
 
 /// `ev` as a chord of the shortcut table; `None` for a key no chord holds. A character comes as
 /// typed text, or as `Key::Command` with a modifier: text typed with Cmd (AltGr) is neither.
@@ -39,19 +42,35 @@ pub(super) fn chord(ev: &KeyEvent) -> Option<Chord> {
     Some(Chord::pressed(m.cmd, m.ctrl, m.alt, m.shift, m.logo, key))
 }
 
+/// [`chord`] with the keys a layout hides behind another character read by their place
+/// (`physical`): the key of US "\\" reacts, and in a message box the 7 key is the numbered
+/// list, though German and Nordic layouts type "/" with it.
+fn placed(ev: &KeyEvent, physical: Option<PhysicalKeyCode>, in_box: bool) -> Option<Chord> {
+    let mut c = chord(ev)?;
+    if ev.mods.cmd && ev.mods.shift {
+        match physical {
+            Some(PhysicalKeyCode::Backslash) => c.key = shortcuts::Key::Char('\\'),
+            Some(PhysicalKeyCode::Digit7) if in_box => c.key = shortcuts::Key::Char('7'),
+            _ => {}
+        }
+    }
+    Some(c)
+}
+
 fn find(ev: &KeyEvent, scope: Scope) -> Option<Action> {
     shortcuts::find(Platform::here(), scope, chord(ev)?)
 }
 
-/// What `ev` does in a focused message box.
-pub(super) fn box_action(ev: &KeyEvent) -> Option<BoxAction> {
-    match find(ev, Scope::MessageBox)? {
+/// What `ev` does in a focused message box; `physical` is the key's place (`Tx::physical_key`).
+pub(super) fn box_action(ev: &KeyEvent, physical: Option<PhysicalKeyCode>) -> Option<BoxAction> {
+    let chord = placed(ev, physical, true)?;
+    match shortcuts::find(Platform::here(), Scope::MessageBox, chord)? {
         Action::Box(a) => Some(a),
         _ => None,
     }
 }
 
-fn window_action(ev: &KeyEvent) -> Option<WindowAction> {
+pub(super) fn window_action(ev: &KeyEvent) -> Option<WindowAction> {
     match find(ev, Scope::Window)? {
         Action::Window(a) => Some(a),
         _ => None,
@@ -133,6 +152,114 @@ impl State {
     }
 }
 
+impl State {
+    /// The message box (or the New message To field) with the focus.
+    fn focused_box(&self) -> Option<Return> {
+        let focused = |pane| {
+            pane_info(&self.view, pane)
+                .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused))
+        };
+        if self.edit_focused() {
+            Some(Return::Edit)
+        } else if let Some(n) = self
+            .new_msg
+            .as_ref()
+            .filter(|n| n.to_focused() || n.text.focused)
+        {
+            Some(if n.to_focused() {
+                Return::To
+            } else {
+                Return::Composer(Pane::Channel)
+            })
+        } else {
+            [Pane::Thread, Pane::Channel]
+                .into_iter()
+                .find(|p| focused(*p))
+                .map(Return::Composer)
+        }
+    }
+
+    /// A field that writes a message has the focus.
+    fn writing(&self) -> bool {
+        matches!(self.focused_box(), Some(Return::Composer(_) | Return::Edit))
+            || self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)
+    }
+
+    /// The newest message of `pane`'s list that is in sight and can take a reaction.
+    fn newest_in_sight(&self, pane: Pane) -> Option<String> {
+        let channel_hidden =
+            !self.conversation_visible() || self.view.search.is_some() || self.new_msg.is_some();
+        let shown = match pane {
+            Pane::Channel if channel_hidden => return None,
+            Pane::Channel => &self.shown_rows,
+            Pane::Thread => &self.shown_replies,
+        };
+        // The row being edited has no toolbar to hang the picker from.
+        let edited =
+            |ts: &str| (self.editing.as_ref()).is_some_and(|e| e.pane == pane && e.ts == ts);
+        shown
+            .iter()
+            .rev()
+            .find(|ts| self.message_in(pane, ts).is_some() && !edited(ts))
+            .cloned()
+    }
+
+    /// Cmd+Shift+\: the emoji picker for reacting to the focused message, else to the newest
+    /// one in sight in the pane with the focus. False when there is none.
+    fn react_key(&mut self, tx: &mut Tx) -> bool {
+        if self.overlay_open() || self.search.field.focused {
+            return false;
+        }
+        let back = self.focused_box();
+        let focused = self.focused().map(|(pane, ts)| (pane, ts.to_string()));
+        let found = focused.or_else(|| {
+            let in_thread = self.thread_full()
+                || self.composer_within == Some(Pane::Thread)
+                || match back {
+                    Some(Return::Composer(pane)) => pane == Pane::Thread,
+                    Some(Return::Edit) => self
+                        .editing
+                        .as_ref()
+                        .is_some_and(|e| e.pane == Pane::Thread),
+                    _ => false,
+                };
+            let pane = if in_thread {
+                Pane::Thread
+            } else {
+                Pane::Channel
+            };
+            self.newest_in_sight(pane).map(|ts| (pane, ts))
+        });
+        let Some((pane, ts)) = found else {
+            return false;
+        };
+        let anchor = format!("{}react-{ts}", pane.prefix());
+        self.open_picker(emoji_picker::Target::Message { pane, ts }, anchor, tx);
+        if let Some(p) = &mut self.picker {
+            p.back = back;
+        }
+        true
+    }
+
+    /// Cmd+Shift+S. False when something else is open over the window.
+    fn toggle_workspace_menu(&mut self) -> bool {
+        if !self.ws_menu {
+            if self.shows_signin() || self.overlay_open() {
+                return false;
+            }
+            self.msg_focus = None;
+        }
+        self.ws_menu = !self.ws_menu;
+        true
+    }
+
+    /// Ctrl+PageUp and Ctrl+PageDown: the rail's previous or next view.
+    fn step_rail_tab(&mut self, forward: bool) -> bool {
+        let to = RailTab::of(self.view_kind(), self.side_kind()).step(forward);
+        unless_modal(self, |s| s.open_view(to.view()))
+    }
+}
+
 /// The primary shortcut modifier held with no Alt, as the table's chords take it.
 #[cfg(test)]
 fn primary_on(m: rune::Mods, mac: bool) -> bool {
@@ -176,7 +303,9 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.menu_key(ev, tx) {
         return true;
     }
-    let Some(action) = window_action(ev) else {
+    let pressed = placed(ev, tx.physical_key(), s.writing());
+    let found = pressed.and_then(|c| shortcuts::find(Platform::here(), Scope::Window, c));
+    let Some(Action::Window(action)) = found else {
         return false;
     };
     match action {
@@ -231,6 +360,12 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         W::ZoomReset => zoom(s, tx, Settings::zoom_reset),
         // `hide_right_sidebar` ran first and had nothing to close.
         W::HideRightPane => false,
+        W::Shortcuts => s.toggle_shortcuts(tx),
+        W::WorkspaceMenu => s.toggle_workspace_menu(),
+        W::React => s.react_key(tx),
+        W::Tab(tab) => unless_modal(s, |s| s.open_view(tab.view())),
+        W::PreviousTab => s.step_rail_tab(false),
+        W::NextTab => s.step_rail_tab(true),
         // Not over a focused field: `on_key` does it.
         W::ToggleSidebar => false,
     }
@@ -256,7 +391,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.esc_stops_recording(ev, tx) || s.view_key(ev, tx) || s.message_key(ev, tx) {
         return true;
     }
-    if box_action(ev) == Some(BoxAction::MarkRead) {
+    if box_action(ev, tx.physical_key()) == Some(BoxAction::MarkRead) {
         return s.esc_closes_results() || s.mark_read_on_esc();
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.

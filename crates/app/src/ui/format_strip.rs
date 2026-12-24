@@ -244,8 +244,8 @@ pub(super) enum Shortcut {
 }
 
 /// The chord of `ev`, if it is one of ours. Cmd+B, I and U are Rune's own.
-pub(super) fn shortcut(ev: &KeyEvent) -> Option<Shortcut> {
-    let Some(BoxAction::Format(key)) = keys::box_action(ev) else {
+pub(super) fn shortcut(ev: &KeyEvent, tx: &Tx) -> Option<Shortcut> {
+    let Some(BoxAction::Format(key)) = keys::box_action(ev, tx.physical_key()) else {
         return None;
     };
     Some(match key {
@@ -289,7 +289,7 @@ impl State {
 
     /// Runs the chord of `ev` on `field`; true when it was one.
     pub(super) fn formatting_key(&mut self, field: &Field, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some(sc) = shortcut(ev) else {
+        let Some(sc) = shortcut(ev, tx) else {
             return false;
         };
         if sc == Shortcut::Link {

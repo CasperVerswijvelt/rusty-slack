@@ -80,6 +80,7 @@ mod search_menu;
 mod search_pickers;
 mod search_results;
 mod section_menus;
+mod shortcuts;
 mod sidebar;
 mod sidebar_hold;
 mod signin;

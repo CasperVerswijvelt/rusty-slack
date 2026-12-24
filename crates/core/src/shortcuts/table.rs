@@ -4,6 +4,7 @@ use super::{
     Action, Binding, BoxAction, By, Chord, FormatKey, Group, Held, Key, MessageAction, Scope,
     ToolkitAction, WindowAction,
 };
+use crate::RailTab;
 
 macro_rules! binding {
     ($action:expr, $scope:ident, $by:ident, $group:ident, $label:literal, $mac:expr, $other:expr) => {
@@ -29,6 +30,21 @@ macro_rules! window {
             $label,
             $mac,
             $other
+        )
+    };
+}
+
+/// Ctrl and a digit on macOS, Alt and it elsewhere, for a view of the rail.
+macro_rules! rail {
+    ($tab:ident, $digit:literal, $label:literal) => {
+        binding!(
+            Action::Window(WindowAction::Tab(RailTab::$tab)),
+            Window,
+            App,
+            Conversations,
+            $label,
+            &[mac_ctrl(Ch($digit))],
+            &[alt_digit(Ch($digit))]
         )
     };
 }
@@ -150,6 +166,14 @@ pub static BINDINGS: &[Binding] = &[
         &[C::win(Ch('f'))]
     ),
     window!(
+        Shortcuts,
+        Basics,
+        "Keyboard shortcuts",
+        // Some layouts need Shift for the slash.
+        &[C::cmd(Ch('/')).any_shift(), C::cmd(Ch('?')).any_shift()],
+        &[C::win(Ch('/')).any_shift(), C::win(Ch('?')).any_shift()]
+    ),
+    window!(
         Preferences,
         Basics,
         "Preferences",
@@ -213,6 +237,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Key::Digit(1, 9))],
         &[C::win(Key::Digit(1, 9))]
     ),
+    window!(
+        WorkspaceMenu,
+        Basics,
+        "Open the workspace menu",
+        &[C::cmd(Ch('s')).shift()],
+        &[C::win(Ch('s')).shift()]
+    ),
     window!(NextWorkspace, Basics, "Next workspace", &[tab()], &[tab()]),
     window!(
         PreviousWorkspace,
@@ -227,6 +258,24 @@ pub static BINDINGS: &[Binding] = &[
         "Home",
         &[mac_ctrl(Ch('1'))],
         &[alt_digit(Ch('1'))]
+    ),
+    rail!(Dms, '2', "DMs in the rail"),
+    rail!(Activity, '3', "Activity in the rail"),
+    rail!(Later, '4', "Later in the rail"),
+    rail!(Files, '5', "Files in the rail"),
+    window!(
+        PreviousTab,
+        Conversations,
+        "Previous view in the rail",
+        &[mac_ctrl(Key::PageUp)],
+        &[C::win(Key::PageUp)]
+    ),
+    window!(
+        NextTab,
+        Conversations,
+        "Next view in the rail",
+        &[mac_ctrl(Key::PageDown)],
+        &[C::win(Key::PageDown)]
     ),
     window!(
         More,
@@ -362,6 +411,24 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Ch('o'))],
         &[C::win(Ch('o'))]
     ),
+    window!(
+        React,
+        Messages,
+        "React to the focused or newest message",
+        &[
+            C::cmd(Ch('\\')).shift(),
+            C::cmd(Ch('|')).any_shift(),
+            C::cmd(Ch('`')).shift(),
+            C::cmd(Ch('~')).any_shift(),
+            C::cmd(Ch('#')).any_shift()
+        ],
+        &[
+            C::win(Ch('\\')).shift(),
+            C::win(Ch('|')).any_shift(),
+            C::win(Ch('`')).shift(),
+            C::win(Ch('~')).any_shift()
+        ]
+    ),
     // The keys of these two rows follow the Return setting: see `sections`.
     in_box!(
         BoxAction::Send,
@@ -406,7 +473,7 @@ pub static BINDINGS: &[Binding] = &[
     message!(Edit, "Edit your message", Ch('e')),
     message!(Delete, "Delete your message", Key::Backspace, Key::Delete),
     message!(React, "Add a reaction", Ch('r')),
-    message!(OpenThread, "Open the thread", Ch('t')),
+    message!(OpenThread, "Open the thread", Ch('t'), Key::Right),
     message!(Forward, "Forward", Ch('f')),
     message!(Save, "Save for later", Ch('a')),
     message!(Pin, "Pin or unpin", Ch('p')),

@@ -157,7 +157,7 @@ fn build(
                     return true;
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
-                match super::keys::box_action(ev) {
+                match super::keys::box_action(ev, tx.physical_key()) {
                     Some(BoxAction::MarkRead) => {
                         s.mark_read_on_esc();
                         true

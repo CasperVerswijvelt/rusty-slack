@@ -42,6 +42,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+mod rail_tab;
 mod reactors;
 mod read_state;
 mod realtime;
@@ -153,6 +154,7 @@ pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
+pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use richtext::{

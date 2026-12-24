@@ -3,7 +3,7 @@
 //! run now (a modal open, text being typed) stays with its caller. Lists, menus, pickers and
 //! dialogs keep their own arrow, Return and Esc handling: that is generic and not listed.
 
-use crate::EnterKey;
+use crate::{EnterKey, RailTab};
 
 mod table;
 pub use table::BINDINGS;
@@ -267,6 +267,15 @@ pub enum WindowAction {
     Workspace,
     PreviousWorkspace,
     NextWorkspace,
+    /// The list of shortcuts.
+    Shortcuts,
+    WorkspaceMenu,
+    /// The emoji picker for the focused or the newest message.
+    React,
+    /// A view of the rail.
+    Tab(RailTab),
+    PreviousTab,
+    NextTab,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
