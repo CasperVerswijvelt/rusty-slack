@@ -162,6 +162,13 @@ impl Model {
                 plain: scheduled,
             });
         }
+        items.push(TopItem {
+            kind: ViewKind::People,
+            title: "People".into(),
+            bold: false,
+            count: 0,
+            plain: 0,
+        });
         items
     }
 
@@ -171,6 +178,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -234,6 +242,7 @@ impl Model {
             kind,
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
+            groups: self.groups_gen,
             self_id: self.self_id.clone(),
             tz,
             dms,
@@ -249,6 +258,11 @@ impl Model {
             saved: self.views.saved.generation,
             status: self.status_key(tz),
             display: self.display_gen,
+            presence: if kind == ViewKind::People {
+                self.presence_gen
+            } else {
+                0
+            },
             unread: if kind == ViewKind::Unreads {
                 self.unread_group_ids()
             } else {
@@ -323,6 +337,10 @@ impl Model {
                 let v = self.scheduled_view(now, tz);
                 (v.status.clone(), ViewBody::Scheduled(v))
             }
+            ViewKind::People => {
+                let (status, v) = self.people_view();
+                (status, ViewBody::People(v))
+            }
             ViewKind::Home => (ViewStatus::Loading, ViewBody::None),
         };
         ViewData { kind, state, body }
@@ -349,6 +367,7 @@ impl Model {
         RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
+            groups: self.groups_gen,
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
@@ -364,6 +383,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -402,6 +422,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -448,6 +469,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

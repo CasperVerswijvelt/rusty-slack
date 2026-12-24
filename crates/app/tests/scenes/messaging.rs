@@ -171,6 +171,24 @@ pub fn broadcast_confirm(rt: &mut Runtime<State>) {
     press(rt, Key::Enter);
 }
 
+/// Enter on a mention of Barbara, who is not in the channel.
+pub fn absent_confirm(rt: &mut Runtime<State>) {
+    // #general holds a demo draft.
+    rt.click("CDEMORND");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    for key in [Key::Text("@barbara".into()), Key::Enter] {
+        press(rt, key);
+    }
+    press(rt, Key::Text("can you look at the build?".into()));
+    let id = rt.state.view_state().selected.clone().expect("a channel");
+    wait(rt, "the member list", move |s| {
+        s.view_state().absent_ask(&id, &s.composer_doc()).is_some()
+    });
+    press(rt, Key::Enter);
+}
+
 fn press(rt: &mut Runtime<State>, key: Key) {
     rt.key(KeyEvent {
         key,

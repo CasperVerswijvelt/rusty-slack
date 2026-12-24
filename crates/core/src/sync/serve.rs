@@ -7,10 +7,10 @@ use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
-    ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs, dnd,
-    files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile, read_marks,
-    recording, scheduled, sections, share, side_choices, sidebar_filter, slash, status, unfurl,
-    uploads, views,
+    absent, ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs,
+    dnd, files, gifs, groups, interact, later, link_open, notify, options, outgoing, people, pins,
+    profile, profile_full, read_marks, recording, scheduled, sections, share, side_choices,
+    sidebar_filter, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -102,7 +102,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::SubmitDialog { .. }
             | Command::CloseDialog { .. } => dialogs::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
+            Command::OpenFullProfile { .. }
+            | Command::CloseFullProfile
+            | Command::SaveProfile(_) => profile_full::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
+            Command::OpenGroup { .. } | Command::CloseGroup | Command::MoreGroupMembers => {
+                groups::handle(&ctx, cmd)
+            }
+            Command::SetPeopleQuery { .. } | Command::SetPeopleTab(_) => people::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
             Command::OpenDetails { .. }
             | Command::CloseDetails
@@ -114,6 +121,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::Invite { .. }
             | Command::Remove { .. }
             | Command::Archive { .. } => details::handle(&ctx, cmd),
+            Command::CheckMembers { .. } | Command::InviteAbsent { .. } => {
+                absent::handle(&ctx, cmd)
+            }
             Command::SetChannelLevel { .. }
             | Command::SetMuted { .. }
             | Command::Unmute { .. }

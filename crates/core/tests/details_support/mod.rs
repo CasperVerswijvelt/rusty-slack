@@ -8,7 +8,7 @@
 use slack_api::{
     AuthTest, ChannelInfo, ChannelsPage, Conversation, ConversationCounts, ConversationInfo,
     ConversationKind as ConvKind, ConversationNote, Counts, EdgeFilter, Event, GatewayEvent,
-    HistoryPage, Message, Team, ThreadCounts, User, UserBoot,
+    HistoryPage, Message, Team, ThreadCounts, User, UserBoot, UserGroup,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -48,14 +48,33 @@ pub struct Shared {
     pub writes: Mutex<Vec<String>>,
     /// The error code every write answers with.
     pub write_error: Mutex<Option<&'static str>>,
+    /// An invite naming one of these people fails as a whole, with their code.
+    pub invite_errors: Mutex<Vec<(&'static str, &'static str)>>,
     /// Writes wait for `release` while set.
     pub hold: AtomicBool,
     pub release: Notify,
     /// You are a workspace admin.
     pub admin: AtomicBool,
     /// `conversations.info` waits for `release_info` while set.
+    /// `conversations.members` waits for `release_members` while set.
+    pub hold_members: AtomicBool,
+    pub release_members: Notify,
     pub hold_info: AtomicBool,
     pub release_info: Notify,
+    /// What `usergroups.list` answers.
+    pub groups: Mutex<Vec<UserGroup>>,
+    /// What `usergroups.users.list` answers; `None` fails.
+    pub group_members: Mutex<Option<Vec<String>>>,
+    pub group_member_calls: AtomicUsize,
+    /// What the edge people search answers; `None` fails.
+    pub found: Mutex<Option<Vec<User>>>,
+    /// The people searches as `<query>|<page>`.
+    pub people_queries: Mutex<Vec<String>>,
+    /// People searches wait for `release_people` while set.
+    pub hold_people: AtomicBool,
+    pub release_people: Notify,
+    /// `usergroups.list` fails while set.
+    pub fail_groups: AtomicBool,
 }
 
 pub fn user(id: &str) -> User {
@@ -66,6 +85,7 @@ pub fn user(id: &str) -> User {
         "U3" => ("Cy", "Cy Clark"),
         "U4" => ("Di", "Di Dunn"),
         "U5" => ("Ed", "Ed Ellis"),
+        "U6" => ("Flo", "Flo Field"),
         _ => ("", ""),
     };
     User {
@@ -74,6 +94,8 @@ pub fn user(id: &str) -> User {
         real_name: Some(real).filter(|s| !s.is_empty()).map(Into::into),
         display_name: Some(display).filter(|s| !s.is_empty()).map(Into::into),
         tz: (id == "U1").then_some("Asia/Tokyo".into()),
+        is_bot: id == "UB",
+        deleted: id == "UD",
         ..Default::default()
     }
 }
@@ -198,8 +220,42 @@ impl Fake {
 }
 
 impl AppSource for Fake {}
+impl PeopleSource for Fake {
+    async fn usergroup_users(&self, _: &str) -> slack_api::Result<Vec<String>> {
+        self.s.group_member_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.s.group_members.lock().unwrap().clone();
+        answer.ok_or_else(|| slack("internal_error"))
+    }
+}
 
 impl SlackSource for Fake {
+    async fn usergroups_list(&self, _: bool) -> slack_api::Result<Vec<UserGroup>> {
+        if self.s.fail_groups.load(Ordering::SeqCst) {
+            return Err(slack("internal_error"));
+        }
+        Ok(self.s.groups.lock().unwrap().clone())
+    }
+    async fn search_people(
+        &self,
+        _: &str,
+        query: &str,
+        page: u32,
+    ) -> slack_api::Result<slack_api::PeoplePage> {
+        let call = format!("{query}|{page}");
+        self.s.people_queries.lock().unwrap().push(call);
+        // What the server knew when it was asked.
+        let found = self.s.found.lock().unwrap().clone();
+        if self.s.hold_people.load(Ordering::SeqCst) {
+            self.s.release_people.notified().await;
+        }
+        let people = found.ok_or_else(|| slack("internal_error"))?;
+        Ok(slack_api::PeoplePage {
+            people,
+            total: None,
+            page,
+            has_more: false,
+        })
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: ME.into(),
@@ -324,6 +380,9 @@ impl SlackSource for Fake {
         cursor: Option<&str>,
     ) -> slack_api::Result<(Vec<String>, Option<String>)> {
         self.s.member_calls.fetch_add(1, Ordering::SeqCst);
+        if self.s.hold_members.load(Ordering::SeqCst) {
+            self.s.release_members.notified().await;
+        }
         if let Some(code) = *self.s.members_error.lock().unwrap() {
             return Err(slack(code));
         }
@@ -334,7 +393,12 @@ impl SlackSource for Fake {
     }
     async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {
         self.write(format!("invite {channel} {}", users.join(",")))
-            .await
+            .await?;
+        let refused = self.s.invite_errors.lock().unwrap();
+        match refused.iter().find(|(id, _)| users.iter().any(|u| u == id)) {
+            Some((_, code)) => Err(slack(code)),
+            None => Ok(()),
+        }
     }
     async fn conversation_kick(&self, channel: &str, user: &str) -> slack_api::Result<()> {
         self.write(format!("kick {channel} {user}")).await
@@ -439,6 +503,10 @@ pub struct Run {
 impl Run {
     pub fn send(&self, cmd: Command) {
         self.core.send(cmd);
+    }
+
+    pub fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
     }
 
     pub fn event(&self, e: Event) {

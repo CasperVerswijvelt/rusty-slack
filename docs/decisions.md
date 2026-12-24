@@ -94,10 +94,16 @@
 - 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant, while they still have those names · it must not switch to another person with the same name
 - 2026-12-24 · The Cmd+/ shortcut list is a centred modal fed by the table that also decides the keys · it cannot go stale
 - 2026-12-24 · Cmd+Shift+\ reacts to the focused message, else the newest one in sight in the pane with the focus, never the hovered one · the keyboard does not depend on the pointer
-- 2026-12-24 · Cmd+Shift+E stays unbound until there is a People view · Slack's key for something the app lacks
+- 2026-12-24 · (superseded 2026-12-24 by the People view) Cmd+Shift+E stays unbound until there is a People view · Slack's key for something the app lacks
 - 2026-12-24 · Typed emoticons convert by default as in Slack, the switch saved on this computer; `8)`, `C:` and `D:` are left alone · they eat numbered points and drive letters
 - 2026-12-24 · The message layout, "Mark as read", emoji and animation choices are saved on this computer only, never written to Slack · their account prefs are unverified
 - 2026-12-24 · "Where I left off" reads an opened channel after a second in sight, wherever the list stands, up to the newest message known at the opening, and only once the rows up to it are loaded: a page that does not come marks nothing; the New line and bar stay · that is what its wording promises, and nothing is read that could not be seen
 - 2026-12-24 · "Leave unseen messages unread" marks only by what the user does: Esc, Mark as read, mark all, the Unreads view; never by opening, scrolling, focus or a reconnect · one function in core decides for every automatic mark
 - 2026-12-24 · "Mark as read" choices are about channels and direct messages; threads and Activity keep their own rule · the wording says "channel"
 - 2026-12-24 · Compact has no profile photos and no option for them · as Slack's help page describes it
+- 2026-12-24 · The full profile is an in-window dialog, not Slack's right pane, and the profile card stays the first step · it works from every view and leaves the thread pane alone
+- 2026-12-24 · Email, phone, pronouns and custom fields are held in memory only, never in SQLite · other people's contact data does not belong in a cache on disk
+- 2026-12-24 · Custom profile fields are not edited on real accounts, behind `PROFILE_FIELDS_AVAILABLE`; the demo edits them · Slack's docs do not say that a partial `fields` map leaves the others alone
+- 2026-12-24 · The People view searches the cached people plus the edge `users/search`, never `users.list` · `users.list` can log a session out
+- 2026-12-24 · The check for a mentioned person outside the channel uses member lists of up to 500 people and never holds a message back · a send must not wait on a load
+- 2026-12-24 · Cmd+Shift+E opens People (supersedes "stays unbound" above) · Slack's key, and the view now exists

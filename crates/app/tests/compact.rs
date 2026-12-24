@@ -586,3 +586,41 @@ fn a_toolbar_below_its_row_takes_the_pointer() {
     assert_eq!(shown(&ts), Some((bar, 1.0)));
     assert!(shown(&under).is_none_or(|(_, opacity)| opacity == 0.0));
 }
+
+/// Compact rows have no avatar: the name in front of the text opens the card.
+#[test]
+fn the_name_opens_the_profile_card_in_compact() {
+    let mut rt = compact();
+    let m = shown(&rt, true);
+    let id = m.author_id.clone().expect("a person");
+    assert!(info(&rt, &format!("author-avatar-{}", m.ts)).is_none());
+    rt.click(&slack_core::user_link(&id));
+    wait(&mut rt, "the card", |s| {
+        s.view_state()
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.user_id == id)
+    });
+    settle(&mut rt);
+    assert!(info(&rt, "profile-popover").is_some());
+}
+
+#[test]
+fn a_group_mention_in_a_compact_row_opens_the_group() {
+    let mut rt = compact();
+    let ts = shown(&rt, true).ts.clone();
+    rt.state.edit_view(|v| {
+        let m = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+        Arc::make_mut(m).spans = vec![Span::GroupMention {
+            id: "SDEMODSN".into(),
+            name: "design".into(),
+            is_self: false,
+            style: Default::default(),
+        }];
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(with_text(&rt, &ts, |t| t.ends_with(" @design")).is_some());
+    rt.click(&slack_core::group_link("SDEMODSN"));
+    wait(&mut rt, "the group", |s| s.view_state().group.is_some());
+}

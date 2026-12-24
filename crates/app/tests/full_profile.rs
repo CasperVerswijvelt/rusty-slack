@@ -1,0 +1,313 @@
+//! The full profile dialog and the ways into it. Headless, on demo data: Barbara (UDEMO6)
+//! posts in #announcements and has a direct message (DDEMO3).
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Command, FullProfileView, Loadable};
+use std::sync::Arc;
+use support::{count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, wait};
+
+const ANNOUNCEMENTS: &str = "CDEMOANN";
+const HELP_DESK: &str = "CDEMOHLP";
+const BARBARA: &str = "UDEMO6";
+const BARBARA_DM: &str = "DDEMO3";
+
+fn open(channel: &str) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.click(channel);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(channel)
+    });
+    settle(&mut rt);
+    rt
+}
+
+fn profile(rt: &Runtime<State>) -> &FullProfileView {
+    rt.state
+        .view_state()
+        .full_profile
+        .as_ref()
+        .expect("a full profile")
+}
+
+fn loaded(rt: &mut Runtime<State>) {
+    wait(rt, "the full profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
+    });
+    settle(rt);
+    assert!(has_key(rt, "full-profile-dialog"));
+}
+
+fn closed(rt: &mut Runtime<State>) {
+    wait(rt, "the profile to close", |s| {
+        s.view_state().full_profile.is_none()
+    });
+    settle(rt);
+    assert!(!has_key(rt, "full-profile-dialog"));
+}
+
+/// Barbara's profile card from the header avatar of her DM, then its button.
+fn open_from_dm() -> Runtime<State> {
+    let mut rt = open(BARBARA_DM);
+    rt.click("header-avatar-button");
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    rt
+}
+
+fn members(rt: &mut Runtime<State>) -> Vec<String> {
+    press(
+        rt,
+        Key::Command('i'),
+        Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    );
+    wait(rt, "the details", |s| s.view_state().details.is_some());
+    settle(rt);
+    rt.click("details-tab-members");
+    wait(rt, "the members", |s| {
+        let d = s.view_state().details.as_ref();
+        d.is_some_and(|d| matches!(&d.members, Loadable::Ready(r) if !r.is_empty()))
+    });
+    settle(rt);
+    match &rt.state.view_state().details.as_ref().unwrap().members {
+        Loadable::Ready(rows) => rows
+            .iter()
+            .filter(|r| !r.is_self)
+            .map(|r| r.user.clone())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn a_member_row_opens_the_profile_in_place_of_the_details() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let user = members(&mut rt).remove(0);
+    rt.click(&format!("member-{user}"));
+    loaded(&mut rt);
+    assert_eq!(profile(&rt).user_id, user);
+    assert!(rt.state.view_state().details.is_none());
+    assert!(!has_key(&rt, "details-modal"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+    // The focus is back in the message box the details were opened from.
+    assert!(focused_key(&rt).is_some_and(|k| k.contains("composer")));
+}
+
+#[test]
+fn the_dm_avatar_opens_the_card_and_message_closes_the_profile() {
+    let mut rt = open_from_dm();
+    assert_eq!(profile(&rt).user_id, BARBARA);
+    assert!(rt.state.view_state().profile.is_none());
+    rt.click("full-profile-message");
+    assert_eq!(
+        count(
+            &rt,
+            |c| matches!(c, Command::OpenDm { users } if users == &[BARBARA.to_string()])
+        ),
+        1
+    );
+    closed(&mut rt);
+    assert_eq!(rt.state.view_state().selected.as_deref(), Some(BARBARA_DM));
+}
+
+#[test]
+fn the_details_of_a_dm_open_the_profile() {
+    let mut rt = open(BARBARA_DM);
+    rt.click("header-name");
+    wait(&mut rt, "the details", |s| s.view_state().details.is_some());
+    settle(&mut rt);
+    rt.click("details-full-profile");
+    loaded(&mut rt);
+    assert!(rt.state.view_state().details.is_none());
+}
+
+#[test]
+fn a_group_member_opens_the_profile_after_the_group_closes() {
+    let mut rt = open(HELP_DESK);
+    rt.state.edit_view(|v| {
+        let m = v.messages.last_mut().expect("a message");
+        Arc::make_mut(m).spans = vec![slack_core::Span::GroupMention {
+            id: "SDEMODSN".into(),
+            name: "design".into(),
+            is_self: false,
+            style: Default::default(),
+        }];
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt.click(&slack_core::group_link("SDEMODSN"));
+    wait(&mut rt, "the members", |s| {
+        let g = s.view_state().group.as_ref();
+        g.is_some_and(|g| matches!(&g.members, Loadable::Ready(r) if !r.is_empty()))
+    });
+    settle(&mut rt);
+    let user = match &rt.state.view_state().group.as_ref().unwrap().members {
+        Loadable::Ready(rows) => rows[0].user.clone(),
+        _ => unreachable!(),
+    };
+    rt.click(&format!("member-{user}"));
+    wait(&mut rt, "the full profile", |s| {
+        s.view_state().full_profile.is_some()
+    });
+    settle(&mut rt);
+    assert!(rt.state.view_state().group.is_none());
+    assert_eq!(profile(&rt).user_id, user);
+}
+
+#[test]
+fn copies_put_the_right_text_on_the_clipboard() {
+    let mut rt = open_from_dm();
+    let p = profile(&rt).clone();
+    let email = p.contact.email.expect("an email");
+    let phone = p.contact.phone.expect("a phone");
+    let copied = |rt: &mut Runtime<State>, key: &str| {
+        rt.click(key);
+        settle(rt);
+        rt.take_copy_request()
+            .as_deref()
+            .expect("copied")
+            .to_string()
+    };
+    assert_eq!(copied(&mut rt, "full-profile-copy-email"), email);
+    assert_eq!(copied(&mut rt, "full-profile-copy-phone"), phone);
+    rt.click("full-profile-more");
+    assert_eq!(copied(&mut rt, "full-profile-copy-name"), p.name);
+    rt.click("full-profile-more");
+    assert_eq!(copied(&mut rt, "full-profile-copy-id"), BARBARA);
+    for toast in [
+        "Email address copied",
+        "Phone number copied",
+        "Name copied",
+        "Member ID copied",
+    ] {
+        assert_eq!(
+            count(
+                &rt,
+                |c| matches!(c, Command::ShowToast { text } if text == toast)
+            ),
+            1
+        );
+    }
+}
+
+#[test]
+fn links_open_the_browser_and_people_open_their_profile() {
+    let mut rt = open_from_dm();
+    let p = profile(&rt).clone();
+    let link = p.fields.iter().find(|f| f.link.is_some()).expect("a link");
+    let key = format!("full-profile-link-{}", link.id);
+    rt.update(|_, tx| tx.scroll_into_view(key.clone()));
+    settle(&mut rt);
+    rt.click(&key);
+    assert_eq!(rt.take_url_requests(), [link.link.clone().unwrap()]);
+    let person = p
+        .fields
+        .iter()
+        .find_map(|f| f.people.first())
+        .expect("a person")
+        .user
+        .clone();
+    rt.update(|_, tx| tx.scroll_into_view(format!("member-{person}")));
+    settle(&mut rt);
+    rt.click(&format!("member-{person}"));
+    wait(&mut rt, "their profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.user_id == person)
+    });
+}
+
+#[test]
+fn a_failed_load_offers_to_try_again() {
+    let mut rt = open_from_dm();
+    rt.state.edit_view(|v| {
+        let p = v.full_profile.as_mut().expect("a full profile");
+        p.load = Loadable::Failed("Couldn't load the profile.".into());
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(has_text(&rt, "Couldn't load the profile."));
+    let opens = |rt: &Runtime<State>| {
+        count(
+            rt,
+            |c| matches!(c, Command::OpenFullProfile { user_id } if user_id == BARBARA),
+        )
+    };
+    let before = opens(&rt);
+    rt.click("full-profile-retry");
+    assert_eq!(opens(&rt), before + 1);
+}
+
+#[test]
+fn a_deactivated_person_cannot_be_messaged() {
+    let mut rt = open_from_dm();
+    rt.state.edit_view(|v| {
+        let p = v.full_profile.as_mut().expect("a full profile");
+        p.deleted = true;
+        p.dm_available = false;
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt.click("full-profile-message");
+    assert_eq!(count(&rt, |c| matches!(c, Command::OpenDm { .. })), 0);
+}
+
+#[test]
+fn tab_stays_in_the_dialog_and_escape_closes_it() {
+    let mut rt = open_from_dm();
+    for _ in 0..12 {
+        press(&mut rt, Key::Tab, Mods::NONE);
+        let key = focused_key(&rt).expect("a focus");
+        assert!(
+            key.starts_with("full-profile") || key.starts_with("member-"),
+            "{key}"
+        );
+    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+}
+
+#[test]
+fn set_a_status_on_yourself_opens_the_status_dialog() {
+    let mut rt = open(ANNOUNCEMENTS);
+    members(&mut rt);
+    let me = match &rt.state.view_state().details.as_ref().unwrap().members {
+        Loadable::Ready(rows) => rows.iter().find(|r| r.is_self).map(|r| r.user.clone()),
+        _ => None,
+    };
+    rt.click(&format!("member-{}", me.expect("you")));
+    loaded(&mut rt);
+    assert!(!has_key(&rt, "full-profile-message"));
+    rt.click("full-profile-set-status");
+    closed(&mut rt);
+    assert!(has_key(&rt, "status-modal"));
+}
+
+#[test]
+fn a_switch_of_workspace_closes_the_profile() {
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    wait(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    rt.click(BARBARA_DM);
+    wait(&mut rt, "the dm", |s| {
+        s.view_state().selected.as_deref() == Some(BARBARA_DM)
+    });
+    settle(&mut rt);
+    rt.click("header-avatar-button");
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    rt.state.notification_clicked_in("TDEMO2", "", None);
+    assert_eq!(count(&rt, |c| matches!(c, Command::CloseFullProfile)), 1);
+}

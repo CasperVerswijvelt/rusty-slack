@@ -83,6 +83,16 @@ impl State {
         }
         self.tell_seen(None);
         self.stop_clip();
+        // The old workspace's full profile does not wait for the way back.
+        if self.view.full_profile.is_some() {
+            self.full_profile_back = None;
+            self.command(Command::CloseFullProfile);
+        }
+        if self.view.group.is_some() {
+            self.command(Command::CloseGroup);
+        }
+        // As on leaving the channel: nothing waits to be sent on the way back.
+        self.confirm_absent = None;
         // Menus and pickers are the old workspace's: they do not wait for the way back.
         self.drop_app_popups();
         self.menu = None;
@@ -267,7 +277,6 @@ impl State {
             presence: self.view.self_presence,
             paused: self.view.dnd_badge,
             name: self.view.self_name.clone(),
-            opened_profile: self.profile_anchor.as_deref() == Some(rail::SELF_KEY),
         }
     }
 

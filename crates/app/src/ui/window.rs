@@ -115,7 +115,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         tx.instant();
     }
     let record_moved = s.record_poll(clock, tx);
-    super::day_jump::poll(s, clock, tx) || clip_moved || refit || record_moved
+    let invited = s.absent_poll(tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved || refit || record_moved || invited
 }
 
 impl State {
@@ -321,11 +322,13 @@ fn main_window(
         );
     root(
         window,
-        status_modal::view(s, t)
+        profile::full_view(s, t)
             .into_iter()
+            .chain(status_modal::view(s, t))
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(details::view(s, t, window_h))
+            .chain(group::view(s, t))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(day_jump::calendar(s, t, dark))
@@ -341,6 +344,7 @@ fn main_window(
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
             .chain(broadcast_confirm::view(s, t))
+            .chain(absent_confirm::view(s, t))
             .chain(mark_all_confirm::view(s, t))
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))

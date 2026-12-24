@@ -212,6 +212,8 @@ pub(crate) struct Model {
     pub pending_edits: crate::pending_edits::PendingEdits,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
+    /// The open full profile and the profiles read this run.
+    pub full_profile: crate::profile::full::State,
     /// Conversation facts and the open details modal (T8).
     pub details: crate::details::Details,
     /// You are a workspace admin or owner.
@@ -232,6 +234,9 @@ pub(crate) struct Model {
     /// change; empty until loaded.
     pub groups: Vec<slack_api::UserGroup>,
     pub groups_gen: u64,
+    /// The open group dialog, and how many were opened.
+    pub group: Option<crate::groups::OpenGroup>,
+    pub group_seq: u64,
     /// The `preferred_skin_tone` pref as a tone from 2 to 6.
     pub skin_tone: Option<u8>,
     /// The id edge API paths are scoped by, from `client.userBoot`; `None` until the first sync.
@@ -569,6 +574,7 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
 pub(crate) struct Names<'a> {
     users: &'a Users,
     convs: &'a [ConversationRecord],
+    groups: &'a [slack_api::UserGroup],
     channels: HashMap<&'a str, &'a str>,
     emoji: &'a CustomEmoji,
     me: Option<&'a str>,
@@ -596,6 +602,7 @@ impl Model {
         Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -616,6 +623,7 @@ impl<'a> Names<'a> {
     pub fn new(
         users: &'a Users,
         convs: &'a [ConversationRecord],
+        groups: &'a [slack_api::UserGroup],
         emoji: &'a CustomEmoji,
         me: Option<&'a str>,
         display: Display,
@@ -628,6 +636,7 @@ impl<'a> Names<'a> {
         Self {
             users,
             convs,
+            groups,
             channels,
             emoji,
             me,
@@ -651,6 +660,14 @@ impl<'a> Names<'a> {
 impl NameLookup for Names<'_> {
     fn clock(&self) -> HourClock {
         self.display.clock
+    }
+    fn group(&self, id: &str) -> Option<(String, bool)> {
+        let g = self
+            .groups
+            .iter()
+            .find(|g| g.id == id && !g.handle.is_empty())?;
+        let mine = self.me.is_some_and(|me| g.users.iter().any(|u| u == me));
+        Some((g.handle.clone(), mine))
     }
     fn me(&self) -> Option<&str> {
         self.me

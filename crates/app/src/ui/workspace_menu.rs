@@ -243,11 +243,11 @@ fn sign_in_again(s: &mut State, _: &mut Tx) {
     s.add_workspace();
 }
 
-/// Your own profile, beside the avatar, as a press on your name opens it.
-fn own_profile(s: &mut State, _: &mut Tx) {
+/// Your own full profile.
+fn own_profile(s: &mut State, tx: &mut Tx) {
     close(s);
     if let Some(id) = s.view_state().self_id.clone() {
-        s.open_profile(&id, SELF_KEY.into());
+        s.open_full_profile(&id, tx);
     }
 }
 

@@ -303,6 +303,26 @@ fn build<'a>(
                     press(&mut cur, start, slack_core::user_link(id), t);
                 }
             }
+            // A group you are in reads as a mention of you.
+            Span::GroupMention {
+                id,
+                name,
+                is_self,
+                style,
+            } => {
+                let bg = if flash {
+                    t.mention_flash
+                } else if *is_self && !in_search {
+                    t.highlight_yellow
+                } else {
+                    t.mention_tint
+                };
+                let start = cur.text.len();
+                mention(&mut cur, format!("@{name}"), *style, bg, t);
+                if mentions {
+                    press(&mut cur, start, slack_core::group_link(id), t);
+                }
+            }
             Span::Broadcast { name, style } => {
                 let bg = if flash {
                     t.mention_flash

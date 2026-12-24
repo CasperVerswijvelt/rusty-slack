@@ -126,6 +126,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             crate::sync::read_presence(ctx);
             tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
             crate::sync::reread_on_connect(ctx);
+            ctx.model.lock().unwrap().details.stale_members();
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);
             tokio::spawn(catch_up(ctx.clone(), link));
@@ -361,7 +362,12 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         }
         Event::UserChange(user)
         | Event::UserStatusChanged(user)
-        | Event::UserProfileChanged(user) => on_user_change(ctx, user),
+        | Event::UserProfileChanged(user) => {
+            let id = user.id.clone();
+            let changed = on_user_change(ctx, user);
+            crate::sync::full_profile_changed(ctx, &id);
+            changed
+        }
         Event::ThreadSubscription {
             channel,
             thread_ts,

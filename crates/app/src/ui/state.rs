@@ -95,10 +95,13 @@ pub struct WsUi {
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
+    pub(super) confirm_absent: Option<super::absent_confirm::PendingAbsent>,
+    /// The number of the last invite it asked for.
+    pub(super) absent_requests: u64,
+    /// What a confirm is sending right now, and the questions answered for it.
+    pub(super) answered: Option<super::absent_confirm::Answered>,
     /// The mark all read confirm is open: what gets the focus back.
     pub(super) confirm_mark_all: Option<super::edit_flow::Return>,
-    /// The document the broadcast confirm is sending right now.
-    pub(super) broadcast_ok: Option<slack_core::Doc>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
@@ -208,6 +211,12 @@ pub struct WsUi {
     pub(super) details_confirm_for: Option<String>,
     /// The field the details were opened from.
     pub(super) details_back: Return,
+    /// Where the focus goes when the full profile closes.
+    pub(super) full_profile_back: Option<Return>,
+    /// The full profile's edit form, while open or saving.
+    pub(super) profile_edit: Option<profile::ProfileEditUi>,
+    /// The form closed: "Edit profile" takes the focus as it comes back.
+    pub(super) profile_edit_refocus: bool,
     /// The details were closed here and core still shows them.
     pub(super) details_closing: bool,
     /// Leave was chosen outside the details modal for this private channel: its confirm is asked
@@ -217,6 +226,8 @@ pub struct WsUi {
     pub(super) rename_wait: Option<String>,
     /// The Members tab's search field.
     pub(super) member_search: TextEdit,
+    /// The People view's find field and highlight.
+    pub(super) people: super::views::PeopleUi,
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
@@ -261,8 +272,10 @@ impl WsUi {
             confirm_scheduled: None,
             confirm_use: None,
             confirm_broadcast: None,
+            confirm_absent: None,
+            absent_requests: 0,
+            answered: None,
             confirm_mark_all: None,
-            broadcast_ok: None,
             app_picker: Default::default(),
             control_popover: None,
             app_dialog: Default::default(),
@@ -321,10 +334,14 @@ impl WsUi {
             details_confirm: None,
             details_confirm_for: None,
             details_back: Return::Composer(Pane::Channel),
+            full_profile_back: None,
+            profile_edit: None,
+            profile_edit_refocus: false,
             details_closing: false,
             leave_pending: None,
             rename_wait: None,
             member_search: TextEdit::default(),
+            people: Default::default(),
             add_people: None,
             bookmark_wait: None,
             bookmark_bar: bookmarks::Measured::default(),
@@ -349,6 +366,8 @@ pub struct State {
     pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
     pub(super) recent_open: bool,
+    /// Words from a hidden workspace's view, toasted in the one on screen.
+    pub(super) late_toasts: Vec<String>,
     /// The team the sign-out confirm asks about.
     pub(super) confirm_sign_out: Option<String>,
     /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
@@ -567,6 +586,7 @@ impl State {
             rail_menu: None,
             shortcut_list: None,
             recent_open: false,
+            late_toasts: Vec::new(),
             confirm_sign_out: None,
             hold: Default::default(),
             side_hold: Default::default(),

@@ -16,8 +16,20 @@ impl State {
         self.taking_hidden = hidden;
         self.at(i, |s| s.take_view(view));
         self.taking_hidden = false;
+        for text in std::mem::take(&mut self.late_toasts) {
+            self.command(Command::ShowToast { text });
+        }
         if let Some(p) = prefs {
             self.prefs = p;
+        }
+    }
+
+    /// Toasts `text`, on screen also when the view taken is a hidden workspace's.
+    pub(super) fn toast_on_screen(&mut self, text: String) {
+        if self.taking_hidden {
+            self.late_toasts.push(text);
+        } else {
+            self.command(Command::ShowToast { text });
         }
     }
 
@@ -52,6 +64,7 @@ impl State {
             self.ac.clear();
             self.confirm_delete = None;
             self.confirm_broadcast = None;
+            self.confirm_absent = None;
             self.confirm_mark_all = None;
             self.pins_open = None;
             self.close_profile_from(false);
@@ -112,6 +125,8 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.track_full_profile();
+        self.check_shown_boxes(&before);
         self.layout_swapped();
         self.report_read();
         self.load_older_if_needed();
@@ -161,6 +176,7 @@ impl State {
                 self.composer_with(&p.id, next).focused = true;
             }
         }
+        self.drop_stale_absent(next);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
             .msg_focus
@@ -376,6 +392,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         let gifs_id = self.gif_list_id();
+        let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
         let fold_seq = self.folds.seq();
@@ -399,7 +416,10 @@ impl State {
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
         let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
-        // So does the body of an app control's menu.
+        // So do the body of the group and profile dialogs and of an app control's menu.
+        let dialog_swapped = (list_swap(bodies.0, self.group_list_id())
+            || list_swap(bodies.1, self.full_profile_body_id()))
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
@@ -448,6 +468,7 @@ impl State {
             || self.status_ended(&before_view)
             || list_swapped
             || menu_swapped
+            || dialog_swapped
             || dialog_moved
             || gifs_swapped
             || saved.is_some()

@@ -31,6 +31,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -40,6 +41,7 @@ impl Model {
         let key = || RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
+            groups: self.groups_gen,
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
@@ -204,7 +206,8 @@ impl Model {
                 presence: &self.presence,
                 channels: &self.channels,
                 channel_names: self.channel_names.1,
-                emoji: self.emoji_gen,
+                // Both only grow, so the sum changes with either.
+                emoji: self.emoji_gen + self.groups_gen,
                 presence_gen: self.presence_gen,
                 status: status_key,
                 display_gen: self.display_gen,
@@ -265,6 +268,7 @@ impl Model {
             let audience = crate::send_check::Audience {
                 name: c.name.clone(),
                 members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+                roster: self.roster(&c.id),
             };
             (c.id.clone(), audience)
         })
@@ -276,6 +280,7 @@ impl Model {
             .to_string();
         ViewState {
             audiences,
+            absent_invite: self.details.invite.clone(),
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),
@@ -312,6 +317,11 @@ impl Model {
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),
+            selected_peer: self
+                .selected
+                .as_deref()
+                .and_then(|id| peers.get(id))
+                .map(|p| p.to_string()),
             selected_presence: self
                 .selected
                 .as_deref()
@@ -365,6 +375,9 @@ impl Model {
             }),
             status_dialog: self.status_dialog(tz),
             profile: self.profile_view(self_tz),
+            full_profile: self.full_profile_view(self_tz),
+            profile_saved: self.full_profile.saved.clone(),
+            group: self.group_view(),
             pins,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),

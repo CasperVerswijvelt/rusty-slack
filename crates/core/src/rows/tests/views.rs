@@ -186,6 +186,7 @@ fn cached_view_rows_match_full_rebuild() {
         let names = Names::new(
             &m.users,
             &m.convs,
+            &m.groups,
             &m.emoji,
             m.self_id.as_deref(),
             Default::default(),

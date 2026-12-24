@@ -178,7 +178,9 @@ pub(crate) fn plain(text: &str, names: &Names) -> String {
             }
             Span::UserMention { name, .. } => out.push_str(&format!("@{name}")),
             Span::ChannelMention { name, .. } => out.push_str(&format!("#{name}")),
-            Span::Broadcast { name, .. } => out.push_str(&format!("@{name}")),
+            Span::Broadcast { name, .. } | Span::GroupMention { name, .. } => {
+                out.push_str(&format!("@{name}"))
+            }
             Span::Emoji(e) => out.push_str(&emoji_text(e)),
         }
     }
@@ -275,7 +277,7 @@ mod tests {
         users.insert("U2".into(), user("U2", "Bob"));
         let emoji = CustomEmoji::default();
         let convs = [conv.clone()];
-        let names = Names::new(&users, &convs, &emoji, None, Default::default());
+        let names = Names::new(&users, &convs, &[], &emoji, None, Default::default());
         should_notify(
             msg,
             &NotifyCtx {
@@ -329,7 +331,7 @@ mod tests {
             ..Display::default()
         };
         for (display, title) in [(Display::default(), "ann"), (full, "Ann Archer")] {
-            let names = Names::new(&users, &convs, &emoji, None, display);
+            let names = Names::new(&users, &convs, &[], &emoji, None, display);
             let n = should_notify(
                 &msg("D1", "U1", "hi"),
                 &NotifyCtx {

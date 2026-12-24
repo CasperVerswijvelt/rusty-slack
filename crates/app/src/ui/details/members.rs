@@ -98,7 +98,10 @@ pub(super) fn body(s: &State, d: &DetailsView, t: &Theme) -> El {
             &format!("No one matches \u{201c}{}\u{201d}.", d.member_query),
             t,
         )),
-        Loadable::Ready(rows) => out.children(rows.iter().map(|r| member(s, r, t))),
+        Loadable::Ready(rows) => out.children(
+            rows.iter()
+                .map(|r| person(s, r, t, State::open_full_profile)),
+        ),
     }
 }
 
@@ -163,7 +166,23 @@ fn add_row(t: &Theme) -> El {
     )
 }
 
-fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
+/// A person in a dialog: a press does `open` with their id.
+pub(in crate::ui) fn person(
+    s: &State,
+    m: &MemberRow,
+    t: &Theme,
+    open: fn(&mut State, &str, &mut Tx),
+) -> El {
+    let user = m.user.clone();
+    clickable(
+        member(s, m, t).role("button").label(m.name.clone()),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| open(s, &user, tx)),
+    )
+}
+
+/// A person: picture, presence and names.
+pub(in crate::ui) fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
     let tile = avatar::tile(
         s,
         m.avatar.as_ref(),

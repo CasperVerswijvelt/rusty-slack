@@ -1,5 +1,6 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
+mod absent_confirm;
 mod add_people;
 mod animations;
 mod app_dialog;
@@ -40,6 +41,7 @@ mod format_strip;
 mod forward;
 mod geometry;
 mod gif_picker;
+mod group;
 mod icon_shapes;
 mod icons;
 mod jump;

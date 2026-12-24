@@ -214,6 +214,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         ViewKind::Threads => ("threads", &icons::THREADS_16),
         ViewKind::Later(_) => ("later", &icons::BOOKMARK_16),
         ViewKind::Scheduled => ("scheduled", &icons::CLOCK_16),
+        ViewKind::People => ("people", &icons::PEOPLE_16),
         _ => ("view", &icons::HOME_16),
     };
     // Bold with unread, white on the selection fill while its view is open.
@@ -267,7 +268,14 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
-    let item = clickable(line, hover, Some(move |s: &mut State| s.open_view(kind)));
+    let item = clickable(
+        line,
+        hover,
+        Some(move |s: &mut State, tx: &mut Tx| match kind {
+            ViewKind::People => s.open_people(tx),
+            _ => s.open_view(kind),
+        }),
+    );
     // F6 enters the sidebar on the selected row.
     if selected {
         item.landmark_entry()

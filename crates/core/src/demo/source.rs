@@ -28,6 +28,7 @@ pub(crate) struct DemoSource {
     pub(super) scheduled: super::scheduled::DemoScheduled,
     pub(super) notify: super::notify::DemoNotify,
     pub(super) dialogs: super::dialogs::DemoDialogs,
+    pub(super) people: super::people::DemoPeople,
     /// You set yourself as away.
     pub(super) away: AtomicBool,
 }
@@ -100,6 +101,7 @@ impl DemoSource {
             scheduled: super::scheduled::DemoScheduled::new(data),
             notify: super::notify::DemoNotify::new(data.profile),
             dialogs: Default::default(),
+            people: Default::default(),
             away: Default::default(),
         };
         src.pin_state.mark(&src);

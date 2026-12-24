@@ -374,6 +374,22 @@ pub enum Command {
         user_id: String,
     },
     CloseProfile,
+    /// Opens the full profile of `user_id` ([`ViewState::full_profile`]), closing the popover
+    /// and the details; again for the same person it tries a failed load once more. Rules:
+    /// `sync/profile_full.rs`.
+    OpenFullProfile {
+        user_id: String,
+    },
+    CloseFullProfile,
+    /// Saves your own profile's changed fields; ignored while a save runs.
+    SaveProfile(crate::ProfileEdit),
+    /// Opens the dialog of user group `id` ([`ViewState::group`]). Rules: `sync/groups.rs`.
+    OpenGroup {
+        id: String,
+    },
+    CloseGroup,
+    /// Looks up the next members of the open group.
+    MoreGroupMembers,
     /// Pins message `ts` of `channel`, or unpins it when it is pinned there: the row and the
     /// list change at once, then Slack; a refusal puts it back with a toast. A toast says
     /// "Pinned to #channel" or "Unpinned from #channel" ("this conversation" in a DM). Only a
@@ -398,6 +414,11 @@ pub enum Command {
     DownloadViewFile {
         id: String,
     },
+    /// The People view's find text; known matches show at once, Slack's once typing rests.
+    SetPeopleQuery {
+        query: String,
+    },
+    SetPeopleTab(crate::PeopleTab),
     /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
     /// channels load once per run; [`ViewState::browser`] filters them here.
     BrowseChannels {
@@ -460,6 +481,20 @@ pub enum Command {
     Invite {
         conversation: String,
         users: Vec<String>,
+    },
+    /// `people` are mentioned in `conversation`'s box: reads them from the cache, and the
+    /// channel's member list when its count is known and at most 500 and the list is missing
+    /// or older than 5 minutes.
+    CheckMembers {
+        conversation: String,
+        people: Vec<String>,
+    },
+    /// The question's "Invite and send": [`ViewState::absent_invite`] carries `request` and how
+    /// it went.
+    InviteAbsent {
+        conversation: String,
+        users: Vec<String>,
+        request: u64,
     },
     /// Removes `user` from the channel: gone from the list at once, back with a toast when
     /// Slack refuses. Never yourself (use [`Command::Leave`]).

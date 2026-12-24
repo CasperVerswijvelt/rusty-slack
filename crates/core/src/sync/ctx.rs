@@ -169,6 +169,7 @@ impl<S> Ctx<S> {
         // `None` in memory (demo, a cache file that could not be opened).
         shared.unsaved.set_path(store.path());
         model.uses.on = source.app_actions();
+        model.full_profile.fields_editable = source.fields_editable();
         let ctx = Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),
@@ -235,6 +236,7 @@ impl<S> Ctx<S> {
             let mut m = self.model.lock().unwrap();
             m.connecting_banner = false;
             m.link_gen += 1;
+            m.full_profile = Default::default();
         }
         self.publish();
     }
@@ -280,6 +282,7 @@ impl<S> Ctx<S> {
                 e => Status::Error(user_message(&e)),
             };
             if matches!(m.status, Status::SignedOut { .. }) {
+                m.full_profile = Default::default();
                 self.stop.send_replace(true);
                 m.connecting_banner = false;
                 m.link_gen += 1;

@@ -8,6 +8,7 @@ mod activity;
 mod dms;
 pub(super) mod files;
 mod later;
+mod people;
 mod scheduled;
 mod side;
 mod side_controls;
@@ -15,6 +16,7 @@ mod side_hold;
 mod threads;
 mod unreads;
 
+pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
@@ -87,6 +89,10 @@ impl State {
             self.side_ui.asked = None;
         }
         let kind = |v: &slack_core::ViewState| v.view.as_ref().map(|d| d.kind);
+        let other_team = next.team_id != self.view.team_id;
+        if kind(next) == Some(ViewKind::People) && (other_team || kind(&self.view) != kind(next)) {
+            self.people_appeared(next);
+        }
         if kind(next) == kind(&self.view) {
             return;
         }
@@ -107,7 +113,9 @@ impl State {
     /// focused. Esc never marks a hidden conversation read; beside a side list Esc is the
     /// conversation's. False: not ours.
     pub(super) fn view_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let typing = self.search.field.focused || self.dm_query.focused;
+        let typing = self.search.field.focused
+            || self.dm_query.focused
+            || (self.view_kind() == Some(ViewKind::People) && self.people.field.focused);
         if ev.mods != Mods::NONE || self.overlay_open() || typing {
             return false;
         }
@@ -163,6 +171,19 @@ impl State {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }
             (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(),
+            (Key::Up | Key::Down, ViewKind::People) => {
+                self.people_move(ev.key == Key::Down, tx);
+                true
+            }
+            // A control the keyboard is on takes Enter itself.
+            (Key::Enter, ViewKind::People) if !(tx.focus_visible() && tx.focused().is_some()) => {
+                self.people_enter(tx);
+                true
+            }
+            (Key::Escape, ViewKind::People) => {
+                self.people_clear(tx);
+                true
+            }
             (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(),
             (Key::Escape, ViewKind::Unreads) => {
                 self.mark_focused_group(&data);
@@ -221,6 +242,7 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
         ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::People => "People",
         ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
     })
 }
@@ -239,6 +261,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", None, files::body(data, t)),
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
+        ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
         _ => return None,
     };
     let heading = text(title)
@@ -260,6 +283,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .fill(t.pane_bg)
         .child(title_row)
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
+        .children(data.people().map(|p| people::head(s, p, t)))
         .child(
             switcher::fade_through(id, body)
                 .w_full()

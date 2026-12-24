@@ -330,6 +330,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         W::BrowseChannels => unless_modal(s, |s| s.open_browser(tx)),
+        W::People => unless_modal(s, |s| s.open_people(tx)),
         W::Unreads => unless_modal(s, |s| s.open_view(ViewKind::Unreads)),
         W::Threads => unless_modal(s, |s| s.open_view(ViewKind::Threads)),
         W::Dms => unless_modal(s, |s| s.open_view(ViewKind::Dms)),

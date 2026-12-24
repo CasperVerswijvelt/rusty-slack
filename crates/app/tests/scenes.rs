@@ -29,6 +29,8 @@ mod messaging;
 mod new_message;
 #[path = "scenes/notify.rs"]
 mod notify;
+#[path = "scenes/people.rs"]
+mod people;
 #[path = "scenes/pictures.rs"]
 mod pictures;
 #[path = "scenes/pins.rs"]
@@ -50,6 +52,9 @@ mod support;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("people", people::everyone),
+    ("people-search", people::search),
+    ("people-groups", people::groups),
     ("composer-empty", |_| {}),
     ("compact-thread", compact::thread),
     ("compact-narrow", compact::narrow),
@@ -83,6 +88,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("inline-edit", inline_edit),
     ("delete-confirm", delete_confirm),
     ("broadcast-confirm", broadcast_confirm),
+    ("absent-confirm", absent_confirm),
     ("workspace-menu", workspace_menu),
     ("sign-out-confirm", sign_out_confirm),
     ("rail-unread", rail_unread),
@@ -189,6 +195,14 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message-chips", new_message::new_message_chips),
     ("new-message-files", new_message::new_message_files),
     ("profile", profile::profile),
+    ("group-dialog", profile::group),
+    ("full-profile", profile::full_profile),
+    ("full-profile-end", profile::full_profile_end),
+    ("full-profile-narrow", profile::full_profile),
+    ("full-profile-edit", profile::full_profile_edit),
+    ("full-profile-edit-error", profile::full_profile_edit_error),
+    ("full-profile-edit-narrow", profile::full_profile_edit),
+    ("full-profile-edit-end", profile::full_profile_edit_end),
     ("status-modal", profile::status),
     ("status-custom", profile::status_custom),
     ("status-calendar", profile::status_calendar),
@@ -260,6 +274,9 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "people",
+    "people-search",
+    "people-groups",
     "picture-viewer",
     "compact-thread",
     "compact-narrow",
@@ -286,6 +303,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "more-menu",
     "delete-confirm",
     "broadcast-confirm",
+    "absent-confirm",
     "workspace-menu",
     "sign-out-confirm",
     "rail-unread",
@@ -387,6 +405,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "new-message",
     "new-message-chips",
     "profile",
+    "group-dialog",
+    "full-profile",
+    "full-profile-end",
+    "full-profile-narrow",
+    "full-profile-edit",
+    "full-profile-edit-error",
+    "full-profile-edit-narrow",
+    "full-profile-edit-end",
     "status-modal",
     "status-custom",
     "status-calendar",
@@ -434,7 +460,10 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     // The smallest window: 732x540 at 150%.
     let size = if name.starts_with("status-low") || name == "profile-menu-small" {
         (488.0, 360.0)
-    } else if name == "status-narrow-sidebar" {
+    } else if name == "status-narrow-sidebar"
+        || name == "full-profile-narrow"
+        || name == "full-profile-edit-narrow"
+    {
         (732.0, 540.0)
     } else if NARROW.contains(&name) {
         (700.0, 800.0)

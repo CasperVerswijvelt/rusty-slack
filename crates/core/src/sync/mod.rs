@@ -1,5 +1,6 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+mod absent;
 mod ac;
 mod activity;
 mod availability;
@@ -18,6 +19,7 @@ mod element_records;
 mod files;
 mod full;
 mod gifs;
+mod groups;
 mod history;
 mod interact;
 mod later;
@@ -28,10 +30,12 @@ mod new_message;
 mod notify;
 mod options;
 mod outgoing;
+mod people;
 mod pins;
 mod posted;
 mod presence;
 mod profile;
+mod profile_full;
 mod read_marks;
 mod recording;
 mod reread;
@@ -86,6 +90,7 @@ pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
+pub(crate) use profile_full::changed as full_profile_changed;
 pub(crate) use read_marks::send_wishes;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
@@ -192,6 +197,8 @@ pub struct ViewState {
     pub selected: Option<String>,
     /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
+    /// The invite the member check's question started.
+    pub absent_invite: crate::AbsentInvite,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier
@@ -240,6 +247,8 @@ pub struct ViewState {
     pub self_initial: String,
     /// The open direct message's person is active or away (the header dot).
     pub selected_presence: Option<Presence>,
+    /// The person of the open direct message.
+    pub selected_peer: Option<String>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
     pub typing: Vec<TypingEntry>,
     /// The open search; `None` when closed.
@@ -319,6 +328,13 @@ pub struct ViewState {
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,
+    /// The open full profile. Its edit form is taken from it once, with
+    /// [`crate::FullProfileView::edit_form`].
+    pub full_profile: Option<crate::FullProfileView>,
+    /// The last save of your profile that was answered, also with the dialog closed.
+    pub profile_saved: Option<crate::SaveAnswer>,
+    /// The open group dialog.
+    pub group: Option<crate::GroupView>,
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,

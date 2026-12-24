@@ -30,6 +30,10 @@ const JOINED: [(&str, &str, &str, u32); 3] = [
 /// The newest message of #releases holds a theme to apply.
 const THEME_MESSAGE: &str = "A greener look for our board, try it: #14342B,#F2C744,#FF8C42,#3D5AFE";
 
+/// The newest message of #help-desk mentions a user group.
+const GROUP_MESSAGE: &str =
+    "<!subteam^SDEMOONC|@oncall> the printer on the second floor is out of toner again";
+
 /// (id, name, topic, members) of public channels you are not in.
 const OTHERS: [(&str, &str, &str, u32); 5] = [
     (
@@ -165,6 +169,11 @@ pub(crate) fn extend(data: &mut Data) {
             && let Some(last) = top.last_mut()
         {
             last.text = THEME_MESSAGE.into();
+        }
+        if id == "CDEMOHLP"
+            && let Some(last) = top.last_mut()
+        {
+            last.text = GROUP_MESSAGE.into();
         }
         place(&mut c, &top, &[], 0, MAIN.self_id());
         data.messages.extend(top);

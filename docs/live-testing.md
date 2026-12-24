@@ -1150,3 +1150,44 @@ in the official client makes one. Choose under Preferences, "Mark as read".
    Compact channel and a message of one emoji with ours.
 
 Record the answers in docs/reference/preferences.md and move them out of "Guesses".
+
+## People and profiles
+
+Nothing here has run on a real account. About 10 minutes: the agent's reads through `slack-live`
+(redacted, and nothing is sent), then Casper's checks in rusty-slack (`scripts/run`). Take `U…`
+and `C…` ids from the official client.
+
+```sh
+"$live" --shape call users.profile.get '{"user": "U0123ABCD"}'
+"$live" --shape call usergroups.list '{"include_users": true, "include_count": true}'
+"$live" --shape call conversations.members '{"channel": "C0123ABCD", "limit": 200}'
+```
+
+1. Profile: the field names and types, whether `email` and `phone` are there, and the shape of
+   `fields` for someone with custom fields and someone without.
+2. User groups: an item's fields, and whether `users` comes with it and matches `user_count`. An
+   empty list proves nothing.
+3. Members: a `members` page of up to 200 and `next_cursor`, or `enterprise_is_restricted` on Grid.
+
+`team.profile.get` and `usergroups.users.list` are not on the tool's allowlist, so the app is the
+check:
+
+4. Open a colleague's full profile: the custom fields, their sections and order match the official
+   client. No error line.
+5. Cmd+Shift+E, then the User groups tab: open a group. The members match. In People, search for
+   someone you never talked to: they appear (edge `users/search`), and no "only known people"
+   line shows.
+6. Edit your own title, then phone, then display name, and save. Each shows in the official
+   client, or the dialog gives Slack's reason: note it (this answers whether a member may set them
+   with the session token). Put the old values back.
+7. In a private test channel, mention someone who is not in it: the dialog names them. Cancel
+   sends nothing. "Invite and send" only with a person who agreed to it: the invite reaches them.
+   On Grid, note whether the dialog appears at all (the member list then comes from the edge).
+
+Partial `fields` (decides `PROFILE_FIELDS_AVAILABLE`), with two custom fields filled in on your
+own profile: set `PROFILE_FIELDS_AVAILABLE` to `true` in `crates/core/src/profile/edit.rs`
+without committing it, change one field in rusty-slack and save. The other keeps its value in the
+official client. Put the value and the constant back.
+
+Record the answers in docs/reference/slack-web-api.md with the date.
+
