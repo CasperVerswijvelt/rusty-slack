@@ -79,7 +79,12 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
     } else {
         (t.sidebar_text_unread, Color::TRANSPARENT, t.hover_sidebar)
     };
-    let button = header_button(KINDS_KEY, "Choose what Activity shows")
+    let name = if on {
+        "Choose what Activity shows, some kinds are hidden"
+    } else {
+        "Choose what Activity shows"
+    };
+    let button = header_button(KINDS_KEY, name)
         .has_popup(rune::HasPopup::Menu)
         .a11y_selected(on)
         .fill(fill)
@@ -254,7 +259,7 @@ impl State {
                 let on = kinds.has(kind);
                 let item = Item::new(format!("kind-{slug}"), label).checked(on);
                 if kinds.is_last(kind) {
-                    return item;
+                    return item.tip("At least one kind stays shown");
                 }
                 item.on(move |s, _| {
                     let choice = SideChoice::ActivityKind { kind, on: !on };

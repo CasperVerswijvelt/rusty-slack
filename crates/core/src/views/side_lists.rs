@@ -103,6 +103,8 @@ pub enum SideEmpty {
     Nothing,
     Query,
     Unreads,
+    /// Unreads, on the All tab with a kind unticked too.
+    UnreadsOfKinds,
     Kinds,
 }
 
@@ -153,15 +155,25 @@ impl ActivityList {
             .collect();
         Visible::new(rows, || match () {
             _ if self.items.is_empty() => SideEmpty::Nothing,
-            _ if self.unreads => SideEmpty::Unreads,
+            _ if self.unreads => {
+                let mut kinds = ActivityKind::ALL.into_iter();
+                match kinds.all(|k| self.kinds.shown_in(self.filter, k)) {
+                    true => SideEmpty::Unreads,
+                    false => SideEmpty::UnreadsOfKinds,
+                }
+            }
             _ => SideEmpty::Kinds,
         })
     }
 
-    /// A filter hides items, so older pages are the core's to load: the list ends with a row
-    /// that sends [`crate::Command::LoadMoreActivity`], and never sends it by itself.
+    /// A choice leaves some loaded item out. Older pages are then the core's to load.
+    pub fn filtered(&self) -> bool {
+        self.items.iter().any(|i| i.out_of_sight)
+    }
+
+    /// The list ends with a row that sends [`crate::Command::LoadMoreActivity`].
     pub fn offers_older(&self) -> bool {
-        self.has_more && !self.loading_more && self.items.iter().any(|i| i.out_of_sight)
+        self.has_more && !self.loading_more && self.filtered()
     }
 }
 

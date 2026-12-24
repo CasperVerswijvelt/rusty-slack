@@ -86,7 +86,7 @@ async fn unreads_and_kinds_flag_what_is_loaded() {
         },
     )
     .await;
-    assert_eq!(drawn(&v, &[]), (vec![], Some(SideEmpty::Unreads)));
+    assert_eq!(drawn(&v, &[]), (vec![], Some(SideEmpty::UnreadsOfKinds)));
     assert_eq!(drawn(&v, &[KEY_T]), (vec![KEY_T.into()], None));
 }
 
@@ -212,4 +212,45 @@ async fn a_first_page_keeps_a_read_mark_made_around_it() {
     r.s.read.lock().unwrap().clear();
     let v = sent(&r, show(ActivityFilter::All)).await;
     assert_eq!(unread_of(&v, KEY_M), Some(true));
+}
+
+/// The first page failed over items kept from before: asking for more reads it again, then
+/// pages on; a server that still fails is asked once.
+#[tokio::test(start_paused = true)]
+async fn load_more_after_a_failed_first_page_retries_it() {
+    let all = (0..3).map(|p| page(p, "at_user", 6, 0)).collect();
+    let r = start_with(pages(all)).await;
+    sent(&r, show(ActivityFilter::All)).await;
+    r.s.fail_feed.store(true, Ordering::SeqCst);
+    let v = sent(&r, show(ActivityFilter::All)).await;
+    assert!(matches!(
+        v.side.as_ref().unwrap().state,
+        ViewStatus::Error(_)
+    ));
+    assert_eq!(list(&v).unwrap().items.len(), 6);
+    asked(&r);
+    let v = sent(&r, Command::LoadMoreActivity).await;
+    assert_eq!(asked(&r), [None], "one try");
+    assert!(matches!(
+        v.side.as_ref().unwrap().state,
+        ViewStatus::Error(_)
+    ));
+    r.s.fail_feed.store(false, Ordering::SeqCst);
+    let v = sent(&r, Command::LoadMoreActivity).await;
+    assert_eq!(asked(&r), [None, Some("p1".to_string())]);
+    assert_eq!(v.side.as_ref().unwrap().state, ViewStatus::Ready);
+    assert_eq!(list(&v).unwrap().items.len(), 12);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_list_says_when_unreads_and_kinds_both_filter() {
+    let r = start_with(pages(vec![page(0, "at_user", 3, 0)])).await;
+    sent(&r, show(ActivityFilter::All)).await;
+    let v = sent(&r, unreads(true)).await;
+    assert_eq!(drawn(&v, &[]).1, Some(SideEmpty::Unreads));
+    let v = sent(&r, kind(ActivityKind::Reaction, false)).await;
+    assert_eq!(drawn(&v, &[]).1, Some(SideEmpty::UnreadsOfKinds));
+    // Another tab ignores the kinds.
+    let v = sent(&r, show(ActivityFilter::Mentions)).await;
+    assert_eq!(drawn(&v, &[]).1, Some(SideEmpty::Unreads));
 }

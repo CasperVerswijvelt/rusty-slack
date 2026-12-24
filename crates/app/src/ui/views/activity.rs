@@ -102,6 +102,7 @@ fn nothing(list: &ActivityList, filter: ActivityFilter, why: SideEmpty, t: &Them
     let kinds = why == SideEmpty::Kinds;
     let line = match filter {
         _ if kinds => "Nothing of the chosen kinds",
+        _ if why == SideEmpty::UnreadsOfKinds => "No unread activity of the chosen kinds",
         ActivityFilter::All => "No unread activity",
         ActivityFilter::Mentions => "No unread mentions",
         ActivityFilter::Threads => "No unread thread replies",
@@ -114,7 +115,12 @@ fn nothing(list: &ActivityList, filter: ActivityFilter, why: SideEmpty, t: &Them
             s.set_side_unreads(false, false);
         }
     };
-    side_controls::filtered(line.to_string(), "Show all activity", clear, older, t)
+    let button = if kinds {
+        "Show all kinds"
+    } else {
+        "Show read activity too"
+    };
+    side_controls::filtered(line.to_string(), button, clear, older, t)
 }
 
 fn empty_line(filter: ActivityFilter) -> &'static str {
@@ -333,7 +339,7 @@ impl State {
         };
         let items = list.items.len();
         // While a filter hides items the older pages are the core's to load.
-        if list.items.iter().any(|i| i.out_of_sight) {
+        if list.filtered() {
             return;
         }
         if self.side_ui.at_end

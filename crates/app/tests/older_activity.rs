@@ -2,28 +2,17 @@
 //! the process's.
 
 mod support;
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods};
 use rusty_slack::ui::State;
 use slack_core::{ActivityList, Command};
-use support::folds::{FRAME, answered};
-use support::{demo_runtime_keys, has_key, info, press, settle, step, wait};
+use support::folds::answered;
+use support::{click, demo_runtime_keys, has_key, pointer_away, press, settle, wait};
 
 /// The first page, three that load by themselves and one more for the row.
 const PAGES: usize = 5;
 
 fn list(s: &State) -> Option<&ActivityList> {
     s.view_state().side.as_ref().and_then(|d| d.activity())
-}
-
-fn click(rt: &mut Runtime<State>, key: &str) {
-    let r = info(rt, key)
-        .unwrap_or_else(|| panic!("{key} not shown"))
-        .rect;
-    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(FRAME);
 }
 
 #[test]
@@ -49,8 +38,7 @@ fn the_older_row_shows_under_a_short_or_empty_filtered_list_and_loads_more() {
     settle(&mut rt);
     assert!(has_key(&rt, "activity-older"), "under the short list");
 
-    rt.pointer_move(700.0, 400.0);
-    step(&mut rt, FRAME);
+    pointer_away(&mut rt);
     let unread: Vec<String> = (list(&rt.state).unwrap().items.iter())
         .filter(|i| i.unread)
         .map(|i| i.key.clone())

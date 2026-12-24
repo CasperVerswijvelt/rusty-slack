@@ -25,24 +25,37 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Later(tab) => Some(later::tabs(tab, t)),
         _ => None,
     };
-    let header = row()
-        .key("side-header")
-        .w_full()
+    // A failed load over items kept from before: the list stays, under what went wrong.
+    let kept = data.activity().is_some_and(|l| !l.items.is_empty());
+    let failed = match &data.state {
+        ViewStatus::Error(msg) if kept => Some(failed(msg, data.kind, t).pb(SEARCH_HEADER_GAP)),
+        _ => None,
+    };
+    // In a narrow column the controls take a line of their own, so the title is not cut.
+    let controls = row()
+        .grow(1.0)
         .h(WORKSPACE_HEADER_H)
         .center_y()
-        .pl(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
-        .pr(COMPOSE_PAD_R)
-        .child(
-            text(title)
-                .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
-                .color(t.sidebar_text_unread)
-                .truncate()
-                .min_w(0.0)
-                .shrink(),
-        )
         .child(spacer())
         .children(side_controls::header(s, data, t))
         .child(crate::ui::sidebar::compose_button(t));
+    let header = row()
+        .key("side-header")
+        .w_full()
+        .flex_wrap()
+        .pl(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
+        .pr(COMPOSE_PAD_R)
+        .child(
+            row().min_w(0.0).h(WORKSPACE_HEADER_H).center_y().child(
+                text(title)
+                    .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
+                    .color(t.sidebar_text_unread)
+                    .truncate()
+                    .min_w(0.0)
+                    .shrink(),
+            ),
+        )
+        .child(controls);
     let content = col()
         .w_full()
         .h_full()
@@ -51,6 +64,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
         .on_hover_change(State::side_pointer)
         .child(header)
         .children(under)
+        .children(failed)
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -78,7 +92,8 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
             .key(format!("{list}-tab-{slug}"))
             .role("tab")
             .label(label)
-            .h_full()
+            .a11y_selected(selected)
+            .h(SIDE_TABS_H)
             .px(SIDE_TAB_PAD_X)
             .items_center()
             .child(
@@ -110,7 +125,8 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
             row()
                 .key(format!("{list}-tabs"))
                 .w_full()
-                .h(SIDE_TABS_H)
+                // Tabs that do not fit go to the next line.
+                .flex_wrap()
                 .px(SIDE_ROW_PAD_X - SIDE_TAB_PAD_X)
                 .children(cells),
         )
@@ -243,6 +259,11 @@ pub(super) fn scroll(key: &'static str) -> El {
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {
             s.side_ui.at_end = at;
+            // After a failed load, coming back to the end asks again.
+            let side = s.view.side.as_ref();
+            if !at && side.is_some_and(|d| matches!(d.state, ViewStatus::Error(_))) {
+                s.side_ui.asked = None;
+            }
             s.activity_page_if_needed();
             false
         })
@@ -256,14 +277,7 @@ pub(super) fn not_listed(
     t: &Theme,
 ) -> (&'static str, El) {
     match state {
-        Some(ViewStatus::Error(msg)) => (
-            "error",
-            empty::block("side-error")
-                .px(SIDE_ROW_PAD_X)
-                .gap(SEARCH_HEADER_GAP)
-                .child(copy(msg, t))
-                .child(retry_button("side-retry".into(), kind, t)),
-        ),
+        Some(ViewStatus::Error(msg)) => ("error", failed(msg, kind, t).grow(1.0).center()),
         Some(_) => ("loading", loading(t)),
         None => (
             "empty",
@@ -272,6 +286,19 @@ pub(super) fn not_listed(
                 .child(copy(empty_line, t)),
         ),
     }
+}
+
+/// What went wrong, and Try again.
+fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
+    col()
+        .key("side-error")
+        .w_full()
+        .min_w(0.0)
+        .items_center()
+        .px(SIDE_ROW_PAD_X)
+        .gap(SEARCH_HEADER_GAP)
+        .child(copy(msg, t))
+        .child(retry_button("side-retry".into(), kind, t).press_on_return())
 }
 
 fn copy(line: &str, t: &Theme) -> El {

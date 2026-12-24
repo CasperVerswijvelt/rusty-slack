@@ -6,7 +6,9 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ActivityKind, Command, SideChoice, ViewStatus};
 use support::folds::{FRAME, answered};
-use support::{demo_runtime_keys, has_key, info, press, settle, step, wait};
+use support::{
+    click, demo_runtime_keys, has_key, info, pointer_away, press, settle, step, type_text, wait,
+};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -18,14 +20,27 @@ const CMD_SHIFT: Mods = Mods {
 const DM: &str = "DDEMO1";
 
 fn open(key: char, what: &str, loaded: fn(&State) -> bool) -> Runtime<State> {
-    let mut rt = demo_runtime_keys();
+    open_in(demo_runtime_keys(), key, what, loaded)
+}
+
+fn open_in(
+    mut rt: Runtime<State>,
+    key: char,
+    what: &str,
+    loaded: fn(&State) -> bool,
+) -> Runtime<State> {
     press(&mut rt, Key::Command(key), CMD_SHIFT);
     wait(&mut rt, what, loaded);
     rt
 }
 
 fn dms() -> Runtime<State> {
-    let mut rt = open('k', "dms", |s| {
+    dms_in(demo_runtime_keys())
+}
+
+/// The DMs list of `rt`'s app, unread ones only.
+fn dms_in(rt: Runtime<State>) -> Runtime<State> {
+    let mut rt = open_in(rt, 'k', "dms", |s| {
         let side = s.view_state().side.as_ref();
         side.is_some_and(|d| d.state == ViewStatus::Ready && !d.dms().is_empty())
     });
@@ -68,11 +83,6 @@ fn unread_items(rt: &Runtime<State>) -> Vec<String> {
     let d = rt.state.view_state().side.clone().unwrap();
     let items = d.activity().unwrap().items.iter();
     items.filter(|i| i.unread).map(|i| i.key.clone()).collect()
-}
-
-fn pointer_away(rt: &mut Runtime<State>) {
-    rt.pointer_move(700.0, 400.0);
-    step(rt, FRAME);
 }
 
 /// The pointer on the side column's header.
@@ -197,4 +207,40 @@ fn the_cursor_skips_hidden_rows() {
         rt.state.sent_commands(),
         [Command::OpenActivityItem { key: second }]
     );
+}
+
+#[test]
+fn reopening_the_list_lets_the_cursors_row_go() {
+    let mut rt = activity();
+    let key = unread_items(&rt)[0].clone();
+    let row = format!("activity-item-{key}");
+    press(&mut rt, Key::Text("r".into()), Mods::NONE);
+    taken_as_read(&mut rt, &key);
+    assert!(has_key(&rt, &row), "held under the cursor");
+    press(&mut rt, Key::Command('m'), CMD_SHIFT);
+    settle(&mut rt);
+    assert!(!has_key(&rt, &row), "the cursor is gone, so is its row");
+}
+
+#[test]
+fn a_workspace_switch_clears_the_query_and_the_held_rows() {
+    // The demo with its second workspace.
+    let demo = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = dms_in(support::launch(demo, true));
+    let row = format!("dm-row-{DM}");
+    pointer_on_list(&mut rt);
+    read_dm(&mut rt);
+    let d = rt.state.view_state().side.clone().unwrap();
+    let name = d.dms().iter().find(|r| r.id == DM).unwrap().name.clone();
+    click(&mut rt, "dm-find");
+    type_text(&mut rt, &name);
+    settle(&mut rt);
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(rt.state.workspace_teams().1, 1);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    wait(&mut rt, "dms again", |s| s.view_state().side.is_some());
+    settle(&mut rt);
+    assert!(!has_key(&rt, "dm-find-clear"), "the query is gone");
+    assert!(!has_key(&rt, &row), "the hold is gone");
 }

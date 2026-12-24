@@ -188,7 +188,7 @@ async fn refresh<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// [`Command::LoadMoreActivity`]: the shown filter's next page, one at a time, and more while a
-/// filter hides items.
+/// filter hides items. After a failed first page it reads that one again, then pages on.
 fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let next = {
         let mut m = ctx.model.lock().unwrap();
@@ -198,19 +198,26 @@ fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         let Some(f) = m.views.activity.feeds.get_mut(&filter) else {
             return;
         };
-        if f.loading_more || f.state != ViewStatus::Ready {
-            return;
-        }
-        if f.cursor.is_none() {
+        let retry = matches!(f.state, ViewStatus::Error(_));
+        let none_left = f.state != ViewStatus::Ready || f.cursor.is_none();
+        if f.loading_more || (retry && f.loading_first) || (!retry && none_left) {
             return;
         }
         f.budget = PAGES_IN_A_ROW;
         f.wanted = true;
-        next_page(&mut m)
+        if retry {
+            f.state = match f.entries.is_empty() {
+                true => ViewStatus::Loading,
+                false => ViewStatus::Ready,
+            };
+            Some(first_page(&mut m, filter, false))
+        } else {
+            next_page(&mut m)
+        }
     };
     ctx.publish();
     if let Some(next) = next {
-        tokio::spawn(load(ctx.clone(), next));
+        ctx.spawn_pending(load(ctx.clone(), next));
     }
 }
 
@@ -259,6 +266,7 @@ async fn load_page<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, page: Page) -> O
             }
             Err(_) if page.quiet => None,
             Err(e) => {
+                f.wanted = false;
                 if cursor.is_none() {
                     f.state = ViewStatus::Error(user_message(&e));
                 }

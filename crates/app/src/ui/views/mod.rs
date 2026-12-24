@@ -54,6 +54,9 @@ impl State {
         self.view_ui = ViewUi::default();
         if kind.is_side_list() || kind == ViewKind::Home {
             self.side_ui = ViewUi::default();
+            // The cursor goes, also when the same list opens again, and so do the rows it held.
+            self.side_hold.by_keys = false;
+            self.drop_side_holds();
         }
         if kind.is_side_list() {
             for c in self.composers.values_mut() {
@@ -125,6 +128,7 @@ impl State {
                 "activity-tabs",
                 "activity-older",
                 "side-clear-filter",
+                "side-retry",
             ];
             let on_control = tx.focus_visible() && controls.iter().any(|k| tx.focus_within(k));
             if (space || ev.key == Key::Enter) && on_control {

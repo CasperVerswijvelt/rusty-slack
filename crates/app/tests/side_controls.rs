@@ -5,9 +5,10 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ActivityKind, Command, ViewStatus};
-use support::folds::{FRAME, answered};
+use support::folds::answered;
 use support::{
-    demo_runtime_keys, focused_key, has_key, info, press, settle, step, type_text, wait,
+    click, demo_runtime_keys, focused_key, has_key, info, pointer_away, press, settle, step,
+    type_text, wait,
 };
 
 const CMD_SHIFT: Mods = Mods {
@@ -36,22 +37,6 @@ fn activity() -> Runtime<State> {
         side.and_then(|d| d.activity())
             .is_some_and(|a| !a.items.is_empty())
     })
-}
-
-fn click(rt: &mut Runtime<State>, key: &str) {
-    let r = info(rt, key)
-        .unwrap_or_else(|| panic!("{key} not shown"))
-        .rect;
-    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(FRAME);
-}
-
-fn pointer_away(rt: &mut Runtime<State>) {
-    rt.pointer_move(700.0, 400.0);
-    step(rt, FRAME);
 }
 
 /// The (id, name, unread) of every DM.
