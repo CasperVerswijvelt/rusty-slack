@@ -1,6 +1,45 @@
 //! How a run starts: demo or the real account, and the headless tooling guard.
 
 use std::ffi::OsString;
+use std::time::{Duration, Instant};
+
+/// How long a `--settle` capture may wait for its loads, all its frames together.
+#[derive(Clone, Copy)]
+pub struct SettleBudget {
+    limit: Duration,
+    spent: Duration,
+    /// The last look that found a load missing.
+    waiting: Option<Instant>,
+}
+
+impl SettleBudget {
+    pub const fn new(limit: Duration) -> Self {
+        Self {
+            limit,
+            spent: Duration::ZERO,
+            waiting: None,
+        }
+    }
+
+    /// Takes one look at the loads, `ready` when all are in. True once the waiting reached the
+    /// limit: something hangs.
+    pub fn over(&mut self, ready: bool, now: Instant) -> bool {
+        if let Some(last) = self.waiting.take() {
+            self.spent += now.saturating_duration_since(last);
+        }
+        self.waiting = (!ready).then_some(now);
+        !ready && self.spent >= self.limit
+    }
+}
+
+/// The picture or folder a headless run writes, for its error message.
+pub fn capture_name(args: &[String]) -> &str {
+    let flags = ["--snap", "--out", "--video", "--strip"];
+    args.iter()
+        .skip_while(|a| !flags.contains(&a.as_str()))
+        .nth(1)
+        .map_or("the capture", String::as_str)
+}
 
 /// Every flag Rune's tooling parser reads (`rune-host/src/app/flags.rs` at the pinned rev,
 /// including the `hot` ones), plus its `-h` alias. A test checks it against `rune::tooling::flags()`.
@@ -132,6 +171,7 @@ fn run_mode_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::motion::Motion;
 
     fn env(demo: Option<&'static str>) -> impl Fn(&str) -> Option<OsString> {
         move |k| {
@@ -154,6 +194,27 @@ mod tests {
             .chain(a.iter().copied())
             .map(String::from)
             .collect()
+    }
+
+    #[test]
+    fn settle_budget_counts_the_waiting_of_all_frames() {
+        let (unit, start) = (Motion::MEDIUM, Instant::now());
+        let mut budget = SettleBudget::new(unit * 3);
+        assert!(!budget.over(false, start));
+        assert!(!budget.over(true, start + unit * 2));
+        // The time between two waits is not waiting.
+        assert!(!budget.over(false, start + unit * 20));
+        assert!(!budget.over(false, start + unit * 20 + unit / 2));
+        assert!(budget.over(false, start + unit * 21));
+    }
+
+    #[test]
+    fn a_timed_out_capture_names_its_picture() {
+        let snap = args(&["--snap", "a.png", "--settle"]);
+        assert_eq!(capture_name(&snap), "a.png");
+        let frames = args(&["--script", "s.json", "--out", "dir"]);
+        assert_eq!(capture_name(&frames), "dir");
+        assert_eq!(capture_name(&args(&["--tree"])), "the capture");
     }
 
     #[test]

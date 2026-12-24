@@ -70,11 +70,14 @@ fn set_mode(rt: &mut Runtime<State>, newline: bool) {
     settle(rt);
     rt.click("prefs-nav-messages");
     settle(rt);
-    rt.click(if newline {
+    let row = if newline {
         "prefs-enter-newline"
     } else {
         "prefs-enter-send"
-    });
+    };
+    rt.update(|_, tx| tx.scroll_into_view(row));
+    settle(rt);
+    rt.click(row);
     press(rt, Key::Escape, Mods::NONE);
     settle(rt);
 }

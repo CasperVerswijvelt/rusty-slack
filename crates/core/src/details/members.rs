@@ -29,10 +29,19 @@ pub(crate) fn person_rows(
     query: &str,
 ) -> Vec<MemberRow> {
     let me = m.self_id.as_deref().unwrap_or_default();
-    let mut rows: Vec<MemberRow> = f
-        .members
-        .iter()
-        .flatten()
+    let removable = |id: &str| !is_dm && can_remove(f, private, me, m.self_admin, id);
+    id_rows(m, names, f.members.iter().flatten(), query, removable)
+}
+
+/// The rows of the people `ids` matching `query`, as [`person_rows`] gives them.
+pub(crate) fn id_rows<'a>(
+    m: &Model,
+    names: &impl NameLookup,
+    ids: impl Iterator<Item = &'a String>,
+    query: &str,
+    removable: impl Fn(&str) -> bool,
+) -> Vec<MemberRow> {
+    let mut rows: Vec<MemberRow> = ids
         .filter_map(|id| {
             let user = m.users.get(id);
             if user.is_some_and(|u| u.deleted)
@@ -40,26 +49,50 @@ pub(crate) fn person_rows(
             {
                 return None;
             }
-            let name = user
-                .map(|u| m.display.names.of(u))
-                .filter(|n| !n.is_empty())
-                .unwrap_or(id)
-                .to_string();
-            let second = user.map_or("", |u| second_name(u, &name));
             Some(MemberRow {
-                user: id.clone(),
-                second_name: second.to_string(),
-                name,
-                avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
-                presence: m.presence.get(id).copied(),
-                status: names.status(id),
-                is_self: id == me,
-                can_remove: !is_dm && can_remove(f, private, me, m.self_admin, id),
+                can_remove: removable(id),
+                ..member_row(m, names, id)
             })
         })
         .collect();
     rows.sort_by_cached_key(|r| (!r.is_self, r.name.to_lowercase()));
     rows
+}
+
+/// The row of person `id`, by id until they are known; nothing to remove.
+pub(crate) fn member_row(m: &Model, names: &impl NameLookup, id: &str) -> MemberRow {
+    record_row(m, names, id, m.users.get(id))
+}
+
+/// [`member_row`] from `user`, the record held for them.
+pub(crate) fn record_row(
+    m: &Model,
+    names: &impl NameLookup,
+    id: &str,
+    user: Option<&UserRecord>,
+) -> MemberRow {
+    let name = user
+        .map(|u| m.display.names.of(u))
+        .filter(|n| !n.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    let second = user.map_or("", |u| second_name(u, &name));
+    MemberRow {
+        user: id.into(),
+        second_name: second.to_string(),
+        name,
+        avatar: user.and_then(|u| u.avatar_url.clone()).map(MediaKey),
+        presence: m.presence.get(id).copied(),
+        status: names.status(id),
+        is_self: m.self_id.as_deref() == Some(id),
+        can_remove: false,
+    }
+}
+
+/// "1 member", "3 members".
+pub(crate) fn member_count(n: usize) -> String {
+    let noun = if n == 1 { "member" } else { "members" };
+    format!("{n} {noun}")
 }
 
 /// An app of the Integrations tab.

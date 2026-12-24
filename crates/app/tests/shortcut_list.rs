@@ -89,6 +89,8 @@ fn the_enter_rows_follow_the_setting() {
     settle(&mut rt);
     rt.click("prefs-nav-messages");
     settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-enter-newline"));
+    settle(&mut rt);
     rt.click("prefs-enter-newline");
     settle(&mut rt);
     esc(&mut rt);

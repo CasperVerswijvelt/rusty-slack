@@ -113,6 +113,7 @@ fn slack(code: &str) -> slack_api::Error {
 }
 
 impl AppSource for Fake {}
+impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {

@@ -17,7 +17,7 @@ use url::Url;
 
 /// The Slack calls sync needs. Implemented for [`slack_api::Client`];
 /// tests implement it with a fake. Implementors may write `async fn`.
-pub trait SlackSource: AppSource {
+pub trait SlackSource: AppSource + PeopleSource {
     fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send;
     fn user_boot(&self) -> impl Future<Output = Result<UserBoot>> + Send;
     fn counts(&self) -> impl Future<Output = Result<Counts>> + Send;
@@ -183,11 +183,15 @@ pub trait SlackSource: AppSource {
     fn starred_page(&self, _page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.create`; returns the new section's id.
-    fn create_section(&self, _name: &str) -> impl Future<Output = Result<String>> + Send {
+    /// `users.channelSections.create`, `emoji` empty for none; returns the new section's id.
+    fn create_section(
+        &self,
+        _name: &str,
+        _emoji: &str,
+    ) -> impl Future<Output = Result<String>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.set`: `emoji` is the section's current one, sent back.
+    /// `users.channelSections.set`: both are written, an empty `emoji` is none.
     fn rename_section(
         &self,
         _id: &str,
@@ -678,10 +682,12 @@ pub trait SlackSource: AppSource {
 
 mod apps;
 mod client;
+mod people;
 mod select;
 mod session;
 
 pub use apps::AppSource;
+pub use people::PeopleSource;
 pub(crate) use select::api_base;
 pub use select::{DemoWorkspace, Source};
 pub(crate) use session::SessionClient;

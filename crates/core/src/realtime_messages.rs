@@ -199,7 +199,7 @@ fn notification(
     }
     m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
     let me = m.self_id.as_deref()?;
-    let names = Names::new(&m.users, &m.convs, &m.emoji, Some(me), m.display);
+    let names = Names::new(&m.users, &m.convs, &m.groups, &m.emoji, Some(me), m.display);
     let stub;
     let conv = match m.convs.iter().find(|c| c.id == rec.channel) {
         Some(c) => c,

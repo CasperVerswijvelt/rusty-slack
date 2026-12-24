@@ -28,6 +28,7 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
+        home: SectionKind::Channels,
         status: None,
     }
 }

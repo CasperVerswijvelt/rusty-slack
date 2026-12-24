@@ -37,6 +37,14 @@ pub enum Span {
         name: String,
         style: TextStyle,
     },
+    /// A user group; `name` is its handle, without the `@`.
+    GroupMention {
+        id: String,
+        name: String,
+        /// You are in the group.
+        is_self: bool,
+        style: TextStyle,
+    },
     /// `@here`, `@channel` or `@everyone`: `name` is without the `@`. Styled like a mention of you.
     Broadcast {
         name: String,
@@ -53,6 +61,21 @@ pub struct EmojiRef {
     pub name: String,
     pub unicode: Option<String>,
     pub custom: Option<MediaKey>,
+}
+
+/// Whether a message's text begins as running text, so that a name fits in front of it: not
+/// empty, and not opening with a code block, a quote or a list.
+pub fn starts_with_paragraph(spans: &[Span]) -> bool {
+    match spans.first() {
+        None | Some(Span::CodeBlock(_)) => false,
+        Some(Span::Text { text, .. }) => {
+            let t = text.trim_start_matches(' ');
+            let number = t.trim_start_matches(|c: char| c.is_ascii_digit());
+            !(t.starts_with(['>', '\n', '•', '◦', '▪'])
+                || (number.len() < t.len() && number.starts_with(". ")))
+        }
+        Some(_) => true,
+    }
 }
 
 /// The standard emoji for a Slack emoji name, such as a reaction's.
@@ -100,6 +123,10 @@ pub trait NameLookup {
     /// What a conversation of any kind is called, without `#`.
     fn conversation(&self, id: &str) -> Option<String> {
         self.channel(id)
+    }
+    /// The handle of user group `id`, and whether you are in it.
+    fn group(&self, _id: &str) -> Option<(String, bool)> {
+        None
     }
     /// The clock times are written in.
     fn clock(&self) -> crate::display::HourClock {
@@ -186,7 +213,7 @@ impl Out {
     }
 }
 
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")
@@ -380,6 +407,9 @@ fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span>
                 style,
             });
         }
+        if let Some(id) = cmd.strip_prefix("subteam^") {
+            return Some(crate::groups::mention(id, label, names, style));
+        }
         let text = match label {
             Some(l) => l.to_string(),
             None if cmd.contains('^') => return None,
@@ -460,4 +490,38 @@ fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
     }
     let e = emoji_ref_with(&name, |base| names.custom_emoji(base));
     (e.unicode.is_some() || e.custom.is_some()).then_some((Span::Emoji(e), len))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoNames;
+
+    impl NameLookup for NoNames {
+        fn user(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn channel(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn only_running_text_starts_a_paragraph() {
+        let first = |raw: &str| starts_with_paragraph(&parse_mrkdwn(raw, &NoNames));
+        for raw in ["hello", "*bold* start", "<!here> look", "2024 was long"] {
+            assert!(first(raw), "{raw}");
+        }
+        for raw in [
+            "",
+            "```x```",
+            "&gt; quoted",
+            "• one",
+            "1. one",
+            "    ◦ nested",
+        ] {
+            assert!(!first(raw), "{raw:?}");
+        }
+    }
 }

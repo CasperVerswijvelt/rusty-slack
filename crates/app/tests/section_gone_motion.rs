@@ -4,8 +4,9 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
+use slack_core::ViewState;
 use std::sync::{PoisonError, RwLock};
-use support::folds::{FRAME, answered, biggest, press, ready, rect};
+use support::folds::{FRAME, NEXT, PROJECTS, answered, biggest, press, ready, rect};
 use support::{has_key, info, settle, step, wait};
 
 /// Reduce Motion is one global switch: the test that turns it on runs alone.
@@ -213,4 +214,94 @@ fn a_section_leaves_at_once_with_reduce_motion() {
     let f = tops(&mut rt, case.next, 20);
     assert!(f.iter().all(|y| (y - at).abs() < 0.5), "{at} {f:?}");
     rt.set_system_reduced_motion(false);
+}
+
+const PENDING: &str = "pending:1";
+const REAL: &str = "LNEW";
+const MOVED: &str = "CDEMOENG";
+
+/// `v` with a new section `id` below Projects, holding the conversation `MOVED` of Projects.
+fn with_new(v: &ViewState, id: &str) -> ViewState {
+    let mut v = v.clone();
+    let at = v.sections.iter().position(|s| s.id == PROJECTS).unwrap();
+    let mut new = v.sections[at].clone();
+    let old = &mut v.sections[at].rows;
+    let i = old.iter().position(|r| r.id == MOVED).unwrap();
+    new.rows = vec![old.remove(i)];
+    new.id = id.into();
+    new.title = "Reading".into();
+    v.sections.insert(at + 1, new);
+    v
+}
+
+fn wakes_with(rt: &mut Runtime<State>, v: ViewState) {
+    rt.update(|s, tx| {
+        tx.instant();
+        s.wake_with(v, tx)
+    });
+    rt.frame(0.0);
+}
+
+/// How many headers of the new section are drawn.
+fn new_headers(rt: &Runtime<State>) -> usize {
+    let heads = [PENDING, REAL].map(|id| format!("section-header-{id}"));
+    let elements = rt.elements().into_iter();
+    elements
+        .filter(|e| e.key.as_ref().is_some_and(|k| heads.contains(k)))
+        .count()
+}
+
+/// Slack's id for a section just made changes nothing on screen, in the middle of its fold too.
+#[test]
+fn a_new_section_stays_one_section_when_it_gets_its_id() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    for wait in [4, 40] {
+        let mut rt = ready();
+        away(&mut rt);
+        let base = rt.state.view_state().clone();
+        let start = rect(&rt, NEXT)[1];
+        wakes_with(&mut rt, with_new(&base, PENDING));
+        let mut f = tops(&mut rt, NEXT, wait);
+        assert_eq!(new_headers(&rt), 1);
+        wakes_with(&mut rt, with_new(&base, REAL));
+        assert!(has_key(&rt, &format!("section-header-{REAL}")));
+        for _ in 0..40 {
+            assert_eq!(new_headers(&rt), 1, "after {wait} frames");
+            f.extend(tops(&mut rt, NEXT, 1));
+        }
+        // The header with its gap; the row only changes section.
+        let by = f[f.len() - 1] - start;
+        assert!(by > 20.0, "{start} {f:?}");
+        assert!(biggest(start, &f) < by * 0.6, "a jump: {start} {f:?}");
+        if wait == 4 {
+            assert!((f[4] - start - by).abs() > 1.0, "the fold goes on: {f:?}");
+        } else {
+            let still = f[wait..].iter().all(|y| (y - start - by).abs() < 0.5);
+            assert!(still, "nothing moves: {f:?}");
+        }
+        settle(&mut rt);
+        assert!((rect(&rt, NEXT)[1] - start - by).abs() < 0.5);
+    }
+}
+
+/// Slack's event can add the section before the answer to our own call says which it is.
+#[test]
+fn a_new_section_whose_event_came_first_does_not_fold_away() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    away(&mut rt);
+    let base = rt.state.view_state().clone();
+    let mut both = with_new(&base, PENDING);
+    let at = both.sections.iter().position(|s| s.id == PENDING).unwrap();
+    let mut real = both.sections[at].clone();
+    real.id = REAL.into();
+    real.rows.clear();
+    both.sections.insert(at + 1, real);
+    wakes_with(&mut rt, both);
+    settle(&mut rt);
+    wakes_with(&mut rt, with_new(&base, REAL));
+    assert_eq!(new_headers(&rt), 1);
+    let at = rect(&rt, NEXT)[1];
+    let f = tops(&mut rt, NEXT, 20);
+    assert!(f.iter().all(|y| (y - at).abs() < 0.5), "{at} {f:?}");
 }

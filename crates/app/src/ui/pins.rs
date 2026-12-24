@@ -11,7 +11,7 @@ use super::{
     switcher::{appear_now, fade_through},
     theme::*,
 };
-use rune::{El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::FloatingPlacement;
 use slack_core::{Command, MessageRow, PinsStatus};
 
@@ -85,13 +85,19 @@ impl State {
 }
 
 /// Slack's line above a pinned message: a small pin and the words.
-pub(super) fn pinned_label(m: &MessageRow, by: &str, list: Option<Pane>, t: &Theme) -> El {
+pub(super) fn pinned_label(
+    m: &MessageRow,
+    by: &str,
+    list: Option<Pane>,
+    inset: f32,
+    t: &Theme,
+) -> El {
     let prefix = list.map_or("view-", Pane::prefix);
     row()
         .key(format!("{prefix}pinned-label-{}", m.ts))
         .w_full()
         .h(SAVED_LABEL_H)
-        .pl(GUTTER + AVATAR + AVATAR_GAP)
+        .pl(inset)
         .pt(z(2.0))
         .gap(z(4.0))
         .center_y()
@@ -149,14 +155,14 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .role("dialog")
         .label("Pinned")
         .w(s.within_pane(WIDTH))
-        .h((TITLE_H + HAIRLINE + units as f32 * ROW_H).min(MAX_H))
+        .h((TITLE_H + hairline_h(s.px_scale.get()[1]) + units as f32 * ROW_H).min(MAX_H))
         .radius(RADIUS)
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(title)
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(hairline(t.divider).w_full())
         .child(list)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.pins_open = None);

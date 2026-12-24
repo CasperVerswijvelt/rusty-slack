@@ -1,7 +1,7 @@
 //! The Files view's controls: the search field, the Type and From filters with their menu and
 //! picker, "Clear filters", and the next page. What is listed is `slack_core`.
 
-use super::side_controls::field_box;
+use super::{files::NEAR_END, side_controls::field_box};
 use crate::ui::{
     State, avatar,
     filter_chips::{self, Chip},
@@ -18,8 +18,6 @@ const PICK_FIELD_KEY: &str = "files-pick-field";
 const TYPE_KEY: &str = "files-chip-type";
 const PERSON_KEY: &str = "files-chip-person";
 const TYPE_MENU: &str = "files-type-menu";
-/// The next page is asked when this many rows are left below those in sight.
-const NEAR_END: usize = 10;
 
 /// What the Files view keeps, per workspace. Not saved.
 pub(in crate::ui) struct FilesUi {

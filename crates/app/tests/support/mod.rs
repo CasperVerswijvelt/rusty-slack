@@ -8,7 +8,7 @@ use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, MessageRow, Source, Style};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 /// How long a wait for the core lasts before the test fails.
@@ -29,6 +29,22 @@ pub fn emoji_doc(text: &str, name: &str) -> Doc {
             },
         ])],
     }
+}
+
+/// `state` in the Compact layout when `LAYOUT=compact` is set, for the benchmarks.
+pub fn in_layout(mut state: State) -> State {
+    if std::env::var("LAYOUT").is_ok_and(|v| v == "compact") {
+        // Written once: the benchmarks of one binary run side by side.
+        static DIR: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
+            let dir =
+                std::env::temp_dir().join(format!("rusty-slack-bench-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("settings.json"), r#"{"layout":"compact"}"#).unwrap();
+            dir
+        });
+        state.load_settings(&DIR);
+    }
+    state
 }
 
 /// One frame of `dt` seconds, then what the host does once it presented: runs the
@@ -87,6 +103,16 @@ pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) 
     wait_state(&mut rt.state, what, done);
     rt.invalidate();
     settle(rt);
+}
+
+/// Waits for the demo's first sync. The first view comes from the cache, and what a test writes
+/// before the sync lands can be overwritten by it. The muted list is not cached, so the muted
+/// #random shows the sync is in.
+pub fn wait_synced(rt: &mut Runtime<State>) {
+    wait(rt, "the first sync", |s| {
+        let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
+        rows.any(|r| r.id == "CDEMORND" && r.muted)
+    });
 }
 
 /// Waits for the message just sent, ending in `text`, to be the last of `rows` as Slack took it,

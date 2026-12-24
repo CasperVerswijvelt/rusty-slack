@@ -339,6 +339,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::win(Ch('l')).shift()]
     ),
     window!(
+        People,
+        Conversations,
+        "People and user groups",
+        &[C::cmd(Ch('e')).shift()],
+        &[C::win(Ch('e')).shift()]
+    ),
+    window!(
         Details,
         Conversations,
         "Conversation details",

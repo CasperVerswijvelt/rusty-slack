@@ -13,6 +13,7 @@ mod links;
 mod media;
 mod notify;
 mod pdf;
+mod people;
 mod pins;
 mod saved;
 mod scheduled;

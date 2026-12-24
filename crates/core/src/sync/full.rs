@@ -95,7 +95,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     tokio::spawn(super::ac::refresh_groups(ctx.clone()));
     tokio::spawn(super::slash::refresh_commands(ctx.clone()));
     tokio::spawn(super::dnd::refresh(ctx.clone()));
-    let (mute_gen, closed_gen, sort_gen, since, notify_gen) = {
+    let (mute_gen, closed_gen, sort_gen, since, notify_gen, member_gen) = {
         let m = ctx.model.lock().unwrap();
         let gens = (
             m.mute_gen,
@@ -103,12 +103,12 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             m.sort_gen,
             m.reads.generation,
         );
-        (gens.0, gens.1, gens.2, gens.3, m.notify_gen)
+        (gens.0, gens.1, gens.2, gens.3, m.notify_gen, m.member_gen)
     };
     // Sections load alongside; their failure never fails the sync.
     let (boot_counts, sections) = tokio::join!(
         async { tokio::try_join!(src.user_boot(), src.counts()) },
-        super::sections::fetch_sections(&**src),
+        super::sections::fetch_sections(ctx),
     );
     let (boot, counts) = boot_counts?;
     tokio::spawn(super::gifs::refresh_allowed(
@@ -124,6 +124,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     // rows whose read state changed in between are written again.
     let kept_at = {
         let m = ctx.model.lock().unwrap();
+        m.keep_membership(&mut convs, member_gen);
         keep_last_read(&mut convs, &m, since);
         m.reads.generation
     };
@@ -163,6 +164,8 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.team_id = Some(auth.team_id);
         m.edge_scope = Some(boot.edge_scope_id().to_string());
         m.workspace_icon = icon;
+        // Again: a join or leave may have come while the cache was written.
+        m.keep_membership(&mut convs, member_gen);
         keep_last_read(&mut convs, &m, since);
         for c in &convs {
             m.read_elsewhere(&c.id, c.last_read.as_deref());

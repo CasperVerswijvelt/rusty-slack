@@ -5,7 +5,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 24;
+const MODAL_KINDS: usize = 29;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -14,6 +14,7 @@ impl State {
         if new_message::replaces_pane(&cmd) {
             self.close_new_message();
         }
+        self.arrange.sent(&cmd);
         if let Some(w) = self.ws() {
             w.core.send(cmd.clone());
         }
@@ -22,12 +23,16 @@ impl State {
             Command::ViewedLatest { .. }
                 | Command::ScrolledAway { .. }
                 | Command::UnreadSeen { .. }
+                | Command::CheckMembers { .. }
         );
         let draft = matches!(cmd, Command::SaveDraft { .. });
         let typing = matches!(cmd, Command::Typing { .. });
+        let seen = matches!(cmd, Command::ConversationSeen(_));
         if let Some(sent) = &mut self.sent {
             if typing {
                 self.sent_typing.push(cmd);
+            } else if seen {
+                self.sent_seen.push(cmd);
             } else if draft {
                 self.sent_drafts.push(cmd);
             } else if reads {
@@ -79,6 +84,7 @@ impl State {
                 key: id.to_string(),
                 text,
             });
+            self.check_members(id);
         }
     }
 
@@ -197,7 +203,12 @@ impl State {
             also_to_channel: self.thread_broadcast,
             command: slash,
         };
-        if self.ask_broadcast(pane, &id, &channel, &doc, how) {
+        let answered = (self.answered.take()).filter(|a| *id == *a.composer && a.doc == doc);
+        if answered.is_none() && self.ask_broadcast(pane, &id, &channel, &doc, how) {
+            return;
+        }
+        let asked = answered.is_some_and(|a| a.absent);
+        if !slash && !asked && self.ask_absent(pane, &id, &channel, &doc) {
             return;
         }
         let edit = self.composer_mut(&id);
@@ -254,10 +265,10 @@ impl State {
     }
 
     /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
-    /// thread hides it. What is not seen is not read, and the keys of the conversation (Esc,
+    /// thread or "Files and links" tab hides it. What is not seen is not read, and the keys of the conversation (Esc,
     /// Cmd+J) leave it alone.
     pub(super) fn conversation_visible(&self) -> bool {
-        !self.view_shown() && !self.thread_full()
+        !self.view_shown() && !self.thread_full() && !self.files_tab()
     }
 
     /// A pane (New message, a view, the search results) opens: a thread that covers the message
@@ -383,6 +394,8 @@ impl State {
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
             self.confirm_broadcast.is_some(),
+            self.confirm_absent.is_some(),
+            self.confirm_mark_all.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
@@ -399,6 +412,9 @@ impl State {
             self.search.controls.is_open() || self.files_picker_open(),
             self.shortcut_list.is_some(),
             self.snippet.is_open(),
+            self.view.group.is_some(),
+            self.view.full_profile.is_some(),
+            self.bulk.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -481,8 +497,9 @@ impl State {
         let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        (p.id == *id && !self.edit_focused() && !typing && list_shown && !self.overlay_open())
-            .then_some(())?;
+        let tabbed = *pane == Pane::Channel && self.files_tab();
+        let free = !self.edit_focused() && !typing && !tabbed && !self.overlay_open();
+        (p.id == *id && list_shown && free).then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
     }
 
@@ -613,8 +630,15 @@ impl State {
         &self.sent_typing
     }
 
+    /// The `ConversationSeen` commands recorded since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_seen(&self) -> &[Command] {
+        &self.sent_seen
+    }
+
     /// The commands recorded since [`State::record_commands`], except the read-position
-    /// reports ([`State::sent_reads`]) and typing ([`State::sent_typing`]).
+    /// reports ([`State::sent_reads`], [`State::sent_seen`]) and typing
+    /// ([`State::sent_typing`]).
     #[cfg(feature = "test-support")]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
@@ -662,7 +686,7 @@ impl State {
             source,
             chrono_tz::Tz::UTC,
             None,
-            self.settings.display(),
+            self.settings.prefs(),
             self.wake(),
         );
         self.add_core(core);

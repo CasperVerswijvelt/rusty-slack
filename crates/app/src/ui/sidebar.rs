@@ -2,8 +2,8 @@
 //! side list (DMs, Activity; D21) in their place. The swap is instant.
 
 use super::{
-    State, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit, folds::row_fold,
-    icons, profile, sidebar_hold::section_fold, theme::*,
+    State, arrange_drag, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit,
+    folds::row_fold, icons, profile, sidebar_hold::section_fold, theme::*,
 };
 use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
@@ -68,8 +68,8 @@ fn header(s: &State, t: &Theme) -> El {
         name,
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| {
-            let active = s.active;
-            s.tile_pressed(active, tx)
+            let team = s.view_state().team_id.clone();
+            s.tile_pressed(&team, tx)
         }),
     );
     let compose = compose_button(t);
@@ -144,8 +144,7 @@ fn rows(s: &State, t: &Theme) -> El {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
     }
     // A section gone from the view stays listed until core next wakes us: only a moving one counts.
-    let folding =
-        (s.hold.gone_sections.iter()).any(|g| s.fold_moving(&section_fold(&g.section.id)));
+    let folding = (s.hold.gone_sections.iter()).any(|g| s.fold_moving(&whole_fold(s, &g.section)));
     if v.sections.is_empty() && !folding && v.status == Status::Ready {
         return list.child(
             row()
@@ -164,6 +163,11 @@ fn rows(s: &State, t: &Theme) -> El {
     list.children(top_group(s, t)).children(sections(s, t))
 }
 
+/// The fold of `sec` as a whole.
+fn whole_fold(s: &State, sec: &SidebarSection) -> String {
+    section_fold(s.drawn_as(&sec.id))
+}
+
 /// The view's sections, and those still folding away in their places.
 fn sections(s: &State, t: &Theme) -> Vec<El> {
     let selected = s.selected_row();
@@ -171,7 +175,7 @@ fn sections(s: &State, t: &Theme) -> Vec<El> {
         .map(|sec| section(s, sec, selected, true, t))
         .collect();
     for gone in s.hold.gone_sections.iter().rev() {
-        if s.fold_moving(&section_fold(&gone.section.id)) {
+        if s.fold_moving(&whole_fold(s, &gone.section)) {
             let at = gone.at.min(out.len());
             out.insert(at, section(s, &gone.section, None, false, t));
         }
@@ -199,10 +203,8 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
             .pb(SIDEBAR_RULE_GAP_BELOW)
             .px(SIDEBAR_RULE_INSET)
             .child(
-                col()
+                hairline(t.sidebar_text)
                     .w_full()
-                    .h(HAIRLINE)
-                    .fill(t.sidebar_text)
                     .opacity(SIDEBAR_RULE_OPACITY),
             ),
     );
@@ -216,6 +218,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         ViewKind::Threads => ("threads", &icons::THREADS_16),
         ViewKind::Later(_) => ("later", &icons::BOOKMARK_16),
         ViewKind::Scheduled => ("scheduled", &icons::CLOCK_16),
+        ViewKind::People => ("people", &icons::PEOPLE_16),
         _ => ("view", &icons::HOME_16),
     };
     // Bold with unread, white on the selection fill while its view is open.
@@ -269,7 +272,14 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
-    let item = clickable(line, hover, Some(move |s: &mut State| s.open_view(kind)));
+    let item = clickable(
+        line,
+        hover,
+        Some(move |s: &mut State, tx: &mut Tx| match kind {
+            ViewKind::People => s.open_people(tx),
+            _ => s.open_view(kind),
+        }),
+    );
     // F6 enters the sidebar on the selected row.
     if selected {
         item.landmark_entry()
@@ -313,56 +323,63 @@ fn placeholder(i: usize, t: &Theme) -> El {
 fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, there: bool, t: &Theme) -> El {
     // Section ids repeat between workspaces: a switch must not ease one into the other's.
     let team = &s.view_state().team_id;
+    let id = s.drawn_as(&sec.id);
     let content = col()
-        .key(format!("section-{team}-{}", sec.id))
+        .key(format!("section-{team}-{id}"))
         .w_full()
-        .child(section_header(s, sec, t))
+        .child(arrange_drag::header_source(
+            s,
+            sec,
+            section_header(s, sec, t),
+        ))
         .child(
             col()
-                .key(format!("section-rows-{}", sec.id))
+                .key(format!("section-rows-{id}"))
                 .w_full()
                 .children(section_rows(s, sec, selected, t)),
         );
     // Out of reach from the start, also while the fold waits to turn.
     let content = if there { content } else { content.inert() };
-    super::switcher::fold(
-        format!("fold-section-{team}-{}", sec.id),
-        there != s.fold_waits(&section_fold(&sec.id)),
+    let fold = super::switcher::fold(
+        format!("fold-section-{team}-{id}"),
+        there != s.fold_waits(&whole_fold(s, sec)),
         content,
-    )
+    );
+    arrange_drag::section_item(s, &sec.id, there, fold, t)
 }
 
 /// The section's rows, each in a fold of its own. A row out of sight that is not moving builds
 /// nothing: its fold mounts as it was, one frame before it turns (`State::fold_mounts`).
 fn section_rows(s: &State, sec: &SidebarSection, selected: Option<&str>, t: &Theme) -> Vec<El> {
+    let id = s.drawn_as(&sec.id);
     // Each row's place, drawn or not.
     let mut places: Vec<Option<El>> = sec
         .rows
         .iter()
         .map(|r| {
             let selected = selected == Some(r.id.as_str());
-            sidebar_row(s, &sec.id, r, s.row_drawn(r), selected, t)
+            sidebar_row(s, id, r, s.row_drawn(r), selected, t)
         })
         .collect();
     // From the last: each place was taken with the rows before it still there.
-    for gone in s.hold.gone.iter().rev().filter(|g| g.section == sec.id) {
-        if let Some(row) = sidebar_row(s, &sec.id, &gone.row, false, false, t) {
+    for gone in s.hold.gone.iter().rev().filter(|g| g.section == id) {
+        if let Some(row) = sidebar_row(s, id, &gone.row, false, false, t) {
             places.insert(gone.at.min(places.len()), Some(row.inert()));
         }
     }
     let mut out: Vec<El> = places.into_iter().flatten().collect();
     // Slack ends the Channels section with its "Add channels" row, which folds too.
-    if sec.kind == SectionKind::Channels && (!sec.collapsed || s.fold_moving(&sec.id)) {
+    if sec.kind == SectionKind::Channels && (!sec.collapsed || s.fold_moving(id)) {
         out.push(super::switcher::fold(
-            format!("fold-{}-add", sec.id),
-            sec.collapsed == s.fold_waits(&sec.id),
+            format!("fold-{id}-add"),
+            sec.collapsed == s.fold_waits(id),
             add_channels_row(s, t),
         ));
     }
     out
 }
 
-/// Row `r` in its fold; none when it is neither drawn nor moving.
+/// Row `r` in its fold; none when it is neither drawn nor moving. `section` as drawn.
 fn sidebar_row(
     s: &State,
     section: &str,
@@ -376,7 +393,7 @@ fn sidebar_row(
         super::switcher::fold(
             format!("fold-row-{section}-{}", r.id),
             drawn != s.fold_waits(&fold),
-            channel_row(s, r, selected, t),
+            arrange_drag::row_source(s, r, channel_row(s, r, selected, t)),
         )
     })
 }
@@ -415,7 +432,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
 
 /// Chevron and title. Click collapses or expands, Option-click does it for every section,
 /// right-click opens the header menu.
-fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
+pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let (id, collapsed) = (sec.id.clone(), sec.collapsed);
     let glyph = match sec.kind {
         SectionKind::Starred => &icons::STAR_16,
@@ -425,7 +442,13 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     };
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());
-    let (rest, hover) = if menu_open { (0.0, 1.0) } else { (1.0, 0.0) };
+    // During a drag no caret: nothing folds, and the preview draws both halves of the swap.
+    let dragging = s.arrange.dragging();
+    let (rest, hover) = match (menu_open, dragging) {
+        (_, true) => (1.0, 1.0),
+        (true, false) => (0.0, 1.0),
+        (false, false) => (1.0, 0.0),
+    };
     // Its own filter, not the sidebar's: that one shows on the Manage button.
     let filter = match sec.show {
         Some(Show::Unreads) => Some("unreads only"),
@@ -436,6 +459,7 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
         Some(f) => format!("{}, {f}", sec.title),
         None => sec.title.clone(),
     };
+    let folds = s.fold_waits(s.drawn_as(&sec.id));
     let mut line = row()
         .hover_group_pointer()
         .key(format!("section-header-{}", sec.id))
@@ -453,15 +477,14 @@ fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                 .w(TOP_TEXT_INSET - SIDEBAR_ICON_INSET)
                 .center_y()
                 .child(
-                    icon(glyph, SIDEBAR_ICON_SIZE)
-                        .color(t.sidebar_text)
-                        .group_opacity(rest, hover),
+                    super::section_menus::section_icon(s, sec, glyph, t).group_opacity(rest, hover),
                 )
                 .child(
-                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed != s.fold_waits(&sec.id))
+                    super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed != folds)
                         .absolute(0.0, 0.0)
                         .color(t.sidebar_text)
-                        .group_opacity(hover, rest),
+                        .group_opacity(hover, rest)
+                        .opacity(if dragging { 0.0 } else { 1.0 }),
                 ),
         )
         .child(fit::name(
@@ -499,7 +522,7 @@ fn glyph_slot(glyph: El) -> El {
     row().w(GLYPH_W).min_w(GLYPH_W).center().child(glyph)
 }
 
-fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
+pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     let color = match (selected, r.unread) {
         (true, _) => t.sidebar_selected_text,
         (false, true) => t.sidebar_text_unread,
@@ -597,7 +620,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         t.hover_sidebar
     };
     let menu_id = id.clone();
-    line = clickable(line, hover, Some(move |s: &mut State| s.open_channel(&id)))
+    line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
         });

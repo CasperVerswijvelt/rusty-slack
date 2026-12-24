@@ -9,6 +9,7 @@ mod dms;
 pub(super) mod files;
 mod files_bar;
 mod later;
+mod people;
 mod scheduled;
 mod side;
 mod side_controls;
@@ -17,16 +18,20 @@ mod threads;
 mod unreads;
 
 pub(super) use files_bar::{FilesUi, picker as files_picker};
+pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, empty, fit, icons, messages, modal, pane_info,
-    switcher, theme::*, toast,
+    Pane, State, avatar, clickable::clickable, compact_row, empty, fit, icons, messages, modal,
+    pane_info, switcher, theme::*, toast,
 };
-use rune::{El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::{ChannelKind, Command, ViewData, ViewKind, ViewStatus, initial};
+use rune::{
+    El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
+    text,
+};
+use slack_core::{ChannelKind, Command, MessageLayout, ViewData, ViewKind, ViewStatus, initial};
 use std::collections::HashSet;
 
 /// What the UI keeps of the shown view, per workspace.
@@ -86,6 +91,10 @@ impl State {
             self.side_ui.asked = None;
         }
         let kind = |v: &slack_core::ViewState| v.view.as_ref().map(|d| d.kind);
+        let other_team = next.team_id != self.view.team_id;
+        if kind(next) == Some(ViewKind::People) && (other_team || kind(&self.view) != kind(next)) {
+            self.people_appeared(next);
+        }
         if kind(next) == kind(&self.view) {
             return;
         }
@@ -107,7 +116,9 @@ impl State {
     /// focused. Esc never marks a hidden conversation read; beside a side list Esc is the
     /// conversation's. False: not ours.
     pub(super) fn view_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let typing = self.search.field.focused || self.dm_query.focused;
+        let typing = self.search.field.focused
+            || self.dm_query.focused
+            || (self.view_kind() == Some(ViewKind::People) && self.people.field.focused);
         if ev.mods != Mods::NONE || self.overlay_open() || typing {
             return false;
         }
@@ -163,6 +174,19 @@ impl State {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }
             (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(),
+            (Key::Up | Key::Down, ViewKind::People) => {
+                self.people_move(ev.key == Key::Down, tx);
+                true
+            }
+            // A control the keyboard is on takes Enter itself.
+            (Key::Enter, ViewKind::People) if !(tx.focus_visible() && tx.focused().is_some()) => {
+                self.people_enter(tx);
+                true
+            }
+            (Key::Escape, ViewKind::People) => {
+                self.people_clear(tx);
+                true
+            }
             (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(),
             (Key::Escape, ViewKind::Unreads) => {
                 self.mark_focused_group(&data);
@@ -226,6 +250,7 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
         ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::People => "People",
         ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
     })
 }
@@ -244,6 +269,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", None, files::body(s, data, t)),
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
+        ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
         _ => return None,
     };
     let heading = text(title)
@@ -267,6 +293,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         // Outside the fade: the controls stay while the list loads.
         .children((data.kind == ViewKind::Files).then(|| files_bar::controls(s, t)))
+        .children(data.people().map(|p| people::head(s, p, t)))
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -340,7 +367,10 @@ fn loading(t: &Theme) -> El {
 }
 
 /// One placeholder message row, for a group still loading.
-fn loading_row(t: &Theme) -> El {
+fn loading_row(s: &State, t: &Theme) -> El {
+    if s.settings.layout == MessageLayout::Compact {
+        return compact_row::placeholder(s, 0, t);
+    }
     let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
     row()
         .w_full()
@@ -355,12 +385,17 @@ fn loading_row(t: &Theme) -> El {
         .child(col().gap(z(6.0)).child(bar(z(90.0))).child(bar(z(240.0))))
 }
 
+/// Whether `e` is the scroll viewport of a pane view's list. Its body's fade gives it the id
+/// `list` for a key; a side list has that too, outside the view's pane.
+pub(super) fn is_list(e: &ElementInfo) -> bool {
+    e.key.as_deref() == Some("list") && e.path.contains("/view-")
+}
+
 /// The scroll container of a view's list: reports its end for the next page.
-fn list_scroll(key: &'static str) -> El {
+fn list_scroll() -> El {
     col()
         .w_full()
         .grow(1.0)
-        .key(key)
         .scroll(ScrollSpec::default())
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {

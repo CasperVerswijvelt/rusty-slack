@@ -3,6 +3,7 @@
 
 use super::chrome::ICON_BUTTON_PAD;
 use super::theme::z;
+use slack_core::{HourClock, MessageLayout};
 
 // Window and columns.
 /// "Window and columns", Title bar: y 0 to 32.
@@ -109,6 +110,11 @@ pub const CHANNEL_TITLE_FONT: f32 = z(14.0);
 pub const CHANNEL_TITLE_INSET: f32 = z(14.5);
 /// "Message pane, Message list", Left gutter: 12.5.
 pub const GUTTER: f32 = z(12.5);
+
+/// The widest picture, in design units, a roomy channel list draws at a fixed size.
+pub const FIXED_PICTURE_W: f32 = 360.0;
+/// A channel list this wide has room for that picture inside any card: see `attachments::sized`.
+pub const ROOMY_LIST_W: f32 = z(FIXED_PICTURE_W + 200.0);
 /// Space under the last ephemeral row, so "Dismiss message" clears the composer.
 pub const EPHEMERAL_END_GAP: f32 = z(8.0);
 /// Space under the last row of a list with no composer under it.
@@ -119,6 +125,35 @@ pub const AVATAR: f32 = z(29.0);
 pub const AVATAR_RADIUS: f32 = z(6.0);
 /// "Message pane, Message list", Avatar to text gap: 6.5.
 pub const AVATAR_GAP: f32 = z(6.5);
+// Compact rows (D2: the same text, less white space). Derived, unmeasured.
+/// The time column: fits "23:59" at `TIMESTAMP_FONT`.
+pub const COMPACT_TIME_W_24: f32 = z(28.0);
+/// The same for "12:59 PM".
+pub const COMPACT_TIME_W_12: f32 = z(44.0);
+/// Above and below a message that starts a group, and one that follows it.
+pub const COMPACT_PAD_Y: f32 = z(2.4);
+pub const COMPACT_FOLLOW_PAD_Y: f32 = z(0.8);
+/// The APP badge's and a status emoji's room in the text line.
+pub const COMPACT_APP_W: f32 = 30.0;
+pub const COMPACT_APP_H: f32 = 15.0;
+pub const COMPACT_STATUS: f32 = 16.0;
+
+/// The time column of a compact row.
+pub fn compact_time_w(clock: HourClock) -> f32 {
+    match clock {
+        HourClock::TwentyFour => COMPACT_TIME_W_24,
+        HourClock::Twelve => COMPACT_TIME_W_12,
+    }
+}
+
+/// Where a message's content starts, from the row's left edge.
+pub fn content_inset(layout: MessageLayout, clock: HourClock) -> f32 {
+    match layout {
+        MessageLayout::Clean => GUTTER + AVATAR + AVATAR_GAP,
+        MessageLayout::Compact => GUTTER + compact_time_w(clock) + AVATAR_GAP,
+    }
+}
+
 /// Body text: 15 at 100% (`docs/reference/chrome.md`, "Message text", measured against the
 /// official client: the old 13 at the 80% shots read about a pixel too big).
 pub const BODY_FONT: f32 = 15.0;
@@ -244,6 +279,8 @@ pub const TOOLBAR_GLYPH: f32 = z(14.4);
 pub const TOOLBAR_TOP: f32 = z(12.8);
 /// The same for a row with no header (`c-message--adjacent`): 22.4.
 pub const TOOLBAR_TOP_CONTINUATION: f32 = z(22.4);
+/// Compact: the group ends just inside a following row's top, clear of its text.
+pub const TOOLBAR_RISE: f32 = TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD - COMPACT_FOLLOW_PAD_Y;
 /// Right edge 13.6 in from the row's right.
 pub const TOOLBAR_RIGHT: f32 = z(13.6);
 /// Group ring 0.8.
@@ -325,6 +362,10 @@ pub const REACTION_EMOJI: f32 = z(12.0);
 /// Custom emoji image: 22 px in message text and 16 px in a pill at 100% (`z` of the 80% measure).
 pub const EMOJI_TEXT_IMAGE: f32 = z(17.6);
 pub const EMOJI_PILL_IMAGE: f32 = z(12.8);
+/// Emoji in a message of nothing else: 32 px at 100% (a guess), as a custom image and as a
+/// glyph's font, and their line.
+pub const LARGE_EMOJI: f32 = z(25.6);
+pub const LARGE_EMOJI_LINE_H: f32 = z(32.0);
 pub const REACTION_COUNT_FONT: f32 = z(9.6);
 // Reaction tooltip ("Reaction tooltip").
 pub const REACTION_TIP_W: f32 = z(160.0);
@@ -509,6 +550,10 @@ pub const DISABLED_OPACITY: f32 = 0.67;
 
 /// Opacity of a muted conversation's name in the sidebar (text only).
 pub const MUTED_OPACITY: f32 = 0.5;
+/// What is dragged, in the place it leaves (rusty-slack's own).
+pub const DRAG_SOURCE_OPACITY: f32 = 0.4;
+/// The line or outline that shows where a drop lands (rusty-slack's own).
+pub const DROP_LINE: f32 = 2.0;
 
 // Presence (phase 3 default 10).
 /// Sidebar dot: 6 across, no gutter ring (the row's hover tint would show around one).

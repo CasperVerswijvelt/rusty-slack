@@ -245,6 +245,7 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
             v.selected.as_deref() == Some(target.composer.as_str())
                 && v.view.is_none()
                 && v.search.is_none()
+                && v.channel_tab == crate::ChannelTab::Messages
                 // The join bar stands where the box would be.
                 && v.join_bar.is_none()
                 && !flags.new_message

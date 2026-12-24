@@ -11,6 +11,7 @@ mod members;
 mod settings;
 
 pub(super) use confirm::{Confirm, confirm};
+pub(super) use members::person as person_row;
 
 use super::{State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
@@ -266,7 +267,7 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
             let action = s.view.sections_editable.then_some({
                 move |s: &mut State| {
                     s.command(Command::SetStarred {
-                        channel: conversation.clone(),
+                        channels: vec![conversation.clone()],
                         starred: !starred,
                     })
                 }

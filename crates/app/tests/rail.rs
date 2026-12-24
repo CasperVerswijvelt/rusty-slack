@@ -3,10 +3,14 @@
 
 use rune::{ElementInfo, Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Settings, Status};
+use slack_core::{ActivityFilter, Command, LaterTab, RailTab, Settings, Status, ViewKind};
 
 mod support;
+use std::sync::{PoisonError, RwLock};
 use support::{press, wait};
+
+/// Reduce Motion is one global switch: the test that turns it on runs alone.
+static MOTION: RwLock<()> = RwLock::new(());
 
 fn runtime() -> Runtime<State> {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
@@ -49,6 +53,7 @@ const CTRL_SHIFT: Mods = Mods {
 
 #[test]
 fn demo_shows_two_workspace_tiles() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let rt = runtime();
     let first = find(&rt, "workspace-tile-TDEMO").expect("first tile");
     let second = find(&rt, "workspace-tile-TDEMO2").expect("second tile");
@@ -65,6 +70,7 @@ fn demo_shows_two_workspace_tiles() {
 
 #[test]
 fn clicking_a_tile_switches_and_the_active_tile_opens_the_menu() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     rt.click("workspace-tile-TDEMO2");
     frames(&mut rt, 2);
@@ -81,6 +87,7 @@ fn clicking_a_tile_switches_and_the_active_tile_opens_the_menu() {
 
 #[test]
 fn cmd_number_switches_workspace() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let dir = std::env::temp_dir().join(format!("rusty-slack-rail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut rt = runtime();
@@ -100,6 +107,7 @@ fn cmd_number_switches_workspace() {
 
 #[test]
 fn ctrl_tab_cycles_workspaces() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     press(&mut rt, Key::Tab, CTRL);
     assert_eq!(active(&rt), 1);
@@ -113,6 +121,7 @@ fn ctrl_tab_cycles_workspaces() {
 
 #[test]
 fn other_workspace_unread_shows_dot() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     // The active one shows neither dot nor count. The other has mentions: the count wins.
     assert!(find(&rt, "rail-dot-TDEMO").is_none());
@@ -143,6 +152,7 @@ fn other_workspace_unread_shows_dot() {
 
 #[test]
 fn sign_out_removes_tile_and_activates_next() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     // The app menu's "Settings…" and the tray's signed-in entries follow this.
     assert!(rt.state.signed_in());
@@ -194,6 +204,7 @@ fn sign_out_removes_tile_and_activates_next() {
 
 #[test]
 fn auth_failure_in_one_workspace_keeps_others() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     press(&mut rt, Key::Command('2'), Mods::CMD);
     rt.state
@@ -228,6 +239,7 @@ fn auth_failure_in_one_workspace_keeps_others() {
 
 #[test]
 fn add_workspace_disabled_in_demo() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     let add = find(&rt, "rail-add").expect("add tile");
     assert!(add.disabled);
@@ -264,6 +276,7 @@ fn loaded() -> Runtime<State> {
 
 #[test]
 fn avatar_opens_profile_menu() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     let name = rt.state.view_state().self_name.clone();
     let avatar = find(&rt, "rail-self").expect("avatar");
@@ -291,6 +304,7 @@ fn avatar_opens_profile_menu() {
 
 #[test]
 fn each_menu_has_its_items() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.click("rail-self");
     frames(&mut rt, 30);
@@ -314,7 +328,7 @@ fn each_menu_has_its_items() {
     assert!(find(&rt, "profile-menu").is_none());
     assert_eq!(
         menu_rows(&rt, "workspace-menu"),
-        ["prefs", "shortcuts", "signout"]
+        ["prefs", "shortcuts", "move-up", "move-down", "signout"]
     );
     press(&mut rt, Key::Escape, Mods::NONE);
     frames(&mut rt, 30);
@@ -327,7 +341,14 @@ fn each_menu_has_its_items() {
     frames(&mut rt, 30);
     assert_eq!(
         menu_rows(&rt, "workspace-menu"),
-        ["signin", "prefs", "shortcuts", "signout"]
+        [
+            "signin",
+            "prefs",
+            "shortcuts",
+            "move-up",
+            "move-down",
+            "signout"
+        ]
     );
     press(&mut rt, Key::Escape, Mods::NONE);
     frames(&mut rt, 30);
@@ -349,6 +370,7 @@ fn tab_to(rt: &mut Runtime<State>, key: &str, most: usize) {
 
 #[test]
 fn profile_menu_works_by_keyboard() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.on_key = Some(ui::on_key);
     tab_to(&mut rt, "rail-self", 300);
@@ -399,25 +421,232 @@ fn profile_menu_works_by_keyboard() {
 
 #[test]
 fn profile_menu_opens_own_profile() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.click("rail-self");
     frames(&mut rt, 2);
     rt.click("profile-menu-profile");
-    wait(&mut rt, "the profile", |s| s.view_state().profile.is_some());
+    wait(&mut rt, "the profile", |s| {
+        let v = s.view_state();
+        v.full_profile.as_ref().is_some_and(|p| p.is_self)
+    });
     assert!(find(&rt, "profile-menu").is_none());
-    // Your own card: it offers the status, and sits beside the avatar.
-    let card = find(&rt, "profile-set-status").expect("own card").rect;
-    let avatar = find(&rt, "rail-self").unwrap().rect;
-    assert!(card[0] >= avatar[0] + avatar[2], "{card:?} {avatar:?}");
-    assert!(card[1] + card[3] <= 800.0, "{card:?}");
+    assert!(find(&rt, "full-profile-dialog").is_some());
     // Not loaded yet: nothing to open.
     press(&mut rt, Key::Escape, Mods::NONE);
-    wait(&mut rt, "the card gone", |s| {
-        s.view_state().profile.is_none()
+    wait(&mut rt, "the dialog gone", |s| {
+        s.view_state().full_profile.is_none()
     });
     rt.state.edit_view(|v| v.self_id = None);
     rt.invalidate();
     rt.click("rail-self");
     frames(&mut rt, 2);
     assert!(find(&rt, "profile-menu-profile").unwrap().disabled);
+}
+
+/// Preferences on Navigation.
+fn navigation(rt: &mut Runtime<State>) {
+    press(rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-navigation");
+    frames(rt, 30);
+}
+
+fn close_prefs(rt: &mut Runtime<State>) {
+    press(rt, Key::Escape, Mods::NONE);
+    frames(rt, 30);
+}
+
+/// Ctrl+digit on macOS, Alt elsewhere.
+fn digit(rt: &mut Runtime<State>, d: char) {
+    let mods = if cfg!(target_os = "macos") {
+        CTRL
+    } else {
+        Mods::ALT
+    };
+    press(rt, Key::Command(d), mods);
+    frames(rt, 3);
+}
+
+fn page_down(rt: &mut Runtime<State>) {
+    let mods = if cfg!(target_os = "macos") {
+        CTRL
+    } else {
+        Mods::CMD
+    };
+    press(rt, Key::PageDown, mods);
+    frames(rt, 3);
+}
+
+fn filled(rt: &Runtime<State>, tab: &str) -> bool {
+    let fill = find(rt, &format!("rail-tile-{tab}")).expect(tab).fill;
+    fill.a > 0.0
+}
+
+/// Waits for the view of `want` (none is Home), then for the rail to select `tab`.
+fn on(rt: &mut Runtime<State>, want: Option<ViewKind>, tab: &str) {
+    wait(rt, tab, move |s| {
+        let v = s.view_state();
+        let shown = v.view.as_ref().map(|d| d.kind);
+        shown.or(v.side.as_ref().map(|d| d.kind)) == want
+    });
+    assert!(filled(rt, tab), "{tab} is selected");
+}
+
+fn top(rt: &Runtime<State>, k: &str) -> f32 {
+    find(rt, k).expect(k).rect[1]
+}
+
+#[test]
+fn a_hidden_tab_is_listed_under_more_and_skipped_by_the_keys() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let dir = std::env::temp_dir().join(format!("rusty-slack-nav-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut rt = runtime();
+    rt.on_key = Some(ui::on_key);
+    rt.state.set_settings_dir(dir.clone());
+    navigation(&mut rt);
+    // Home stays on the rail: its check box is disabled, not its row.
+    let home = find(&rt, "nav-tab-home").unwrap();
+    assert!(home.disabled && home.rect[2] < 20.0, "{:?}", home.rect);
+    assert!(find(&rt, "nav-up-home").unwrap().disabled);
+    assert!(find(&rt, "nav-down-files").unwrap().disabled);
+    rt.click("nav-tab-dms");
+    frames(&mut rt, 30);
+    assert!(find(&rt, "rail-DMs").is_none());
+    assert_eq!(Settings::load(&dir).rail_hidden, [RailTab::Dms]);
+    close_prefs(&mut rt);
+
+    rt.click("rail-tile-More");
+    frames(&mut rt, 3);
+    assert!(top(&rt, "more-dms") < top(&rt, "more-unreads"));
+    rt.click("more-dms");
+    wait(&mut rt, "the DMs list", |s| {
+        s.view_state().side.as_ref().map(|d| d.kind) == Some(ViewKind::Dms)
+    });
+    frames(&mut rt, 30);
+    assert!(filled(&rt, "More") && !filled(&rt, "Home"));
+    // From the hidden tab to the next shown one, and on past it from Home.
+    let activity = Some(ViewKind::Activity(ActivityFilter::All));
+    for (want, tab) in [
+        (activity, "Activity"),
+        (Some(ViewKind::Later(LaterTab::InProgress)), "Later"),
+        (Some(ViewKind::Files), "Files"),
+        (None, "Home"),
+        (activity, "Activity"), // DMs is skipped.
+    ] {
+        page_down(&mut rt);
+        on(&mut rt, want, tab);
+    }
+    // Its own key still opens it.
+    digit(&mut rt, '2');
+    on(&mut rt, Some(ViewKind::Dms), "More");
+    // Hiding the open tab keeps its view.
+    navigation(&mut rt);
+    rt.click("nav-tab-dms");
+    frames(&mut rt, 30);
+    rt.click("nav-tab-dms");
+    frames(&mut rt, 30);
+    let side = rt.state.view_state().side.as_ref().map(|d| d.kind);
+    assert_eq!(side, Some(ViewKind::Dms));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_hidden_activity_badge_shows_on_more_and_its_item() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = runtime();
+    wait(&mut rt, "activity to count", |s| {
+        s.view_state().activity_unread > 0
+    });
+    assert!(find(&rt, "rail-activity-badge").is_some());
+    assert!(find(&rt, "rail-more-badge").is_none());
+    navigation(&mut rt);
+    rt.click("nav-tab-activity");
+    frames(&mut rt, 30);
+    close_prefs(&mut rt);
+    assert!(find(&rt, "rail-activity-badge").is_none());
+    assert!(find(&rt, "rail-more-badge").is_some());
+    rt.click("rail-tile-More");
+    frames(&mut rt, 3);
+    assert!(find(&rt, "more-activity-badge").is_some());
+}
+
+#[test]
+fn moved_tabs_glide_and_land_at_once_with_reduce_motion() {
+    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
+    for reduced in [false, true] {
+        let mut rt = runtime();
+        rt.set_system_reduced_motion(reduced);
+        navigation(&mut rt);
+        let (home, row) = (top(&rt, "rail-Home"), top(&rt, "nav-row-home"));
+        let dms = top(&rt, "rail-DMs");
+        rt.click("nav-down-home");
+        frames(&mut rt, 4);
+        let mid = top(&rt, "rail-Home");
+        if reduced {
+            assert!((mid - dms).abs() < 0.5, "at once: {home} {mid} {dms}");
+        } else {
+            assert!(mid > home + 0.5 && mid < dms - 0.5, "{home} {mid} {dms}");
+        }
+        // The pane's rows would cross: they land at once.
+        let now = top(&rt, "nav-row-home");
+        assert!(now > row + 20.0, "reduced {reduced}: {row} {now}");
+        frames(&mut rt, 30);
+        assert!((top(&rt, "rail-Home") - dms).abs() < 0.5);
+        assert!((top(&rt, "rail-DMs") - home).abs() < 0.5);
+        rt.set_system_reduced_motion(false);
+    }
+}
+
+fn menu_move(rt: &mut Runtime<State>, team: &str, way: &str) {
+    rt.click(&format!("workspace-tile-{team}"));
+    frames(rt, 30);
+    rt.click(&format!("workspace-menu-move-{way}"));
+    frames(rt, 30);
+}
+
+#[test]
+fn a_moved_workspace_keeps_its_place_through_a_sign_out() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let dir = std::env::temp_dir().join(format!("rusty-slack-order-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut rt = runtime();
+    rt.state.set_settings_dir(dir.clone());
+    rt.click("workspace-tile-TDEMO");
+    frames(&mut rt, 30);
+    assert!(find(&rt, "workspace-menu-move-up").unwrap().disabled);
+    rt.click("workspace-menu-move-down");
+    frames(&mut rt, 30);
+    assert_eq!(teams(&rt), ["TDEMO2", "TDEMO"]);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO", "still active");
+    assert_eq!(active(&rt), 1);
+    assert!(top(&rt, "workspace-tile-TDEMO2") < top(&rt, "workspace-tile-TDEMO"));
+    assert_eq!(Settings::load(&dir).workspace_order, ["TDEMO2", "TDEMO"]);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    press(&mut rt, Key::Tab, CTRL);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO");
+    // Sign out of the first tile, then add it again: it comes back first.
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    rt.click("workspace-tile-TDEMO2");
+    frames(&mut rt, 30);
+    rt.click("workspace-menu-signout");
+    frames(&mut rt, 2);
+    rt.click("sign-out-confirm-signout");
+    wait(&mut rt, "it gone", |s| s.workspace_teams().0 == ["TDEMO"]);
+    frames(&mut rt, 30);
+    rt.click("workspace-tile-TDEMO");
+    frames(&mut rt, 30);
+    assert!(find(&rt, "workspace-menu-move-up").is_none(), "only one");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    rt.update(|s, _| s.add_second_demo());
+    wait(&mut rt, "it back in front", |s| {
+        s.workspace_teams().0 == ["TDEMO2", "TDEMO"]
+    });
+    assert_eq!(rt.state.view_state().team_id, "TDEMO", "still active");
+    // And back down by the menu of the other one.
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    menu_move(&mut rt, "TDEMO2", "down");
+    assert_eq!(teams(&rt), ["TDEMO", "TDEMO2"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

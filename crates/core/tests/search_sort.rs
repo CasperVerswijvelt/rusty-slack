@@ -78,9 +78,12 @@ async fn files_relevant_uses_modules_newest_uses_search_files() {
     let s = refined(&r, "q", Newest).await;
     assert_eq!(r.s.take(), ["search.files q|1 newest"]);
     assert_eq!(file_ids(&s), ["S1"]);
+    // The rows look the same in every order: without the place.
+    assert_eq!(s.tabs.files.rows[0].title, "");
     let s = refined(&r, "q", Relevant).await;
     assert_eq!(r.s.take(), ["files q|1"]);
     assert_eq!(file_ids(&s), ["F1"]);
+    assert_eq!(s.tabs.files.rows[0].title, "");
     // The order it has already: nothing to do.
     refined(&r, "q", Relevant).await;
     assert!(r.s.take().is_empty());

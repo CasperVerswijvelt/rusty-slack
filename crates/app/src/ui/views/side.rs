@@ -131,9 +131,8 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
                 .children(cells),
         )
         .child(
-            el().w_full()
-                .h(HAIRLINE)
-                .fill(t.sidebar_text)
+            hairline(t.sidebar_text)
+                .w_full()
                 .opacity(SIDEBAR_RULE_OPACITY),
         )
 }

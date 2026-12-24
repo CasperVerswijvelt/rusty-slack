@@ -2,8 +2,7 @@
 //! back to the messages.
 
 use super::*;
-use slack_api::Event;
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::UnboundedSender;
 
 const LIST: &str = "list 1|-|-|C1|50";
 const LINKS: &str = "links has:link in:#general|1";
@@ -161,6 +160,37 @@ async fn one_failed_list_leaves_the_other_and_can_be_asked_again() {
     assert!(v.files_error.is_none() && v.links_error.is_none());
 }
 
+/// The list that never came is asked again, by Retry or a live change: the rows of the other
+/// stay, also those older than its answer.
+#[tokio::test(start_paused = true)]
+async fn asking_a_failed_list_again_hides_no_row() {
+    for by_retry in [true, false] {
+        let links = vec![vec![link(35)], vec![link(5)]];
+        let t = Tab::on(vec![vec![pdf("F1", 30), pdf("F2", 10)]], links).await;
+        t.r.s.fail(LINKS);
+        t.show(ChannelTab::Files);
+        t.shows(&["F1", "F2"]).await;
+        t.calls().await;
+        let first = t.r.s.gate(LINKS);
+        let second = t.r.s.gate("links has:link in:#general|2");
+        if by_retry {
+            t.r.core.send(Command::RetryChannelFiles);
+        } else {
+            t.shared(Some("C1"));
+        }
+        t.r.called(LINKS).await;
+        t.r.settle().await;
+        let v = t.r.core.view();
+        assert_eq!(tab(&v).unwrap(), ["F1", "F2"]);
+        assert_eq!(v.channel_files.as_ref().unwrap().status, ViewStatus::Ready);
+        first.add_permits(1);
+        // Page 1 of the links ends before F1: the files under it stay.
+        t.shows(&["a.io/35", "F1", "F2"]).await;
+        second.add_permits(1);
+        t.shows(&["a.io/35", "F1", "F2", "a.io/5"]).await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_group_message_lists_files_only_and_says_so() {
     let t = Tab::on(vec![vec![pdf("F1", 30)]], vec![vec![link(20)]]).await;
@@ -279,6 +309,30 @@ async fn a_deleted_file_leaves_the_tab_and_the_files_view() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_deleted_file_leaves_the_search() {
+    let t = Tab::on(vec![vec![]], vec![vec![]]).await;
+    *t.r.s.found.lock().unwrap() = vec![vec![pdf("F1", 30), pdf("F2", 20)]];
+    t.r.core.send(Command::Search {
+        query: "plan".into(),
+        tab: SearchTab::Files,
+        page: 1,
+    });
+    t.r.core.send(Command::RefineSearch {
+        query: "plan".into(),
+        sort: SearchSort::Newest,
+    });
+    let rows = |v: &ViewState, ids: &[&str]| {
+        let rows = v.search.as_ref().map(|s| s.tabs.files.rows.clone());
+        rows.is_some_and(|r| r.iter().map(|f| f.id.as_str()).eq(ids.iter().copied()))
+    };
+    t.r.until(|v| rows(v, &["F1", "F2"])).await;
+    t.event(Event::FileDeleted {
+        file_id: "F1".into(),
+    });
+    t.r.until(|v| rows(v, &["F2"])).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn messages_under_the_tab_are_not_read() {
     let t = Tab::on(vec![vec![]], vec![vec![]]).await;
     let arrive = |ts: &str| {
@@ -347,4 +401,39 @@ async fn a_file_of_the_channel_tab_opens_as_text() {
     t.show(ChannelTab::Files);
     t.shows(&["F1"]).await;
     assert_eq!(t.r.opens_as_text("F1").await, "print(2)");
+}
+
+/// "Start me where I left off": the tab covers the messages as a view does, so the second that
+/// waited for the opening reads nothing, also after a quick return.
+#[tokio::test(start_paused = true)]
+async fn the_tab_ends_the_mark_an_opening_waits_for() {
+    let t = Tab::on(vec![vec![]], vec![vec![]]).await;
+    let unread = |v: &ViewState| {
+        let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+        rows.any(|r| r.id == "C1" && r.unread)
+    };
+    t.r.core.send(Command::SetChoices(Choices {
+        on_view: OnView::LeftOff,
+        ..Choices::default()
+    }));
+    t.open("C2").await;
+    t.event(Event::Message {
+        channel: "C1".into(),
+        message: Message {
+            ts: "1700000900.000000".into(),
+            user: Some("U1".into()),
+            text: "hi".into(),
+            ..Default::default()
+        },
+    });
+    t.r.until(unread).await;
+    t.open("C1").await;
+    let seen = |c: Option<&str>| t.r.core.send(Command::ConversationSeen(c.map(Into::into)));
+    seen(Some("C1"));
+    t.show(ChannelTab::Files);
+    seen(None);
+    t.show(ChannelTab::Messages);
+    seen(Some("C1"));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(unread(&t.r.core.view()));
 }

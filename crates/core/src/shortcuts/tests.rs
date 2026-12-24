@@ -145,6 +145,7 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
         ('y', true) => SetStatus,
         ('i', true) => Details,
         ('l', true) => BrowseChannels,
+        ('e', true) => People,
         ('a', true) => Unreads,
         ('t', true) => Threads,
         ('k', true) => Dms,

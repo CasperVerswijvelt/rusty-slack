@@ -48,6 +48,7 @@ const FACE_PITCH: f32 = 18.0;
 const COUNT_GAP: f32 = 10.0;
 const COUNT_FONT: f32 = 14.0;
 
+const AVATAR_KEY: &str = "header-avatar-button";
 pub(super) const KEBAB_KEY: &str = "header-kebab";
 const TITLE_ROW_KEY: &str = "header-title-row";
 const NAME_KEY: &str = "header-name";
@@ -164,7 +165,7 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
             ring_color: t.pane_bg,
             away_ink: t.text_secondary,
         };
-        return avatar::with_presence(
+        let picture = avatar::with_presence(
             &format!("header-{}", h.id),
             tile.key("header-avatar"),
             LEAD,
@@ -172,6 +173,10 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
             dot,
             t,
         );
+        return match &h.peer {
+            Some(peer) => profile_button(s, peer, picture, t),
+            None => picture,
+        };
     }
     let starred = h.starred == Some(true);
     let (glyph, ink) = if starred {
@@ -183,7 +188,7 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     let action = h.starred.map(|_| {
         move |s: &mut State| {
             s.command(Command::SetStarred {
-                channel: channel.clone(),
+                channels: vec![channel.clone()],
                 starred: !now,
             })
         }
@@ -211,6 +216,23 @@ fn lead(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         body
     };
     clickable(body, t.hover_pane, action)
+}
+
+/// The avatar of a direct message's person: a press opens their profile card.
+fn profile_button(s: &State, peer: &str, picture: El, t: &Theme) -> El {
+    let user = peer.to_string();
+    let button = row()
+        .key(AVATAR_KEY)
+        .role("button")
+        .label("View profile")
+        .help("View profile")
+        .radius(LEAD_RADIUS)
+        .child(picture);
+    clickable(
+        super::profile::track(button, s, AVATAR_KEY),
+        t.hover_pane,
+        Some(move |s: &mut State| s.open_profile(&user, AVATAR_KEY.into())),
+    )
 }
 
 /// The conversation's name: a button that opens its details (Cmd+Shift+I does the same). It keeps

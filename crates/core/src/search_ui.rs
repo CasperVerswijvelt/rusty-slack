@@ -359,6 +359,7 @@ mod tests {
             search_name: String::new(),
             last_message: String::new(),
             aliases: Vec::new(),
+            home: crate::SectionKind::Channels,
         }
     }
 
@@ -381,6 +382,11 @@ mod tests {
                 effective_show: Default::default(),
                 can_rename: false,
                 can_delete: false,
+                emoji: None,
+                sort: None,
+                effective_sort: Default::default(),
+                can_move_up: false,
+                can_move_down: false,
             }],
             ..ViewState::default()
         }
@@ -390,6 +396,7 @@ mod tests {
     fn wants_newer_asks_once_per_page() {
         let msg = |ts: &str| crate::view::MessageRow {
             ts: ts.into(),
+            only_emoji: false,
             author: String::new(),
             time_label: String::new(),
             date_label: String::new(),

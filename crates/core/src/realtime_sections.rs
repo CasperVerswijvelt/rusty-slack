@@ -2,20 +2,27 @@
 //! writes come back as events too: applying one again changes nothing.
 
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SORT_PREF, SyncError, insert_section, place, remove_section, starred};
+use crate::sync::{
+    Ctx, SORT_PREF, SyncError, forget_section, insert_section, place, remove_section, section_gone,
+    section_heard, section_name_heard, sections_seen, starred, store_sections,
+};
 use crate::view_sidebar::Sort;
 use slack_api::{Event, SectionKind};
 use slack_store::SectionRecord;
 
 /// Applies a section event; `None` for any other event. Returns whether the view changed.
 /// Without a section list (fallback mode) they wait for the next sync. One that changes the
-/// stars makes a star read in flight stale.
+/// stars makes a star read in flight stale. A conversation with a move of ours on its way
+/// stays where that put it; a section with a rename or delete of ours keeps that.
 pub(crate) fn on_section_event<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     e: &Event,
 ) -> Option<Result<bool, SyncError>> {
+    if let Event::SectionDeleted { id } = e {
+        forget_section(ctx, id);
+    }
     let changed = {
-        let mut m = ctx.model.lock().unwrap();
+        let m = &mut *ctx.model.lock().unwrap();
         let stars = m.layout.sections.as_deref().map(starred);
         let list = m.layout.sections.as_mut();
         let changed = match (e, list) {
@@ -36,8 +43,21 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                     ..
                 },
                 Some(list),
-            ) => upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref()),
-            (Event::SectionDeleted { id }, Some(list)) => remove_section(list, id),
+            ) => {
+                let (mut name, mut emoji) = (name.as_deref(), emoji.as_deref());
+                if section_name_heard(&mut m.held_names, id, name, emoji) {
+                    if !list.iter().any(|s| s.id == *id) {
+                        return Some(Ok(false));
+                    }
+                    (name, emoji) = (None, None);
+                }
+                upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref())
+            }
+            (Event::SectionDeleted { id }, Some(list)) => {
+                section_gone(&mut m.held, id);
+                m.held_names.remove(id);
+                remove_section(list, id)
+            }
             (Event::SectionChannelsUpserted { section, channels }, Some(list)) => {
                 if !list.iter().any(|s| s.id == *section) {
                     return Some(Ok(false));
@@ -45,7 +65,10 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                 // Every channel is placed, so no short-circuit.
                 let moved: Vec<bool> = channels
                     .iter()
-                    .map(|c| place(list, c, section) != [section.clone()])
+                    .map(|c| {
+                        !section_heard(&mut m.held, c, section)
+                            && place(list, c, section) != [section.clone()]
+                    })
                     .collect();
                 moved.contains(&true)
             }
@@ -54,7 +77,8 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                     return Some(Ok(false));
                 };
                 let before = s.channel_ids.len();
-                s.channel_ids.retain(|c| !channels.contains(c));
+                s.channel_ids
+                    .retain(|c| !channels.contains(c) || m.held.contains_key(c));
                 s.channel_ids.len() != before
             }
             _ => return None,
@@ -67,12 +91,8 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
     if !changed {
         return Some(Ok(false));
     }
-    let list = ctx.model.lock().unwrap().layout.sections.clone();
-    let stored = match list {
-        Some(list) => ctx.store.lock().unwrap().replace_sections(&list),
-        None => Ok(()),
-    };
-    Some(stored.map(|()| true).map_err(SyncError::from))
+    sections_seen(ctx);
+    Some(store_sections(ctx).map(|()| true).map_err(SyncError::from))
 }
 
 /// A known section takes the fields the event carries. The event cannot tell an omitted
@@ -81,17 +101,17 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
 fn upsert(
     list: &mut Vec<SectionRecord>,
     id: &str,
-    [name, emoji]: [&Option<String>; 2],
+    [name, emoji]: [Option<&str>; 2],
     kind: Option<&SectionKind>,
     next_id: Option<&str>,
 ) -> bool {
     if let Some(s) = list.iter_mut().find(|s| s.id == id) {
         let before = s.clone();
         if let Some(name) = name {
-            s.name.clone_from(name);
+            s.name = name.to_owned();
         }
         if let Some(emoji) = emoji {
-            s.emoji.clone_from(emoji);
+            s.emoji = emoji.to_owned();
         }
         if let Some(kind) = kind {
             s.kind = kind.as_str().to_owned();
@@ -103,8 +123,8 @@ fn upsert(
     }
     let rec = SectionRecord {
         id: id.to_owned(),
-        name: name.clone().unwrap_or_default(),
-        emoji: emoji.clone().unwrap_or_default(),
+        name: name.unwrap_or_default().to_owned(),
+        emoji: emoji.unwrap_or_default().to_owned(),
         kind: kind.map_or("standard", SectionKind::as_str).to_owned(),
         next_id: None,
         channel_ids: Vec::new(),

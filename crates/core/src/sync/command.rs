@@ -123,6 +123,9 @@ pub enum Command {
     ScrolledAway {
         channel: String,
     },
+    /// The conversation in the user's sight, wherever its list stands: this workspace is
+    /// shown, the window has the focus and nothing covers it. `None`: none.
+    ConversationSeen(Option<String>),
     /// Sends a failed message again.
     RetrySend {
         local_id: u64,
@@ -221,31 +224,50 @@ pub enum Command {
     HighlightSeen {
         pane: window::HighlightPane,
     },
-    /// Makes section `name` (D1), before Channels. With `with_channel`, that conversation
-    /// moves into it once Slack gave the section's id. Ignored in fallback mode, as are the
-    /// other section writes below.
+    /// Makes section `name` (D1), before Channels; `emoji` is empty for none. `channels` move
+    /// into it once Slack gave the section's id. Ignored in fallback mode, as are the other
+    /// section writes below.
     CreateSection {
         name: String,
-        with_channel: Option<String>,
+        emoji: String,
+        channels: Vec<String>,
     },
-    /// Renames custom section `id`.
+    /// Sets the name and emoji of custom section `id`: an empty `emoji` takes it away.
     RenameSection {
         id: String,
         name: String,
+        emoji: String,
     },
     /// Deletes custom section `id`; its conversations return to Channels or Direct messages.
     DeleteSection {
         id: String,
     },
-    /// Moves conversation `channel` into section `section`, out of the one it shows in.
+    /// Moves conversations into section `section`, out of the ones they show in.
     MoveToSection {
-        channel: String,
+        channels: Vec<String>,
         section: String,
     },
-    /// Moves `channel` into Starred, or out of it into Channels or Direct messages (D5).
+    /// Takes conversations out of their sections and Starred, back to Channels, Direct
+    /// messages or Apps.
+    MoveHome {
+        channels: Vec<String>,
+    },
+    /// Moves conversations into Starred, or out of it as [`Command::MoveHome`] (D5).
     SetStarred {
-        channel: String,
+        channels: Vec<String>,
         starred: bool,
+    },
+    /// Puts a section beside `anchor`, both ids as shown. Kept on this computer; works in
+    /// fallback mode, as the next one.
+    MoveSection {
+        section: String,
+        anchor: String,
+        side: crate::arrange::Side,
+    },
+    /// Sorts one section; `None` follows the sidebar. Kept on this computer.
+    SetSectionSort {
+        section: String,
+        sort: Option<crate::view_sidebar::Sort>,
     },
     /// Collapses or expands one section; local only (D2), fallback mode included.
     SetCollapsed {
@@ -258,6 +280,9 @@ pub enum Command {
     SetSort(crate::view_sidebar::Sort),
     /// How labels are written. A core is given it at its start; this changes it.
     SetDisplay(crate::Display),
+    /// What viewing a conversation does. A core is given it at its start; this changes it,
+    /// also while signed out.
+    SetChoices(crate::Choices),
     /// Filters the whole sidebar; kept on this computer.
     SetSidebarShow {
         show: crate::view_sidebar::Show,
@@ -363,6 +388,22 @@ pub enum Command {
         user_id: String,
     },
     CloseProfile,
+    /// Opens the full profile of `user_id` ([`ViewState::full_profile`]), closing the popover
+    /// and the details; again for the same person it tries a failed load once more. Rules:
+    /// `sync/profile_full.rs`.
+    OpenFullProfile {
+        user_id: String,
+    },
+    CloseFullProfile,
+    /// Saves your own profile's changed fields; ignored while a save runs.
+    SaveProfile(crate::ProfileEdit),
+    /// Opens the dialog of user group `id` ([`ViewState::group`]). Rules: `sync/groups.rs`.
+    OpenGroup {
+        id: String,
+    },
+    CloseGroup,
+    /// Looks up the next members of the open group.
+    MoreGroupMembers,
     /// Pins message `ts` of `channel`, or unpins it when it is pinned there: the row and the
     /// list change at once, then Slack; a refusal puts it back with a toast. A toast says
     /// "Pinned to #channel" or "Unpinned from #channel" ("this conversation" in a DM). Only a
@@ -382,6 +423,11 @@ pub enum Command {
         link: String,
         title: Option<String>,
     },
+    /// The People view's find text; known matches show at once, Slack's once typing rests.
+    SetPeopleQuery {
+        query: String,
+    },
+    SetPeopleTab(crate::PeopleTab),
     /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
     /// channels load once per run; [`ViewState::browser`] filters them here.
     BrowseChannels {
@@ -444,6 +490,20 @@ pub enum Command {
     Invite {
         conversation: String,
         users: Vec<String>,
+    },
+    /// `people` are mentioned in `conversation`'s box: reads them from the cache, and the
+    /// channel's member list when its count is known and at most 500 and the list is missing
+    /// or older than 5 minutes.
+    CheckMembers {
+        conversation: String,
+        people: Vec<String>,
+    },
+    /// The question's "Invite and send": [`ViewState::absent_invite`] carries `request` and how
+    /// it went.
+    InviteAbsent {
+        conversation: String,
+        users: Vec<String>,
+        request: u64,
     },
     /// Removes `user` from the channel: gone from the list at once, back with a toast when
     /// Slack refuses. Never yourself (use [`Command::Leave`]).

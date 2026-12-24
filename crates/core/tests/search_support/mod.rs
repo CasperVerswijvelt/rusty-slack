@@ -124,6 +124,7 @@ pub(crate) fn no_history() -> HistoryPage {
 pub(crate) struct Fake(pub(crate) Arc<Shared>);
 
 impl AppSource for Fake {}
+impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
@@ -296,7 +297,7 @@ impl SlackSource for Fake {
                 },
                 user: Some("U1".into()),
                 created: Some(1_600_000_000),
-                channels: vec![],
+                channels: vec!["C1".into()],
                 groups: vec![],
                 ims: vec![],
             }],
@@ -320,7 +321,7 @@ impl SlackSource for Fake {
                 },
                 user: Some("U1".into()),
                 created: Some(1_700_000_000),
-                channels: vec![],
+                channels: vec!["C1".into()],
                 groups: vec![],
                 ims: vec![],
             }],

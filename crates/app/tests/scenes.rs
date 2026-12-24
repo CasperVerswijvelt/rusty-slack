@@ -11,22 +11,34 @@ use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/arrange.rs"]
+mod arrange;
 #[path = "scenes/autocomplete.rs"]
 mod autocomplete;
+#[path = "scenes/bulk_manage.rs"]
+mod bulk_manage;
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/compact.rs"]
+mod compact;
 #[path = "scenes/details.rs"]
 mod details;
+#[path = "scenes/emoji.rs"]
+mod emoji;
 #[path = "scenes/files.rs"]
 mod files;
 #[path = "scenes/forward.rs"]
 mod forward;
 #[path = "scenes/messaging.rs"]
 mod messaging;
+#[path = "scenes/navigation.rs"]
+mod navigation;
 #[path = "scenes/new_message.rs"]
 mod new_message;
 #[path = "scenes/notify.rs"]
 mod notify;
+#[path = "scenes/people.rs"]
+mod people;
 #[path = "scenes/pictures.rs"]
 mod pictures;
 #[path = "scenes/pins.rs"]
@@ -41,6 +53,8 @@ mod search_controls;
 mod settings;
 #[path = "scenes/shell.rs"]
 mod shell;
+#[path = "scenes/sidebar_drag.rs"]
+mod sidebar_drag;
 #[path = "scenes/slash.rs"]
 mod slash;
 #[path = "scenes/snippet_dialog.rs"]
@@ -57,7 +71,42 @@ mod viewer_text;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("arrange-emoji", arrange::emoji),
+    ("bulk-checked", bulk_manage::checked),
+    ("bulk-menu", bulk_manage::menu),
+    ("arrange-custom-emoji", arrange::custom_emoji),
+    ("arrange-header-sort", arrange::header_sort),
+    ("arrange-manage-sort", arrange::manage_sort),
+    ("arrange-row-menu", arrange::row_menu),
+    ("arrange-rename", arrange::rename),
+    ("navigation-pane", navigation::pane),
+    ("navigation-rail", navigation::rail),
+    ("navigation-more", navigation::more),
+    ("people", people::everyone),
+    ("people-search", people::search),
+    ("people-groups", people::groups),
     ("composer-empty", |_| {}),
+    ("compact-thread", compact::thread),
+    ("compact-narrow", compact::narrow),
+    ("compact-prefs", compact::prefs),
+    ("compact-pictures", compact::pictures),
+    ("compact-file-card", compact::file_card),
+    ("compact-new-line", compact::new_line),
+    ("compact-saved", compact::saved),
+    ("compact-toolbar", compact::toolbar),
+    ("compact-follow-up", compact::follow_up),
+    ("compact-twelve", compact::twelve),
+    ("compact-edit", compact::edit),
+    ("compact-ephemeral", compact::ephemeral),
+    ("compact-unreads", compact::unreads),
+    ("compact-threads", compact::threads),
+    ("compact-links", compact::links),
+    ("compact-day-line", compact::day_line),
+    ("emoji-only", emoji::only),
+    ("emoji-only-compact", emoji::only_compact),
+    ("emoji-only-thread", emoji::only_thread),
+    ("prefs-emoji", emoji::prefs),
+    ("prefs-emoji-small", emoji::prefs_small),
     ("composer-text", composer_text),
     ("composer_rich", composer_rich),
     ("link_dialog", link_dialog),
@@ -69,6 +118,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("inline-edit", inline_edit),
     ("delete-confirm", delete_confirm),
     ("broadcast-confirm", broadcast_confirm),
+    ("absent-confirm", absent_confirm),
     ("workspace-menu", workspace_menu),
     ("sign-out-confirm", sign_out_confirm),
     ("rail-unread", rail_unread),
@@ -116,6 +166,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("prefs-custom", prefs_custom),
     ("prefs-messages", prefs_messages),
     ("prefs-messages-small", prefs_messages_small),
+    ("prefs-mark-read", prefs_mark_read),
+    ("prefs-mark-read-small", prefs_mark_read_small),
+    ("mark-all-confirm", mark_all_confirm),
     ("prefs-sidebar", prefs_sidebar),
     ("shortcuts", shortcut_list),
     ("settings-12h-full", twelve_hour_full_names),
@@ -154,6 +207,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-row-menu-dm", sidebar_row_menu_dm),
     ("sidebar-header-menu", sidebar_header_menu),
     ("create-section-modal", create_section_modal),
+    ("sidebar-drag-row", sidebar_drag::row),
+    ("sidebar-drag-section", sidebar_drag::section),
+    ("sidebar-drag-tall", sidebar_drag::tall),
+    ("rail-drag-tile", sidebar_drag::tile),
+    ("navigation-drag-row", sidebar_drag::tab),
     ("view-unreads", view_unreads),
     ("view-unreads-empty", view_unreads_empty),
     ("view-threads", view_threads),
@@ -172,6 +230,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("files-narrow", files::filtered),
     ("files-row-menu", files::menu),
     ("files-share", files::share),
+    ("tab-files", files::tab),
+    ("tab-files-empty", files::tab_empty),
+    ("tab-files-failed", files::tab_failed),
+    ("tab-files-hover", files::tab_hover),
+    ("tab-files-narrow", files::tab),
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
@@ -185,6 +248,14 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message-chips", new_message::new_message_chips),
     ("new-message-files", new_message::new_message_files),
     ("profile", profile::profile),
+    ("group-dialog", profile::group),
+    ("full-profile", profile::full_profile),
+    ("full-profile-end", profile::full_profile_end),
+    ("full-profile-narrow", profile::full_profile),
+    ("full-profile-edit", profile::full_profile_edit),
+    ("full-profile-edit-error", profile::full_profile_edit_error),
+    ("full-profile-edit-narrow", profile::full_profile_edit),
+    ("full-profile-edit-end", profile::full_profile_edit_end),
     ("status-modal", profile::status),
     ("status-custom", profile::status_custom),
     ("status-calendar", profile::status_calendar),
@@ -222,10 +293,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("t12-toolbar", forward::toolbar),
     ("t12-forward-dropdown", forward::dropdown),
     ("t12-forward", forward::picked),
-    ("t14-menu", schedule::menu),
-    ("t14-custom", schedule::custom),
     ("t14-view", schedule::view),
-    ("t14-note", schedule::note),
     ("scheduled-edit", schedule::edit),
     ("autocomplete_people", autocomplete::people),
     ("autocomplete_emoji", autocomplete::emoji),
@@ -265,6 +333,7 @@ const SCENES: &[(&str, Scene)] = &[
 const NARROW: &[&str] = &[
     "search-controls-narrow",
     "files-narrow",
+    "tab-files-narrow",
     "text-viewer-narrow",
 ];
 
@@ -274,6 +343,17 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "navigation-pane",
+    "navigation-rail",
+    "navigation-more",
+    "people",
+    "people-search",
+    "people-groups",
+    "sidebar-drag-row",
+    "sidebar-drag-section",
+    "sidebar-drag-tall",
+    "rail-drag-tile",
+    "navigation-drag-row",
     "picture-viewer",
     "text-cards",
     "snippet-expanded",
@@ -284,12 +364,24 @@ const WHOLE_WINDOW: &[&str] = &[
     "text-viewer-narrow",
     "pdf-viewer",
     "pdf-viewer-error",
+    "compact-thread",
+    "compact-narrow",
+    "compact-prefs",
+    "compact-pictures",
+    "compact-file-card",
+    "compact-new-line",
+    "compact-saved",
+    "compact-toolbar",
+    "compact-follow-up",
+    "compact-twelve",
+    "compact-edit",
+    "compact-unreads",
+    "compact-threads",
+    "compact-links",
+    "compact-day-line",
     "t12-forward-dropdown",
     "t12-forward",
-    "t14-menu",
-    "t14-custom",
     "t14-view",
-    "t14-note",
     "scheduled-edit",
     "t10-channel",
     "t10-pins",
@@ -297,6 +389,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "more-menu",
     "delete-confirm",
     "broadcast-confirm",
+    "absent-confirm",
     "workspace-menu",
     "sign-out-confirm",
     "rail-unread",
@@ -338,6 +431,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs-custom",
     "prefs-messages",
     "prefs-messages-small",
+    "prefs-mark-read",
+    "prefs-mark-read-small",
+    "mark-all-confirm",
+    "emoji-only",
+    "emoji-only-compact",
+    "emoji-only-thread",
+    "prefs-emoji",
+    "prefs-emoji-small",
     "prefs-sidebar",
     "shortcuts",
     "settings-12h-full",
@@ -357,6 +458,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-sections",
     "sidebar-collapsed",
     "sidebar-manage-menu",
+    "bulk-checked",
+    "bulk-menu",
     "sidebar-unreads",
     "sidebar-mentions",
     "sidebar-section-filter",
@@ -396,6 +499,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "new-message",
     "new-message-chips",
     "profile",
+    "group-dialog",
+    "full-profile",
+    "full-profile-end",
+    "full-profile-narrow",
+    "full-profile-edit",
+    "full-profile-edit-error",
+    "full-profile-edit-narrow",
+    "full-profile-edit-end",
     "status-modal",
     "status-custom",
     "status-calendar",
@@ -445,7 +556,10 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         || ["profile-menu-small", "snippet-dialog-low"].contains(&name)
     {
         (488.0, 360.0)
-    } else if name == "status-narrow-sidebar" {
+    } else if name == "status-narrow-sidebar"
+        || name == "full-profile-narrow"
+        || name == "full-profile-edit-narrow"
+    {
         (732.0, 540.0)
     } else if NARROW.contains(&name) {
         (700.0, 800.0)
@@ -470,6 +584,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     let root = if WHOLE_WINDOW.contains(&name)
         || name.starts_with("search-controls-")
         || name.starts_with("snippet-dialog-")
+        || name.starts_with("arrange-")
     {
         "kit-root"
     } else {

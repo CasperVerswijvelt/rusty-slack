@@ -114,7 +114,8 @@ fn what_cannot_be_done_is_disabled() {
 
 #[test]
 fn share_sends_the_link_with_the_note() {
-    let (mut rt, f) = view_of("snippets");
+    // A picture: its row can be pressed, so focused, also while nothing can be downloaded.
+    let (mut rt, f) = view_of("images");
     hover(&mut rt, &format!("file-row-{}", f.id));
     click(&mut rt, &format!("file-row-{}-share", f.id));
     wait(&mut rt, "the destinations", |s| {
@@ -137,6 +138,15 @@ fn share_sends_the_link_with_the_note() {
         }]
     );
     assert!(!has_key(&rt, "forward-modal"));
+    let row = format!("file-row-{}", f.id);
+    assert_eq!(focused_key(&rt), Some(row.clone()));
+    // Closed without sending too.
+    click(&mut rt, &format!("{row}-share"));
+    settle(&mut rt);
+    assert!(has_key(&rt, "forward-modal"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(row));
 }
 
 #[test]
@@ -211,6 +221,9 @@ fn a_downloaded_file_opens_and_shows_from_the_menu() {
     rt.invalidate();
     settle(&mut rt);
     assert!(has_text(&rt, "Downloaded"));
+    let label = info(&rt, &format!("file-row-{}", f.id)).unwrap().label;
+    let says = [&f.name, &f.kind_label, &f.sharer, &f.date_label].map(|p| p.as_str());
+    assert_eq!(label, Some(format!("{}, Downloaded", says.join(", "))));
     open_menu(&mut rt, &f.id);
     assert!(disabled(&rt, "row-action-download"));
     assert!(!disabled(&rt, "row-action-open"));

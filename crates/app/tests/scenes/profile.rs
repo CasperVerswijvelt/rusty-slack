@@ -3,7 +3,7 @@
 use super::{open_channel, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{EmojiRef, Loadable, StatusChip};
+use slack_core::{EmojiRef, Loadable, Span, StatusChip};
 
 const BARBARA: &str = "UDEMO6";
 
@@ -33,6 +33,103 @@ pub fn profile(rt: &mut Runtime<State>) {
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
+}
+
+/// Barbara's full profile, from the card.
+pub fn full_profile(rt: &mut Runtime<State>) {
+    profile(rt);
+    click(rt, "profile-full");
+    wait(rt, "the full profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
+    });
+}
+
+/// As [`full_profile`], scrolled to the end.
+pub fn full_profile_end(rt: &mut Runtime<State>) {
+    full_profile(rt);
+    let p = rt
+        .state
+        .view_state()
+        .full_profile
+        .clone()
+        .expect("a profile");
+    let last = p.fields.last().expect("a field").id.clone();
+    rt.update(|_, tx| tx.scroll_into_view(format!("full-profile-field-{last}")));
+}
+
+/// Your own profile's edit form, from the rail's menu.
+pub fn full_profile_edit(rt: &mut Runtime<State>) {
+    wait(rt, "your name", |s| !s.view_state().self_name.is_empty());
+    click(rt, "rail-self");
+    click(rt, "profile-menu-profile");
+    wait(rt, "your profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
+    });
+    click(rt, "full-profile-edit");
+}
+
+/// As [`full_profile_edit`] on a real account, scrolled to the read only fields.
+pub fn full_profile_edit_end(rt: &mut Runtime<State>) {
+    full_profile_edit(rt);
+    rt.state.lock_custom_profile_fields();
+    rt.invalidate();
+    let form = rt.state.view_state().full_profile.as_ref();
+    let form = form.and_then(|p| p.edit_form()).expect("your form");
+    let Some(slack_core::FieldId::Custom(last)) = form.fields.last().map(|f| f.id.clone()) else {
+        panic!("a custom field");
+    };
+    rt.update(|_, tx| tx.scroll_into_view(format!("profile-edit-{last}")));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// As [`full_profile_edit`], with the name cleared and a name Slack refused.
+pub fn full_profile_edit_error(rt: &mut Runtime<State>) {
+    full_profile_edit(rt);
+    retype(rt, "profile-edit-display-name", "slackbot");
+    click(rt, "profile-edit-save");
+    wait(rt, "the refusal", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| matches!(p.save, slack_core::SaveState::Failed(_)))
+    });
+    retype(rt, "profile-edit-full-name", "@you");
+}
+
+fn retype(rt: &mut Runtime<State>, key: &str, text: &str) {
+    click(rt, key);
+    for (key, mods) in [
+        (Key::Command('a'), Mods::CMD),
+        (Key::Text(text.into()), Mods::NONE),
+    ] {
+        rt.key(KeyEvent { key, mods });
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The dialog of @design over #announcements, opened from a mention in the newest message.
+pub fn group(rt: &mut Runtime<State>) {
+    names(rt);
+    rt.state.edit_view(|v| {
+        let m = v.messages.last_mut().expect("a message");
+        std::sync::Arc::make_mut(m).spans = vec![Span::GroupMention {
+            id: "SDEMODSN".into(),
+            name: "design".into(),
+            is_self: true,
+            style: Default::default(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    rt.click(&slack_core::group_link("SDEMODSN"));
+    wait(rt, "the group", |s| {
+        let group = s.view_state().group.as_ref();
+        group.is_some_and(|g| matches!(&g.members, Loadable::Ready(rows) if !rows.is_empty()))
+    });
 }
 
 /// The set-status modal with its recents and presets.

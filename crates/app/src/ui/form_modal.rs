@@ -9,13 +9,13 @@ use super::edit_flow::Return;
 use super::{
     State, checkbox,
     clickable::clickable,
-    icons,
+    emoji_picker, icons,
     modal::{self, Kind},
     theme::*,
 };
 use rune::{
-    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, rich, row,
-    spacer, text, text_input,
+    Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, icon,
+    rich, row, spacer, text, text_input,
 };
 use std::sync::Arc;
 
@@ -30,6 +30,14 @@ pub(super) const INPUT_KEY: &str = "form-input";
 
 /// Key of the optional second field.
 pub(super) const SECOND_KEY: &str = "form-input-2";
+
+/// Key of the emoji button before the text, which the picker hangs from.
+const EMOJI_KEY: &str = "form-emoji";
+
+/// The emoji buttons in the field, their emoji and the remove cross.
+const FORM_EMOJI_BUTTON: f32 = z(26.0);
+const FORM_EMOJI: f32 = z(18.0);
+const FORM_EMOJI_REMOVE: f32 = z(12.0);
 
 /// What the form shows.
 #[derive(Default)]
@@ -46,6 +54,9 @@ pub(super) struct Spec {
     pub initial: String,
     /// Rewrites the text as it is typed (a channel name shows as Slack will take it).
     pub live: Option<fn(&str) -> String>,
+    /// An emoji button before the text, holding this name ("" is none). Submit reads it with
+    /// [`State::form_emoji`].
+    pub emoji: Option<String>,
     /// A grey "#" before the text (a channel name).
     pub hash: bool,
     /// A characters-left counter at the field's right end, counting down from this many.
@@ -72,6 +83,8 @@ pub(super) struct Form {
     field: TextEdit,
     field2: Option<TextEdit>,
     on: bool,
+    /// The emoji button's emoji, by name; "" is none.
+    emoji: String,
     error: Option<String>,
     busy: bool,
     submit: Submit,
@@ -98,6 +111,7 @@ impl State {
         field.set_caret(field.text.len());
         self.form = Some(Form {
             field2: spec.second.as_ref().map(|_| TextEdit::new(String::new())),
+            emoji: spec.emoji.clone().unwrap_or_default(),
             spec,
             field,
             on: false,
@@ -111,6 +125,13 @@ impl State {
 
     /// Closes the form; the focus goes back to the composer it came from.
     pub(super) fn close_form(&mut self) {
+        if self
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.target == emoji_picker::Target::Form)
+        {
+            self.picker = None;
+        }
         // A create form closed by the person tells core to forget its last refusal.
         if self.creating.take().is_some() {
             self.command(slack_core::Command::CloseCreateChannel);
@@ -126,6 +147,27 @@ impl State {
             .as_ref()
             .and_then(|f| f.field2.as_ref())
             .map_or_else(String::new, |e| e.text.trim().to_string())
+    }
+
+    /// The name of the form's emoji, empty for none.
+    pub(super) fn form_emoji(&self) -> String {
+        self.form
+            .as_ref()
+            .map_or_else(String::new, |f| f.emoji.clone())
+    }
+
+    /// The picker chose `name` for the form, or Remove cleared it ("").
+    pub(super) fn set_form_emoji(&mut self, name: String) {
+        if let Some(f) = &mut self.form {
+            f.emoji = name;
+        }
+    }
+
+    /// The first field takes the focus back.
+    pub(super) fn focus_form(&mut self) {
+        if let Some(f) = &mut self.form {
+            f.field.focused = true;
+        }
     }
 
     /// The line under the field (`None` clears it).
@@ -213,6 +255,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .max_chars
         .map(|max| max as i64 - f.field.text.chars().count() as i64);
     let boxed = field_frame(f.error.is_some(), t)
+        .children(f.spec.emoji.is_some().then(|| emoji_button(s, &f.emoji, t)))
         .children(f.spec.hash.then(|| {
             text("#")
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
@@ -224,7 +267,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .key("form-counter")
                 .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
                 .color(if n < 0 { t.danger } else { t.text_tertiary })
-        }));
+        }))
+        .children((!f.emoji.is_empty()).then(|| super::switcher::fade_in_out(remove_emoji(t))));
     let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
     if let (Some((label, placeholder)), Some(e)) = (&f.spec.second, &f.field2) {
         body = body.child(second_field(label, placeholder, e, t));
@@ -298,6 +342,48 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         [title, body, footer],
         |s| s.close_form(),
     ))
+}
+
+/// The button before the name: the emoji, or a smiley without one. A press opens the picker.
+fn emoji_button(s: &State, name: &str, t: &Theme) -> El {
+    let face = s
+        .section_emoji(name, FORM_EMOJI, "form", t)
+        .unwrap_or_else(|| icon(&icons::EMOJI_20, FORM_EMOJI).color(t.toolbar_glyph));
+    clickable(
+        row()
+            .key(EMOJI_KEY)
+            .role("button")
+            .label("Choose an emoji")
+            .help("Choose an emoji")
+            .size(FORM_EMOJI_BUTTON, FORM_EMOJI_BUTTON)
+            .radius(TOOLBAR_BUTTON_RADIUS)
+            .center()
+            .child(face),
+        t.hover_pane,
+        Some(|s: &mut State, tx: &mut Tx| {
+            s.open_picker(emoji_picker::Target::Form, EMOJI_KEY.into(), tx)
+        }),
+    )
+}
+
+/// The cross at the field's end while there is an emoji.
+fn remove_emoji(t: &Theme) -> El {
+    clickable(
+        row()
+            .key("form-emoji-remove")
+            .role("button")
+            .label("Remove emoji")
+            .help("Remove emoji")
+            .size(FORM_EMOJI_BUTTON, FORM_EMOJI_BUTTON)
+            .radius(TOOLBAR_BUTTON_RADIUS)
+            .center()
+            .child(icon(&icons::CLOSE_16, FORM_EMOJI_REMOVE).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(|s: &mut State| {
+            s.set_form_emoji(String::new());
+            s.focus_form();
+        }),
+    )
 }
 
 /// The box around a field: its border turns red with an error.

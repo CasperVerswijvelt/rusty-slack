@@ -1,5 +1,5 @@
-//! The workspace rail: a tile per workspace and the "+" add tile, then Home, DMs, Activity, Files
-//! and More.
+//! The workspace rail: a tile per workspace and the "+" add tile, then the tabs shown (Home, DMs,
+//! Activity, Later, Files, as Preferences > Navigation has them) and More.
 
 use super::{
     State, avatar,
@@ -7,17 +7,18 @@ use super::{
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
-    profile,
     rail_icons::{self, Glyph},
     theme::*,
     tooltip,
 };
 use rune::{
-    Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text,
+    Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row,
+    spacer, text,
 };
 use rune_kit::Placement;
 use slack_core::{
-    ActivityFilter, LaterTab, Presence, ViewKind, ViewState, count_label, initial, tile_badge,
+    Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, shown_tabs,
+    tile_badge,
 };
 use std::time::Duration;
 
@@ -81,12 +82,80 @@ pub(super) struct SelfTile {
     pub paused: bool,
     /// Your name, for the tooltip; empty until your profile is loaded.
     pub name: String,
-    /// The open profile card hangs from the avatar.
-    pub opened_profile: bool,
 }
 
-/// The avatar's element key: its menus and your profile card hang from it.
+/// The avatar's element key: its menus hang from it.
 pub(super) const SELF_KEY: &str = "rail-self";
+
+/// Where you are and what the items show.
+pub(super) struct Nav {
+    pub pane: Option<ViewKind>,
+    pub side: Option<ViewKind>,
+    pub activity_unread: u32,
+    pub more_open: bool,
+    pub shown: Vec<RailTab>,
+    pub hidden: Vec<RailTab>,
+}
+
+impl Nav {
+    pub(super) fn new(s: &State) -> Nav {
+        Nav {
+            pane: s.view_kind(),
+            side: s.side_kind(),
+            activity_unread: s.view_state().activity_unread,
+            more_open: s.more_menu_open(),
+            shown: shown_tabs(&s.settings),
+            hidden: hidden_tabs(&s.settings),
+        }
+    }
+
+    /// The current place is the tab's: Home is the channel sidebar, DMs, Activity and Later their
+    /// lists, Files its view (D21). None is while another pane view covers the conversation.
+    fn on(&self, tab: RailTab) -> bool {
+        let pane = self.pane.is_none();
+        match tab {
+            RailTab::Home => pane && self.side.is_none(),
+            RailTab::Dms => pane && self.side == Some(ViewKind::Dms),
+            RailTab::Activity => pane && matches!(self.side, Some(ViewKind::Activity(_))),
+            RailTab::Later => pane && matches!(self.side, Some(ViewKind::Later(_))),
+            RailTab::Files => self.pane == Some(ViewKind::Files),
+        }
+    }
+
+    /// Activity's count, on the tab; on More while the tab is hidden.
+    fn count(&self, tab: RailTab) -> u32 {
+        match tab {
+            RailTab::Activity => self.activity_unread,
+            _ => 0,
+        }
+    }
+}
+
+pub(super) fn glyph(tab: RailTab) -> &'static Glyph {
+    match tab {
+        RailTab::Home => &rail_icons::HOME,
+        RailTab::Dms => &rail_icons::DMS,
+        RailTab::Activity => &rail_icons::ACTIVITY,
+        RailTab::Later => &rail_icons::LATER,
+        RailTab::Files => &rail_icons::FILES,
+    }
+}
+
+/// A rail child that eases to its new place after a move.
+fn glides(e: El) -> El {
+    e.frame_motion(Motion::size(Motion::MEDIUM))
+}
+
+/// The space between two tiles.
+pub(super) const TILE_GAP: f32 = RAIL_TILE_PITCH - RAIL_TILE_H;
+
+/// Tile `e` of workspace `team` with the space above it, which the drop line is drawn in.
+pub(super) fn tile_place(team: &str, e: El) -> El {
+    col()
+        .key(format!("workspace-place-{team}"))
+        .pt(TILE_GAP)
+        .child(e)
+}
 
 /// Key of workspace `team`'s tile: the menu anchors to it.
 pub(super) fn tile_key(team: &str) -> String {
@@ -98,8 +167,8 @@ pub(super) fn view(
     active: usize,
     can_add: bool,
     me: &SelfTile,
-    (pane, side): (Option<ViewKind>, Option<ViewKind>),
-    (activity_unread, more_open): (u32, bool),
+    nav: &Nav,
+    place: impl Fn(&str, El) -> El,
     t: &Theme,
 ) -> El {
     // The tiles scroll when there are too many for the rail; Home and the items stay in place.
@@ -108,88 +177,53 @@ pub(super) fn view(
         .w_full()
         // At least the first tile and the add tile show: a rail shorter than its items scrolls as a
         // whole, nothing in it shrinks.
-        .min_h(RAIL_TILES_TOP + 2.0 * RAIL_TILE_PITCH + z(6.0))
+        .min_h(TILE_GAP + 2.0 * RAIL_TILE_PITCH + z(6.0))
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
-        .pt(RAIL_TILES_TOP)
+        // The first tile's own space is part of the distance to the top.
+        .mt(RAIL_TILES_TOP - TILE_GAP)
         .pb(z(6.0))
-        .gap(RAIL_TILE_PITCH - RAIL_TILE_H)
         .items_start();
     for (i, tile) in tiles.iter().enumerate() {
-        stack = stack.child(fixed(workspace_tile(i, tile, i == active, t)));
+        let item = place(&tile.team_id, workspace_tile(tile, i == active, t));
+        stack = stack.child(fixed(glides(item)));
     }
-    stack = stack.child(fixed(add_tile(can_add, t)));
+    let add = col().pt(TILE_GAP).child(add_tile(can_add, t));
+    stack = stack.child(fixed(glides(add)));
     // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
     // stay pinned at the bottom.
-    let scrolling = col()
+    let mut scrolling = col()
         .key("rail-scroll")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .items_start()
         .scroll(ScrollSpec::default())
-        .child(stack)
-        // The current place is selected: Home is the channel sidebar, DMs, Activity and Later their
-        // lists, Files its view (D21). None is while a pane view covers the conversation; a press returns from it.
-        .child(
-            RailItem::new(
-                "Home",
-                &rail_icons::HOME,
-                pane.is_none() && side.is_none(),
-                Some(|s: &mut State| s.open_view(ViewKind::Home)),
-            )
-            .view(t),
-        )
-        .child(
-            RailItem::new(
-                "DMs",
-                &rail_icons::DMS,
-                pane.is_none() && side == Some(ViewKind::Dms),
-                Some(|s: &mut State| s.open_view(ViewKind::Dms)),
-            )
-            .view(t),
-        )
-        .child(
-            RailItem::new(
-                "Activity",
-                &rail_icons::ACTIVITY,
-                pane.is_none() && matches!(side, Some(ViewKind::Activity(_))),
-                Some(|s: &mut State| s.open_view(ViewKind::Activity(ActivityFilter::All))),
-            )
-            .badge(activity_unread)
-            .view(t),
-        )
-        .child(
-            RailItem::new(
-                "Later",
-                &rail_icons::LATER,
-                pane.is_none() && matches!(side, Some(ViewKind::Later(_))),
-                Some(|s: &mut State| s.open_view(ViewKind::Later(LaterTab::InProgress))),
-            )
-            .view(t),
-        )
-        .child(
-            RailItem::new(
-                "Files",
-                &rail_icons::FILES,
-                pane == Some(ViewKind::Files),
-                Some(|s: &mut State| s.open_view(ViewKind::Files)),
-            )
-            .view(t),
-        )
-        // Selected while its menu is open.
-        .child(
-            RailItem::new(
-                "More",
-                &rail_icons::MORE,
-                more_open,
-                Some(|s: &mut State| s.open_more_menu()),
-            )
-            .opens_menu()
-            .view(t),
-        )
-        .child(spacer());
+        .child(stack);
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    for &tab in &nav.shown {
+        let item = RailItem::new(tab.label(), glyph(tab), nav.on(tab), RailPress::Tab(tab))
+            .badge(nav.count(tab))
+            .view(t);
+        scrolling = scrolling.child(
+            glides(item)
+                .transition(Transition::opacity())
+                .transition_opacity_motion(fade, fade),
+        );
+    }
+    // Selected while its menu is open or a tab it lists is, and pressable for the latter.
+    let hidden_on = nav.hidden.iter().any(|&tab| nav.on(tab));
+    let mut more = RailItem::new(
+        "More",
+        &rail_icons::MORE,
+        nav.more_open || hidden_on,
+        RailPress::More,
+    )
+    .badge(nav.hidden.iter().map(|&tab| nav.count(tab)).sum())
+    .opens_menu();
+    more.pressable = !nav.more_open;
+    let scrolling = scrolling.child(glides(more.view(t))).child(spacer());
     col()
         .key("rail")
         .role("navigation")
@@ -209,11 +243,25 @@ fn fixed(e: El) -> El {
 }
 
 impl State {
-    /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the views that have no item of their
-    /// own (every rail tab is shown, so nothing else is hidden).
+    /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the tabs hidden
+    /// from the rail, then the views that have no item of their own.
     pub(super) fn open_more_menu(&mut self) {
         let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
-        let items = vec![
+        let unread = self.view_state().activity_unread;
+        let mut items: Vec<Item> = hidden_tabs(&self.settings)
+            .into_iter()
+            .map(|tab| {
+                let count = if tab == RailTab::Activity { unread } else { 0 };
+                Item::new(format!("more-{}", tab.id()), tab.label())
+                    .icon(glyph(tab).outline)
+                    .count(count)
+                    .on(open(tab.view()))
+            })
+            .collect();
+        if !items.is_empty() {
+            items.push(Item::separator());
+        }
+        items.extend([
             Item::new("more-unreads", "Unread messages")
                 .icon(&icons::UNREADS)
                 .on(open(ViewKind::Unreads)),
@@ -223,7 +271,7 @@ impl State {
             Item::new("more-browse", "Browse channels")
                 .icon(&icons::CHANNELS)
                 .on(|s, tx| s.open_browser(tx)),
-        ];
+        ]);
         let anchor = Anchor::Element {
             key: "rail-tile-More".into(),
             placement: Placement::RightStart,
@@ -345,7 +393,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .w_full()
         .pl(RAIL_TILE_X)
         .pb(RAIL_SELF_BOTTOM)
-        .child(profile::report_anchor(button, me.opened_profile))
+        .child(button)
 }
 
 /// The zzz badge at the avatar's bottom right, ringed in the rail colour.
@@ -365,7 +413,7 @@ fn paused_badge(t: &Theme) -> El {
 /// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the
 /// active one). A press on
 /// another workspace switches to it; on the active one it opens the workspace menu.
-fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
+pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
     let mut face = el()
         .key(format!("tile-face-{}", tile.team_id))
         .w(RAIL_TILE_W)
@@ -413,10 +461,11 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
     } else if tile.unread {
         outer = outer.child(unread_dot(&tile.team_id, t));
     }
+    let team = tile.team_id.clone();
     clickable(
         outer,
         t.hover_rail,
-        Some(move |s: &mut State, tx: &mut Tx| s.tile_pressed(i, tx)),
+        Some(move |s: &mut State, tx: &mut Tx| s.tile_pressed(&team, tx)),
     )
 }
 
@@ -438,9 +487,13 @@ fn unread_dot(team: &str, t: &Theme) -> El {
 
 /// The red count at the tile's top right.
 fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
+    count_pill(key, mentions, t).pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
+}
+
+/// The red count of the rail and of a menu's item.
+pub(super) fn count_pill(key: String, count: u32, t: &Theme) -> El {
     row()
         .key(key)
-        .pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
         .min_w(RAIL_BADGE_W)
         .h(RAIL_BADGE_H)
         .px(z(3.0))
@@ -448,7 +501,7 @@ fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
         .fill(t.count_bg)
         .center()
         .child(
-            text(count_label(mentions))
+            text(count_label(count))
                 .font(TextStyle::new(RAIL_BADGE_FONT, 700.0))
                 .color(t.count_text),
         )
@@ -470,31 +523,33 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
     clickable(tile, t.hover_rail, action)
 }
 
-/// A rail item. The selected item is the current place, so it has nothing to press. Items
-/// without an action are not built yet: disabled.
+/// A rail item. The selected item is the current place, so it has nothing to press.
 struct RailItem {
     label: &'static str,
     glyph: &'static Glyph,
     selected: bool,
-    action: Option<fn(&mut State)>,
+    pressable: bool,
+    press: RailPress,
     /// A red count at the icon's top right; 0 draws none.
     badge: u32,
     /// A press opens a menu.
     opens_menu: bool,
 }
 
+#[derive(Clone, Copy)]
+enum RailPress {
+    Tab(RailTab),
+    More,
+}
+
 impl RailItem {
-    fn new(
-        label: &'static str,
-        glyph: &'static Glyph,
-        selected: bool,
-        action: Option<fn(&mut State)>,
-    ) -> Self {
+    fn new(label: &'static str, glyph: &'static Glyph, selected: bool, press: RailPress) -> Self {
         Self {
             label,
             glyph,
             selected,
-            action,
+            pressable: !selected,
+            press,
             badge: 0,
             opens_menu: false,
         }
@@ -515,10 +570,15 @@ impl RailItem {
             label,
             glyph,
             selected,
-            action,
+            pressable,
+            press,
             badge,
             opens_menu,
         } = self;
+        let action = move |s: &mut State| match press {
+            RailPress::Tab(tab) => s.open_view(tab.view()),
+            RailPress::More => s.open_more_menu(),
+        };
         let mut tile = el()
             .key(format!("rail-tile-{label}"))
             .role("button")
@@ -547,9 +607,9 @@ impl RailItem {
             .label(label)
             .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
             .color(t.frame_text);
-        if !selected {
-            tile = clickable(tile, t.hover_rail, action);
-            name = clickable(name, Color::TRANSPARENT, action);
+        if pressable {
+            tile = clickable(tile, t.hover_rail, Some(action));
+            name = clickable(name, Color::TRANSPARENT, Some(action));
         }
         col()
             .key(format!("rail-{label}"))
@@ -587,6 +647,7 @@ fn glyph_stack(g: &Glyph, selected: bool, t: &Theme) -> El {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
+    use slack_core::Settings;
 
     fn tiles(n: usize) -> Vec<TileData> {
         (0..n)
@@ -614,8 +675,15 @@ mod tests {
                     0,
                     true,
                     &SelfTile::default(),
-                    (None, None),
-                    (0, false),
+                    &Nav {
+                        pane: None,
+                        side: None,
+                        activity_unread: 0,
+                        more_open: false,
+                        shown: shown_tabs(&Settings::default()),
+                        hidden: Vec::new(),
+                    },
+                    tile_place,
                     &Theme::new(false),
                 )
             },

@@ -2,6 +2,7 @@
 
 use crate::media::MediaKey;
 use crate::mrkdwn::NameLookup;
+use crate::section_rules::{all_sections, section_key, step};
 use crate::view::{ChannelKind, ChannelRow, SidebarSection, conversation_name, is_general, ts_key};
 use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -124,6 +125,10 @@ pub struct SidebarLayout {
     /// the built-in Channels and Direct messages only, not editable.
     pub sections: Option<Vec<SectionRecord>>,
     pub sort: Sort,
+    /// The sections with a sort of their own, by [`section_key`]; local to this computer.
+    pub section_sort: BTreeMap<String, Sort>,
+    /// The section order made here, by [`section_key`]; empty follows Slack's.
+    pub order: Vec<String>,
     /// Collapsed section ids (client-local, D2).
     pub collapsed: HashSet<String>,
     /// The whole sidebar's filter in force: the user's choice, else Slack's.
@@ -139,8 +144,10 @@ pub struct SidebarLayout {
 struct Slot<'a> {
     id: &'a str,
     name: &'a str,
+    emoji: &'a str,
     wire: &'a str,
     kind: SectionKind,
+    key: String,
     convs: Vec<&'a ConversationRecord>,
 }
 
@@ -155,34 +162,20 @@ pub fn sidebar(
     names: &impl NameLookup,
 ) -> Vec<SidebarSection> {
     let shown = |c: &ConversationRecord| !hidden.contains(&c.id) || selected == Some(&*c.id);
-    let mut slots: Vec<Slot> = match &layout.sections {
-        Some(list) => list_order(list)
-            .into_iter()
-            .map(|s| Slot {
-                id: &s.id,
-                name: &s.name,
-                wire: &s.kind,
-                kind: SectionKind::from_wire(&s.kind),
-                convs: Vec::new(),
-            })
-            .collect(),
-        None => Vec::new(),
-    };
-    for (kind, id) in [
-        (SectionKind::Channels, "channels"),
-        (SectionKind::DirectMessages, "direct_messages"),
-        (SectionKind::Apps, "recent_apps"),
-    ] {
-        if !slots.iter().any(|s| s.kind == kind) {
-            slots.push(Slot {
-                id,
-                name: "",
-                wire: id,
-                kind,
-                convs: Vec::new(),
-            });
-        }
-    }
+    // Filled in Slack's order whatever the local one is: a conversation in two sections shows
+    // in the first.
+    let mut slots: Vec<Slot> = all_sections(layout.sections.as_deref())
+        .into_iter()
+        .map(|s| Slot {
+            id: s.id,
+            name: s.rec.map_or("", |r| &r.name),
+            emoji: s.rec.map_or("", |r| &r.emoji),
+            wire: s.rec.map_or(s.id, |r| &r.kind),
+            kind: s.kind,
+            key: section_key(s.kind, s.id),
+            convs: Vec::new(),
+        })
+        .collect();
     let by_id: HashMap<&str, &ConversationRecord> =
         convs.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut placed: HashSet<&str> = HashSet::new();
@@ -209,30 +202,46 @@ pub fn sidebar(
         if placed.contains(c.id.as_str()) || !shown(c) {
             continue;
         }
-        let bot_dm =
-            c.kind == ConversationKind::Im && c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p));
-        let slot = match c.kind {
-            ConversationKind::Channel => channels,
-            _ if bot_dm => apps,
+        let slot = match home(c, names) {
+            SectionKind::Channels => channels,
+            SectionKind::Apps => apps,
             _ => dms,
         };
         if let Some(i) = slot {
             slots[i].convs.push(c);
         }
     }
-    slots
+    if !layout.order.is_empty() {
+        let order = layout.full_order();
+        slots.sort_by_cached_key(|s| order.iter().position(|key| *key == s.key));
+    }
+    let mut out: Vec<SidebarSection> = slots
         .into_iter()
         .filter(|s| s.kind == SectionKind::Custom || !s.convs.is_empty())
         .map(|s| section(s, layout, names))
-        .collect()
+        .collect();
+    for i in 0..out.len() {
+        out[i].can_move_up = step(&out, &out[i].id, true).is_some();
+        out[i].can_move_down = step(&out, &out[i].id, false).is_some();
+    }
+    out
+}
+
+/// The built-in section `c` is in when no other lists it: Apps for a direct message with a
+/// bot or app.
+fn home(c: &ConversationRecord, names: &impl NameLookup) -> SectionKind {
+    match c.kind {
+        ConversationKind::Channel => SectionKind::Channels,
+        ConversationKind::Im if c.dm_peer.as_deref().is_some_and(|p| names.is_bot(p)) => {
+            SectionKind::Apps
+        }
+        _ => SectionKind::DirectMessages,
+    }
 }
 
 fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> SidebarSection {
-    let sort = match slot.kind {
-        // Slack sorts direct messages by recent activity whatever the pref (D3).
-        SectionKind::DirectMessages => Sort::Recent,
-        _ => layout.sort,
-    };
+    let own_sort = layout.section_sort.get(&slot.key).copied();
+    let sort = layout.sort_in(slot.kind, own_sort);
     let mut pairs: Vec<(ChannelRow, &ConversationRecord)> = slot
         .convs
         .iter()
@@ -267,6 +276,12 @@ fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> Sideb
         collapsed,
         can_rename: custom,
         can_delete: custom,
+        emoji: Some(slot.emoji.trim_matches(':').to_owned()).filter(|e| !e.is_empty()),
+        sort: own_sort,
+        effective_sort: sort,
+        // Known once every section is there.
+        can_move_up: false,
+        can_move_down: false,
     }
 }
 
@@ -364,6 +379,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         search_name: String::new(),
         last_message: String::new(),
         aliases: Vec::new(),
+        home: home(c, names),
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {

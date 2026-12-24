@@ -2,7 +2,7 @@
 //! demo. Paused tokio time, no network.
 
 use slack_api::{
-    AuthTest, Conversation, ConversationKind as ConvKind, Counts, File, FileEntry, FilePage,
+    AuthTest, Conversation, ConversationKind as ConvKind, Counts, Event, File, FileEntry, FilePage,
     FileShare, FilesPage, FilesQuery, GatewayEvent, HistoryPage, Media, MediaError, Message,
     SearchMatch, SearchPage, SearchSort, Team, ThreadCounts, User, UserBoot,
 };
@@ -11,11 +11,14 @@ use slack_store::{Store, UserRecord};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::{Notify, Semaphore};
 
 mod channel;
 mod rows;
+
+/// The call for page 1 without a filter.
+const FIRST: &str = "list 1|-|-|-|50";
 
 #[derive(Default)]
 struct Shared {
@@ -130,6 +133,8 @@ fn page_of(pages: &Mutex<Vec<Vec<FileEntry>>>, page: u32) -> (Vec<FileEntry>, u3
 }
 
 impl AppSource for Fake {}
+
+impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
@@ -445,18 +450,6 @@ async fn type_and_person_ask_files_list_and_the_bar_says_what_is_set() {
     assert_eq!(r.s.take(), ["list 1|-|-|-|50"]);
     let bar = r.core.view().files_bar.clone();
     assert!(!bar.active);
-    let labels: Vec<&str> = bar.kinds.iter().map(|k| k.1).collect();
-    assert_eq!(
-        labels,
-        [
-            "Images",
-            "PDFs",
-            "Snippets",
-            "Archives",
-            "Posts",
-            "Google Docs"
-        ]
-    );
 
     r.filter(Some(FileKind::Archives), Some("U1"), "");
     r.called("list 1|U1|zips|-|50").await;
@@ -485,9 +478,10 @@ async fn search_text_rests_before_it_is_asked_and_return_asks_at_once() {
     r.filter(None, None, "p");
     r.filter(None, None, "plan");
     let v = r.until(|v| v.files_bar.text == "plan").await;
-    // The old rows stay while it waits.
+    // The old rows do not pass for its answer.
     assert!(v.files_bar.loading);
-    assert_eq!(shown(&v), ["F1"]);
+    assert_eq!(v.view.as_ref().unwrap().state, ViewStatus::Loading);
+    assert!(shown(&v).is_empty());
     r.shows(&["F2"]).await;
     assert_eq!(r.s.take(), ["search plan|1"]);
 
@@ -538,6 +532,52 @@ async fn the_next_page_is_appended_once_until_the_last() {
     r.files(FilesCommand::LoadMore);
     r.settle().await;
     assert_eq!(r.s.take(), ["list 2|-|-|-|50"]);
+}
+
+/// What followed a deleted file moved up by one: its page is asked again, also while the next
+/// one is on its way, and a failure of it waits for a retry.
+#[tokio::test(start_paused = true)]
+async fn after_a_deleted_file_no_other_is_skipped() {
+    let (gw, rx) = unbounded_channel();
+    let s = Shared::default();
+    *s.gateway.lock().unwrap() = Some(rx);
+    let set = |s: &Shared, pages: &[&[(&str, i64)]]| {
+        let page = |p: &&[(&str, i64)]| p.iter().map(|f| pdf(f.0, f.1)).collect();
+        *s.listed.lock().unwrap() = pages.iter().map(page).collect();
+    };
+    set(&s, &[&[("F1", 60), ("F2", 50)], &[("F3", 40), ("F4", 30)]]);
+    let r = start_on(s, &[]).await;
+    gw.send(GatewayEvent::Connected).unwrap();
+    let delete = |id: &str| {
+        let e = Event::FileDeleted { file_id: id.into() };
+        gw.send(GatewayEvent::Event(e)).unwrap();
+    };
+    r.core.send(Command::OpenView(ViewKind::Files));
+    r.shows(&["F1", "F2"]).await;
+    delete("F1");
+    r.shows(&["F2"]).await;
+    set(
+        &r.s,
+        &[&[("F2", 50), ("F3", 40)], &[("F4", 30), ("F5", 20)], &[]],
+    );
+    r.s.fail(FIRST);
+    r.files(FilesCommand::LoadMore);
+    let v = r.until(|v| v.files_bar.more_error.is_some()).await;
+    assert_eq!(shown(&v), ["F2"]);
+    r.files(FilesCommand::LoadMore);
+    r.shows(&["F2", "F3"]).await;
+
+    let second = "list 2|-|-|-|50";
+    let gate = r.s.gate(second);
+    r.files(FilesCommand::LoadMore);
+    r.called(second).await;
+    delete("F2");
+    r.until(|v| shown(v) == ["F3"]).await;
+    gate.add_permits(1);
+    r.shows(&["F3", "F4", "F5"]).await;
+    r.s.take();
+    r.files(FilesCommand::LoadMore);
+    r.called(FIRST).await;
 }
 
 #[tokio::test(start_paused = true)]

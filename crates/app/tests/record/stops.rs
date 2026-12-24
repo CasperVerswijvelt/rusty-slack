@@ -248,6 +248,13 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     assert!(has_key(&rt, "channel-browser"));
     kept(&rt, &dir, "the channel browser");
 
+    let (mut rt, dir) = recording();
+    click(&mut rt, "sidebar-manage");
+    click(&mut rt, "manage-bulk");
+    assert!(has_key(&rt, "bulk-manage"));
+    run(&mut rt, 2.0, 0.05);
+    kept(&rt, &dir, "bulk manage");
+
     // Preferences leave the card in sight in a large window, not in the smallest.
     let (mut rt, dir) = recording();
     rt.set_viewport((1600.0, 1100.0), 1.0);
@@ -517,16 +524,21 @@ fn every_layer_over_the_window_is_judged() {
         "status_modal::view",
         "schedule_modal::view",
         "forward::view",
+        "profile::full_view",
         "details::view",
+        "group::view",
         "add_people::view",
         "menu::view",
         "controls::popover_view",
         "controls::picker_view",
         "controls::confirm_view",
         "broadcast_confirm::view",
+        "absent_confirm::view",
+        "mark_all_confirm::view",
         "day_jump::calendar",
         "status_modal::calendar",
         "search_pickers::view",
+        "views::files_picker",
         "reaction_tip::view",
         "autocomplete::popover",
         "profile::popover",
@@ -542,6 +554,7 @@ fn every_layer_over_the_window_is_judged() {
         "nav_bar::popover",
         "new_message::dropdown",
         "channel_browser::view",
+        "bulk_manage::view",
         "shortcuts::view",
         "prefs::modal",
         "prefs::picker_view",
@@ -561,6 +574,8 @@ fn every_layer_over_the_window_is_judged() {
         .collect();
     let mut judged: Vec<&str> = KEEPS.iter().chain(STOPS).copied().collect();
     drawn.sort_unstable();
+    // The picker has a second place, over the preferences, for a target with no composer.
+    drawn.dedup();
     judged.sort_unstable();
     assert_eq!(drawn, judged);
 }

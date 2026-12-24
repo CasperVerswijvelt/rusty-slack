@@ -5,7 +5,7 @@
 use super::{Pane, State, jump};
 use rune::Tx;
 use slack_core::{
-    Command, NavDir, NavTarget, composer_key, first_unread_ts, next_row, next_unread,
+    ChannelTab, Command, NavDir, NavTarget, composer_key, first_unread_ts, next_row, next_unread,
 };
 
 impl State {
@@ -34,12 +34,12 @@ impl State {
             })
     }
 
-    /// Shift+Esc: marks every conversation read. Not under a menu or modal, not while typing.
+    /// Shift+Esc: marks every conversation read ([`State::ask_mark_all`]). Not under a menu or modal, not while typing.
     pub(super) fn mark_all_read_key(&mut self) -> bool {
         if self.overlay_open() || self.typing_text() {
             return false;
         }
-        self.command(Command::MarkAllRead);
+        self.ask_mark_all();
         true
     }
 
@@ -75,6 +75,17 @@ impl State {
     /// Cmd+J: scrolls the open conversation to its "New" divider, at once and without the jump
     /// highlight (the divider already marks the place). Nothing without one.
     pub(super) fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
+        if self.files_tab() && !self.view_shown() && !self.thread_full() {
+            // Its messages first: the scroll follows once they show.
+            self.show_channel_tab(ChannelTab::Messages);
+            self.channel_ui.to_divider = true;
+            return true;
+        }
+        self.scroll_shown_to_divider(tx)
+    }
+
+    /// [`State::scroll_to_divider`] with the messages on screen.
+    pub(super) fn scroll_shown_to_divider(&mut self, tx: &mut Tx) -> bool {
         let Some(channel) = self
             .view
             .selected

@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, DownloadState, FilesCommand, LaterTab, ViewKind, ViewStatus};
+use slack_core::{Command, FilesCommand, LaterTab, ViewKind, ViewStatus};
 use support::{channel, demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait};
 
 const CTRL: Mods = Mods {
@@ -218,41 +218,6 @@ fn files_click_downloads() {
     assert_eq!(
         rt.state.sent_commands(),
         [Command::Files(FilesCommand::DownloadViewFile { id: f.id })]
-    );
-}
-
-#[test]
-fn files_done_offers_open_and_reveal() {
-    let mut rt = open_files();
-    rt.state.edit_view(|v| v.can_download = true);
-    let id = rt
-        .state
-        .view_state()
-        .view
-        .as_ref()
-        .unwrap()
-        .files()
-        .unwrap()[0]
-        .id
-        .clone();
-    rt.state
-        .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Done));
-    rt.invalidate();
-    settle(&mut rt);
-    rt.click(&format!("reveal-{id}"));
-    rt.click(&format!("open-{id}"));
-    assert_eq!(
-        rt.state.sent_commands(),
-        [
-            Command::Files(FilesCommand::OpenDownload {
-                file_id: id.clone(),
-                reveal: true
-            }),
-            Command::Files(FilesCommand::OpenDownload {
-                file_id: id,
-                reveal: false
-            }),
-        ]
     );
 }
 

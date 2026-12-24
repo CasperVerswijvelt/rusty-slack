@@ -3,7 +3,7 @@
 //! close motion) is the `SplitView` inspector in `mod.rs`.
 
 use super::{
-    Pane, State, clickable::clickable, composer, day_chip, ephemeral, icons, messages,
+    Pane, State, clickable::clickable, compact_row, composer, day_chip, ephemeral, icons, messages,
     motion::Motion, pending_files, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
@@ -137,6 +137,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .w_full()
         .grow(1.0)
         .key(list_key(root))
+        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Thread, r))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
         .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
@@ -155,7 +156,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                 .selection_group(true)
                 .virtual_rows(
                     items.len() + usize::from(own_reply),
-                    MESSAGE_HEADER_H,
+                    compact_row::estimate(s, MESSAGE_HEADER_H),
                     {
                         let items = items.clone();
                         move |s: &State, i| {

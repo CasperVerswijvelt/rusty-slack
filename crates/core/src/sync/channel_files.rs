@@ -5,9 +5,9 @@ use super::Command;
 use super::files::resolve;
 use super::serve::{Ctx, SyncError, user_message};
 use super::views::after;
-use crate::channel_files::{Busy, ChannelTab, Listed, Page, ask, links_of, merge, span_of};
+use crate::channel_files::{Busy, ChannelTab, Listed, Page, ask, links_of, span_of};
 use crate::files::{Entry, FILES_PAGE};
-use crate::model::{Model, Names};
+use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{FilesQuery, SearchSort};
@@ -57,6 +57,7 @@ fn open(m: &mut Model) -> Option<(u64, Pages, bool)> {
     }
     // The messages are not seen: no mark waits for them.
     m.pending_mark = None;
+    m.open_mark = None;
     m.viewed = None;
     m.channel_files.tab = ChannelTab::Files;
     first(m)
@@ -70,15 +71,10 @@ fn first(m: &mut Model) -> Option<(u64, Pages, bool)> {
     }
     f.busy = Busy::First;
     f.stale = false;
-    if !f.files.loaded {
-        f.files.failed = None;
-    }
-    if !f.links.loaded {
-        f.links.failed = None;
-    }
+    f.hold();
     f.touch();
     // The first look fills the list; a reload keeps it as long as it is.
-    let fill = !f.files.loaded;
+    let fill = !(f.files.loaded && f.links.loaded);
     Some((f.seq, (Some(1), (!f.no_links).then_some(1)), fill))
 }
 
@@ -106,12 +102,14 @@ fn retry(m: &mut Model) -> Option<(u64, Pages, bool)> {
     if f.busy != Busy::Idle {
         return None;
     }
-    let files = f.files.failed.take().and(f.files.next);
-    let links = f.links.failed.take().and(f.links.next);
+    // Each stays failed until it answers, so it holds the other back only then.
+    let files = f.files.next.filter(|_| f.files.failed.is_some());
+    let links = f.links.next.filter(|_| f.links.failed.is_some());
     if (files, links) == (None, None) {
         return None;
     }
     f.busy = Busy::More;
+    f.hold();
     f.touch();
     Some((f.seq, (files, links), true))
 }
@@ -124,13 +122,7 @@ fn links_query(m: &Model) -> Option<String> {
         .iter()
         .chain(&m.window.visiting)
         .find(|c| c.id == id)?;
-    let names = Names::new(
-        &m.users,
-        &m.convs,
-        &m.emoji,
-        m.self_id.as_deref(),
-        m.display,
-    );
+    let names = m.names();
     let row = crate::view_sidebar::channel_row(conv, &names);
     let scope = crate::search_ui::prefill_of(&super::jump_item(&row));
     let scope = scope.trim();
@@ -149,7 +141,7 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, mut pages: Pa
             if f.seq != seq {
                 return;
             }
-            before.get_or_insert_with(|| merge(&f.files, &f.links).len());
+            before.get_or_insert_with(|| f.rows().len());
             let own = crate::workspaces::url_host(&m.workspace_url);
             (f.channel.clone(), links_query(&m), own)
         };
@@ -188,12 +180,10 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, mut pages: Pa
                 links.and_then(|(n, r)| put(&mut f.links, n, r)),
             ];
             lost = lost.or(failed.into_iter().flatten().find(signed_out));
-            let gained = merge(&f.files, &f.links)
-                .len()
-                .saturating_sub(before.unwrap_or(0));
+            let gained = f.rows().len().saturating_sub(before.unwrap_or(0));
             let next = ask(&f.files, &f.links);
-            let go_on =
-                fill && lost.is_none() && gained < ROWS && asks < PAGES && next != (None, None);
+            let wants = fill && (gained < ROWS || f.gaps());
+            let go_on = wants && lost.is_none() && asks < PAGES && next != (None, None);
             f.busy = if go_on { Busy::More } else { Busy::Idle };
             f.touch();
             go_on.then_some(next)
@@ -223,7 +213,7 @@ fn put<T: Listed>(
             None
         }
         Err(e) => {
-            if n > 1 || !to.loaded {
+            if n > 1 || to.next == Some(1) {
                 to.failed = Some(user_message(&e));
             }
             Some(e)
@@ -318,13 +308,7 @@ async fn links_page<S: SlackSource + 'static>(
         .search_sorted(query, page, SearchSort::Newest)
         .await?;
     let m = ctx.model.lock().unwrap();
-    let names = Names::new(
-        &m.users,
-        &m.convs,
-        &m.emoji,
-        m.self_id.as_deref(),
-        m.display,
-    );
+    let names = m.names();
     // `in:` goes by name: another conversation of that name is not this one.
     let here = got.matches.iter().filter(|f| f.channel_id == channel);
     Ok(Page {

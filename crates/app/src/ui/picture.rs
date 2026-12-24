@@ -203,7 +203,7 @@ fn image(
         .matched_motion(Motion::viewer_flight())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(IMAGE_RADIUS);
-    let picture = match s.image(&p.preview.key) {
+    let picture = match s.message_image(&p.preview.key) {
         Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => picture.fill(t.pane_bg_raised),
     };
@@ -218,7 +218,7 @@ fn image(
             .border(1.0, t.preview_edge),
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
-    super::attachments::fitted(el(), &p.preview)
+    super::attachments::fitted(s, s.plays_on_hover(el(), &p.preview.key), &p.preview, pane)
         .key(format!("preview-{key}"))
         .hover_group()
         .mt(z(4.0))

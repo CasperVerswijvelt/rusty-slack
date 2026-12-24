@@ -4,13 +4,15 @@ use rune::{Env, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_auth::{SessionStore, StoredSession};
 use slack_core::Status;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// A session store whose Keychain read waits until the test lets it go (5 s at most).
+/// A session store whose Keychain read waits until the test lets it go (60 s at most), and says
+/// when it is over.
 #[derive(Clone)]
-struct SlowSessions(Arc<Mutex<Receiver<()>>>);
+struct SlowSessions(Arc<Mutex<Receiver<()>>>, Arc<AtomicBool>);
 
 impl SessionStore for SlowSessions {
     fn save(&self, _: &StoredSession) -> slack_auth::Result<()> {
@@ -20,7 +22,8 @@ impl SessionStore for SlowSessions {
         Ok(vec!["T1".into()])
     }
     fn load_all(&self) -> slack_auth::Result<Vec<StoredSession>> {
-        let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(5));
+        let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(60));
+        self.1.store(true, Ordering::SeqCst);
         Ok(Vec::new())
     }
     fn delete(&self, _: &str) -> slack_auth::Result<()> {
@@ -35,28 +38,44 @@ fn has_key(rt: &Runtime<State>, key: &str) -> bool {
 /// The first frame draws the loading window while the Keychain read still waits.
 #[test]
 fn startup_does_not_block_on_session_load() {
-    let (release, wait) = channel();
     let dir = std::env::temp_dir().join(format!("rusty-slack-startup-{}", std::process::id()));
-    let started = Instant::now();
-    let state = State::launch(
-        None,
-        dir.clone(),
-        SlowSessions(Arc::new(Mutex::new(wait))),
-        chrono_tz::Tz::UTC,
-    );
-    let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    let first_frame = started.elapsed();
+    // A start to its first frame, with the Keychain read still waiting.
+    let start = || {
+        let (release, wait) = channel();
+        let loaded = Arc::new(AtomicBool::new(false));
+        let started = Instant::now();
+        let state = State::launch(
+            None,
+            dir.clone(),
+            SlowSessions(Arc::new(Mutex::new(wait)), loaded.clone()),
+            chrono_tz::Tz::UTC,
+        );
+        let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let took = started.elapsed();
+        // Only this test ends the read, so a frame that waited on it would find it over.
+        assert!(
+            !loaded.load(Ordering::SeqCst),
+            "the first frame waited on the Keychain"
+        );
+        (took, release, rt)
+    };
+    // A wait that gives up by itself leaves the read going, so only the clock shows it. The
+    // fastest of three: load slows one start, a wait slows them all.
+    let (first, ..) = start();
+    let (second, ..) = start();
+    let (third, release, mut rt) = start();
+    let fastest = first.min(second).min(third);
     assert!(
-        first_frame < Duration::from_secs(1),
-        "first frame after {first_frame:?}"
+        fastest < Duration::from_millis(1500),
+        "every first frame took {fastest:?} or more"
     );
     assert!(has_key(&rt, "sidebar-rows"), "loading window");
     assert!(!has_key(&rt, "sign-in-screen"));
 
     // No session: the sign-in screen follows.
     release.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let mut no_session = false;
         rt.update(|s, _| {

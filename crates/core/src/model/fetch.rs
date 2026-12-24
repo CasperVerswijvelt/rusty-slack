@@ -52,8 +52,8 @@ impl Model {
 
     /// `channel` is open and the app last reported its newest message in view (D9).
     pub fn at_latest(&self, channel: &str) -> bool {
-        // Marked unread: what arrives stays unread too.
-        !self.auto_read_held(channel)
+        // Marked unread, or viewing marks nothing: what arrives stays unread too.
+        self.auto_mark_allowed(channel)
             && self.shown_conversation() == Some(channel)
             && self.viewed.as_ref().is_some_and(|(c, ts)| {
                 c == channel && self.messages.last().is_some_and(|m| m.ts == *ts)
@@ -75,6 +75,7 @@ impl Model {
         if self.selected.as_deref() != Some(id.as_str()) {
             self.reads.held.remove(&id);
         }
+        self.open_mark = None;
         self.bar_done = false;
         self.divider_cursor = self
             .convs

@@ -2,7 +2,11 @@
 //! pictures, pane widths, the active workspace and the tray icon, in
 //! `<data dir>/settings.json`. No secrets.
 
+use crate::RailTab;
+use crate::arrange::{Newcomer, remembered};
 use crate::display::{Display, HourClock, NameForm};
+use crate::on_view::{Choices, OnView, Prefs};
+use crate::quick_reactions::OneClick;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
@@ -67,6 +71,17 @@ pub enum EnterKey {
     NewLine,
 }
 
+/// How a message row is laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageLayout {
+    /// Photos beside the messages.
+    #[default]
+    Clean,
+    /// Time, name and text on one line, no photos, less white space.
+    Compact,
+}
+
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -93,10 +108,29 @@ pub struct Settings {
     pub emoticons: bool,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
+    /// Animated pictures and custom emoji move by themselves.
+    pub play_animations: bool,
+    pub layout: MessageLayout,
+    /// Where a viewed conversation starts, and what viewing it marks read.
+    pub on_view: OnView,
+    /// Marking everything as read asks first.
+    pub confirm_mark_all: bool,
+    /// A message of nothing but emoji draws them large.
+    pub large_emoji: bool,
+    /// The one-click reactions on a message.
+    pub one_click: OneClick,
+    /// The default skin tone (1 is none, 2 to 6 the tones); `None` is the account's.
+    pub skin_tone: Option<u8>,
     /// Widths the sidebar and the thread pane were dragged to, in view points; `None` is the
     /// default width.
     pub sidebar_width: Option<u32>,
     pub thread_width: Option<u32>,
+    /// Every rail tab, in the rail's order, for all workspaces.
+    pub rail_order: Vec<RailTab>,
+    /// Tabs listed under More instead of the rail; never Home.
+    pub rail_hidden: Vec<RailTab>,
+    /// Team ids in the rail's order; empty until the first move. A signed out team keeps its place.
+    pub workspace_order: Vec<String>,
 }
 
 /// The file: the settings, and the one custom colour older versions read.
@@ -122,8 +156,18 @@ impl Default for Settings {
             enter: EnterKey::default(),
             emoticons: true,
             show_media: true,
+            play_animations: true,
+            layout: MessageLayout::default(),
+            on_view: OnView::default(),
+            confirm_mark_all: false,
+            large_emoji: true,
+            one_click: OneClick::default(),
+            skin_tone: None,
             sidebar_width: None,
             thread_width: None,
+            rail_order: RailTab::ALL.to_vec(),
+            rail_hidden: Vec::new(),
+            workspace_order: Vec::new(),
         }
     }
 }
@@ -173,9 +217,42 @@ impl Settings {
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
+            play_animations: field("play_animations")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.play_animations),
+            layout: field("layout")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.layout),
+            on_view: field("on_view")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.on_view),
+            confirm_mark_all: field("confirm_mark_all")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.confirm_mark_all),
+            large_emoji: field("large_emoji")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.large_emoji),
+            one_click: field("one_click")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.one_click),
+            skin_tone: field("skin_tone")
+                .and_then(|v| v.as_u64())
+                .filter(|t| (1..=6).contains(t))
+                .map(|t| t as u8),
             sidebar_width: width("sidebar_width"),
             thread_width: width("thread_width"),
+            rail_order: remembered(
+                &RailTab::ALL,
+                &entries(field("rail_order")),
+                Newcomer::AfterNeighbour,
+            ),
+            rail_hidden: entries(field("rail_hidden")),
+            workspace_order: entries(field("workspace_order")),
         };
+        s.rail_hidden = remembered(&[], &s.rail_hidden, Newcomer::Last);
+        s.rail_hidden.retain(|t| *t != RailTab::Home);
+        s.workspace_order.retain(|t| !t.is_empty());
+        s.workspace_order = remembered(&[], &s.workspace_order, Newcomer::Last);
         s.zoom_percent = s
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
@@ -187,6 +264,23 @@ impl Settings {
         Display {
             clock: self.clock,
             names: self.names,
+        }
+    }
+
+    /// What every workspace's sync follows.
+    pub fn choices(&self) -> Choices {
+        Choices {
+            on_view: self.on_view,
+            one_click: self.one_click.clone(),
+            skin_tone: self.skin_tone,
+        }
+    }
+
+    /// What a workspace starts with.
+    pub fn prefs(&self) -> Prefs {
+        Prefs {
+            display: self.display(),
+            choices: self.choices(),
         }
     }
 
@@ -243,6 +337,17 @@ impl Settings {
     }
 }
 
+/// The entries of a list that read; the others are skipped.
+fn entries<T: serde::de::DeserializeOwned>(v: Option<serde_json::Value>) -> Vec<T> {
+    let list = match v {
+        Some(serde_json::Value::Array(list)) => list,
+        _ => Vec::new(),
+    };
+    list.into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect()
+}
+
 fn keep_unreadable(dir: &Path) -> io::Result<()> {
     let path = dir.join(FILE);
     let bytes = match std::fs::read(&path) {
@@ -266,6 +371,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn layout_roundtrips_and_bad_value_is_clean() {
+        let d = dir("layout");
+        assert_eq!(Settings::load(&d).layout, MessageLayout::Clean);
+        let s = Settings {
+            layout: MessageLayout::Compact,
+            ..Settings::default()
+        };
+        s.save(&d).unwrap();
+        assert_eq!(Settings::load(&d).layout, MessageLayout::Compact);
+        std::fs::write(d.join(FILE), r#"{"layout":"cosy","zoom_percent":125}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.layout, s.zoom_percent), (MessageLayout::Clean, 125));
+    }
+
+    #[test]
+    fn a_bad_on_view_is_the_newest_message() {
+        let d = dir("on-view");
+        assert_eq!(Settings::load(&d).on_view, OnView::Newest);
+        let file = r#"{"on_view":"oldest","confirm_mark_all":true}"#;
+        std::fs::write(d.join(FILE), file).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.on_view, s.confirm_mark_all), (OnView::Newest, true));
+    }
+
+    #[test]
+    fn bad_emoji_choices_are_the_defaults() {
+        let d = dir("emoji");
+        let s = Settings::load(&d);
+        assert_eq!(
+            (s.large_emoji, s.one_click, s.skin_tone),
+            (true, OneClick::MostUsed, None)
+        );
+        let file = r#"{"large_emoji":"no","one_click":{"own":["a"]},"skin_tone":7}"#;
+        std::fs::write(d.join(FILE), file).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(
+            (s.large_emoji, s.one_click, s.skin_tone),
+            (true, OneClick::MostUsed, None)
+        );
     }
 
     #[test]
@@ -301,8 +448,24 @@ mod tests {
             enter: EnterKey::NewLine,
             emoticons: false,
             show_media: false,
+            play_animations: false,
+            layout: MessageLayout::Compact,
+            on_view: OnView::NewestUnread,
+            confirm_mark_all: true,
+            large_emoji: false,
+            one_click: OneClick::Own(["eyes", "fire", "+1"].map(str::to_string)),
+            skin_tone: Some(1),
             sidebar_width: Some(300),
             thread_width: Some(512),
+            rail_order: vec![
+                RailTab::Files,
+                RailTab::Home,
+                RailTab::Dms,
+                RailTab::Activity,
+                RailTab::Later,
+            ],
+            rail_hidden: vec![RailTab::Later],
+            workspace_order: vec!["T2".into(), "T1".into()],
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -476,6 +639,16 @@ mod tests {
         std::fs::write(d.join(FILE), r#"{"show_media":"no","enter":"new_line"}"#).unwrap();
         let s = Settings::load(&d);
         assert_eq!((s.show_media, s.enter), (true, EnterKey::NewLine));
+    }
+
+    #[test]
+    fn animations_play_unless_saved_off() {
+        let d = dir("animations");
+        assert!(Settings::load(&d).play_animations);
+        std::fs::write(d.join(FILE), r#"{"play_animations":false}"#).unwrap();
+        assert!(!Settings::load(&d).play_animations);
+        std::fs::write(d.join(FILE), r#"{"play_animations":0}"#).unwrap();
+        assert!(Settings::load(&d).play_animations);
     }
 
     #[test]

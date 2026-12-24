@@ -960,6 +960,23 @@ unarchive comes from the official client. A probe must record:
 - `activity.feed` with `unread_only`: accepted, and paging with it.
 - The `saved_*` event shapes when an item changes state in another client.
 
+## Arranging (needs Casper)
+
+Nothing here has run. These are section writes outside the self-DM and `slack-live` is not widened
+for them, so Casper does them in his own workspace, with a test section and conversations he
+chooses. A probe must record:
+
+- `users.channelSections.channels.bulkUpdate` with several channels at once: accepted, and all moved.
+- The same call with `remove` from Starred: whether it unstars (the app uses `stars.add` and
+  `stars.remove`).
+- `users.channelSections.create` and `set` with an emoji name: accepted.
+- Whether a set emoji reads back from `users.channelSections.list` with or without colons.
+- The gateway event each of these echoes, with its fields.
+- From the official client: what it sends when a section is dragged to reorder (method and fields),
+  and the event it gets back.
+
+Record the answers in docs/reference/slack-web-api.md with the date.
+
 ## Voice recording
 
 Casper's check of the real microphone in rusty-slack itself, without `slack-live`.
@@ -1128,6 +1145,86 @@ what a real keyboard layout sends.
    does not start a numbered list.
 3. Press Cmd+Shift+\ (the backslash key, or the key that types it): the emoji picker opens for
    the newest message. Close it: the focus is back in the message box.
+
+## Reading and layout
+
+Casper's check in rusty-slack itself (`scripts/run`) with the official client beside it, about
+5 minutes. The official client must show another conversation, or it marks the channel read itself.
+Use a channel with more unread messages than fit on the screen; "Mark unread" on an older message
+in the official client makes one. Choose under Preferences, "Mark as read".
+
+1. "Start me where I left off": open the channel. The first unread message is near the top, under
+   the New line. Stay without scrolling: after about a second the official client shows the channel
+   as read.
+2. "Start me at the newest message, and mark the channel read": make it unread again and open it.
+   It opens at the bottom, and the official client shows it as read after about a second. Scrolled
+   up, a message that arrives stays unread in both.
+3. "Start me at the newest message, but leave unseen messages unread": make it unread again, open
+   it, scroll, switch away and back. It stays unread in both clients, with the same count of
+   mentions. Press Esc: both show it as read.
+4. "Prompt to confirm": Shift+Esc asks. Cancel, and nothing changes in the official client.
+5. In the official client's Preferences, compare the wording of its Mark as read choices, and a
+   Compact channel and a message of one emoji with ours.
+
+Record the answers in docs/reference/preferences.md and move them out of "Guesses".
+
+## People and profiles
+
+Nothing here has run on a real account. About 10 minutes: the agent's reads through `slack-live`
+(redacted, and nothing is sent), then Casper's checks in rusty-slack (`scripts/run`). Take `U…`
+and `C…` ids from the official client.
+
+```sh
+"$live" --shape call users.profile.get '{"user": "U0123ABCD"}'
+"$live" --shape call usergroups.list '{"include_users": true, "include_count": true}'
+"$live" --shape call conversations.members '{"channel": "C0123ABCD", "limit": 200}'
+```
+
+1. Profile: the field names and types, whether `email` and `phone` are there, and the shape of
+   `fields` for someone with custom fields and someone without.
+2. User groups: an item's fields, and whether `users` comes with it and matches `user_count`. An
+   empty list proves nothing.
+3. Members: a `members` page of up to 200 and `next_cursor`, or `enterprise_is_restricted` on Grid.
+
+`team.profile.get` and `usergroups.users.list` are not on the tool's allowlist, so the app is the
+check:
+
+4. Open a colleague's full profile: the custom fields, their sections and order match the official
+   client. No error line.
+5. Cmd+Shift+E, then the User groups tab: open a group. The members match. In People, search for
+   someone you never talked to: they appear (edge `users/search`), and no "only known people"
+   line shows.
+6. Edit your own title, then phone, then display name, and save. Each shows in the official
+   client, or the dialog gives Slack's reason: note it (this answers whether a member may set them
+   with the session token). Put the old values back.
+7. In a private test channel, mention someone who is not in it: the dialog names them. Cancel
+   sends nothing. "Invite and send" only with a person who agreed to it: the invite reaches them.
+   On Grid, note whether the dialog appears at all (the member list then comes from the edge).
+
+Partial `fields` (decides `PROFILE_FIELDS_AVAILABLE`), with two custom fields filled in on your
+own profile: set `PROFILE_FIELDS_AVAILABLE` to `true` in `crates/core/src/profile/edit.rs`
+without committing it, change one field in rusty-slack and save. The other keeps its value in the
+official client. Put the value and the constant back.
+
+Record the answers in docs/reference/slack-web-api.md with the date.
+
+## Files view and the Files and links tab
+
+Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes. Nothing here has run live.
+
+1. Files view: each type filter shows only that type, a person only that person's files, both
+   together too. With search text they still hold. Scrolling to the end loads more, and "Clear
+   filters" resets.
+2. A conversation's Files and links tab, in a channel, a DM and a group DM: files and links newest
+   first, the group DM says links are not listed. Compare with the official client.
+3. While the tab shows, have someone post: it stays unread, also on your phone. Back on Messages the
+   scroll position and draft are as before.
+4. Jump to message, from a row of each list, including an old file and a thread reply.
+5. Share a file and a link to your self-DM: each arrives with its preview.
+
+Suggestion for `slack-live`, not made: `files.info` and `files.list` are on its allowlist;
+`search.files` is not. Adding it as a read would let an agent check the shapes the search filters
+read.
 
 ## Text snippets
 

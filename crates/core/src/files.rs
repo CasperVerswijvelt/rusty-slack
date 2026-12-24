@@ -143,12 +143,31 @@ impl Files {
         self.entries.iter().find(|e| e.file.id == id)
     }
 
+    /// File `id` was deleted: whether it was here.
+    pub fn gone(&mut self, id: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.file.id != id);
+        let gone = self.entries.len() < before;
+        if gone {
+            step_back(&mut self.next);
+        }
+        gone
+    }
+
     pub fn loading(&self) -> bool {
         matches!(self.busy, Busy::Waiting | Busy::First)
     }
 
     pub fn loading_more(&self) -> bool {
         self.busy == Busy::More
+    }
+}
+
+/// A listed file went, so those of later pages moved up by one: the page before `next` is asked
+/// again.
+pub(crate) fn step_back(next: &mut Option<u32>) {
+    if let Some(n) = next {
+        *n = (*n - 1).max(1);
     }
 }
 
@@ -184,13 +203,7 @@ impl Model {
     /// Where a jump to `e` goes: the newest share in `channel`, without one the first share
     /// in a conversation the app knows.
     pub(crate) fn share_of(&self, e: &Entry, channel: Option<&str>) -> Option<FileShare> {
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
+        let names = self.names();
         let mut shares = e.shares.iter();
         match channel {
             Some(c) => shares
@@ -205,6 +218,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

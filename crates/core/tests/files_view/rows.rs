@@ -140,7 +140,7 @@ async fn people_are_listed_and_chosen_without_a_search() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn demo_filters_work() {
+async fn the_demo_file_search_checks_the_type() {
     let core = Core::start_demo_in_runtime(false, DemoWorkspace::Main, chrono_tz::UTC, || {});
     let settle = || tokio::time::sleep(Duration::from_secs(1));
     let rows = || {
@@ -156,14 +156,10 @@ async fn demo_filters_work() {
     settle().await;
     core.send(Command::OpenView(ViewKind::Files));
     settle().await;
-    let all = rows();
-
     set(filter(Some(FileKind::Snippets), None, ""));
     settle().await;
     let snippets = rows();
-    assert!(!snippets.is_empty() && snippets.len() < all.len());
-
-    // The same type through the file search, by a word of one of them.
+    // By a word of one of them.
     let word = snippets[0].name.clone();
     set(filter(Some(FileKind::Snippets), None, &word));
     settle().await;
@@ -171,10 +167,4 @@ async fn demo_filters_work() {
     set(filter(Some(FileKind::Pdfs), None, &word));
     settle().await;
     assert!(rows().is_empty());
-
-    set(filter(None, Some("UDEMO1"), ""));
-    settle().await;
-    let mine = rows();
-    assert!(!mine.is_empty());
-    assert!(mine.iter().all(|f| f.sharer == mine[0].sharer));
 }

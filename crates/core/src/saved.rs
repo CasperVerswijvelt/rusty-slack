@@ -61,7 +61,7 @@ pub(crate) fn plain_line(spans: &[Span]) -> String {
                 out.push('#');
                 out.push_str(name);
             }
-            Span::Broadcast { name, .. } => {
+            Span::Broadcast { name, .. } | Span::GroupMention { name, .. } => {
                 out.push('@');
                 out.push_str(name);
             }
@@ -347,6 +347,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

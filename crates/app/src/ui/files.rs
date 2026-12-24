@@ -93,7 +93,7 @@ fn preview(
         .matched_motion(Motion::viewer_flight())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(CARD_RADIUS);
-    let picture = match s.image(&p.key) {
+    let picture = match s.message_image(&p.key) {
         Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => picture.fill(t.pane_bg_raised),
     };
@@ -110,7 +110,7 @@ fn preview(
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
     // The download button is the image's sibling: it works with or without the image's button.
-    super::attachments::fitted(el(), p)
+    super::attachments::fitted(s, s.plays_on_hover(el(), &p.key), p, pane)
         .key(format!("preview-{}", f.id))
         .hover_group()
         // No margin below: the image is the end of the content, so the row's own bottom padding is

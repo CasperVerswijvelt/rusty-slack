@@ -1,6 +1,6 @@
 //! `SlackSource` for a signed-in session whose API base can move.
 
-use super::{AppSource, SlackSource};
+use super::{AppSource, PeopleSource, SlackSource};
 use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::*;
@@ -32,6 +32,21 @@ impl SessionClient {
     /// The current client. Cheap: the HTTP client is shared.
     fn client(&self) -> Client {
         self.client.read().unwrap().1.clone()
+    }
+}
+
+impl PeopleSource for SessionClient {
+    async fn profile_get(&self, user: &str) -> Result<FullProfile> {
+        self.client().profile_get(user).await
+    }
+    async fn team_profile(&self) -> Result<TeamProfile> {
+        self.client().team_profile().await
+    }
+    async fn profile_set(&self, change: &ProfileChange) -> Result<FullProfile> {
+        self.client().profile_set(change).await
+    }
+    async fn usergroup_users(&self, id: &str) -> Result<Vec<String>> {
+        self.client().usergroup_users(id).await
     }
 }
 
@@ -219,8 +234,8 @@ impl SlackSource for SessionClient {
     async fn starred_page(&self, page: u32) -> Result<StarsPage> {
         self.client().starred_page(page).await
     }
-    async fn create_section(&self, name: &str) -> Result<String> {
-        self.client().create_section(name).await
+    async fn create_section(&self, name: &str, emoji: &str) -> Result<String> {
+        self.client().create_section(name, emoji).await
     }
     async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> Result<()> {
         self.client().rename_section(id, name, emoji).await

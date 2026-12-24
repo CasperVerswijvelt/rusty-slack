@@ -83,7 +83,7 @@ impl DemoSections {
     }
 
     /// A new custom section before Channels.
-    pub fn create(&self, name: &str) -> String {
+    pub fn create(&self, name: &str, emoji: &str) -> String {
         let mut list = self.list.lock().unwrap();
         let id = format!("LDEMONEW{}", self.created.fetch_add(1, Ordering::Relaxed));
         let channels = list.iter().position(|s| s.kind == SectionKind::Channels);
@@ -97,7 +97,7 @@ impl DemoSections {
             id: id.clone(),
             name: name.into(),
             kind: SectionKind::Standard,
-            emoji: String::new(),
+            emoji: emoji.into(),
             next_id: next,
             last_updated: None,
             is_redacted: false,
@@ -108,9 +108,10 @@ impl DemoSections {
         id
     }
 
-    pub fn rename(&self, id: &str, name: &str) {
+    pub fn rename(&self, id: &str, name: &str, emoji: &str) {
         if let Some(s) = self.list.lock().unwrap().iter_mut().find(|s| s.id == id) {
             s.name = name.into();
+            s.emoji = emoji.into();
         }
     }
 

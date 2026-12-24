@@ -73,6 +73,15 @@ pub(crate) struct Model {
     pub next_local: u64,
     /// The mark waiting out the viewing delay (D9): (channel, ts).
     pub pending_mark: Option<(String, String)>,
+    /// What viewing does, and a count bumped when it changes: a mark waiting out the delay
+    /// from before is not its business any more.
+    pub choices: crate::on_view::Choices,
+    pub choices_gen: u64,
+    /// The mark the opened conversation waits for, and its running timer.
+    pub open_mark: Option<crate::on_view::OpenMark>,
+    pub open_timer: u64,
+    /// The conversation in the user's sight, as the app last reported.
+    pub seen: Option<String>,
     /// The team the cache belongs to, from `auth.test`: the gateway's team.
     pub team_id: Option<String>,
     /// The team this core was started for, known before the cache or Slack.
@@ -149,11 +158,20 @@ pub(crate) struct Model {
     pub muted: BTreeMap<String, HashSet<String>>,
     /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
     pub mute_gen: u64,
+    /// Joins and leaves since the start: the count, and per channel the count at its last one
+    /// and whether it joined. A sync begun before it has an older list. The count is
+    /// `u64::MAX` while a leave of ours is unanswered.
+    pub member_gen: u64,
+    pub member_changes: HashMap<String, (u64, bool)>,
     /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer
     /// message, or until they are opened.
     pub closed: crate::sync::ClosedDms,
     /// Sections, sort and collapse: what arranges the sidebar.
     pub layout: SidebarLayout,
+    /// Where Slack has the conversations whose moves it has not answered yet.
+    pub held: crate::sync::HeldMap,
+    /// The same for the names of the sections being renamed or deleted.
+    pub held_names: crate::sync::HeldNames,
     /// What the layout's filters come from.
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.
@@ -204,6 +222,8 @@ pub(crate) struct Model {
     pub pending_edits: crate::pending_edits::PendingEdits,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
+    /// The open full profile and the profiles read this run.
+    pub full_profile: crate::profile::full::State,
     /// Conversation facts and the open details modal (T8).
     pub details: crate::details::Details,
     /// You are a workspace admin or owner.
@@ -224,6 +244,9 @@ pub(crate) struct Model {
     /// change; empty until loaded.
     pub groups: Vec<slack_api::UserGroup>,
     pub groups_gen: u64,
+    /// The open group dialog, and how many were opened.
+    pub group: Option<crate::groups::OpenGroup>,
+    pub group_seq: u64,
     /// The `preferred_skin_tone` pref as a tone from 2 to 6.
     pub skin_tone: Option<u8>,
     /// The id edge API paths are scoped by, from `client.userBoot`; `None` until the first sync.
@@ -561,6 +584,7 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
 pub(crate) struct Names<'a> {
     users: &'a Users,
     convs: &'a [ConversationRecord],
+    groups: &'a [slack_api::UserGroup],
     channels: HashMap<&'a str, &'a str>,
     emoji: &'a CustomEmoji,
     me: Option<&'a str>,
@@ -588,6 +612,7 @@ impl Model {
         Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -608,6 +633,7 @@ impl<'a> Names<'a> {
     pub fn new(
         users: &'a Users,
         convs: &'a [ConversationRecord],
+        groups: &'a [slack_api::UserGroup],
         emoji: &'a CustomEmoji,
         me: Option<&'a str>,
         display: Display,
@@ -620,6 +646,7 @@ impl<'a> Names<'a> {
         Self {
             users,
             convs,
+            groups,
             channels,
             emoji,
             me,
@@ -643,6 +670,14 @@ impl<'a> Names<'a> {
 impl NameLookup for Names<'_> {
     fn clock(&self) -> HourClock {
         self.display.clock
+    }
+    fn group(&self, id: &str) -> Option<(String, bool)> {
+        let g = self
+            .groups
+            .iter()
+            .find(|g| g.id == id && !g.handle.is_empty())?;
+        let mine = self.me.is_some_and(|me| g.users.iter().any(|u| u == me));
+        Some((g.handle.clone(), mine))
     }
     fn me(&self) -> Option<&str> {
         self.me

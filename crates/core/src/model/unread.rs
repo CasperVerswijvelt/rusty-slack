@@ -117,6 +117,7 @@ impl Model {
 
     /// Adds a conversation the user joined; an existing one is replaced.
     pub fn joined(&mut self, conv: ConversationRecord) {
+        self.member_changed(&conv.id, true);
         match self.convs.iter_mut().find(|c| c.id == conv.id) {
             Some(c) => *c = conv,
             None => self.convs.push(conv),
@@ -127,6 +128,7 @@ impl Model {
     pub(crate) fn deselect(&mut self) {
         self.selected = None;
         self.channel_files.reset(String::new(), false);
+        self.open_mark = None;
         // Another conversation closes the thread pane (D38), none does too.
         self.thread = None;
         self.messages.clear();
@@ -141,8 +143,34 @@ impl Model {
     pub fn left(&mut self, channel: &str) -> bool {
         let before = self.convs.len();
         self.convs.retain(|c| c.id != channel);
+        self.member_changed(channel, false);
         self.put_away(channel);
         self.convs.len() != before
+    }
+
+    fn member_changed(&mut self, channel: &str, joined: bool) {
+        self.member_gen += 1;
+        let change = (self.member_gen, joined);
+        self.member_changes.insert(channel.into(), change);
+    }
+
+    /// Slack took our leave of `channel`: only a sync begun from now on lists it right.
+    pub(crate) fn leave_taken(&mut self, channel: &str) {
+        if matches!(self.member_changes.get(channel), Some((_, false))) {
+            self.member_changed(channel, false);
+        }
+    }
+
+    /// `listed`, as a sync begun at `since` read it, with the joins and leaves made after.
+    pub(crate) fn keep_membership(&self, listed: &mut Vec<ConversationRecord>, since: u64) {
+        let newer = |id: &str| self.member_changes.get(id).filter(|c| c.0 > since);
+        let known: HashSet<&str> = listed.iter().map(|c| c.id.as_str()).collect();
+        let joined: Vec<_> = (self.convs.iter())
+            .filter(|c| !known.contains(c.id.as_str()) && newer(&c.id).is_some_and(|c| c.1))
+            .cloned()
+            .collect();
+        listed.extend(joined);
+        listed.retain(|c| newer(&c.id).is_none_or(|c| c.1));
     }
 
     /// Nothing of `channel` stays open: it was left or closed.
@@ -157,9 +185,7 @@ impl Model {
         if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
             self.thread = None;
         }
-        if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-            self.pending_mark = None;
-        }
+        self.drop_mark(channel);
     }
 
     /// The newest message of `channel` as far as known: the last loaded one when it is open,

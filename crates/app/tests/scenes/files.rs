@@ -85,3 +85,51 @@ pub fn share(rt: &mut Runtime<State>) {
     let to = rt.state.view_state().forward_targets[1].id.clone();
     rt.click(&format!("forward-target-{to}"));
 }
+
+/// The "Files and links" tab of #general.
+pub fn tab(rt: &mut Runtime<State>) {
+    rt.state.open_channel("CDEMOGEN");
+    wait(rt, "#general", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+            && !s.view_state().messages.is_empty()
+    });
+    click(rt, "header-tab-files");
+    wait(rt, "the files and links", |s| {
+        (s.view_state().channel_files.as_ref())
+            .is_some_and(|f| f.status == slack_core::ViewStatus::Ready)
+    });
+}
+
+/// Changes the tab's view, as core would publish it.
+fn edit_tab(rt: &mut Runtime<State>, f: impl Fn(&mut slack_core::ChannelFilesView)) {
+    rt.state
+        .edit_view(|v| f(std::sync::Arc::make_mut(v.channel_files.as_mut().unwrap())));
+}
+
+pub fn tab_empty(rt: &mut Runtime<State>) {
+    tab(rt);
+    edit_tab(rt, |v| {
+        v.rows.clear();
+        v.more = false;
+    });
+}
+
+pub fn tab_failed(rt: &mut Runtime<State>) {
+    tab(rt);
+    edit_tab(rt, |v| {
+        v.rows
+            .retain(|r| matches!(r, slack_core::ChannelFileRow::File(_)));
+        v.links_error = Some("Couldn't load links.");
+    });
+}
+
+/// The pointer on a link's row.
+pub fn tab_hover(rt: &mut Runtime<State>) {
+    tab(rt);
+    let rows = &rt.state.view_state().channel_files.as_ref().unwrap().rows;
+    let key = rows.iter().find_map(|r| match r {
+        slack_core::ChannelFileRow::Link(l) => Some(format!("link-row-{}-{}", l.ts, l.url)),
+        _ => None,
+    });
+    hover(rt, &key.expect("a link"));
+}

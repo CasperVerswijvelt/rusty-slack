@@ -2,7 +2,7 @@
 //! the links of its messages (a `has:link` search) as one list, newest first. In memory only;
 //! fetching lives in `sync/channel_files.rs`.
 
-use crate::files::{Entry, FileItem, file_item};
+use crate::files::{Entry, FileItem, file_item, step_back};
 use crate::link_route::host_and_path;
 use crate::model::{Model, Names};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
@@ -62,13 +62,14 @@ pub struct ChannelFilesView {
     /// Newest first.
     pub rows: Vec<ChannelFileRow>,
     /// The files (or links) could not be loaded, the others show: offer
-    /// [`crate::Command::RetryChannelFiles`].
+    /// [`crate::Command::RetryChannelFiles`] unless `loading_more`. Stays until they answer.
     pub files_error: Option<&'static str>,
     pub links_error: Option<&'static str>,
     /// A line that says why no links are listed.
     pub links_note: Option<&'static str>,
     /// [`crate::Command::LoadMoreChannelFiles`] has something to load, also with no row yet.
     pub more: bool,
+    /// More rows, or the files or links that failed, are on their way.
     pub loading_more: bool,
 }
 
@@ -121,7 +122,10 @@ pub(crate) struct Page<T> {
 
 /// One of the two paged lists.
 pub(crate) struct Source<T> {
+    /// As Slack lists them: what page 1 brought, then what the later pages did.
     pub items: Vec<T>,
+    /// How many of them are of page 1.
+    first: usize,
     /// The oldest and newest time seen.
     span: Option<(At, At)>,
     /// The page to ask next, the failed one after an error; `None` after the last.
@@ -144,6 +148,7 @@ impl<T: Listed> Source<T> {
     pub fn new() -> Self {
         Source {
             items: Vec::new(),
+            first: 0,
             span: None,
             next: Some(1),
             failed: None,
@@ -160,43 +165,71 @@ impl<T: Listed> Source<T> {
         }
     }
 
-    /// Adds page `n`. Page 1 again brings the newest: rows older than it stay when it reaches
-    /// them, else the list starts over.
+    /// Adds page `n`. Page 1 again takes the place of the old one when the two meet, and the
+    /// rows of later pages stay; else the list starts over.
     pub fn take(&mut self, n: u32, page: Page<T>) {
-        let (next, items, span) = (page.next, page.items, page.span);
-        let oldest = span.map(|s| s.0);
-        let reaches = match (self.span, oldest) {
-            (Some((_, newest)), Some(oldest)) => next.is_some() && newest >= oldest,
-            _ => false,
-        };
-        self.failed = None;
-        self.loaded = true;
-        if n == 1 && !reaches {
-            *self = Source {
-                items: Vec::new(),
-                span: None,
-                next,
-                ..Self::none()
-            };
-        } else if n == 1 {
-            self.items.retain(|i| Some(i.at()) < oldest);
-            if self.next == Some(1) {
-                self.next = next;
-            }
-        } else {
-            self.next = next;
+        let meets = n == 1 && self.loaded && page.next.is_some() && self.meets(&page);
+        if n == 1 && !meets {
+            *self = Self::none();
+            self.next = page.next;
+        } else if self.next == Some(n) {
+            self.failed = None;
+            self.next = page.next;
+        } else if n > 1 {
+            // A file was deleted meanwhile: the page before is asked again.
+            self.failed = None;
         }
-        for i in items {
-            if !self.items.iter().any(|o| o.same(&i)) {
-                self.items.push(i);
-            }
-        }
-        // Stable: the links of one message keep their order.
-        self.items.sort_by_key(|i| std::cmp::Reverse(i.at()));
-        self.span = match (self.span, span) {
+        self.span = match (self.span, page.span) {
             (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.max(b.1))),
             (a, b) => a.or(b),
         };
+        let mut items: Vec<T> = Vec::new();
+        for i in page.items {
+            if !items.iter().any(|o| o.same(&i)) {
+                items.push(i);
+            }
+        }
+        if n == 1 {
+            let old = self.after(&items);
+            self.first = items.len();
+            items.extend(old);
+            self.items = items;
+        } else {
+            items.retain(|i| !self.items.iter().any(|o| o.same(i)));
+            self.items.append(&mut items);
+        }
+    }
+
+    /// Whether `page`, page 1 again, has a row of the old one, so that nothing between the two
+    /// is missed. Without rows on the old one their times say it.
+    fn meets(&self, page: &Page<T>) -> bool {
+        match (self.first, self.span, page.span) {
+            (0, Some((_, newest)), Some((oldest, _))) => newest >= oldest,
+            (0, ..) => false,
+            (n, ..) => (self.items[..n].iter()).any(|o| page.items.iter().any(|i| i.same(o))),
+        }
+    }
+
+    /// Takes the rows that follow `new`, page 1 again. A row between two that are still there is
+    /// gone; one after them may only have moved to page 2, so it stays.
+    fn after(&mut self, new: &[T]) -> Vec<T> {
+        let place = |o: &T| new.iter().position(|i| i.same(o));
+        let at: Vec<Option<usize>> = self.items.iter().map(place).collect();
+        // Rows of page 2 that moved up: the later pages moved with them.
+        let up = at[self.first..].iter().take_while(|p| p.is_some()).count();
+        if up > 0 {
+            step_back(&mut self.next);
+        }
+        let known = &at[..self.first + up];
+        // In another order than before, no place says that a row is gone.
+        let gone_before = match known.iter().flatten().is_sorted() {
+            true => known.iter().rposition(|p| p.is_some()).unwrap_or(0),
+            false => 0,
+        };
+        let old = std::mem::take(&mut self.items).into_iter().enumerate();
+        old.filter(|(i, _)| at[*i].is_none() && *i >= gone_before)
+            .map(|(_, o)| o)
+            .collect()
     }
 
     /// Whether it can still bring items. A failed one waits for a retry, holding nothing back.
@@ -214,16 +247,15 @@ impl<T: Listed> Source<T> {
 const LATEST: At = (i64::MAX, 0);
 
 impl Source<Entry> {
-    /// File `id` was deleted: whether it was here. The files of later pages moved up by one, so
-    /// the last page is asked again.
+    /// File `id` was deleted: whether it was here.
     pub fn gone(&mut self, id: &str) -> bool {
-        let before = self.items.len();
-        self.items.retain(|e| e.file.id != id);
-        let gone = self.items.len() < before;
-        if gone && let Some(n) = &mut self.next {
-            *n = (*n - 1).max(1);
-        }
-        gone
+        let Some(at) = self.items.iter().position(|e| e.file.id == id) else {
+            return false;
+        };
+        self.items.remove(at);
+        self.first -= usize::from(at < self.first);
+        step_back(&mut self.next);
+        true
     }
 }
 
@@ -280,9 +312,24 @@ pub(crate) enum Found<'a> {
     Link(&'a Link),
 }
 
-/// Both lists newest first, down to the oldest time neither can still add something above.
-pub(crate) fn merge<'a>(files: &'a Source<Entry>, links: &'a Source<Link>) -> Vec<Found<'a>> {
+impl Found<'_> {
+    fn at(&self) -> At {
+        match self {
+            Found::File(e) => e.at(),
+            Found::Link(l) => l.at(),
+        }
+    }
+}
+
+/// Both lists newest first, down to the oldest time neither can still add something above, and
+/// at least to `floor`.
+fn merge<'a>(
+    files: &'a Source<Entry>,
+    links: &'a Source<Link>,
+    floor: Option<At>,
+) -> Vec<Found<'a>> {
     let bound = files.horizon().max(links.horizon());
+    let bound = bound.map(|b| floor.map_or(b, |f| b.min(f)));
     let shows = |at: At| bound.is_none_or(|b| at >= b);
     let files = files.items.iter().map(|e| (e.at(), Found::File(e)));
     let links = links.items.iter().map(|l| (l.at(), Found::Link(l)));
@@ -320,6 +367,8 @@ pub(crate) struct ChannelFiles {
     pub stale: bool,
     /// More was asked for while the first pages loaded.
     pub wants_more: bool,
+    /// The oldest row that showed when a failed list was asked again: its answer hides none.
+    floor: Option<At>,
     generation: u64,
     built: Option<(BuiltKey, Arc<ChannelFilesView>)>,
 }
@@ -336,6 +385,7 @@ impl Default for ChannelFiles {
             busy: Busy::Idle,
             stale: false,
             wants_more: false,
+            floor: None,
             generation: 0,
             built: None,
         }
@@ -368,9 +418,29 @@ impl ChannelFiles {
         self.tab == ChannelTab::Files && self.channel == channel
     }
 
+    /// The rows that show.
+    pub fn rows(&self) -> Vec<Found<'_>> {
+        merge(&self.files, &self.links, self.floor)
+    }
+
+    /// Before a list is asked again: the rows that show stay when it had failed.
+    pub fn hold(&mut self) {
+        if self.floor.is_some() || self.files.failed.is_some() || self.links.failed.is_some() {
+            self.floor = self.rows().last().map(Found::at);
+        }
+    }
+
+    /// Rows show among which one can still be missing.
+    pub fn gaps(&self) -> bool {
+        self.floor.is_some() && self.files.horizon().max(self.links.horizon()) > self.floor
+    }
+
     fn status(&self) -> ViewStatus {
         let links_lost = self.no_links || (!self.links.loaded && self.links.failed.is_some());
         match &self.files.failed {
+            Some(_) if !self.files.loaded && links_lost && self.busy != Busy::Idle => {
+                ViewStatus::Loading
+            }
             Some(e) if !self.files.loaded && links_lost => ViewStatus::Error(e.clone()),
             None if !self.files.loaded => ViewStatus::Loading,
             _ if !self.links.loaded && self.links.failed.is_none() => ViewStatus::Loading,
@@ -387,12 +457,12 @@ impl Model {
 
     /// Drops file `id`, deleted, from the lists that show it: whether one did.
     pub(crate) fn file_gone(&mut self, id: &str) -> bool {
-        let f = &mut self.views.files;
-        let before = f.entries.len();
-        f.entries.retain(|e| e.file.id != id);
-        let mut gone = f.entries.len() < before;
+        let mut gone = self.views.files.gone(id);
         if gone {
             self.views.touch();
+        }
+        for s in [&mut self.search, &mut self.search_closed] {
+            gone |= s.as_mut().is_some_and(|s| s.file_gone(id));
         }
         if self.channel_files.files.gone(id) {
             self.channel_files.touch();
@@ -426,13 +496,7 @@ impl Model {
     }
 
     fn build_channel_files(&self, tz: chrono_tz::Tz) -> ChannelFilesView {
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
+        let names = self.names();
         let f = &self.channel_files;
         let row = |found| match found {
             Found::File(e) => ChannelFileRow::File(FileItem {
@@ -444,13 +508,16 @@ impl Model {
         };
         let status = f.status();
         let line = |failed: bool, text| (failed && status == ViewStatus::Ready).then_some(text);
+        let files_error = line(f.files.failed.is_some(), FILES_FAILED);
+        let links_error = line(f.links.failed.is_some(), LINKS_FAILED);
+        let again = f.busy == Busy::First && (files_error.is_some() || links_error.is_some());
         ChannelFilesView {
-            files_error: line(f.files.failed.is_some(), FILES_FAILED),
-            links_error: line(f.links.failed.is_some(), LINKS_FAILED),
+            files_error,
+            links_error,
             links_note: f.no_links.then_some(NO_GROUP_LINKS),
-            rows: merge(&f.files, &f.links).into_iter().map(row).collect(),
+            rows: f.rows().into_iter().map(row).collect(),
             more: f.files.open() || f.links.open(),
-            loading_more: f.busy == Busy::More,
+            loading_more: f.busy == Busy::More || again,
             status,
         }
     }

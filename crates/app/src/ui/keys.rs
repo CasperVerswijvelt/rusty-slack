@@ -264,7 +264,8 @@ impl State {
 
     /// Ctrl+PageUp and Ctrl+PageDown: the rail's previous or next view.
     fn step_rail_tab(&mut self, forward: bool) -> bool {
-        let to = RailTab::of(self.view_kind(), self.side_kind()).step(forward);
+        let from = RailTab::of(self.view_kind(), self.side_kind());
+        let to = slack_core::step_tab(&self.settings, from, forward);
         unless_modal(self, |s| s.open_view(to.view()))
     }
 }
@@ -330,6 +331,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         W::BrowseChannels => unless_modal(s, |s| s.open_browser(tx)),
+        W::People => unless_modal(s, |s| s.open_people(tx)),
         W::Unreads => unless_modal(s, |s| s.open_view(ViewKind::Unreads)),
         W::Threads => unless_modal(s, |s| s.open_view(ViewKind::Threads)),
         W::Dms => unless_modal(s, |s| s.open_view(ViewKind::Dms)),

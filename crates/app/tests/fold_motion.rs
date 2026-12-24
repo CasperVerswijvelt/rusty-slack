@@ -471,6 +471,8 @@ fn the_pictures_setting_keeps_the_place_and_eases_like_collapse() {
             tap(&mut rt, "prefs-nav-messages");
             settle(&mut rt);
         }
+        rt.update(|_, tx| tx.scroll_into_view("prefs-show-media"));
+        settle(&mut rt);
         tap(&mut rt, "prefs-show-media");
         let at = |rt: &Runtime<State>| [rect(rt, &below)[1], rect(rt, &picture)[3]];
         let mut f = vec![at(&rt)];

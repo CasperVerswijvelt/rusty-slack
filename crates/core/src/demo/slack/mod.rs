@@ -10,6 +10,7 @@ mod content;
 mod convert;
 pub(crate) mod files;
 mod messages;
+mod people;
 mod session;
 
 pub(crate) use convert::api_message;
@@ -127,11 +128,11 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<slack_api::SectionsPage> {
         Ok(self.sections.page())
     }
-    async fn create_section(&self, name: &str) -> slack_api::Result<String> {
-        Ok(self.sections.create(name))
+    async fn create_section(&self, name: &str, emoji: &str) -> slack_api::Result<String> {
+        Ok(self.sections.create(name, emoji))
     }
-    async fn rename_section(&self, id: &str, name: &str, _: &str) -> slack_api::Result<()> {
-        self.sections.rename(id, name);
+    async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> slack_api::Result<()> {
+        self.sections.rename(id, name, emoji);
         Ok(())
     }
     async fn delete_section(&self, id: &str) -> slack_api::Result<()> {

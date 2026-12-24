@@ -161,7 +161,17 @@ Documented:
 Chosen here (details in `docs/decisions.md`):
 
 - The filters are "All conversations", "Unreads only" and "Mentions only", a section also "Same as sidebar". Slack's "Active only" is not built.
-- Sort stays in the section menus, not in the Manage menu.
+- The sidebar's sort is in "Manage my sidebar", a section's own in its menu (Priority is not built).
 - The open conversation always shows. A row that stops matching because its state changed stays while the pointer is over the sidebar or its menu is open.
 - A section where nothing matches keeps its header.
 - The choices stay on this computer; Slack's `sidebar_behavior` pref is only read, as the start value.
+
+## Arranging
+
+Documented (read 2026-12-24):
+
+- You can drag and drop any conversation to a section. A custom section has an optional emoji and its own filters and sorting: alphabetically, by Recency or by Priority. "Bulk manage conversations" moves several at once. `https://slack.com/help/articles/360043207674`
+- Default sections can be clicked and dragged to reorder. "Manage my sidebar" has "Filter and sort". Preferences > Navigation, "Configure these tabs in the navigation bar": check boxes show or hide items, which are reordered by drag and drop or with arrows. `https://slack.com/help/articles/212596808`
+- Workspaces are reordered by clicking and dragging their icons. `https://slack.com/help/articles/1500002200741`
+
+Not documented: what Priority means, and the request a section reorder sends.

@@ -12,10 +12,10 @@ use super::{
 use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
-use crate::display::Display;
 use crate::media::MediaOptions;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::model::{CACHED_MUTE, Model};
+use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
 use chrono_tz::Tz;
@@ -40,13 +40,12 @@ impl Core {
         source: Source,
         tz: Tz,
         downloads: Option<PathBuf>,
-        display: Display,
+        prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         match source {
             Source::Demo { live, workspace } => {
-                let (core, ctx, rx) =
-                    Self::demo(live, workspace, tz, downloads, display, on_change);
+                let (core, ctx, rx) = Self::demo(live, workspace, tz, downloads, prefs, on_change);
                 std::thread::Builder::new()
                     .name("slack-core".into())
                     .spawn(move || {
@@ -62,9 +61,7 @@ impl Core {
                 let media = media_options(&data_dir, Some(&team), downloads);
                 let client = session_client(&store, s);
                 let team = Some(team);
-                Self::start_thread(
-                    store, client, tz, media, display, on_change, in_memory, team,
-                )
+                Self::start_thread(store, client, tz, media, prefs, on_change, in_memory, team)
             }
         }
     }
@@ -101,20 +98,28 @@ impl Core {
                 });
                 // Errors carry no secrets. A failed read is not "no session": signing in again
                 // could replace a session that still exists.
+                let mut prefs = Prefs::default();
                 let first = loop {
                     if let Ok(s) = sessions.load_all() {
                         break s.into_iter().next();
                     }
-                    let preview = |cached: &mut Option<(String, (Store, bool), Model)>, status| {
+                    let preview = |cached: &mut Option<(String, (Store, bool), Model)>,
+                                   prefs: &Prefs,
+                                   status| {
+                        if let Some(c) = cached {
+                            c.2.set_prefs(prefs.clone());
+                        }
                         let mut v = cached.as_mut().map(|c| c.2.view(tz)).unwrap_or_default();
                         v.status = status;
                         v
                     };
                     let unreadable = Status::Error(KEYCHAIN_UNREADABLE.into());
-                    shared.publish(preview(&mut cached, unreadable));
+                    shared.publish(preview(&mut cached, &prefs, unreadable));
                     let store = cached.as_ref().map(|c| &c.1.0);
-                    match wait_without_session(&mut rx, &shared, true, store) {
-                        Waited::Retry => shared.publish(preview(&mut cached, Status::Loading)),
+                    match wait_without_session(&mut rx, &shared, true, store, &mut prefs) {
+                        Waited::Retry => {
+                            shared.publish(preview(&mut cached, &prefs, Status::Loading))
+                        }
                         // Forgets the previewed team, the one the index lists first.
                         Waited::SignOut => {
                             let mut model = match cached {
@@ -151,6 +156,7 @@ impl Core {
                         (store, model)
                     }
                 };
+                model.set_prefs(prefs);
                 let team = s.team_id.clone();
                 model.home_team = Some(team.clone());
                 let client = session_client(&store, s);
@@ -175,7 +181,7 @@ impl Core {
         sessions: impl SessionStore + Send + 'static,
         tz: Tz,
         downloads: Option<PathBuf>,
-        display: Display,
+        prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         let media = media_options(&data_dir, Some(&team), downloads);
@@ -194,7 +200,8 @@ impl Core {
             .spawn(move || {
                 let (store, in_memory) = open_store(&data_dir, &team);
                 let mut model = load_cache(&store);
-                model.set_display(display);
+                let mut prefs = prefs;
+                model.set_prefs(prefs.clone());
                 model.home_team = Some(team.clone());
                 if !model.convs.is_empty() {
                     shared.publish(model.view(tz));
@@ -213,7 +220,11 @@ impl Core {
                         Status::NoSession
                     };
                     shared.publish(model.view(tz));
-                    match wait_without_session(&mut rx, &shared, unreadable, Some(&store)) {
+                    let cache = Some(&store);
+                    let waited =
+                        wait_without_session(&mut rx, &shared, unreadable, cache, &mut prefs);
+                    model.set_prefs(prefs.clone());
+                    match waited {
                         Waited::Retry => {
                             model.status = Status::Loading;
                             shared.publish(model.view(tz));
@@ -247,7 +258,7 @@ impl Core {
         sessions: impl SessionStore + Clone + Send + 'static,
         tz: Tz,
         downloads: Option<PathBuf>,
-        display: Display,
+        prefs: Prefs,
         on_change: impl Fn() + Clone + Send + Sync + 'static,
     ) -> Vec<Core> {
         remove_flat_media(&data_dir);
@@ -261,7 +272,7 @@ impl Core {
                     sessions.clone(),
                     tz,
                     downloads.clone(),
-                    display,
+                    prefs.clone(),
                     on_change.clone(),
                 )
             })
@@ -282,7 +293,7 @@ impl Core {
             source,
             tz,
             media,
-            Display::default(),
+            Prefs::default(),
             on_change,
             false,
             None,
@@ -297,13 +308,13 @@ impl Core {
         source: S,
         tz: Tz,
         media: MediaOptions,
-        display: Display,
+        prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
         in_memory: bool,
         team: Option<String>,
     ) -> Core {
         let mut model = load_cache(&store);
-        model.set_display(display);
+        model.set_prefs(prefs);
         model.home_team = team;
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
@@ -324,7 +335,7 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, ctx, rx) = Self::demo(live, workspace, tz, None, Display::default(), on_change);
+        let (core, ctx, rx) = Self::demo(live, workspace, tz, None, Prefs::default(), on_change);
         tokio::spawn(serve(ctx, rx));
         core
     }
@@ -352,7 +363,7 @@ impl Core {
         live: bool,
         tz: Tz,
         downloads: Option<PathBuf>,
-        display: Display,
+        prefs: Prefs,
         on_change: impl Fn() + Send + Sync + Clone + 'static,
     ) -> Vec<Core> {
         [DemoWorkspace::Main, DemoWorkspace::Second]
@@ -364,7 +375,7 @@ impl Core {
                     source,
                     tz,
                     downloads.clone(),
-                    display,
+                    prefs.clone(),
                     on_change.clone(),
                 )
             })
@@ -379,7 +390,7 @@ impl Core {
         workspace: DemoWorkspace,
         tz: Tz,
         downloads: Option<PathBuf>,
-        display: Display,
+        prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
         let data = demo::build_for(workspace);
@@ -403,7 +414,7 @@ impl Core {
         let source = DemoSource::new(&data, live, tz);
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
-        model.set_display(display);
+        model.set_prefs(prefs);
         model.status = Status::Ready;
         let msgs = store
             .latest_messages(profile.open, usize::MAX)
@@ -440,6 +451,7 @@ fn wait_without_session(
     shared: &Shared,
     retry: bool,
     store: Option<&Store>,
+    prefs: &mut Prefs,
 ) -> Waited {
     let write = || {
         if let Some(store) = store {
@@ -462,6 +474,8 @@ fn wait_without_session(
                 write();
                 shared.flushed(t);
             }
+            Some(Command::SetChoices(c)) => prefs.choices = c,
+            Some(Command::SetDisplay(d)) => prefs.display = d,
             Some(_) => {}
             None => return Waited::Gone,
         }
@@ -593,7 +607,7 @@ fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
     }
 }
 
-/// The display, real and handle names of every cached user, lowercased.
+/// The prefs, real and handle names of every cached user, lowercased.
 fn cached_names(users: &[UserRecord]) -> HashSet<String> {
     let people = users
         .iter()
@@ -641,6 +655,87 @@ fn load_cache(store: &Store) -> Model {
     m.closed = ClosedDms::load(store);
     m.layout.collapsed = store.collapsed().unwrap_or_default().into_iter().collect();
     super::sidebar_filter::load(store, &mut m);
+    super::section_layout::load(store, &mut m);
     super::side_choices::load(store, &mut m);
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::on_view::Choices;
+    use crate::{Display, OnView};
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn a_choice_made_while_signed_out_is_kept() {
+        let media = MediaOptions::default();
+        let (core, mut rx) = Core::new(ViewState::default(), media, || {});
+        let prefs = Prefs {
+            display: Display {
+                clock: crate::HourClock::Twelve,
+                ..Display::default()
+            },
+            choices: Choices {
+                on_view: OnView::NewestUnread,
+                ..Choices::default()
+            },
+        };
+        assert_ne!(prefs.display, Display::default());
+        core.send(Command::SetChoices(prefs.choices.clone()));
+        core.send(Command::SetDisplay(prefs.display));
+        core.send(Command::Refresh);
+        let mut kept = Prefs::default();
+        wait_without_session(&mut rx, &core.shared, true, None, &mut kept);
+        assert_eq!(kept, prefs);
+    }
+
+    /// A view built before a newer one is never stored after it, however the publishing threads
+    /// are scheduled.
+    #[test]
+    fn publishes_from_several_threads_never_go_back() {
+        let (core, ctx, _rx) = Core::demo(
+            false,
+            DemoWorkspace::Main,
+            chrono_tz::UTC,
+            None,
+            Prefs::default(),
+            || {},
+        );
+        let number = || core.view().workspace_name.parse::<u64>().unwrap_or(0);
+        // An empty model builds a view fast, so the threads meet often.
+        *ctx.model.lock().unwrap() = Model::default();
+        ctx.model.lock().unwrap().workspace_name = "0".into();
+        ctx.publish();
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let writers: Vec<_> = (0..16)
+                .map(|_| {
+                    s.spawn(|| {
+                        for _ in 0..2000 {
+                            {
+                                let mut m = ctx.model.lock().unwrap();
+                                let n: u64 = m.workspace_name.parse().unwrap();
+                                m.workspace_name = (n + 1).to_string();
+                            }
+                            ctx.publish();
+                        }
+                    })
+                })
+                .collect();
+            s.spawn(|| {
+                let mut newest = 0;
+                while !done.load(Ordering::SeqCst) {
+                    let seen = number();
+                    assert!(seen >= newest, "view {seen} after view {newest}");
+                    newest = seen;
+                }
+            });
+            for w in writers {
+                w.join().unwrap();
+            }
+            done.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(number(), 16 * 2000);
+    }
 }

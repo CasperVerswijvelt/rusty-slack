@@ -304,6 +304,7 @@ mod tests {
             search_name: String::new(),
             last_message: String::new(),
             aliases: Vec::new(),
+            home: SectionKind::Channels,
         }
     }
 
@@ -318,6 +319,11 @@ mod tests {
             effective_show: Default::default(),
             can_rename: true,
             can_delete: true,
+            emoji: None,
+            sort: None,
+            effective_sort: Default::default(),
+            can_move_up: false,
+            can_move_down: false,
         }
     }
 

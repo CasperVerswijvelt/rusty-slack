@@ -5,6 +5,7 @@
 use super::{
     State,
     clickable::clickable,
+    motion::Motion,
     switcher::{dialog_panel, dialog_scrim},
     theme::*,
 };
@@ -209,14 +210,19 @@ pub(super) struct Dialog {
     pub ok_kind: Kind,
 }
 
-/// The one-paragraph body of a confirm.
-fn body_text(line: &'static str, t: &Theme) -> El {
-    text(line)
+/// One wrapping line of a dialog's body.
+pub(super) fn body_line(words: impl Into<String>, color: Color) -> El {
+    text(words.into())
         .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-        .color(t.text_strong)
+        .color(color)
         .wrap()
         .w_full()
         .min_w(0.0)
+}
+
+/// The one-paragraph body of a confirm.
+pub(super) fn body_text(line: &'static str, t: &Theme) -> El {
+    body_line(line, t.text_strong)
 }
 
 /// A confirm over a scrim: cancel and one action. Esc and a press outside cancel.
@@ -236,6 +242,17 @@ pub(super) fn dialog_with(
     cancel: impl Fn(&mut State) + Copy + 'static,
     ok: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    dialog_full(d, t, cancel, Some(ok), None)
+}
+
+/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it.
+pub(super) fn dialog_full(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+    third: Option<El>,
+) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
@@ -254,7 +271,8 @@ pub(super) fn dialog_with(
             t,
             move |s: &mut State, _| cancel(s),
         ))
-        .child(button(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
+        .children(third)
+        .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
     scrim(
         Frame {
             key: format!("{}-confirm", d.prefix),
@@ -290,11 +308,21 @@ pub(super) fn scrim(
     children: impl IntoIterator<Item = El>,
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    scrim_tx(f, t, children, move |s, _| close(s))
+}
+
+/// As [`scrim`], for a `close` that needs the transaction.
+pub(super) fn scrim_tx(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let scrim_key = f.scrim_key.clone();
     let surface = framed(f, t)
         .scroll(ScrollSpec::default())
         .children(children);
-    layer(&scrim_key, None, true, t, surface, close)
+    layer_tx(&scrim_key, None, true, t, surface, close)
 }
 
 /// As [`scrim`], but the surface does not scroll: one child shrinks and scrolls itself, so what
@@ -307,6 +335,20 @@ pub(super) fn scrim_pinned(
 ) -> El {
     let scrim_key = f.scrim_key.clone();
     let surface = framed(f, t).children(children);
+    layer(&scrim_key, None, true, t, surface, close)
+}
+
+/// As [`scrim_pinned`], for a surface whose size eases when its content swaps.
+pub(super) fn scrim_gliding(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let scrim_key = f.scrim_key.clone();
+    let surface = framed(f, t)
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(children);
     layer(&scrim_key, None, true, t, surface, close)
 }
 
@@ -340,6 +382,17 @@ pub(super) fn layer(
     surface: El,
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    layer_tx(key, top, click_outside, t, surface, move |s, _| close(s))
+}
+
+fn layer_tx(
+    key: &str,
+    top: Option<f32>,
+    click_outside: bool,
+    t: &Theme,
+    surface: El,
+    close: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let l = col()
         .key(key.to_string())
         .absolute(0.0, 0.0)
@@ -354,7 +407,7 @@ pub(super) fn layer(
     // A window smaller than the surface shrinks it, 8 px inside the window all round; its own
     // scroll areas or `scrim`'s scroll take the rest.
     let surface = surface.max_w_full().max_h_full().min_w(0.0).min_h(0.0);
-    dialog_scrim(l.child(dialog_panel(surface.modal(click_outside, close))))
+    dialog_scrim(l.child(dialog_panel(surface.modal_tx(click_outside, close))))
 }
 
 /// The square glyph button of a modal's title line. The fields keep the focus a modal gives.

@@ -1,0 +1,42 @@
+# Used by `scripts/gate full` when cargo-nextest is installed (CI installs a pinned release).
+# Test binaries run side by side, one process per test.
+
+[profile.default]
+fail-fast = false
+# Names the tests that run long, without stopping them.
+slow-timeout = "60s"
+# Repeats the failures at the end, under all the passes.
+final-status-level = "slow"
+
+# Tests that a loaded machine can fail on the clock (an upper limit on real time, or an order
+# that rests on a short sleep) run alone: nothing else starts beside them. They go first, so
+# waiting for a free machine never leaves cores idle behind a long test.
+[[profile.default.overrides]]
+filter = """
+(package(slack-core) & binary(sync) & (
+  test(cached_state_shows_before_session_loads)
+  | test(keychain_read_failure_is_an_error_not_sign_in)
+  | test(flush_while_core_thread_blocked_writes_draft)
+  | test(draft_saved_while_keychain_unreadable)))
+| (package(slack-core) & binary(core) & test(/mrkdwn_unmatched_.*linear/))
+| (package(slack-api) & (
+  test(a_rate_limited_action_is_sent_once)
+  | test(a_rate_limited_submit_or_close_is_sent_once)
+  | test(a_timeout_may_have_run_and_is_sent_once)
+  | test(rate_limited_beyond_the_cap_fails_without_a_retry)
+  | test(rate_limited_retries_once_after_retry_after)))
+| (package(slack-live) & binary(live) & (
+  test(retry_after_is_honoured_and_persisted_for_every_process)
+  | test(a_longer_limit_from_another_process_ends_the_call)
+  | test(a_retry_never_waits_past_the_deadline)
+  | test(run_stops_at_its_deadline)
+  | test(future_stamp_is_clamped_to_one_gap)
+  | test(runner_holds_the_lock_until_the_reply)
+  | test(the_lock_wait_ends_at_the_run_deadline)))
+| (package(rusty-slack) & (
+  test(quit_waits_for_the_video_with_a_deadline)
+  | test(settle_waits_for_delayed_channel_facts)
+  | test(startup_does_not_block_on_session_load)))
+"""
+threads-required = "num-test-threads"
+priority = 100

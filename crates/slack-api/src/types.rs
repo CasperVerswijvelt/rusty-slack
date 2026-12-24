@@ -23,6 +23,7 @@ mod message;
 mod pins;
 mod prefs;
 mod profile;
+mod profile_full;
 mod rich_text;
 mod saved;
 mod search;
@@ -62,6 +63,9 @@ pub use message::{File, HistoryPage, Message, Reaction};
 pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};
 pub use profile::{PeoplePage, User};
+pub use profile_full::{
+    FieldDef, FieldKind, FieldValue, FullProfile, ProfileChange, ProfileSection, TeamProfile,
+};
 pub use rich_text::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
 };

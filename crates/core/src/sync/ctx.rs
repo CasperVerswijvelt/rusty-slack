@@ -95,6 +95,8 @@ pub(crate) struct Ctx<S> {
     pub(super) starred_fetched: AtomicBool,
     /// Rereads of the stars and the saved messages, and our writes to them.
     pub(crate) rereads: reread::Rereads,
+    /// Ends with the last section write in the queue ([`super::section_queue`]).
+    pub(super) section_queue: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.
@@ -169,6 +171,7 @@ impl<S> Ctx<S> {
         // `None` in memory (demo, a cache file that could not be opened).
         shared.unsaved.set_path(store.path());
         model.uses.on = source.app_actions();
+        model.full_profile.fields_editable = source.fields_editable();
         let ctx = Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),
@@ -185,6 +188,7 @@ impl<S> Ctx<S> {
             follows_loaded: AtomicBool::new(false),
             starred_fetched: AtomicBool::new(false),
             rereads: reread::Rereads::default(),
+            section_queue: Mutex::default(),
             stop: watch::Sender::new(false),
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
@@ -206,15 +210,17 @@ impl<S> Ctx<S> {
     }
 
     pub fn publish(&self) {
-        let v = {
+        {
             let mut m = self.model.lock().unwrap();
             // A task still in flight at sign-out must not bring the workspace back.
             if self.shared.signed_out.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
-            m.view(self.tz)
-        };
-        self.shared.publish(v);
+            // Stored under the model lock: else another thread's newer view can be stored
+            // first and this older one stays.
+            self.shared.store_view(m.view(self.tz));
+        }
+        (self.shared.on_change)();
     }
 
     /// [`Command::SignOut`]: stops the live connection, closes the cache file before
@@ -237,6 +243,7 @@ impl<S> Ctx<S> {
             let mut m = self.model.lock().unwrap();
             m.connecting_banner = false;
             m.link_gen += 1;
+            m.full_profile = Default::default();
         }
         self.publish();
     }
@@ -282,6 +289,7 @@ impl<S> Ctx<S> {
                 e => Status::Error(user_message(&e)),
             };
             if matches!(m.status, Status::SignedOut { .. }) {
+                m.full_profile = Default::default();
                 self.stop.send_replace(true);
                 m.connecting_banner = false;
                 m.link_gen += 1;

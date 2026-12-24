@@ -40,8 +40,6 @@ const DIVIDER_PAD: f32 = 8.0;
 const HEADING_H: f32 = 28.0;
 const HEADING_GAP: f32 = 12.0;
 const FOOTER_H: f32 = 45.0;
-/// The lines between field, sections and footer.
-const LINE: f32 = 0.5;
 const KEY_CAP: f32 = 20.0;
 /// The icon cell of a conversation row, shared with the history list.
 pub(super) const GLYPH: f32 = 24.0;
@@ -356,9 +354,9 @@ fn body(s: &State, t: &Theme) -> El {
         .w_full()
         .shrink()
         .min_h(0.0)
-        .child(el().w_full().h(LINE).fill(t.row_hover))
+        .child(hairline(t.row_hover).w_full())
         .child(bounds::scrolling(list).frame_motion(ease()))
-        .child(footer(t).frame_motion(ease()))
+        .child(footer(t, s.px_scale.get()[1]).frame_motion(ease()))
         .transition(Transition::opacity())
         .transition_opacity_motion(fade(Motion::SHORT), fade(Motion::HALF_MEDIUM))
 }
@@ -446,12 +444,12 @@ fn divider(n: usize, t: &Theme, glides: (bool, bool)) -> El {
             .key(format!("sm-div-{n}"))
             .w_full()
             .py(DIVIDER_PAD)
-            .child(el().w_full().h(LINE).fill(t.row_hover)),
+            .child(hairline(t.row_hover).w_full()),
         glides,
     )
 }
 
-fn footer(t: &Theme) -> El {
+fn footer(t: &Theme, px_per_pt: f32) -> El {
     let cap = |glyph: &'static Icon| {
         row()
             .size(KEY_CAP, KEY_CAP)
@@ -460,25 +458,22 @@ fn footer(t: &Theme) -> El {
             .center()
             .child(icon(glyph, 12.0).color(t.text_secondary))
     };
-    col()
-        .w_full()
-        .child(el().w_full().h(LINE).fill(t.row_hover))
-        .child(
-            row()
-                .w_full()
-                .h(FOOTER_H - LINE)
-                .px(ROW_PAD_X)
-                .gap(4.0)
-                .center_y()
-                .child(cap(&TRI_UP))
-                .child(cap(&TRI_DOWN))
-                .child(
-                    text("Select")
-                        .font(TextStyle::new(FONT_MUTED, 400.0))
-                        .color(t.text_tertiary)
-                        .ml(4.0),
-                ),
-        )
+    col().w_full().child(hairline(t.row_hover).w_full()).child(
+        row()
+            .w_full()
+            .h(FOOTER_H - hairline_h(px_per_pt))
+            .px(ROW_PAD_X)
+            .gap(4.0)
+            .center_y()
+            .child(cap(&TRI_UP))
+            .child(cap(&TRI_DOWN))
+            .child(
+                text("Select")
+                    .font(TextStyle::new(FONT_MUTED, 400.0))
+                    .color(t.text_tertiary)
+                    .ml(4.0),
+            ),
+    )
 }
 
 /// A tile cell with a `#` or a lock.
