@@ -63,6 +63,12 @@ impl Pdfs {
         self.seq
     }
 
+    /// File `id` was deleted: whether it is the one shown.
+    pub(crate) fn gone(&mut self, id: &str) -> bool {
+        let view = self.view.as_mut().filter(|v| v.file_id == id);
+        view.map(|v| v.deleted = true).is_some()
+    }
+
     /// Sign-out, and Close. False when nothing was open.
     pub(crate) fn close(&mut self) -> bool {
         let open = self.view.is_some();
@@ -301,5 +307,15 @@ mod tests {
         assert!(pdfs.close());
         assert!(!pdfs.drawn(next, Drawn::Opened(1)));
         assert_eq!(pdfs.view(), None);
+    }
+
+    #[test]
+    fn only_the_open_file_is_marked_deleted() {
+        let mut pdfs = Pdfs::default();
+        assert!(!pdfs.gone("F1"));
+        pdfs.replace(Some(PdfView::new("F1".into())));
+        assert!(!pdfs.gone("F2"));
+        assert!(pdfs.gone("F1"));
+        assert!(pdfs.view().unwrap().deleted);
     }
 }

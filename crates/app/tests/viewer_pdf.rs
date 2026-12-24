@@ -55,6 +55,7 @@ fn show(rt: &mut Runtime<State>, page: u32, pages: u32, error: Option<&str>) {
         picture: None,
         loading: error.is_none(),
         error: error.map(Into::into),
+        deleted: false,
     };
     rt.state.edit_view(move |v| v.pdf_view = Some(view));
     rt.invalidate();

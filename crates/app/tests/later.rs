@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, FilesCommand, LaterTab, ViewKind, ViewStatus};
+use slack_core::{Command, LargeView, LaterTab, TextFilesCommand, ViewKind, ViewStatus};
 use support::{channel, demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait};
 
 const CTRL: Mods = Mods {
@@ -199,7 +199,7 @@ fn later_item_opens_message() {
 }
 
 #[test]
-fn files_click_downloads() {
+fn files_click_opens_a_text_file_large() {
     let mut rt = open_files();
     assert!(has_key(&rt, "view-header"));
     rt.state.edit_view(|v| v.can_download = true);
@@ -214,10 +214,14 @@ fn files_click_downloads() {
         .files()
         .unwrap()[0]
         .clone();
+    assert_eq!(f.large, Some(LargeView::Text));
     rt.click(&format!("file-row-{}", f.id));
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::Files(FilesCommand::DownloadViewFile { id: f.id })]
+        [Command::TextFiles(TextFilesCommand::Open {
+            file_id: f.id,
+            message: None,
+        })]
     );
 }
 

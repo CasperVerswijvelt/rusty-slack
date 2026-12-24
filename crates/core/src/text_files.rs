@@ -278,6 +278,8 @@ pub struct TextView {
     pub file_id: String,
     pub name: String,
     pub load: TextLoad,
+    /// The file was deleted while open: what is shown stays, nothing more can be asked of it.
+    pub deleted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -350,6 +352,7 @@ impl TextFiles {
             file_id,
             name,
             load: TextLoad::Loading,
+            deleted: false,
         };
         self.view = Some((self.seq, view));
         self.seq
@@ -359,6 +362,12 @@ impl TextFiles {
     pub(crate) fn loaded(&mut self, seq: u64, load: TextLoad) -> bool {
         let view = self.view.as_mut().filter(|v| v.0 == seq);
         view.map(|v| v.1.load = load).is_some()
+    }
+
+    /// File `id` was deleted: whether it is the one shown.
+    pub(crate) fn gone(&mut self, id: &str) -> bool {
+        let view = self.view.as_mut().filter(|v| v.1.file_id == id);
+        view.map(|v| v.1.deleted = true).is_some()
     }
 
     pub(crate) fn close(&mut self) -> bool {

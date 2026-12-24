@@ -152,7 +152,7 @@ pub(super) fn note(s: &State, v: &ImageViewer, t: &Theme) -> Option<El> {
                 "viewer-pdf-download".into(),
                 label,
                 t,
-                download.filter(|_| v.downloadable),
+                download.filter(|_| v.downloadable && s.can_still_download(v)),
             ))
         }
         None => card.child(words("Loading…".into())),

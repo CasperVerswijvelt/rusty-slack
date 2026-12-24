@@ -120,6 +120,8 @@ pub struct PdfView {
     pub loading: bool,
     /// Why there is nothing to show.
     pub error: Option<String>,
+    /// As [`crate::TextView::deleted`].
+    pub deleted: bool,
 }
 
 impl PdfView {
@@ -131,6 +133,7 @@ impl PdfView {
             picture: None,
             loading: true,
             error: None,
+            deleted: false,
         }
     }
 

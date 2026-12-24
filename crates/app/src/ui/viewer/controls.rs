@@ -250,7 +250,7 @@ pub(super) fn actions(s: &State, v: &ImageViewer) -> El {
 pub(super) fn action_buttons(s: &State, v: &ImageViewer) -> [El; 2] {
     let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
     // A picture from a link or a block has no file: Download would only fail.
-    let action = action.filter(|_| v.downloadable);
+    let action = action.filter(|_| v.downloadable && s.can_still_download(v));
     let viewer = v.clone();
     let placement = if v.kind == ViewerKind::Text {
         Placement::BottomEnd
@@ -296,7 +296,7 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
     items.push(open);
     items.push(Item::separator());
     let mut copy = Item::new("viewer-menu-copy", "Copy link to file");
-    if let Some(link) = v.permalink.clone() {
+    if let Some(link) = v.permalink.clone().filter(|_| !s.viewer_deleted(v)) {
         copy = copy.on(move |s: &mut State, tx: &mut Tx| {
             tx.copy(link.clone());
             s.command(Command::ShowToast {

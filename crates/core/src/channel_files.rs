@@ -461,6 +461,7 @@ impl Model {
         if gone {
             self.views.touch();
         }
+        let open = self.texts.gone(id) | self.pdf.gone(id);
         for s in [&mut self.search, &mut self.search_closed] {
             gone |= s.as_mut().is_some_and(|s| s.file_gone(id));
         }
@@ -468,7 +469,7 @@ impl Model {
             self.channel_files.touch();
             gone = true;
         }
-        gone
+        gone | open
     }
 
     /// The tab's list while it shows, built again only when something in it changed.

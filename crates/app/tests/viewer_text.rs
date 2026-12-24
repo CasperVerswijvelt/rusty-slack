@@ -223,6 +223,7 @@ fn a_failed_load_offers_retry_and_download() {
             file_id: SNIPPET.into(),
             name: "rollout.py".into(),
             load: TextLoad::Failed("Couldn't load the file".into()),
+            deleted: false,
         });
     });
     rt.invalidate();

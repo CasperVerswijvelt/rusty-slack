@@ -112,6 +112,21 @@ impl State {
         }
     }
 
+    /// The file of the open text or PDF was deleted: nothing more can be asked of it.
+    fn viewer_deleted(&self, v: &ImageViewer) -> bool {
+        let view = self.view_state();
+        let text = view.text_view.as_ref();
+        let pdf = view.pdf_view.as_ref();
+        text.is_some_and(|t| t.deleted && t.file_id == v.file_id)
+            || pdf.is_some_and(|p| p.deleted && p.file_id == v.file_id)
+    }
+
+    /// Download still does something: the file is there, or was saved before it went.
+    fn can_still_download(&self, v: &ImageViewer) -> bool {
+        let saved = self.view_state().downloads.get(&v.file_id);
+        !self.viewer_deleted(v) || matches!(saved, Some(slack_core::DownloadState::Done))
+    }
+
     /// Changes the viewer. A button or a click eases the size; a scroll, a pinch or a drag
     /// follows the pointer at once.
     fn edit_viewer(&mut self, tx: &mut Tx, eased: bool, f: impl FnOnce(&mut ImageViewer)) {

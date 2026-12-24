@@ -437,3 +437,18 @@ async fn the_tab_ends_the_mark_an_opening_waits_for() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(unread(&t.r.core.view()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_file_deleted_while_open_as_text_is_marked() {
+    let t = Tab::on(vec![vec![snippet("F1", 10)]], vec![]).await;
+    *t.r.s.media.lock().unwrap() = b"print(2)".to_vec();
+    t.show(ChannelTab::Files);
+    t.shows(&["F1"]).await;
+    t.r.opens_as_text("F1").await;
+    let deleted = |v: &ViewState| v.text_view.as_ref().is_some_and(|t| t.deleted);
+    assert!(!deleted(&t.r.core.view()));
+    t.event(Event::FileDeleted {
+        file_id: "F1".into(),
+    });
+    t.r.until(deleted).await;
+}

@@ -208,13 +208,13 @@ fn failure(s: &State, v: &ImageViewer, why: String, t: &Theme) -> El {
                     "viewer-text-retry".into(),
                     "Retry",
                     t,
-                    Some(move |s: &mut State| s.load_text(&again)),
+                    (!s.viewer_deleted(v)).then_some(move |s: &mut State| s.load_text(&again)),
                 ))
                 .child(card_button(
                     "viewer-text-download".into(),
                     label,
                     t,
-                    download.filter(|_| v.downloadable),
+                    download.filter(|_| v.downloadable && s.can_still_download(v)),
                 )),
         )
 }
