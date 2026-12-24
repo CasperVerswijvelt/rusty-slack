@@ -146,6 +146,17 @@ fn glides(e: El) -> El {
     e.frame_motion(Motion::size(Motion::MEDIUM))
 }
 
+/// The space between two tiles.
+pub(super) const TILE_GAP: f32 = RAIL_TILE_PITCH - RAIL_TILE_H;
+
+/// Tile `e` of workspace `team` with the space above it, which the drop line is drawn in.
+pub(super) fn tile_place(team: &str, e: El) -> El {
+    col()
+        .key(format!("workspace-place-{team}"))
+        .pt(TILE_GAP)
+        .child(e)
+}
+
 /// Key of workspace `team`'s tile: the menu anchors to it.
 pub(super) fn tile_key(team: &str) -> String {
     format!("workspace-tile-{team}")
@@ -157,6 +168,7 @@ pub(super) fn view(
     can_add: bool,
     me: &SelfTile,
     nav: &Nav,
+    place: impl Fn(&str, El) -> El,
     t: &Theme,
 ) -> El {
     // The tiles scroll when there are too many for the rail; Home and the items stay in place.
@@ -165,18 +177,20 @@ pub(super) fn view(
         .w_full()
         // At least the first tile and the add tile show: a rail shorter than its items scrolls as a
         // whole, nothing in it shrinks.
-        .min_h(RAIL_TILES_TOP + 2.0 * RAIL_TILE_PITCH + z(6.0))
+        .min_h(TILE_GAP + 2.0 * RAIL_TILE_PITCH + z(6.0))
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
-        .pt(RAIL_TILES_TOP)
+        // The first tile's own space is part of the distance to the top.
+        .mt(RAIL_TILES_TOP - TILE_GAP)
         .pb(z(6.0))
-        .gap(RAIL_TILE_PITCH - RAIL_TILE_H)
         .items_start();
     for (i, tile) in tiles.iter().enumerate() {
-        stack = stack.child(fixed(glides(workspace_tile(tile, i == active, t))));
+        let item = place(&tile.team_id, workspace_tile(tile, i == active, t));
+        stack = stack.child(fixed(glides(item)));
     }
-    stack = stack.child(fixed(glides(add_tile(can_add, t))));
+    let add = col().pt(TILE_GAP).child(add_tile(can_add, t));
+    stack = stack.child(fixed(glides(add)));
     // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
     // stay pinned at the bottom.
     let mut scrolling = col()
@@ -399,7 +413,7 @@ fn paused_badge(t: &Theme) -> El {
 /// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the
 /// active one). A press on
 /// another workspace switches to it; on the active one it opens the workspace menu.
-fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
+pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
     let mut face = el()
         .key(format!("tile-face-{}", tile.team_id))
         .w(RAIL_TILE_W)
@@ -665,6 +679,7 @@ mod tests {
                         shown: shown_tabs(&Settings::default()),
                         hidden: Vec::new(),
                     },
+                    tile_place,
                     &Theme::new(false),
                 )
             },

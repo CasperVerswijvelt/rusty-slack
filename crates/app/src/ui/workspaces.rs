@@ -24,7 +24,7 @@ impl State {
         self.sync_focus();
     }
 
-    fn team_ids(&self) -> Vec<String> {
+    pub(super) fn team_ids(&self) -> Vec<String> {
         let teams = self.workspaces.iter().map(|w| w.view.team_id.clone());
         teams.collect()
     }

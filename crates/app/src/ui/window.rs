@@ -316,6 +316,7 @@ fn main_window(
                     s.can_add_workspace(),
                     &s.self_tile(),
                     &rail::Nav::new(s),
+                    |team, tile| arrange_drag::workspace_item(s, team, tile, t),
                     t,
                 ))
                 .child(card),

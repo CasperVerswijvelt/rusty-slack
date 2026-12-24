@@ -1,10 +1,12 @@
-//! Dragging in the sidebar: a conversation onto a section, and the items of a vertical list into
-//! another order ([`ListDrag`]; the sections are the first such list). Rune's payload drag does
+//! Dragging: a conversation onto a section, and the items of a vertical list into another order
+//! ([`ListDrag`]: the sections, the workspace tiles, the rail tabs in Preferences). Rune's payload drag does
 //! the edge scroll, Escape, the window losing the focus and the click that no longer comes; here
 //! is what may drop where, the mark that shows it, and the glide of a moved section.
 
-use super::{State, motion::Motion, sidebar, theme::*};
-use rune::{Color, DragPayload, El, PayloadHover, PresentedOutcome, Transition, Tx, col, spacer};
+use super::{State, motion::Motion, rail, sidebar, theme::*};
+use rune::{
+    Color, DragPayload, El, PayloadHover, PresentedOutcome, Transition, Tx, col, el, spacer,
+};
 use slack_core::arrange::{Side, moved};
 use slack_core::{ChannelRow, Command, SidebarSection, ViewState, drop_on};
 use std::cell::Cell;
@@ -89,6 +91,8 @@ pub(super) struct ListDrag {
     pub(super) order: fn(&State) -> Vec<String>,
     /// The space each item starts with; the line goes in its middle.
     pub(super) gap: f32,
+    /// The line's colour: one that shows on what the list is drawn on.
+    pub(super) color: fn(&Theme) -> Color,
     /// Puts the item on that side of the other: `(state, item, other, side)`.
     pub(super) drop: fn(&mut State, String, String, Side),
 }
@@ -177,7 +181,7 @@ impl ListDrag {
         };
         let line = (col().key("drop-line").w_full().h(DROP_LINE))
             .radius(half)
-            .fill(t.accent_blue);
+            .fill((self.color)(t));
         let over = overlay(y);
         Some(match side {
             Side::Before => over.child(line),
@@ -287,6 +291,7 @@ fn sections(s: &State) -> ListDrag {
             sections.map(|s| s.id.clone()).collect()
         },
         gap: SECTION_HEADER_GAP,
+        color: |t| t.accent_blue,
         drop: |s, section, anchor, side| {
             s.command(Command::MoveSection {
                 section,
@@ -295,6 +300,45 @@ fn sections(s: &State) -> ListDrag {
             })
         },
     }
+}
+
+fn workspaces() -> ListDrag {
+    ListDrag {
+        name: "workspaces".to_string(),
+        order: |s| s.team_ids(),
+        gap: rail::TILE_GAP,
+        color: |t| t.frame_text,
+        drop: |s, team, anchor, side| s.move_workspace(&team, &anchor, side),
+    }
+}
+
+/// Workspace `team`'s tile `e` in its place on the rail, dragged to another one when there is
+/// more than one.
+pub(super) fn workspace_item(s: &State, team: &str, e: El, t: &Theme) -> El {
+    if s.workspace_count() < 2 {
+        return rail::tile_place(team, e);
+    }
+    let list = workspaces();
+    let id = team.to_string();
+    let e = list.source(s, e, team, move |s, t| {
+        let i = s.team_ids().iter().position(|team| *team == id)?;
+        let tile = s.tiles().into_iter().nth(i)?;
+        Some(on_rail(rail::workspace_tile(&tile, i == s.active, t), t))
+    });
+    list.target(s, rail::tile_place(team, e), team, t)
+}
+
+/// A preview of a tile: on the rail's own colour, which shows around it. The root is the tile's
+/// size, so it stays under the pointer where it was taken; its ring and badge reach beyond.
+fn on_rail(tile: El, t: &Theme) -> El {
+    let out = RAIL_BADGE_OUT + RAIL_RING_GAP;
+    let back = el()
+        .absolute(-out, -out)
+        .w(RAIL_TILE_W + 2.0 * out)
+        .h(RAIL_TILE_H + 2.0 * out)
+        .radius(RAIL_RING_RADIUS)
+        .fill(t.frame);
+    col().w(RAIL_TILE_W).h(RAIL_TILE_H).child(back).child(tile)
 }
 
 /// The section header `e`, dragged to another place among the sections.
