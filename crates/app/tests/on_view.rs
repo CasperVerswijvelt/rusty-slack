@@ -193,3 +193,63 @@ fn a_new_choice_applies_to_what_is_on_screen() {
     choose(&mut rt, "prefs-view-newest");
     assert_eq!(viewed(&rt), 3);
 }
+
+/// The switch that asks before everything is marked read.
+fn ask_first(rt: &mut Runtime<State>) {
+    choose(rt, "prefs-confirm-mark-all");
+    rt.state.record_commands();
+}
+
+#[test]
+fn a_cancelled_mark_all_marks_nothing() {
+    let mut rt = demo_runtime_keys();
+    ask_first(&mut rt);
+    press(&mut rt, Key::Escape, Mods::SHIFT);
+    settle(&mut rt);
+    assert!(info(&rt, "mark-all-confirm").is_some(), "it asks");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(info(&rt, "mark-all-confirm").is_none(), "it closed");
+    assert_eq!(rt.state.sent_commands(), []);
+    // The box has the focus again.
+    press(&mut rt, Key::Text("hello".into()), Mods::NONE);
+    assert_eq!(rt.state.composer_text(), "hello");
+}
+
+#[test]
+fn a_confirmed_mark_all_is_sent_once_and_asks_only_with_unread() {
+    let mut rt = demo_runtime_keys();
+    ask_first(&mut rt);
+    press(&mut rt, Key::Escape, Mods::SHIFT);
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.sent_commands(), [Command::MarkAllRead]);
+    wait(&mut rt, "all read", |s| !s.view_state().any_unread);
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::SHIFT);
+    settle(&mut rt);
+    assert!(info(&rt, "mark-all-confirm").is_none(), "nothing to ask");
+}
+
+#[test]
+fn the_unreads_button_asks_too() {
+    let mut rt = demo_runtime_keys();
+    ask_first(&mut rt);
+    let shift = Mods {
+        shift: true,
+        ..Mods::CMD
+    };
+    press(&mut rt, Key::Command('a'), shift);
+    wait(&mut rt, "unreads", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| !d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    rt.state.record_commands();
+    rt.click("unreads-mark-all");
+    settle(&mut rt);
+    assert_eq!(rt.state.sent_commands(), []);
+    rt.click("mark-all-confirm-ok");
+    assert_eq!(rt.state.sent_commands(), [Command::MarkAllRead]);
+}

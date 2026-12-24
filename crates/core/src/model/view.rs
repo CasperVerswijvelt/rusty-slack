@@ -266,6 +266,7 @@ impl Model {
             (c.id.clone(), audience)
         })
         .collect();
+        let any_unread = self.to_mark_all().next().is_some();
         ViewState {
             audiences,
             status: self.status.clone(),
@@ -317,6 +318,7 @@ impl Model {
             highlight_seq: self.jump_seq,
             day_scroll: self.window.scroll.clone(),
             unread_bar: self.unread_bar(),
+            any_unread,
             rows_asked: self.missed.as_ref().map(|m| m.ask),
             channel_created: self
                 .selected

@@ -96,7 +96,7 @@ pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
             "unreads-mark-all".into(),
             "Mark All Messages Read",
             t,
-            |s, _| s.command(Command::MarkAllRead),
+            |s, _| s.ask_mark_all(),
         )
     })
 }

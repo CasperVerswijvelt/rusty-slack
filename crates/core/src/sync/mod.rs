@@ -248,6 +248,8 @@ pub struct ViewState {
     /// The unread messages of the open conversation: the app shows a bar while the first one
     /// is above what is on screen.
     pub unread_bar: Option<crate::unread_bar::UnreadBar>,
+    /// A conversation is unread that [`Command::MarkAllRead`] would mark.
+    pub any_unread: bool,
     /// A reconnect brought missed messages: once these rows are laid out, the app reports the
     /// ones on screen ([`Command::RowsShown`]). A new value asks again.
     pub rows_asked: Option<u64>,

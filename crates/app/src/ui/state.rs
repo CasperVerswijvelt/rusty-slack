@@ -89,6 +89,8 @@ pub struct WsUi {
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
+    /// The mark all read confirm is open: what gets the focus back.
+    pub(super) confirm_mark_all: Option<super::edit_flow::Return>,
     /// The document the broadcast confirm is sending right now.
     pub(super) broadcast_ok: Option<slack_core::Doc>,
     /// An app's date and time pickers.
@@ -247,6 +249,7 @@ impl WsUi {
             confirm_scheduled: None,
             confirm_use: None,
             confirm_broadcast: None,
+            confirm_mark_all: None,
             broadcast_ok: None,
             app_picker: Default::default(),
             control_popover: None,

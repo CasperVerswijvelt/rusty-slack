@@ -67,7 +67,7 @@ wrapped lines under the name, and a follow-up message shows its time on hover on
   `edit_box_opens_and_saves_in_compact`.
 - Scenes: compact channel with thread open, compact narrow window (`MIN_WINDOW`), Messages pane; light and dark.
 
-## T2 Mark as read [ ]  Model: opus
+## T2 Mark as read [x]  Model: opus
 
 - `core/settings.rs`: `on_view: OnView { LeftOff, Newest (default), NewestUnread }`, `confirm_mark_all: bool` (false). Core gets it as
   `SetDisplay` does, for every workspace, before the first open; a workspace added later gets it too.

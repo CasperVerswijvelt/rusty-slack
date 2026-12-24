@@ -1,6 +1,12 @@
-//! Preferences > Mark as read: what viewing a conversation marks read.
+//! Preferences > Mark as read: what viewing a conversation marks read, and whether marking
+//! everything asks first.
 
-use super::{Prefs, Section, notifications::section, page, rows::radio_row};
+use super::{
+    Prefs, Section,
+    notifications::section,
+    page,
+    rows::{radio_row, switch_row},
+};
 use crate::ui::{State, theme::*};
 use rune::El;
 use slack_core::{Command, OnView};
@@ -47,5 +53,12 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             "Start me at the newest message, but leave unseen messages unread",
             OnView::NewestUnread,
         ));
-    page(22.0).child(viewing)
+    let ask = s.settings.confirm_mark_all;
+    page(22.0).child(viewing).child(switch_row(
+        "prefs-confirm-mark-all",
+        "Prompt to confirm when marking everything as read",
+        ask,
+        move |s: &mut State| s.change_settings(|set| set.confirm_mark_all = !ask),
+        t,
+    ))
 }

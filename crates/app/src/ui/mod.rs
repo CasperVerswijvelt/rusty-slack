@@ -43,6 +43,7 @@ mod jump;
 mod keys;
 mod link_dialog;
 mod links;
+mod mark_all_confirm;
 mod media;
 mod media_fold;
 mod menu;

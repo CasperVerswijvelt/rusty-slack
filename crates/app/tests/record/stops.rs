@@ -512,6 +512,7 @@ fn every_layer_over_the_window_is_judged() {
         "controls::picker_view",
         "controls::confirm_view",
         "broadcast_confirm::view",
+        "mark_all_confirm::view",
         "day_jump::calendar",
         "search_pickers::view",
         "reaction_tip::view",

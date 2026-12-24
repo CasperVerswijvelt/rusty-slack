@@ -5,7 +5,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 22;
+const MODAL_KINDS: usize = 23;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -383,6 +383,7 @@ impl State {
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
             self.confirm_broadcast.is_some(),
+            self.confirm_mark_all.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),

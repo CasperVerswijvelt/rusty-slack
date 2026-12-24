@@ -210,7 +210,7 @@ pub(super) struct Dialog {
 }
 
 /// The one-paragraph body of a confirm.
-fn body_text(line: &'static str, t: &Theme) -> El {
+pub(super) fn body_text(line: &'static str, t: &Theme) -> El {
     text(line)
         .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
         .color(t.text_strong)

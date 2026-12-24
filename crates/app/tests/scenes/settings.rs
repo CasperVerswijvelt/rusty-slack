@@ -32,6 +32,31 @@ pub fn prefs_messages_small(rt: &mut Runtime<State>) {
     prefs_messages(rt);
 }
 
+pub fn prefs_mark_read(rt: &mut Runtime<State>) {
+    prefs_at(rt, "prefs-nav-mark-read");
+}
+
+/// The Mark as read section in the smallest window.
+pub fn prefs_mark_read_small(rt: &mut Runtime<State>) {
+    rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
+    rt.frame(1.0 / 60.0);
+    prefs_mark_read(rt);
+}
+
+/// Shift+Esc with the confirm switched on.
+pub fn mark_all_confirm(rt: &mut Runtime<State>) {
+    prefs_mark_read(rt);
+    rt.click("prefs-confirm-mark-all");
+    close(rt);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::SHIFT,
+    });
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+}
+
 pub fn prefs_sidebar(rt: &mut Runtime<State>) {
     prefs_at(rt, "prefs-nav-sidebar");
 }
