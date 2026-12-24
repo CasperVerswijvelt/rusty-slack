@@ -151,6 +151,15 @@ impl SnippetPhase {
             Self::Sending { .. } | Self::Sent => None,
         }
     }
+
+    /// The same for a toast, when no dialog is there to show it.
+    pub fn toast(&self) -> Option<String> {
+        let why = self.error()?;
+        Some(match self {
+            Self::Failed(_) => format!("Couldn't create the snippet. {why}"),
+            _ => why.to_string(),
+        })
+    }
 }
 
 /// An uploaded snippet.

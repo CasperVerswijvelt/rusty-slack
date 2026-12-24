@@ -43,6 +43,8 @@ mod settings;
 mod shell;
 #[path = "scenes/slash.rs"]
 mod slash;
+#[path = "scenes/snippet_dialog.rs"]
+mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
 mod support;
@@ -126,6 +128,13 @@ const SCENES: &[(&str, Scene)] = &[
     ("theme-custom-yellow", |rt| custom_theme(rt, "#f2c744")),
     ("menu-submenu", menu_submenu),
     ("form-modal-error", form_modal_error),
+    ("snippet-dialog-empty", snippet_dialog::empty),
+    ("snippet-dialog-filled", snippet_dialog::filled),
+    ("snippet-dialog-types", snippet_dialog::types),
+    ("snippet-dialog-sending", snippet_dialog::sending),
+    ("snippet-dialog-error", snippet_dialog::error),
+    ("snippet-dialog-low", snippet_dialog::too_large),
+    ("snippet-dialog-menu", snippet_dialog::plus_menu),
     ("toast-undo", toast_undo),
     ("sidebar-sections", sidebar_sections),
     ("sidebar-collapsed", sidebar_collapsed),
@@ -423,7 +432,9 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         chrono_tz::Tz::UTC,
     );
     // The smallest window: 732x540 at 150%.
-    let size = if name.starts_with("status-low") || name == "profile-menu-small" {
+    let size = if name.starts_with("status-low")
+        || ["profile-menu-small", "snippet-dialog-low"].contains(&name)
+    {
         (488.0, 360.0)
     } else if name == "status-narrow-sidebar" {
         (732.0, 540.0)
@@ -447,7 +458,10 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
             rt.frame(1.0 / 60.0);
         }
     }
-    let root = if WHOLE_WINDOW.contains(&name) || name.starts_with("search-controls-") {
+    let root = if WHOLE_WINDOW.contains(&name)
+        || name.starts_with("search-controls-")
+        || name.starts_with("snippet-dialog-")
+    {
         "kit-root"
     } else {
         "pane"

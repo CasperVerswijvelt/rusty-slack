@@ -100,6 +100,7 @@ impl State {
         if let Some(to) = refocus {
             self.restore_focus(to);
         }
+        self.snippets_taken(&before);
         // After the focus is back: the box that returns does not take it.
         self.reopen_parked_edit(&before);
         self.clip_view_taken();
@@ -533,6 +534,7 @@ impl State {
             || gifs_swapped
             || self.text_landed(&before_view, tx)
             || saved.is_some()
+            || self.snippet_moved(&before_view)
             || texts_moved
         {
             tx.animated();

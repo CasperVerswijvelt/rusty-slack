@@ -662,6 +662,17 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - Batch 4 · Status emoji next to names are added in search, pins and @ only, not in Later, the switcher, forward and other pickers · alt: everywhere a name shows · cost: a field per row type and its cache key.
 - Batch 4 · #84 · The icon restyle was judged by a reviewer without Casper's own look (sidebar icons 13 to 16.5 pt, compose is a page with a pencil, the Messages tab a single bubble, DMs two bubbles) · alt: a mockup round first · cost: redrawn shapes, one source each.
 
+## Text files and snippets defaults
+
+- D10 · Text files up to 1 MB show and open as text, HTML as its source · alt: a higher limit, HTML rendered · cost: one constant; rendering needs a web view.
+- D11 · A message shows 5 lines cut at 400 characters, "Show more" up to 100 · alt: Slack's own heights (not public) · cost: constants.
+- D12 · The large view is monospace, splits lines over 2000 characters and has no zoom or syntax colours · alt: colours · cost: a large crate.
+- D13 · PDF pages show in the large view on macOS only, files up to 50 MB · alt: Windows and Linux too · cost: a PDF library to ship.
+- D14 · The snippet dialog keeps its text per message box in memory only; Tab in the content types a tab, Shift+Tab leaves the field · alt: keep it over a restart; Tab moves on · cost: a store table; a few lines.
+- D15 · A type Slack does not know is sent once more without the type · alt: an error · cost: small.
+- D16 · After no answer nothing is sent again by itself; Create looks for the message first · alt: retry by itself · cost: small, risks a double post.
+- D17 · No snippet in the New message pane · alt: open the conversation, then post · cost: the pane's send flow for files.
+
 ## Issue batch 4 live check
 
 1. Tab to the avatar and use its menu with a real keyboard.

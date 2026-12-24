@@ -14,7 +14,7 @@ use super::{
     motion::Motion,
     pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
-    spelling,
+    snippet_modal, spelling,
     switcher::{appear_now, fade_through, fold, instant},
     theme::*,
     tooltip,
@@ -163,7 +163,7 @@ fn build(
                         true
                     }
                     // `enter_key::field` sends, unless Enter adds a line to an empty code block.
-                    Some(BoxAction::Format(_) | BoxAction::Send) | None => {
+                    Some(BoxAction::Format(_) | BoxAction::Send | BoxAction::Snippet) | None => {
                         s.formatting_key(&Field::Composer(key.clone()), ev, tx)
                     }
                     Some(BoxAction::FocusNewest) => empty && s.focus_newest_message(pane, tx),
@@ -190,6 +190,10 @@ fn build(
             s.submit(pane, tx)
         }
     });
+    let field = match new {
+        true => field,
+        false => snippet_modal::shortcut(field, pane),
+    };
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)

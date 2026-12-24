@@ -1128,3 +1128,22 @@ what a real keyboard layout sends.
    does not start a numbered list.
 3. Press Cmd+Shift+\ (the backslash key, or the key that types it): the emoji picker opens for
    the newest message. Close it: the focus is back in the message box.
+
+## Text snippets
+
+Suggested check in rusty-slack itself (`scripts/run`), about 5 minutes, only in your self-DM. Start
+each title with `[rusty-slack test]`.
+
+1. Type two lines in the message box, press Cmd+Shift+Enter, add a title, pick Python, press Create.
+   The snippet shows with its lines, the box is empty, and the official client shows the same title
+   and type.
+2. The same from the reply box of a thread in the self-DM: it lands in that thread.
+3. Create one with the type TypeScript: it is posted, as TypeScript or as plain text.
+4. Turn Wi-Fi off and press Create: the dialog says why and keeps the text. Turn it on and press
+   Create again: it is posted once.
+5. Paste a text of nearly 1 MB and create it. One over 1 MB cannot be created.
+6. Delete the test messages.
+
+**Probe.** What to record is under "Snippets" in docs/reference/slack-web-api.md. After step 1 the
+agent runs `"$live" self conversations.history '{"channel": "self", "limit": 5}'` and notes `mode`,
+`filetype`, `title`, `preview`, `lines` and `lines_more` of the file, as far as they are not redacted.

@@ -73,7 +73,7 @@ D10 to D12. Large view gets a content kind (picture, video, text, pdf) instead o
 ### [ ] T8 UI and core: PDF in the large view
 D13. Core decides page state and commands; pages drawn off the UI thread; a page change drops late renders. Scenes: PDF page (macOS). Measure memory with a 50 page PDF, paging through all: report numbers.
 
-### [ ] T9 Create a snippet: core, then dialog. Model: opus
+### [x] T9 Create a snippet: core, then dialog. Model: opus
 `get_upload_url(filename, length, snippet_type: Option<&str>)`; `core/src/snippet.rs` (types table id, label, extension; file name rule; limits), `sync/snippet.rs` (send, cancel before the last call, D15, D16); shortcut table, + menu, dialog. Demo support. Scenes: dialog empty, filled, error. Docs of part 2, probe notes.
 Tests: name rule; unknown type asks again once; failure at each step keeps text; no second post after an unknown outcome; thread target; box text removed only if unchanged; shortcut in both boxes.
 

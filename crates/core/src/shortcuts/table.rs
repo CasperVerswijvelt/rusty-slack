@@ -466,6 +466,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::bare(Key::Enter).shift()]
     ),
     in_box!(
+        BoxAction::Snippet,
+        Messages,
+        "Create a text snippet",
+        &[C::cmd(Key::Enter).shift()],
+        &[C::win(Key::Enter).shift()]
+    ),
+    in_box!(
         BoxAction::EditLast,
         Messages,
         "Edit your last message (empty box)",

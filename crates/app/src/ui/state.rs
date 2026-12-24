@@ -70,6 +70,8 @@ pub struct WsUi {
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
     pub(super) form: Option<form_modal::Form>,
+    /// "Create a text snippet": the dialog and what is filled in per message box.
+    pub(super) snippet: snippet_modal::SnippetUi,
     /// The image viewer, while open.
     pub(super) viewer: Option<slack_core::ImageViewer>,
     /// The message list the open viewer was opened from.
@@ -242,6 +244,7 @@ impl WsUi {
             reaction_tip: None,
             menu: None,
             form: None,
+            snippet: Default::default(),
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,

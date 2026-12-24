@@ -343,6 +343,7 @@ fn main_window(
             .chain(modal::sign_out_confirm(s, t))
             .chain(broadcast_confirm::view(s, t))
             .chain(form_modal::view(s, t))
+            .chain(snippet_modal::view(s, t))
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))

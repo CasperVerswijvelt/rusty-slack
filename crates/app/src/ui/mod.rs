@@ -135,6 +135,7 @@ mod commands;
 mod inline;
 mod intake;
 mod join_bar;
+mod snippet_modal;
 mod spelling;
 mod state;
 mod tray;
