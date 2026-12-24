@@ -99,6 +99,22 @@ fn a_video_that_cannot_play_can_still_be_removed() {
 }
 
 #[test]
+fn a_video_that_cannot_play_can_still_be_sent() {
+    let (mut rt, players, dir) = watching();
+    shoot(&mut rt);
+    player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
+    clip_rig::redraw(&mut rt);
+    assert!(has_text(&rt, CANT));
+    click(&mut rt, "composer-send");
+    wait(&mut rt, "the outcome", |s| {
+        !s.view_state().recordings_sent.is_empty()
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, PREVIEW));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
 fn an_unplayable_video_makes_a_bounded_number_of_players() {
     let (mut rt, players, _) = watching();
     shoot(&mut rt);
