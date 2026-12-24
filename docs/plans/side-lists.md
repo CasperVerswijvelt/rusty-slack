@@ -51,7 +51,7 @@ Files: `slack-api/src/methods/channels.rs` (`saved_list(filter: SavedFilter, cur
 - A complete, uncomplete, undo or remove updates all loaded tabs optimistically and rolls back on failure. A saved mark on messages stays driven by in progress as today.
 Tests: each tab sends its filter; a wrong item in a reply is dropped; complete moves the row to Completed and back, also on a failed write; a gateway event rereads only loaded tabs; a slow reply does not undo a newer move; a failed tab leaves the others.
 
-### [ ] 3. App: shared hold
+### [x] 3. App: shared hold
 Files: `ui/sidebar_hold.rs`, new `ui/row_hold.rs`, `state.rs`, `menu.rs`, `intake.rs` (768 lines, limit 800).
 - The rule (which rows stay, release, fold) moves to `row_hold.rs`, generic over list id, group and row id; the sidebar becomes one user of it, behaviour unchanged, its existing tests untouched and green. No second copy.
 - motion-5 also works on a sidebar section's fold: keep edits in `folds.rs` minimal, merge main first.

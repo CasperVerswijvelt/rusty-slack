@@ -13,8 +13,8 @@ use slack_core::{ViewKind, ViewStatus};
 pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let data = s.view.side.as_ref()?;
     let (slug, title, (id, body)) = match data.kind {
-        ViewKind::Dms => ("dms", "Direct messages", dms::body(data, t)),
-        ViewKind::Activity(_) => ("activity", "Activity", activity::body(data, t)),
+        ViewKind::Dms => ("dms", "Direct messages", dms::body(s, data, t)),
+        ViewKind::Activity(_) => ("activity", "Activity", activity::body(s, data, t)),
         ViewKind::Later(_) => ("later", "Later", later::body(data, t)),
         _ => return None,
     };
@@ -42,6 +42,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
         .h_full()
         .fill(t.sidebar_bg)
         .px(SIDEBAR_MARGIN)
+        .on_hover_change(State::side_pointer)
         .child(header)
         .children(tabs)
         .child(

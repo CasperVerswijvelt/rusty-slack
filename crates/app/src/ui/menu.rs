@@ -456,6 +456,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_unmount(|_: &mut State, tx: &mut Tx| {
             tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
                 s.release_hold(tx);
+                s.release_side_hold(tx);
                 tx.animated();
             });
         });

@@ -88,9 +88,11 @@ impl State {
         let menu_was_open = self.menu_closed();
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;
+        let list = self.side_list_name();
         self.active = i;
         self.folding.clear();
         self.hold.rows.clear();
+        self.leave_side_list(list == self.side_list_name());
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
@@ -155,6 +157,7 @@ impl State {
         if was_active {
             self.folding.clear();
             self.hold.rows.clear();
+            self.leave_side_list(false);
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();

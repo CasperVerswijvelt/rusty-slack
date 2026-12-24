@@ -2,6 +2,7 @@
 //! first. A click opens the conversation beside it; its row shows selected. The list is virtual.
 
 use super::side::{self, Line};
+use super::side_hold::{DMS, fold_key};
 use super::{State, count_pill, not_ready};
 use crate::ui::{avatar, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el, text};
@@ -9,12 +10,13 @@ use slack_core::{ChannelKind, Command, DmRow, ViewData, ViewKind, initial};
 use std::borrow::Cow;
 
 /// The list and its id: another id fades through.
-pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
-    let dms = data.dms();
-    if dms.is_empty() {
+pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
+    let Some(list) = data.dm_list().filter(|l| !l.rows.is_empty()) else {
         let state = not_ready(data);
         return side::not_listed(state, "No direct messages yet", ViewKind::Dms, t);
-    }
+    };
+    let shown = s.side_drawn(DMS, |keep| list.visible(&s.dm_query, keep));
+    let keys = shown.clone();
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -26,22 +28,25 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
         .virtual_rows(
-            dms.len(),
+            shown.len(),
             SIDE_ROW_H,
-            |s: &State, i| {
-                let key = s
-                    .view_state()
-                    .side
-                    .as_ref()
-                    .and_then(|d| d.dms().get(i).map(|r| format!("dm-row-{}", r.id)));
+            move |s: &State, n| {
+                let key = keys
+                    .get(n)
+                    .and_then(|&i| Some(fold_key(DMS, &dm(s, i)?.id)));
                 Cow::Owned(key.unwrap_or_default())
             },
-            move |s: &State, i| match s.view_state().side.as_ref().and_then(|d| d.dms().get(i)) {
-                Some(r) => line(s, r, &t),
+            move |s: &State, n| match shown.get(n).and_then(|&i| dm(s, i)) {
+                Some(r) => s.side_fold(DMS, &r.id, r.out_of_sight, line(s, r, &t)),
                 None => el(),
             },
         );
     ("list", side::scroll("side-list").child(rows))
+}
+
+/// Row `i` of the shown DMs list.
+fn dm(s: &State, i: usize) -> Option<&DmRow> {
+    s.view_state().side.as_ref()?.dms().get(i)
 }
 
 /// Avatar with its presence dot, the name and the time, then the last message. Bold when unread.

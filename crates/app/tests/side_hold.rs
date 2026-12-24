@@ -1,0 +1,200 @@
+//! The DMs and Activity lists' hold: a row read while the pointer is over the list or the
+//! keyboard cursor is on it stays, then folds away; a changed choice applies at once.
+
+mod support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{ActivityKind, Command, SideChoice, ViewStatus};
+use support::folds::{FRAME, answered};
+use support::{demo_runtime_keys, has_key, info, press, settle, step, wait};
+
+const CMD_SHIFT: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
+
+/// An unread DM of the demo, not open.
+const DM: &str = "DDEMO1";
+
+fn open(key: char, what: &str, loaded: fn(&State) -> bool) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command(key), CMD_SHIFT);
+    wait(&mut rt, what, loaded);
+    rt
+}
+
+fn dms() -> Runtime<State> {
+    let mut rt = open('k', "dms", |s| {
+        let side = s.view_state().side.as_ref();
+        side.is_some_and(|d| d.state == ViewStatus::Ready && !d.dms().is_empty())
+    });
+    choose(&mut rt, SideChoice::DmsUnreads(true));
+    rt
+}
+
+fn activity() -> Runtime<State> {
+    let mut rt = open('m', "activity", |s| {
+        let side = s.view_state().side.as_ref();
+        side.and_then(|d| d.activity())
+            .is_some_and(|a| !a.items.is_empty())
+    });
+    pointer_away(&mut rt);
+    choose(&mut rt, SideChoice::ActivityUnreads(true));
+    rt
+}
+
+fn chosen(s: &State, c: SideChoice) -> bool {
+    let Some(d) = s.view_state().side.as_ref() else {
+        return false;
+    };
+    match c {
+        SideChoice::DmsUnreads(on) => d.dm_list().is_some_and(|l| l.unreads == on),
+        SideChoice::ActivityUnreads(on) => d.activity().is_some_and(|l| l.unreads == on),
+        SideChoice::ActivityKind { kind, on } => {
+            d.activity().is_some_and(|l| l.kinds.has(kind) == on)
+        }
+    }
+}
+
+fn choose(rt: &mut Runtime<State>, c: SideChoice) {
+    rt.state.send(Command::SetSideChoice(c));
+    answered(rt, "the choice", move |s| chosen(s, c));
+    settle(rt);
+}
+
+/// The Activity items in sight, as keys.
+fn unread_items(rt: &Runtime<State>) -> Vec<String> {
+    let d = rt.state.view_state().side.clone().unwrap();
+    let items = d.activity().unwrap().items.iter();
+    items.filter(|i| i.unread).map(|i| i.key.clone()).collect()
+}
+
+fn pointer_away(rt: &mut Runtime<State>) {
+    rt.pointer_move(700.0, 400.0);
+    step(rt, FRAME);
+}
+
+/// The pointer on the side column's header.
+fn pointer_on_list(rt: &mut Runtime<State>) {
+    support::hover(rt, "side-header");
+    step(rt, FRAME);
+}
+
+fn read_dm(rt: &mut Runtime<State>) {
+    rt.state.send(Command::MarkRead { channel: DM.into() });
+    answered(rt, "read", |s| {
+        let d = s.view_state().side.clone().unwrap();
+        d.dms().iter().any(|r| r.id == DM && r.out_of_sight)
+    });
+    settle(rt);
+}
+
+/// Waits for item `key` to be read, and so left out by the Unreads switch.
+fn taken_as_read(rt: &mut Runtime<State>, key: &str) {
+    let key = key.to_string();
+    answered(rt, "read", move |s| {
+        let d = s.view_state().side.clone().unwrap();
+        let mut items = d.activity().unwrap().items.iter();
+        items.any(|i| i.key == key && i.out_of_sight)
+    });
+    settle(rt);
+}
+
+/// The height of the fold keyed `key`.
+fn height(rt: &Runtime<State>, key: &str) -> f32 {
+    info(rt, key).map_or(0.0, |e| e.rect[3])
+}
+
+/// Fold `key` eases from drawn to gone, and its row `row` with it.
+fn assert_folds_away(rt: &mut Runtime<State>, key: &str, row: &str) {
+    let whole = height(rt, key);
+    let f: Vec<f32> = (0..30)
+        .map(|_| {
+            step(rt, FRAME);
+            height(rt, key)
+        })
+        .collect();
+    assert!(
+        f.iter().any(|h| *h > 2.0 && *h < whole - 4.0),
+        "it eases out: {f:?}"
+    );
+    settle(rt);
+    assert!(!has_key(rt, row), "{row} is gone");
+}
+
+#[test]
+fn a_dm_read_under_the_pointer_stays_and_folds_when_it_leaves() {
+    let mut rt = dms();
+    let (row, fold) = (format!("dm-row-{DM}"), format!("fold-row-side-dms-{DM}"));
+    pointer_on_list(&mut rt);
+    read_dm(&mut rt);
+    assert!(has_key(&rt, &row), "held under the pointer");
+    assert!(height(&rt, &fold) > 27.0);
+    pointer_away(&mut rt);
+    assert_folds_away(&mut rt, &fold, &row);
+}
+
+#[test]
+fn an_item_read_under_the_keyboard_cursor_stays_until_the_cursor_leaves() {
+    let mut rt = activity();
+    let unread = unread_items(&rt);
+    let key = unread[0].clone();
+    let (row, fold) = (
+        format!("activity-item-{key}"),
+        format!("fold-row-side-activity-{key}"),
+    );
+    press(&mut rt, Key::Text("r".into()), Mods::NONE);
+    taken_as_read(&mut rt, &key);
+    assert!(has_key(&rt, &row), "held under the cursor");
+    press(&mut rt, Key::Down, Mods::NONE);
+    assert_folds_away(&mut rt, &fold, &row);
+}
+
+#[test]
+fn a_changed_choice_applies_at_once() {
+    let mut rt = activity();
+    let key = unread_items(&rt)[0].clone();
+    let row = format!("activity-item-{key}");
+    pointer_on_list(&mut rt);
+    rt.state.send(Command::ActivityMarkRead {
+        key: key.clone(),
+        read: true,
+    });
+    taken_as_read(&mut rt, &key);
+    assert!(has_key(&rt, &row), "held under the pointer");
+    // Another kind than the held item's, so only the hold's end takes its row.
+    let d = rt.state.view_state().side.clone().unwrap();
+    let held = d.activity().unwrap().items.iter().find(|i| i.key == key);
+    let other = ActivityKind::ALL
+        .into_iter()
+        .find(|k| Some(*k) != held.map(|i| i.kind))
+        .unwrap();
+    let off = SideChoice::ActivityKind {
+        kind: other,
+        on: false,
+    };
+    rt.state.send(Command::SetSideChoice(off));
+    answered(&mut rt, "the choice", move |s| chosen(s, off));
+    assert!(!has_key(&rt, &row), "gone in the same frame");
+}
+
+#[test]
+fn the_cursor_skips_hidden_rows() {
+    let mut rt = activity();
+    // The second unread item becomes the first one in sight.
+    let unread = unread_items(&rt);
+    let (first, second) = (unread[0].clone(), unread[1].clone());
+    pointer_away(&mut rt);
+    rt.state.send(Command::ActivityMarkRead {
+        key: first.clone(),
+        read: true,
+    });
+    taken_as_read(&mut rt, &first);
+    rt.state.record_commands();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::OpenActivityItem { key: second }]
+    );
+}

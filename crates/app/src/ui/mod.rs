@@ -70,6 +70,7 @@ mod recorder;
 mod rich_input;
 mod richtext_edit;
 mod right_click;
+mod row_hold;
 mod saved_toggle;
 mod saving;
 mod schedule_modal;

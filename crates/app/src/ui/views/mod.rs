@@ -10,11 +10,13 @@ pub(super) mod files;
 mod later;
 mod scheduled;
 mod side;
+mod side_hold;
 mod threads;
 mod unreads;
 
 pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
+pub(super) use side_hold::SideHold;
 
 use super::{
     Pane, State, avatar, clickable::clickable, empty, fit, icons, messages, modal, pane_info,

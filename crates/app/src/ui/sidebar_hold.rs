@@ -5,10 +5,10 @@
 //! until it has folded away.
 
 use super::{
-    State, channel_browser::ADD_CHANNELS_KEY, folds::row_fold, motion::Motion, sidebar::MANAGE_MENU,
+    State, channel_browser::ADD_CHANNELS_KEY, folds::row_fold, row_hold, sidebar::MANAGE_MENU,
 };
 use rune::Tx;
-use slack_core::{ChannelRow, Status, ViewState};
+use slack_core::{ChannelRow, SidebarSection, Status, ViewState};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
@@ -37,6 +37,11 @@ fn only_in<'a>(v: &'a ViewState, other: &ViewState) -> Vec<(&'a str, usize, &'a 
         .flat_map(|s| (s.rows.iter().enumerate()).map(|(i, r)| (s.id.as_str(), i, r)))
         .filter(|(_, _, r)| !there.contains(r.id.as_str()))
         .collect()
+}
+
+/// A section's rows as the hold reads them.
+fn sight(s: &SidebarSection) -> impl Iterator<Item = (&str, bool)> {
+    s.rows.iter().map(|r| (r.id.as_str(), r.out_of_sight))
 }
 
 impl State {
@@ -73,16 +78,13 @@ impl State {
                 if old.collapsed != sec.collapsed || old.effective_show != sec.effective_show {
                     continue;
                 }
-                let in_sight: HashSet<&str> = (old.rows.iter())
-                    .filter(|o| keeps && !o.out_of_sight)
-                    .map(|o| o.id.as_str())
-                    .collect();
-                for r in sec.rows.iter().filter(|r| r.out_of_sight) {
-                    let held = self.hold.rows.get(&r.id) == Some(&sec.id);
-                    if held || in_sight.contains(r.id.as_str()) {
-                        rows.insert(r.id.clone(), sec.id.clone());
-                    }
-                }
+                let held = row_hold::held(
+                    sight(old),
+                    sight(sec),
+                    |id| self.hold.rows.get(id) == Some(&sec.id),
+                    |_| keeps,
+                );
+                rows.extend(held.map(|id| (id.to_string(), sec.id.clone())));
             }
         }
         self.hold.rows = rows;
@@ -138,10 +140,6 @@ impl State {
             return;
         }
         let rows = std::mem::take(&mut self.hold.rows);
-        if !Motion::reduced() {
-            for (row, section) in rows {
-                self.fold_flips(&row_fold(&section, &row), tx);
-            }
-        }
+        self.fold_released(rows.into_iter().map(|(row, section)| (section, row)), tx);
     }
 }

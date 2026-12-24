@@ -569,6 +569,13 @@ impl State {
         }
     }
 
+    /// Sends `cmd` as a control would.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn send(&mut self, cmd: Command) {
+        self.command(cmd);
+    }
+
     /// Starts recording every command sent to `Core`, for tests.
     #[cfg(feature = "test-support")]
     pub fn record_commands(&mut self) {

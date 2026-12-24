@@ -83,3 +83,4 @@
 - 2026-12-24 · Video is captured by our own `slack-camera` crate over AVFoundation, with a swappable backend · no suitable library in Rune; an `AVAssetWriter` backend can replace the movie file output if it measures badly
 - 2026-12-24 · Video clips are `.mov` (H.264 and AAC, 720p) sent as ordinary files · what AVFoundation writes without a remux; the official clip format is later (#131)
 - 2026-12-24 · Video recording is off on real accounts until checked on a real camera, behind `VIDEO_CLIPS_AVAILABLE`; the demo has it · nobody has seen it on hardware
+- 2026-12-24 · In Activity, the row a key put the cursor on stays in sight when it stops matching a filter, until the cursor leaves it · R then keeps its place, and the keys never act on a row that is not there
