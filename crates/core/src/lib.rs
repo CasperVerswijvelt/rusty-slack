@@ -17,6 +17,7 @@ mod display;
 mod drafts;
 mod due;
 mod emoji_names;
+pub mod emoticons;
 mod failed_edits;
 mod files;
 mod folds;

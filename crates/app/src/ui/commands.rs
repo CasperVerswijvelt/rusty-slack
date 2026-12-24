@@ -184,6 +184,7 @@ impl State {
             .is_some_and(|p| !p.files.is_empty());
         let edit = self.composer_mut(&id);
         let doc = doc_from_edit(edit);
+        let doc = super::emoticons::sent(self.settings.emoticons, doc);
         // Enter and the button both come here.
         if !self.record_can_send(&id, gate, !doc.is_empty()) {
             return;

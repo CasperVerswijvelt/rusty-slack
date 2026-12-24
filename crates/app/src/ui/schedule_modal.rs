@@ -134,10 +134,20 @@ impl State {
         self.schedule_target(Pane::Channel).is_some()
     }
 
+    /// What the channel composer would schedule. For tests: scheduling is off (#70).
+    #[cfg(feature = "test-support")]
+    pub fn channel_schedule_doc(&self) -> Option<slack_core::Doc> {
+        match self.schedule_target(Pane::Channel)? {
+            Target::Message { doc, .. } => Some(doc),
+            _ => None,
+        }
+    }
+
     /// The message the composer of `pane` would schedule: `None` without text.
     fn schedule_target(&self, pane: Pane) -> Option<Target> {
         let p = pane_info(&self.view, pane)?;
         let doc = super::richtext_edit::doc_from_edit(self.composers.get(&p.id)?);
+        let doc = super::emoticons::sent(self.settings.emoticons, doc);
         let open = self.record_can_schedule(&p.id, !doc.is_empty());
         open.then(|| Target::Message {
             channel: p.channel.to_string(),

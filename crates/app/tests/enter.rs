@@ -357,7 +357,7 @@ fn enter_in_lists_and_code_in_every_box_and_mode() {
     const ENTER: Step = Press(Enter, Mods::NONE);
     const SOFT: Step = Press(Enter, SHIFT);
     type Want = &'static [(&'static str, &'static [&'static str])];
-    let table: [(&str, &[Step], Want); 6] = [
+    let table: [(&str, &[Step], Want); 7] = [
         (
             "a numbered list continues",
             &[LIST, Type("a"), ENTER, Type("b")],
@@ -384,9 +384,14 @@ fn enter_in_lists_and_code_in_every_box_and_mode() {
             &[("code", &["a", "b"])],
         ),
         (
-            "Enter on an empty typed fence leaves it",
+            "Enter on an empty typed fence adds a line",
             &[Type("```"), ENTER, Type("b")],
-            &[("text", &["b"])],
+            &[("code", &["", "b"])],
+        ),
+        (
+            "Shift+Enter on an empty typed fence adds a line",
+            &[Type("```"), SOFT, Type("b")],
+            &[("code", &["", "b"])],
         ),
     ];
     for newline in [false, true] {
@@ -457,6 +462,20 @@ fn a_typed_fence_is_its_own_undo_step_and_takes_the_rest_of_the_line() {
             ("code", vec!["```".to_string()]),
         ];
         assert_eq!(got, want, "{at:?}");
+    }
+}
+
+#[test]
+fn enter_twice_in_a_typed_fence_leaves_it() {
+    for at in BOXES {
+        let mut rt = open(at, false);
+        type_text(&mut rt, "```");
+        press(&mut rt, Key::Enter, Mods::NONE);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        type_text(&mut rt, "b");
+        assert_eq!(sends(&rt), 0, "{at:?}");
+        let got = blocks(&sent_doc(&mut rt));
+        assert_eq!(got.last(), Some(&("text", vec!["b".to_string()])), "{at:?}");
     }
 }
 

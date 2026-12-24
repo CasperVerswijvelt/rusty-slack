@@ -89,3 +89,4 @@
 - 2026-12-24 · Later's tabs read `saved.list` with the public filters; archiving and moving out of Archived show disabled and send nothing · their request is unknown
 - 2026-12-24 · Search results have sort and filter controls, one person or place per chip; the query text is the only store for filters; dated file orders use the documented `search.files`, Most relevant stays on `search.modules` · a chip and typed text cannot disagree, and a sort `search.modules` ignores would show a false order
 - 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant, while they still have those names · it must not switch to another person with the same name
+- 2026-12-24 · Typed emoticons convert by default as in Slack, the switch saved on this computer; `8)`, `C:` and `D:` are left alone · they eat numbered points and drive letters
