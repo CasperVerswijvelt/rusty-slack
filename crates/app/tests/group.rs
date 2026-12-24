@@ -74,3 +74,23 @@ fn a_click_on_a_member_closes_the_dialog() {
     assert_eq!(count(&rt, |c| matches!(c, Command::CloseGroup)), 1);
     closed(&mut rt);
 }
+
+#[test]
+fn switching_workspace_closes_the_dialog() {
+    let mut state = rusty_slack::ui::State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    wait(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    rt.state.send(Command::OpenGroup { id: DESIGN.into() });
+    wait(&mut rt, "the dialog", |s| s.view_state().group.is_some());
+    // As a notification click does: the dialog holds the rail keys.
+    rt.state.notification_clicked_in("TDEMO2", "CNWLGEN", None);
+    settle(&mut rt);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    wait(&mut rt, "it to be closed", |s| {
+        s.view_state().group.is_none()
+    });
+}

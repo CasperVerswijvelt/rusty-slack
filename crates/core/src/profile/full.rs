@@ -4,7 +4,7 @@
 //! local time come from the user record, so a live change shows at once. The calls are in
 //! `sync/profile_full.rs`.
 
-use super::edit::{self, EditForm, SaveState, text};
+use super::edit::{self, EditForm, SaveAnswer, SaveState, text};
 use crate::details::{Loadable, MemberRow, member_row};
 use crate::media::MediaKey;
 use crate::model::Model;
@@ -47,8 +47,6 @@ pub struct FullProfileView {
     pub user_id: String,
     /// Real name, else the shown name, else the id while the user is unknown.
     pub name: String,
-    pub real_name: String,
-    pub display_name: String,
     pub title: Option<String>,
     pub pronouns: String,
     /// "March 5, 2021"; empty when not shown.
@@ -177,11 +175,24 @@ pub(crate) struct State {
     /// Of your own profile.
     pub save: SaveState,
     pub save_seq: u64,
+    /// The last save that was answered.
+    pub saved: Option<SaveAnswer>,
     /// The source's [`crate::PeopleSource::fields_editable`].
     pub fields_editable: bool,
 }
 
 impl State {
+    /// Ends the save numbered `save_seq` as `next`.
+    pub fn answer_save(&mut self, next: SaveState) {
+        let failed = match &next {
+            SaveState::Failed(words) => Some(words.clone()),
+            _ => None,
+        };
+        let seq = self.save_seq;
+        self.saved = Some(SaveAnswer { seq, failed });
+        self.save = next;
+    }
+
     pub fn is_open(&self, id: &str) -> bool {
         self.open.as_ref().is_some_and(|o| o.user_id == id)
     }
@@ -245,8 +256,6 @@ impl Model {
         Some(FullProfileView {
             user_id: id.into(),
             name,
-            real_name,
-            display_name,
             title,
             pronouns: own(known.and_then(|p| p.pronouns.as_ref())).unwrap_or_default(),
             start_date: known
@@ -378,8 +387,6 @@ mod tests {
         FullProfileView {
             user_id: "U1".into(),
             name: String::new(),
-            real_name: String::new(),
-            display_name: String::new(),
             title: None,
             pronouns: String::new(),
             start_date: start_date.into(),

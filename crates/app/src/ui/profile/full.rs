@@ -5,7 +5,7 @@ use super::{edit, facts, photo};
 use crate::ui::{
     State, avatar, bounds,
     clickable::clickable,
-    details::member_row,
+    details::person_row,
     edit_flow::Return,
     icons,
     menu::{Anchor, Item, Menu},
@@ -445,14 +445,11 @@ fn about_rows(s: &State, group: &AboutGroup<'_>, t: &Theme) -> Vec<El> {
 fn field(s: &State, f: &FieldView, t: &Theme) -> El {
     let key = format!("full-profile-field-{}", f.id);
     if !f.people.is_empty() {
-        let people = col().w_full().children(f.people.iter().map(|m| {
-            let user = m.user.clone();
-            clickable(
-                member_row(s, m, t).role("button").label(m.name.clone()),
-                t.hover_pane,
-                Some(move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx)),
-            )
-        }));
+        let people = col().w_full().children(
+            f.people
+                .iter()
+                .map(|m| person_row(s, m, t, State::open_full_profile)),
+        );
         return pair(&f.label, people, t).key(key);
     }
     let value = match &f.link {

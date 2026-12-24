@@ -9,7 +9,7 @@ use super::{
     pane_info,
     theme::*,
 };
-use rune::{El, TextStyle, Tx, text};
+use rune::{El, Tx};
 use slack_core::{Broadcast, Doc, Sending};
 
 /// Key of the Send button: focused on open, so Enter confirms.
@@ -80,12 +80,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let p = s.confirm_broadcast.as_ref()?;
     // Asked again each draw: the member count may arrive while the dialog is open.
     let ask = s.view.broadcast_words(&p.channel, p.mention);
-    let body = text(ask.body)
-        .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-        .color(t.text_strong)
-        .wrap()
-        .w_full()
-        .min_w(0.0);
+    let body = modal::body_line(ask.body, t.text_strong);
     let dialog = modal::dialog_with(
         modal::Dialog {
             prefix: "broadcast",

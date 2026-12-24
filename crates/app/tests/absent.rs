@@ -221,6 +221,63 @@ fn a_command_does_not_ask() {
 }
 
 #[test]
+fn switching_workspace_while_inviting_sends_nothing() {
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, false);
+    rt.poll = Some(ui::poll);
+    open(&mut rt, "CDEMORND");
+    mention(&mut rt);
+    let doc = rt.state.composer_doc();
+    enter(&mut rt);
+    click(&mut rt, "absent-invite");
+    rt.state.notification_clicked_in("TDEMO2", "CNWLGEN", None);
+    settle(&mut rt);
+    rt.state.notification_clicked_in("TDEMO", "CDEMORND", None);
+    wait(&mut rt, "the invite", |s| {
+        s.view_state().absent_invite.state == InviteState::Done
+    });
+    assert!(!asked(&rt));
+    assert_eq!(sends(&rt), 0);
+    assert_eq!(rt.state.composer_doc(), doc);
+}
+
+#[test]
+fn files_and_the_channel_tick_stay_for_the_send_after_the_question() {
+    let mut rt = runtime();
+    open(&mut rt, "CDEMOGEN");
+    let root = (rt.state.view_state().messages.iter()).find(|m| m.reply_count > 0);
+    let ts = root.expect("a thread root").ts.clone();
+    rt.click(&format!("replies-{ts}"));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    mention(&mut rt);
+    let file = std::env::temp_dir().join(format!("people-absent-{}.txt", std::process::id()));
+    std::fs::write(&file, b"x").unwrap();
+    let r = support::info(&rt, "thread-header")
+        .expect("the thread")
+        .rect;
+    rt.drop_files(vec![file], Some((r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)));
+    rt.frame(1.0 / 60.0);
+    wait(&mut rt, "the file", |s| {
+        !s.view_state().pending_files.is_empty()
+    });
+    click(&mut rt, "thread-broadcast");
+    enter(&mut rt);
+    assert!(asked(&rt));
+    click(&mut rt, "absent-send");
+    wait(&mut rt, "the reply with its file", |s| {
+        let thread = s.view_state().thread.as_ref();
+        let last = thread.and_then(|t| t.rows.last());
+        last.is_some_and(|m| m.files.iter().any(|f| f.name.starts_with("people-absent")))
+    });
+    let broadcast = rt.state.sent_commands().iter().find_map(|c| match c {
+        Command::SendDoc { broadcast, .. } => Some(*broadcast),
+        _ => None,
+    });
+    assert_eq!(broadcast, Some(true));
+}
+
+#[test]
 fn a_kept_draft_with_a_mention_asks_for_the_list() {
     let mut rt = runtime();
     mention(&mut rt);

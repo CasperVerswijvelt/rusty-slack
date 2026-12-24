@@ -16,8 +16,20 @@ impl State {
         self.taking_hidden = hidden;
         self.at(i, |s| s.take_view(view));
         self.taking_hidden = false;
+        for text in std::mem::take(&mut self.late_toasts) {
+            self.command(Command::ShowToast { text });
+        }
         if let Some(p) = prefs {
             self.prefs = p;
+        }
+    }
+
+    /// Toasts `text`, on screen also when the view taken is a hidden workspace's.
+    pub(super) fn toast_on_screen(&mut self, text: String) {
+        if self.taking_hidden {
+            self.late_toasts.push(text);
+        } else {
+            self.command(Command::ShowToast { text });
         }
     }
 

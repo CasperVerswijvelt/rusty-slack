@@ -75,7 +75,7 @@ fn found(s: Shared, people: Vec<User>) -> Shared {
 async fn without_a_query_known_people_show_by_name_without_bots_and_deactivated() {
     let r = open(Shared::plain()).await;
     let ids = ids(&r);
-    for out in ["U21", "U22", ME] {
+    for out in ["U21", "U22"] {
         assert!(!ids.iter().any(|i| i == out), "{out} in {ids:?}");
     }
     let at = |id: &str| ids.iter().position(|i| i == id).unwrap();
@@ -243,4 +243,46 @@ async fn no_user_groups_and_a_failed_list_differ() {
     let r = open(s).await;
     r.send(Command::SetPeopleTab(PeopleTab::Groups));
     r.until(|v| matches!(view(v).0, ViewStatus::Error(_))).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn you_are_listed_and_found_marked_as_yourself() {
+    let r = open(found(Shared::plain(), vec![])).await;
+    let mine = |r: &Run| {
+        let (_, p) = view(&r.core.view());
+        let hit = p.people.into_iter().find(|h| h.person.user == ME);
+        hit.map(|h| h.person.is_self)
+    };
+    assert_eq!(mine(&r), Some(true));
+    let (_, p) = view(&r.core.view());
+    let me = p.people.into_iter().find(|h| h.person.user == ME).unwrap();
+    find(&r, &me.person.name);
+    r.settle().await;
+    assert_eq!(mine(&r), Some(true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn titles_and_group_texts_are_unescaped() {
+    let s = Shared::plain();
+    let mut g = group("S1", "rd", "R&amp;D");
+    g.description = "a &lt; b".into();
+    *s.groups.lock().unwrap() = vec![g];
+    let store = Store::open_in_memory().unwrap();
+    store
+        .put_users(&[cached("U40", "Tess", "Sales &amp; Support")])
+        .unwrap();
+    let r = start_with(s, store).await;
+    r.send(Command::OpenView(ViewKind::People));
+    r.settle().await;
+    let (_, p) = view(&r.core.view());
+    let tess = p.people.iter().find(|h| h.person.user == "U40").unwrap();
+    assert_eq!(tess.title, "Sales & Support");
+    r.send(Command::SetPeopleTab(PeopleTab::Groups));
+    find(&r, "r&d");
+    let v = r.until(|v| view(v).1.groups.len() == 1).await;
+    let g = &view(&v).1.groups[0];
+    assert_eq!(
+        (g.name.as_str(), g.about.as_str()),
+        ("R&D", "3 members \u{b7} a < b")
+    );
 }

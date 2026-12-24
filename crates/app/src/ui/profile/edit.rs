@@ -172,36 +172,38 @@ impl State {
         self.command(Command::SaveProfile(form));
     }
 
-    /// A new view: the form goes with its profile, and a save may have its answer.
+    /// A new view: a save may have its answer, and a form goes with its profile unless one is
+    /// on the way.
     pub(super) fn track_profile_edit(&mut self) {
         let view = self.view.clone();
         let Some(e) = &mut self.profile_edit else {
             return;
         };
-        let Some(p) = (view.full_profile.as_ref()).filter(|p| p.user_id == e.form.user_id) else {
-            self.profile_edit = None;
+        let shows = (view.full_profile.as_ref()).is_some_and(|p| p.user_id == e.form.user_id);
+        e.left |= !shows;
+        let Some(sent) = e.sent else {
+            if !shows {
+                self.profile_edit = None;
+            }
             return;
         };
-        let answered = e.sent.is_some_and(|seq| p.save_seq > seq);
-        if !answered || p.save == SaveState::Saving {
+        let Some(answer) = view.profile_saved.as_ref().filter(|a| a.seq > sent) else {
             return;
-        }
+        };
         e.sent = None;
-        match p.save.clone() {
-            SaveState::Saved => {
+        let left = e.left;
+        match answer.failed.clone() {
+            None => {
                 self.profile_edit = None;
-                self.profile_edit_refocus = true;
-                self.command(Command::ShowToast {
-                    text: "Profile saved".to_string(),
-                });
+                self.profile_edit_refocus = !left;
+                self.toast_on_screen("Profile saved".to_string());
             }
             // Nobody sees the form any more: the toast says it.
-            SaveState::Failed(words) if e.left => {
+            Some(words) if left => {
                 self.profile_edit = None;
-                self.command(Command::ShowToast { text: words });
+                self.toast_on_screen(words);
             }
-            SaveState::Failed(words) => e.failed = Some(words),
-            SaveState::Idle | SaveState::Saving => {}
+            Some(words) => e.failed = Some(words),
         }
     }
 }
@@ -250,17 +252,21 @@ pub(super) fn body(s: &State, e: &ProfileEditUi, t: &Theme) -> El {
         }
     }
     for (n, reason) in reasons.into_iter().enumerate() {
-        fields = fields.child(
-            text(reason.to_string())
-                .key(format!("profile-edit-reason-{n}"))
-                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
-                .color(t.text_secondary)
-                .wrap()
-                .w_full()
-                .mt(z(4.0)),
-        );
+        let line = text(reason.to_string())
+            .key(format!("profile-edit-reason-{n}"))
+            .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+            .color(t.text_secondary)
+            .wrap()
+            .w_full();
         let locked = e.form.fields.iter().filter(|f| f.reason == Some(reason));
-        fields = fields.children(locked.map(|f| read_only(s, f, t)));
+        // A group of its own, set apart from the fields above.
+        let group = col()
+            .w_full()
+            .gap(z(12.0))
+            .mt(z(12.0))
+            .child(line)
+            .children(locked.map(|f| read_only(s, f, t)));
+        fields = fields.child(group);
     }
     let save = (!saving && e.form.is_changed() && errors.is_empty())
         .then_some(|s: &mut State, _: &mut Tx| s.save_profile());
@@ -278,7 +284,11 @@ pub(super) fn body(s: &State, e: &ProfileEditUi, t: &Theme) -> El {
         ))
         .child(modal::button_opt(
             "profile-edit-save",
-            "Save changes",
+            if saving {
+                "Saving\u{2026}"
+            } else {
+                "Save changes"
+            },
             modal::Kind::Primary,
             modal::MEDIUM,
             t,

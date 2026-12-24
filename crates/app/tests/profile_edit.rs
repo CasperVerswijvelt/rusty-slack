@@ -228,6 +228,76 @@ fn the_demo_saves_custom_fields() {
     assert!(link.ends_with("example.com/new"), "{link}");
 }
 
+/// Saves `name` as the display name and closes the dialog before the answer is taken.
+fn save_and_close(rt: &mut Runtime<State>, name: &str) {
+    retype(rt, "profile-edit-display-name", name);
+    rt.click("profile-edit-save");
+    rt.click("full-profile-close");
+}
+
+fn told(rt: &mut Runtime<State>, words: &str) {
+    wait(rt, words, |s| {
+        let toast = s.view_state().toast.as_ref();
+        toast.is_some_and(|t| t.text == words)
+    });
+}
+
+const RESERVED: &str = "That name is reserved. Choose another.";
+
+#[test]
+fn a_refused_save_is_told_after_the_dialog_closes() {
+    let mut rt = editing();
+    save_and_close(&mut rt, "slackbot");
+    told(&mut rt, RESERVED);
+}
+
+#[test]
+fn a_refused_save_is_told_when_the_dialog_opens_again_first() {
+    let mut rt = editing();
+    save_and_close(&mut rt, "slackbot");
+    // The closed dialog, without taking core's answer yet.
+    let mut closed = rt.state.view_state().clone();
+    closed.full_profile = None;
+    rt.state.publish_view(std::sync::Arc::new(closed));
+    rt.invalidate();
+    settle(&mut rt);
+    rt.click("rail-self");
+    settle(&mut rt);
+    rt.click("profile-menu-profile");
+    told(&mut rt, RESERVED);
+}
+
+#[test]
+fn a_refused_save_is_told_in_the_workspace_switched_to() {
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    wait(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    open_edit(&mut rt);
+    retype(&mut rt, "profile-edit-display-name", "slackbot");
+    rt.click("profile-edit-save");
+    rt.state.notification_clicked_in("TDEMO2", "CNWLGEN", None);
+    told(&mut rt, RESERVED);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+}
+
+#[test]
+fn a_form_already_left_does_not_take_the_focus_later() {
+    let mut rt = editing();
+    retype(&mut rt, TITLE, "Later");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    // Elsewhere in the dialog by the time the answer comes.
+    press(&mut rt, Key::Tab, Mods::NONE);
+    let at = focused_key(&rt);
+    assert_ne!(at.as_deref(), Some("full-profile-edit"));
+    told(&mut rt, "Profile saved");
+    assert_eq!(focused_key(&rt), at);
+}
+
 /// The keys Tab goes through from the first field, once around.
 fn tab_stops(rt: &mut Runtime<State>) -> Vec<String> {
     rt.click(NAME);

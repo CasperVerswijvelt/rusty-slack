@@ -190,3 +190,27 @@ async fn names_are_looked_up_fifty_at_a_time() {
         assert_eq!((names(&g).len(), g.more, asked(&r)), (shown, left, shown));
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_list_that_could_not_load_is_not_a_deleted_group() {
+    let s = with(group("eng", &["U1"], 1));
+    s.fail_groups.store(true, Ordering::SeqCst);
+    let r = open(s).await;
+    let g = dialog(&r).await;
+    assert!(!g.gone);
+    assert!(matches!(g.members, Loadable::Failed(_)), "{:?}", g.members);
+    // Try again loads it.
+    r.s.fail_groups.store(false, Ordering::SeqCst);
+    let g = dialog(&r).await;
+    assert_eq!(names(&g), ["U1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn names_and_descriptions_are_unescaped() {
+    let mut g = group("eng", &["U1"], 1);
+    g.name = "R&amp;D".into();
+    g.description = "a &lt; b".into();
+    let r = open(with(g)).await;
+    let g = dialog(&r).await;
+    assert_eq!((g.name.as_str(), g.description.as_str()), ("R&D", "a < b"));
+}

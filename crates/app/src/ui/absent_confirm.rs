@@ -9,7 +9,7 @@ use super::{
     richtext_edit::doc_from_edit,
     theme::*,
 };
-use rune::{El, TextStyle, Tx, col, text};
+use rune::{El, Tx, col};
 use slack_core::{Absent, Command, Doc, InviteState, ViewState};
 
 /// Focused on open: a second Enter neither invites nor sends.
@@ -182,20 +182,12 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         _ => None,
     };
     let inviting = p.request.is_some() && failed.is_none();
-    let line = |s: String, color| {
-        text(s)
-            .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-            .color(color)
-            .wrap()
-            .w_full()
-            .min_w(0.0)
-    };
     let mut body = col()
         .w_full()
         .gap(z(8.0))
-        .child(line(words.body, t.text_strong));
+        .child(modal::body_line(words.body, t.text_strong));
     for extra in words.reason.into_iter().chain(failed) {
-        body = body.child(line(extra, t.text_secondary));
+        body = body.child(modal::body_line(extra, t.text_secondary));
     }
     let send = (!inviting).then_some(|s: &mut State, tx: &mut Tx| s.absent_send(tx));
     let send = modal::button_opt("absent-send", "Send anyway", Kind::Outline, MEDIUM, t, send);

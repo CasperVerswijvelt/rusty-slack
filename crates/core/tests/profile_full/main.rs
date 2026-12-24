@@ -293,7 +293,9 @@ async fn refused_save_says_why_and_keeps_the_form() {
         p.save,
         SaveState::Failed("That name is reserved. Choose another.".into())
     );
-    assert_eq!(p.display_name, "Zed");
+    let held = p.edit_form().unwrap();
+    let shown = (held.fields.iter()).find(|f| f.id == FieldId::DisplayName);
+    assert_eq!(shown.map(|f| f.value.as_str()), Some("Zed"));
     assert_eq!(form.diff().display_name.as_deref(), Some("admin"));
 }
 
@@ -549,4 +551,65 @@ async fn demo_profile_edits_custom_fields() {
             .iter()
             .any(|f| f.link.as_deref() == Some("https://example.com/mine"))
     );
+}
+
+/// `user_change` of you, with Slack now holding `title`.
+fn elsewhere(r: &Run, title: &str) {
+    let mut now = profile(ME);
+    now.title = Some(title.into());
+    r.s.profiles.lock().unwrap().insert(ME.into(), now);
+    let user = User {
+        title: Some(title.into()),
+        ..person(ME)
+    };
+    r.gw.send(GatewayEvent::Event(Event::UserChange(user)))
+        .unwrap();
+}
+
+/// The title in the user record, as the profile card reads it.
+async fn cached_title(r: &Run) -> Option<String> {
+    r.send(Command::OpenProfile { user_id: ME.into() });
+    let v = r.until(|v| v.profile.is_some()).await;
+    v.profile.as_ref().and_then(|p| p.title.clone())
+}
+
+/// Starts a read of your profile that waits for `release`; later reads answer at once.
+async fn held_read(r: &Run) {
+    r.s.held.lock().unwrap().insert(ME.into());
+    r.open(ME);
+    r.settle().await;
+    r.s.held.lock().unwrap().remove(ME);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_older_than_a_user_change_is_read_again() {
+    let r = start().await;
+    held_read(&r).await;
+    elsewhere(&r, "Pilot");
+    r.settle().await;
+    r.s.release.notify_one();
+    r.settle().await;
+    let p = r.profile_when(|p| p.load == Loadable::Ready(())).await;
+    assert_eq!(p.title.as_deref(), Some("Pilot"));
+    assert_eq!(cached_title(&r).await.as_deref(), Some("Pilot"));
+    assert_eq!(r.gets(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_older_than_a_save_does_not_undo_it() {
+    let r = start().await;
+    let mine = r.loaded(ME).await;
+    let mut form = mine.edit_form().unwrap();
+    set(&mut form, FieldId::Title, "Captain");
+    r.send(Command::CloseFullProfile);
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    held_read(&r).await;
+    r.save(&form);
+    r.saved(mine.save_seq).await;
+    r.s.release.notify_one();
+    r.settle().await;
+    let p = r.profile_when(|p| p.load == Loadable::Ready(())).await;
+    assert_eq!(p.title.as_deref(), Some("Captain"));
+    assert_eq!(cached_title(&r).await.as_deref(), Some("Captain"));
+    assert_eq!(r.gets(), 3);
 }

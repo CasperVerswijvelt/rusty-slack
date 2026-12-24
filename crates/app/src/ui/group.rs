@@ -1,10 +1,7 @@
 //! The user group dialog a group mention opens: name, handle, description and members. Core
 //! owns what is open (`ViewState.group`).
 
-use super::{
-    State, clickable::clickable, details::member_row, icons, modal, switcher::fade_through,
-    theme::*,
-};
+use super::{State, details::person_row, icons, modal, switcher::fade_through, theme::*};
 use rune::{El, TextStyle, Tx, col, row, spacer, text};
 use slack_core::{Command, GroupView, Loadable};
 
@@ -69,7 +66,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let mut head = col().w_full().gap(4.0);
     for words in [&g.line, &g.description] {
         if !words.is_empty() {
-            head = head.child(line(words, t.text_secondary));
+            head = head.child(modal::body_line(words, t.text_secondary));
         }
     }
     Some(modal::scrim(
@@ -88,25 +85,21 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     ))
 }
 
-fn line(words: &str, color: rune::Color) -> El {
-    text(words.to_string())
-        .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-        .color(color)
-        .wrap()
-        .w_full()
-        .min_w(0.0)
-}
-
 fn body(s: &State, g: &GroupView, t: &Theme) -> El {
     if g.gone {
-        return line(
+        return modal::body_line(
             "This user group doesn't exist or was deleted.",
             t.text_secondary,
         );
     }
     let rows = match &g.members {
-        Loadable::Loading => return line("Loading members\u{2026}", t.text_secondary),
-        Loadable::Failed(e) => return col().w_full().child(line(e, t.danger)).child(retry(g, t)),
+        Loadable::Loading => return modal::body_line("Loading members\u{2026}", t.text_secondary),
+        Loadable::Failed(e) => {
+            return col()
+                .w_full()
+                .child(modal::body_line(e, t.danger))
+                .child(retry(g, t));
+        }
         Loadable::Ready(rows) => rows,
     };
     let mut out = col()
@@ -114,16 +107,11 @@ fn body(s: &State, g: &GroupView, t: &Theme) -> El {
         .w_full()
         .max_h(z(LIST_H))
         .scroll(rune::ScrollSpec::default())
-        .children(rows.iter().map(|m| {
-            let user = m.user.clone();
-            clickable(
-                member_row(s, m, t).role("button").label(m.name.clone()),
-                t.hover_pane,
-                Some(move |s: &mut State, tx: &mut Tx| s.open_person(&user, tx)),
-            )
-        }));
+        .children(rows.iter().map(|m| person_row(s, m, t, State::open_person)));
     if let Some(error) = &g.error {
-        out = out.child(line(error, t.danger)).child(retry(g, t));
+        out = out
+            .child(modal::body_line(error, t.danger))
+            .child(retry(g, t));
     }
     if g.more > 0 {
         out = out.child(button(

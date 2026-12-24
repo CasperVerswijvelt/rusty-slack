@@ -2,8 +2,9 @@
 //! `sync/people.rs`.
 
 use crate::channels::match_people;
-use crate::details::{MemberRow, member_row};
+use crate::details::{MemberRow, member_count, record_row};
 use crate::model::Model;
+use crate::profile::edit::text;
 use crate::views::ViewStatus;
 use slack_store::UserRecord;
 use std::collections::{HashMap, HashSet};
@@ -135,8 +136,7 @@ impl Model {
             known.iter().map(|u| (u.id.as_str(), u)).collect();
         // Loaded users are the newest.
         all.extend(self.users.values().map(|u| (u.id.as_str(), u)));
-        let me = self.self_id.as_deref();
-        let listed = |u: &UserRecord| !u.is_bot && !u.deleted && Some(u.id.as_str()) != me;
+        let listed = |u: &UserRecord| !u.is_bot && !u.deleted;
         let ids: Vec<String> = if query.is_empty() {
             let mut shown: Vec<(String, &str)> = all
                 .values()
@@ -147,7 +147,7 @@ impl Model {
             shown.sort_unstable();
             shown.into_iter().map(|(_, id)| id.into()).collect()
         } else {
-            let local = match_people(all.values().copied(), query, me, self.display.names);
+            let local = match_people(all.values().copied(), query, None, self.display.names);
             let mut ids: Vec<String> = local.into_iter().map(|u| u.id).collect();
             if let Server::Found(found) = &self.views.people.server {
                 let mut seen: HashSet<String> = ids.iter().cloned().collect();
@@ -162,17 +162,14 @@ impl Model {
         let names = self.names();
         ids.iter()
             .map(|id| {
-                let mut person = member_row(self, &names, id);
-                let user = all.get(id.as_str());
                 // A cached person may not be among the loaded ones.
-                if let Some(u) = user.filter(|_| !self.users.contains_key(id)) {
-                    person.name = self.display.names.of(u).to_string();
-                    person.second_name = crate::display::second_name(u, &person.name).into();
-                    person.avatar = u.avatar_url.clone().map(crate::media::MediaKey);
-                }
+                let user = all.get(id.as_str()).copied();
                 PersonHit {
-                    person,
-                    title: user.and_then(|u| u.title.clone()).unwrap_or_default(),
+                    person: record_row(self, &names, id, user),
+                    title: user
+                        .and_then(|u| u.title.as_deref())
+                        .map(text)
+                        .unwrap_or_default(),
                 }
             })
             .collect()
@@ -183,21 +180,20 @@ impl Model {
         let mut rows: Vec<GroupRow> = self
             .groups
             .iter()
-            .filter(|g| {
-                [&g.name, &g.handle]
+            .map(|g| (text(&g.name), g))
+            .filter(|(name, g)| {
+                [name, &g.handle]
                     .iter()
                     .any(|n| n.to_lowercase().contains(&q))
             })
-            .map(|g| {
-                let count = g.users.len().max(g.user_count as usize);
-                let noun = if count == 1 { "member" } else { "members" };
-                let mut about = format!("{count} {noun}");
+            .map(|(name, g)| {
+                let mut about = member_count(g.users.len().max(g.user_count as usize));
                 if !g.description.is_empty() {
-                    about = format!("{about} \u{b7} {}", g.description);
+                    about = format!("{about} \u{b7} {}", text(&g.description));
                 }
                 GroupRow {
                     id: g.id.clone(),
-                    name: g.name.clone(),
+                    name,
                     handle: format!("@{}", g.handle),
                     about,
                 }

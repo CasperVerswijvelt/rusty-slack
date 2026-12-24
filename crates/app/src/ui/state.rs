@@ -224,6 +224,8 @@ pub struct WsUi {
     pub(super) rename_wait: Option<String>,
     /// The Members tab's search field.
     pub(super) member_search: TextEdit,
+    /// The People view's find field and highlight.
+    pub(super) people: super::views::PeopleUi,
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
@@ -336,6 +338,7 @@ impl WsUi {
             leave_pending: None,
             rename_wait: None,
             member_search: TextEdit::default(),
+            people: Default::default(),
             add_people: None,
             bookmark_wait: None,
             bookmark_bar: bookmarks::Measured::default(),
@@ -360,6 +363,8 @@ pub struct State {
     pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
     pub(super) recent_open: bool,
+    /// Words from a hidden workspace's view, toasted in the one on screen.
+    pub(super) late_toasts: Vec<String>,
     /// The team the sign-out confirm asks about.
     pub(super) confirm_sign_out: Option<String>,
     /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
@@ -368,8 +373,6 @@ pub struct State {
     pub(super) side_hold: super::views::SideHold,
     /// What "Find a DM" filters by; it clears when the list closes.
     pub(super) dm_query: TextEdit,
-    /// The People view's find field and highlight.
-    pub(super) people: super::views::PeopleUi,
     /// A side list's Unreads switch as just pressed, until core's answer lands: the knob
     /// moves with the press.
     pub(super) side_flip: Option<bool>,
@@ -580,11 +583,11 @@ impl State {
             rail_menu: None,
             shortcut_list: None,
             recent_open: false,
+            late_toasts: Vec::new(),
             confirm_sign_out: None,
             hold: Default::default(),
             side_hold: Default::default(),
             dm_query: super::search::single_line(),
-            people: Default::default(),
             side_flip: None,
             app,
             // Dragging stops at the minimum: a sidebar dragged shut had no way back.

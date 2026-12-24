@@ -173,8 +173,8 @@ pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use profile::edit::{
-    EditField, EditForm, FieldId, InputKind, PROFILE_FIELDS_AVAILABLE, ProfileEdit, SaveState,
-    profile_fields_available,
+    EditField, EditForm, FieldId, InputKind, PROFILE_FIELDS_AVAILABLE, ProfileEdit, SaveAnswer,
+    SaveState,
 };
 pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;

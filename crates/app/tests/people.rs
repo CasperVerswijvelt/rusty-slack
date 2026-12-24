@@ -138,3 +138,45 @@ fn no_user_groups_says_so() {
     });
     assert!(has_text(&rt, "No user group matches \u{201c}zzzz\u{201d}."));
 }
+
+fn switch(rt: &mut Runtime<State>, team: &str, channel: &str) {
+    rt.state.notification_clicked_in(team, channel, None);
+    rt.invalidate();
+    settle(rt);
+}
+
+#[test]
+fn the_find_field_follows_the_workspace() {
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    wait(&mut rt, "the channels", |s| {
+        s.view_state().selected.is_some()
+    });
+    let channel = rt.state.view_state().selected.clone().unwrap();
+    let find = |rt: &mut Runtime<State>, text: &str| {
+        press(rt, Key::Command('e'), CMD_SHIFT);
+        wait(rt, "the view", |s| shown(s).is_some());
+        type_text(rt, text);
+        let text = text.to_string();
+        wait(rt, "the query", move |s| {
+            shown(s).is_some_and(|p| p.query == text)
+        });
+    };
+    let field = |rt: &Runtime<State>| rt.state.people_field().to_string();
+    find(&mut rt, "de");
+    switch(&mut rt, "TDEMO2", "CNWLGEN");
+    find(&mut rt, "zz");
+    // A notification closes the view in the workspace it opens: the rail keys do not.
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(field(&rt), "de", "{channel}");
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(field(&rt), "zz");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the filter off", |s| {
+        shown(s).is_some_and(|p| p.query.is_empty())
+    });
+    assert_eq!(field(&rt), "");
+}

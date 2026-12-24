@@ -23,7 +23,7 @@ pub trait PeopleSource: Send + Sync {
     }
     /// Whether `profile_set` may change custom fields.
     fn fields_editable(&self) -> bool {
-        crate::profile::edit::profile_fields_available(false)
+        crate::profile::edit::PROFILE_FIELDS_AVAILABLE
     }
     /// `usergroups.users.list`.
     fn usergroup_users(&self, _id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {

@@ -331,6 +331,8 @@ pub struct ViewState {
     /// The open full profile. Its edit form is taken from it once, with
     /// [`crate::FullProfileView::edit_form`].
     pub full_profile: Option<crate::FullProfileView>,
+    /// The last save of your profile that was answered, also with the dialog closed.
+    pub profile_saved: Option<crate::SaveAnswer>,
     /// The open group dialog.
     pub group: Option<crate::GroupView>,
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app

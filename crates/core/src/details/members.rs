@@ -61,7 +61,16 @@ pub(crate) fn id_rows<'a>(
 
 /// The row of person `id`, by id until they are known; nothing to remove.
 pub(crate) fn member_row(m: &Model, names: &impl NameLookup, id: &str) -> MemberRow {
-    let user = m.users.get(id);
+    record_row(m, names, id, m.users.get(id))
+}
+
+/// [`member_row`] from `user`, the record held for them.
+pub(crate) fn record_row(
+    m: &Model,
+    names: &impl NameLookup,
+    id: &str,
+    user: Option<&UserRecord>,
+) -> MemberRow {
     let name = user
         .map(|u| m.display.names.of(u))
         .filter(|n| !n.is_empty())
@@ -78,6 +87,12 @@ pub(crate) fn member_row(m: &Model, names: &impl NameLookup, id: &str) -> Member
         is_self: m.self_id.as_deref() == Some(id),
         can_remove: false,
     }
+}
+
+/// "1 member", "3 members".
+pub(crate) fn member_count(n: usize) -> String {
+    let noun = if n == 1 { "member" } else { "members" };
+    format!("{n} {noun}")
 }
 
 /// An app of the Integrations tab.

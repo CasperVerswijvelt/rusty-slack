@@ -1,13 +1,15 @@
 //! User groups: how a mention of one reads, and what the group dialog shows. Loading is in
 //! `sync/groups.rs`.
 
-use crate::details::{Loadable, MemberRow, id_rows};
+use crate::details::{Loadable, MemberRow, id_rows, member_count};
 use crate::model::Model;
 use crate::mrkdwn::{NameLookup, Span, TextStyle};
+use crate::profile::edit::text;
 use std::collections::HashSet;
 
 const LIST_FAILED: &str = "Couldn't load the members.";
 const SOME_FAILED: &str = "Couldn't load all members.";
+const GROUP_FAILED: &str = "Couldn't load this user group.";
 
 /// The span of `<!subteam^id>` or `<!subteam^id|@label>`.
 pub(crate) fn mention(
@@ -56,6 +58,8 @@ pub(crate) struct OpenGroup {
     pub seq: u64,
     pub loading: bool,
     pub failed: bool,
+    /// The group list, which this group is not in yet, could not be read.
+    pub unlisted: bool,
     /// What `usergroups.users.list` answered.
     pub fetched: Option<Vec<String>>,
     /// The members whose names were asked for.
@@ -81,8 +85,12 @@ impl Model {
                 name: String::new(),
                 line: String::new(),
                 description: String::new(),
-                gone: !o.loading,
-                members: Loadable::Loading,
+                gone: !o.loading && !o.unlisted,
+                members: if o.unlisted {
+                    Loadable::Failed(GROUP_FAILED.into())
+                } else {
+                    Loadable::Loading
+                },
                 more: 0,
                 error: None,
             });
@@ -102,12 +110,11 @@ impl Model {
             let rows = id_rows(self, &self.names(), shown.into_iter(), "", |_| false);
             Loadable::Ready(rows)
         };
-        let noun = if count == 1 { "member" } else { "members" };
         Some(GroupView {
             id: g.id.clone(),
-            name: g.name.clone(),
-            line: format!("@{} \u{b7} {count} {noun}", g.handle),
-            description: g.description.clone(),
+            name: text(&g.name),
+            line: format!("@{} \u{b7} {}", g.handle, member_count(count)),
+            description: text(&g.description),
             gone: false,
             error: (o.failed && !ids.is_empty()).then(|| SOME_FAILED.into()),
             members,

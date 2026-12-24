@@ -210,14 +210,19 @@ pub(super) struct Dialog {
     pub ok_kind: Kind,
 }
 
-/// The one-paragraph body of a confirm.
-pub(super) fn body_text(line: &'static str, t: &Theme) -> El {
-    text(line)
+/// One wrapping line of a dialog's body.
+pub(super) fn body_line(words: impl Into<String>, color: Color) -> El {
+    text(words.into())
         .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-        .color(t.text_strong)
+        .color(color)
         .wrap()
         .w_full()
         .min_w(0.0)
+}
+
+/// The one-paragraph body of a confirm.
+pub(super) fn body_text(line: &'static str, t: &Theme) -> El {
+    body_line(line, t.text_strong)
 }
 
 /// A confirm over a scrim: cancel and one action. Esc and a press outside cancel.

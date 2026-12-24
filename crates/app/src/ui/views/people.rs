@@ -125,7 +125,7 @@ impl State {
 
     fn people_open(&mut self, tab: PeopleTab, id: String, tx: &mut Tx) {
         match tab {
-            PeopleTab::People => self.command(Command::OpenFullProfile { user_id: id }),
+            PeopleTab::People => self.open_full_profile(&id, tx),
             PeopleTab::Groups => self.open_group(id, tx),
         }
     }
@@ -138,6 +138,14 @@ impl State {
         self.people.field.clear();
         self.people_find_changed(tx);
         true
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl State {
+    /// What the find field holds.
+    pub fn people_field(&self) -> &str {
+        &self.people.field.text
     }
 }
 

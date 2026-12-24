@@ -237,7 +237,10 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, mut form: crate::ProfileEdi
             None if change == ProfileChange::default() => (SaveState::Saved, None),
             None => (SaveState::Saving, Some(change)),
         };
-        state.save = next;
+        match next {
+            SaveState::Saving => state.save = next,
+            answered => state.answer_save(answered),
+        }
         send
     };
     ctx.publish();
@@ -279,7 +282,7 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, mut form: crate::ProfileEdi
                 SaveState::Failed(save_error(&e).into())
             }
         };
-        ctx.model.lock().unwrap().full_profile.save = next;
+        ctx.model.lock().unwrap().full_profile.answer_save(next);
         ctx.publish();
     });
 }

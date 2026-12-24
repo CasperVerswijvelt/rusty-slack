@@ -39,6 +39,7 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             seq,
             loading: true,
             failed: false,
+            unlisted: false,
             fetched: None,
             asked: HashSet::new(),
         });
@@ -71,8 +72,8 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
         let g = m.groups.iter().find(|g| g.id == id)?;
         Some((g.users.len(), g.user_count as usize))
     };
-    if held(&ctx).is_none() {
-        refresh_groups(ctx.clone()).await;
+    if held(&ctx).is_none() && !refresh_groups(ctx.clone()).await {
+        set(&ctx, seq, |o| o.unlisted = true);
     }
     if held(&ctx).is_some_and(|(with, count)| with == 0 || with < count) {
         match ctx.source.usergroup_users(&id).await {

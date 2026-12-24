@@ -376,6 +376,7 @@ impl Model {
             status_dialog: self.status_dialog(tz),
             profile: self.profile_view(self_tz),
             full_profile: self.full_profile_view(self_tz),
+            profile_saved: self.full_profile.saved.clone(),
             group: self.group_view(),
             pins,
             bookmarks,

@@ -10,12 +10,6 @@ use std::fmt;
 /// partial `fields` map leaves the others alone.
 pub const PROFILE_FIELDS_AVAILABLE: bool = false;
 
-/// Whether this run may edit custom fields: the demo, and a real account once
-/// [`PROFILE_FIELDS_AVAILABLE`] is on.
-pub fn profile_fields_available(demo: bool) -> bool {
-    demo || PROFILE_FIELDS_AVAILABLE
-}
-
 /// `users.profile.set`'s documented limits, in characters.
 const NAME_MAX: usize = 50;
 const DISPLAY_NAME_MAX: usize = 80;
@@ -26,8 +20,17 @@ pub(crate) const LOAD_FAILED: &str = "Couldn't load the profile. Try again.";
 pub(crate) const NOT_TAKEN: &str = "Slack did not take the change.";
 /// The answer was lost and the profile could not be read again.
 pub(crate) const UNSURE: &str = "Couldn't tell if the profile was saved. Try again.";
-const IN_SLACK: &str = "You can change this in Slack.";
+const IN_SLACK: &str = "These can only be changed in Slack.";
 const MANAGED: &str = "Your company manages this.";
+
+/// What a save of your profile came to. It outlives the dialog it was made in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveAnswer {
+    /// The `save_seq` of the save.
+    pub seq: u64,
+    /// The words to show when it did not go.
+    pub failed: Option<String>,
+}
 
 /// Where saving your profile stands.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -80,8 +83,6 @@ pub struct EditField {
     initial: String,
     /// The text of a link, kept as it was.
     alt: String,
-    /// A custom field this run may not send, whatever `enabled` says.
-    locked: bool,
 }
 
 /// The edit dialog's fields, as they were when it opened, plus what was typed.
@@ -129,7 +130,6 @@ fn field(id: FieldId, label: &str, kind: InputKind, value: Option<&String>) -> E
         enabled: true,
         reason: None,
         alt: String::new(),
-        locked: false,
     }
 }
 
@@ -193,7 +193,6 @@ impl EditForm {
     pub fn allow_custom(&mut self, allowed: bool) {
         for f in &mut self.fields {
             if !allowed && matches!(f.id, FieldId::Custom(_)) {
-                f.locked = true;
                 f.enabled = false;
                 f.reason.get_or_insert(IN_SLACK);
             }
@@ -213,7 +212,7 @@ impl EditForm {
     fn changed(&self) -> impl Iterator<Item = &EditField> {
         self.fields
             .iter()
-            .filter(|f| f.enabled && !f.locked && f.value.trim() != f.initial)
+            .filter(|f| f.enabled && f.value.trim() != f.initial)
     }
 
     /// Whether Save would send anything.
