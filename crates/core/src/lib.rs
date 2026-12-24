@@ -195,7 +195,7 @@ pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
-pub use source::{DemoWorkspace, SlackSource, Source};
+pub use source::{AppSource, DemoWorkspace, SlackSource, Source};
 pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};

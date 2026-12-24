@@ -16,7 +16,7 @@ use std::collections::HashMap;
 /// One workspace's uses.
 #[derive(Debug, Default)]
 pub struct Uses {
-    /// The source takes them ([`crate::SlackSource::app_actions`]).
+    /// The source takes them ([`crate::AppSource::app_actions`]).
     pub(crate) on: bool,
     /// By conversation and ts.
     messages: HashMap<(String, String), MessageUse>,

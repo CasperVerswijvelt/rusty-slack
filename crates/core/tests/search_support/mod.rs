@@ -113,6 +113,8 @@ pub(crate) fn no_history() -> HistoryPage {
 
 pub(crate) struct Fake(pub(crate) Arc<Shared>);
 
+impl AppSource for Fake {}
+
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
