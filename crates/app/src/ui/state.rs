@@ -348,7 +348,7 @@ impl WsUi {
 }
 
 pub struct State {
-    /// Every signed-in workspace, in the order of `sessions.json`; only `active` is drawn.
+    /// Every signed-in workspace, in the rail's order; only `active` is drawn.
     pub(super) workspaces: Vec<Workspace>,
     pub(super) active: usize,
     /// Stands in for the active workspace while there is none (the sign-in screen).

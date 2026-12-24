@@ -68,8 +68,8 @@ fn header(s: &State, t: &Theme) -> El {
         name,
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| {
-            let active = s.active;
-            s.tile_pressed(active, tx)
+            let team = s.view_state().team_id.clone();
+            s.tile_pressed(&team, tx)
         }),
     );
     let compose = compose_button(t);

@@ -5,7 +5,8 @@ use super::workspace_menu::WhichMenu;
 use super::{Signin, State, Workspace, WsUi, downloads_dir, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
-use slack_core::{Command, Core, RailKey, active_after_remove, rail_target};
+use slack_core::arrange::{Side, stepped};
+use slack_core::{Command, Core, RailKey, active_after_remove, ordered_workspaces, rail_target};
 use std::path::PathBuf;
 
 impl State {
@@ -15,12 +16,51 @@ impl State {
         for core in cores {
             self.add_core(core);
         }
-        let pick = self.workspaces[first..]
+        let pick = self
+            .team_ids()
             .iter()
-            .position(|w| Some(w.view.team_id.as_str()) == preferred)
-            .unwrap_or(0);
-        self.active = first + pick;
+            .position(|t| Some(t.as_str()) == preferred);
+        self.active = pick.unwrap_or(first);
         self.sync_focus();
+    }
+
+    fn team_ids(&self) -> Vec<String> {
+        let teams = self.workspaces.iter().map(|w| w.view.team_id.clone());
+        teams.collect()
+    }
+
+    /// Puts the workspaces in the saved order: the one place their indices change, the active
+    /// one staying active. Returns where the one at `at` went. `sessions.json` keeps its order.
+    fn arrange_workspaces(&mut self, at: usize) -> usize {
+        let order = ordered_workspaces(&self.team_ids(), &self.settings);
+        let mut held: Vec<Option<Workspace>> = std::mem::take(&mut self.workspaces)
+            .into_iter()
+            .map(Some)
+            .collect();
+        self.workspaces = order.iter().filter_map(|&i| held[i].take()).collect();
+        let to = |old| order.iter().position(|&i| i == old).unwrap_or(old);
+        self.active = to(self.active);
+        to(at)
+    }
+
+    /// Puts workspace `team` next to `anchor` on the rail, for good.
+    pub(super) fn move_workspace(&mut self, team: &str, anchor: &str, side: Side) {
+        let teams = self.team_ids();
+        self.change_settings(|s| slack_core::move_workspace(s, &teams, team, anchor, side));
+        self.arrange_workspaces(self.active);
+    }
+
+    /// Where a one step move takes the active workspace; `None` at that end.
+    pub(super) fn workspace_step(&self, up: bool) -> Option<(String, String, Side)> {
+        let teams = self.team_ids();
+        let team = teams.get(self.active)?;
+        let (anchor, side) = stepped(&teams, team, up)?;
+        Some((team.clone(), anchor, side))
+    }
+
+    /// How many workspaces the rail has.
+    pub(super) fn workspace_count(&self) -> usize {
+        self.workspaces.len()
     }
 
     /// Appends `core` as a workspace; returns its index.
@@ -62,6 +102,7 @@ impl State {
             }
         };
         self.take_view_at(i, view);
+        let i = self.arrange_workspaces(i);
         self.update_badge();
         i
     }
@@ -135,8 +176,12 @@ impl State {
         }
     }
 
-    /// A press on tile `i`: another workspace becomes active, the active one opens its menu.
-    pub(super) fn tile_pressed(&mut self, i: usize, tx: &mut Tx) {
+    /// A press on the tile of `team`: another workspace becomes active, the active one opens
+    /// its menu.
+    pub(super) fn tile_pressed(&mut self, team: &str, tx: &mut Tx) {
+        let Some(i) = self.team_ids().iter().position(|t| t == team) else {
+            return;
+        };
         if i == self.active {
             self.msg_focus = None;
             self.rail_menu = Some(WhichMenu::Workspace);

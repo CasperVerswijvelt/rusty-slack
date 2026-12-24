@@ -314,8 +314,7 @@ fn main_window(
                     s.active,
                     s.can_add_workspace(),
                     &s.self_tile(),
-                    (s.view_kind(), s.side_kind()),
-                    (s.view_state().activity_unread, s.more_menu_open()),
+                    &rail::Nav::new(s),
                     t,
                 ))
                 .child(card),

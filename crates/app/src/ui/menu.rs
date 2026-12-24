@@ -28,6 +28,8 @@ pub(super) struct Item {
     key: String,
     label: String,
     hint: Option<String>,
+    /// A red count at the right edge; 0 draws none.
+    count: u32,
     icon: Option<&'static Icon>,
     danger: bool,
     /// `Some` for an item that is ticked or not.
@@ -49,6 +51,7 @@ impl Item {
             key: key.into(),
             label: label.into(),
             hint: None,
+            count: 0,
             icon: None,
             danger: false,
             checked: None,
@@ -80,6 +83,12 @@ impl Item {
     #[cfg(feature = "test-support")]
     pub(super) fn hint(mut self, hint: impl Into<String>) -> Item {
         self.hint = Some(hint.into());
+        self
+    }
+
+    /// The red count at the right edge.
+    pub(super) fn count(mut self, count: u32) -> Item {
+        self.count = count;
         self
     }
 
@@ -569,6 +578,22 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
                 .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
                 .color(if hot { t.send_text } else { t.text_tertiary }),
         );
+    }
+    if item.count > 0 {
+        let badge = row()
+            .key(format!("{}-badge", item.key))
+            .min_w(RAIL_BADGE_W)
+            .h(RAIL_BADGE_H)
+            .px(z(3.0))
+            .radius(RAIL_BADGE_H / 2.0)
+            .fill(t.count_bg)
+            .center()
+            .child(
+                text(slack_core::count_label(item.count))
+                    .font(TextStyle::new(RAIL_BADGE_FONT, 700.0))
+                    .color(t.count_text),
+            );
+        line = line.child(spacer()).child(badge);
     }
     if let Some(on) = item.checked {
         line = line.role("menuitemcheckbox").checked(on);

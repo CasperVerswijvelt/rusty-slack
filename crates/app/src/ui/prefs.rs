@@ -14,6 +14,7 @@ mod emoji;
 mod general;
 mod mark_read;
 mod messages;
+mod navigation;
 mod notifications;
 mod rows;
 mod sidebar;
@@ -48,6 +49,7 @@ pub(super) const NOTIFICATIONS: Section = notifications::SECTION;
 const SECTIONS: &[Section] = &[
     appearance::SECTION,
     NOTIFICATIONS,
+    navigation::SECTION,
     messages::SECTION,
     mark_read::SECTION,
     sidebar::SECTION,
