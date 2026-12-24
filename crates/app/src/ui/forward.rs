@@ -156,7 +156,7 @@ impl State {
             channel: f.channel.clone(),
             ts: f.ts.clone(),
             to,
-            note: f.note.text.trim().to_string(),
+            note: super::emoticons::note(self.settings.emoticons, f.note.text.trim()),
         };
         self.command(cmd);
         self.close_forward();

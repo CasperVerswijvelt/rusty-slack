@@ -1,12 +1,13 @@
 //! What happens in a rich field as the writer types and pastes: HTML and links from the
 //! clipboard, and typed markdown turning into marks. Which text is a link and which markers
-//! convert is `slack-core`'s (`pasted_url`, `markdown_trigger`, `quote_trigger`); this maps the
+//! convert is `slack-core`'s (`pasted_url` and the `*_trigger` functions); this maps the
 //! answers onto Rune's field. Lists keep their keys in Rune itself: Enter continues an item and,
 //! on an empty one, leaves the list; Tab and Shift+Tab indent and outdent.
 
-use super::{State, format_strip::Field};
-use rune::{Block, ClipboardContent, InputCause, Mark, Tx};
-use slack_core::{Style, markdown_trigger, pasted_url, quote_trigger};
+use super::{State, format_strip::Field, keys, richtext_edit::holds_block_pill};
+use rune::{Block, ClipboardContent, InputCause, KeyEvent, Mark, Tx};
+use slack_core::shortcuts::{Held, Key as K};
+use slack_core::{Style, fence_trigger, markdown_trigger, pasted_url, quote_trigger};
 
 impl State {
     /// A paste into a rich field: a link address over a selection links it, HTML keeps its
@@ -34,10 +35,43 @@ impl State {
         taken
     }
 
+    /// Enter in a code block that is one empty line adds a line in it: Rune would leave the
+    /// block, and three backticks then Enter is typed out of habit. True when taken.
+    pub(super) fn code_enter(&mut self, field: &Field, ev: &KeyEvent) -> bool {
+        let plain_enter = keys::chord(ev)
+            .is_some_and(|c| c.key == K::Enter && c.primary != Held::Yes && c.alt != Held::Yes);
+        if !plain_enter {
+            return false;
+        }
+        let Some(edit) = self.field_mut(field) else {
+            return false;
+        };
+        let (a, b) = edit.range();
+        let code: Vec<_> = edit
+            .paragraphs()
+            .into_iter()
+            .map(|p| (p.block == Block::Code, p.range.clone()))
+            .collect();
+        let is_code = |n: usize| code.get(n).is_some_and(|(c, _)| *c);
+        let alone = code.iter().position(|(_, r)| r.start == a && r.is_empty());
+        let alone =
+            alone.is_some_and(|n| is_code(n) && !is_code(n + 1) && (n == 0 || !is_code(n - 1)));
+        if a != b || !alone {
+            return false;
+        }
+        edit.insert("\n");
+        if let Field::Composer(id) = field {
+            self.draft_edited(id);
+        }
+        true
+    }
+
     /// The field was edited: when a typed marker closes a pair (`*b*`, `_i_`, `~s~`, `` `c` ``),
-    /// the pair turns into the style, and a typed `>` that starts a plain line makes it a quote.
+    /// the pair turns into the style. A typed `>` that starts a plain line makes it a quote, three
+    /// backticks there a code block.
     /// Pasting, deleting, undo and typing inside code never convert.
     pub(super) fn typed_markdown(&mut self, field: &Field, tx: &Tx) {
+        self.typed_emoticon(field, tx);
         if !matches!(
             tx.input_cause(),
             Some(InputCause::Typed | InputCause::ImeCommit)
@@ -61,6 +95,19 @@ impl State {
             edit.undo_group(|e| {
                 e.set_block(Block::Quote);
                 e.set_selection(a - 1, a);
+                e.insert("");
+            });
+            return;
+        }
+        // As the Code block button: not over an element a code line cannot keep.
+        if edit.active_block() == Block::Paragraph
+            && fence_trigger(before)
+            && !holds_block_pill(edit)
+        {
+            // One undo step, back to the three backticks.
+            edit.undo_group(|e| {
+                e.set_block(Block::Code);
+                e.set_selection(a - 3, a);
                 e.insert("");
             });
             return;

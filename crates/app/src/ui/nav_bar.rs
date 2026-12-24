@@ -38,26 +38,6 @@ impl State {
         }
     }
 
-    /// The history keys: Cmd+[ and Cmd+] on macOS, Alt+Left and Alt+Right elsewhere.
-    pub(super) fn nav_key(&mut self, ev: &rune::KeyEvent) -> bool {
-        let m = ev.mods;
-        let alt_arrow = cfg!(not(target_os = "macos"))
-            && m.alt
-            && !m.cmd
-            && !m.ctrl
-            && !m.shift
-            && matches!(ev.key, rune::Key::Left | rune::Key::Right);
-        if alt_arrow {
-            self.nav_step(ev.key == rune::Key::Right);
-            return true;
-        }
-        if super::keys::primary(m) && !m.shift && (ev.is_command('[') || ev.is_command(']')) {
-            self.nav_step(ev.is_command(']'));
-            return true;
-        }
-        false
-    }
-
     /// The mouse's back and forward buttons, seen anywhere in the window.
     fn nav_button(&mut self, b: PointerButton) {
         if self.modal_open() {

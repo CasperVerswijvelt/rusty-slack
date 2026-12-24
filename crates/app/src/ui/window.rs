@@ -348,6 +348,7 @@ fn main_window(
             .chain(nav_bar::popover(s, t))
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
+            .chain(shortcuts::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
             .chain(prefs::picker_view(s, t, dark))
             // An app's dialog goes over every other modal, and what it opens goes over it.

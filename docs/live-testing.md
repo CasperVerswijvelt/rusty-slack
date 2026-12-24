@@ -1113,3 +1113,18 @@ Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes, without `
    both (repeats mean OR), one, or none.
 
 Record the answers in docs/reference/search-filters.md and move them out of "Guesses".
+
+## Keys and input
+
+Casper's check in rusty-slack itself (`scripts/run`), about 3 minutes. Scripted keys cannot show
+what a real keyboard layout sends.
+
+1. In the message box of your self-DM, type `[rusty-slack test] :) ` and send. It reads as the
+   emoji there and in the official client. Then the agent runs
+   `"$live" self conversations.history '{"channel": "self", "limit": 5}'`: the `text` holds
+   `:slightly_smiling_face:`, not `:)`.
+2. On your own layout, press Cmd+/ with the message box focused: the list of shortcuts opens, and
+   the same keys close it. Where "/" needs Shift (German, Nordic), Cmd+Shift+7 opens the list and
+   does not start a numbered list.
+3. Press Cmd+Shift+\ (the backslash key, or the key that types it): the emoji picker opens for
+   the newest message. Close it: the focus is back in the message box.

@@ -312,7 +312,10 @@ fn each_menu_has_its_items() {
     rt.click("workspace-tile-TDEMO");
     frames(&mut rt, 30);
     assert!(find(&rt, "profile-menu").is_none());
-    assert_eq!(menu_rows(&rt, "workspace-menu"), ["prefs", "signout"]);
+    assert_eq!(
+        menu_rows(&rt, "workspace-menu"),
+        ["prefs", "shortcuts", "signout"]
+    );
     press(&mut rt, Key::Escape, Mods::NONE);
     frames(&mut rt, 30);
     // A session Slack ended: "Sign in again" leads both.
@@ -324,7 +327,7 @@ fn each_menu_has_its_items() {
     frames(&mut rt, 30);
     assert_eq!(
         menu_rows(&rt, "workspace-menu"),
-        ["signin", "prefs", "signout"]
+        ["signin", "prefs", "shortcuts", "signout"]
     );
     press(&mut rt, Key::Escape, Mods::NONE);
     frames(&mut rt, 30);

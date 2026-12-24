@@ -59,3 +59,8 @@ pub fn pictures_folded(rt: &mut Runtime<State>) {
     close(rt);
     design_images(rt);
 }
+
+/// The list of shortcuts over the conversation.
+pub fn shortcut_list(rt: &mut Runtime<State>) {
+    cmd(rt, '/');
+}

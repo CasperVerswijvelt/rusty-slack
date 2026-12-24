@@ -104,7 +104,7 @@ pub(super) fn control(
         return if c.press.is_some() || ctl.busy {
             b
         } else {
-            tip(b, NOT_YET, "")
+            tip(b, NOT_YET, Vec::new())
         };
     }
     if let Some(ControlPress { id, rev, button }) = c.press {

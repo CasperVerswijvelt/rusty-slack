@@ -337,7 +337,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .radius(RAIL_TILE_RADIUS)
         .child(tile);
     let button = clickable(
-        tooltip::tip(button, name, ""),
+        tooltip::tip(button, name, Vec::new()),
         t.hover_rail,
         Some(|s: &mut State| s.toggle_profile_menu()),
     );

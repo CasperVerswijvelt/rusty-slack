@@ -1,6 +1,7 @@
 //! The UI state: types, construction and launch.
 
 use super::edit_flow::Return;
+use super::shortcuts;
 use super::workspace_menu::WhichMenu;
 use super::*;
 
@@ -329,6 +330,8 @@ pub struct State {
     pub(super) demo: bool,
     /// The rail menu that is open: the active tile's or your avatar's.
     pub(super) rail_menu: Option<WhichMenu>,
+    /// The list of shortcuts, while open.
+    pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
     pub(super) recent_open: bool,
     /// The team the sign-out confirm asks about.
@@ -546,6 +549,7 @@ impl State {
             image_cache,
             demo: false,
             rail_menu: None,
+            shortcut_list: None,
             recent_open: false,
             confirm_sign_out: None,
             hold: Default::default(),

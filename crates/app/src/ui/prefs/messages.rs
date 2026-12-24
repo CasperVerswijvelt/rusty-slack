@@ -8,14 +8,15 @@ use super::{
 };
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
+use slack_core::shortcuts::{self, Action, BoxAction, Platform};
 use slack_core::{Command, EnterKey, HourClock, NameForm, Settings};
+use std::sync::LazyLock;
 
 /// The newline choice, naming the send chord as this platform does.
-const NEW_LINE_LABEL: &str = if cfg!(target_os = "macos") {
-    "Start a new line (use \u{2318}\u{21b5} to send)"
-} else {
-    "Start a new line (use Ctrl+Enter to send)"
-};
+static NEW_LINE_LABEL: LazyLock<String> = LazyLock::new(|| {
+    let send = shortcuts::label(Platform::here(), Action::Box(BoxAction::Send));
+    format!("Start a new line (use {send} to send)")
+});
 
 pub(super) const SECTION: Section = Section {
     label: "Messages",
@@ -73,9 +74,17 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         ))
         .child(enter(
             "prefs-enter-newline",
-            NEW_LINE_LABEL,
+            NEW_LINE_LABEL.as_str(),
             EnterKey::NewLine,
         ));
+    let emoticons = s.settings.emoticons;
+    let typed = switch_row(
+        "prefs-emoticons",
+        "Convert typed emoticons to emoji",
+        emoticons,
+        move |s: &mut State| s.change_settings(|set| set.emoticons = !emoticons),
+        t,
+    );
     let pictures = section("Pictures", t)
         .child(switch_row(
             "prefs-show-media",
@@ -92,5 +101,6 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(names)
         .child(time)
         .child(keys)
+        .child(typed)
         .child(pictures)
 }

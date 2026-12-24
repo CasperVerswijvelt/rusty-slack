@@ -327,6 +327,7 @@ impl State {
     /// pane stays until core has the conversation.
     pub(super) fn new_message_send(&mut self, _tx: &mut Tx) {
         let files = self.files_gate(NEW_MESSAGE_KEY);
+        let emoticons = self.settings.emoticons;
         let Some(n) = &mut self.new_msg else {
             return;
         };
@@ -334,7 +335,7 @@ impl State {
             return;
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
-        let doc = richtext_edit::doc_from_edit(&n.text);
+        let doc = super::emoticons::sent(emoticons, richtext_edit::doc_from_edit(&n.text));
         // As the Send button: without files it takes text.
         if files.is_none() && doc.is_empty() {
             return;

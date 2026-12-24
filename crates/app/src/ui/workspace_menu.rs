@@ -1,5 +1,5 @@
 //! The rail's two menus, one surface and one set of items. The workspace menu sits beside the
-//! active tile: name and address, Preferences, "Sign out of <name>". The profile menu sits beside
+//! active tile: name and address, Preferences, "Keyboard shortcuts", "Sign out of <name>". The profile menu sits beside
 //! your avatar: your status, presence and pause, your profile, Preferences and sign-out. Both
 //! start with "Sign in again" while Slack has ended the session. They appear at once and fade out
 //! over `Motion::SHORT`.
@@ -27,7 +27,7 @@ pub(super) enum WhichMenu {
     Profile,
 }
 
-type Action = fn(&mut State, &mut Tx);
+pub(super) type Press = fn(&mut State, &mut Tx);
 
 fn close(s: &mut State) {
     s.rail_menu = None;
@@ -81,12 +81,12 @@ fn label(label: String, font: TextStyle, color: Color) -> El {
 }
 
 /// A row of either menu, pressed by a click, Space or Return.
-fn pressable(row: El, action: Option<Action>, t: &Theme) -> El {
+pub(super) fn pressable(row: El, action: Option<Press>, t: &Theme) -> El {
     clickable(row.press_on_return(), t.hover_pane, action)
 }
 
 /// A row of either menu, without its content.
-fn line(key: &str) -> El {
+pub(super) fn menu_row(key: &str) -> El {
     row()
         .key(key.to_string())
         .w_full()
@@ -95,9 +95,9 @@ fn line(key: &str) -> El {
         .center_y()
 }
 
-fn item(key: &str, words: String, color: Color, action: Option<Action>, t: &Theme) -> El {
+fn item(key: &str, words: String, color: Color, action: Option<Press>, t: &Theme) -> El {
     let font = TextStyle::new(SIDEBAR_FONT, 400.0);
-    let row = line(key)
+    let row = menu_row(key)
         .role("menuitem")
         .radius(MENU_ITEM_RADIUS)
         .child(label(words, font, color));
@@ -107,7 +107,7 @@ fn item(key: &str, words: String, color: Color, action: Option<Action>, t: &Them
 /// "Sign in again", while Slack has ended the session.
 fn sign_in_item(s: &State, key: &str, t: &Theme) -> Option<El> {
     s.view_state().status.session_ended().then(|| {
-        let add = s.can_add_workspace().then_some(sign_in_again as Action);
+        let add = s.can_add_workspace().then_some(sign_in_again as Press);
         item(key, "Sign in again".into(), t.text_strong, add, t)
     })
 }
@@ -130,7 +130,7 @@ fn status_items(s: &State, t: &Theme) -> Vec<El> {
         let words = "Set a status".into();
         return vec![item(key, words, t.text_strong, Some(set_status), t)];
     };
-    let current = line(key)
+    let current = menu_row(key)
         .role("menuitem")
         .gap(z(6.0))
         .radius(MENU_ITEM_RADIUS)
@@ -222,7 +222,7 @@ fn pause_items(s: &State, t: &Theme) -> Vec<El> {
     };
     let font = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);
     vec![
-        line("profile-menu-paused").child(label(until.clone(), font, t.text_secondary)),
+        menu_row("profile-menu-paused").child(label(until.clone(), font, t.text_secondary)),
         item(
             "profile-menu-resume",
             "Resume notifications".into(),
@@ -271,6 +271,7 @@ fn workspace_rows(s: &State, t: &Theme) -> Vec<El> {
     let mut rows = vec![head];
     rows.extend(sign_in_item(s, "workspace-menu-signin", t));
     rows.push(prefs_item("workspace-menu-prefs", t));
+    rows.push(super::shortcuts::menu_item(t));
     rows.push(sign_out_item(s, "workspace-menu-signout", t));
     rows
 }
@@ -296,7 +297,7 @@ fn profile_rows(s: &State, t: &Theme) -> Vec<El> {
     ));
     rows.extend(pause_items(s, t));
     rows.push(menu::separator(t).key("profile-menu-separator-1"));
-    let open = v.self_id.is_some().then_some(own_profile as Action);
+    let open = v.self_id.is_some().then_some(own_profile as Press);
     let words = "Profile".into();
     rows.push(item("profile-menu-profile", words, t.text_strong, open, t));
     rows.push(prefs_item("profile-menu-prefs", t));

@@ -59,7 +59,7 @@ pub(crate) fn group(
     if control.busy {
         group
     } else {
-        tip(group, NOT_YET, "")
+        tip(group, NOT_YET, Vec::new())
     }
 }
 
