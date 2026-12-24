@@ -571,8 +571,16 @@ impl SearchState {
 
     /// Before the failed first page of `tab` is asked again: the pins become `named`
     /// ([`still_named`]), so the rest is looked for again, unless Messages or Files has a page
-    /// asked with the old ones.
+    /// asked with the old ones. A person who lost their name is never kept: those tabs start
+    /// over instead.
     fn before_retry(&mut self, tab: SearchTab, named: Pins) {
+        let mut pinned = self.pins.iter().filter(|(_, id)| id.is_some());
+        if pinned.any(|(name, _)| !named.contains_key(name)) {
+            self.messages = Tab::default();
+            self.files = Tab::default();
+            self.pins = named;
+            return;
+        }
         let asked = |t, s: &TabState| t != tab && (s.page > 0 || s.status == SearchStatus::Loading);
         if !asked(SearchTab::Messages, &self.messages.state)
             && !asked(SearchTab::Files, &self.files.state)

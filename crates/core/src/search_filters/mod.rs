@@ -213,10 +213,15 @@ impl<'a> Known<'a> {
         (form && known()).then(|| text.to_string())
     }
 
-    /// The only cached user with that handle, else with that display or real name.
+    /// The only cached user with that handle, else with that display or real name. A loaded
+    /// record is newer than the cached list, so it names them.
     fn cached_named(&self, name: &str) -> Option<String> {
         let only = |named: &dyn Fn(&UserRecord) -> bool| {
-            let mut found = self.cached.iter().filter(|u| named(u));
+            let now = self
+                .cached
+                .iter()
+                .map(|u| self.users.get(&u.id).unwrap_or(u));
+            let mut found = now.filter(|u| named(u));
             let first = found.next()?;
             found.next().is_none().then(|| first.id.clone())
         };
