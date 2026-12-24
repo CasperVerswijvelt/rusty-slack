@@ -1,6 +1,6 @@
 # Slack themes
 
-Source of the colour data in `crates/core/src/theme.rs` (ruling 13). Values are sRGB hex, `#rrggbb`, or `#rrggbbaa` for an overlay (alpha last). One `Palette` per theme; the app (`ui/theme.rs`, `Theme::themed`) puts it over the Aubergine tokens of `slack-ui.md`.
+Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sRGB hex, `#rrggbb`, or `#rrggbbaa` for an overlay (alpha last). One `Palette` per theme; the app (`ui/theme.rs`, `Theme::themed`) puts it over the Aubergine tokens of `slack-ui.md`.
 
 ## What each value feeds
 

@@ -1,0 +1,125 @@
+//! Theme strings, as Slack's users copy and paste them (`docs/reference/slack-themes.md`).
+
+use std::fmt;
+
+use crate::settings::Rgb;
+
+/// The colours of a theme string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedTheme {
+    /// Navigation, selected, presence, badge.
+    pub colors: [Rgb; 4],
+    /// Written as the old eight or ten colours.
+    pub old_form: bool,
+}
+
+impl SharedTheme {
+    /// Four colours as they are. Of the old eight or ten: column background, active item,
+    /// active presence and mention badge.
+    fn of(colors: &[Rgb]) -> Option<Self> {
+        let (colors, old_form) = match *colors {
+            [a, b, c, d] => ([a, b, c, d], false),
+            [a, _, b, _, _, _, c, d] | [a, _, b, _, _, _, c, d, _, _] => ([a, b, c, d], true),
+            _ => return None,
+        };
+        Some(SharedTheme { colors, old_form })
+    }
+}
+
+/// Why a pasted string is no theme. Displays as the message the user reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemeStringError {
+    Empty,
+    /// The start of the piece that is no colour.
+    BadColor(String),
+    WrongCount(usize),
+}
+
+/// How much of a bad piece the message quotes.
+const QUOTED: usize = 20;
+
+impl fmt::Display for ThemeStringError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Empty => write!(f, "Paste a theme first."),
+            Self::BadColor(piece) => write!(
+                f,
+                "\"{piece}\" is not a color. Use six digits, like #611F69."
+            ),
+            Self::WrongCount(n) => write!(
+                f,
+                "A theme has 4 colors (or 8 in the old form), this has {n}."
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ThemeStringError {}
+
+/// `#611F69,#1164A3,#007A5A,#E01E5A`.
+pub fn theme_string(colors: [Rgb; 4]) -> String {
+    colors.map(|c| c.to_hex().to_uppercase()).join(",")
+}
+
+/// Colours separated by commas or white space, each with or without `#`.
+pub fn parse_theme(text: &str) -> Result<SharedTheme, ThemeStringError> {
+    let colors = text
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| {
+            Rgb::from_hex(piece)
+                .ok_or_else(|| ThemeStringError::BadColor(piece.chars().take(QUOTED).collect()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if colors.is_empty() {
+        return Err(ThemeStringError::Empty);
+    }
+    SharedTheme::of(&colors).ok_or(ThemeStringError::WrongCount(colors.len()))
+}
+
+/// The `#rrggbb` at byte `at`, and the byte after it.
+fn color_at(text: &str, at: usize) -> Option<(Rgb, usize)> {
+    let piece = text.get(at..at + 7)?;
+    if !piece.starts_with('#') {
+        return None;
+    }
+    Some((Rgb::from_hex(piece)?, at + 7))
+}
+
+/// The colour after a comma, with optional spaces around it, from byte `at`.
+fn next_color(text: &str, at: usize) -> Option<(Rgb, usize)> {
+    let rest = text[at..].trim_start_matches(' ').strip_prefix(',')?;
+    color_at(text, text.len() - rest.trim_start_matches(' ').len())
+}
+
+/// The first theme written in a message: a whole list of `#` colours separated by commas, not
+/// glued to a letter, digit or further colour.
+pub fn theme_in_text(text: &str) -> Option<SharedTheme> {
+    let mut done = 0;
+    for (start, _) in text.match_indices('#') {
+        // A list is read once, so the end of a longer one is no theme of its own.
+        if start < done {
+            continue;
+        }
+        let Some((first, mut end)) = color_at(text, start) else {
+            continue;
+        };
+        let mut colors = vec![first];
+        while let Some((c, after)) = next_color(text, end) {
+            colors.push(c);
+            end = after;
+        }
+        done = end;
+        let glued = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        if glued(text[..start].chars().next_back())
+            || glued(text[end..].chars().next())
+            || color_at(text, end).is_some()
+        {
+            continue;
+        }
+        if let Some(theme) = SharedTheme::of(&colors) {
+            return Some(theme);
+        }
+    }
+    None
+}

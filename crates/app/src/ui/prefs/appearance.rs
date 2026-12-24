@@ -9,7 +9,8 @@ use rune::{
     row, text, text_input,
 };
 use slack_core::{
-    Appearance, CUSTOM_SWATCHES, PRESETS, Palette, Rgb, Settings, ThemeId, effective_theme, palette,
+    Appearance, CUSTOM_SWATCHES, CustomTheme, PRESETS, Palette, Rgb, Settings, ThemeId,
+    effective_theme, palette,
 };
 
 pub(super) const SECTION: Section = Section {
@@ -237,8 +238,12 @@ fn ring(on: bool, t: &Theme) -> Color {
 
 /// One theme: a preview and its name.
 fn tile(s: &State, t: &Theme, dark: bool, id: ThemeId) -> El {
-    let p = palette(id, s.settings.custom_sidebar);
-    let on = effective_theme(s.settings.theme, s.settings.custom_sidebar) == id;
+    let custom = s
+        .settings
+        .custom_sidebar
+        .map(CustomTheme::from_sidebar_color);
+    let p = palette(id, custom.as_ref());
+    let on = effective_theme(s.settings.theme, custom.as_ref()) == id;
     let body = col()
         .key(format!("theme-{}", format!("{id:?}").to_lowercase()))
         .role("button")
