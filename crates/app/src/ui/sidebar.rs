@@ -262,12 +262,12 @@ fn count_badge(count: u32, t: &Theme) -> El {
         .min_w(BADGE_H)
         .px(z(5.0))
         .radius(BADGE_H / 2.0)
-        .fill(t.danger)
+        .fill(t.count_bg)
         .center()
         .child(
             text(badge_text(count))
                 .font(TextStyle::new(z(10.0), 700.0))
-                .color(t.sidebar_selected_text),
+                .color(t.count_text),
         )
 }
 
@@ -495,7 +495,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         ChannelKind::Im | ChannelKind::Mpim => {
             let label = r.tile_label();
             let colors = if selected {
-                (t.sidebar_selected_text, t.rail_selected_tile)
+                (t.sidebar_selected_text, t.selected_tile)
             } else {
                 (t.badge_text, t.badge_bg)
             };
@@ -514,6 +514,7 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
                 t.sidebar_bg
             };
             let d = avatar::Dot {
+                place: avatar::Place::Nav,
                 size: PRESENCE_DOT,
                 ring: 0.0,
                 ring_color: behind,

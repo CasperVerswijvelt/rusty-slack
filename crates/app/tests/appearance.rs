@@ -4,7 +4,7 @@ mod support;
 use rune::{Color, Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::Theme};
 use slack_auth::{SessionStore, StoredSession};
-use slack_core::{Appearance, Settings, ThemeChoice, ThemeId, palette};
+use slack_core::{Appearance, CustomTheme, Rgb, Settings, ThemeChoice, ThemeId, palette};
 use support::{demo_state, press, settle};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -154,6 +154,46 @@ fn workspace_switch_changes_theme() {
     press(&mut rt, Key::Command('1'), Mods::CMD);
     settle(&mut rt);
     assert_eq!(frame(&mut rt), frame_of(ThemeId::Aubergine));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A picked light selected colour: the row is filled with it and its text turns dark.
+#[test]
+fn light_selected_colour_keeps_the_row_readable() {
+    let dir = temp_dir("selected");
+    let picked = Rgb(0xf2, 0xc7, 0x44);
+    let custom = CustomTheme {
+        selected: Some(picked),
+        ..CustomTheme::from_preset(ThemeId::Aubergine)
+    };
+    let saved = Settings {
+        shared_theme: ThemeChoice {
+            theme: ThemeId::Custom,
+            custom: Some(custom),
+            previous: None,
+        },
+        ..Settings::default()
+    };
+    saved.save(&dir).unwrap();
+    for dark in [false, true] {
+        let mut state = demo_state();
+        state.load_settings(&dir);
+        let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(dark, 1.0));
+        rt.frame(0.0);
+        settle(&mut rt);
+        let row = rt.state.view_state().selected.clone().expect("a channel");
+        let (_, rgba) = pixels(&mut rt, &row);
+        let fill = rgba
+            .chunks(4)
+            .filter(|p| p[..3] == [picked.0, picked.1, picked.2]);
+        assert!(fill.count() > rgba.len() / 8, "fill, dark={dark}");
+        let ink = rgba.chunks(4).filter(|p| p[..3] == [0x1d, 0x1c, 0x1d]);
+        assert!(ink.count() > 10, "dark text, dark={dark}");
+        assert!(
+            !rgba.chunks(4).any(|p| p[..3] == [255, 255, 255]),
+            "white, dark={dark}"
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

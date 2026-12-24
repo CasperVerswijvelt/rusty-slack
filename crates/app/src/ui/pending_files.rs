@@ -566,7 +566,7 @@ fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
                 .child(
                     text(label)
                         .font(TextStyle::new(BODY_FONT, 700.0))
-                        .color(t.sidebar_selected_text),
+                        .color(t.on_accent),
                 ),
         )
 }

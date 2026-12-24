@@ -112,7 +112,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
             id,
             text(label)
                 .font(TextStyle::new(z(13.0), 600.0))
-                .color(t.sidebar_selected_text),
+                .color(t.on_accent),
         ));
     let action = (!running).then_some(|s: &mut State| s.sign_in());
     button = clickable(button, t.hover_accent, action);

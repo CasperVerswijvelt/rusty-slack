@@ -668,6 +668,7 @@ pub(super) fn item_glyph(s: &State, t: &Theme, item: &JumpItem, ink: Color, ring
                 (t.badge_text, t.badge_bg),
             );
             let d = avatar::Dot {
+                place: avatar::Place::Pane,
                 size: PRESENCE_DOT_LARGE,
                 ring: 0.0,
                 ring_color: ring,

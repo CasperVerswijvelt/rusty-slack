@@ -174,6 +174,7 @@ fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
         (t.badge_text, t.badge_bg),
     );
     let dot = avatar::Dot {
+        place: avatar::Place::Pane,
         size: DOT,
         ring: 2.0,
         ring_color: t.pane_bg,
