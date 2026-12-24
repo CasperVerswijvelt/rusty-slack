@@ -5,7 +5,9 @@ mod support;
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::{ChannelKind, Command, Level, TempMuteFor, channel_url};
-use support::{count, demo_runtime_keys, has_key, has_text, hover, info, settle, wait};
+use support::{
+    count, demo_runtime_keys, has_key, has_text, hover, info, settle, wait, wait_synced,
+};
 
 /// Public, read, not open.
 const DESIGN: &str = "CDEMODSN";
@@ -16,7 +18,7 @@ const GROUP: &str = "GDEMO1";
 
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
-    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    wait_synced(&mut rt);
     assert_ne!(rt.state.view_state().selected.as_deref(), Some(DESIGN));
     rt
 }
