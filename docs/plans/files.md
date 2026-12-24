@@ -80,3 +80,29 @@ Tests: name rule; unknown type asks again once; failure at each step keeps text;
 ### Landing 2: review, fix wave, land, plan dropped, cleanup
 
 ## Log
+Plan review (0b1a0c7): buildable. Its corrections below win over the text above.
+
+### Corrections
+- P1 The message list stays mounted under the tab with `hidden(true)` as `thread_full` does (`ui/window.rs`); `conversation_visible()` is false while the tab shows, so nothing is reported read or `ViewedLatest`. Esc mark read too.
+- P2 A viewer opened from a list has no message: Download goes by file id through a lookup that knows Files, the open search and the channel tab; on close the focus returns to the row; it opens with a fade, no flight.
+- P3 `in:` is written by `search_ui::prefill_of`; empty (group DMs) means no links query at all: files only, with the line "Links are not listed for group messages". Matches of another `channel_id` are dropped. Strip the highlight markers with `search::highlight` before parsing.
+- P4 PDF files get their own pinned slot in the disk cache next to the clip one.
+- P5 `files.info` is new everywhere (slack-api, source trait, client, session, demo, fakes).
+- Link title: the `<url|label>` label, else the URL without its scheme. No unfurl title.
+- Merge: sort by `created` or message time on every page; horizon is the oldest seen of a source with more pages. Search pages are 20, file pages 50.
+- `file_deleted` is parsed new (gateway `events.rs`, core `realtime.rs`). `file_shared` without a channel is ignored. A live change reloads page 1 once, coalesced.
+- Tab state: per workspace, back to Messages on a conversation change, on clicking the open conversation, on Cmd+J and on a jump; not in the history; kept under a view or search opened over it. While it shows: Cmd+O and file drop off, message box and join bar hidden, message keys and react key do nothing.
+- External files (Google Docs, posts): open in the browser, Download disabled.
+- Search result rows keep today's look and click; new actions come by a parameter.
+- A finished download: Open and Show in Finder in the row menu, status text stays.
+- Share: `forward.rs` gets a subject enum (message or link) and `Command::ShareLink { to, url, note }` through `chat.postMessage`.
+- Text search in Files waits the existing search delay; Return runs it at once.
+- Large text: wheel scrolls, a press on text does not close, copy works over rows. `preview` is plain text.
+- PDF: natural size is the drawn pixels, zoom up to 100% of them, no rotate, Left and Right change the page.
+- Snippet: own `ui/snippet_modal.rs`; own method `get_snippet_upload_url` (the old one unchanged); unknown outcome follows `Doubt` in `sync/recording.rs`; from a rich box only the plain text; attached files stay in the box; the key does nothing in the edit box; text kept in memory per message box; 1 MB is 1,048,576 bytes.
+- New app state in its own structs; new scenes and tests in new files; nothing but a call added to `intake.rs`, `composer.rs`, `scenes/shell.rs`.
+
+### Order
+T0 moves only: demo files to `demo/slack/files.rs`; a nested `FilesCommand` in its own file; `view/files.rs` out of `view.rs`; `header_tabs.rs` out of `channel_header.rs`; banners out of `messages.rs`; `viewer.rs` to `viewer/{mod,controls}.rs`.
+Track A (this worktree): T1a, T1b, T2a, T2b, T3a, T3b, T4, landing 1.
+Track B (branch and worktree `files-2`, from T0): T6, T9a, T5, T7a; then main merged in after landing 1, and T7b, T7c, T8, T9b, landing 2.
