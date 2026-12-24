@@ -1,7 +1,7 @@
 //! Changing the open search from its own page: the query a chip edited, or the order. None of
 //! it is kept among the recent searches.
 
-use super::{Load, SearchState, Tab, run, start};
+use super::{Load, SearchState, Tab, run, start, still_named};
 use crate::model::Model;
 use crate::search_tabs::{SearchStatus, SearchTab};
 use crate::source::SlackSource;
@@ -20,17 +20,18 @@ pub(crate) fn refine<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String,
 /// loads when it starts over. A blank query leaves a blank search that asks nothing.
 pub(super) fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load> {
     let query = if query.trim().is_empty() { "" } else { query };
+    let named = still_named(m);
     let s = m.search.as_mut()?;
     let tab = s.tab;
     if s.query != query {
         let mut next = SearchState::after(Some(s), query, tab);
         next.sort = sort;
-        next.pins = s.resolved_pins();
+        next.pins = named;
         m.search = Some(next);
         m.search_closed = None;
     } else if s.sort != sort {
         s.sort = sort;
-        s.pins = s.resolved_pins();
+        s.pins = named;
         // Their requests are dropped: no later one has their number.
         s.messages = Tab::default();
         s.files = Tab::default();
