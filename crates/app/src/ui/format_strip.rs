@@ -345,6 +345,8 @@ impl State {
     pub(super) fn toggle_strip(&mut self, pane: Pane, field: &Field, tx: &mut Tx) {
         self.strip_hidden = !self.strip_hidden;
         self.fold_turns(FOLD, tx);
+        // What has no `frame_motion` of its own, the rows above among it, moves with the box.
+        tx.motion_curve(Motion::size(Motion::MEDIUM));
         self.focus_field(pane, field);
     }
 }

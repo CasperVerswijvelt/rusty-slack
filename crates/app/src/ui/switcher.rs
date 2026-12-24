@@ -58,14 +58,16 @@ pub(super) fn caret(size: f32, shut: bool) -> El {
 }
 
 /// A deliberate instant swap: the new content, and everything in it, shows whole the frame the id
-/// changes, and the old content is gone at once. Later changes inside it animate as usual.
+/// changes, and the old content is gone at once. Later changes inside it animate as usual. The
+/// returned element is new with the id too, so a `frame_motion` on it does not ease from the old
+/// content's size.
 pub(super) fn instant(id: impl Into<String>, content: El) -> El {
-    col().child(
-        content
-            .key(id.into())
-            .transition(Transition::none())
-            .mount_whole(),
-    )
+    let id = id.into();
+    // Without a transition of its own the leaving element would let what is inside it fade.
+    let outer = col()
+        .key(format!("{id}-swap"))
+        .transition(Transition::none());
+    outer.child(content.key(id).transition(Transition::none()).mount_whole())
 }
 
 /// A menu, tooltip or modal layer: it shows at once and fades out over `Motion::SHORT`.

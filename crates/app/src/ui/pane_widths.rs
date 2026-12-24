@@ -36,6 +36,17 @@ impl State {
         slack_core::pane_widths(self.card_w, sidebar, self.sidebar.is_open(), thread)
     }
 
+    /// What the split view keeps for its message column (`SplitView::main_min_width`). A list the
+    /// rail selected (DMs, Activity, Later) is the sidebar: it gives up room to the message area
+    /// last, so choosing it always shows it.
+    pub(super) fn split_main_min(&self) -> f32 {
+        if self.side_kind().is_some() {
+            theme::MAIN_MIN_W * 0.75
+        } else {
+            theme::MAIN_MIN_W
+        }
+    }
+
     /// Gives each pane the width it has in this window, unless the user is moving it. True when
     /// one changed.
     pub(super) fn fit_panes(&mut self) -> bool {
@@ -55,7 +66,7 @@ impl State {
     /// The sidebar's edge moved by a user resize.
     pub(super) fn sidebar_width_changed(&mut self) {
         self.pane_moved[SIDEBAR] = true;
-        self.save_widths();
+        self.save_widths(false);
     }
 
     /// The edge of the thread pane moved by a user resize. A drag within `THREAD_SNAP` of the
@@ -66,13 +77,15 @@ impl State {
             self.thread_pane.set_width(default);
         }
         self.pane_moved[THREAD] = true;
-        self.save_widths();
+        // A key or a double click, which the split may have cut short.
+        self.save_widths(!self.thread_pane.is_resizing());
     }
 
     /// Saves what the user resized and has let go of: at once for a key or a double click, at the
     /// release for a drag. A width back where it was is not a change; the default saves none.
-    /// True when a resize ended.
-    pub(super) fn save_widths(&mut self) -> bool {
+    /// `at_once` for a change no drag made. True when a resize ended.
+    pub(super) fn save_widths(&mut self, at_once: bool) -> bool {
+        let split = at_once.then_some((self.card_w, self.split_main_min()));
         let targets = self.pane_targets();
         let mut picks = [None; 2];
         let mut ended = false;
@@ -86,7 +99,7 @@ impl State {
             ended = true;
             let w = pane.width();
             if w != targets[i].round() {
-                picks[i] = Some((w != pane.default_width()).then_some(w as u32));
+                picks[i] = Some(slack_core::saved_width(w, pane.default_width(), split));
             }
         }
         if picks != [None; 2] {

@@ -645,12 +645,13 @@ fn started(fake: &FakeCamera, name: &str) -> (Box<dyn CameraCapture>, PathBuf, A
     let _ = std::fs::remove_file(&path);
     let frames = Arc::new(AtomicUsize::new(0));
     let count = frames.clone();
-    let sink = move |frame| {
-        let Frame::Bgra { w, h, data } = frame else {
-            panic!("not a drawn frame");
-        };
-        assert_eq!(data.len(), (w * h * 4) as usize);
-        count.fetch_add(1, Ordering::Relaxed);
+    let sink = move |frame| match frame {
+        Frame::Bgra { w, h, data } => {
+            assert_eq!(data.len(), (w * h * 4) as usize);
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+        #[cfg(target_os = "macos")]
+        Frame::Pixels(_) => panic!("not a drawn frame"),
     };
     let camera = FakeDevices::default().with_camera(fake.clone()).camera();
     camera.start(&path, Limits::new(300.0), Box::new(sink));

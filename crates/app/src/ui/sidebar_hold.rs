@@ -2,7 +2,7 @@
 //! longer the open one) stays drawn while the pointer is over the sidebar (its header too) or a
 //! menu opened from it is open, and folds away once neither is so. Changing a section's filter or collapse,
 //! or hide muted, applies at once. A row whose conversation leaves the list (closed, left) stays
-//! until it has folded away.
+//! until it has folded away, and so does a built-in section that left with it.
 
 use super::{
     State, channel_browser::ADD_CHANNELS_KEY, folds::row_fold, row_hold, sidebar::MANAGE_MENU,
@@ -19,6 +19,19 @@ pub(super) struct Hold {
     pub(super) rows: HashMap<String, String>,
     /// The rows that left the list and still fold away, the last to go last.
     pub(super) gone: Vec<Gone>,
+    /// The sections that left the view and still fold away, the last to go last.
+    pub(super) gone_sections: Vec<GoneSection>,
+}
+
+/// A section as last drawn, only the rows then in sight, and its place then.
+pub(super) struct GoneSection {
+    pub(super) at: usize,
+    pub(super) section: SidebarSection,
+}
+
+/// The fold of a whole section, apart from the fold of its rows.
+pub(super) fn section_fold(section: &str) -> String {
+    format!("section:{section}")
 }
 
 /// A row as last drawn, and its place in its section then.
@@ -90,8 +103,8 @@ impl State {
         self.hold.rows = rows;
     }
 
-    /// One conversation left the list or came into it: its row folds out or in. Several at once
-    /// (a sync) land at once. `held` is the hold before this view.
+    /// One conversation left the list or came into it: its row folds out or in, or the whole
+    /// section when it goes or comes with it. Several at once (a sync) land at once. `held` is the hold before this view.
     pub(super) fn fold_gone_or_new(
         &mut self,
         before: &ViewState,
@@ -100,32 +113,57 @@ impl State {
     ) {
         let after = self.view.clone();
         let (left, new) = (only_in(before, &after), only_in(&after, before));
-        let (section, row) = match (&left[..], &new[..]) {
+        let has = |v: &ViewState, id: &str| v.sections.iter().any(|s| s.id == id);
+        let fold = match (&left[..], &new[..]) {
+            (&[(section, _, _)], []) if !has(&after, section) => {
+                self.keep_section(before, held, section);
+                section_fold(section)
+            }
             (&[(section, at, row)], []) if !row.out_of_sight || held.contains_key(&row.id) => {
                 self.hold.gone.push(Gone {
                     section: section.into(),
                     at,
                     row: row.clone(),
                 });
-                (section, row)
+                row_fold(section, &row.id)
             }
-            ([], &[(section, _, row)]) if self.row_drawn(row) => (section, row),
+            ([], &[(section, _, _)]) if !has(before, section) => section_fold(section),
+            ([], &[(section, _, row)]) if self.row_drawn(row) => row_fold(section, &row.id),
             _ => return,
         };
-        self.fold_flips(&row_fold(section, &row.id), tx);
+        self.fold_flips(&fold, tx);
     }
 
-    /// Forgets the rows that have folded away or are in the list again.
-    pub(super) fn drop_gone(&mut self) {
-        if self.hold.gone.is_empty() {
+    /// Keeps section `id` of `before` as it was drawn, to fold away.
+    fn keep_section(&mut self, before: &ViewState, held: &HashMap<String, String>, id: &str) {
+        let Some(at) = before.sections.iter().position(|s| s.id == id) else {
             return;
+        };
+        let mut section = before.sections[at].clone();
+        section
+            .rows
+            .retain(|r| !r.out_of_sight || held.contains_key(&r.id));
+        for r in &mut section.rows {
+            r.out_of_sight = false;
         }
+        self.hold.gone_sections.push(GoneSection { at, section });
+    }
+
+    /// Forgets the rows and sections that have folded away or are in the view again.
+    pub(super) fn drop_gone(&mut self) {
+        let view = self.view.clone();
         let mut gone = std::mem::take(&mut self.hold.gone);
         gone.retain(|g| {
-            let mut rows = self.view.sections.iter().flat_map(|s| &s.rows);
+            let mut rows = view.sections.iter().flat_map(|s| &s.rows);
             self.fold_moving(&row_fold(&g.section, &g.row.id)) && !rows.any(|r| r.id == g.row.id)
         });
         self.hold.gone = gone;
+        let mut gone = std::mem::take(&mut self.hold.gone_sections);
+        gone.retain(|g| {
+            self.fold_moving(&section_fold(&g.section.id))
+                && !view.sections.iter().any(|s| s.id == g.section.id)
+        });
+        self.hold.gone_sections = gone;
     }
 
     /// The pointer entered or left the sidebar.
