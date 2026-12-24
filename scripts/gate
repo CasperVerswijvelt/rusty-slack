@@ -17,12 +17,26 @@ fast() {
   cargo clippy -p slack-auth --all-targets --features signin -- -D warnings
 }
 
+# Every failing test in one run, not just the first. cargo-nextest, when installed, runs the test
+# binaries side by side (.config/nextest.toml); cargo alone runs them one after another.
+run_tests() {
+  if ! cargo nextest --version >/dev/null 2>&1; then
+    cargo test --workspace --no-fail-fast
+    return
+  fi
+  local failed=""
+  cargo nextest run --workspace --no-fail-fast || failed=1
+  # nextest runs no doctests.
+  cargo test --workspace --doc --no-fail-fast || failed=1
+  # cargo test's exit code for a failed test or build.
+  [ -z "$failed" ] || exit 101
+}
+
 case "${1:-}" in
   fast) fast ;;
   full)
     fast
-    # Every failing test binary in one run, not just the first.
-    cargo test --workspace --no-fail-fast
+    run_tests
     if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then
       echo "demo snap smoke: skipped (RUSTY_SLACK_SKIP_SNAP=1)"
     else
@@ -40,15 +54,6 @@ case "${1:-}" in
       # Windows (Git Bash) runs the .exe and may have only `python`.
       exe=""
       case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=".exe" ;; esac
-      for theme in light dark; do
-        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/demo-$theme.png" --theme "$theme" --settle
-        # The header: a channel with a topic, the starred default channel, a DM.
-        RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-channel-$theme.png" --theme "$theme" --settle
-        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-starred-$theme.png" --theme "$theme" --settle
-        RUSTY_SLACK_DEMO_OPEN=DDEMO2 RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-dm-$theme.png" --theme "$theme" --settle
-        # The same channel in a narrow window: the topic must end before the controls.
-        RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-narrow-$theme.png" --theme "$theme" --settle --size 900x800
-      done
       # Message padding and the unfocused composer: a tall window on #design, scripted captures of
       # the last of 45 frames, 0.75 s in (`--start` would skip the script's events). `scripts/check-message-snap`
       # has the hover points.
@@ -62,11 +67,28 @@ case "${1:-}" in
       echo '[{"t":0.1,"type":"move","x":700,"y":900},{"t":0.3,"type":"move","x":705,"y":900}]' > "$snaps/hover.json"
       echo '[{"t":0.1,"type":"tap","x":900,"y":65},{"t":0.4,"type":"move","x":700,"y":1170},{"t":0.5,"type":"move","x":705,"y":1170}]' > "$snaps/last.json"
       echo '[]' > "$snaps/none.json"
-      for theme in light dark; do
-        scripted "$snaps/msg-hover-$theme.png" "$snaps/hover.json" "$theme"
-        scripted "$snaps/msg-last-$theme.png" "$snaps/last.json" "$theme"
-        scripted "$snaps/msg-focused-$theme.png" "$snaps/none.json" "$theme"
-      done
+      # One appearance's snaps, in turn. The two appearances run side by side.
+      shots() { # theme
+        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/demo-$1.png" --theme "$1" --settle
+        # The header: a channel with a topic, the starred default channel, a DM.
+        RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-channel-$1.png" --theme "$1" --settle
+        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-starred-$1.png" --theme "$1" --settle
+        RUSTY_SLACK_DEMO_OPEN=DDEMO2 RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-dm-$1.png" --theme "$1" --settle
+        # The same channel in a narrow window: the topic must end before the controls.
+        RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-narrow-$1.png" --theme "$1" --settle --size 900x800
+        scripted "$snaps/msg-hover-$1.png" "$snaps/hover.json" "$1"
+        scripted "$snaps/msg-last-$1.png" "$snaps/last.json" "$1"
+        scripted "$snaps/msg-focused-$1.png" "$snaps/none.json" "$1"
+      }
+      shots light &
+      light=$!
+      shots dark &
+      dark=$!
+      # Both end before a failure does, so neither writes on after the gate is gone.
+      snap_status=0
+      wait "$light" || snap_status=$?
+      wait "$dark" || snap_status=$?
+      [ "$snap_status" = 0 ] || exit "$snap_status"
       # Windows (Git Bash) often has `python` but no `python3`.
       py="$(command -v python3 || command -v python || true)"
       if [ -z "$py" ]; then

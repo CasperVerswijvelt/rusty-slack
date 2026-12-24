@@ -1,0 +1,32 @@
+# Used by `scripts/gate full` when cargo-nextest is installed (CI installs a pinned release).
+# Test binaries run side by side, one process per test.
+
+[profile.default]
+fail-fast = false
+# Names the tests that run long, without stopping them.
+slow-timeout = "60s"
+# Repeats the failures at the end, under all the passes.
+final-status-level = "slow"
+
+# Tests with an upper bound on wall-clock time run one at a time.
+[test-groups]
+wall-clock = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = """
+(package(slack-core) & binary(sync) & (
+  test(cached_state_shows_before_session_loads)
+  | test(keychain_read_failure_is_an_error_not_sign_in)
+  | test(flush_while_core_thread_blocked_writes_draft)
+  | test(draft_saved_while_keychain_unreadable)))
+| (package(slack-core) & binary(core) & test(/mrkdwn_unmatched_.*linear/))
+| (package(slack-api) & (
+  test(a_rate_limited_action_is_sent_once)
+  | test(a_rate_limited_submit_or_close_is_sent_once)
+  | test(rate_limited_beyond_the_cap_fails_without_a_retry)
+  | test(rate_limited_retries_once_after_retry_after)))
+| (package(rusty-slack) & (
+  test(quit_waits_for_the_video_with_a_deadline)
+  | test(settle_waits_for_delayed_channel_facts)))
+"""
+test-group = "wall-clock"
