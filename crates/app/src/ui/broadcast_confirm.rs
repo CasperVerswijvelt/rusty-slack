@@ -4,11 +4,12 @@
 
 use super::{
     Pane, State,
+    absent_confirm::Answered,
     modal::{self, Kind},
     pane_info,
     theme::*,
 };
-use rune::{El, TextStyle, Tx, text};
+use rune::{El, Tx};
 use slack_core::{Broadcast, Doc, Sending};
 
 /// Key of the Send button: focused on open, so Enter confirms.
@@ -24,8 +25,7 @@ pub(super) struct PendingSend {
 }
 
 impl State {
-    /// Whether `doc` waits for the confirm, which then opens. False for the send that the
-    /// confirm itself starts.
+    /// Whether `doc` waits for the confirm, which then opens.
     pub(super) fn ask_broadcast(
         &mut self,
         pane: Pane,
@@ -34,9 +34,6 @@ impl State {
         doc: &Doc,
         how: Sending,
     ) -> bool {
-        if self.broadcast_ok.take().as_ref() == Some(doc) {
-            return false;
-        }
         let Some(mention) = self.view.broadcast_ask(channel, doc, how) else {
             return false;
         };
@@ -56,12 +53,19 @@ impl State {
         let Some(p) = self.confirm_broadcast.take() else {
             return;
         };
-        self.broadcast_ok = Some(p.doc);
         if pane_info(&self.view, p.pane).is_some_and(|i| i.id == p.composer) {
+            self.answered = Some(Answered {
+                composer: p.composer,
+                doc: p.doc,
+                absent: false,
+            });
             self.submit(p.pane, tx);
-            self.focus_composer(p.pane);
+            self.answered = None;
+            // The next question may be open now: it keeps the focus.
+            if self.confirm_absent.is_none() {
+                self.focus_composer(p.pane);
+            }
         }
-        self.broadcast_ok = None;
     }
 
     /// "Edit message" and Esc: the focus goes back to the box, as it was.
@@ -76,12 +80,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let p = s.confirm_broadcast.as_ref()?;
     // Asked again each draw: the member count may arrive while the dialog is open.
     let ask = s.view.broadcast_words(&p.channel, p.mention);
-    let body = text(ask.body)
-        .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-        .color(t.text_strong)
-        .wrap()
-        .w_full()
-        .min_w(0.0);
+    let body = modal::body_line(ask.body, t.text_strong);
     let dialog = modal::dialog_with(
         modal::Dialog {
             prefix: "broadcast",

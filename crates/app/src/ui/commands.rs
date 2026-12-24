@@ -5,7 +5,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 23;
+const MODAL_KINDS: usize = 27;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -22,12 +22,16 @@ impl State {
             Command::ViewedLatest { .. }
                 | Command::ScrolledAway { .. }
                 | Command::UnreadSeen { .. }
+                | Command::CheckMembers { .. }
         );
         let draft = matches!(cmd, Command::SaveDraft { .. });
         let typing = matches!(cmd, Command::Typing { .. });
+        let seen = matches!(cmd, Command::ConversationSeen(_));
         if let Some(sent) = &mut self.sent {
             if typing {
                 self.sent_typing.push(cmd);
+            } else if seen {
+                self.sent_seen.push(cmd);
             } else if draft {
                 self.sent_drafts.push(cmd);
             } else if reads {
@@ -79,6 +83,7 @@ impl State {
                 key: id.to_string(),
                 text,
             });
+            self.check_members(id);
         }
     }
 
@@ -197,7 +202,12 @@ impl State {
             also_to_channel: self.thread_broadcast,
             command: slash,
         };
-        if self.ask_broadcast(pane, &id, &channel, &doc, how) {
+        let answered = (self.answered.take()).filter(|a| *id == *a.composer && a.doc == doc);
+        if answered.is_none() && self.ask_broadcast(pane, &id, &channel, &doc, how) {
+            return;
+        }
+        let asked = answered.is_some_and(|a| a.absent);
+        if !slash && !asked && self.ask_absent(pane, &id, &channel, &doc) {
             return;
         }
         let edit = self.composer_mut(&id);
@@ -383,6 +393,8 @@ impl State {
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
             self.confirm_broadcast.is_some(),
+            self.confirm_absent.is_some(),
+            self.confirm_mark_all.is_some(),
             self.confirm_sign_out.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
@@ -398,6 +410,8 @@ impl State {
             self.view.dialog.is_some(),
             self.search.controls.is_open() || self.files_picker_open(),
             self.shortcut_list.is_some(),
+            self.view.group.is_some(),
+            self.view.full_profile.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -613,8 +627,15 @@ impl State {
         &self.sent_typing
     }
 
+    /// The `ConversationSeen` commands recorded since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_seen(&self) -> &[Command] {
+        &self.sent_seen
+    }
+
     /// The commands recorded since [`State::record_commands`], except the read-position
-    /// reports ([`State::sent_reads`]) and typing ([`State::sent_typing`]).
+    /// reports ([`State::sent_reads`], [`State::sent_seen`]) and typing
+    /// ([`State::sent_typing`]).
     #[cfg(feature = "test-support")]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
@@ -662,7 +683,7 @@ impl State {
             source,
             chrono_tz::Tz::UTC,
             None,
-            self.settings.display(),
+            self.settings.prefs(),
             self.wake(),
         );
         self.add_core(core);

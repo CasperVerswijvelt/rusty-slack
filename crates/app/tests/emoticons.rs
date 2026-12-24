@@ -82,6 +82,8 @@ fn toggle(rt: &mut Runtime<State>) {
     settle(rt);
     rt.click("prefs-nav-messages");
     settle(rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-emoticons"));
+    settle(rt);
     rt.click("prefs-emoticons");
     press(rt, Key::Escape, Mods::NONE);
     settle(rt);
@@ -125,6 +127,8 @@ fn a_new_line_converts_in_both_modes_and_the_mention_before_stays() {
     press(&mut rt, Key::Command(','), CMD);
     settle(&mut rt);
     rt.click("prefs-nav-messages");
+    settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-enter-newline"));
     settle(&mut rt);
     rt.click("prefs-enter-newline");
     press(&mut rt, Key::Escape, Mods::NONE);

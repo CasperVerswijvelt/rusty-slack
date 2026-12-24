@@ -3,9 +3,16 @@
 use super::serve::Ctx;
 use crate::display::{Display, HourClock};
 use crate::model::Model;
+use crate::on_view::Prefs;
 use crate::source::SlackSource;
 
 impl Model {
+    /// What a core starts with.
+    pub(super) fn set_prefs(&mut self, prefs: Prefs) {
+        self.set_display(prefs.display);
+        self.set_choices(prefs.choices);
+    }
+
     /// Returns whether anything changed.
     pub(crate) fn set_display(&mut self, display: Display) -> bool {
         if self.display == display {

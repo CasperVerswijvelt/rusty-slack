@@ -239,8 +239,15 @@ fn files_done_offers_open_and_reveal() {
         .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Done));
     rt.invalidate();
     settle(&mut rt);
-    rt.click(&format!("reveal-{id}"));
-    rt.click(&format!("open-{id}"));
+    // Both are in the row's menu; the download button opens too.
+    let row = format!("file-row-{id}");
+    for item in ["row-action-reveal", "row-action-open"] {
+        hover(&mut rt, &row);
+        rt.click(&format!("{row}-more"));
+        settle(&mut rt);
+        rt.click(item);
+        settle(&mut rt);
+    }
     assert_eq!(
         rt.state.sent_commands(),
         [

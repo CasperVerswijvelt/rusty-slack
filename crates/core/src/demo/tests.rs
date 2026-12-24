@@ -1,5 +1,6 @@
 use super::slack::api_file;
 use super::*;
+use crate::source::PeopleSource;
 
 /// FNV-1a: a stable digest of the generated data.
 fn digest(s: &str) -> u64 {
@@ -531,4 +532,73 @@ async fn closed_dm_leaves_boot_until_opened() {
     src.write(|s| s.put_conversations(&[newer])).unwrap();
     assert!(is_open(&dm.id).await);
     assert!(src.conversations_close(MAIN.open).await.is_err());
+}
+
+/// Every demo person has invented contact data, and a profile edit shows in the next read.
+#[tokio::test(start_paused = true)]
+async fn demo_profiles_read_and_change() {
+    let mut data = build();
+    channels::extend(&mut data);
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let team = src.team_profile().await.unwrap();
+    let edge = src.edge_users_search("T1", "", 100, None).await.unwrap();
+    let ids = data
+        .users
+        .iter()
+        .filter(|u| !u.is_bot)
+        .map(|u| u.id.clone());
+    let mut phones = std::collections::HashSet::new();
+    for id in ids.chain(edge.iter().map(|u| u.id.clone())) {
+        let p = src.profile_get(&id).await.unwrap();
+        assert!(p.title.is_some(), "{id}");
+        assert!(p.email.unwrap().ends_with("@example.com"), "{id}");
+        let phone = p.phone.unwrap();
+        assert!(phone.starts_with("+1 555 01"), "{id} {phone}");
+        phones.insert((id, phone));
+        assert!(
+            p.fields
+                .keys()
+                .all(|k| team.fields.iter().any(|f| &f.id == k))
+        );
+        assert_eq!(p.fields.len(), 5);
+    }
+    let numbers: std::collections::HashSet<_> = phones.iter().map(|p| &p.1).collect();
+    let people: std::collections::HashSet<_> = phones.iter().map(|p| &p.0).collect();
+    assert_eq!(numbers.len(), people.len());
+
+    let before = src.profile_get(SELF).await.unwrap();
+    let field = before.fields.keys().next().unwrap().clone();
+    let change = slack_api::ProfileChange {
+        title: Some("Lead".into()),
+        phone: Some(String::new()),
+        fields: [(field.clone(), Default::default())].into(),
+        ..Default::default()
+    };
+    let answer = src.profile_set(&change).await.unwrap();
+    assert_eq!(answer, src.profile_get(SELF).await.unwrap());
+    assert_eq!(answer.title.as_deref(), Some("Lead"));
+    assert_eq!(answer.phone, None);
+    assert!(!answer.fields.contains_key(&field));
+    assert_eq!(answer.email, before.email);
+    let user = src.user_info(SELF).await.unwrap();
+    assert_eq!(user.title.as_deref(), Some("Lead"));
+}
+
+/// A group's members, and a message that mentions a group.
+#[tokio::test(start_paused = true)]
+async fn demo_groups_have_members_and_a_mention() {
+    let mut data = build();
+    channels::extend(&mut data);
+    let src = DemoSource::new(&data, false, chrono_tz::UTC);
+    let groups = src.usergroups_list(true).await.unwrap();
+    for g in &groups {
+        assert_eq!(src.usergroup_users(&g.id).await.unwrap(), g.users);
+    }
+    assert!(src.usergroup_users("SNOPE").await.is_err());
+    assert!(data.messages.iter().any(|m| {
+        groups.iter().any(|g| {
+            m.text
+                .contains(&format!("<!subteam^{}|@{}>", g.id, g.handle))
+        })
+    }));
 }

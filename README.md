@@ -33,6 +33,8 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. A typed `:)` becomes its emoji, which one undo takes back and Preferences turns off. An edit you navigate away from is kept until you save or cancel it, or quit. A channel you are reading without being in it has a Join button in place of the message box. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted. When the first unread message is above what you see, a bar says how many are new and since when, goes there on a click and marks the conversation as read.
 
+Preferences chooses the layout: Clean, or Compact without profile photos and with less space. It also chooses whether a channel opens at the newest message or where you left off, and whether viewing it marks it as read; marking everything as read can ask first. Messages of only emoji show them larger. The one-click reactions on a message are your most used, three of your own or none, and you can set a default skin tone. These choices are kept on this computer.
+
 ### Sidebar
 
 Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only or mentions only, and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
@@ -52,9 +54,13 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
   </picture>
 </p>
 
+### People
+
+Click a person's name or photo for their profile card, and "View full profile" for the rest: how to reach them, their local time and the workspace's own fields. Edit your own full name, display name, title and phone there; custom fields are changed in Slack. Cmd+Shift+E, or People in the sidebar, lists the people you have come across and the user groups, and finds anyone in the workspace. A group mention opens the group and its members. Before you mention someone who is not in the channel, it offers to invite them (in channels of up to 500 people).
+
 ### Pictures, GIFs and files
 
-Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed. On macOS you can record a voice message in a channel or thread, play it back, and send it as an audio file; a microphone marks where one is still unsent.
+Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. With animations off, GIFs play only under the pointer and custom emoji stand still. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed. On macOS you can record a voice message in a channel or thread, play it back, and send it as an audio file; a microphone marks where one is still unsent.
 
 The Files view lists the files you can see, with search and filters by type and person. A conversation's "Files and links" tab lists what was posted in it, newest first. A row in either opens a picture large or downloads a file, and can be shared, copied as a link or traced back to its message. Links are not listed for group messages.
 

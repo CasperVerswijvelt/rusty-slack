@@ -226,12 +226,12 @@ pub(super) fn failed_line(local_id: u64, t: &Theme) -> El {
 
 /// The red line with its "New" label at the right end, above the first unread message. The row
 /// below keeps its own header or continuation look.
-pub(super) fn new_divider(t: &Theme) -> El {
+pub(super) fn new_divider(lead: f32, t: &Theme) -> El {
     let line = row()
         .key("new-divider")
         .w_full()
         .h(NEW_DIVIDER_H)
-        .pl(GUTTER)
+        .pl(lead)
         .pr(NEW_DIVIDER_RIGHT)
         .center_y()
         .child(el().grow(1.0).h(NEW_DIVIDER_LINE).fill(t.new_marker))

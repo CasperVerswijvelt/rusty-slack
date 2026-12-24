@@ -5,6 +5,7 @@
 use super::{
     State,
     clickable::clickable,
+    motion::Motion,
     switcher::{dialog_panel, dialog_scrim},
     theme::*,
 };
@@ -209,14 +210,19 @@ pub(super) struct Dialog {
     pub ok_kind: Kind,
 }
 
-/// The one-paragraph body of a confirm.
-fn body_text(line: &'static str, t: &Theme) -> El {
-    text(line)
+/// One wrapping line of a dialog's body.
+pub(super) fn body_line(words: impl Into<String>, color: Color) -> El {
+    text(words.into())
         .font(TextStyle::new(MODAL_BODY_FONT, 400.0).lh(MODAL_BODY_LINE_H))
-        .color(t.text_strong)
+        .color(color)
         .wrap()
         .w_full()
         .min_w(0.0)
+}
+
+/// The one-paragraph body of a confirm.
+pub(super) fn body_text(line: &'static str, t: &Theme) -> El {
+    body_line(line, t.text_strong)
 }
 
 /// A confirm over a scrim: cancel and one action. Esc and a press outside cancel.
@@ -236,6 +242,17 @@ pub(super) fn dialog_with(
     cancel: impl Fn(&mut State) + Copy + 'static,
     ok: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    dialog_full(d, t, cancel, Some(ok), None)
+}
+
+/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it.
+pub(super) fn dialog_full(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+    third: Option<El>,
+) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
@@ -254,7 +271,8 @@ pub(super) fn dialog_with(
             t,
             move |s: &mut State, _| cancel(s),
         ))
-        .child(button(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
+        .children(third)
+        .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
     scrim(
         Frame {
             key: format!("{}-confirm", d.prefix),
@@ -307,6 +325,20 @@ pub(super) fn scrim_pinned(
 ) -> El {
     let scrim_key = f.scrim_key.clone();
     let surface = framed(f, t).children(children);
+    layer(&scrim_key, None, true, t, surface, close)
+}
+
+/// As [`scrim_pinned`], for a surface whose size eases when its content swaps.
+pub(super) fn scrim_gliding(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State) + 'static,
+) -> El {
+    let scrim_key = f.scrim_key.clone();
+    let surface = framed(f, t)
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(children);
     layer(&scrim_key, None, true, t, surface, close)
 }
 

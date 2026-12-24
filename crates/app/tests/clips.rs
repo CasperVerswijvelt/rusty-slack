@@ -615,6 +615,8 @@ fn turning_pictures_off_in_preferences_pauses_a_playing_video() {
     settle(&mut rt);
     rt.click("prefs-nav-messages");
     settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-show-media"));
+    settle(&mut rt);
     rt.click("prefs-show-media");
     settle(&mut rt);
     assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");

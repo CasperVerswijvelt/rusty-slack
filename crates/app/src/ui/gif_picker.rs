@@ -251,14 +251,14 @@ fn grid(r: &Arc<GifResults>, t: &Theme) -> El {
 
 fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
     let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let picture = match s.image(&g.picture) {
+    let picture = match s.message_image(&g.picture) {
         Some(img) => fill().pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => fill().fill(t.hover_pane),
     };
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let picked = g.clone();
     clickable(
-        tile_box()
+        s.plays_on_hover(tile_box(), &g.picture)
             .key(format!("gif-tile-{i}"))
             .role("button")
             .label(g.gif.alt.clone())

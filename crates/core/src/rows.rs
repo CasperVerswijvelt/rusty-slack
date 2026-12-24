@@ -31,6 +31,8 @@ pub(crate) struct RowKey {
     pub names: (u64, u64),
     /// Changes whenever the custom emoji list does.
     pub emoji: u64,
+    /// Changes whenever the user groups do.
+    pub groups: u64,
     pub self_id: Option<String>,
     pub tz: chrono_tz::Tz,
     /// Changes whenever the saved set does (D7).
@@ -116,7 +118,7 @@ impl Messages {
     }
 
     /// The rows of the messages, then of `local` (messages not sent yet), equal to
-    /// [`crate::view::rows_with_local`] over the same input. Builds only what changed.
+    /// [`crate::view_rows::rows_with_local`] over the same input. Builds only what changed.
     pub fn rows(
         &mut self,
         local: &[(&MessageRecord, u64, SendState)],

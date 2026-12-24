@@ -60,7 +60,7 @@ pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// Starts the drain when a wish asked for it.
-pub(super) fn send_wishes<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, start: bool) {
+pub(crate) fn send_wishes<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, start: bool) {
     if start {
         tokio::spawn(drain(ctx.clone()));
     }
@@ -129,7 +129,7 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                     }
                     m.reads.settle(channel);
                 }
-                let text = if wish.1 != Wish::MarkAll && wish.2 {
+                let text = if matches!(wish.1, Wish::Unread | Wish::Undo) {
                     "Could not mark as unread."
                 } else {
                     "Could not mark as read."

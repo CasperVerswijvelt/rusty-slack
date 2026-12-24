@@ -204,6 +204,7 @@ pub async fn http_error() -> slack_api::Error {
 }
 
 impl AppSource for Fake {}
+impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
     async fn conversation_info(

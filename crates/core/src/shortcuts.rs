@@ -252,6 +252,7 @@ pub enum WindowAction {
     SetStatus,
     Details,
     BrowseChannels,
+    People,
     Preferences,
     ToggleSidebar,
     HideRightPane,

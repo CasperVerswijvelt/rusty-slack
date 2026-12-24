@@ -10,7 +10,9 @@ use super::full::sync;
 use super::serve::{Ctx, SyncError};
 use super::users::{authors, fetch_users, records};
 use super::{HISTORY_LIMIT, Status, THREAD_CAP, THREAD_PAGE};
+use crate::left_off::LeftOff;
 use crate::model::{Model, Thread, insert_sorted};
+use crate::on_view;
 use crate::source::SlackSource;
 use crate::window;
 use slack_store::{MessageRecord, Store};
@@ -22,12 +24,14 @@ use std::time::Duration;
 /// Shows the cached rows of `id` at once, so the command after this one sees it selected.
 /// False when the cache failed; [`refresh_channel`] then has nothing to do.
 pub(super) fn show_cached<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
+    let mut timer = None;
     let cached = (|| -> Result<(), SyncError> {
         // Open again: keep what is loaded and the divider, refetch only. A jumped window
-        // goes back to the latest.
+        // goes back to the latest, unless the opening itself loaded it.
         {
             let m = ctx.model.lock().unwrap();
-            if m.selected.as_deref() == Some(id) && !m.window.active {
+            let keep = !m.window.active || m.window.left_off == LeftOff::Window;
+            if m.selected.as_deref() == Some(id) && keep {
                 return Ok(());
             }
         }
@@ -35,8 +39,11 @@ pub(super) fn show_cached<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str)
             m.open(id.to_owned(), msgs, older);
             // Another conversation closes the thread pane (D38).
             m.thread = None;
+            m.open_left_off();
+            timer = m.wait_open_mark();
         })
     })();
+    on_view::start_timer(ctx, timer);
     match cached {
         Ok(()) => ctx.publish(),
         Err(e) => {
@@ -88,20 +95,20 @@ fn open_latest<S>(
 /// with newer messages, only the cache takes the page.
 /// Returns true when the fetch worked but the last full sync did not: the caller should sync
 /// again.
-pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Ctx<S>, id: String) -> bool {
+pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
     fetch_history_run(ctx, id, false).await.unwrap_or(false)
 }
 
 /// [`fetch_history`] for catch-up: a rate limit is not reported but returns its `Retry-After`.
 pub(crate) async fn fetch_history_or_limit<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
+    ctx: &Arc<Ctx<S>>,
     id: String,
 ) -> Result<bool, Duration> {
     fetch_history_run(ctx, id, true).await
 }
 
 async fn fetch_history_run<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
+    ctx: &Arc<Ctx<S>>,
     id: String,
     quiet_limit: bool,
 ) -> Result<bool, Duration> {
@@ -116,6 +123,8 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         (m.begin_fetch(&id, None), req, jumped)
     };
     let current = |m: &Model| m.history_now(&id) == req;
+    let mut left_off = None;
+    let mut timer = None;
     let r = async {
         let page = ctx
             .source
@@ -151,6 +160,8 @@ async fn fetch_history_run<S: SlackSource + 'static>(
             let arrived = m.arrivals(fetch, &recs);
             m.caught_up(&id, &recs, page.has_more);
             let joined = m.merge_latest(recs, page.has_more, cached_older, arrived);
+            left_off = m.left_off_page(true);
+            timer = m.open_mark_page(true);
             m.pending_edits.cached_all(joined)
         } else {
             Vec::new()
@@ -175,11 +186,22 @@ async fn fetch_history_run<S: SlackSource + 'static>(
     match r {
         Ok(resync) => {
             ctx.publish();
+            on_view::start_timer(ctx, timer);
+            if let Some(cursor) = left_off {
+                window::jump_after(ctx, id, cursor, LeftOff::Window);
+            }
             Ok(resync)
         }
         Err(e) => match e.retry_after().filter(|_| quiet_limit) {
             Some(wait) => Err(wait),
             None => {
+                {
+                    let mut m = ctx.model.lock().unwrap();
+                    if current(&m) && m.selected.as_deref() == Some(id.as_str()) {
+                        m.left_off_page(false);
+                        m.open_mark_page(false);
+                    }
+                }
                 ctx.fail(e);
                 Ok(false)
             }

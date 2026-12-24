@@ -130,6 +130,8 @@ fn page_of(pages: &Mutex<Vec<Vec<FileEntry>>>, page: u32) -> (Vec<FileEntry>, u3
 
 impl AppSource for Fake {}
 
+impl PeopleSource for Fake {}
+
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {

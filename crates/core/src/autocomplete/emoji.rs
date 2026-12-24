@@ -2,7 +2,7 @@
 
 use super::{AcData, AcIcon, AcKind, AcRow, Entry, Insertion, MAX_ROWS};
 use crate::compose::search_emoji;
-use crate::emoji_names::{self, standard};
+use crate::emoji_names::{in_tone, standard};
 use crate::mrkdwn::EmojiRef;
 use serde_json::Value;
 
@@ -30,18 +30,6 @@ pub fn parse_skin_tone(v: &Value) -> Option<u8> {
     (2..=6).contains(&tone).then_some(tone)
 }
 
-/// `e`'s glyph in `tone` when it has tones, with the tone used.
-fn toned(e: &EmojiRef, tone: Option<u8>, custom: bool) -> (Option<String>, Option<u8>) {
-    let glyph = e.unicode.clone();
-    let (Some(tone), Some(base), false) = (tone, glyph.as_deref(), custom) else {
-        return (glyph, None);
-    };
-    match emoji_names::toned(base, &[tone]) {
-        Some(t) => (Some(t.to_string()), Some(tone)),
-        None => (glyph, None),
-    }
-}
-
 /// Matches of `query` on names and aliases, the frequently used first, then by match and
 /// name as [`search_emoji`] ranks them.
 pub(super) fn entries(query: &str, data: &AcData) -> Vec<Entry> {
@@ -65,8 +53,10 @@ pub(super) fn entries(query: &str, data: &AcData) -> Vec<Entry> {
         .into_iter()
         .take(MAX_ROWS)
         .map(|r| {
-            let custom = data.custom_emoji.resolve(&r.name).is_some();
-            let (unicode, tone) = toned(&r, data.skin_tone, custom);
+            // The row keeps the plain name; the pill carries the tone.
+            let toned = in_tone(&r, data.skin_tone, &data.custom_emoji);
+            let tone = data.skin_tone.filter(|_| toned.name != r.name);
+            let unicode = toned.unicode;
             let id = format!(
                 "emoji:{}:{}",
                 r.name,

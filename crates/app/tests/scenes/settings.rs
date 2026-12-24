@@ -11,7 +11,7 @@ fn prefs_at(rt: &mut Runtime<State>, nav: &'static str) {
     }
 }
 
-fn close(rt: &mut Runtime<State>) {
+pub fn close(rt: &mut Runtime<State>) {
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::NONE,
@@ -30,6 +30,31 @@ pub fn prefs_messages_small(rt: &mut Runtime<State>) {
     rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
     rt.frame(1.0 / 60.0);
     prefs_messages(rt);
+}
+
+pub fn prefs_mark_read(rt: &mut Runtime<State>) {
+    prefs_at(rt, "prefs-nav-mark-read");
+}
+
+/// The Mark as read section in the smallest window.
+pub fn prefs_mark_read_small(rt: &mut Runtime<State>) {
+    rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
+    rt.frame(1.0 / 60.0);
+    prefs_mark_read(rt);
+}
+
+/// Shift+Esc with the confirm switched on.
+pub fn mark_all_confirm(rt: &mut Runtime<State>) {
+    prefs_mark_read(rt);
+    rt.click("prefs-confirm-mark-all");
+    close(rt);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::SHIFT,
+    });
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
 }
 
 pub fn prefs_sidebar(rt: &mut Runtime<State>) {
@@ -55,6 +80,10 @@ pub fn twelve_hour_full_names(rt: &mut Runtime<State>) {
 /// Pictures folded by the setting.
 pub fn pictures_folded(rt: &mut Runtime<State>) {
     prefs_messages(rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-show-media"));
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
     rt.click("prefs-show-media");
     close(rt);
     design_images(rt);

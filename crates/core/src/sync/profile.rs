@@ -28,18 +28,22 @@ fn lacks_fields(u: &UserRecord) -> bool {
 }
 
 fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
-    let missing = {
-        let mut m = ctx.model.lock().unwrap();
-        let missing = m.users.get(&id).is_none_or(lacks_fields);
-        m.profile = Some(id.clone());
-        missing
-    };
+    ctx.model.lock().unwrap().profile = Some(id.clone());
     ctx.publish();
+    fetch_user(ctx, &id);
+}
+
+/// Asks `users.info` once for a user the cache lacks, or lacks the profile fields of.
+pub(super) fn fetch_user<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
+    let missing = {
+        let m = ctx.model.lock().unwrap();
+        m.users.get(id).is_none_or(lacks_fields)
+    };
     // Fresh this run (fetched, changed live or queued): not asked again.
-    if !missing || !ctx.user_refresh.claim(&id) {
+    if !missing || !ctx.user_refresh.claim(id) {
         return;
     }
-    let ctx = ctx.clone();
+    let (ctx, id) = (ctx.clone(), id.to_string());
     tokio::spawn(async move {
         let user = match ctx.source.user_info(&id).await {
             Ok(u) => user_record(u),

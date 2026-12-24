@@ -17,7 +17,7 @@ use url::Url;
 
 /// The Slack calls sync needs. Implemented for [`slack_api::Client`];
 /// tests implement it with a fake. Implementors may write `async fn`.
-pub trait SlackSource: AppSource {
+pub trait SlackSource: AppSource + PeopleSource {
     fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send;
     fn user_boot(&self) -> impl Future<Output = Result<UserBoot>> + Send;
     fn counts(&self) -> impl Future<Output = Result<Counts>> + Send;
@@ -669,10 +669,12 @@ pub trait SlackSource: AppSource {
 
 mod apps;
 mod client;
+mod people;
 mod select;
 mod session;
 
 pub use apps::AppSource;
+pub use people::PeopleSource;
 pub(crate) use select::api_base;
 pub use select::{DemoWorkspace, Source};
 pub(crate) use session::SessionClient;

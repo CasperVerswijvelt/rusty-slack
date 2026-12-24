@@ -180,13 +180,7 @@ impl Model {
     /// Where a jump to `e` goes: the newest share in `channel`, without one the first share
     /// in a conversation the app knows.
     pub(crate) fn share_of(&self, e: &Entry, channel: Option<&str>) -> Option<FileShare> {
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
+        let names = self.names();
         let mut shares = e.shares.iter();
         match channel {
             Some(c) => shares
@@ -201,6 +195,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

@@ -8,6 +8,7 @@ use crate::workspaces::url_host;
 /// (`link_scheme_allowed`), so a message cannot spell one as a link of its own.
 const USER: &str = "slack-user:";
 const CHANNEL: &str = "slack-channel:";
+const GROUP: &str = "slack-group:";
 
 /// The link of a mention of person `id`.
 pub fn user_link(id: &str) -> String {
@@ -19,15 +20,22 @@ pub fn channel_link(id: &str) -> String {
     format!("{CHANNEL}{id}")
 }
 
+/// The link of a mention of user group `id`.
+pub fn group_link(id: &str) -> String {
+    format!("{GROUP}{id}")
+}
+
 /// Whether `url` is a mention's link, not an address.
 pub fn is_mention_link(url: &str) -> bool {
-    url.starts_with(USER) || url.starts_with(CHANNEL)
+    [USER, CHANNEL, GROUP].iter().any(|p| url.starts_with(p))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkRoute {
     /// The person's profile.
     Profile(String),
+    /// The user group's dialog.
+    Group(String),
     /// A conversation of workspace `team` (`None`: the one the link is in).
     Open {
         team: Option<String>,
@@ -51,6 +59,9 @@ pub struct LinkWorkspace<'a> {
 pub fn route_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> LinkRoute {
     if let Some(id) = url.strip_prefix(USER) {
         return LinkRoute::Profile(id.into());
+    }
+    if let Some(id) = url.strip_prefix(GROUP) {
+        return LinkRoute::Group(id.into());
     }
     if let Some(id) = url.strip_prefix(CHANNEL) {
         return LinkRoute::Open {

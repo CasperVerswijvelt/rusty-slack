@@ -7,7 +7,7 @@ use super::serve::{Ctx, SyncError, user_message};
 use super::views::after;
 use crate::channel_files::{Busy, ChannelTab, Listed, Page, ask, links_of, merge, span_of};
 use crate::files::{Entry, FILES_PAGE};
-use crate::model::{Model, Names};
+use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{FilesQuery, SearchSort};
@@ -57,6 +57,7 @@ fn open(m: &mut Model) -> Option<(u64, Pages, bool)> {
     }
     // The messages are not seen: no mark waits for them.
     m.pending_mark = None;
+    m.open_mark = None;
     m.viewed = None;
     m.channel_files.tab = ChannelTab::Files;
     first(m)
@@ -124,13 +125,7 @@ fn links_query(m: &Model) -> Option<String> {
         .iter()
         .chain(&m.window.visiting)
         .find(|c| c.id == id)?;
-    let names = Names::new(
-        &m.users,
-        &m.convs,
-        &m.emoji,
-        m.self_id.as_deref(),
-        m.display,
-    );
+    let names = m.names();
     let row = crate::view_sidebar::channel_row(conv, &names);
     let scope = crate::search_ui::prefill_of(&super::jump_item(&row));
     let scope = scope.trim();
@@ -318,13 +313,7 @@ async fn links_page<S: SlackSource + 'static>(
         .search_sorted(query, page, SearchSort::Newest)
         .await?;
     let m = ctx.model.lock().unwrap();
-    let names = Names::new(
-        &m.users,
-        &m.convs,
-        &m.emoji,
-        m.self_id.as_deref(),
-        m.display,
-    );
+    let names = m.names();
     // `in:` goes by name: another conversation of that name is not this one.
     let here = got.matches.iter().filter(|f| f.channel_id == channel);
     Ok(Page {

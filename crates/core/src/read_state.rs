@@ -37,9 +37,8 @@ pub(crate) struct ReadMarks {
     pub wishes: HashMap<String, String>,
     /// Conversations with a wish, in the order to send them.
     pub queue: VecDeque<String>,
-    /// Where each wish came from (a batch's wishes are spaced), and whether it left the
-    /// conversation unread.
-    pub kinds: HashMap<String, (Wish, bool)>,
+    /// Where each wish came from: a batch's wishes are spaced.
+    pub kinds: HashMap<String, Wish>,
     /// Wakes the drain from its spacing when a single mark comes.
     pub wake: Arc<Notify>,
     /// The drain of the queue runs.
@@ -80,10 +79,18 @@ impl ReadMarks {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Wish {
-    Single,
+    Read,
+    Unread,
     /// From mark all read: the position at the press, raised by newer server cursors.
     MarkAll,
     Undo,
+}
+
+impl Wish {
+    /// One conversation's: sent at once.
+    fn single(self) -> bool {
+        matches!(self, Wish::Read | Wish::Unread)
+    }
 }
 
 /// What the drain does next.
@@ -121,10 +128,8 @@ impl Model {
             self.missed = None;
         }
         self.reads.held.insert(channel.to_string());
-        if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-            self.pending_mark = None;
-        }
-        self.wish(channel, Wish::Single)
+        self.drop_mark(channel);
+        self.wish(channel, Wish::Unread)
     }
 
     /// `channel` was marked unread and not opened again since: no auto read.
@@ -138,11 +143,10 @@ impl Model {
         self.reads.wishes.contains_key(channel)
     }
 
-    /// The wish of `channel` as it goes out now: its cursor, kind and whether it marks unread.
-    pub(crate) fn send_wish(&self, channel: &str) -> Option<(String, Wish, bool)> {
+    /// The wish of `channel` as it goes out now: its cursor and kind.
+    pub(crate) fn send_wish(&self, channel: &str) -> Option<(String, Wish)> {
         let ts = self.reads.wishes.get(channel)?.clone();
-        let (kind, unread) = *self.reads.kinds.get(channel)?;
-        Some((ts, kind, unread))
+        Some((ts, *self.reads.kinds.get(channel)?))
     }
 
     /// Slack reports cursor `ts` for `channel`: a mark all read wish older than it moves up to
@@ -162,7 +166,7 @@ impl Model {
     /// ([`Model::raise_mark_all`]), without changing it.
     pub(crate) fn would_raise(&self, channel: &str, ts: &str) -> bool {
         let r = &self.reads;
-        r.kinds.get(channel).is_some_and(|k| k.0 == Wish::MarkAll)
+        r.kinds.get(channel).is_some_and(|k| *k == Wish::MarkAll)
             && r.wishes
                 .get(channel)
                 .is_some_and(|w| ts_num(ts) > ts_num(w))
@@ -190,21 +194,17 @@ impl Model {
     /// Makes the local cursor of `channel` its wish and queues it. Returns whether the drain
     /// must start.
     pub(crate) fn wish(&mut self, channel: &str, kind: Wish) -> bool {
-        let Some((ts, unread)) = self
-            .convs
-            .iter()
-            .find(|c| c.id == channel)
-            .and_then(|c| Some((c.last_read.clone()?, c.unread)))
-        else {
+        let conv = self.convs.iter().find(|c| c.id == channel);
+        let Some(ts) = conv.and_then(|c| c.last_read.clone()) else {
             return false;
         };
         self.reads.touch(channel);
         self.reads.wishes.insert(channel.to_string(), ts);
-        self.reads.kinds.insert(channel.to_string(), (kind, unread));
+        self.reads.kinds.insert(channel.to_string(), kind);
         if !self.reads.queue.iter().any(|q| q == channel) {
             self.reads.queue.push_back(channel.to_string());
         }
-        if kind == Wish::Single {
+        if kind.single() {
             self.reads.wake.notify_one();
         }
         !std::mem::replace(&mut self.reads.draining, true)
@@ -218,7 +218,7 @@ impl Model {
         let single = r
             .queue
             .iter()
-            .position(|c| r.kinds.get(c).is_some_and(|k| k.0 == Wish::Single));
+            .position(|c| r.kinds.get(c).is_some_and(|k| k.single()));
         let at = match single {
             Some(i) => i,
             None if r.queue.is_empty() => {
@@ -231,17 +231,20 @@ impl Model {
         Next::Send(r.queue.remove(at).unwrap_or_default(), single.is_none())
     }
 
+    /// The conversations a mark all read is for, each with where it is read to.
+    pub(crate) fn to_mark_all(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        self.convs
+            .iter()
+            .filter(|c| (c.unread || c.mentions > 0) && !self.closed_away(&c.id))
+            .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
+    }
+
     /// Marks every unread conversation in sight read at once (D11; a closed DM stays unread), replacing the last batch. Returns
     /// how many it marked and whether the drain must start.
     pub fn mark_all(&mut self) -> (usize, bool) {
         self.bar_done = true;
         self.missed = None;
-        let ids: Vec<(String, String)> = self
-            .convs
-            .iter()
-            .filter(|c| (c.unread || c.mentions > 0) && !self.closed_away(&c.id))
-            .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
-            .collect();
+        let ids: Vec<_> = self.to_mark_all().collect();
         let mut entries = Vec::new();
         let mut start = false;
         for (channel, ts) in ids {
@@ -249,9 +252,7 @@ impl Model {
                 continue;
             };
             self.reads.held.remove(&channel);
-            if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-                self.pending_mark = None;
-            }
+            self.drop_mark(&channel);
             start |= self.wish(&channel, Wish::MarkAll);
             let after = self.reads.wishes.get(&channel).cloned();
             entries.push((channel, before, after));

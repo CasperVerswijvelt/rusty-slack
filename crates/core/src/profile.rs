@@ -1,5 +1,8 @@
 //! The profile popover's data (D12): who, their local time and status, and the DM to open.
 
+pub(crate) mod edit;
+pub(crate) mod full;
+
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use crate::status::{local_clock, self_status};
@@ -25,6 +28,8 @@ pub struct ProfileView {
     pub status_label: String,
     pub presence: Option<Presence>,
     pub is_self: bool,
+    /// A deactivated account takes no message.
+    pub deactivated: bool,
     /// The direct message with this user, when the sidebar has one.
     pub dm_channel: Option<String>,
 }
@@ -50,6 +55,7 @@ pub(crate) fn build(
         status_label: String::new(),
         presence: None,
         is_self: false,
+        deactivated: false,
         dm_channel: None,
     };
     let Some(u) = u else {
@@ -61,8 +67,9 @@ pub(crate) fn build(
     {
         view.name = name.clone();
     }
+    view.deactivated = u.deleted;
     view.display_name = u.display_name.clone();
-    view.title = u.title.clone().filter(|t| !t.is_empty());
+    view.title = u.title.as_deref().map(edit::text).filter(|t| !t.is_empty());
     view.avatar = u
         .image_192
         .clone()

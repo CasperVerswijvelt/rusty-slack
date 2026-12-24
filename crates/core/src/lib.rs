@@ -1,6 +1,7 @@
 //! Mrkdwn parsing, view rows, cache-first sync and demo data. No Rune.
 
 mod a11y;
+mod absent;
 mod activity;
 pub mod autocomplete;
 mod background;
@@ -25,11 +26,13 @@ mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
+mod groups;
 mod header;
 mod image_fold;
 pub mod interact;
 mod join_bar;
 mod jump;
+mod left_off;
 mod link_route;
 mod media;
 mod min_window;
@@ -38,13 +41,16 @@ mod mrkdwn;
 mod nav;
 mod notify;
 mod notify_prefs;
+mod on_view;
 mod pane_width;
 mod pending_edits;
+mod people_view;
 mod permalink;
 mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+pub use quick_reactions::{OneClick, base as emoji_base};
 mod rail_tab;
 mod reactors;
 mod read_state;
@@ -82,6 +88,7 @@ mod update;
 mod uploads;
 mod user_refresh;
 mod view;
+mod view_rows;
 mod view_sidebar;
 mod viewer;
 mod views;
@@ -90,6 +97,9 @@ mod words;
 mod workspaces;
 
 pub use a11y::rail_tile_label;
+pub use absent::{
+    Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
+};
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
@@ -126,11 +136,13 @@ pub use details::{
 pub use display::{Display, HourClock, NameForm};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
+pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
+pub use groups::GroupView;
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use join_bar::JoinBar;
@@ -138,14 +150,16 @@ pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
 pub use link_route::{
-    LinkRoute, LinkWorkspace, channel_link, is_mention_link, route_link, user_link,
+    LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
 pub use media::{
     ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
     MediaKey, MediaOptions, MediaState, OpenAction, Opener,
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
-pub use mrkdwn::{EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn};
+pub use mrkdwn::{
+    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn, starts_with_paragraph,
+};
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
 };
@@ -156,10 +170,17 @@ pub use notify_prefs::{
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, pane_widths, saved_width};
+pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
+pub use profile::edit::{
+    EditField, EditForm, FieldId, InputKind, PROFILE_FIELDS_AVAILABLE, ProfileEdit, SaveAnswer,
+    SaveState,
+};
+pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
@@ -197,13 +218,15 @@ pub use search_tabs::{
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
-pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS};
+pub use settings::{
+    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
+};
 pub use slack_api::SearchSort;
-pub use slack_api::{Gif, Presence};
+pub use slack_api::{FieldKind, Gif, Presence, ProfileChange};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
-pub use source::{AppSource, DemoWorkspace, SlackSource, Source};
+pub use source::{AppSource, DemoWorkspace, PeopleSource, SlackSource, Source};
 pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};

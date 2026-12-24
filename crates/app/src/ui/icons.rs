@@ -216,7 +216,7 @@ icon!("rs-compose", r#"<path d="M12 4.5H5.9a2.4 2.4 0 0 0-2.4 2.4v11.2a2.4 2.4 0
 icon!("rs-pencil", r#"<path d="M3.6 20.4l1-4.8L15.8 4.4a2.2 2.2 0 0 1 3.1 0l.7.7a2.2 2.2 0 0 1 0 3.1L8.4 19.4zM13.4 6.8l3.8 3.8"/>"#; PENCIL_16 = 16, PENCIL = 18);
 icon!("rs-search", r#"<circle cx="10.6" cy="10.6" r="7.1"/><path d="m15.7 15.7 4.8 4.8"/>"#; SEARCH_16 = 16, SEARCH = 18, SEARCH_20 = 20);
 icon!("rs-headset", r#"<path d="M3.5 15.5V12a8.5 8.5 0 0 1 17 0v3.5"/><rect x="3.5" y="13.2" width="4.4" height="7.3" rx="1.8"/><rect x="16.1" y="13.2" width="4.4" height="7.3" rx="1.8"/>"#; HEADSET_20 = 20);
-icon!("rs-people", r#"<circle cx="9" cy="7.9" r="3.7"/><path d="M3.5 18.2a5.5 5.5 0 0 1 11 0 1.6 1.6 0 0 1-1.6 1.6H5.1a1.6 1.6 0 0 1-1.6-1.6zM15.4 4.4a3.7 3.7 0 0 1 0 7M17.4 13.4a5.5 5.5 0 0 1 3.1 4.8 1.6 1.6 0 0 1-1.6 1.6h-1"/>"#; PEOPLE_20 = 20);
+icon!("rs-people", r#"<circle cx="9" cy="7.9" r="3.7"/><path d="M3.5 18.2a5.5 5.5 0 0 1 11 0 1.6 1.6 0 0 1-1.6 1.6H5.1a1.6 1.6 0 0 1-1.6-1.6zM15.4 4.4a3.7 3.7 0 0 1 0 7M17.4 13.4a5.5 5.5 0 0 1 3.1 4.8 1.6 1.6 0 0 1-1.6 1.6h-1"/>"#; PEOPLE_16 = 16, PEOPLE = 18, PEOPLE_20 = 20);
 icon!("rs-pin", r#"<path d="M8.2 3.5h7.6M9.4 3.5v5.7l-2.8 2.6a1.5 1.5 0 0 0-.5 1.1v1.3h11.8v-1.3a1.5 1.5 0 0 0-.5-1.1l-2.8-2.6V3.5M12 14.2v6.3"/>"#; PIN_14 = 14, PIN_16 = 16, PIN = 18);
 icon!("rs-link-line", chain!(); LINK_LINE_14 = 14, LINK_LINE_16 = 16, LINK_LINE = 18);
 icon!("rs-arrow-left", r#"<path d="M20 12H4M10.5 5.5 4 12l6.5 6.5"/>"#; ARROW_LEFT_16 = 16, ARROW_LEFT_20 = 20);
@@ -238,7 +238,7 @@ icon!("rs-chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#; CHEVRON_DOWN_11 = 11, CH
 icon!("rs-file-image", r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="9.8" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.8 4.2"/>"#; FILE_IMAGE = 18, FILE_IMAGE_22 = 22);
 icon!("rs-file-archive", r#"<rect x="3.5" y="4" width="17" height="4.8" rx="1.5"/><path d="M5 8.8V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.8M10 12.8h4"/>"#; FILE_ARCHIVE = 18, FILE_ARCHIVE_22 = 22);
 icon!("rs-code-line", code!(); CODE_LINE_22 = 22);
-icon!("rs-copy", r#"<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M5.5 15.5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>"#; COPY_14 = 14);
+icon!("rs-copy", r#"<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M5.5 15.5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>"#; COPY_14 = 14, COPY_16 = 16);
 // "Complete" of a Later item: the check at the weight of the glyphs beside it.
 icon!("rs-done", r#"<path d="m4.5 12.5 5 5L19.5 7"/>"#; DONE_16 = 16);
 icon!("rs-gif", r#"<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9.9 10.4a1.8 1.8 0 0 0-3.2 1.1v1a1.8 1.8 0 0 0 3.4.7v-1H9.1M12.6 9.6v4.8M17.6 9.6h-2.4v4.8M15.2 12.2h2"/>"#; GIF = 18, GIF_20 = 20);

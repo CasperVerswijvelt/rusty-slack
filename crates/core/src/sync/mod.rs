@@ -1,5 +1,6 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+mod absent;
 mod ac;
 mod activity;
 mod availability;
@@ -19,6 +20,7 @@ mod element_records;
 mod files;
 mod full;
 mod gifs;
+mod groups;
 mod history;
 mod interact;
 mod later;
@@ -29,10 +31,12 @@ mod new_message;
 mod notify;
 mod options;
 mod outgoing;
+mod people;
 mod pins;
 mod posted;
 mod presence;
 mod profile;
+mod profile_full;
 mod read_marks;
 mod recording;
 mod reread;
@@ -88,6 +92,8 @@ pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
+pub(crate) use profile_full::changed as full_profile_changed;
+pub(crate) use read_marks::send_wishes;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
@@ -122,7 +128,7 @@ const THREAD_CAP: usize = 1000;
 /// Most `users.info` requests in flight at once.
 const USER_FETCHES: usize = 4;
 /// How long the newest message must stay in view before it counts as read (D9).
-const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+pub(crate) const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 /// The longest [`Core::flush_drafts`] waits for the sync thread.
 const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the platform secret store would not give the saved session (denied or failed).
@@ -195,6 +201,8 @@ pub struct ViewState {
     pub selected: Option<String>,
     /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
+    /// The invite the member check's question started.
+    pub absent_invite: crate::AbsentInvite,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier
@@ -249,6 +257,8 @@ pub struct ViewState {
     pub self_initial: String,
     /// The open direct message's person is active or away (the header dot).
     pub selected_presence: Option<Presence>,
+    /// The person of the open direct message.
+    pub selected_peer: Option<String>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
     pub typing: Vec<TypingEntry>,
     /// The open search; `None` when closed.
@@ -268,6 +278,8 @@ pub struct ViewState {
     /// The unread messages of the open conversation: the app shows a bar while the first one
     /// is above what is on screen.
     pub unread_bar: Option<crate::unread_bar::UnreadBar>,
+    /// A conversation is unread that [`Command::MarkAllRead`] would mark.
+    pub any_unread: bool,
     /// A reconnect brought missed messages: once these rows are laid out, the app reports the
     /// ones on screen ([`Command::RowsShown`]). A new value asks again.
     pub rows_asked: Option<u64>,
@@ -326,6 +338,13 @@ pub struct ViewState {
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,
+    /// The open full profile. Its edit form is taken from it once, with
+    /// [`crate::FullProfileView::edit_form`].
+    pub full_profile: Option<crate::FullProfileView>,
+    /// The last save of your profile that was answered, also with the dialog closed.
+    pub profile_saved: Option<crate::SaveAnswer>,
+    /// The open group dialog.
+    pub group: Option<crate::GroupView>,
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,
@@ -336,8 +355,10 @@ pub struct ViewState {
     /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,
-    /// The three quick reaction chips (D19), always three.
+    /// The quick reaction chips (D19): three, or none when they are not shown.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// The skin tone new emoji take (2 to 6), `None` for none.
+    pub skin_tone: Option<u8>,
     /// What the composer lists draw from, for the open conversation. The same `Arc` until it
     /// changes.
     pub autocomplete: Arc<crate::autocomplete::AcData>,
@@ -518,11 +539,16 @@ impl Shared {
         self.flushed.1.notify_all();
     }
 
-    fn publish(&self, mut v: ViewState) {
+    fn publish(&self, v: ViewState) {
+        self.store_view(v);
+        (self.on_change)();
+    }
+
+    /// Makes `v` the current view, without telling the UI.
+    fn store_view(&self, mut v: ViewState) {
         v.can_download = self.media.downloads_dir.is_some();
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *self.view.lock().unwrap() = Arc::new(v);
-        (self.on_change)();
     }
 }
 

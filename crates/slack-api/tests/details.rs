@@ -103,6 +103,7 @@ async fn members_pages() {
     assert_eq!(next, None);
     let sent = &requests(&server, "conversations.members").await[0];
     assert_eq!(field(sent, "cursor").as_deref(), Some("c2"));
+    assert_eq!(field(sent, "limit").as_deref(), Some("200"));
 }
 
 #[tokio::test]

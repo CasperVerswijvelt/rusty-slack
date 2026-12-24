@@ -7,7 +7,6 @@ use super::{
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
-    profile,
     rail_icons::{self, Glyph},
     theme::*,
     tooltip,
@@ -81,11 +80,9 @@ pub(super) struct SelfTile {
     pub paused: bool,
     /// Your name, for the tooltip; empty until your profile is loaded.
     pub name: String,
-    /// The open profile card hangs from the avatar.
-    pub opened_profile: bool,
 }
 
-/// The avatar's element key: its menus and your profile card hang from it.
+/// The avatar's element key: its menus hang from it.
 pub(super) const SELF_KEY: &str = "rail-self";
 
 /// Key of workspace `team`'s tile: the menu anchors to it.
@@ -345,7 +342,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .w_full()
         .pl(RAIL_TILE_X)
         .pb(RAIL_SELF_BOTTOM)
-        .child(profile::report_anchor(button, me.opened_profile))
+        .child(button)
 }
 
 /// The zzz badge at the avatar's bottom right, ringed in the rail colour.

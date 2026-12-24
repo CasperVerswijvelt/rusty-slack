@@ -1,11 +1,29 @@
 //! `SlackSource` for the plain API client: forwards every call.
 
-use super::{AppSource, SlackSource};
+use super::{AppSource, PeopleSource, SlackSource};
 use crate::search_state::SEARCH_PAGE;
 use slack_api::*;
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
+
+impl PeopleSource for Client {
+    fn profile_get(&self, user: &str) -> impl Future<Output = Result<FullProfile>> + Send {
+        Client::profile_get(self, user)
+    }
+    fn team_profile(&self) -> impl Future<Output = Result<TeamProfile>> + Send {
+        Client::team_profile(self)
+    }
+    fn profile_set(
+        &self,
+        change: &ProfileChange,
+    ) -> impl Future<Output = Result<FullProfile>> + Send {
+        Client::profile_set(self, change)
+    }
+    fn usergroup_users(&self, id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {
+        Client::usergroup_users(self, id)
+    }
+}
 
 impl AppSource for Client {
     fn me_message(&self, channel: &str, text: &str) -> impl Future<Output = Result<String>> + Send {

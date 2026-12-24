@@ -176,7 +176,7 @@ fn the_rule_catches_literals() {
 const OWN_MODAL: &[&str] = &[
     "modal.rs",
     "menu.rs",
-    "profile.rs",
+    "card.rs",
     "pins.rs",
     "day_jump.rs",
     "emoji_picker.rs",

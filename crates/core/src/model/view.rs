@@ -32,6 +32,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,
@@ -41,6 +42,7 @@ impl Model {
         let key = || RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
+            groups: self.groups_gen,
             self_id: self.self_id.clone(),
             tz,
             saved: self.views.saved.generation,
@@ -205,7 +207,8 @@ impl Model {
                 presence: &self.presence,
                 channels: &self.channels,
                 channel_names: self.channel_names.1,
-                emoji: self.emoji_gen,
+                // Both only grow, so the sum changes with either.
+                emoji: self.emoji_gen + self.groups_gen,
                 presence_gen: self.presence_gen,
                 status: status_key,
                 display_gen: self.display_gen,
@@ -239,15 +242,13 @@ impl Model {
         let forward_targets = self.forward_query.as_deref().map_or_else(Vec::new, |q| {
             crate::sync::forward_targets(q, &sections, &self.recents)
         });
-        let quick: Vec<&str> = if self.quick_reactions.is_empty() {
-            crate::quick_reactions::DEFAULTS.to_vec()
-        } else {
-            self.quick_reactions.iter().map(String::as_str).collect()
-        };
-        let quick_reactions = quick
-            .into_iter()
-            .map(|n| crate::mrkdwn::emoji_ref_with(n, |c| self.emoji.resolve(c)))
-            .collect();
+        let tone = self.tone();
+        let quick_reactions = crate::quick_reactions::shown(
+            &self.choices.one_click,
+            &self.quick_reactions,
+            &self.emoji,
+            tone,
+        );
         let ephemerals = self
             .slash
             .rows
@@ -268,10 +269,12 @@ impl Model {
             let audience = crate::send_check::Audience {
                 name: c.name.clone(),
                 members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+                roster: self.roster(&c.id),
             };
             (c.id.clone(), audience)
         })
         .collect();
+        let any_unread = self.to_mark_all().next().is_some();
         let self_name = me
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
@@ -281,6 +284,7 @@ impl Model {
             files_bar: self.files_bar(),
             channel_tab: self.channel_files.tab,
             channel_files,
+            absent_invite: self.details.invite.clone(),
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),
@@ -317,6 +321,11 @@ impl Model {
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),
+            selected_peer: self
+                .selected
+                .as_deref()
+                .and_then(|id| peers.get(id))
+                .map(|p| p.to_string()),
             selected_presence: self
                 .selected
                 .as_deref()
@@ -330,6 +339,7 @@ impl Model {
             highlight_seq: self.jump_seq,
             day_scroll: self.window.scroll.clone(),
             unread_bar: self.unread_bar(),
+            any_unread,
             rows_asked: self.missed.as_ref().map(|m| m.ask),
             channel_created: self
                 .selected
@@ -369,11 +379,15 @@ impl Model {
             }),
             status_dialog: self.status_dialog(tz),
             profile: self.profile_view(self_tz),
+            full_profile: self.full_profile_view(self_tz),
+            profile_saved: self.full_profile.saved.clone(),
+            group: self.group_view(),
             pins,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),
             forward_targets,
             quick_reactions,
+            skin_tone: tone,
             autocomplete: self.ac_data(),
             autocomplete_search: self.ac_search.clone(),
             fold_all: self.slash.fold_all.clone(),

@@ -7,16 +7,17 @@ use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
-    ac, activity, availability, back, bookmarks, channel_files, channels, closed_dms, details,
-    dialogs, dnd, files, gifs, interact, later, link_open, notify, options, outgoing, pins,
-    profile, read_marks, recording, scheduled, sections, share, side_choices, sidebar_filter,
-    slash, status, unfurl, uploads, views,
+    absent, ac, activity, availability, back, bookmarks, channel_files, channels, closed_dms,
+    details, dialogs, dnd, files, gifs, groups, interact, later, link_open, notify, options,
+    outgoing, people, pins, profile, profile_full, read_marks, recording, scheduled, sections,
+    share, side_choices, sidebar_filter, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
 use crate::drafts;
 use crate::media;
 use crate::nav::NavTarget;
+use crate::on_view;
 use crate::realtime;
 use crate::realtime_messages::name_reactors;
 use crate::search_state;
@@ -101,7 +102,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::SubmitDialog { .. }
             | Command::CloseDialog { .. } => dialogs::handle(&ctx, cmd),
             Command::OpenProfile { .. } | Command::CloseProfile => profile::handle(&ctx, cmd),
+            Command::OpenFullProfile { .. }
+            | Command::CloseFullProfile
+            | Command::SaveProfile(_) => profile_full::handle(&ctx, cmd),
             Command::TogglePin { .. } | Command::LoadPins { .. } => pins::handle(&ctx, cmd),
+            Command::OpenGroup { .. } | Command::CloseGroup | Command::MoreGroupMembers => {
+                groups::handle(&ctx, cmd)
+            }
+            Command::SetPeopleQuery { .. } | Command::SetPeopleTab(_) => people::handle(&ctx, cmd),
             Command::AddBookmark { .. } => bookmarks::handle(&ctx, cmd),
             Command::OpenDetails { .. }
             | Command::CloseDetails
@@ -113,6 +121,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::Invite { .. }
             | Command::Remove { .. }
             | Command::Archive { .. } => details::handle(&ctx, cmd),
+            Command::CheckMembers { .. } | Command::InviteAbsent { .. } => {
+                absent::handle(&ctx, cmd)
+            }
             Command::SetChannelLevel { .. }
             | Command::SetMuted { .. }
             | Command::Unmute { .. }
@@ -238,9 +249,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     if m.selected.as_ref() == Some(&channel) {
                         m.missed = None;
                     }
-                    if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-                        m.pending_mark = None;
-                    }
+                    m.drop_mark(&channel);
                     // Esc ends a mark unread's hold.
                     m.reads.held.remove(&channel);
                     m.read_target(&channel, None)
@@ -323,6 +332,16 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetAllCollapsed(collapsed) => sections::set_all_collapsed(&ctx, collapsed),
             Command::SetSort(sort) => sections::set_sort(&ctx, sort),
             Command::SetDisplay(d) => display::set(&ctx, d),
+            Command::SetChoices(c) => {
+                let shows = ctx.model.lock().unwrap().set_choices(c);
+                if shows {
+                    ctx.publish();
+                }
+            }
+            Command::ConversationSeen(channel) => {
+                let timer = ctx.model.lock().unwrap().set_seen(channel);
+                on_view::start_timer(&ctx, timer);
+            }
             Command::SetSidebarShow { .. }
             | Command::SetSectionShow { .. }
             | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
@@ -349,10 +368,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
                     // Newer messages are not loaded: none of them is seen. Marked unread:
-                    // read only once opened again (D12).
+                    // read only once opened again (D12). Nor when viewing marks nothing.
                     // A view or the files tab hides it: not seen.
                     let hidden = m.shown_conversation().is_none();
-                    if hidden || m.jumped(&channel) || m.auto_read_held(&channel) {
+                    if hidden || m.jumped(&channel) || !m.auto_mark_allowed(&channel) {
                         continue;
                     }
                     let latest = (m.selected.as_deref() == Some(channel.as_str()))
@@ -366,10 +385,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                         continue;
                     }
                     m.pending_mark = key.clone();
-                    key
+                    key.map(|k| (k, m.choices_gen))
                 };
-                if let Some((channel, ts)) = ts {
-                    tokio::spawn(mark_after_delay(ctx.clone(), channel, ts));
+                if let Some(((channel, ts), choice)) = ts {
+                    tokio::spawn(mark_after_delay(ctx.clone(), channel, ts, choice));
                 }
             }
         }

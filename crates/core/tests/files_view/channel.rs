@@ -339,3 +339,38 @@ async fn the_demo_tab_lists_its_files_and_the_links_of_its_messages() {
         &|r| matches!(r, ChannelFileRow::Link(l) if l.title == "example.com/status")
     ));
 }
+
+/// "Start me where I left off": the tab covers the messages as a view does, so the second that
+/// waited for the opening reads nothing, also after a quick return.
+#[tokio::test(start_paused = true)]
+async fn the_tab_ends_the_mark_an_opening_waits_for() {
+    let t = Tab::on(vec![vec![]], vec![vec![]]).await;
+    let unread = |v: &ViewState| {
+        let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+        rows.any(|r| r.id == "C1" && r.unread)
+    };
+    t.r.core.send(Command::SetChoices(Choices {
+        on_view: OnView::LeftOff,
+        ..Choices::default()
+    }));
+    t.open("C2").await;
+    t.event(Event::Message {
+        channel: "C1".into(),
+        message: Message {
+            ts: "1700000900.000000".into(),
+            user: Some("U1".into()),
+            text: "hi".into(),
+            ..Default::default()
+        },
+    });
+    t.r.until(unread).await;
+    t.open("C1").await;
+    let seen = |c: Option<&str>| t.r.core.send(Command::ConversationSeen(c.map(Into::into)));
+    seen(Some("C1"));
+    t.show(ChannelTab::Files);
+    seen(None);
+    t.show(ChannelTab::Messages);
+    seen(Some("C1"));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(unread(&t.r.core.view()));
+}

@@ -10,6 +10,7 @@ mod content;
 mod convert;
 pub(crate) mod files;
 mod messages;
+mod people;
 mod session;
 
 pub(crate) use convert::api_message;

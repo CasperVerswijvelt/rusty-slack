@@ -426,13 +426,7 @@ impl Model {
     }
 
     fn build_channel_files(&self, tz: chrono_tz::Tz) -> ChannelFilesView {
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
+        let names = self.names();
         let f = &self.channel_files;
         let row = |found| match found {
             Found::File(e) => ChannelFileRow::File(FileItem {

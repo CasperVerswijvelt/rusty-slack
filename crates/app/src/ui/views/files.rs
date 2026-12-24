@@ -88,7 +88,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             s.files_page_if_needed();
             false
         });
-    let list = super::list_scroll("view-list").child(rows).children(footer);
+    let list = super::list_scroll()
+        .key("view-list")
+        .child(rows)
+        .children(footer);
     // The fade re-keys its content: the scroller keeps its own key inside it.
     ("list", col().w_full().grow(1.0).min_h(0.0).child(list))
 }

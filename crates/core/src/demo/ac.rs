@@ -7,7 +7,7 @@ use super::*;
 /// so the core only meets them through the people search.
 const EDGE_ONLY: [(&str, &str, &str); 4] = [
     ("UDEMOE1", "dennis", "Dennis Ritchie"),
-    ("UDEMOE2", "barbara", "Barbara Liskov"),
+    ("UDEMOE2", "barbara", "Barbara Nwosu"),
     ("UDEMOE3", "alan", "Alan Kay"),
     ("UDEMOE4", "donald", "Donald Knuth"),
 ];

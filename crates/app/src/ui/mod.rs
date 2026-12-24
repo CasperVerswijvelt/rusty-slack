@@ -1,6 +1,8 @@
 //! The window: workspace rail, sidebar and message pane. Draws `slack-core` view data.
 
+mod absent_confirm;
 mod add_people;
+mod animations;
 mod app_dialog;
 #[cfg(target_os = "macos")]
 mod app_menu;
@@ -21,6 +23,7 @@ mod clickable;
 mod clip_large;
 mod clip_player;
 mod clips;
+mod compact_row;
 mod composer;
 mod controls;
 mod day_chip;
@@ -42,6 +45,7 @@ mod format_strip;
 mod forward;
 mod geometry;
 mod gif_picker;
+mod group;
 mod header_tabs;
 mod icon_shapes;
 mod icons;
@@ -49,11 +53,13 @@ mod jump;
 mod keys;
 mod link_dialog;
 mod links;
+mod mark_all_confirm;
 mod media;
 mod media_fold;
 mod menu;
 mod message_actions;
 mod message_parts;
+mod message_row;
 mod messages;
 mod modal;
 pub mod motion;
@@ -72,6 +78,7 @@ mod rail_icons;
 mod reaction_tip;
 mod reactions;
 mod read_keys;
+mod read_report;
 mod record;
 mod recorder;
 mod rich_input;

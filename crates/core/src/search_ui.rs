@@ -390,6 +390,7 @@ mod tests {
     fn wants_newer_asks_once_per_page() {
         let msg = |ts: &str| crate::view::MessageRow {
             ts: ts.into(),
+            only_emoji: false,
             author: String::new(),
             time_label: String::new(),
             date_label: String::new(),

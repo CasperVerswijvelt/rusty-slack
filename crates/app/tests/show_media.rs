@@ -23,6 +23,8 @@ fn flip(rt: &mut Runtime<State>) {
     settle(rt);
     rt.click("prefs-nav-messages");
     settle(rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-show-media"));
+    settle(rt);
     rt.click("prefs-show-media");
     settle(rt);
     press(rt, Key::Escape, Mods::NONE);
