@@ -65,14 +65,14 @@ impl State {
 
     /// Closes the large view of a clip; a picture's stays.
     pub(super) fn close_clip_viewer(&mut self) {
-        if self.viewer.as_ref().is_some_and(|v| v.video) {
+        if self.viewer.as_ref().is_some_and(|v| v.is_video()) {
             self.close_menu_keyed(MENU_KEY);
             self.viewer = None;
         }
     }
 
     pub(super) fn clip_viewer_view_taken(&mut self, view: &ViewState) {
-        let Some(v) = self.viewer.as_ref().filter(|v| v.video) else {
+        let Some(v) = self.viewer.as_ref().filter(|v| v.is_video()) else {
             return;
         };
         let thread = self.viewer_thread.as_deref();
@@ -92,7 +92,7 @@ impl State {
 
     /// Plays or pauses the video that is open large.
     pub(super) fn toggle_large_clip(&mut self) {
-        let Some(key) = self.viewer.as_ref().filter(|v| v.video).map(key_of) else {
+        let Some(key) = self.viewer.as_ref().filter(|v| v.is_video()).map(key_of) else {
             return;
         };
         self.toggle_clip(self.viewer_pane, &key);

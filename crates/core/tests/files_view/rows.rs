@@ -104,7 +104,8 @@ async fn a_row_says_what_it_can_do() {
     assert!(ImageViewer::for_item(&rows[1]).is_none());
     assert!(rows[2].external && rows[2].can_jump && rows[2].large.is_none());
     assert_eq!(rows[3].large, Some(LargeView::Text));
-    assert!(ImageViewer::for_item(&rows[3]).is_none());
+    let text = ImageViewer::for_item(&rows[3]).expect("the large view");
+    assert_eq!((text.kind, text.message()), (ViewerKind::Text, None));
     assert_eq!(rows[4].large, None);
 }
 

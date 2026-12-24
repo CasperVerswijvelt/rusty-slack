@@ -262,6 +262,11 @@ pub(super) fn overlay_button<M>(
 }
 
 fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
+    // A text file opens in the large view; the card's button stays its own.
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    let viewer = ImageViewer::for_text(channel, &m.ts, &m.author, sent, f);
+    let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
     let body = col()
         .grow(1.0)
         .shrink()
@@ -288,6 +293,34 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
         .center_y()
         .radius(CARD_RADIUS)
         .border(HAIRLINE, t.divider)
+        .child(match viewer {
+            Some(v) => {
+                let v = v.from_message(m);
+                let (key, back) = (open_key.clone(), open_key);
+                clickable(
+                    card_face(body, t)
+                        .key(key)
+                        .role("button")
+                        .label(format!("Open {}", f.name))
+                        .radius(CARD_TILE_RADIUS),
+                    t.row_hover,
+                    Some(move |s: &mut State, tx: &mut Tx| {
+                        s.open_listed_viewer(v.clone(), back.clone(), tx)
+                    }),
+                )
+            }
+            None => card_face(body, t),
+        })
+        .child(download_button(s, m, f, t, pane))
+}
+
+/// A card's icon tile and words.
+fn card_face(body: El, t: &Theme) -> El {
+    row()
+        .grow(1.0)
+        .shrink()
+        .gap(z(10.0))
+        .center_y()
         .child(
             el().size(CARD_TILE, CARD_TILE)
                 .radius(CARD_TILE_RADIUS)
@@ -296,7 +329,6 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
                 .child(icon(&icons::FILE_22, CARD_ICON).color(t.text_tertiary)),
         )
         .child(body)
-        .child(download_button(s, m, f, t, pane))
 }
 
 /// Download and Open side by side, under a clip that cannot play: the card's buttons, with Open

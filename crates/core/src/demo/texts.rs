@@ -10,7 +10,12 @@ const SNIPPET_LINES: u32 = 140;
 const LOG_LINES: u32 = 10_000;
 
 fn snippet() -> String {
-    let head = "# Rolls a release out rack by rack.\nimport time\n\nRACKS = 8\nPAUSE = 30\n";
+    let head = concat!(
+        "# Rolls a release out rack by rack, waiting after each one so that a bad build shows up ",
+        "in the error rate before the next rack takes it. Stop it at any time: a rack that was ",
+        "started is always finished, and the rest stay as they were.\n",
+        "import time\n\nRACKS = 8\nPAUSE = 30\n"
+    );
     let steps = (6..=SNIPPET_LINES).map(|i| format!("rollout(rack={}, step={i})\n", i % 8 + 1));
     head.to_string() + &steps.collect::<String>()
 }

@@ -124,6 +124,19 @@ impl TextDoc {
         }
     }
 
+    /// The text between two points of a selection, each a row and a byte in its text: the
+    /// file's own line breaks, none where a long line was split.
+    pub fn between(&self, from: (usize, usize), to: (usize, usize)) -> &str {
+        let at = |(row, byte): (usize, usize)| {
+            let span = self.rows.get(row)?;
+            Some((span.start as usize + byte).min(span.end as usize))
+        };
+        let range = at(from).zip(at(to));
+        range
+            .and_then(|(a, b)| self.text.get(a..b))
+            .unwrap_or_default()
+    }
+
     /// The whole decoded file (Copy all).
     pub fn text(&self) -> &str {
         &self.text

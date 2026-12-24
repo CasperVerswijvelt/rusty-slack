@@ -324,6 +324,28 @@ fn it_does_not_open_without_an_image_a_channel_or_a_sent_message() {
     assert!(open(Some("C1"), false, &file(some_full())).is_none());
 }
 
+fn text_file(open: bool) -> FileRow {
+    FileRow {
+        text: Some(crate::TextPreview {
+            open,
+            ..Default::default()
+        }),
+        ..file(None)
+    }
+}
+
+#[test]
+fn a_text_file_opens_from_a_message_where_the_large_view_takes_it() {
+    let open = |sent, f: &FileRow| ImageViewer::for_text(Some("C1"), "1.1", "Ada", sent, f);
+    let v = open(true, &text_file(true)).unwrap();
+    assert_eq!((v.kind, v.sender.as_str()), (ViewerKind::Text, "Ada"));
+    assert_eq!(v.message(), Some(("C1".into(), "1.1".into())));
+    assert!(v.downloadable);
+    assert!(open(true, &text_file(false)).is_none());
+    assert!(open(false, &text_file(true)).is_none());
+    assert!(open(true, &file(None)).is_none());
+}
+
 fn record() -> FileRecord {
     FileRecord {
         id: "F1".into(),
@@ -498,7 +520,7 @@ fn of_video(natural: Option<(u32, u32)>, sent: bool) -> Option<ImageViewer> {
 #[test]
 fn a_clip_opens_fitted_at_its_size_and_never_past_it() {
     let v = of_video(Some((640, 360)), true).unwrap();
-    assert!(v.video && v.downloadable);
+    assert!(v.is_video() && v.downloadable);
     assert_eq!(v.zoom.size(AVAIL), (640.0, 360.0));
     let v = of_video(Some((2000, 1000)), true).unwrap();
     assert_eq!(v.zoom.size(AVAIL), (1000.0, 500.0));

@@ -530,6 +530,7 @@ impl State {
             || menu_swapped
             || dialog_moved
             || gifs_swapped
+            || self.text_landed(&before_view, tx)
             || saved.is_some()
         {
             tx.animated();

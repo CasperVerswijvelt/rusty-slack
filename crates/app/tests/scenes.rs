@@ -44,6 +44,8 @@ mod shell;
 #[path = "scenes/slash.rs"]
 mod slash;
 mod support;
+#[path = "scenes/viewer_text.rs"]
+mod viewer_text;
 
 type Scene = fn(&mut Runtime<State>);
 
@@ -189,6 +191,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("picture-collapsed", pictures::collapsed),
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
+    ("text-cards", viewer_text::cards),
+    ("text-viewer", viewer_text::snippet),
+    ("text-viewer-log", viewer_text::log),
+    ("text-viewer-narrow", viewer_text::snippet),
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
@@ -235,7 +241,11 @@ const SCENES: &[(&str, Scene)] = &[
 ];
 
 /// Scenes shot in a 700 px wide window.
-const NARROW: &[&str] = &["search-controls-narrow", "files-narrow"];
+const NARROW: &[&str] = &[
+    "search-controls-narrow",
+    "files-narrow",
+    "text-viewer-narrow",
+];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
@@ -244,6 +254,10 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
     "picture-viewer",
+    "text-cards",
+    "text-viewer",
+    "text-viewer-log",
+    "text-viewer-narrow",
     "t12-forward-dropdown",
     "t12-forward",
     "t14-menu",

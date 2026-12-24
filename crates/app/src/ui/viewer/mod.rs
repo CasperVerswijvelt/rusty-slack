@@ -1,4 +1,5 @@
-//! The image viewer (`docs/reference/viewer.md`; a video clip opens in it too, `clip_large`): a full-window dark scrim with the image fitted
+//! The large view (`docs/reference/viewer.md`; a video clip opens in it too, `clip_large`, and a
+//! text file, `text_view`): a full-window dark scrim with the image fitted
 //! to the window (never past its natural size). Over it: the sender and file at the top left,
 //! close at the top right, rotate and a zoom slider at the bottom left, download and a menu at
 //! the bottom right. They fade out when the pointer leaves the viewer. Which file is open, the
@@ -18,10 +19,11 @@ use rune::{
     Color, Drag, El, Image, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent,
     el, text,
 };
-use slack_core::{ImageViewer, MediaKey, pinch_factor, wheel_factor};
+use slack_core::{ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
 use std::time::Duration;
 
 mod controls;
+mod text_view;
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
 pub(in crate::ui) use controls::{bar_hover, glyph_box};
 
@@ -67,6 +69,10 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
+        if let Some(v) = self.viewer.clone().filter(|v| v.kind == ViewerKind::Text) {
+            self.list_opened = tx.clock();
+            self.load_text(&v);
+        }
         // The ring shows only when the keyboard opened it.
         tx.focus(CLOSE_KEY, tx.focus_visible());
     }
@@ -85,9 +91,12 @@ impl State {
     fn close_viewer(&mut self, tx: &mut Tx) {
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
+            if v.kind == ViewerKind::Text {
+                self.drop_text();
+            }
             if let Some(row) = self.viewer_return.take() {
                 tx.focus(row, tx.focus_visible());
-            } else if v.video {
+            } else if v.is_video() {
                 tx.focus(self.clip_return_key(&v), tx.focus_visible());
             } else {
                 tx.focus(format!("preview-open-{}", v.file_id), false);
@@ -164,6 +173,10 @@ impl State {
 /// The viewer over a window of `size`, while one is open.
 pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     let v = s.viewer.as_ref()?;
+    if v.kind == ViewerKind::Text {
+        return Some(text_layer(s, v, t));
+    }
+    let video = v.is_video();
     let room = avail(size);
     let (w, h) = v.zoom.size(room);
     let (ox, oy) = v.zoom.offset(room);
@@ -183,7 +196,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             .matched_motion(Motion::viewer_flight());
     }
     // A video does not zoom or pan: a click plays or pauses it.
-    if !v.video {
+    if !video {
         image = image.on_drag(
             move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
                 Phase::Down => s.edit_viewer(tx, false, |v| v.zoom.begin_pan(room)),
@@ -204,10 +217,10 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .flatten();
     image = match shown {
         Some(img) => image.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        None if v.video => image.fill(overlay_dark()),
+        None if video => image.fill(overlay_dark()),
         None => image.fill(t.pane_bg_raised),
     };
-    if v.video {
+    if video {
         image = clip_large::video(s, v, image);
     } else if s.image_failed(&v.key) {
         image = image.child(
@@ -229,7 +242,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .clip_soft(0.0)
         .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx));
-    if !v.video {
+    if !video {
         stage = stage
             .on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
                 s.edit_viewer(tx, false, |v| {
@@ -255,51 +268,22 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 Motion::fade(Motion::SHORT, Duration::ZERO),
             )
     };
-    let panel_el = el()
-        .key("viewer-panel")
-        .pin(
-            Some(PANEL_INSET),
-            Some(TITLE_BAR_H),
-            Some(PANEL_INSET),
-            Some(PANEL_INSET),
-        )
-        .fill(Color::srgba(0x070910ff))
-        .radius(PANEL_RADIUS)
-        .clip_rounded(PANEL_RADIUS)
+    let panel_el = panel_box()
         .child(stage)
         .child(chrome(scrim(true)))
         .child(chrome(scrim(false)))
         .child(chrome(header(s, v, t)))
         .child(chrome(close_button()))
         // A video's bar shows with the video, not with the whole layer.
-        .children(if v.video {
+        .children(if video {
             clip_large::controls(s, v, t).map(clip_slot)
         } else {
             Some(chrome(controls(v, room)))
         })
         .child(chrome(actions(s, v)))
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(PANEL_RADIUS)
-                .border(1.0, white(0x21)),
-        );
-    // The dimmed backdrop covers the window; a press on it closes the viewer.
-    let layer = el()
-        .key("viewer")
-        .role("dialog")
-        .label(format!(
-            "{} {}",
-            if v.video { "Video" } else { "Image" },
-            v.name
-        ))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(Color::srgba(0x000000b3))
-        .hover_group()
-        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
-        .child(panel_el);
-    let layer = if v.video {
+        .child(hairline());
+    let layer = backdrop(v, if video { "Video" } else { "Image" }, panel_el);
+    let layer = if video {
         // Space, unless a focused button took it.
         layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let space = clips::is_space(ev);
@@ -311,9 +295,56 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     } else {
         layer
     };
-    Some(viewer_layer(
-        layer.modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_viewer(tx)),
-    ))
+    Some(modal_layer(layer))
+}
+
+/// The panel the large view draws in.
+fn panel_box() -> El {
+    el().key("viewer-panel")
+        .pin(
+            Some(PANEL_INSET),
+            Some(TITLE_BAR_H),
+            Some(PANEL_INSET),
+            Some(PANEL_INSET),
+        )
+        .fill(Color::srgba(0x070910ff))
+        .radius(PANEL_RADIUS)
+        .clip_rounded(PANEL_RADIUS)
+}
+
+fn hairline() -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(PANEL_RADIUS)
+        .border(1.0, white(0x21))
+}
+
+/// The dimmed backdrop covers the window; a press on it closes the viewer.
+fn backdrop(v: &ImageViewer, kind: &str, panel: El) -> El {
+    el().key("viewer")
+        .role("dialog")
+        .label(format!("{kind} {}", v.name))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::srgba(0x000000b3))
+        .hover_group()
+        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
+        .child(panel)
+}
+
+fn modal_layer(layer: El) -> El {
+    viewer_layer(layer.modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_viewer(tx)))
+}
+
+/// A text file's view: its chrome stays, and a press in the panel does not close it.
+fn text_layer(s: &State, v: &ImageViewer, t: &Theme) -> El {
+    let panel = panel_box()
+        .on_press(|_: &mut State| {})
+        .children(text_view::panel(s, v, t))
+        .child(hairline());
+    let layer = backdrop(v, "Text file", panel)
+        .key_layer(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.scroll_text(ev, tx));
+    modal_layer(layer)
 }
 
 /// What the image draws from, with its key. The original, once it is decoded, stays the picture

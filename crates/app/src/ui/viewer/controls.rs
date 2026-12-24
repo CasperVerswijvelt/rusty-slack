@@ -12,7 +12,7 @@ use super::super::{
 use super::{CLOSE_KEY, MENU_KEY, white};
 use rune::{Color, Drag, El, Icon, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{Command, ImageViewer, initial};
+use slack_core::{Command, ImageViewer, ViewerKind, initial};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
@@ -124,6 +124,7 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
         })
         .child(
             col()
+                .shrink()
                 .child(
                     text(v.sender.clone())
                         .font(TextStyle::new(NAME_FONT, 700.0))
@@ -239,32 +240,42 @@ pub(super) fn clip_slot(bar: El) -> El {
 
 /// Download and the menu, bottom right.
 pub(super) fn actions(s: &State, v: &ImageViewer) -> El {
+    row()
+        .key("viewer-actions")
+        .pin(None, None, Some(14.5), Some(10.25))
+        .children(action_buttons(s, v))
+}
+
+/// The Download and More buttons. A text's sit at the top, so its menu opens downwards.
+pub(super) fn action_buttons(s: &State, v: &ImageViewer) -> [El; 2] {
     let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
     // A picture from a link or a block has no file: Download would only fail.
     let action = action.filter(|_| v.downloadable);
     let viewer = v.clone();
-    row()
-        .key("viewer-actions")
-        .pin(None, None, Some(14.5), Some(10.25))
-        .child(glyph_button("viewer-download", label, glyph, GLYPH, action))
-        .child(
-            glyph_button(
-                "viewer-more",
-                "More actions",
-                &icons::MORE,
-                GLYPH,
-                Some(move |s: &mut State| {
-                    let menu = more_menu(s, &viewer);
-                    s.open_menu(menu);
-                }),
-            )
-            .has_popup(rune::HasPopup::Menu),
+    let placement = if v.kind == ViewerKind::Text {
+        Placement::BottomEnd
+    } else {
+        Placement::TopEnd
+    };
+    [
+        glyph_button("viewer-download", label, glyph, GLYPH, action),
+        glyph_button(
+            "viewer-more",
+            "More actions",
+            &icons::MORE,
+            GLYPH,
+            Some(move |s: &mut State| {
+                let menu = more_menu(s, &viewer, placement);
+                s.open_menu(menu);
+            }),
         )
+        .has_popup(rune::HasPopup::Menu),
+    ]
 }
 
 /// The `...` menu: View thread (for a message in a thread), Open (once downloaded) and Copy
 /// link to file (when Slack gave the file's page).
-fn more_menu(s: &State, v: &ImageViewer) -> Menu {
+fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
     let mut items = Vec::new();
     if let Some(root) = v.thread_ts.clone() {
         let channel = v.channel.clone();
@@ -298,7 +309,7 @@ fn more_menu(s: &State, v: &ImageViewer) -> Menu {
         MENU_KEY,
         Anchor::Element {
             key: "viewer-more".into(),
-            placement: Placement::TopEnd,
+            placement,
             gap: 2.0,
         },
         items,

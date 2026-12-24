@@ -135,6 +135,17 @@ fn a_long_line_takes_several_rows_with_one_number() {
 }
 
 #[test]
+fn the_text_between_two_points_keeps_the_files_own_breaks() {
+    let long = "x".repeat(2000);
+    let doc = TextDoc::read(format!("one\r\n{long}yz\nlast").into_bytes());
+    assert_eq!(doc.between((0, 1), (1, 2)), "ne\r\nxx");
+    // A split line has no break where it was split.
+    assert_eq!(doc.between((1, 1999), (2, 2)), "xyz");
+    assert_eq!(doc.between((0, 0), (3, 4)), doc.text());
+    assert_eq!(doc.between((0, 0), (9, 0)), "");
+}
+
+#[test]
 fn utf8_utf16_and_other_bytes() {
     let text = |b: &[u8]| TextDoc::read(b.to_vec()).text().to_string();
     assert_eq!(text("héllo".as_bytes()), "héllo");

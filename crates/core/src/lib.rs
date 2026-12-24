@@ -249,7 +249,7 @@ pub use view::{
     newest_message, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
-pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
+pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, LaterTab, SideChoice, SideEmpty, ThreadItem,
     ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
