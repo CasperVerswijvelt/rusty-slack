@@ -753,3 +753,8 @@ Agents never touched your workspace, so everything live below is unverified agai
 5. Typing both ways.
 6. A muted channel: dimmed, no notification.
 7. Windows and Linux smoke runs: build, sign in, store round-trip (`docs/platforms.md` lists what is unverified).
+
+## Issues batch 5
+
+- Compact hover toolbar with no room above its row (top of the message area) goes below the row, over the next message, so the hovered text stays readable. Slack keeps it above, cut off by the top · alt: Slack's cut-off toolbar · cost: one branch in `slack_core::toolbar_rise`.
+- A message taller than the whole message area has the toolbar at the area's top, over its text · alt: no toolbar there · cost: the same function.

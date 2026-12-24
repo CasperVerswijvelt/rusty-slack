@@ -207,6 +207,13 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
+    // A compact toolbar follows its row. Below the row it lies over the next one: this row is
+    // raised for it, the hovered one only, so that a fading one takes no pointer from the next.
+    let is = |h: &Option<(Pane, String)>| h.as_ref().is_some_and(|(p, t)| *p == pane && *t == m.ts);
+    let follows = compact && toolbar.is_some() && (is(&s.hover_msg) || is(&s.hover_prev));
+    if follows && is(&s.hover_msg) && message_actions::toolbar_top(s, m, pane) < 0.0 {
+        c = c.paint_order(HOVERED_ORDER);
+    }
     let mut line = eased(col(), glide)
         .role("article")
         .label(m.a11y_label.clone())
@@ -222,6 +229,11 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(toolbar);
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
+    }
+    if follows {
+        let ts = m.ts.clone();
+        line = line
+            .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| s.row_moved(pane, &ts, rect, tx));
     }
     if let Some(pane) = menu {
         let ts = m.ts.clone();
@@ -253,6 +265,10 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
 }
+
+/// Paint order of the hovered row whose toolbar reaches into the next row: over the other rows,
+/// under the day chips.
+pub(super) const HOVERED_ORDER: i16 = 1;
 
 /// Gives the links of a text of message `ts` their right-click.
 pub(super) fn link_menus(e: El, pane: Pane, ts: &str) -> El {

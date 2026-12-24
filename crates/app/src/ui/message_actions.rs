@@ -20,7 +20,7 @@ use super::{
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Command, MessageLayout, MessageRow, emoji_base};
+use slack_core::{Command, MessageLayout, MessageRow, VSpan, emoji_base};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -28,8 +28,33 @@ fn more_key(pane: Pane, ts: &str) -> String {
     format!("{}more-{ts}", pane.prefix())
 }
 
-/// How far above its row's top the toolbar sits.
-fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
+/// Where the rows that build a toolbar (`hover_msg`, `hover_prev`) and the two message lists
+/// are on screen, as their layout last reported.
+#[derive(Default)]
+pub(super) struct Room {
+    rows: [Option<(Pane, String, VSpan)>; 2],
+    /// The channel's list, then the thread's.
+    lists: [Option<VSpan>; 2],
+}
+
+impl Room {
+    fn row(&self, pane: Pane, ts: &str) -> Option<VSpan> {
+        let rows = self.rows.iter().flatten();
+        rows.filter(|(p, t, _)| *p == pane && t == ts)
+            .map(|r| r.2)
+            .next()
+    }
+}
+
+fn span(r: [f32; 4]) -> VSpan {
+    VSpan {
+        top: r[1],
+        bottom: r[1] + r[3],
+    }
+}
+
+/// How far above its row's top the toolbar sits, negative for below it.
+pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
     if s.settings.layout == MessageLayout::Clean {
         // A continuation row has no header line to overlap, so the group sits higher.
         return if m.show_header {
@@ -38,19 +63,31 @@ fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
             TOOLBAR_TOP_CONTINUATION
         };
     }
-    // The keyboard focus stops a row clear of the day chip, where the group has its room. What
-    // an earlier hover found may be from before a scroll.
-    let hovers = [&s.hover_msg, &s.hover_prev].into_iter().zip(s.hover_top);
-    hovers
-        .filter(|_| !s.is_message_focused(pane, &m.ts))
-        .find(|(h, _)| h.as_ref().is_some_and(|(p, t)| *p == pane && *t == m.ts))
-        .map_or(TOOLBAR_RISE, |(_, top)| top)
+    // The keyboard focus stops a row clear of the day chip, where the group has its room.
+    let list = s.toolbar_room.lists[pane as usize];
+    let row = s
+        .toolbar_room
+        .row(pane, &m.ts)
+        .filter(|_| !s.is_message_focused(pane, &m.ts));
+    let Some((row, list)) = row.zip(list) else {
+        return TOOLBAR_RISE;
+    };
+    // The unread bar lies over the channel list's top, the message box over a list's bottom.
+    let cover = match pane {
+        Pane::Channel => s.unread_bar_cover(),
+        Pane::Thread => 0.0,
+    };
+    let area = VSpan {
+        top: list.top + cover,
+        bottom: list.bottom - COMPOSER_OVERLAP,
+    };
+    let height = TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
+    slack_core::toolbar_rise(row, area, height, TOOLBAR_RISE, COMPACT_FOLLOW_PAD_Y)
 }
 
 impl State {
-    /// The pointer came onto a row, which now builds its toolbar. A compact row has no header
-    /// line for the group to overlap: it goes above the row, so as not to cover the text, as
-    /// far as the row's list has room.
+    /// The pointer came onto a row, which now builds its toolbar. A compact row's toolbar is
+    /// placed by where the row is, read here for the first frame and then told by the row.
     pub(super) fn hover_row(&mut self, pane: Pane, ts: String, tx: &mut Tx) {
         if self
             .hover_msg
@@ -60,7 +97,7 @@ impl State {
             return;
         }
         if self.settings.layout == MessageLayout::Clean {
-            self.take_hover(pane, ts, 0.0);
+            self.take_hover(pane, ts);
             return;
         }
         let list = match pane {
@@ -71,28 +108,56 @@ impl State {
                 .unwrap_or_default(),
         };
         let line = right_click::line_key(pane, &ts);
-        // The unread bar lies over the channel list's top.
-        let cover = match pane {
-            Pane::Channel => self.unread_bar_cover(),
-            Pane::Thread => 0.0,
-        };
         tx.read_elements(move |s: &mut State, elements, _| {
-            let y = |key: &str| {
+            let find = |key: &str| {
                 elements
                     .iter()
                     .find(|e| !e.exiting && e.key.as_deref() == Some(key))
-                    .map(|e| e.rect[1])
+                    .map(|e| span(e.rect))
             };
-            let room = y(&line)
-                .zip(y(&list))
-                .map_or(0.0, |(l, top)| l - top - cover);
-            s.take_hover(pane, ts, room.clamp(0.0, TOOLBAR_RISE));
+            s.take_hover(pane, ts.clone());
+            if let Some(list) = find(&list) {
+                s.toolbar_room.lists[pane as usize] = Some(list);
+            }
+            if let Some(row) = find(&line) {
+                s.toolbar_room.rows[0] = Some((pane, ts, row));
+            }
         });
     }
 
-    fn take_hover(&mut self, pane: Pane, ts: String, top: f32) {
+    fn take_hover(&mut self, pane: Pane, ts: String) {
         self.hover_prev = self.hover_msg.replace((pane, ts));
-        self.hover_top = [top, self.hover_top[0]];
+        let last = self.toolbar_room.rows[0].take();
+        self.toolbar_room.rows[1] = last;
+    }
+
+    /// The row of message `ts`, one that builds a toolbar, is at `rect`: a scroll, a new message
+    /// or a resize moved it. The view runs again only when that moves the toolbar.
+    pub(super) fn row_moved(&mut self, pane: Pane, ts: &str, rect: [f32; 4], tx: &mut Tx) {
+        let is =
+            |h: &Option<(Pane, String)>| h.as_ref().is_some_and(|(p, t)| *p == pane && t == ts);
+        let slot = if is(&self.hover_msg) {
+            0
+        } else if is(&self.hover_prev) {
+            1
+        } else {
+            return tx.live_only();
+        };
+        let before = self.toolbar_rise_of(pane, ts);
+        self.toolbar_room.rows[slot] = Some((pane, ts.to_string(), span(rect)));
+        if self.toolbar_rise_of(pane, ts) == before {
+            tx.live_only();
+        }
+    }
+
+    /// The message list of `pane` is at `rect`.
+    pub(super) fn list_moved(&mut self, pane: Pane, rect: [f32; 4]) {
+        self.toolbar_room.lists[pane as usize] = Some(span(rect));
+    }
+
+    fn toolbar_rise_of(&self, pane: Pane, ts: &str) -> Option<f32> {
+        self.message_in(pane, ts)
+            .map(|m| toolbar_top(self, m, pane))
     }
 }
 
@@ -263,6 +328,10 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }
         }),
     ));
+    // Below its row it lies over the next one: the whole group, its padding too, is the row's.
+    if top <= 0.0 {
+        group = group.on_hover_change_any(|_, tx: &mut Tx| tx.live_only());
+    }
     // Kept while its picker is open.
     if open || picking || s.is_message_focused(pane, &ts) {
         group = group.group_opacity(1.0, 1.0);

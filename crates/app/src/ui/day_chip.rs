@@ -86,7 +86,7 @@ pub(super) fn key(pane: Pane, ts: &str) -> String {
 
 /// Paint order of a chip row among the list's rows: over every message row and its hover
 /// toolbar, which reaches up into the chip. Only the chip itself takes the pointer.
-const CHIP_ORDER: i16 = 1;
+const CHIP_ORDER: i16 = super::message_row::HOVERED_ORDER + 1;
 
 /// The sticky row of a day: only its chip, centred. Its pointer events pass to the messages it
 /// covers while stuck.

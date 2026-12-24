@@ -389,3 +389,75 @@ fn a_focused_row_has_its_toolbar_where_a_hovered_one_has_it() {
         pointer_away(&mut rt);
     }
 }
+
+/// The row whose line is at height `y`.
+fn row_at(rt: &Runtime<State>, y: f32) -> Option<(String, [f32; 4])> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.rect[1] <= y && y < e.rect[1] + e.rect[3])
+        .find_map(|e| Some((e.key?.strip_prefix("line-")?.to_string(), e.rect)))
+}
+
+/// The pointer stays near the top of the list while it scrolls under it: the row there has its
+/// toolbar, in sight and clear of its text, also while the same row moves on.
+#[test]
+fn a_scroll_under_a_still_pointer_keeps_the_toolbar_off_the_text() {
+    let mut rt = compact();
+    let list = info(&rt, LIST).expect("the list").rect;
+    // Left of the day chip stuck in the middle.
+    let (x, y) = (500.0, list[1] + 95.0);
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    let (mut below, mut above) = (0, 0);
+    for step in 0..60 {
+        rt.wheel(x, y, 7.0);
+        settle(&mut rt);
+        settle(&mut rt);
+        let Some((ts, row)) = row_at(&rt, y) else {
+            continue;
+        };
+        let Some(bar) = info(&rt, &format!("actions-{ts}")) else {
+            continue;
+        };
+        let [_, top, _, height] = bar.rect;
+        assert!(top >= list[1] - 0.5, "{step}: over the list's top, {top}");
+        if top + height <= row[1] + 1.5 {
+            above += 1;
+        } else {
+            assert!(
+                top >= row[1] + row[3] - 1.5,
+                "{step}: {:?} hides {row:?}",
+                bar.rect
+            );
+            below += 1;
+        }
+    }
+    assert!(above > 5 && below > 5, "{above} above, {below} below");
+}
+
+/// A toolbar below its row lies over the next one: the pointer on it, its rim too, stays on its
+/// row.
+#[test]
+fn a_toolbar_below_its_row_takes_the_pointer() {
+    let mut rt = compact();
+    let list = info(&rt, LIST).expect("the list").rect;
+    let y = list[1] + 45.0;
+    rt.pointer_move(500.0, y);
+    settle(&mut rt);
+    let found = (0..60).find_map(|_| {
+        rt.wheel(500.0, y, 7.0);
+        settle(&mut rt);
+        settle(&mut rt);
+        let (ts, row) = row_at(&rt, y)?;
+        let bar = info(&rt, &format!("actions-{ts}"))?.rect;
+        (bar[1] > row[1] && row[3] < 40.0).then_some((ts, bar))
+    });
+    let (ts, bar) = found.expect("a row with its toolbar below");
+    let under = row_at(&rt, bar[1] + bar[3] - 2.0).expect("the next row").0;
+    assert_ne!(under, ts);
+    rt.pointer_move(bar[0] + bar[2] / 2.0, bar[1] + bar[3] - 2.0);
+    settle(&mut rt);
+    let shown = |ts: &str| info(&rt, &format!("actions-{ts}")).map(|e| (e.rect, e.opacity));
+    assert_eq!(shown(&ts), Some((bar, 1.0)));
+    assert!(shown(&under).is_none_or(|(_, opacity)| opacity == 0.0));
+}
