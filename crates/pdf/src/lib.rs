@@ -1,4 +1,5 @@
-//! Draws the pages of a PDF as pictures, on macOS. Knows nothing of Rune or `slack-core`.
+//! Draws the pages of a PDF as pictures, on macOS, with their filled in form fields, stamps and
+//! comments. Runs no script and fetches nothing. Knows nothing of Rune or `slack-core`.
 //!
 //! Drawing blocks: call it off the UI thread. [`Pdf`] is `Send` but not `Sync`: open it on or
 //! move it to a worker, and only one thread draws at a time. A hostile file can draw for a long

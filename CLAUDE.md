@@ -13,7 +13,7 @@ Cargo workspace under `crates/`:
 | `crates/core` | `slack-core` | Sync, state, mrkdwn parsing, view data (rows ready to draw) and commands |
 | `crates/auth` | `slack-auth` | Keychain session storage; `rusty-slack-signin` helper binary (wry web view) |
 | `crates/camera` | `slack-camera` | Camera and microphone to a `.mov`, state machine over a replaceable backend |
-| `crates/pdf` | `slack-pdf` | Draws PDF pages as pictures through CoreGraphics; a stub outside macOS |
+| `crates/pdf` | `slack-pdf` | Draws PDF pages as pictures through PDFKit; a stub outside macOS |
 | `crates/app` | `rusty-slack` | Rune UI only: draws `slack-core` view data, sends commands |
 
 Rules:

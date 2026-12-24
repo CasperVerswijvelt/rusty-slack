@@ -1,30 +1,51 @@
-//! PDF pages through CoreGraphics.
+//! PDF pages through PDFKit, which also draws what lies on a page: filled in form fields, stamps,
+//! comments. CoreGraphics alone leaves those out.
+//!
+//! On a worker thread: Apple restricts neither PDFDocument nor PDFPage to the main thread, in the
+//! headers or the documentation (only the views are). Its Thread Safety Summary says of such
+//! classes that they "can be used from any thread as long as it is only one thread at a time" and
+//! that main thread only classes "are called out as such". Traced on macOS 26: opening and drawing
+//! stay on the calling thread and make no view or cell. The first document sets up a part of
+//! AppKit (`NSScreen`), which a running app has done long before.
+//!
+//! Drawing carries out no action: PDFKit has no JavaScript, and links, submit actions and content
+//! kept elsewhere are not fetched. The tests cover both.
 
 use crate::{MAX_LONGEST_PX, PdfError, Rgba};
-use objc2::rc::autoreleasepool;
-use objc2_core_foundation::{CFRetained, CFURL, CGAffineTransform, CGRect};
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::NSObject;
+use objc2::{AnyThread, msg_send};
+use objc2_core_foundation::CGRect;
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGPDFBox, CGPDFDocument,
-    CGPDFPage, kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGPDFBox, CGPDFPage,
+    kCGColorSpaceSRGB,
 };
+use objc2_foundation::{NSString, NSURL};
+use objc2_pdf_kit::{PDFDisplayBox, PDFDocument, PDFPage};
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
-use std::ptr::NonNull;
 
 /// Page sides and offsets in points outside these are nonsense. Adobe's own limit is 14 400, but
 /// web pages saved as one long page go past it.
 const MIN_SIDE: f64 = 1.0;
 const MAX_POINTS: f64 = 1_000_000.0;
 
+/// All fonts of a page's annotations together, in points. PDFKit shrinks a value that does not fit
+/// its field point by point and keeps about 40 KB for each step until the page is drawn, so a tiny
+/// file could take all memory. This allows 1600 fields of 12 points.
+const MAX_FONT_POINTS: f64 = 20_000.0;
+
 const BYTES_PER_PIXEL: usize = 4;
 
 /// An open document. The file stays open until this is dropped.
 pub struct Pdf {
-    document: CFRetained<CGPDFDocument>,
+    document: Retained<PDFDocument>,
     pages: usize,
 }
 
-// SAFETY: a CGPDFDocument is not bound to the thread that made it and its retain count is atomic.
-// This is the only reference, and without `Sync` two threads never use it at once.
+// SAFETY: a PDFDocument is not bound to the thread that made it (see the top of this file) and its
+// retain count is atomic. This is the only reference that outlives a call, pages included, and
+// without `Sync` two threads never use it at once.
 unsafe impl Send for Pdf {}
 
 impl Pdf {
@@ -34,17 +55,19 @@ impl Pdf {
         if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
             return Err(PdfError::Broken);
         }
-        autoreleasepool(|_| {
-            let url = CFURL::from_file_path(path).ok_or(PdfError::Broken)?;
-            let document = CGPDFDocument::with_url(Some(&url)).ok_or(PdfError::Broken)?;
-            if !CGPDFDocument::is_unlocked(Some(&document)) {
-                let empty = NonNull::from(c"").cast();
-                // SAFETY: `empty` is a C string that lives as long as the program.
-                if !unsafe { CGPDFDocument::unlock_with_password(Some(&document), empty) } {
+        guarded(|| {
+            let url = NSURL::from_file_path(path).ok_or(PdfError::Broken)?;
+            // SAFETY: a file URL, and a new document only this thread knows.
+            let document = unsafe { PDFDocument::initWithURL(PDFDocument::alloc(), &url) };
+            let document = document.ok_or(PdfError::Broken)?;
+            // SAFETY: the document is ours alone, as below.
+            if unsafe { document.isLocked() } {
+                let empty = NSString::new();
+                if !unsafe { document.unlockWithPassword(&empty) } {
                     return Err(PdfError::Protected);
                 }
             }
-            match CGPDFDocument::number_of_pages(Some(&document)) {
+            match unsafe { document.pageCount() } {
                 0 => Err(PdfError::Broken),
                 pages => Ok(Self { document, pages }),
             }
@@ -57,26 +80,35 @@ impl Pdf {
 
     /// Draws a page, counted from 0, as its reader sees it: cropped, turned, on white. The longest
     /// side becomes `longest_px`, at least 1 and at most [`MAX_LONGEST_PX`].
-    ///
-    /// CoreGraphics leaves annotations out: filled in form fields, stamps, comments.
     pub fn render(&self, page: usize, longest_px: u32) -> Result<Rgba, PdfError> {
         if page >= self.pages {
             return Err(PdfError::Broken);
         }
-        autoreleasepool(|_| {
-            let page = CGPDFDocument::page(Some(&self.document), page + 1);
-            let page = page.ok_or(PdfError::Broken)?;
-            let layout = Layout::of(&page, longest_px).ok_or(PdfError::Broken)?;
+        guarded(|| {
+            // SAFETY: the index is in range, and `&self` without `Sync` is the only user.
+            let page = unsafe { self.document.pageAtIndex(page) }.ok_or(PdfError::Broken)?;
+            // SAFETY: as above.
+            let content = unsafe { page.pageRef() }.ok_or(PdfError::Broken)?;
+            let layout = Layout::of(&content, longest_px).ok_or(PdfError::Broken)?;
+            if !fonts_are_sane(&page) {
+                return Err(PdfError::Broken);
+            }
             draw(&page, &layout).ok_or(PdfError::Broken)
         })
     }
 }
 
+/// Runs calls to PDFKit with a pool, which a worker thread lacks, and an exception as `Broken`.
+fn guarded<T>(calls: impl FnOnce() -> Result<T, PdfError>) -> Result<T, PdfError> {
+    autoreleasepool(|_| objc2::exception::catch(AssertUnwindSafe(calls)))
+        .unwrap_or(Err(PdfError::Broken))
+}
+
 struct Layout {
     width: u32,
     height: u32,
-    /// Page points to pixels, counted from the bottom left.
-    transform: CGAffineTransform,
+    /// Pixels a point, across and up the turned page.
+    scale: (f64, f64),
 }
 
 impl Layout {
@@ -90,32 +122,17 @@ impl Layout {
 
         let (shown_w, shown_h) = if quarters % 2 == 1 { (h, w) } else { (w, h) };
         let longest = f64::from(longest_px.clamp(1, MAX_LONGEST_PX));
-        let scale = longest / shown_w.max(shown_h);
+        let ratio = longest / shown_w.max(shown_h);
         // At most `longest`, so the casts fit.
-        let px = |side: f64| (side * scale).round().clamp(1.0, longest) as u32;
+        let px = |side: f64| (side * ratio).round().clamp(1.0, longest) as u32;
         let (width, height) = (px(shown_w), px(shown_h));
 
-        // Clockwise turns, on a page moved to the origin.
-        let (a, b, c, d, x, y) = match quarters {
-            1 => (0.0, -1.0, 1.0, 0.0, 0.0, w),
-            2 => (-1.0, 0.0, 0.0, -1.0, w, h),
-            3 => (0.0, 1.0, -1.0, 0.0, h, 0.0),
-            _ => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
-        };
         // Each side on its own, so the rounded picture has no blank edge.
-        let (sx, sy) = (f64::from(width) / shown_w, f64::from(height) / shown_h);
-        let transform = CGAffineTransform {
-            a: a * sx,
-            b: b * sy,
-            c: c * sx,
-            d: d * sy,
-            tx: (x - a * area.left - c * area.bottom) * sx,
-            ty: (y - b * area.left - d * area.bottom) * sy,
-        };
+        let scale = (f64::from(width) / shown_w, f64::from(height) / shown_h);
         Some(Self {
             width,
             height,
-            transform,
+            scale,
         })
     }
 }
@@ -162,7 +179,22 @@ impl Area {
     }
 }
 
-fn draw(page: &CGPDFPage, layout: &Layout) -> Option<Rgba> {
+/// Written so that a NaN fails.
+fn fonts_are_sane(page: &PDFPage) -> bool {
+    // SAFETY: only this thread uses the page.
+    let annotations = unsafe { page.annotations() };
+    let sizes = annotations.iter().map(|annotation| {
+        // SAFETY: `font` gives an NSFont or nil, and a font's `pointSize` is a CGFloat. Sent by
+        // name to do without the AppKit crate.
+        let font: Option<Retained<NSObject>> = unsafe { msg_send![&annotation, font] };
+        font.map_or(0.0, |font| -> f64 {
+            unsafe { msg_send![&font, pointSize] }
+        })
+    });
+    sizes.sum::<f64>() <= MAX_FONT_POINTS
+}
+
+fn draw(page: &PDFPage, layout: &Layout) -> Option<Rgba> {
     let (width, height) = (layout.width as usize, layout.height as usize);
     let row = width.checked_mul(BYTES_PER_PIXEL)?;
     // All bytes 255: opaque white paper.
@@ -182,8 +214,10 @@ fn draw(page: &CGPDFPage, layout: &Layout) -> Option<Rgba> {
             CGImageAlphaInfo::PremultipliedLast.0,
         )
     }?;
-    CGContext::concat_ctm(Some(&context), layout.transform);
-    CGContext::draw_pdf_page(Some(&context), Some(page));
+    CGContext::scale_ctm(Some(&context), layout.scale.0, layout.scale.1);
+    // Turns the page and moves its corner to the origin by itself.
+    // SAFETY: only this thread uses the page, and the context is a live bitmap.
+    unsafe { page.drawWithBox_toContext(PDFDisplayBox::CropBox, &context) };
     // The context writes to `pixels`: it goes first.
     drop(context);
     Some(Rgba {

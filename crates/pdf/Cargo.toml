@@ -9,21 +9,30 @@ publish.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# `autoreleasepool` only: a worker thread has no pool of its own.
-objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFString", "CFURL"] }
+# `exception`: PDFKit is Objective-C, and an exception nobody catches ends the app.
+objc2 = { version = "=0.6.5", default-features = false, features = ["std", "exception"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
     "std",
     "CGBitmapContext",
     "CGColorSpace",
     "CGContext",
     "CGImage",
-    "CGPDFDocument",
     "CGPDFPage",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL"] }
+objc2-pdf-kit = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "PDFAnnotation",
+    "PDFDocument",
+    "PDFPage",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
 ] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Memory use, for the ignored test.
 libc.workspace = true
 # Writes the password protected files of the tests.
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["CFDictionary", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGPDFContext"] }

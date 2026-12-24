@@ -1,6 +1,7 @@
 //! Pages drawn from small PDFs written by the tests.
 #![cfg(target_os = "macos")]
 
+mod annotations;
 mod files;
 
 use files::{TestFile, WHOLE_RED, page, pdf};
@@ -158,13 +159,15 @@ fn files_that_are_no_pdf_are_broken() {
 /// Damage anywhere may cost the page, never the app.
 #[test]
 fn damaged_files_end_in_a_picture_or_an_error() {
-    let whole = pdf(&[page("/MediaBox [0 0 200 100]", TOP_LEFT_RED)]);
-    for position in 0..whole.len() {
-        let mut bytes = whole.clone();
-        bytes[position] ^= 0x15;
-        for bytes in [&bytes[..], &whole[..position]] {
-            if let Ok(image) = open(bytes).and_then(|pdf| pdf.render(0, 50)) {
-                assert!(image.width.max(image.height) == 50);
+    let plain = pdf(&[page("/MediaBox [0 0 200 100]", TOP_LEFT_RED)]);
+    for whole in [plain, annotations::field(), annotations::stamp()] {
+        for position in 0..whole.len() {
+            let mut bytes = whole.clone();
+            bytes[position] ^= 0x15;
+            for bytes in [&bytes[..], &whole[..position]] {
+                if let Ok(image) = open(bytes).and_then(|pdf| pdf.render(0, 50)) {
+                    assert!(image.width.max(image.height) == 50);
+                }
             }
         }
     }

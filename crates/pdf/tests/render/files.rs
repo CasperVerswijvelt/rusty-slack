@@ -113,6 +113,32 @@ fn write_pdf(out: &mut impl Write, count: usize, pages: impl Iterator<Item = Pag
     write_document(out, head.into_iter().chain(pages));
 }
 
+/// An empty 100 x 100 page with one annotation on its lower left quarter. The annotation is object
+/// 5 and `appearance`, which it may refer to, is object 6.
+pub fn annotated(catalog: &str, annotation: &str, appearance: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let form = "/AcroForm << /Fields [5 0 R] /DR << /Font << /Helv << /Type /Font \
+                /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>";
+    let objects = [
+        format!("<< /Type /Catalog /Pages 2 0 R {form} {catalog} >>").into_bytes(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Annots [5 0 R] >>"
+            .to_vec(),
+        stream("", b""),
+        format!("<< /Type /Annot /F 4 /Rect [0 0 50 50] {annotation} >>").into_bytes(),
+        appearance.to_vec(),
+    ];
+    write_document(&mut out, objects.into_iter());
+    out
+}
+
+/// What an annotation looks like: `content` on 50 x 50 points.
+pub fn appearance(resources: &str, content: &str) -> Vec<u8> {
+    let head = "/Type /XObject /Subtype /Form /BBox [0 0 50 50]";
+    let attributes = format!("{head} /Resources << {resources} >>");
+    stream(&attributes, content.as_bytes())
+}
+
 /// A page with a form that is red and then draws itself.
 pub fn endless_form() -> Vec<u8> {
     let resources = "/Resources << /XObject << /F {x} 0 R >> >>";
