@@ -6,8 +6,8 @@ use super::{MicCapture, card_key, picture::Picture};
 use rune::{MicPermission, Picked, RecorderState, Tx, WakeKey};
 use slack_camera::{CameraCapture, CameraState, Limits};
 use slack_core::record::{
-    CaptureState, Fault, RecordEvent, RecordKind, RecordPhase, RecordTarget, ScreenFlags,
-    capture_event, enough_space, new_id, video_available,
+    CaptureState, Fault, MAX_RECORD_SECONDS, RecordEvent, RecordKind, RecordPhase, RecordTarget,
+    ScreenFlags, capture_event, enough_space, new_id, video_available,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -326,7 +326,7 @@ impl State {
             Device::Camera(camera) => {
                 camera.set_waker(Box::new(wake));
                 let picture = Picture::new(self.app.clone());
-                let limits = Limits::default();
+                let limits = Limits::new(MAX_RECORD_SECONDS);
                 camera.start(&kit.dir.join(file), limits, picture.sink());
                 Some(picture)
             }
@@ -501,7 +501,9 @@ impl State {
                 self.recordings.unseen = if seen { 0 } else { self.recordings.unseen + 1 };
                 self.look_for_card(&id, kind, tx);
             }
-            let held = self.card_focused(&target, tx);
+            // A file can close late, with another conversation's card in its place.
+            let held = self.recorder_shown(&target, ScreenFlags::default())
+                && self.card_focused(&target, tx);
             let before = self.phase_of(&target);
             if let Some(event) = capture_event(&state, kind, elapsed) {
                 let told = before == Some(RecordPhase::Finishing);

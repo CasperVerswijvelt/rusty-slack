@@ -23,10 +23,10 @@ pub struct Limits {
     pub min_free_bytes: u64,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
+impl Limits {
+    pub fn new(max_seconds: f64) -> Self {
         Self {
-            max_seconds: 300.0,
+            max_seconds,
             min_free_bytes: 100_000_000,
         }
     }

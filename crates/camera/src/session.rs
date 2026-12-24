@@ -116,6 +116,8 @@ impl Inner {
                 CameraState::Interrupted { path, duration }
             };
         }
+        // Also one that comes late.
+        self.discard = true;
         self.delete_file();
         CameraState::Failed(match end {
             End::Finished(_, _, Err(error)) | End::Failed(error) => error,
@@ -475,7 +477,7 @@ pub(crate) fn test_events() -> (Events, impl Fn() -> bool) {
     }
     let camera = Camera::new(Box::new(Silent)).counted_in(&OpenCaptures::default());
     let path = std::env::temp_dir().join(format!("slack-camera-queue-{}.mov", std::process::id()));
-    camera.start(&path, Limits::default(), Box::new(|_| {}));
+    camera.start(&path, Limits::new(300.0), Box::new(|_| {}));
     let events = Events(camera.shared.clone());
     (events, move || {
         camera.wait_finished(Duration::from_secs(30))

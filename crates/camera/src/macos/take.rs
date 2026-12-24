@@ -27,6 +27,7 @@ use objc2_core_video::{
 use objc2_foundation::{
     NSBundle, NSDictionary, NSError, NSNotificationCenter, NSNumber, NSString, NSURL,
 };
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -314,10 +315,17 @@ impl Take {
                 }
             }
             self.recording = true;
-            self.movie.startRecordingToOutputFileURL_recordingDelegate(
-                &url,
-                ProtocolObject::from_ref(&*self.delegate),
-            );
+            let start = || {
+                self.movie.startRecordingToOutputFileURL_recordingDelegate(
+                    &url,
+                    ProtocolObject::from_ref(&*self.delegate),
+                );
+            };
+            // No file then, and no `didFinishRecording`.
+            if objc2::exception::catch(AssertUnwindSafe(start)).is_err() {
+                self.recording = false;
+                return Err(start_error("the file could not be started"));
+            }
         }
         Ok(())
     }

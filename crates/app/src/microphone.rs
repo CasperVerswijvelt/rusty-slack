@@ -178,7 +178,7 @@ mod tests {
             assert_eq!(rx.try_recv(), Ok(MicPermission::Restricted));
             let camera = devices.camera();
             let path = std::env::temp_dir().join("rusty-slack-no-camera.mov");
-            camera.start(&path, Limits::default(), Box::new(|_| {}));
+            camera.start(&path, Limits::new(300.0), Box::new(|_| {}));
             let refused = CameraState::Failed(CameraError::Unsupported);
             assert_eq!(camera.state(), refused);
         }

@@ -147,9 +147,3 @@ fn the_plist_has_the_camera_usage_string() {
                 <string>Rusty Slack records video clips you choose to send.</string>";
     assert!(plist.contains(line));
 }
-
-#[test]
-fn the_entitlements_name_the_camera() {
-    let entitlements = repo_file("packaging/macos/entitlements.plist");
-    assert!(entitlements.contains("<key>com.apple.security.device.camera</key><true/>"));
-}

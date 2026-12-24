@@ -356,6 +356,49 @@ fn a_finishing_video_becomes_a_preview() {
 }
 
 #[test]
+fn a_file_that_closes_late_leaves_the_focus_of_the_next_channel() {
+    let camera = FakeCamera::default().with_deadline(Duration::from_secs(600));
+    let (mut rt, _) = on(&camera);
+    let here = open_channel(&rt);
+    let open = |rt: &mut Runtime<State>, id: &str| {
+        rt.state.notification_clicked(id, None);
+        wait(rt, "the channel", |s| {
+            let v = s.view_state();
+            v.selected.as_deref() == Some(id) && !v.messages.is_empty()
+        });
+        settle(rt);
+    };
+    // The other channel has a video too.
+    open(&mut rt, "CDEMOENG");
+    film(&mut rt);
+    run(&mut rt, 1.0, 0.05);
+    click(&mut rt, STOP);
+    open(&mut rt, &here);
+    camera.hold_finish();
+    film(&mut rt);
+    run(&mut rt, 1.0, 0.05);
+    open(&mut rt, "CDEMOENG");
+    assert!(camera.holds_a_file());
+    tab_to(&mut rt, BIN);
+    camera.release_finish();
+    settle(&mut rt);
+    assert!(!disabled(&rt, BIG), "the file is closed");
+    assert_eq!(focused_key(&rt).as_deref(), Some(BIN));
+}
+
+#[test]
+fn the_focus_goes_to_the_bin_of_a_lost_video() {
+    let (mut rt, _, camera) = filming();
+    tab_to(&mut rt, STOP);
+    enter(&mut rt);
+    camera.fail(CameraError::Save("full".into()));
+    camera.release_finish();
+    settle(&mut rt);
+    assert!(has_text(&rt, LOST) && !has_key(&rt, BIG));
+    assert_eq!(focused_key(&rt).as_deref(), Some(BIN));
+}
+
+#[test]
 fn a_video_stopped_by_closing_the_window_is_saved() {
     let camera = FakeCamera::default();
     camera.hold_finish();
@@ -488,7 +531,7 @@ fn a_video_start_that_is_hidden_is_cancelled() {
     fs::write(&video, b"late").unwrap();
     camera.release_finish();
     settle(&mut rt);
-    assert!(!has_key(&rt, PLAY));
+    assert!(!has_key(&rt, BIG));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
 }
 
@@ -551,6 +594,24 @@ fn quit_waits_for_a_cancelled_video_to_go() {
     answers.join().unwrap();
 }
 
+/// Nothing here calls `set_video_available`: the run decides. The second state has a demo's
+/// workspace, but is not one.
+#[test]
+fn only_the_demo_has_video() {
+    let (demo, _) = on(&FakeCamera::default());
+    assert!(!disabled(&demo, VIDEO));
+    let mut state = State::new(None, None, chrono_tz::Tz::UTC);
+    state.add_second_demo();
+    let mut rt = rig_on(state, Box::new(FakeDevices::default()), &temp_dir());
+    settle(&mut rt);
+    assert!(!disabled(&rt, MIC));
+    assert!(disabled(&rt, VIDEO));
+    let help = info(&rt, VIDEO).unwrap().help;
+    assert_eq!(help.as_deref(), Some(VIDEO_HELP));
+    film(&mut rt);
+    assert!(!has_key(&rt, BIN), "nothing asks or records");
+}
+
 #[test]
 fn video_cannot_start_when_it_is_off() {
     /// Whoever asks for anything fails the test.
@@ -592,7 +653,7 @@ fn started(fake: &FakeCamera, name: &str) -> (Box<dyn CameraCapture>, PathBuf, A
         count.fetch_add(1, Ordering::Relaxed);
     };
     let camera = FakeDevices::default().with_camera(fake.clone()).camera();
-    camera.start(&path, Limits::default(), Box::new(sink));
+    camera.start(&path, Limits::new(300.0), Box::new(sink));
     (camera, path, frames)
 }
 

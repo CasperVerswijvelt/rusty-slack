@@ -1036,14 +1036,24 @@ reads the CPU in Activity Monitor, both before, during and after a recording.
 5. The bin of the preview sits where Stop was. Double click Stop, with mouse and trackpad: the
    recording must not be deleted.
 6. Judge the motion, the preview, where the focus goes and a narrow thread.
+7. The agent reads the recorded file before the demo quits, which deletes it:
+
+   ```sh
+   clip=$(ls -t "$(getconf DARWIN_USER_TEMP_DIR)"rusty-slack-demo-*/recordings/*.mov | head -1)
+   avmediainfo "$clip"
+   ```
+
+   Expected: 1280 x 720 pixels, H.264, AAC. Write the data rates of both tracks down.
+   The H.264 settings name only the codec, so Apple's headers promise neither the size nor the
+   bitrate.
 
 **Real account.** Set `VIDEO_CLIPS_AVAILABLE` to `true` in `crates/core/src/record.rs` without
 committing it, and build again.
 
-7. Quit while recording and reopen: the recording is there and plays.
-8. Kill the app while recording and relaunch: does the file play?
-9. Send one to your self-DM. It arrives as `Video clip <date> at <time>.mov` and plays on the Mac
-   and on a phone.
+8. Quit while recording and reopen: the recording is there and plays.
+9. Kill the app while recording and relaunch: does the file play?
+10. Send one to your self-DM. It arrives as `Video clip <date> at <time>.mov` and plays on the Mac
+    and on a phone.
 
 **Signed build.** Package as under "Voice recording". The app, not the helper, also shows
 `com.apple.security.device.camera`. Run check 1 once more on it: both prompts appear, and there is

@@ -121,7 +121,7 @@ impl Rig {
         let frames = self.frames.clone();
         self.camera().start(
             &self.path(),
-            Limits::default(),
+            Limits::new(300.0),
             Box::new(move |_| {
                 frames.fetch_add(1, Ordering::SeqCst);
             }),
@@ -282,6 +282,10 @@ fn an_unfinished_file_with_data_is_kept_and_an_empty_one_is_the_error() {
     rig.events()
         .finished(FinishReason::Asked, 0.0, Err(error.clone()));
     assert_eq!(rig.state(), CameraState::Failed(error));
+    assert!(!rig.path().exists());
+    // Written after the end: nobody knows of it, so it goes.
+    rig.write();
+    rig.events().finished(FinishReason::Asked, 4.0, Ok(()));
     assert!(!rig.path().exists());
 }
 
@@ -463,7 +467,7 @@ fn callbacks_may_come_back_in() {
         let weak = Arc::downgrade(&camera);
         camera.start(
             &rig.path(),
-            Limits::default(),
+            Limits::new(300.0),
             Box::new(move |_| {
                 if let Some(camera) = weak.upgrade() {
                     camera.stop();
@@ -487,7 +491,7 @@ fn a_sink_may_stop_the_camera() {
     let weak = Arc::downgrade(&camera);
     camera.start(
         &rig.path(),
-        Limits::default(),
+        Limits::new(300.0),
         Box::new(move |_| weak.upgrade().unwrap().stop()),
     );
     rig.write();
@@ -584,7 +588,7 @@ fn an_unsupported_system_says_so() {
         assert!(camera.wait_finished(Duration::ZERO));
         camera.start(
             &dir.join(format!("slack-camera-none-{}.mov", std::process::id())),
-            Limits::default(),
+            Limits::new(300.0),
             Box::new(|_| {}),
         );
         assert!(camera.wait_finished(LONG));

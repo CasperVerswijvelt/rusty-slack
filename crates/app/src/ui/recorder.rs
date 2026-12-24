@@ -322,13 +322,12 @@ impl State {
         // The composer's next recording shows: its Play, not its bin, has the focus, or its card
         // while another composer records.
         let next = self.recordings.records.view(target);
-        let next_kind = next.as_ref().map(|v| v.kind);
-        if held && next.is_some_and(|v| v.id != id) {
+        if let Some(next) = next.filter(|v| held && v.id != id) {
             let pre = pane_of(target).prefix();
-            let part = match next_kind {
-                _ if self.mic_busy() => "card",
-                Some(RecordKind::Video) => "big",
-                _ => "play",
+            let part = if self.mic_busy() {
+                "card"
+            } else {
+                self.play_part(&next)
             };
             tx.focus_when_shown(format!("{pre}record-{part}"), tx.focus_visible());
         }
@@ -395,6 +394,17 @@ impl State {
         tx.focus_within(&format!("{}record-panel", pane_of(target).prefix()))
     }
 
+    /// The control of the preview `view` that takes the focus: Play, or the bin of a video that
+    /// has nothing to play.
+    fn play_part(&self, view: &RecordView) -> &'static str {
+        let there = || self.recording_file(&view.id).is_some_and(|p| p.is_file());
+        match view.kind {
+            RecordKind::Voice => "play",
+            RecordKind::Video if !self.recording_cant_play(&view.id) && there() => "big",
+            RecordKind::Video => "discard",
+        }
+    }
+
     /// The card's controls replace each other: the focus they held moves on. `before` is the
     /// phase before the change, `held` whether the card had the focus then.
     fn follow_focus(
@@ -409,8 +419,8 @@ impl State {
         let pane = pane_of(target);
         let pre = pane.prefix();
         let ring = tx.focus_visible();
-        match after.as_ref().map(|v| (&v.phase, &v.id)) {
-            Some((P::Recording, id)) if self.recordings.follow.as_ref() == Some(id) => {
+        match after.as_ref().map(|v| (&v.phase, v)) {
+            Some((P::Recording, v)) if self.recordings.follow.as_ref() == Some(&v.id) => {
                 self.recordings.follow = None;
                 // A user who moved on while the prompt was up stays there.
                 let openers = [
@@ -427,14 +437,12 @@ impl State {
                     tx.focus_when_shown(format!("{pre}record-stop"), ring);
                 }
             }
-            // Not the bin: a second Enter on Stop must not discard. A held key presses nothing.
-            Some((P::Preview, _))
+            // Not the bin while there is a Play: a second Enter on Stop must not discard. A held key
+            // presses nothing.
+            Some((P::Preview, v))
                 if held && matches!(before, Some(P::Recording | P::Finishing)) =>
             {
-                let part = match after.as_ref().map(|v| v.kind) {
-                    Some(RecordKind::Video) => "big",
-                    _ => "play",
-                };
+                let part = self.play_part(v);
                 tx.focus_when_shown(format!("{pre}record-{part}"), ring);
             }
             None if held && before.is_some() => self.focus_composer(pane),
