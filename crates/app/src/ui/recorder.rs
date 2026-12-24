@@ -50,6 +50,8 @@ pub(super) struct Recordings {
     follow: Option<String>,
     /// The one capture that runs.
     capture: Option<Capture>,
+    /// A cancelled camera that still closes its file, which goes then.
+    cancelled: Option<Capture>,
     /// Permission answers not yet taken.
     answers: Answers,
     /// When the next level and time are read.
@@ -171,6 +173,7 @@ impl State {
         // The New message pane records nothing: it has no conversation yet.
         composer != NEW_MESSAGE_KEY
             && self.view_state().status.signed_in()
+            && r.cancelled.is_none()
             && r.records.can_record(
                 &self.record_target(composer),
                 supported,
@@ -389,11 +392,7 @@ impl State {
         for effect in self.recordings.records.step(id, event) {
             match effect {
                 RecordEffect::StopCapture => self.stop_capture(id, tx),
-                RecordEffect::CancelCapture => {
-                    if let Some(c) = self.recordings.capture.take_if(|c| c.id == id) {
-                        c.device.cancel();
-                    }
-                }
+                RecordEffect::CancelCapture => self.cancel_capture(|c| c.id == id),
                 RecordEffect::DeleteFiles => delete = true,
                 RecordEffect::Announce(text) => tx.announce(text, LiveRegion::Polite),
             }

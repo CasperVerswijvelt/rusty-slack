@@ -374,6 +374,9 @@ pub struct State {
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
     pub(super) flushes: std::cell::Cell<u32>,
+    /// The folder a quit removes instead of the demo's, which the tests of a process share.
+    #[cfg(feature = "test-support")]
+    pub demo_media: Option<std::path::PathBuf>,
     /// A hidden workspace is taking a view: it reports no read position.
     pub(super) taking_hidden: bool,
     /// The Cmd+, Preferences, while open.
@@ -549,6 +552,8 @@ impl State {
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
+            #[cfg(feature = "test-support")]
+            demo_media: None,
             taking_hidden: false,
             prefs: None,
             prefs_last: None,

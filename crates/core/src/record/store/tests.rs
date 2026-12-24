@@ -269,6 +269,59 @@ fn what_another_running_copy_records_is_left_alone() {
     assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
 }
 
+/// The device of a cancelled recording may close its file when nobody is left to delete it.
+#[test]
+fn restore_removes_our_files_that_have_no_sidecar() {
+    let dir = Dir::new();
+    let (store, other) = (dir.store(), dir.store());
+    let orphan = |ext: &str| {
+        let path = store.dir.join(format!("{}.{ext}", new_id()));
+        fs::create_dir_all(&store.dir).unwrap();
+        fs::write(&path, b"late").unwrap();
+        path
+    };
+    let ours = ["mov", "m4a", "wav"].map(orphan);
+    let foreign = [
+        "holiday.mov",
+        "2024-01-02.mov",
+        "1234567890123-1-x00001.mov",
+    ]
+    .map(|name| {
+        fs::write(store.dir.join(name), b"theirs").unwrap();
+        store.dir.join(name)
+    });
+    let text = orphan("txt");
+    // Being recorded, whatever became of its sidecar.
+    let file = format!("{}.mov", new_id());
+    let running = other.create(&target("T1"), RecordKind::Video, &file);
+    let running = running.unwrap();
+    fs::write(&running.path, b"half").unwrap();
+    fs::remove_file(sidecar(&store, &running.id)).unwrap();
+    let kept = make(&store, "T1", b"sound");
+
+    let restored = store.restore();
+    assert_eq!((restored.entries, restored.unread), (vec![kept], false));
+    assert!(ours.iter().all(|p| !p.exists()));
+    assert!(foreign.iter().chain([&text]).all(|p| p.exists()));
+    assert!(running.path.exists());
+}
+
+/// A sidecar that is there but cannot be looked at is not a missing one.
+#[cfg(unix)]
+#[test]
+fn restore_keeps_a_file_whose_sidecar_cannot_be_read() {
+    use std::os::unix::fs::symlink;
+    let dir = Dir::new();
+    let store = dir.store();
+    let e = make(&store, "T1", b"sound");
+    // A link to nowhere: reading it says "not found", the entry is there.
+    fs::remove_file(sidecar(&store, &e.id)).unwrap();
+    symlink("/nowhere/at/all", sidecar(&store, &e.id)).unwrap();
+    let restored = store.restore();
+    assert_eq!((restored.entries, restored.unread), (vec![], true));
+    assert!(e.path.exists());
+}
+
 #[test]
 fn holds_and_has_team_look_at_the_disk() {
     let dir = Dir::new();

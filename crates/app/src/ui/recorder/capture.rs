@@ -4,12 +4,13 @@
 use super::super::{State, motion::Motion};
 use super::{MicCapture, card_key};
 use rune::{MicPermission, Picked, RecorderState, Tx, WakeKey};
-use slack_camera::{CameraCapture, CameraState, FINISH_DEADLINE, Limits};
+use slack_camera::{CameraCapture, CameraState, Limits};
 use slack_core::record::{
     CaptureState, Fault, RecordEvent, RecordKind, RecordPhase, RecordTarget, ScreenFlags,
     capture_event, enough_space, new_id, video_available,
 };
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 const TICK: WakeKey = WakeKey::new(3);
 
@@ -59,23 +60,39 @@ impl Device {
         }
     }
 
-    /// Closes the file. Its seconds, or `None` when it did not close well.
-    fn stop(&self) -> Option<f64> {
+    /// Closes the file. How that went ([`State::end_capture`]), or `None` while a camera is
+    /// still at it: it wakes the app when it is done.
+    fn stop(&self) -> Option<RecordEvent> {
         match self {
-            Device::Mic(mic) => mic.stop().ok().map(|r| r.duration),
+            Device::Mic(mic) => Some(match mic.stop() {
+                Ok(r) => RecordEvent::Finished {
+                    duration: r.duration,
+                },
+                Err(_) => RecordEvent::SaveFailed,
+            }),
             Device::Camera(camera) => {
                 camera.stop();
-                camera.wait_finished(FINISH_DEADLINE);
                 match camera.state() {
-                    CameraState::Done { duration, .. }
-                    | CameraState::Interrupted { duration, .. } => Some(duration),
-                    _ => None,
+                    CameraState::Starting | CameraState::Recording | CameraState::Finishing => None,
+                    CameraState::Done { duration, .. } => Some(RecordEvent::Finished { duration }),
+                    CameraState::Interrupted { duration, .. } => {
+                        Some(RecordEvent::Interrupted { duration })
+                    }
+                    CameraState::Idle | CameraState::Failed(_) => Some(RecordEvent::SaveFailed),
                 }
             }
         }
     }
 
-    /// Ends the capture and deletes its file.
+    /// Waits up to `limit` for a camera to close its file.
+    fn wait(&self, limit: Duration) -> bool {
+        match self {
+            Device::Mic(_) => true,
+            Device::Camera(camera) => camera.wait_finished(limit),
+        }
+    }
+
+    /// Ends the capture and deletes its file, a camera's once it is closed.
     pub(super) fn cancel(&self) {
         match self {
             Device::Mic(mic) => mic.cancel(),
@@ -107,7 +124,14 @@ pub(super) struct Asked {
     pub(super) kind: RecordKind,
 }
 
-pub(super) type Answers = Arc<Mutex<Vec<(Asked, MicPermission)>>>;
+/// What the user said to a prompt for `of`: a video asks for the camera, then the microphone.
+pub(super) struct Answer {
+    asked: Asked,
+    of: RecordKind,
+    said: MicPermission,
+}
+
+pub(super) type Answers = Arc<Mutex<Vec<Answer>>>;
 
 fn mic_state(state: RecorderState) -> CaptureState {
     match state {
@@ -222,25 +246,34 @@ impl State {
         if !enough_space(asked.kind, kit.devices.free_bytes(&kit.store)) {
             return self.record_event(&asked.id, RecordEvent::Refused(Fault::DiskFull), tx);
         }
-        match kit.devices.permission(asked.kind) {
+        let first = asked.kind;
+        self.ask_for(asked, first, tx);
+    }
+
+    /// Asks for the device `of` for the recording `asked`.
+    fn ask_for(&mut self, asked: Asked, of: RecordKind, tx: &mut Tx) {
+        let Some(kit) = &self.recordings.kit else {
+            return;
+        };
+        match kit.devices.permission(of) {
             MicPermission::Undetermined => {
-                let kind = asked.kind;
                 let (answers, wake) = (self.recordings.answers.clone(), self.record_wake());
-                let done = move |answer| {
+                let done = move |said| {
                     let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
-                    answers.push((asked, answer));
+                    answers.push(Answer { asked, of, said });
                     drop(answers);
                     wake();
                 };
-                kit.devices.request(kind, Box::new(done));
+                kit.devices.request(of, Box::new(done));
             }
-            answer => self.permission_answered(&asked, answer, tx),
+            said => self.permission_answered(Answer { asked, of, said }, tx),
         }
     }
 
     /// A yes that comes after the bin starts nothing.
-    fn permission_answered(&mut self, asked: &Asked, answer: MicPermission, tx: &mut Tx) {
-        let Asked { id, target, kind } = asked;
+    fn permission_answered(&mut self, answer: Answer, tx: &mut Tx) {
+        let Answer { asked, of, said } = answer;
+        let Asked { id, target, kind } = &asked;
         if !self.recordings.records.is_asking(id) {
             return;
         }
@@ -251,13 +284,16 @@ impl State {
         if !self.recorder_shown(target, known) {
             return self.record_event(id, RecordEvent::Hidden, tx);
         }
-        let fault = match answer {
+        let fault = match said {
+            MicPermission::Granted if *kind == RecordKind::Video && of == RecordKind::Video => {
+                return self.ask_for(asked, RecordKind::Voice, tx);
+            }
             MicPermission::Granted => {
                 self.record_event(id, RecordEvent::Granted, tx);
-                return self.open(asked, tx);
+                return self.open(&asked, tx);
             }
-            MicPermission::Restricted => Fault::Restricted(*kind),
-            _ => Fault::Denied(*kind),
+            MicPermission::Restricted => Fault::Restricted(of),
+            _ => Fault::Denied(of),
         };
         self.record_event(id, RecordEvent::Refused(fault), tx);
     }
@@ -302,18 +338,56 @@ impl State {
         });
     }
 
-    /// Core wants recording `id` stopped: its file is closed and its sidecar finished.
+    /// Core wants recording `id` stopped. A camera that needs time for its file stays the
+    /// capture until the poll reads that it is done, so nothing else records meanwhile.
     pub(super) fn stop_capture(&mut self, id: &str, tx: &mut Tx) {
-        let Some(c) = self.recordings.capture.take_if(|c| c.id == id) else {
-            return;
+        let capture = self.recordings.capture.as_ref().filter(|c| c.id == id);
+        if let Some(end) = capture.and_then(|c| c.device.stop()) {
+            self.end_capture(id, end, tx);
+        }
+    }
+
+    /// The device of recording `id` closed its file: lets it go and finishes the sidecar. `end`
+    /// is `SaveFailed` when the file did not close well.
+    fn end_capture(&mut self, id: &str, end: RecordEvent, tx: &mut Tx) {
+        self.recordings.capture.take_if(|c| c.id == id);
+        let failed = end == RecordEvent::SaveFailed;
+        let end = if failed {
+            // Core keeps the last elapsed time then.
+            let recorded = 0.0;
+            RecordEvent::Finished { duration: recorded }
+        } else {
+            end
         };
-        // An error is 0 seconds: core keeps the last elapsed time.
-        let stopped = c.device.stop();
-        let duration = stopped.unwrap_or(0.0);
-        self.record_event(id, RecordEvent::Finished { duration }, tx);
+        self.record_event(id, end, tx);
         self.save_recording(id, tx);
-        if stopped.is_none() {
+        if failed {
             self.record_event(id, RecordEvent::SaveFailed, tx);
+        }
+    }
+
+    /// Cancels the capture when `which` names it. A camera is held until its file is closed and
+    /// gone: until then nothing records.
+    pub(super) fn cancel_capture(&mut self, which: impl FnOnce(&Capture) -> bool) {
+        let r = &mut self.recordings;
+        if let Some(c) = r.capture.take_if(|c| which(c)) {
+            c.device.cancel();
+            r.cancelled = Some(c).filter(|c| !c.device.wait(Duration::ZERO));
+        }
+    }
+
+    /// The app quits: waits up to `limit` in all for a camera to close its file, which is saved,
+    /// and for a cancelled one to delete it. Past that the sidecar stays for the next launch.
+    pub(in crate::ui) fn finish_capture(&mut self, limit: Duration, tx: &mut Tx) {
+        let start = Instant::now();
+        if let Some(c) = &self.recordings.capture {
+            let id = c.id.clone();
+            if c.device.wait(limit) {
+                self.stop_capture(&id, tx);
+            }
+        }
+        if let Some(kit) = &self.recordings.kit {
+            kit.devices.wait_idle(limit.saturating_sub(start.elapsed()));
         }
     }
 
@@ -344,6 +418,10 @@ impl State {
         let Some((id, target)) = active else {
             return orphan.is_some();
         };
+        // Its device was told to stop: the poll waits for the file.
+        if self.phase_of(&target) == Some(RecordPhase::Finishing) {
+            return orphan.is_some();
+        }
         // Looking at the window needs no list of surfaces: what no flag names stops here.
         let r = &self.recordings;
         let seen = r.capture.is_none() || r.unseen < UNSEEN_TICKS;
@@ -383,7 +461,10 @@ impl State {
     fn record_sync(&mut self, clock: f64, known: ScreenFlags, tx: &mut Tx) -> bool {
         let tick = Motion::RECORD_TICK.as_secs_f64();
         let due = (self.recordings.tick).is_some_and(|due| clock >= due - 1e-6);
-        let mut swapped = false;
+        // The record buttons work again.
+        let cancelled = &mut self.recordings.cancelled;
+        let freed = cancelled.take_if(|c| c.device.wait(Duration::ZERO));
+        let mut swapped = freed.is_some();
         let mut ticked = false;
         if let Some(c) = &self.recordings.capture {
             let (id, target) = (c.id.clone(), c.target.clone());
@@ -399,11 +480,15 @@ impl State {
             let held = self.card_focused(&target, tx);
             let before = self.phase_of(&target);
             if let Some(event) = capture_event(&state, kind, elapsed) {
-                let done = matches!(event, RecordEvent::Finished { .. });
-                self.record_event(&id, event, tx);
-                if done {
-                    self.recordings.capture = None;
-                    self.save_recording(&id, tx);
+                let told = before == Some(RecordPhase::Finishing);
+                match event {
+                    RecordEvent::Finished { .. } => self.end_capture(&id, event, tx),
+                    RecordEvent::Interrupted { .. } if told => self.end_capture(&id, event, tx),
+                    RecordEvent::Refused(_) if told => {
+                        self.end_capture(&id, RecordEvent::SaveFailed, tx);
+                    }
+                    // Core stops or cancels a device that ended.
+                    _ => self.record_event(&id, event, tx),
                 }
             }
             let after = self.phase_of(&target);
@@ -429,8 +514,8 @@ impl State {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         swapped |= !answers.is_empty();
-        for (asked, answer) in answers {
-            self.permission_answered(&asked, answer, tx);
+        for answer in answers {
+            self.permission_answered(answer, tx);
         }
 
         if self.recordings.capture.is_some() {

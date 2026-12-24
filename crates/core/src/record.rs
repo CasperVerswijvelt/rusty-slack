@@ -64,6 +64,19 @@ pub enum Fault {
     DiskFull,
 }
 
+impl Fault {
+    /// The device it is about: a video may lack its microphone.
+    pub fn kind(self) -> Option<RecordKind> {
+        match self {
+            Fault::Denied(k)
+            | Fault::Restricted(k)
+            | Fault::NoDevice(k)
+            | Fault::StartFailed(k) => Some(k),
+            Fault::DiskFull => None,
+        }
+    }
+}
+
 /// Where a recording is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecordPhase {

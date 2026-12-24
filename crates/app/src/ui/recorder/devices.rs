@@ -7,6 +7,7 @@ use rune::{FakeMicrophone, MicPermission, Recorder, RecorderState, Recording, Wa
 use slack_camera::CameraCapture;
 use slack_core::record::{RecordKind, RecordingStore};
 use std::path::Path;
+use std::time::Duration;
 
 /// A microphone recording into one file.
 pub trait MicCapture {
@@ -39,6 +40,10 @@ pub trait Devices {
     /// [`CameraCapture::start`].
     fn camera(&self) -> Box<dyn CameraCapture> {
         slack_camera::unsupported()
+    }
+    /// Blocks until no camera has a file to close or delete, or `limit`.
+    fn wait_idle(&self, limit: Duration) {
+        slack_camera::wait_idle(limit);
     }
     /// Free space where `store` writes; `None` where it cannot be read.
     fn free_bytes(&self, store: &RecordingStore) -> Option<u64> {
@@ -95,6 +100,10 @@ impl Devices for FakeDevices {
 
     fn camera(&self) -> Box<dyn CameraCapture> {
         self.camera.build()
+    }
+
+    fn wait_idle(&self, limit: Duration) {
+        self.camera.wait_idle(limit);
     }
 }
 

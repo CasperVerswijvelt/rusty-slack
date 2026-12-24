@@ -222,6 +222,8 @@ fn refused(
         RecordKind::Voice => &icons::MIC,
         RecordKind::Video => &icons::VIDEO,
     };
+    // A video needs the microphone too.
+    let asks = fault.kind().unwrap_or(kind);
     let actions = card.buttons.iter().filter_map(|button| {
         let label = button.label();
         let el = match button {
@@ -229,7 +231,7 @@ fn refused(
                 format!("{pre}record-settings"),
                 label,
                 t,
-                Some(move |s: &mut State| s.open_record_settings(kind)),
+                Some(move |s: &mut State| s.open_record_settings(asks)),
             ),
             CardButton::Retry => {
                 let free = s.can_record(composer);

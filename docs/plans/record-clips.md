@@ -137,7 +137,7 @@ Tests never open a device, a settings pane or the network. Each task is one comm
 
 # Plan B: video
 
-Done: B2a, B2b, B3a1. Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
+Done: B2a, B2b, B3a1, B3a2. Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
 
 ### [x] B2a. Camera crate: types and state. Model: opus
 Files: `crates/camera/{Cargo.toml, src/lib.rs, src/open.rs, src/session.rs, tests/session.rs}`, root `Cargo.toml` (`members` and `default-members`). Package `slack-camera`, no dependency on Rune or `slack-core`. As built:
@@ -199,12 +199,13 @@ As built, checked against the SDK headers only:
 
 ### B3a. Video flow, gate and fake camera. Model: opus
 - [x] B3a1
-- [ ] B3a2
+- [x] B3a2
 
-As built in B3a1, for B3a2:
-- `recorder/capture.rs` holds `Device {Mic, Camera}`, `Capture`, `Asked {id, target, kind}` and the poll. A video asks for the camera's permission only, and `Device::stop` waits for the camera's file (up to `FINISH_DEADLINE`): B3a2 replaces both.
-- `FakeCamera` is a handle over `slack_camera::Camera` with a scripted backend: `with_deadline`, `hold_finish`, `release_finish`, `fail`, `end`, `interrupt`, `built`, `released`. `FakeDevices::{with_camera, refuse}`. Tests call `State::{start_video, set_video_available}`.
-- Fake cameras count in `OpenCaptures::process()`, so a `wait_idle` in one test also waits for the captures of tests beside it.
+As built:
+- `recorder/capture.rs` holds `Device {Mic, Camera}`, `Capture`, `Asked {id, target, kind}`, `Answer {asked, of, said}` and the poll. `Device::stop` returns how the file closed, or `None` while a camera is at it; `end_capture` saves.
+- `FakeCamera` is a handle over `slack_camera::Camera` with a scripted backend: `with_deadline`, `hold_start`, `hold_finish`, `holds_a_file`, `release_finish`, `fail`, `end`, `interrupt`, `built`, `released`. `FakeDevices::{with_camera, refuse}`. Tests call `State::{start_video, set_video_available}`.
+- Each `FakeCamera` counts its own open captures; quit asks `Devices::wait_idle`. `State::demo_media` gives a test its own folder for a quit to remove.
+- While a camera closes its file, kept or cancelled, every record button is off (`can_record`). A kept one shows its card with Stop off and the bin on.
 
 Files: core `record.rs`, `record/view.rs`, `record/tests.rs`, `lib.rs`, `demo/clips.rs`; app `Cargo.toml`, `microphone.rs`, `ui/recorder.rs`, new `ui/recorder/capture.rs`, `recorder/devices.rs`, new `recorder/camera_fake.rs`, `recorder/kept.rs`, `ui/record.rs` (settings kind only), `ui/background.rs`, `tests/record/{main.rs, video.rs}`, `tests/ui_boundary.rs`.
 Core: `pub const VIDEO_CLIPS_AVAILABLE: bool = false;` and `pub fn video_available(demo: bool) -> bool`; `fault_of` maps the crate's error texts (define `Display` to match: no camera is `NoDevice(Video)`, no microphone is `NoDevice(Voice)`); a video `Interrupted` uses the "stopped early" note; `(Recording, Finished)` at 299.5 s or more adds the limit note; `pub fn demo_video() -> &'static [u8]`.
@@ -278,6 +279,10 @@ Live check steps (for `docs/live-testing.md`):
 | A recording path that already exists | the start fails and the file stays | one check |
 | Camera errors without a card of their own (no usage string, unsupported, save) | "Couldn't start the camera" with "Try again" | one match arm |
 | How snaps reach states | the demo env of B4b | demo only code |
+| A cancelled camera still closing its file | the record buttons stay off until it is gone, at most 5 s | one check in `can_record` |
+| A camera whose device went away, while its file closes | the card stays as recording with a still time, then the preview with its note | one core event |
+| A video whose file is lost at the stop | the preview with "Couldn't save the recording properly. It is kept.", as voice, though no file is there | copy, or a card of its own |
+| Glyph of a video refused for its microphone | the video glyph; only Open Settings follows the fault | one line in `record.rs` |
 
 ## Lasting choices (for Casper)
 

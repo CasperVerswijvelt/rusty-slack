@@ -3,7 +3,7 @@
 
 use slack_camera::{
     Backend, Camera, CameraCapture, CameraError, CameraState, Events, FINISH_DEADLINE,
-    FinishReason, Frame, FrameSink, Limits,
+    FinishReason, Frame, FrameSink, Limits, OpenCaptures,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -21,12 +21,15 @@ struct Script {
     deadline: Option<Duration>,
     /// What the next open or finish answers.
     error: Option<CameraError>,
+    hold_start: bool,
     hold: bool,
     held: Vec<Arc<Mutex<Take>>>,
     /// The capture that is open.
     current: Option<Arc<Mutex<Take>>>,
     built: usize,
     released: usize,
+    /// Its own count: a wait sees no camera of another handle.
+    open: OpenCaptures,
 }
 
 /// One capture.
@@ -53,6 +56,11 @@ impl FakeCamera {
         self
     }
 
+    /// From now on a start is never answered.
+    pub fn hold_start(&self) {
+        lock(&self.0).hold_start = true;
+    }
+
     /// From now on a file closes only at [`FakeCamera::release_finish`], or never.
     pub fn hold_finish(&self) {
         lock(&self.0).hold = true;
@@ -68,6 +76,11 @@ impl FakeCamera {
         for take in held {
             self.close(&take);
         }
+    }
+
+    /// A file waits for [`FakeCamera::release_finish`].
+    pub fn holds_a_file(&self) -> bool {
+        !lock(&self.0).held.is_empty()
     }
 
     /// The next start fails with `error`. While one records, its file is lost with `error` when
@@ -96,6 +109,11 @@ impl FakeCamera {
         lock(&self.0).released
     }
 
+    pub(super) fn wait_idle(&self, limit: Duration) {
+        let open = lock(&self.0).open.clone();
+        open.wait_idle(limit);
+    }
+
     pub(super) fn build(&self) -> Box<dyn CameraCapture> {
         let mut script = lock(&self.0);
         script.built += 1;
@@ -106,7 +124,7 @@ impl FakeCamera {
             take: Arc::clone(&take),
         };
         Box::new(FakeCapture {
-            camera: Camera::with_deadline(Box::new(device), deadline),
+            camera: Camera::with_deadline(Box::new(device), deadline).counted_in(&script.open),
             take,
         })
     }
@@ -154,16 +172,17 @@ impl Backend for FakeDevice {
             sink: Some(sink),
             ..Take::default()
         };
-        let error = {
+        let (error, held) = {
             let mut script = lock(&self.script.0);
             script.current = Some(self.take.clone());
-            script.error.take()
+            (script.error.take(), script.hold_start)
         };
         let written = || {
             std::fs::write(path, slack_core::demo_video())
                 .map_err(|e| CameraError::Start(e.to_string()))
         };
         match error.map_or_else(written, Err) {
+            Ok(()) if held => {}
             Ok(()) => events.started(),
             Err(error) => events.failed(error),
         }

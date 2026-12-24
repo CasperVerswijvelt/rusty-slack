@@ -27,7 +27,7 @@ pub fn on_close(s: &mut State, tx: &mut Tx) {
 
 /// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written, a
 /// recording is finished, and the badge and the demo's clips go. Never blocks the quit for long:
-/// a microphone that hangs is given up after 5 s.
+/// a microphone or camera that hangs is given up after 5 s.
 pub fn on_quit(s: &mut State, tx: &mut Tx) {
     s.flush_drafts();
     // What core knows of its sends by now: a recording that was sent must not come back.
@@ -43,6 +43,7 @@ pub fn on_quit(s: &mut State, tx: &mut Tx) {
         ..ScreenFlags::default()
     };
     s.record_away(quitting, tx);
+    s.finish_capture(slack_camera::FINISH_DEADLINE, tx);
     s.clear_badge();
     s.remove_demo_media();
 }
@@ -75,6 +76,11 @@ impl State {
 
     /// Deletes the temporary folder the demo plays clips from.
     pub fn remove_demo_media(&self) {
+        #[cfg(feature = "test-support")]
+        if let Some(dir) = &self.demo_media {
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
         if self.demo {
             slack_core::remove_demo_media();
         }
