@@ -124,6 +124,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
     };
     let current = |m: &Model| m.history_now(&id) == req;
     let mut left_off = None;
+    let mut timer = None;
     let r = async {
         let page = ctx
             .source
@@ -160,6 +161,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
             m.caught_up(&id, &recs, page.has_more);
             let joined = m.merge_latest(recs, page.has_more, cached_older, arrived);
             left_off = m.left_off_page(true);
+            timer = m.open_mark_page(true);
             m.pending_edits.cached_all(joined)
         } else {
             Vec::new()
@@ -184,6 +186,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
     match r {
         Ok(resync) => {
             ctx.publish();
+            on_view::start_timer(ctx, timer);
             if let Some(cursor) = left_off {
                 window::jump_after(ctx, id, cursor, LeftOff::Window);
             }
@@ -196,6 +199,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
                     let mut m = ctx.model.lock().unwrap();
                     if current(&m) && m.selected.as_deref() == Some(id.as_str()) {
                         m.left_off_page(false);
+                        m.open_mark_page(false);
                     }
                 }
                 ctx.fail(e);

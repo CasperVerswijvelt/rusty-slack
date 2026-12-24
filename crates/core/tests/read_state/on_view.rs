@@ -345,3 +345,103 @@ async fn left_off_leaves_a_held_conversation_unread() {
     ms(3000).await;
     assert_eq!(sent(&r, "C3").len(), 1, "only the mark unread");
 }
+
+/// An empty pane shows nothing to read: the second starts once the history is in, and its
+/// target stays the newest message known at the opening.
+#[tokio::test(start_paused = true)]
+async fn left_off_waits_for_the_rows() {
+    let r = start_as(OnView::LeftOff).await;
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.history_gate.lock().unwrap() = Some(gate.clone());
+    r.send(Command::OpenChannel("C1".into()));
+    seen(&r, Some("C1"));
+    ms(3000).await;
+    assert!(r.core.view().messages.is_empty());
+    arrives(&r, mention(T4));
+    ms(3000).await;
+    assert!(r.marks().is_empty(), "{:?}", r.marks());
+    gate.add_permits(1);
+    r.until(|v| v.messages.len() == 4).await;
+    ms(900).await;
+    assert!(r.marks().is_empty(), "the whole second with the rows");
+    ms(200).await;
+    assert_eq!(sent(&r, "C1"), [T3]);
+    assert_eq!(c1(&r), (true, 1));
+}
+
+/// A history that does not come reads nothing. Loaded later, the newest message in view does.
+#[tokio::test(start_paused = true)]
+async fn left_off_without_a_history_marks_nothing() {
+    let r = start_as(OnView::LeftOff).await;
+    r.s.history_fail.lock().unwrap().insert("C1".into());
+    r.send(Command::OpenChannel("C1".into()));
+    seen(&r, Some("C1"));
+    ms(3000).await;
+    // Sight lost and back: no timer starts for the empty pane either.
+    seen(&r, None);
+    seen(&r, Some("C1"));
+    ms(3000).await;
+    assert!(r.marks().is_empty(), "{:?}", r.marks());
+    assert!(c1(&r).0);
+    r.s.history_fail.lock().unwrap().clear();
+    r.open("C1").await;
+    viewed(&r, "C1");
+    ms(1100).await;
+    assert_eq!(sent(&r, "C1"), [T3]);
+}
+
+/// Cached rows that were all read before show none of what the mark would read.
+#[tokio::test(start_paused = true)]
+async fn left_off_does_not_count_rows_already_read() {
+    let r = start_as(OnView::LeftOff).await;
+    r.open("C1").await;
+    read(&r, "C1");
+    r.open("C3").await;
+    // The cache lacks this one: the counts of a reconnect tell of it.
+    *r.s.counts_payload.lock().unwrap() = Some(Counts {
+        channels: vec![ConversationCounts {
+            latest: Some(T4.into()),
+            ..counts("C1", true, 0, Some(T3))
+        }],
+        mpims: vec![],
+        ims: vec![],
+        threads: Default::default(),
+    });
+    r.gw.send(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    })
+    .unwrap();
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.until(|v| row(v, "C1").unread).await;
+    r.settle().await;
+    r.s.history_fail.lock().unwrap().insert("C1".into());
+    let gate = Arc::new(Semaphore::new(0));
+    *r.s.history_gate.lock().unwrap() = Some(gate.clone());
+    r.open("C1").await;
+    seen(&r, Some("C1"));
+    ms(3000).await;
+    assert_eq!(sent(&r, "C1"), [T3], "only the read asked for");
+    gate.add_permits(9);
+    ms(3000).await;
+    assert_eq!(sent(&r, "C1"), [T3]);
+}
+
+/// Between the two choices that mark read, the waiting mark goes and the next report waits anew.
+#[tokio::test(start_paused = true)]
+async fn another_choice_that_marks_read_loses_no_mark() {
+    for (from, to) in [
+        (OnView::Newest, OnView::LeftOff),
+        (OnView::LeftOff, OnView::Newest),
+    ] {
+        let r = start_as(from).await;
+        r.open("C1").await;
+        viewed(&r, "C1");
+        ms(500).await;
+        choose(&r, to);
+        viewed(&r, "C1");
+        ms(700).await;
+        assert!(r.marks().is_empty(), "{to:?}: the whole second again");
+        ms(500).await;
+        assert_eq!(sent(&r, "C1"), [T3], "{to:?}");
+    }
+}

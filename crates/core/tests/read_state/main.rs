@@ -42,6 +42,10 @@ struct Shared {
     dead: std::sync::atomic::AtomicBool,
     boots: AtomicUsize,
     histories: Mutex<Vec<String>>,
+    /// When set, a history waits for a permit before Slack answers.
+    history_gate: Mutex<Option<Arc<Semaphore>>>,
+    /// Channels whose history fails, rate limited.
+    history_fail: Mutex<HashSet<String>>,
     /// When set, `user_boot` waits for a permit after the first boot.
     boot_gate: Mutex<Option<Arc<Semaphore>>>,
     /// The next this many boots fail, after the gate.
@@ -190,6 +194,15 @@ impl SlackSource for Fake {
         _: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
         self.s.histories.lock().unwrap().push(id.into());
+        let gate = self.s.history_gate.lock().unwrap().clone();
+        if let Some(g) = gate {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.s.history_fail.lock().unwrap().contains(id) {
+            return Err(slack_api::Error::RateLimited {
+                retry_after: Duration::from_secs(30),
+            });
+        }
         Ok(HistoryPage {
             // Newest first, as Slack returns them.
             messages: [T3, T2, T1].iter().map(|ts| msg(ts, "U1")).collect(),

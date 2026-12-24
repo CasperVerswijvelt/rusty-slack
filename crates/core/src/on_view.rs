@@ -1,7 +1,7 @@
 //! What viewing a conversation marks read ([`OnView`]). Every mark nobody asked for passes
 //! [`Model::auto_mark_allowed`], under the lock that marks. "Where I left off" also has the
 //! open mark: a second of the opened conversation in sight reads it up to the newest message
-//! known at its opening, wherever the list stands.
+//! known at its opening, wherever the list stands. It starts once rows it reads are shown.
 
 use crate::display::Display;
 use crate::emoji_names::effective_tone;
@@ -59,6 +59,8 @@ pub(crate) struct OpenMark {
     ts: String,
     /// The mentions up to it.
     mentions: u32,
+    /// Something it reads is among the rows. Until then no second runs.
+    shown: bool,
 }
 
 impl Model {
@@ -86,13 +88,13 @@ impl Model {
             return shows;
         }
         let on_view = self.choices.on_view;
-        // Changed back within the second, the mark waits anew.
+        // The app reports again under the new choice: the mark waits anew.
         self.choices_gen += 1;
+        self.pending_mark = None;
         if on_view != OnView::LeftOff {
             self.open_mark = None;
         }
         if on_view == OnView::NewestUnread {
-            self.pending_mark = None;
             self.viewed = None;
         }
         shows
@@ -113,11 +115,28 @@ impl Model {
         let channel = self.selected.clone()?;
         let ts = self.read_target(&channel, None)?;
         let mentions = self.convs.iter().find(|c| c.id == channel)?.mentions;
+        // Cached rows all read before show nothing of it.
+        let cursor = self.divider_cursor.as_deref().map(ts_num);
+        let newest = self.messages.last().map(|m| ts_num(&m.ts));
+        let shown = newest.is_some_and(|n| cursor.is_none_or(|c| n > c));
         self.open_mark = Some(OpenMark {
             channel,
             ts,
             mentions,
+            shown,
         });
+        self.time_open_mark()
+    }
+
+    /// The open conversation's latest page is among the rows (`loaded`), or did not come: then
+    /// opening reads nothing. Returns the timer to start.
+    pub(crate) fn open_mark_page(&mut self, loaded: bool) -> Option<u64> {
+        if !loaded {
+            self.open_mark = None;
+        }
+        let rows = !self.messages.is_empty();
+        let mark = self.open_mark.as_mut().filter(|o| rows && !o.shown)?;
+        mark.shown = true;
         self.time_open_mark()
     }
 
@@ -131,10 +150,10 @@ impl Model {
         self.time_open_mark()
     }
 
-    /// Ends the running timer; a new one when the open mark's conversation is in sight.
+    /// Ends the running timer; a new one when the open mark's rows are in sight.
     fn time_open_mark(&mut self) -> Option<u64> {
         self.open_timer += 1;
-        let mark = self.open_mark.as_ref()?;
+        let mark = self.open_mark.as_ref().filter(|o| o.shown)?;
         (self.seen.as_ref() == Some(&mark.channel)).then_some(self.open_timer)
     }
 
@@ -148,6 +167,7 @@ impl Model {
             channel,
             ts,
             mentions,
+            ..
         } = self.open_mark.take()?;
         if !self.auto_mark_allowed(&channel)
             || self.shown_conversation() != Some(channel.as_str())
