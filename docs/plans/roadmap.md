@@ -22,6 +22,13 @@ Added the same day, verbatim:
 
 > Maybe something to add to your and the persisted instructions: don't let the issues stack up, they're only to keep track of them, not to postpone indefinitely. They must be handled too. Try to keep the list minimal and work om them too.
 
+Added 2026-12-24, verbatim:
+
+> No need to make new beta releases until I say so again. It's vacation for us so no need. Any testing for me is also off limits for now. Just keep working
+
+So: no beta 5, no release questions, no requests to test or judge anything, no reminders about either, until he brings it up.
+Keep adding to "To judge live" and docs/plans/beta-5-notes.md quietly, for later.
+
 In practice: feature work and issues alternate. After every landed feature, one batch of issues. A small leftover is fixed
 in the same branch, not filed. An issue is filed only for real work that cannot be done now, and closed as soon as it is
 fixed, outdated or a duplicate. Issues that need the live account wait in one place (#69), not in ten.
@@ -47,6 +54,8 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 - A worktree's build folder grows to almost 100 GB in a few hours. Above about 60 GB the agent working there runs, with no build going,
   `cargo clean --manifest-path <worktree>/Cargo.toml -p rusty-slack -p slack-core -p slack-api -p slack-store -p slack-auth`
   (keeps the dependencies). Put this in every build agent's prompt, and check the disk whenever an agent reports.
+- 12-24 13:30: 23 GB free, with four branches building (gate-speed alone 105 GB, issues-4 86 GB). Within an hour 150 GB can go. So: no heavy run under 60 GB free,
+  helper worktrees (`-b`) are removed right after their merge, builds that compare settings use CARGO_INCREMENTAL=0, and the session keeps a disk alarm running (set it again after a restart).
 - heavy-slot takes the git state from the caller's folder, not from the worktree in the command. So an agent must collect every result (rerun after exit 75 until it ends) before it changes code and runs the same command again, or it can get an old result.
 - Agents share one scratchpad: every log and rules file name carries the worktree name, so two builds never write to the same log (seen 12-23).
 
@@ -79,13 +88,20 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | Sidebar filters and row menu (piece 4) | on main (bdd71ce) | done, grade A, but landed with one load dependent test red (jump.rs). Test fixed and the hover hold covers the header (b030683). Leftover: a built-in section vanishes without a fold only when its last conversation leaves the list. Not built: "Active only". Live checks in docs/live-testing.md |
 | Issue batch 3 | on main (c4e0b2a) | done, grade A, full gate green (2880), CI green. #130 and #132 closed. Not fixed: Shift+Enter while the Aa strip folds (19 px jump); rows glide 10 px when switching back to a channel (docs/motion.md says instant): both for a motion pass. serve.rs (790 lines) and recorder.rs (782) need a split before the next feature there |
 | Themes (piece 5) | on main (0593f6a) | done, grade A, full gate green (2924), CI green. Defaults: one theme for all workspaces unless switched off; the copied string leaves out the sidebar switch; Previous keeps one replaced theme. Order of the colours in the string is inferred, check with a real Slack theme. Left out: gradient, colour vision themes, darker sidebar for presets |
-| Search controls (piece 7) | on main (ad5094c) | done, full gate green (3079), CI run 51523169125 to confirm. The last fix (8c8eff8) was reviewed afterwards: two majors, fixed and landed (9b1127c, grade A, full gate green 3083; CI to confirm). Leftover for a later batch: a chip change or retry can keep a person who was renamed mid-search. Defaults in docs/review-later.md (now over 800 lines: split or prune). `search.files` and has:link/file/reaction untried on a real account |
-| Motion pass and beta 5 preparation | on main (02b663a) | done, grade A-, full gate green (3014), its red CI tests fixed in 8b277d5. Growth stack warning is a Rune layout rule, noted in #127. **Beta 5 waits for his go** (asked 12-24): notes in docs/plans/beta-5-notes.md here; add search controls if they land first; tag only on a green main |
-| Side lists (piece 8) | on main (3e70b57) | done, grade A, full gate green (3129), CI run 51535047528 to confirm. Defaults: switches and kinds saved per workspace on this computer; a muted DM is unread only with a mention; Activity filters loaded items and loads at most 3 older pages by itself; Archived and Completed show at most 100. Filter names for those two tabs come from an open source client, check live. Archive needs a probe (#133) |
-| Availability (piece 9) | availability | started 06:10 on 12-24 |
-| Reading and layout (rest of 6 and 12) | reading | started 07:10 on 12-24: compact layout, Mark as read pane, media choices, all local |
-| Keys and input (piece 11) | keys-and-input | started 08:25 on 12-24, takes #134 and the renamed-person search leftover along |
-| Next to start | - | an issue batch (#84), people (13); notification-options (10) needs account writes he confirms |
+| Search controls (piece 7) | on main (ad5094c) | done, full gate green (3079), CI run 51523169125 to confirm. The last fix (8c8eff8) was reviewed afterwards: two majors, fixed and landed (9b1127c, grade A, full gate green 3083, CI green). Leftover for a later batch: a chip change or retry can keep a person who was renamed mid-search. Defaults in docs/review-later.md (now over 800 lines: split or prune). `search.files` and has:link/file/reaction untried on a real account |
+| Motion pass and beta 5 preparation | on main (02b663a) | done, grade A-, full gate green (3014), its red CI tests fixed in 8b277d5. Growth stack warning is a Rune layout rule, noted in #127. **No beta 5 until he says so** (12-24): notes in docs/plans/beta-5-notes.md here; add search controls if they land first; tag only on a green main |
+| Side lists (piece 8) | on main (3e70b57) | done, grade A, full gate green (3129), CI green on Ubuntu, Windows hit the time limit. Defaults: switches and kinds saved per workspace on this computer; a muted DM is unread only with a mention; Activity filters loaded items and loads at most 3 older pages by itself; Archived and Completed show at most 100. Filter names for those two tabs come from an open source client, check live. Archive needs a probe (#133) |
+| Availability (piece 9) | on main (f6f6caf) | done, grade A, full gate green (3182), CI green. Defaults in docs/review-later.md: the pause uses `dnd.setSnooze`; "Don't clear" cannot pause; three recents, on this computer; the taller status dialog covers and stops the voice recorder at 1200x800 (recording kept). Scheduled statuses and a team's own suggestions need a probe (docs/reference/slack-web-api.md). Nothing tried on a real account |
+| CI time limit | on main (f8e4355) | limit 90 minutes. Its own run 51555552095 passed every test, but was cancelled at 90 minutes on Windows (cold cache) |
+| Test speed, and main red on Windows | on main (87a1844) | done, grade A, full gate green (3336), CI green on the branch (51621570556, 40 and 44 min), main run 51628910408 green in 29 minutes. cargo-nextest runs the tests side by side (738 s to about 350 s here; no proven gain on CI) and is installed on this Mac; rust-lld gave no gain. The red tests hid real bugs, fixed: a leave or join during a sync, a refused leave, publishes going back in time. Leftover for a later batch: `Shared::publish` without the model lock at recording.rs:277 can lose a recording outcome at quit |
+| Reading and layout (rest of 6 and 12) | on main (7388ce9) | done, grade A, full gate green (3331), CI run 51602332295 green on both systems. Defaults in docs/review-later.md: Clean layout, channels open at the newest message and are marked read, large emoji on (new), all on this computer only |
+| Keys and input (piece 11) | on main (05beb1a) | done, grade A, full gate green (3284 tests, 34 ignored), CI green (72 minutes), #134 closed. Defaults: emoticons on; `8)`, `C:`, `c:` and `D:` left alone; Cmd+Shift+\\ takes the focused, else the newest visible message; Cmd+Shift+E stays free until there is a People view (piece 13) |
+| People (piece 13) | on main (15db003) | done, grade A, full gate green (3460), CI run 51633403551 to confirm. Defaults: full profile is a dialog; contact details only in memory; custom field editing off on real accounts (`PROFILE_FIELDS_AVAILABLE`); the outside-the-channel question only for a loaded list of at most 500. Probe list in docs/live-testing.md |
+| Issue batch 4 | on main (68a8a52) | done, grade A, full gate green, #84 closed. CI green on Ubuntu, one test red on Windows (see Test speed). Defaults in docs/review-later.md: Preferences and Sign out in both menus, new Compose and DM icons, private channels show only the lock. Leftover: the `t14-note` snap scene times out while scheduling is off |
+| Files (piece 14) | files, files-2 | started 14:45 on 12-24; at 17:30 cores and row actions of the Files view done, text preview in work |
+| Issue batch 5 | issues-5 (from gate-speed) | started 17:35 on 12-24: in Compact the hover toolbar covers text on the first rows and sits wrong when the list scrolls under a still pointer; `design_bench` fails its own p95 check now and then; `header-starred-light.png` differs between runs; menu separators of 0.5 pt vanish at 1x; the `t14-note` scene |
+| Sidebar arranging (piece 16) | sidebar-arrange | started 18:30 on 12-24 |
+| Next to start | - | issue batch 6: full profile in the right-hand pane as in Slack instead of a dialog; fade at its scroll edge; names in the pinned popover open a profile; the skipped `scenes` tests that fail by hand (jump scenes, `t12-forward-dropdown`); `Shared::publish` without the lock (recording.rs:277); recipient chip rename in search; docs/review-later.md over 800 lines. Then channel-admin (17), vip-and-emoji (18). drafts-and-schedule (15) and notification-options (10): only their local parts |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -299,3 +315,8 @@ The notary profile `rusty-slack` is also stored in the login keychain file (12-2
 - Video recording with the real camera, in the demo first (docs/live-testing.md "Video recording"; pictures: https://claude.ai/artifact/1qPNRz62PC47L38YX93KyJ).
 - Search sort and filters on the real account (page "Search sort and filters", steps in docs/live-testing.md).
 - DMs, Activity and Later lists (pictures: https://claude.ai/artifact/SnQ7dWqNuLoHhvnLAg64y6): Unreads, the Later tabs against the official client, how read rows fold away.
+- Away and statuses (pictures: https://claude.ai/artifact/4gLPBFH45shpbTZ28T3h7w): away seen by other clients, the pause ending with the status, height of the dialog.
+- Shortcuts and emoticons (pictures: https://claude.ai/artifact/EqbfT3NjHBMVscuyDFVpi9): the keys on his own keyboard, emoticons on by default.
+- New sidebar, header and view icons, and the profile menu on your own avatar (docs/review-later.md).
+- Profiles and People: small card, full profile, People view (Cmd+Shift+E), and on the real account saving his own name or title and inviting someone who is mentioned.
+- Compact layout, Mark as read and Emoji settings: how it reads, hover toolbar, animation on hover (docs/live-testing.md).

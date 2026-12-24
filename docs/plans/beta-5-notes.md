@@ -27,6 +27,11 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A channel you are viewing without being in it has a Join button.
 - Typed `www.` addresses are sent as links.
 
+**Keyboard**
+- Cmd+/ (Ctrl+/ on Windows and Linux) shows all shortcuts. New ones include reacting to a message and switching views.
+- Typed emoticons such as `:)` become emoji. Undo brings the text back, and Preferences has a switch.
+- Three backticks at the start of a line start a code block.
+
 **Search**
 - Sort messages and files by most relevant, newest or oldest.
 - Filter results by person, place, date and what they contain, with buttons that stay in step with what you type.
@@ -41,17 +46,33 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Right-click a conversation to mark it read, star, move or mute it, set its notifications, copy its name or link, leave it or close a direct message.
 - Show all conversations, unreads only or mentions only, for the whole sidebar or per section, and hide muted ones.
 
+**Away and status**
+- Set yourself as away or active from the workspace menu.
+- Pick a recent or suggested status, let it clear at a date and time you choose, and pause notifications until then.
+- Hover someone's status emoji to read it.
+- Click your own picture at the bottom left for a menu with your status, profile and preferences.
+
 **Preferences**
 - Light, dark or follow the system.
 - A custom theme of four colors, for all workspaces or one each. Copy and paste themes as text, or apply one sent in a message.
 - Full or display names, 12 or 24-hour clock, what Enter does, and whether pictures and previews start folded.
+- A compact message layout, without photos and with more messages on screen.
+- Choose where a channel opens, whether viewing it marks it as read, and whether marking everything as read asks first.
+- Larger emoji in messages without text, your own one-click reactions, a default skin tone, and animations that play on their own or only on hover.
 - Also open it from the workspace menu, the tray menu or, on macOS, the app menu.
+
+**People**
+- Open a profile from any name, photo or mention, and from there the full profile with contact details.
+- Edit your own name, display name, title and phone.
+- A People view (Cmd+Shift+E) to find people and user groups. Click an @group to see who is in it.
+- Mentioning someone who is not in the channel offers to invite them.
 
 **Notifications**
 - Replies in threads you follow notify you, as far as the app knows that you follow them.
 - `@channel`, `@everyone` and `@here` in a thread reply only notify its followers.
 
 **Look**
+- New icons in the sidebar, the channel header and the views.
 - A new search bar in the title bar that grows into the search menu.
 - Color presets now also tint the sidebar in dark mode.
 - The sidebar and thread widths you drag are remembered.
@@ -59,6 +80,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 ## Fixed
 
 - Switching back to a channel no longer makes rows glide.
+- A channel you leave or join while the app is syncing no longer comes back or disappears.
 - An edit is no longer lost when you switch channels or close the thread before saving. It is kept until you quit.
 - The message list stays at the bottom when a message is saved while its channel loads.
 - Sidebar rows no longer jump while a section is folding.
