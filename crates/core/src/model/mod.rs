@@ -435,7 +435,7 @@ pub(crate) struct Users {
     by_name: std::sync::OnceLock<HashMap<String, String>>,
     /// Who carries each name, built when first asked after a change.
     owners: std::sync::OnceLock<Owners>,
-    /// The same among the cached users, loaded or not ([`Model::set_known`]).
+    /// The same among the cached users, loaded or not ([`Users::set_cached`]).
     cached_owners: Owners,
     /// Bumped by every insert that changed a user.
     pub generation: u64,
@@ -485,6 +485,11 @@ impl Users {
         let owners = self.owners.get_or_init(|| Owners::of(self.map.values()));
         let means = |n: &str| self.find_by_name(n).as_deref() == Some(id);
         Some(search_write(u, form, &[owners, &self.cached_owners], means).to_string())
+    }
+
+    /// The users in the cache, so a name one of them has too is shared before they load.
+    pub fn set_cached(&mut self, users: &[UserRecord]) {
+        self.cached_owners = Owners::of(users);
     }
 
     /// The soonest end of a status after `now`, unix seconds.
@@ -550,7 +555,7 @@ pub(crate) struct Names<'a> {
 impl Model {
     /// The cached users, as of `generation` of the loaded ones.
     pub(crate) fn set_known(&mut self, generation: u64, users: Vec<UserRecord>) {
-        self.users.cached_owners = Owners::of(&users);
+        self.users.set_cached(&users);
         self.channels.known = Some((generation, users));
     }
 

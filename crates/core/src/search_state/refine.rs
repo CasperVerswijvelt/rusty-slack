@@ -25,13 +25,12 @@ pub(super) fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load
     if s.query != query {
         let mut next = SearchState::after(Some(s), query, tab);
         next.sort = sort;
-        next.pins = std::mem::take(&mut s.pins);
-        next.pins.retain(|_, id| id.is_some());
+        next.pins = s.resolved_pins();
         m.search = Some(next);
         m.search_closed = None;
     } else if s.sort != sort {
         s.sort = sort;
-        s.pins.retain(|_, id| id.is_some());
+        s.pins = s.resolved_pins();
         // Their requests are dropped: no later one has their number.
         s.messages = Tab::default();
         s.files = Tab::default();

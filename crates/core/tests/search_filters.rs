@@ -2,7 +2,7 @@
 //! tab's toggle.
 
 use slack_core::*;
-use slack_store::{Store, UserRecord};
+use slack_store::{ConversationKind, ConversationRecord, Store, UserRecord};
 
 mod search_support;
 use search_support::*;
@@ -21,6 +21,44 @@ async fn with_cached(people: &[(&str, &str, &str)]) -> Run {
         .collect();
     store.put_users(&records).unwrap();
     start_on(store, MediaOptions::default(), Shared::default()).await
+}
+
+/// What the composer writes for a DM's person, on the view launch publishes from the cache:
+/// no search or picker has read the cached people yet.
+#[tokio::test(start_paused = true)]
+async fn a_cached_person_shares_a_name_from_launch() {
+    let store = Store::open_in_memory().unwrap();
+    let sam = |id: &str, name: &str| UserRecord {
+        id: id.into(),
+        name: name.into(),
+        display_name: "Sam".into(),
+        ..UserRecord::default()
+    };
+    store
+        .put_users(&[sam("U9", "sam.n"), sam("U3", "sam.t")])
+        .unwrap();
+    store
+        .put_conversations(&[ConversationRecord {
+            id: "D9".into(),
+            name: String::new(),
+            kind: ConversationKind::Im,
+            is_private: true,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: Some("U9".into()),
+            mpim_members: Vec::new(),
+            last_read: None,
+        }])
+        .unwrap();
+    let fake = Fake(Default::default());
+    let media = MediaOptions::default();
+    let core = Core::start_in_runtime(store, fake, chrono_tz::UTC, media, || {});
+    // Nothing awaited: the sync has not run.
+    let v = core.view();
+    let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+    let row = rows.find(|r| r.id == "D9").expect("the DM");
+    assert_eq!(row.search_name, "U9");
 }
 
 async fn people(r: &Run, text: &str) -> Vec<PickOption> {
