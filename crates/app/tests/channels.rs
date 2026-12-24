@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ChannelKind, Command};
+use slack_core::{BrowseKind, ChannelKind, Command};
 use support::{
     count, demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait,
     wait_state,
@@ -453,4 +453,41 @@ fn add_channels_row_menu() {
     rt.click("add-channels-browse");
     rt.frame(1.0 / 60.0);
     assert!(has_key(&rt, "channel-browser"));
+}
+
+/// Esc closes a filter menu before the browser. An archived row opens to be read: no join,
+/// by click or by Enter.
+#[test]
+fn an_archived_row_opens_and_never_joins() {
+    const MOVE: &str = "CDEMOMOV";
+    let mut rt = ready();
+    open_browser(&mut rt);
+    rt.click("browser-type");
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(has_key(&rt, "channel-browser") && !rt.state.menu_open());
+    rt.click("browser-type");
+    rt.frame(1.0 / 60.0);
+    // "Archived".
+    rt.click("browser-type-3");
+    wait(&mut rt, "the archived channels", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.choices.kind == BrowseKind::Archived && !b.rows.is_empty())
+    });
+    assert!(!has_key(&rt, &format!("browse-join-{MOVE}")));
+    type_text(&mut rt, "office-move");
+    wait(&mut rt, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(MOVE)
+    });
+    assert!(!has_key(&rt, "channel-browser"));
+    assert_eq!(count(&rt, |c| matches!(c, Command::Join { .. })), 0);
 }

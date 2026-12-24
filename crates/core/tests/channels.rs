@@ -14,6 +14,9 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+#[path = "channels/browse.rs"]
+mod browse;
+
 const ME: &str = "U0";
 const NAME_TAKEN: &str = "That name is already taken by a channel, username, or user group.";
 
@@ -94,6 +97,8 @@ struct Shared {
     /// `conversations.list` pages; `None` is a failing page.
     pages: Mutex<Vec<Option<ChannelsPage>>>,
     list_calls: Mutex<Vec<Option<String>>>,
+    /// Whether each of those asked for the archived channels too.
+    listed_archived: Mutex<Vec<bool>>,
     joins: Mutex<Vec<String>>,
     leaves: Mutex<Vec<String>>,
     fail_leave: AtomicBool,
@@ -240,8 +245,14 @@ impl SlackSource for Fake {
         &self,
         cursor: Option<&str>,
         limit: u32,
-        _: slack_api::ChannelListing,
+        listing: slack_api::ChannelListing,
     ) -> slack_api::Result<ChannelsPage> {
+        assert!(listing.private, "your private channels are listed");
+        self.s
+            .listed_archived
+            .lock()
+            .unwrap()
+            .push(listing.archived);
         assert_eq!(limit, 200);
         let mut calls = self.s.list_calls.lock().unwrap();
         calls.push(cursor.map(Into::into));
@@ -446,54 +457,6 @@ fn one_page() -> Shared {
         next_cursor: None,
     })];
     s
-}
-
-#[tokio::test(start_paused = true)]
-async fn browse_filters_sorts_and_marks_joined() {
-    let r = start_with(one_page()).await;
-    let v = r.browse("").await;
-    let b = v.browser.as_ref().unwrap();
-    let names: Vec<&str> = b.rows.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["brand-design", "design-team", "general", "random", "zeta"]
-    );
-    let joined: Vec<bool> = b.rows.iter().map(|r| r.joined).collect();
-    assert_eq!(joined, [false, false, true, true, false]);
-    assert_eq!(b.rows[1].members, "1 member");
-    assert_eq!(b.rows[2].members, "40 members");
-    assert_eq!(b.rows[3].members, "");
-    assert_eq!(b.rows[1].topic, "Pixels");
-    assert!(b.error.is_none() && !b.partial);
-    // Name matches by name, then topic matches; any case.
-    let v = r.browse("DESIGN").await;
-    let b = v.browser.as_ref().unwrap();
-    let ids: Vec<&str> = b.rows.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["C6", "C5", "C9"]);
-    // Loaded once per run.
-    assert_eq!(*r.s.list_calls.lock().unwrap(), [None]);
-    r.send(Command::CloseBrowser);
-    r.until(|v| v.browser.is_none()).await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn browse_partial_on_page_failure() {
-    let s = Shared::default();
-    *s.pages.lock().unwrap() = vec![
-        Some(ChannelsPage {
-            channels: vec![info("C7", "ops", None, None)],
-            next_cursor: Some("p2".into()),
-        }),
-        None,
-    ];
-    let r = start_with(s).await;
-    let v = r.browse("").await;
-    let b = v.browser.as_ref().unwrap();
-    assert_eq!(b.rows.len(), 1);
-    assert_eq!(b.rows[0].id, "C7");
-    assert!(b.partial);
-    assert_eq!(b.error, None);
-    assert_eq!(*r.s.list_calls.lock().unwrap(), [None, Some("p2".into())]);
 }
 
 #[tokio::test(start_paused = true)]

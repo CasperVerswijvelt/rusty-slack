@@ -46,6 +46,43 @@ pub fn browser_search(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
 }
 
+/// The sort menu over the list, sorted by members.
+pub fn browser_sort_menu(rt: &mut Runtime<State>) {
+    open_browser(rt);
+    choose(rt, "browser-sort", 4);
+    rt.click("browser-sort");
+    rt.frame(1.0 / 60.0);
+}
+
+/// The Archived filter.
+pub fn browser_archived(rt: &mut Runtime<State>) {
+    open_browser(rt);
+    choose(rt, "browser-type", 3);
+}
+
+/// Private channels without yours: none, with "Clear filters".
+pub fn browser_empty(rt: &mut Runtime<State>) {
+    open_browser(rt);
+    choose(rt, "browser-type", 2);
+    rt.click("browser-hide");
+    wait(rt, "the empty list", |s| {
+        let browser = s.view_state().browser.as_ref();
+        browser.is_some_and(|b| b.choices.hide_mine && b.rows.is_empty())
+    });
+}
+
+/// Picks item `at` of the menu of `button`, and waits for its rows.
+fn choose(rt: &mut Runtime<State>, button: &str, at: usize) {
+    let before = rt.state.view_state().browser.as_ref().unwrap().choices;
+    rt.click(button);
+    rt.frame(1.0 / 60.0);
+    rt.click(&format!("{button}-{at}"));
+    wait(rt, "the choice", |s| {
+        let browser = s.view_state().browser.as_ref();
+        browser.is_some_and(|b| b.choices != before && !b.loading)
+    });
+}
+
 fn add_channels(rt: &mut Runtime<State>) {
     sections_ready(rt);
     rt.click("add-channels");

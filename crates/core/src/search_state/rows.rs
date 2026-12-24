@@ -1,7 +1,9 @@
 //! The open search's result rows ready to draw.
 
 use super::SearchState;
-use crate::channels::{BrowserRow, Channels, browser_rows, joined_names, person_row};
+use crate::channels::{
+    BrowseChoices, BrowserRow, Channels, browser_rows, joined_names, person_row,
+};
 use crate::display::HourClock;
 use crate::files::file_items;
 use crate::media::MediaKey;
@@ -189,14 +191,16 @@ impl SearchState {
 }
 
 /// The channels matching `words` as the channel browser lists them: the team's public ones and
-/// those of the sidebar, private ones included.
+/// those of the sidebar, private ones included. A private one of `list` that left the sidebar
+/// since the list loaded is not listed.
 fn channel_rows(
     list: &[ChannelInfo],
     convs: &[ConversationRecord],
     words: &str,
 ) -> Vec<BrowserRow> {
     let mine = convs.iter().filter(|c| c.kind == ConversationKind::Channel);
-    let listed: HashSet<&str> = list.iter().map(|c| c.id.as_str()).collect();
+    let public = list.iter().filter(|c| !c.is_private && !c.is_archived);
+    let listed: HashSet<&str> = public.clone().map(|c| c.id.as_str()).collect();
     let cached: Vec<ChannelInfo> = mine
         .filter(|c| !listed.contains(c.id.as_str()))
         .map(|c| ChannelInfo {
@@ -211,7 +215,8 @@ fn channel_rows(
             created: None,
         })
         .collect();
-    browser_rows(list.iter().chain(&cached), words, &joined_names(convs))
+    let all = public.chain(&cached);
+    browser_rows(all, words, &joined_names(convs), BrowseChoices::default())
 }
 
 fn row(

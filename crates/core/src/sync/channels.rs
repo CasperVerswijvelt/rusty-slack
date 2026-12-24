@@ -9,8 +9,8 @@ use super::outgoing::send_outgoing;
 use super::serve::{open_recorded, user_message};
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
-    ADD_PEOPLE_LIMIT, CreateChannelState, NameError, match_people, normalize_channel_name,
-    validate_channel_name,
+    ADD_PEOPLE_LIMIT, BrowseChoices, BrowseKind, CreateChannelState, NameError, match_people,
+    normalize_channel_name, validate_channel_name,
 };
 use crate::compose::Outgoing;
 use crate::nav::{NavDir, NavTarget, next_row};
@@ -25,6 +25,8 @@ use tokio::task::JoinHandle;
 const BROWSE_PAGE: u32 = 200;
 /// Most `conversations.list` pages per run (D14).
 const BROWSE_PAGES: usize = 10;
+/// Most pages when the archived channels are asked for.
+const ARCHIVED_PAGES: usize = 30;
 /// Most other people in a group DM (`conversations.open`).
 pub const MPIM_MAX: usize = 8;
 const NAME_TAKEN: &str = "That name is already taken by a channel, username, or user group.";
@@ -33,6 +35,9 @@ const NAME_TAKEN: &str = "That name is already taken by a channel, username, or 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
         Command::BrowseChannels { query } => browse(ctx, query),
+        Command::BrowseSortBy(sort) => choose(ctx, |c| c.sort = sort),
+        Command::BrowseKindOf(kind) => choose(ctx, |c| c.kind = kind),
+        Command::BrowseHideMine(hide) => choose(ctx, |c| c.hide_mine = hide),
         Command::CloseBrowser => {
             ctx.model.lock().unwrap().channels.query = None;
             ctx.publish();
@@ -84,39 +89,71 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// after it failed outright).
 fn browse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String) {
     ctx.model.lock().unwrap().channels.query = Some(query);
+    load_shown(ctx);
+}
+
+/// Changes the browser's sort or filters.
+fn choose<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, change: impl FnOnce(&mut BrowseChoices)) {
+    change(&mut ctx.model.lock().unwrap().channels.choices);
+    load_shown(ctx);
+}
+
+/// Publishes, then loads what the open browser lists and has not got.
+fn load_shown<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let archived = {
+        let m = ctx.model.lock().unwrap();
+        m.channels.query.is_some() && m.channels.choices.kind == BrowseKind::Archived
+    };
+    if archived {
+        start_load(ctx, true);
+    }
     load_channel_list(ctx);
 }
 
 /// Publishes, then loads the team's channels unless they are loaded or loading.
 pub(crate) fn load_channel_list<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let start = {
-        let mut m = ctx.model.lock().unwrap();
-        let c = &mut m.channels;
-        let start = c.list().is_none() && !c.loading;
-        if start {
-            c.loading = true;
-            c.error = None;
-        }
-        start
-    };
+    start_load(ctx, false);
     ctx.publish();
-    if start {
-        tokio::spawn(load_list(ctx.clone()));
-    }
 }
 
-/// Up to [`BROWSE_PAGES`] pages of public channels, until the cursor is empty or repeats;
-/// a channel listed twice keeps its first place. A failed page keeps the pages before it.
-async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+/// Starts the load of one of the two lists, unless it is loaded or loading.
+fn start_load<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, archived: bool) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let c = &mut m.channels;
+        let list = if archived { &c.archived } else { &c.open };
+        if list.list.is_some() || list.loading {
+            return;
+        }
+        let list = c.load_mut(archived);
+        list.loading = true;
+        list.error = None;
+    }
+    tokio::spawn(load_list(ctx.clone(), archived));
+}
+
+/// Up to [`BROWSE_PAGES`] pages ([`ARCHIVED_PAGES`] with the archived ones, as the live
+/// channels come along), until the cursor is empty or repeats; a channel listed twice keeps its
+/// first place. A failed page keeps the pages before it.
+async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
+    let listing = ChannelListing {
+        private: true,
+        archived,
+    };
+    let pages = if archived {
+        ARCHIVED_PAGES
+    } else {
+        BROWSE_PAGES
+    };
     let mut all: Vec<ChannelInfo> = Vec::new();
     let mut ids = HashSet::new();
     let mut cursors = HashSet::new();
     let mut cursor: Option<String> = None;
     let mut failed = None;
-    for _ in 0..BROWSE_PAGES {
+    for _ in 0..pages {
         match ctx
             .source
-            .conversations_list(cursor.as_deref(), BROWSE_PAGE, ChannelListing::default())
+            .conversations_list(cursor.as_deref(), BROWSE_PAGE, listing)
             .await
         {
             Ok(page) => {
@@ -138,14 +175,15 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     }
     {
         let mut m = ctx.model.lock().unwrap();
-        let c = &mut m.channels;
+        let c = m.channels.load_mut(archived);
         c.loading = false;
         match failed {
             Some(e) if all.is_empty() => c.error = Some(user_message(&e.into())),
             failed => {
                 // A page failed, or more remain after the cap.
                 c.partial = failed.is_some() || cursor.is_some();
-                *c.list_mut() = Some(all);
+                all.retain(|c| c.is_archived == archived);
+                c.list = Some(all);
             }
         }
     }
@@ -261,7 +299,7 @@ fn insert_channel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, info: &ChannelInf
         let rec = conv_record(&conv, None, m.self_id.as_deref().unwrap_or_default());
         m.joined(rec.clone());
         let listed = m.channels.list().map(|l| l.iter().any(|c| c.id == info.id));
-        if listed == Some(false) && !info.is_private {
+        if listed == Some(false) {
             m.channels
                 .list_mut()
                 .get_or_insert_default()

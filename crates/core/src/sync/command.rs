@@ -436,11 +436,16 @@ pub enum Command {
         query: String,
     },
     SetPeopleTab(crate::PeopleTab),
-    /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
-    /// channels load once per run; [`ViewState::browser`] filters them here.
+    /// Opens the channel browser (D14) on `query`, or changes its query. The team's channels
+    /// load once per run; [`ViewState::browser`] filters and sorts them here.
     BrowseChannels {
         query: String,
     },
+    /// The browser's order, kind of channel and "Hide my channels". The first
+    /// [`BrowseKind::Archived`](crate::BrowseKind) loads the archived channels.
+    BrowseSortBy(crate::BrowseSort),
+    BrowseKindOf(crate::BrowseKind),
+    BrowseHideMine(bool),
     CloseBrowser,
     /// Joins `channel` and opens it, closing the browser; from the search results (no browser
     /// open) it only joins, and the row shows as joined. A refusal shows a toast.

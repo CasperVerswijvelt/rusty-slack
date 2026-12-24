@@ -115,9 +115,9 @@ pub use channel_admin::{
     CONVERT_PRIVATE_AVAILABLE, ChannelSwitches, POSTING_PERMISSIONS_AVAILABLE, Posting, PostingWho,
 };
 pub use channels::{
-    ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
-    NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
-    validate_channel_name,
+    ADD_PEOPLE_LIMIT, AddPersonRow, BrowseChoices, BrowseKind, BrowseSort, Browser, BrowserRow,
+    CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow, live_channel_name,
+    normalize_channel_name, validate_channel_name,
 };
 pub use clip::{ClipKind, ClipRow};
 pub use compose::{

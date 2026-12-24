@@ -159,6 +159,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 gifs::handle(&ctx, cmd)
             }
             Command::BrowseChannels { .. }
+            | Command::BrowseSortBy(_)
+            | Command::BrowseKindOf(_)
+            | Command::BrowseHideMine(_)
             | Command::CloseBrowser
             | Command::Join { .. }
             | Command::JoinShown { .. }

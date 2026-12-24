@@ -1,6 +1,10 @@
 //! Channel browser rows (D14), channel names for the create modal (D18) and the people picker
 //! of a new message (D13). Pure; the commands live in `sync/channels.rs`.
 
+mod browse;
+pub(crate) use browse::browser_rows;
+pub use browse::{BrowseChoices, BrowseKind, BrowseSort};
+
 use crate::display::{NameForm, second_name};
 use crate::media::MediaKey;
 use crate::profile::edit::text;
@@ -17,11 +21,17 @@ pub const PEOPLE_LIMIT: usize = 20;
 /// The most people [`crate::Command::AddPeopleSearch`] lists.
 pub const ADD_PEOPLE_LIMIT: usize = 5;
 
-/// The channel browser: public channels matching the query, by name.
+/// The channel browser: the channels matching the query and the choices, in the chosen order.
+/// Its loading, error and partial state are those of the list the kind reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Browser {
     pub query: String,
+    pub choices: BrowseChoices,
     pub rows: Vec<BrowserRow>,
+    /// "14 channels"; empty while there is nothing to count.
+    pub count: String,
+    /// What the list says when `rows` is empty.
+    pub empty: String,
     /// The list is still loading (the first time only: it is kept for the run).
     pub loading: bool,
     /// Plain words when the list could not load at all.
@@ -36,6 +46,8 @@ pub struct BrowserRow {
     /// Without `#`.
     pub name: String,
     pub private: bool,
+    /// Opens to be read, never joined.
+    pub archived: bool,
     /// In your sidebar.
     pub joined: bool,
     /// "12 members"; empty when Slack did not say.
@@ -175,52 +187,6 @@ pub(crate) fn joined_names(convs: &[ConversationRecord]) -> HashMap<&str, &str> 
     mine.map(|c| (c.id.as_str(), c.name.as_str())).collect()
 }
 
-/// The browser rows of `list` for `query`: channels whose name contains it (any case) first,
-/// then those whose topic or purpose does, each by name. One of yours goes by its name in
-/// `joined`: `list` loads once and may hold an older one.
-pub(crate) fn browser_rows<'a>(
-    list: impl IntoIterator<Item = &'a ChannelInfo>,
-    query: &str,
-    joined: &HashMap<&str, &str>,
-) -> Vec<BrowserRow> {
-    let q = query.trim().to_lowercase();
-    let has = |s: &Option<String>| s.as_ref().is_some_and(|s| s.to_lowercase().contains(&q));
-    let mut hits: Vec<(bool, &str, &ChannelInfo)> = list
-        .into_iter()
-        .filter(|c| !c.is_archived)
-        .filter_map(|c| {
-            let known = joined.get(c.id.as_str()).filter(|n| !n.is_empty());
-            let name = known.copied().unwrap_or(&c.name);
-            if name.to_lowercase().contains(&q) {
-                Some((false, name, c))
-            } else if has(&c.topic) || has(&c.purpose) {
-                Some((true, name, c))
-            } else {
-                None
-            }
-        })
-        .collect();
-    hits.sort_by(|a, b| (a.0, a.1, &a.2.id).cmp(&(b.0, b.1, &b.2.id)));
-    hits.into_iter()
-        .map(|(_, name, c)| BrowserRow {
-            id: c.id.clone(),
-            name: name.into(),
-            private: c.is_private,
-            joined: joined.contains_key(c.id.as_str()),
-            members: match c.num_members {
-                Some(1) => "1 member".into(),
-                Some(n) => format!("{n} members"),
-                None => String::new(),
-            },
-            topic: c
-                .topic
-                .clone()
-                .or_else(|| c.purpose.clone())
-                .unwrap_or_default(),
-        })
-        .collect()
-}
-
 pub(crate) fn person_row(
     u: &UserRecord,
     presence: Option<Presence>,
@@ -285,21 +251,42 @@ pub(crate) fn match_people<'a>(
         .collect()
 }
 
+/// One `conversations.list` load: the channels and how it went.
+#[derive(Debug, Default)]
+pub(crate) struct ChannelList {
+    /// Loaded once per run.
+    pub list: Option<Vec<ChannelInfo>>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub partial: bool,
+}
+
+/// What the cached rows were built for.
+#[derive(Debug, PartialEq, Eq)]
+struct RowsKey {
+    query: String,
+    choices: BrowseChoices,
+    list: u64,
+    /// Changes with your channels and their names.
+    names: u64,
+}
+
 /// What the channel commands keep in the model.
 #[derive(Debug, Default)]
 pub(crate) struct Channels {
     /// Channels whose join from the join bar runs.
     pub joining: std::collections::HashSet<String>,
-    /// The team's public channels, loaded once per run. Every change bumps `list_gen`.
-    list: Option<Vec<ChannelInfo>>,
-    /// Bumped by every change of `list`.
+    /// The team's channels that are not archived: the public ones and your private ones.
+    pub open: ChannelList,
+    /// The archived ones, loaded when the browser first asks for them.
+    pub archived: ChannelList,
+    /// Bumped by every change of either list.
     list_gen: u64,
-    /// The browser rows of `list` for a (query, `list_gen`, channel names count): typing elsewhere
-    /// and presence publish without filtering and sorting the list again.
-    rows: Option<(String, u64, u64, Vec<BrowserRow>)>,
-    pub loading: bool,
-    pub error: Option<String>,
-    pub partial: bool,
+    /// The browser's rows: typing elsewhere and presence publish without filtering and sorting
+    /// the list again.
+    rows: Option<(RowsKey, Vec<BrowserRow>)>,
+    /// The browser's sort and filters; kept when it closes.
+    pub choices: BrowseChoices,
     /// The browser's query while it is open.
     pub query: Option<String>,
     /// The last browser built: kept while its rows are the same (P4).
@@ -320,19 +307,30 @@ impl Channels {
         self.list_gen
     }
 
+    /// The channels that are not archived, once loaded.
     pub fn list(&self) -> Option<&[ChannelInfo]> {
-        self.list.as_deref()
+        self.open.list.as_deref()
     }
 
     pub fn list_mut(&mut self) -> &mut Option<Vec<ChannelInfo>> {
         self.list_gen += 1;
-        &mut self.list
+        &mut self.open.list
+    }
+
+    /// One list's state, to start or finish its load.
+    pub fn load_mut(&mut self, archived: bool) -> &mut ChannelList {
+        self.list_gen += 1;
+        if archived {
+            &mut self.archived
+        } else {
+            &mut self.open
+        }
     }
 
     /// Names channel `id` of the list `name`; whether that changed it. The rows read it for
     /// channels you are not in.
     pub fn rename(&mut self, id: &str, name: &str) -> bool {
-        let mut list = self.list.iter_mut().flatten();
+        let mut list = self.open.list.iter_mut().flatten();
         let Some(c) = list.find(|c| c.id == id && c.name != name) else {
             return false;
         };
@@ -342,7 +340,7 @@ impl Channels {
     }
 
     /// The open browser, rebuilt only when what it shows changed. `names_gen` counts the
-    /// changes of the names in `joined`.
+    /// changes of your channels and their names, which `joined` holds.
     pub fn browser_view(
         &mut self,
         joined: &HashMap<&str, &str>,
@@ -353,37 +351,50 @@ impl Channels {
             self.rows = None;
             return None;
         };
-        let gens = (self.list_gen, names_gen);
-        let fresh = !matches!(&self.rows, Some((q, g, n, _)) if q == query && (*g, *n) == gens);
+        let choices = self.choices;
+        let from = match choices.kind {
+            BrowseKind::Archived => &self.archived,
+            _ => &self.open,
+        };
+        let key = RowsKey {
+            query: query.clone(),
+            choices,
+            list: self.list_gen,
+            names: names_gen,
+        };
+        let fresh = !matches!(&self.rows, Some((k, _)) if *k == key);
         if fresh {
-            let list = self.list.as_deref().unwrap_or_default();
-            let rows = browser_rows(list, query, joined);
-            self.rows = Some((query.clone(), self.list_gen, names_gen, rows));
+            let list = from.list.as_deref().unwrap_or_default();
+            let rows = browser_rows(list, query, joined, choices);
+            self.rows = Some((key, rows));
         }
-        let rows = &mut self.rows.as_mut().expect("rows set above").3;
-        let mut changed = fresh;
-        for r in rows.iter_mut() {
-            let j = joined.contains_key(r.id.as_str());
-            changed |= r.joined != j;
-            r.joined = j;
-        }
+        let rows = &self.rows.as_ref().expect("rows set above").1;
         let same_rest = |b: &Browser| {
             b.query == *query
-                && b.loading == self.loading
-                && b.error == self.error
-                && b.partial == self.partial
+                && b.choices == choices
+                && b.loading == from.loading
+                && b.error == from.error
+                && b.partial == from.partial
         };
         let keep = match &self.browser {
-            Some(b) => same_rest(b) && (!changed || b.rows == *rows),
+            Some(b) => same_rest(b) && (!fresh || b.rows == *rows),
             None => false,
         };
         if !keep {
+            let known = from.list.is_some();
             self.browser = Some(Arc::new(Browser {
                 query: query.clone(),
+                choices,
                 rows: rows.clone(),
-                loading: self.loading,
-                error: self.error.clone(),
-                partial: self.partial,
+                count: if known {
+                    browse::count_label(rows.len())
+                } else {
+                    String::new()
+                },
+                empty: choices.empty_line(query),
+                loading: from.loading,
+                error: from.error.clone(),
+                partial: from.partial,
             }));
         }
         self.browser.clone()

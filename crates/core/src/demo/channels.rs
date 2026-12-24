@@ -244,12 +244,14 @@ pub(crate) fn added(id: &str) -> bool {
 
 /// A channel the demo's user is not in, so it can only be visited.
 pub(crate) fn unjoined(id: &str) -> bool {
-    OTHERS.iter().any(|c| c.0 == id)
+    OTHERS.iter().any(|c| c.0 == id) || starts_archived(id)
 }
 
-/// The name of channel `id` of [`OTHERS`].
-pub(super) fn other_name(id: &str) -> &'static str {
-    OTHERS.iter().find(|c| c.0 == id).map_or("", |c| c.1)
+/// The name of channel `id` the demo's user is not in, and whether it is private.
+pub(super) fn outside(id: &str) -> (&'static str, bool) {
+    let other = OTHERS.iter().find(|c| c.0 == id).map(|c| (c.1, false));
+    let archived = || ARCHIVED.iter().find(|c| c.0 == id).map(|c| (c.1, c.4));
+    other.or_else(archived).unwrap_or(("", false))
 }
 
 /// What the demo's members wrote in a channel of [`OTHERS`], oldest first.
@@ -282,19 +284,87 @@ pub(super) fn visit(store: &Store, channel: &str) -> slack_api::Result<()> {
 }
 
 pub(super) fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {
-    let known = JOINED.iter().chain(&OTHERS).find(|c| c.0 == id);
+    let archived = ARCHIVED.iter().find(|c| c.0 == id);
+    let archived = archived.map(|c| (c.0, c.1, c.2, c.3));
+    let tables = JOINED.iter().chain(&OTHERS).copied();
+    let known = tables.chain(archived).find(|c| c.0 == id);
     let own = TOPICS.iter().find(|c| c.0 == id);
+    let made = MADE.iter().find(|c| c.0 == id);
     ChannelInfo {
         id: id.into(),
         name: name.into(),
         is_private: private,
         is_archived: false,
         is_member: joined,
-        num_members: known.map(|c| c.3).or(own.map(|c| c.2)).or(Some(1)),
+        num_members: known
+            .map(|c| c.3)
+            .or(own.map(|c| c.2))
+            .or(made.and_then(|c| c.2))
+            .or(Some(1)),
         topic: known.map(|c| c.2).or(own.map(|c| c.1)).map(Into::into),
         purpose: None,
-        created: None,
+        created: made.and_then(|c| noon(c.1)),
     }
+}
+
+/// (id, name, topic, members, private) of archived channels, none of them in the sidebar.
+const ARCHIVED: [(&str, &str, &str, u32, bool); 4] = [
+    (
+        "CDEMOA23",
+        "hiring-2023",
+        "Interview rounds and notes",
+        5,
+        true,
+    ),
+    (
+        "CDEMOMOV",
+        "office-move",
+        "Boxes, desks and the new keys",
+        41,
+        false,
+    ),
+    (
+        "CDEMOPTY",
+        "summer-party",
+        "Planning the party in June",
+        23,
+        false,
+    ),
+    ("CDEMOWEB", "website-relaunch", "Done and dusted", 11, false),
+];
+
+/// (id, day made, members) for the browser's sorts. `None` keeps the count of the tables above.
+const MADE: [(&str, &str, Option<u32>); 19] = [
+    ("CDEMOGEN", "2019-03-04", None),
+    ("CDEMORND", "2019-03-05", None),
+    ("CDEMOENG", "2019-06-17", Some(4)),
+    ("CDEMODSN", "2021-09-01", None),
+    ("CDEMOFIRE", "2023-01-09", None),
+    ("CDEMOANN", "2019-03-06", None),
+    ("CDEMOHLP", "2020-02-11", None),
+    ("CDEMOREL", "2022-05-23", None),
+    ("CDEMOLINKS", "2026-10-02", Some(16)),
+    ("CDEMOAPPS", "2026-11-18", Some(3)),
+    ("CDEMOBOOK", "2025-04-14", None),
+    ("CDEMOGHT", "2024-08-27", None),
+    ("CDEMOMUS", "2020-11-30", None),
+    ("CDEMOPET", "2021-02-15", None),
+    ("CDEMORUN", "2026-03-19", None),
+    ("CDEMOA23", "2023-02-06", None),
+    ("CDEMOMOV", "2022-10-10", None),
+    ("CDEMOPTY", "2024-04-02", None),
+    ("CDEMOWEB", "2025-07-21", None),
+];
+
+/// Whether channel `id` is archived from the start.
+pub(super) fn starts_archived(id: &str) -> bool {
+    ARCHIVED.iter().any(|c| c.0 == id)
+}
+
+/// Noon UTC of day `day`, in Unix seconds.
+fn noon(day: &str) -> Option<i64> {
+    let day = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    Some(day.and_hms_opt(12, 0, 0)?.and_utc().timestamp())
 }
 
 /// (id, name) of the channels of a large team, for timing and tests:
@@ -349,6 +419,17 @@ impl DemoChannels {
         Ok(out)
     }
 
+    /// The archived channels that are not in the sidebar, the private ones only when asked.
+    pub fn archived(&self, store: &Store, private: bool) -> slack_api::Result<Vec<ChannelInfo>> {
+        let convs = store.conversations().map_err(store_err)?;
+        Ok(ARCHIVED
+            .iter()
+            .filter(|c| private || !c.4)
+            .filter(|c| !convs.iter().any(|mine| mine.id == c.0))
+            .map(|c| info(c.0, c.1, c.4, false))
+            .collect())
+    }
+
     pub fn join(&self, store: &Store, channel: &str) -> slack_api::Result<ChannelInfo> {
         let convs = store.conversations().map_err(store_err)?;
         if let Some(c) = convs.iter().find(|c| c.id == channel) {
@@ -358,13 +439,15 @@ impl DemoChannels {
             .into_iter()
             .chain(JOINED)
             .map(|c| (c.0.to_string(), c.1.to_string()))
+            .chain(ARCHIVED.map(|c| (c.0.to_string(), c.1.to_string())))
             .chain(extra())
             .find(|c| c.0 == channel)
             .ok_or_else(|| slack("channel_not_found"))?;
         let mut rec = conv(&id, &name, ConversationKind::Channel);
-        rec.is_private = false;
+        rec.is_private = outside(&id).1;
+        let private = rec.is_private;
         store.put_conversations(&[rec]).map_err(store_err)?;
-        Ok(info(&id, &name, false, true))
+        Ok(info(&id, &name, private, true))
     }
 
     pub fn leave(&self, store: &Store, channel: &str) -> slack_api::Result<()> {
