@@ -124,6 +124,19 @@ Web client flow (SL api-files, CL FILES-AUDIT, mautrix/slack): `files.getUploadU
 - Errors: `file_uploads_disabled`, `file_uploads_except_images_disabled`, `file_upload_size_restricted`, `file_type_not_allowed`, `alt_txt_too_large`, `access_denied`, `enterprise_is_restricted`, `user_is_external_guest`.
 - Private twin `files.getUploadURL`: same plus `subtype` (`slack_audio`, `slack_video` presumed) and `client_context_team_id`; response key is `file` (not `file_id`). `cap`-grade (beeper/slackgo), SL.
 
+Snippets (doc: `files.getUploadURLExternal` and the file object page, read 2026-12-24)
+- `snippet_type` is the "Syntax type of the snippet being uploaded". Errors `unknown_snippet_type` and `snippet_too_large` (the `length` is over 1 MB). The other calls are the same as for a file.
+- The accepted ids are not listed there. We send `filetype` values of the file object (`text`, `python`, `csharp`, ...), whose list is "not limited to" the ones shown. TypeScript is not in it.
+- Snippet file objects: `mode` `snippet`, `editable`, `edit_link`, `preview` (a few truncated lines of plain text), `preview_highlight` (HTML), `lines` (all), `lines_more` (not in the preview).
+- We take 1 MB as 1,048,576 bytes of UTF-8. After `unknown_snippet_type` we ask once more without the type. The title sent is the file name, extension included.
+- To record with a probe (nothing here was tried on a workspace):
+  1. Does a file sent with `snippet_type` come back with `mode` `snippet`, and is its `filetype` the type sent?
+  2. Which ids of `SNIPPET_TYPES` (`crates/core/src/snippet.rs`) are accepted, and is `typescript`?
+  3. Do `preview`, `lines` and `lines_more` come back, in the answer of `files.completeUploadExternal` or only later?
+  4. Does the title keep its extension, and what do the official clients show?
+  5. Is a snippet of exactly 1,048,576 bytes accepted, and is white space alone?
+  6. What does a second `files.completeUploadExternal` of the same file id answer?
+
 Upload POST to `upload_url` (doc + SL)
 - Host `files.slack.com`, URL as returned, never rewritten. Body: multipart/form-data with one part `file` (filename set), or a raw body (`application/octet-stream`) for the External slot.
 - Auth: none needed (the URL is signed). The web client's XHR sends no cookie. ES sends Bearer plus cookie and slack-go sends Bearer, both work. Recommend sending nothing.

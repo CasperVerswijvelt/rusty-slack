@@ -44,6 +44,7 @@ pub(crate) use sidebar_filter::FilterChoices;
 mod serve;
 mod share;
 pub(crate) mod slash;
+mod snippet;
 mod status;
 mod toast;
 mod unfurl;
@@ -98,6 +99,7 @@ pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
+pub use snippet::SnippetCommand;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -298,6 +300,9 @@ pub struct ViewState {
     /// Pending files by [`composer_key`]; a composer without any has no entry. The same `Arc`
     /// until a strip changes.
     pub pending_files: Arc<HashMap<String, crate::uploads::PendingStrip>>,
+    /// The snippet of each composer ([`composer_key`]) that is being sent or was; one without
+    /// an entry has none. The same `Arc` until one changes.
+    pub snippets: Arc<HashMap<String, crate::SnippetSend>>,
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,

@@ -54,6 +54,14 @@ impl Error {
         }
     }
 
+    /// The error code of a call Slack refused, such as `unknown_snippet_type`.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::Slack { code } => Some(code),
+            _ => None,
+        }
+    }
+
     pub(crate) fn from_code(code: Option<String>, retry_after: Duration) -> Self {
         match code.as_deref() {
             Some("ratelimited") => Self::RateLimited { retry_after },

@@ -12,10 +12,12 @@ const LIVE_UPLOAD: Duration = Duration::from_millis(1500);
 /// Progress steps over that time.
 const STEPS: u32 = 15;
 
-/// Slotted files by id: (name, length).
+/// A slotted file: id, name, length, and the type of a snippet.
+type Slotted = (String, String, u64, Option<String>);
+
 #[derive(Default)]
 pub(super) struct DemoUploads(
-    Mutex<Vec<(String, String, u64)>>,
+    Mutex<Vec<Slotted>>,
     /// The bytes of each uploaded file by `demo:upload-<file id>` key, for its preview.
     Mutex<HashMap<String, Vec<u8>>>,
     /// Files completed without a channel, waiting for `files.share`.
@@ -50,10 +52,16 @@ fn demo_error() -> slack_api::Error {
 }
 
 impl DemoSource {
-    pub(super) fn upload_slot(&self, filename: &str, length: u64) -> UploadSlot {
+    pub(super) fn upload_slot(
+        &self,
+        filename: &str,
+        length: u64,
+        snippet: Option<&str>,
+    ) -> UploadSlot {
         let mut files = self.uploads.0.lock().unwrap();
         let file_id = format!("FDEMOUP{}", files.len() + 1);
-        files.push((file_id.clone(), filename.into(), length));
+        let snippet = snippet.map(Into::into);
+        files.push((file_id.clone(), filename.into(), length, snippet));
         UploadSlot {
             upload_url: format!("demo:upload/{file_id}"),
             file_id,
@@ -159,7 +167,8 @@ impl DemoSource {
         files
             .iter()
             .map(|(id, title)| {
-                let (_, name, size) = slotted.iter().find(|f| f.0 == *id).ok_or_else(demo_error)?;
+                let found = slotted.iter().find(|f| f.0 == *id);
+                let (_, name, size, snippet) = found.ok_or_else(demo_error)?;
                 let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
                 let key = upload_key(id);
                 let dims = self
@@ -190,10 +199,11 @@ impl DemoSource {
                     mimetype: Some(
                         crate::uploads::image_mime(name)
                             .or(clip)
+                            .or(snippet.as_ref().map(|_| "text/plain"))
                             .unwrap_or("application/octet-stream")
                             .into(),
                     ),
-                    filetype: ext,
+                    filetype: snippet.clone().or(ext),
                     size: Some(*size),
                     url_private: url.clone(),
                     url_private_download: url,

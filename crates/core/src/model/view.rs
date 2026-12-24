@@ -348,6 +348,7 @@ impl Model {
             people,
             add_people,
             pending_files: self.uploads.view(),
+            snippets: self.snippets.view(),
             composer_restores: self.uploads.restores.list(),
             // Set when published: the core keeps it outside the model.
             recordings_sent: Default::default(),

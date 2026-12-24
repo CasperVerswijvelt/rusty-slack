@@ -7,7 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
-use crate::sync::{FilesCommand, ScheduledCommand};
+use crate::sync::{FilesCommand, ScheduledCommand, SnippetCommand};
 use crate::window;
 use std::path::PathBuf;
 
@@ -597,6 +597,8 @@ pub enum Command {
     DiscardRecording {
         id: String,
     },
+    /// Creating a snippet.
+    Snippet(SnippetCommand),
     /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
     /// blank: [`ViewState::gifs`].
     SearchGifs {

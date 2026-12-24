@@ -356,6 +356,30 @@ async fn demo_uploaded_image_posts_as_preview() {
     assert_eq!(src.get_media(&key, usize::MAX).await.unwrap().bytes, bytes);
 }
 
+/// A snippet posts as a message with a text file of its type.
+#[tokio::test(start_paused = true)]
+async fn demo_snippet_posts_as_a_file_of_its_type() {
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let slot = src.get_snippet_upload_url("a.py", 5, Some("python"));
+    let slot = slot.await.unwrap();
+    src.upload_bytes(&slot, std::io::Cursor::new(b"x = 1"), 5, |_| {})
+        .await
+        .unwrap();
+    let files = [(slot.file_id.clone(), "a.py".into())];
+    let done = src.complete_upload(&files, Some(GENERAL), None, None);
+    let ts = done.await.unwrap().message_ts.unwrap();
+    let m = src.read(|s| s.thread_messages(GENERAL, &ts)).unwrap();
+    let f = &m.iter().find(|m| m.ts == ts).unwrap().files[0];
+    assert_eq!(
+        (
+            f.name.as_deref(),
+            f.filetype.as_deref(),
+            f.mimetype.as_deref()
+        ),
+        (Some("a.py"), Some("python"), Some("text/plain"))
+    );
+}
+
 /// Phase 8 T4: two user groups (you in one), a skin tone pref, and an edge search that knows
 /// people the workspace's own users do not include.
 #[tokio::test(start_paused = true)]

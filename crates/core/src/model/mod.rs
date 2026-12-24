@@ -192,6 +192,7 @@ pub(crate) struct Model {
     pub channels: crate::channels::Channels,
     /// Files waiting in composers.
     pub uploads: crate::uploads::Uploads,
+    pub snippets: crate::snippet::Snippets,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// Edits on their way.

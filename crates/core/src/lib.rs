@@ -66,6 +66,7 @@ mod seq_list;
 mod settings;
 pub mod shortcuts;
 mod slash;
+mod snippet;
 mod source;
 mod spelling;
 pub mod status;
@@ -199,6 +200,10 @@ pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
+pub use snippet::{
+    SNIPPET_MAX_BYTES, SNIPPET_TYPES, SnippetDraft, SnippetPhase, SnippetProblem, SnippetSend,
+    SnippetType, snippet_file_name, snippet_problem,
+};
 pub use source::{AppSource, DemoWorkspace, SlackSource, Source};
 pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus, StatusChip};
@@ -209,8 +214,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, Command, Core, FilesCommand, ForwardTarget, RailBadge, ScheduledCommand, Status,
-    Toast, ViewState,
+    Availability, Command, Core, FilesCommand, ForwardTarget, RailBadge, ScheduledCommand,
+    SnippetCommand, Status, Toast, ViewState,
 };
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,

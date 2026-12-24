@@ -72,6 +72,23 @@ fn a_visited_channel_you_are_not_in_offers_to_join() {
     assert_eq!(v.thread.as_ref().unwrap().join_bar, Some(bar));
 }
 
+/// No message box, no snippet.
+#[test]
+fn no_snippet_goes_to_a_channel_you_are_not_in() {
+    let (core, rx) = visit(elsewhere(|_| {}));
+    core.send(Command::Snippet(SnippetCommand::Send {
+        key: "C9".into(),
+        draft: SnippetDraft {
+            title: String::new(),
+            kind: &SNIPPET_TYPES[0],
+            text: "x".into(),
+        },
+    }));
+    let v = wait_for(&core, &rx, |v| v.snippets.contains_key("C9"));
+    let why = SnippetPhase::Failed("This conversation is not available.".into());
+    assert_eq!(v.snippets["C9"].phase, why);
+}
+
 #[test]
 fn a_private_channel_says_so() {
     let (core, _rx) = visit(elsewhere(|i| i.is_private = true));

@@ -56,6 +56,10 @@ type Completed = (
 struct Fake {
     /// `get_upload_url` calls: (filename, length).
     slots: Arc<Mutex<Vec<(String, u64)>>>,
+    /// The type of each `get_snippet_upload_url` call.
+    snippet_types: Arc<Mutex<Vec<Option<String>>>>,
+    /// The codes the next of those calls are refused with, in order.
+    refuse_snippets: Mutex<VecDeque<&'static str>>,
     /// Bytes each upload read, by file id.
     uploaded: Uploaded,
     /// When set, `upload_bytes` waits for a permit after reporting half the bytes.
@@ -424,6 +428,19 @@ impl SlackSource for Fake {
             file_id,
         })
     }
+    async fn get_snippet_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+        snippet_type: Option<&str>,
+    ) -> slack_api::Result<UploadSlot> {
+        let kind = snippet_type.map(Into::into);
+        self.snippet_types.lock().unwrap().push(kind);
+        if let Some(code) = self.refuse_snippets.lock().unwrap().pop_front() {
+            return Err(slack_api::Error::Slack { code: code.into() });
+        }
+        self.get_upload_url(filename, length).await
+    }
     fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
         &self,
         slot: &UploadSlot,
@@ -658,3 +675,4 @@ mod new_message;
 mod pipeline;
 mod recording;
 mod recording_retry;
+mod snippet;

@@ -9,8 +9,8 @@ use super::{Command, FlushTicket, display};
 use super::{
     ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs, dnd,
     files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile, read_marks,
-    recording, scheduled, sections, share, side_choices, sidebar_filter, slash, status, unfurl,
-    uploads, views,
+    recording, scheduled, sections, share, side_choices, sidebar_filter, slash, snippet, status,
+    unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -142,6 +142,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SendRecording { .. } | Command::DiscardRecording { .. } => {
                 recording::handle(&ctx, cmd)
             }
+            Command::Snippet(cmd) => snippet::handle(&ctx, cmd),
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
                 gifs::handle(&ctx, cmd)
             }
@@ -271,6 +272,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SignOut => {
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 recording::end_all(&ctx);
+                snippet::end_all(&ctx);
                 ctx.sign_out().await;
                 return recording::refuse_queued(&mut rx, &ctx.shared);
             }

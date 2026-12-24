@@ -344,6 +344,14 @@ impl SlackSource for Client {
     ) -> impl Future<Output = Result<UploadSlot>> + Send {
         Client::get_upload_url(self, filename, length)
     }
+    fn get_snippet_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+        snippet_type: Option<&str>,
+    ) -> impl Future<Output = Result<UploadSlot>> + Send {
+        Client::get_snippet_upload_url(self, filename, length, snippet_type)
+    }
     fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
         &self,
         slot: &UploadSlot,

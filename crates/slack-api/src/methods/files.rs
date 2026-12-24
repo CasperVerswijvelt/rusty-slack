@@ -29,6 +29,23 @@ impl Client {
         self.call("files.getUploadURLExternal", &params).await
     }
 
+    /// As [`Client::get_upload_url`] for a snippet of type `snippet_type` (`python`). Slack
+    /// refuses a type it does not take with `unknown_snippet_type` and more than 1 MB with
+    /// `snippet_too_large` ([`Error::code`]). Without a type it is a plain file.
+    pub async fn get_snippet_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+        snippet_type: Option<&str>,
+    ) -> Result<UploadSlot> {
+        let length = length.to_string();
+        let mut params = vec![("filename", filename), ("length", length.as_str())];
+        if let Some(kind) = snippet_type {
+            params.push(("snippet_type", kind));
+        }
+        self.call("files.getUploadURLExternal", &params).await
+    }
+
     /// POSTs `length` bytes from `reader` raw (`application/octet-stream`) to the slot's URL,
     /// as returned. The URL must be https on `files.slack.com` (loopback http only for a
     /// loopback API base), else [`Error::Unsupported`]. Sends no token and no cookie: the URL
