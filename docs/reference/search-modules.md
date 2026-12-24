@@ -6,7 +6,8 @@ values, files only: `crates/slack-api/tests/fixtures/search_modules_files*.json`
 `pagination` key names and the image fields are illustrative, not recorded.
 
 `search.modules` is web-only. The tool allowlists it, but not `search.modules.people` or
-`search.files`, so those are "unprobed".
+`search.files`, so those are "unprobed". Sort orders and query modifiers are in
+[search-filters.md](search-filters.md).
 
 ## Request
 

@@ -3,6 +3,7 @@
 
 use super::decorate::emoji_pairs;
 use super::*;
+use slack_api::SearchSort;
 
 mod content;
 mod convert;
@@ -431,13 +432,30 @@ impl SlackSource for DemoSource {
     }
 
     async fn search(&self, api_query: &str, page: u32) -> slack_api::Result<slack_api::SearchPage> {
-        self.search_demo(api_query, page)
+        self.search_demo(api_query, page, SearchSort::Relevant)
     }
-    async fn search_files(&self, query: &str, page: u32) -> slack_api::Result<slack_api::FilePage> {
+    async fn search_sorted(
+        &self,
+        api_query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> slack_api::Result<slack_api::SearchPage> {
+        self.search_demo(api_query, page, sort)
+    }
+    async fn search_files_sorted(
+        &self,
+        query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> slack_api::Result<slack_api::FilePage> {
         let index = self.index()?;
         Ok(super::search::files(
-            &index, &self.pins, query, page, self.tz,
+            &index, &self.pins, query, page, self.tz, sort,
         ))
+    }
+    async fn search_files(&self, query: &str, page: u32) -> slack_api::Result<slack_api::FilePage> {
+        self.search_files_sorted(query, page, SearchSort::Relevant)
+            .await
     }
     async fn search_people(
         &self,

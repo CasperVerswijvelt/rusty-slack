@@ -87,7 +87,7 @@ fn written(item: &JumpItem) -> &str {
 }
 
 /// `name`, in quotes when it holds a space.
-fn quoted(name: &str) -> String {
+pub(crate) fn quoted(name: &str) -> String {
     if name.contains(char::is_whitespace) {
         format!("\"{name}\"")
     } else {

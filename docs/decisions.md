@@ -87,3 +87,5 @@
 - 2026-12-24 · The Unreads switches of DMs and Activity and the kinds menu are saved on this computer per workspace; the DM search and the Later tab are not saved · as the sidebar filters
 - 2026-12-24 · Activity's Unreads switch and kinds menu filter the loaded items and load older pages; no new parameter is sent · `unread_only` is unverified
 - 2026-12-24 · Later's tabs read `saved.list` with the public filters; archiving and moving out of Archived show disabled and send nothing · their request is unknown
+- 2026-12-24 · Search results have sort and filter controls, one person or place per chip; the query text is the only store for filters; dated file orders use the documented `search.files`, Most relevant stays on `search.modules` · a chip and typed text cannot disagree, and a sort `search.modules` ignores would show a false order
+- 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant, while they still have those names · it must not switch to another person with the same name

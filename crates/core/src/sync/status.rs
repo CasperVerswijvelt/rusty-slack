@@ -1,5 +1,10 @@
 //! Your status (D8): written at once and put back with a toast when Slack refuses it; and the
 //! one timer that hides statuses as they end (D10).
+//!
+//! [`crate::Command::SetStatus`]: Sets your status (D8), at once, then on Slack; a refusal puts the old one back with a
+//! toast. `emoji` is a name with or without colons (`calendar`); text without an emoji gets
+//! `:speech_balloon:`, text is cut to 100 characters, empty text and emoji clear the status.
+//! `clear` is counted from now in your zone ([`crate::status::expiration`]).
 
 use super::Command;
 use super::serve::Ctx;

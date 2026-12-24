@@ -1,5 +1,15 @@
 //! Using a control of an app's message: one call per use, and what the control does until the
 //! app answers.
+//!
+//! [`Command::UseControl`]: Uses a control. One of a dialog ([`ViewState::dialog`]) keeps its `choice` for the submit;
+//! it goes to the app at once only when the app asked for that, and a failure then leaves the
+//! choice and shows a toast.
+//!
+//! One of an app's message in the channel list or the thread pane: `choice` goes to
+//! the app, once. `id` and `stamp` are of the [`crate::interact::control::Control`] it was
+//! made on, and its `confirm` is asked before this is sent. Nothing happens while another use
+//! of the message is on its way, when the control changed since, or when it has this choice
+//! already. A failure puts the earlier choice back and shows a toast.
 
 use super::serve::Ctx;
 use crate::interact::action::{action_json, legacy_payload, message_state};

@@ -1,5 +1,11 @@
 //! Pending files (D1 to D4): attach and upload at once, remove (cancels), retry, and the Send
 //! that posts them as one message. The state is `crate::uploads`.
+//!
+//! [`crate::Command::AttachFiles`]: Adds files to composer `key` ([`composer_key`]) and starts their uploads (D1, D2). Over
+//! 10 files in the composer, a file over 1 GB, an empty or unreadable one: nothing is
+//! added and a toast says why (D4). The files are read from `paths`, never copied.
+//! [`ViewState::pending_files`] shows them; a [`Command::Send`] of that composer posts
+//! them with its text as one message, once every upload is done.
 
 use super::Command;
 use super::outgoing::send_local;

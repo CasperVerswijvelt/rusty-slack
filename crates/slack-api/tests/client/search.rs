@@ -1,4 +1,4 @@
-use slack_api::{EmojiValue, Error, MediaError};
+use slack_api::{EmojiValue, Error, MediaError, SearchSort};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -177,7 +177,7 @@ async fn search_messages_parses_matches_and_paging() {
         .await;
 
     let page = client(&server)
-        .search_messages("lunch", 2, 20)
+        .search_messages("lunch", 2, 20, SearchSort::Relevant)
         .await
         .unwrap();
     assert_eq!((page.total, page.page, page.pages), (41, 2, 3));
@@ -224,14 +224,20 @@ async fn search_messages_paging_falls_back_and_tolerates_gaps() {
         .await;
     let c = client(&server);
 
-    let page = c.search_messages("x", 1, 20).await.unwrap();
+    let page = c
+        .search_messages("x", 1, 20, SearchSort::Relevant)
+        .await
+        .unwrap();
     assert_eq!((page.total, page.page, page.pages), (3, 1, 1));
     assert_eq!(page.matches.len(), 1);
     assert_eq!(page.matches[0].text, "");
     assert_eq!(page.matches[0].thread_ts, None);
     assert_eq!(page.matches[0].channel_name, None);
 
-    let empty = c.search_messages("x", 1, 20).await.unwrap();
+    let empty = c
+        .search_messages("x", 1, 20, SearchSort::Relevant)
+        .await
+        .unwrap();
     assert_eq!((empty.total, empty.pages), (0, 0));
     assert!(empty.matches.is_empty());
 }
@@ -245,7 +251,7 @@ async fn search_messages_thread_ts_from_permalink() {
         .await;
 
     let page = client(&server)
-        .search_messages("lunch", 2, 20)
+        .search_messages("lunch", 2, 20, SearchSort::Relevant)
         .await
         .unwrap();
     assert_eq!(page.matches[0].thread_ts, None);
@@ -265,7 +271,12 @@ async fn search_messages_sends_query_and_highlight() {
         .await;
 
     client(&server)
-        .search_messages("in:#general \"next week\" from:@U1", 2, 20)
+        .search_messages(
+            "in:#general \"next week\" from:@U1",
+            2,
+            20,
+            SearchSort::Relevant,
+        )
         .await
         .unwrap();
     let requests = server.received_requests().await.unwrap();

@@ -106,8 +106,27 @@ impl SlackSource for SessionClient {
         self.client().remove_reaction(channel, ts, name).await
     }
     async fn search(&self, api_query: &str, page: u32) -> Result<SearchPage> {
+        self.search_sorted(api_query, page, SearchSort::Relevant)
+            .await
+    }
+    async fn search_sorted(
+        &self,
+        api_query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> Result<SearchPage> {
         self.client()
-            .search_messages(api_query, page, SEARCH_PAGE)
+            .search_messages(api_query, page, SEARCH_PAGE, sort)
+            .await
+    }
+    async fn search_files_sorted(
+        &self,
+        query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> Result<FilePage> {
+        self.client()
+            .search_files_sorted(query, page, SEARCH_PAGE, sort)
             .await
     }
     async fn search_files(&self, query: &str, page: u32) -> Result<FilePage> {

@@ -3,6 +3,36 @@
 use serde::Deserialize;
 use url::Url;
 
+/// The order of message and file results.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SearchSort {
+    #[default]
+    Relevant,
+    Newest,
+    Oldest,
+}
+
+impl SearchSort {
+    pub const ALL: [SearchSort; 3] = [Self::Relevant, Self::Newest, Self::Oldest];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Relevant => "Most relevant",
+            Self::Newest => "Newest",
+            Self::Oldest => "Oldest",
+        }
+    }
+
+    /// The `sort` and `sort_dir` parameters.
+    pub(crate) fn params(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Relevant => ("score", "desc"),
+            Self::Newest => ("timestamp", "desc"),
+            Self::Oldest => ("timestamp", "asc"),
+        }
+    }
+}
+
 /// One page of `search.messages` results. Pages count from 1.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "RawSearch")]

@@ -12,8 +12,8 @@ use url::{Host, Url};
 
 use crate::error::{Error, MediaError, Result};
 use crate::types::{
-    AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, SearchPage, User,
-    UserBoot,
+    AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, SearchPage,
+    SearchSort, User, UserBoot,
 };
 
 /// A Slack web session. `Debug` prints `[REDACTED]` for both secrets.
@@ -350,15 +350,22 @@ impl Client {
         self.call("conversations.history", &params).await
     }
 
-    /// `search.messages` by relevance with highlight markers. `page` counts from 1.
-    pub async fn search_messages(&self, query: &str, page: u32, count: u32) -> Result<SearchPage> {
+    /// `search.messages` in order `sort` with highlight markers. `page` counts from 1.
+    pub async fn search_messages(
+        &self,
+        query: &str,
+        page: u32,
+        count: u32,
+        sort: SearchSort,
+    ) -> Result<SearchPage> {
         let (page, count) = (page.to_string(), count.to_string());
+        let (by, dir) = sort.params();
         let params = [
             ("query", query),
             ("page", page.as_str()),
             ("count", count.as_str()),
-            ("sort", "score"),
-            ("sort_dir", "desc"),
+            ("sort", by),
+            ("sort_dir", dir),
             ("highlight", "true"),
         ];
         self.call("search.messages", &params).await
@@ -375,6 +382,27 @@ impl Client {
         ];
         let reply = self.call("search.modules", &params).await?;
         Ok(FilePage::read(&reply, page, count))
+    }
+
+    /// The documented `search.files` in order `sort`. `page` counts from 1.
+    pub async fn search_files_sorted(
+        &self,
+        query: &str,
+        page: u32,
+        count: u32,
+        sort: SearchSort,
+    ) -> Result<FilePage> {
+        let (number, per_page) = (page.to_string(), count.to_string());
+        let (by, dir) = sort.params();
+        let params = [
+            ("query", query),
+            ("count", per_page.as_str()),
+            ("page", number.as_str()),
+            ("sort", by),
+            ("sort_dir", dir),
+        ];
+        let reply = self.call("search.files", &params).await?;
+        Ok(FilePage::read_files(&reply, page, count))
     }
 
     /// People matching `query`, through [`Self::edge_users_search`] without the deleted ones.

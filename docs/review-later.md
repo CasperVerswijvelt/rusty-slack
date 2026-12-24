@@ -790,3 +790,14 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - App dialogs · An optional field can be emptied: an x in the box of a menu or picker, "Clear" under radios. Not in the approved pictures · alt: no way back to empty · cost: remove two controls.
 - App dialogs · Every link in a dialog opens in the browser, so the form stays, and mentions are plain · alt: open in the app and hide the dialog · cost: a way back to it.
 - App dialogs · The space above the footer buttons is 9 pt less in the form than in the approved picture, the same in all states · alt: add the 9 pt · cost: one padding.
+
+## Search controls defaults
+
+- Sort: shared by Messages and Files, kept while results are open, Most relevant again when they close; Oldest is offered · alt: one per tab, or remembered · cost: a field per tab or a setting.
+- Chips: one person or place per chip, picking another replaces it (OR for repeats is undocumented) · alt: several · cost: a multi select, after the live check of two values.
+- Date: presets Any time, Today, Yesterday, Last 7 days, Last 30 days, Last 3 months, plus On, Before and After · alt: also Last 12 months · cost: one line.
+- Has: Link, File, Reaction, Pin and "In a thread" (`is:thread`); on Files the chip shows only when set, so results are never narrowed unseen · alt: always on Files · cost: one condition.
+- Dates are written into the query as real dates, so "Today" is that day also tomorrow · alt: keep the preset · cost: state beside the query.
+- Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
+- People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
+- Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.

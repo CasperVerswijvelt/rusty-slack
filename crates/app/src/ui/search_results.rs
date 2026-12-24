@@ -1,6 +1,6 @@
 //! The search results page, in place of the message pane: a header, four tabs with counts
-//! (Messages, Files, Channels, People) and the shown tab's rows. What each tab holds, its page and
-//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search`. The title
+//! (Messages, Files, Channels, People), the filters (`search_controls.rs`) and the shown tab's rows. What each tab holds, its page and
+//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search` or `SearchTab`. The title
 //! field is `search.rs`.
 
 use super::{
@@ -10,7 +10,7 @@ use super::{
     empty, fit, icons, messages,
     modal::{self, Kind},
     motion::Motion,
-    profile,
+    profile, search_controls,
     switcher::{fade_through, instant},
     tabs,
     theme::*,
@@ -61,13 +61,8 @@ impl State {
         if v.tab == tab {
             return;
         }
-        let query = v.query.clone();
         self.search.paging.at_end = false;
-        self.command(Command::Search {
-            query,
-            tab,
-            page: 1,
-        });
+        self.command(Command::SearchTab { tab });
     }
 
     /// Asks for page `page + 1` of the shown tab: the next page, or the retry of a failed one.
@@ -75,7 +70,11 @@ impl State {
         if let Some(v) = &self.view.search {
             let (query, tab, page) = (v.query.clone(), v.tab, v.current().page + 1);
             self.search.paging.asked[index(tab)] = Some(page);
-            self.command(Command::Search { query, tab, page });
+            // A first page is a retry, which must not be remembered.
+            self.command(match page {
+                1 => Command::SearchTab { tab },
+                _ => Command::Search { query, tab, page },
+            });
         }
     }
 
@@ -148,6 +147,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .child(header)
             .child(tab_bar(v, t))
             .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
+            .children(search_controls::row_of(v, t))
             .child(tab_content)
             .child(super::toast::slot(s, t, None)),
     )
@@ -198,9 +198,17 @@ fn tab_bar(v: &SearchView, t: &Theme) -> El {
 }
 
 /// The shown tab's content and its id: another id fades through. The list's id names the
-/// workspace and the query, so another query mounts a fresh list: at the top, its end report new.
+/// workspace, the query, the order and the channel filter, so a change of one mounts a fresh
+/// list: at the top, its end report new.
 fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
     let st = v.current();
+    // Every filter and word cleared: nothing was asked.
+    if v.query.is_empty() {
+        return (
+            "blank".into(),
+            empty::message("search-blank", v.tab.blank_text(), t),
+        );
+    }
     let loaded = match v.tab {
         SearchTab::Messages => !v.tabs.messages.rows.is_empty(),
         SearchTab::Files => !v.tabs.files.rows.is_empty(),
@@ -217,6 +225,22 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             SearchStatus::Done if st.partial => (
                 "partial".into(),
                 empty::message("search-partial", PARTIAL_NOTE, t),
+            ),
+            SearchStatus::Done if search_controls::filtered(v) => (
+                "empty-filtered".into(),
+                empty::block("search-empty")
+                    .gap(SEARCH_HEADER_GAP)
+                    .child(empty::line(
+                        v.tab.empty_text(),
+                        TextStyle::new(BODY_FONT, 400.0),
+                        t.text_tertiary,
+                    ))
+                    .child(empty::line(
+                        "Try removing a filter.",
+                        TextStyle::new(BODY_FONT, 400.0),
+                        t.text_tertiary,
+                    ))
+                    .child(search_controls::clear_button("search-empty-clear", t)),
             ),
             SearchStatus::Done => (
                 "empty".into(),
@@ -235,7 +259,13 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             ),
         };
     }
-    let id = format!("results-{}-{}", s.view.team_id, v.query);
+    let id = format!(
+        "results-{}-{:?}-{}-{}",
+        s.view.team_id,
+        v.sort,
+        search_controls::only_mine(v),
+        v.query
+    );
     let list = match v.tab {
         SearchTab::Messages => message_list(v, t),
         SearchTab::Files => virtual_list(

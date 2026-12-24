@@ -7,6 +7,7 @@ mod menu;
 mod messages;
 #[cfg(test)]
 mod names_tests;
+mod owners;
 mod unread;
 mod view;
 
@@ -26,6 +27,7 @@ use crate::typing::{Typing, TypingEntry};
 use crate::view::{ChannelRow, RowContext, SendState, ThreadView, broadcast_label, title, ts_num};
 use crate::view_sidebar::{SidebarLayout, channel_row, out_of_sight, sidebar};
 use crate::window::Window;
+pub(crate) use owners::{Owners, search_write};
 use slack_api::{ConversationCounts, Counts, Presence};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -433,6 +435,10 @@ pub(crate) struct Users {
     map: HashMap<String, UserRecord>,
     /// Who each name means (lower case), built when first asked after a change.
     by_name: std::sync::OnceLock<HashMap<String, String>>,
+    /// Who carries each name, built when first asked after a change.
+    owners: std::sync::OnceLock<Owners>,
+    /// The same among the cached users, loaded or not ([`Users::set_cached`]).
+    cached_owners: Owners,
     /// Bumped by every insert that changed a user.
     pub generation: u64,
     /// Bumped when a status ends (D10), so rows showing its emoji are built again.
@@ -474,14 +480,18 @@ impl Users {
         index.get(&name.to_ascii_lowercase()).cloned()
     }
 
-    /// What to write into a search to mean `id`: the name shown, else the display name, else
-    /// the handle, whichever first means them, else their id. `None` for a user not loaded.
+    /// What to write into a search to mean `id`: the name shown, else their id
+    /// ([`search_write`]). `None` for a user not loaded.
     pub fn search_name(&self, id: &str, form: NameForm) -> Option<String> {
         let u = self.map.get(id)?;
-        let name = [form.of(u), &u.display_name, &u.name]
-            .into_iter()
-            .find(|n| !n.is_empty() && self.find_by_name(n).as_deref() == Some(id));
-        Some(name.unwrap_or(id).to_string())
+        let owners = self.owners.get_or_init(|| Owners::of(self.map.values()));
+        let means = |n: &str| self.find_by_name(n).as_deref() == Some(id);
+        Some(search_write(u, form, &[owners, &self.cached_owners], means).to_string())
+    }
+
+    /// The users in the cache, so a name one of them has too is shared before they load.
+    pub fn set_cached(&mut self, users: &[UserRecord]) {
+        self.cached_owners = Owners::of(users);
     }
 
     /// The soonest end of a status after `now`, unix seconds.
@@ -497,6 +507,7 @@ impl Users {
         if self.map.get(&id) != Some(&u) {
             self.map.insert(id, u);
             self.by_name.take();
+            self.owners.take();
             self.generation += 1;
         }
     }
@@ -544,6 +555,12 @@ pub(crate) struct Names<'a> {
 }
 
 impl Model {
+    /// The cached users, as of `generation` of the loaded ones.
+    pub(crate) fn set_known(&mut self, generation: u64, users: Vec<UserRecord>) {
+        self.users.set_cached(&users);
+        self.channels.known = Some((generation, users));
+    }
+
     /// Names as every label of this workspace shows them.
     pub(crate) fn names(&self) -> Names<'_> {
         Names::new(

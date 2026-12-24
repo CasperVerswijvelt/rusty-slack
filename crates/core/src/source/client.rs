@@ -91,7 +91,23 @@ impl SlackSource for Client {
         api_query: &str,
         page: u32,
     ) -> impl Future<Output = Result<SearchPage>> + Send {
-        Client::search_messages(self, api_query, page, SEARCH_PAGE)
+        Client::search_messages(self, api_query, page, SEARCH_PAGE, SearchSort::Relevant)
+    }
+    fn search_sorted(
+        &self,
+        api_query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> impl Future<Output = Result<SearchPage>> + Send {
+        Client::search_messages(self, api_query, page, SEARCH_PAGE, sort)
+    }
+    fn search_files_sorted(
+        &self,
+        query: &str,
+        page: u32,
+        sort: SearchSort,
+    ) -> impl Future<Output = Result<FilePage>> + Send {
+        Client::search_files_sorted(self, query, page, SEARCH_PAGE, sort)
     }
     fn search_files(
         &self,

@@ -7,4 +7,5 @@ mod media;
 mod reads;
 mod safety;
 mod search;
+mod search_sort;
 mod writes;
