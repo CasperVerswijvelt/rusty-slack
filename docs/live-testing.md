@@ -930,7 +930,7 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
 
 ## Side lists (pending)
 
-Nothing here has run, and `slack-live` is not widened for it. The request of an archive and an
+Tracked in #133. Nothing here has run, and `slack-live` is not widened for it. The request of an archive and an
 unarchive comes from the official client. A probe must record:
 
 - `saved.list` with `filter=completed` and `filter=archived`: which items come back, `state`,
