@@ -1,7 +1,7 @@
 //! What the compact layout adds to a message row: the time column, the placeholders, the height
 //! estimate and the switch between layouts. The row itself is `message_row`'s.
 
-use super::{Pane, State, messages, motion::Motion, theme::*};
+use super::{Pane, State, messages, motion::Motion, theme::*, views};
 use rune::{El, ElementInfo, TextStyle, Tx, col, el, row, spacer, text};
 use slack_core::{MessageLayout, MessageRow};
 use std::time::Duration;
@@ -98,11 +98,14 @@ pub(super) fn placeholders(s: &State, t: &Theme) -> El {
     }
 }
 
-/// The key of the first message row of the list keyed `list` whose top is in sight.
-fn top_row(elements: &[ElementInfo], list: &str, pane: Pane) -> Option<String> {
-    let viewport = elements
-        .iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some(list))?;
+/// The path of the first message row whose top is in sight in the list that `list` picks. Two
+/// conversations in one view may each have a message of the same ts, so not its key.
+fn top_row(
+    elements: &[ElementInfo],
+    list: impl Fn(&ElementInfo) -> bool,
+    pane: Pane,
+) -> Option<String> {
+    let viewport = elements.iter().find(|e| !e.exiting && list(e))?;
     let inside = format!("{}/", viewport.path);
     let prefix = format!("{}line-", pane.prefix());
     elements
@@ -110,7 +113,7 @@ fn top_row(elements: &[ElementInfo], list: &str, pane: Pane) -> Option<String> {
         .filter(|e| !e.exiting && e.path.starts_with(&inside) && e.rect[1] >= viewport.rect[1])
         .filter(|e| e.key.as_ref().is_some_and(|k| k.starts_with(&prefix)))
         .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
-        .and_then(|e| e.key.clone())
+        .map(|e| e.path.clone())
 }
 
 impl State {
@@ -122,20 +125,22 @@ impl State {
         }
         tx.read_elements(move |s: &mut State, elements, tx| {
             let mut held = Vec::new();
+            let keyed = |key: String| move |e: &ElementInfo| e.key.as_deref() == Some(&key);
             if s.at_bottom == Some(false) {
-                held.extend(top_row(elements, messages::LIST_KEY, Pane::Channel));
+                let list = keyed(messages::LIST_KEY.into());
+                held.extend(top_row(elements, list, Pane::Channel));
             }
             if let Some(th) = s.thread_shown()
                 && s.thread_at_bottom() == Some(false)
             {
-                let list = super::thread::list_key(&th.root_ts);
-                held.extend(top_row(elements, &list, Pane::Thread));
+                let list = keyed(super::thread::list_key(&th.root_ts));
+                held.extend(top_row(elements, list, Pane::Thread));
             }
             // A view's rows are keyed as the channel's, which it covers.
-            held.extend(top_row(elements, "view-list", Pane::Channel));
+            held.extend(top_row(elements, views::is_list, Pane::Channel));
             s.change_settings(|set| set.layout = layout);
-            for key in held {
-                tx.keep_on_screen(key);
+            for path in held {
+                tx.keep_on_screen(path);
             }
             tx.instant();
         });

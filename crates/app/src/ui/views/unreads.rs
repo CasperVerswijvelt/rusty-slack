@@ -160,7 +160,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             }
         });
     }
-    let list = super::list_scroll("view-list").child(rows);
+    let list = super::list_scroll().child(rows);
     ("list", list)
 }
 

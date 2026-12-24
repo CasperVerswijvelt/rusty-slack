@@ -3,7 +3,7 @@
 mod support;
 use rune::{ElementInfo, Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Doc, MessageLayout, MessageRow, Span};
+use slack_core::{Doc, MessageLayout, MessageRow, Span, ViewBody, ViewStatus};
 use std::sync::Arc;
 use support::{demo_state, hover, info, launch, press, settle, step, wait};
 
@@ -149,15 +149,20 @@ fn code_first_message_puts_name_on_its_own_line() {
 }
 
 /// The first message row of list `list` (its lines keyed `prefix`) whose top is in sight.
-fn top(rt: &Runtime<State>, list: &str, prefix: &str) -> (String, f32) {
+fn top_row(rt: &Runtime<State>, list: &str, prefix: &str) -> ElementInfo {
     let viewport = info(rt, list).expect("the list");
     let inside = format!("{}/", viewport.path);
     rt.elements()
         .into_iter()
         .filter(|e| !e.exiting && e.path.starts_with(&inside) && e.rect[1] >= viewport.rect[1])
-        .filter_map(|e| Some((e.key.filter(|k| k.starts_with(prefix))?, e.rect[1])))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .filter(|e| e.key.as_ref().is_some_and(|k| k.starts_with(prefix)))
+        .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
         .expect("a row that shows")
+}
+
+fn top(rt: &Runtime<State>, list: &str, prefix: &str) -> (String, f32) {
+    let row = top_row(rt, list, prefix);
+    (row.key.unwrap(), row.rect[1])
 }
 
 fn y(rt: &Runtime<State>, key: &str) -> f32 {
@@ -228,6 +233,65 @@ fn switching_layout_keeps_the_top_message() {
             "{layout:?}: thread {reply_at} to {}",
             y(&rt, &reply)
         );
+    }
+}
+
+/// The Threads view repeats its threads as other conversations', so that it scrolls well: their
+/// messages have the same ts.
+fn more_threads(rt: &mut Runtime<State>) {
+    let mut v = rt.state.view_state().clone();
+    let mut data = (**v.view.as_ref().unwrap()).clone();
+    let ViewBody::Threads(list) = &mut data.body else {
+        return;
+    };
+    let items = list.items.clone();
+    for n in 0..3 {
+        list.items.extend(items.iter().cloned().map(|mut item| {
+            item.channel = format!("{}-{n}", item.channel);
+            item
+        }));
+    }
+    v.view = Some(Arc::new(data));
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+}
+
+/// Unreads and Threads draw their messages in the layout too.
+#[test]
+fn switching_layout_keeps_the_top_message_of_a_view() {
+    let shift = Mods {
+        shift: true,
+        ..Mods::CMD
+    };
+    for (key, by) in [('a', 260.0), ('a', 700.0), ('t', 150.0), ('t', 900.0)] {
+        let mut rt = launch(demo_state(), true);
+        settle(&mut rt);
+        press(&mut rt, Key::Command(key), shift);
+        wait(&mut rt, "the view", |s| {
+            s.view_state().view.as_ref().is_some_and(|d| {
+                let groups = d.unreads();
+                d.threads().is_some_and(|t| !t.items.is_empty())
+                    || groups.len() > 2 && groups.iter().all(|g| g.state == ViewStatus::Ready)
+            })
+        });
+        more_threads(&mut rt);
+        rt.set_viewport((1200.0, 420.0), 1.0);
+        rt.frame(1.0 / 60.0);
+        settle(&mut rt);
+        let r = info(&rt, "list").expect("the view's list").rect;
+        rt.wheel(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, -by);
+        settle(&mut rt);
+        assert_eq!(rt.scroll_offset_f64("list").unwrap().1, f64::from(by));
+        for layout in [MessageLayout::Compact, MessageLayout::Clean] {
+            let before = top_row(&rt, "list", "line-");
+            pick(&mut rt, layout);
+            let now = rt.elements().into_iter().find(|e| e.path == before.path);
+            let (at, now) = (before.rect[1], now.expect("the message").rect[1]);
+            assert!(
+                (now - at).abs() <= 1.0,
+                "{key} {by} {layout:?}: {at} to {now}"
+            );
+        }
     }
 }
 

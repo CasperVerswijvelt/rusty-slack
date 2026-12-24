@@ -50,7 +50,7 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
                 None => el(),
             },
         );
-    ("list", super::list_scroll("view-list").child(rows))
+    ("list", super::list_scroll().child(rows))
 }
 
 /// "sharer · #channel · date", leaving out what is not known.
