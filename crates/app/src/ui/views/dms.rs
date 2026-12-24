@@ -2,11 +2,12 @@
 //! first. A click opens the conversation beside it; its row shows selected. The list is virtual.
 
 use super::side::{self, Line};
+use super::side_controls;
 use super::side_hold::{DMS, fold_key};
 use super::{State, count_pill, not_ready};
 use crate::ui::{avatar, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el, text};
-use slack_core::{ChannelKind, Command, DmRow, ViewData, ViewKind, initial};
+use slack_core::{ChannelKind, Command, DmList, DmRow, SideEmpty, ViewData, ViewKind, initial};
 use std::borrow::Cow;
 
 /// The list and its id: another id fades through.
@@ -15,7 +16,11 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         let state = not_ready(data);
         return side::not_listed(state, "No direct messages yet", ViewKind::Dms, t);
     };
-    let shown = s.side_drawn(DMS, |keep| list.visible(&s.dm_query, keep));
+    let visible = s.side_drawn(DMS, |keep| list.visible(&s.dm_query.text, keep));
+    if let Some(why) = visible.empty {
+        return ("list", nothing(s, list, why, t));
+    }
+    let shown: std::rc::Rc<[usize]> = visible.rows.into();
     let keys = shown.clone();
     let t = *t;
     let growth = GrowthSpec {
@@ -42,6 +47,20 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             },
         );
     ("list", side::scroll("side-list").child(rows))
+}
+
+/// No row to draw: the query first, else the Unreads switch.
+fn nothing(s: &State, list: &DmList, why: SideEmpty, t: &Theme) -> El {
+    if why == SideEmpty::Query {
+        let query = s.dm_query.text.trim();
+        let unread = if list.unreads { "unread " } else { "" };
+        let line = format!("No {unread}DMs match \u{201c}{query}\u{201d}");
+        let clear = |s: &mut State| s.clear_dm_query();
+        return side_controls::filtered(line, "Clear search", clear, None, t);
+    }
+    let all = |s: &mut State| s.set_side_unreads(true, false);
+    let line = "No unread messages".to_string();
+    side_controls::filtered(line, "Show all messages", all, None, t)
 }
 
 /// Row `i` of the shown DMs list.

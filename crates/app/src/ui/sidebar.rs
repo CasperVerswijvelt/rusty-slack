@@ -104,7 +104,7 @@ fn manage_button(s: &State, t: &Theme) -> El {
 }
 
 /// An icon button of a sidebar header, with its name as the tooltip.
-fn header_button(key: &str, name: &str) -> El {
+pub(super) fn header_button(key: &str, name: &str) -> El {
     let size = COMPOSE_ICON_SIZE + 2.0 * ICON_BUTTON_PAD;
     row()
         .key(key.to_string())

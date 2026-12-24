@@ -3,7 +3,7 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
-use super::{State, activity, dms, later, retry_button};
+use super::{State, activity, dms, later, retry_button, side_controls};
 use crate::ui::empty;
 use crate::ui::{clickable::clickable, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
@@ -18,7 +18,9 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Later(_) => ("later", "Later", later::body(data, t)),
         _ => return None,
     };
-    let tabs = match data.kind {
+    // Under the header: the DMs search field, or Activity's tabs.
+    let under = match data.kind {
+        ViewKind::Dms => Some(side_controls::find_field(s, t)),
         ViewKind::Activity(filter) => Some(activity::tabs(filter, t)),
         _ => None,
     };
@@ -33,9 +35,12 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
             text(title)
                 .font(TextStyle::new(WORKSPACE_NAME_FONT, 700.0))
                 .color(t.sidebar_text_unread)
-                .truncate(),
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
         )
         .child(spacer())
+        .children(side_controls::header(s, data, t))
         .child(crate::ui::sidebar::compose_button(t));
     let content = col()
         .w_full()
@@ -44,7 +49,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
         .px(SIDEBAR_MARGIN)
         .on_hover_change(State::side_pointer)
         .child(header)
-        .children(tabs)
+        .children(under)
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -215,7 +220,7 @@ fn copy(line: &str, t: &Theme) -> El {
 }
 
 /// Row-shaped placeholders while the first page loads.
-fn loading(t: &Theme) -> El {
+pub(super) fn loading(t: &Theme) -> El {
     let bar = |w: f32| {
         el().w(w)
             .h(z(8.0))

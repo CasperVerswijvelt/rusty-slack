@@ -82,6 +82,7 @@ mod sidebar;
 mod sidebar_hold;
 mod signin;
 mod status_modal;
+mod switch;
 mod switcher;
 mod tabs;
 pub mod theme;

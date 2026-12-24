@@ -50,6 +50,12 @@ fn rows(d: &ViewData) -> Vec<(&str, bool)> {
     }
 }
 
+/// The Unreads switch of `d`'s list.
+pub(super) fn unreads(d: &ViewData) -> Option<bool> {
+    let dms = d.dm_list().map(|l| l.unreads);
+    dms.or_else(|| d.activity().map(|l| l.unreads))
+}
+
 /// The same list and tab under the same choices.
 fn same_list(a: &ViewData, b: &ViewData) -> bool {
     let dms = |d: &ViewData| d.dm_list().map(|l| l.unreads);
@@ -83,6 +89,9 @@ impl State {
         }
         let before = self.view.clone();
         let (was, now) = (before.side.as_deref(), next.side.as_deref());
+        if was.and_then(unreads) != now.and_then(unreads) {
+            self.side_flip = None;
+        }
         match (was, now) {
             (Some(was), Some(now)) if before.team_id == next.team_id && same_list(was, now) => {
                 let ready = was.state == ViewStatus::Ready;
@@ -123,6 +132,8 @@ impl State {
         self.side_hold.by_keys = false;
         self.side_hold.pointer &= same_column;
         self.dm_query.clear();
+        self.dm_query.focused = false;
+        self.side_flip = None;
     }
 
     /// The name of the side list drawn.
@@ -180,13 +191,13 @@ impl State {
         }
     }
 
-    /// The indices of the rows to build: those in sight, held, or still folding away.
+    /// The rows to build: those in sight, held, or still folding away, and why there are none.
     /// `visible` is the list's own rule, given the ids to keep.
     pub(super) fn side_drawn(
         &self,
         list: &str,
         visible: impl FnOnce(&HashSet<String>) -> Visible,
-    ) -> std::rc::Rc<[usize]> {
+    ) -> Visible {
         let prefix = row_fold(list, "");
         let mut keep = self.side_hold.held.clone();
         keep.extend(
@@ -194,7 +205,7 @@ impl State {
                 .filter_map(|f| f.strip_prefix(&prefix))
                 .map(String::from),
         );
-        visible(&keep).rows.into()
+        visible(&keep)
     }
 
     /// `row` in the fold it opens and shuts by.

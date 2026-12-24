@@ -56,7 +56,7 @@ Files: `ui/sidebar_hold.rs`, new `ui/row_hold.rs`, `state.rs`, `menu.rs`, `intak
 - The rule (which rows stay, release, fold) moves to `row_hold.rs`, generic over list id, group and row id; the sidebar becomes one user of it, behaviour unchanged, its existing tests untouched and green. No second copy.
 - motion-5 also works on a sidebar section's fold: keep edits in `folds.rs` minimal, merge main first.
 
-### [ ] 4. App: DMs and Activity controls
+### [x] 4. App: DMs and Activity controls
 Files: `views/dms.rs`, `views/activity.rs`, `views/side.rs`, a shared switch taken out of `prefs/rows.rs` when it fits.
 - `side.rs` gets the shared controls: a "Find a DM" text input with search icon and a clear button (Esc clears first, then acts as today), an "Unreads" switch row (role switch, label), the kinds menu button (`Menu` with `.checked`), and the empty state with a button ("Show all messages", "Clear search", "Show all activity").
 - Copy: "No unread messages", "No DMs match “x”", "No unread DMs match “x”", "No unread activity", and "No unread mentions" style per tab.

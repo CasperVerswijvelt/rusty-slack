@@ -10,6 +10,7 @@ pub(super) mod files;
 mod later;
 mod scheduled;
 mod side;
+mod side_controls;
 mod side_hold;
 mod threads;
 mod unreads;
@@ -100,7 +101,8 @@ impl State {
     /// focused. Esc never marks a hidden conversation read; beside a side list Esc is the
     /// conversation's. False: not ours.
     pub(super) fn view_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        if ev.mods != Mods::NONE || self.overlay_open() || self.search.field.focused {
+        let typing = self.search.field.focused || self.dm_query.focused;
+        if ev.mods != Mods::NONE || self.overlay_open() || typing {
             return false;
         }
         // The keys are the edit field's; Esc cancels wherever the focus went.
@@ -136,7 +138,10 @@ impl State {
             .selected
             .as_ref()
             .and_then(|id| self.composers.get(id));
-        self.edit_focused() || composer.is_some_and(|c| c.focused || !c.text.is_empty())
+        let new_message = self.new_msg.as_ref().is_some_and(|n| n.focused());
+        self.edit_focused()
+            || new_message
+            || composer.is_some_and(|c| c.focused || !c.text.is_empty())
     }
 
     fn view_key_inner(&mut self, ev: &KeyEvent, data: &slack_core::ViewData, tx: &mut Tx) -> bool {

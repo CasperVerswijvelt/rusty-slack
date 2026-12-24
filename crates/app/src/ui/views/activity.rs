@@ -5,13 +5,14 @@
 //! per page).
 
 use super::side::{self, Line};
+use super::side_controls;
 use super::side_hold::{ACTIVITY, fold_key};
 use super::{State, footer_line, not_ready};
 use crate::ui::{avatar, clickable::clickable, icons, reactions, theme::*};
 use rune::{Color, El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{
-    ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, ViewData, ViewKind,
-    emoji_ref, initial,
+    ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, SideEmpty, ViewData,
+    ViewKind, emoji_ref, initial,
 };
 use std::borrow::Cow;
 
@@ -103,11 +104,19 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    let shown = s.side_drawn(ACTIVITY, |keep| list.visible(keep));
+    let visible = s.side_drawn(ACTIVITY, |keep| list.visible(keep));
+    if let Some(why) = visible.empty {
+        // The core is paging for items the filters leave in.
+        if list.loading_more {
+            return ("loading", side::loading(&t));
+        }
+        return ("list", nothing(list, filter, why, &t));
+    }
+    let shown: std::rc::Rc<[usize]> = visible.rows.into();
     let keys = shown.clone();
     let cursor = s.side_ui.keyed.then(|| s.focused_key()).flatten();
-    // The items, then a line while the next page loads.
-    let n = shown.len() + usize::from(list.loading_more);
+    // The items, then a line while the next page loads or a row that asks for it.
+    let n = shown.len() + usize::from(list.loading_more || list.offers_older());
     let rows = col()
         .key("activity-rows")
         .w_full()
@@ -122,6 +131,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     s.activity_list()
                         .map(|l| match keys.get(n).and_then(|&i| l.items.get(i)) {
                             Some(it) => fold_key(ACTIVITY, &it.key),
+                            None if l.offers_older() => "activity-older-row".to_string(),
                             None => "activity-more".to_string(),
                         });
                 Cow::Owned(key.unwrap_or_default())
@@ -136,11 +146,33 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                         let row = line(s, item, focused, &t);
                         s.side_fold(ACTIVITY, &item.key, item.out_of_sight, row)
                     }
+                    None if list.offers_older() => side_controls::older_row(&t),
                     None => footer_line("activity-more-line".into(), "Loading more", &t),
                 }
             },
         );
     ("list", side::scroll("side-list").child(rows))
+}
+
+/// No item to draw: the Unreads switch first, else the kinds menu.
+fn nothing(list: &ActivityList, filter: ActivityFilter, why: SideEmpty, t: &Theme) -> El {
+    let older = list.offers_older().then(|| side_controls::older_row(t));
+    let kinds = why == SideEmpty::Kinds;
+    let line = match filter {
+        _ if kinds => "Nothing of the chosen kinds",
+        ActivityFilter::All => "No unread activity",
+        ActivityFilter::Mentions => "No unread mentions",
+        ActivityFilter::Threads => "No unread thread replies",
+        ActivityFilter::Reactions => "No unread reactions",
+    };
+    let clear = move |s: &mut State| {
+        if kinds {
+            s.show_all_kinds();
+        } else {
+            s.set_side_unreads(false, false);
+        }
+    };
+    side_controls::filtered(line.to_string(), "Show all activity", clear, older, t)
 }
 
 fn empty_line(filter: ActivityFilter) -> &'static str {
@@ -245,7 +277,7 @@ fn unread_dot(item: &ActivityItem, t: &Theme) -> Option<El> {
 
 impl State {
     /// The shown Activity list.
-    fn activity_list(&self) -> Option<&ActivityList> {
+    pub(super) fn activity_list(&self) -> Option<&ActivityList> {
         self.view.side.as_ref().and_then(|d| d.activity())
     }
 
