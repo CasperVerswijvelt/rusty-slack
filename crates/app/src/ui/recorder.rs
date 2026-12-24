@@ -6,6 +6,7 @@ mod camera_fake;
 mod capture;
 mod devices;
 mod kept;
+mod picture;
 mod send;
 
 pub use camera_fake::FakeCamera;
@@ -14,12 +15,12 @@ pub use devices::{Devices, FakeDevices, MicCapture};
 
 use super::{Pane, State};
 use capture::{Answers, Asked, Capture};
-use rune::{Key, KeyEvent, LiveRegion, Mods, Tx};
+use rune::{Key, KeyEvent, LiveRegion, Mods, NativeSurface, Tx};
 use slack_core::NEW_MESSAGE_KEY;
 use slack_core::record::{
-    NOT_DELETED, RecordEffect, RecordEvent, RecordKind, RecordPhase, RecordTarget, RecordView,
-    RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags, SignOutNote, UNSUPPORTED_HELP,
-    recorder_shown,
+    NOT_DELETED, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordEffect, RecordEvent, RecordKind,
+    RecordPhase, RecordTarget, RecordView, RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags,
+    SignOutNote, UNSUPPORTED_HELP, VIDEO_HELP, recorder_shown,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -143,13 +144,20 @@ impl State {
         self.recordings.unsupported = !supported;
     }
 
-    /// The help of a record button: its name, or why it is off.
-    pub(super) fn record_help(&self, label: &'static str) -> &'static str {
-        if self.recordings.unsupported {
-            UNSUPPORTED_HELP
-        } else {
-            label
+    /// The help of the record button of `kind`: its name, or why it is off.
+    pub(super) fn record_help(&self, kind: RecordKind) -> &'static str {
+        match kind {
+            _ if self.recordings.unsupported => UNSUPPORTED_HELP,
+            RecordKind::Voice => RECORD_AUDIO_LABEL,
+            RecordKind::Video if self.video_enabled() => RECORD_VIDEO_LABEL,
+            RecordKind::Video => VIDEO_HELP,
         }
+    }
+
+    /// The camera's picture for recording `id`, while it is captured.
+    pub(super) fn camera_picture(&self, id: &str) -> Option<&NativeSurface> {
+        let capture = self.recordings.capture.as_ref().filter(|c| c.id == id)?;
+        Some(capture.picture.as_ref()?.surface())
     }
 
     fn record_target(&self, composer: &str) -> RecordTarget {
@@ -165,6 +173,11 @@ impl State {
             return None;
         }
         self.recordings.records.view(&self.record_target(composer))
+    }
+
+    /// The record button of `kind` in `composer` works.
+    pub(super) fn can_record_kind(&self, composer: &str, kind: RecordKind) -> bool {
+        (kind == RecordKind::Voice || self.video_enabled()) && self.can_record(composer)
     }
 
     pub(super) fn can_record(&self, composer: &str) -> bool {
@@ -361,7 +374,12 @@ impl State {
             Some((P::Recording, id)) if self.recordings.follow.as_ref() == Some(id) => {
                 self.recordings.follow = None;
                 // A user who moved on while the prompt was up stays there.
-                let openers = ["composer-mic", "composer-plus", "record-panel"];
+                let openers = [
+                    "composer-mic",
+                    "composer-video",
+                    "composer-plus",
+                    "record-panel",
+                ];
                 if tx.focused_path().is_none()
                     || openers
                         .iter()
@@ -392,7 +410,9 @@ impl State {
         for effect in self.recordings.records.step(id, event) {
             match effect {
                 RecordEffect::StopCapture => self.stop_capture(id, tx),
-                RecordEffect::CancelCapture => self.cancel_capture(|c| c.id == id),
+                RecordEffect::CancelCapture => {
+                    self.cancel_capture(|c| c.id == id, tx.window_visible());
+                }
                 RecordEffect::DeleteFiles => delete = true,
                 RecordEffect::Announce(text) => tx.announce(text, LiveRegion::Polite),
             }
@@ -410,8 +430,19 @@ impl State {
         if let (Some(kit), Some((seconds, levels))) = (&r.kit, r.records.saved(id))
             && kit.store.finish(id, seconds, levels).is_err()
         {
-            self.record_event(id, RecordEvent::SaveFailed, tx);
+            self.save_failed(id, tx);
         }
+    }
+
+    /// The user hears that recording `id` did not save well, and whether its file is there.
+    fn save_failed(&mut self, id: &str, tx: &mut Tx) {
+        let kit = self.recordings.kit.as_ref();
+        let event = if kit.is_some_and(|k| k.store.holds(id)) {
+            RecordEvent::SaveFailed
+        } else {
+            RecordEvent::Lost
+        };
+        self.record_event(id, event, tx);
     }
 
     /// The card of recording `id` is drawn at `rect` of the window.

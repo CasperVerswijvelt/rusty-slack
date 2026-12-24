@@ -89,6 +89,7 @@ fn files_are_deleted_only_by_the_deletion_rule() {
         E::Sent,
         E::SendFailed("no".into()),
         E::SaveFailed,
+        E::Lost,
         E::SignedOutByUser,
     ];
     type Build<'a> = &'a dyn Fn() -> Records;
@@ -149,16 +150,23 @@ fn a_stop_error_keeps_the_file_with_the_last_elapsed_time() {
 }
 
 #[test]
-fn a_failed_save_keeps_the_recording_and_says_so() {
-    let mut r = preview();
-    let said = "Couldn't save the recording properly. It is kept.".to_string();
-    assert_eq!(
-        r.step("a", RecordEvent::SaveFailed),
-        [RecordEffect::Announce(said.clone())]
-    );
-    let view = r.view(&target("C1")).unwrap();
-    assert_eq!(view.phase, RecordPhase::Preview);
-    assert_eq!(view.note, Some(said));
+fn a_failed_save_says_whether_the_file_is_kept() {
+    for (event, said) in [
+        (
+            RecordEvent::SaveFailed,
+            "Couldn't save the recording properly. It is kept.",
+        ),
+        (RecordEvent::Lost, "Couldn't save the recording."),
+    ] {
+        let mut r = preview();
+        assert_eq!(
+            r.step("a", event),
+            [RecordEffect::Announce(said.to_string())]
+        );
+        let view = r.view(&target("C1")).unwrap();
+        assert_eq!(view.phase, RecordPhase::Preview);
+        assert_eq!(view.note.as_deref(), Some(said));
+    }
 }
 
 #[test]

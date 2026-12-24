@@ -159,7 +159,7 @@ impl State {
     pub(in crate::ui) fn forget_recordings(&mut self, team: &str) -> bool {
         self.free_recording(|of, _| of == team);
         let gone = self.recordings.records.sign_out(team);
-        self.cancel_capture(|c| c.target.team == team);
+        self.cancel_capture(|c| c.target.team == team, false);
         let mut done = true;
         for (id, _) in gone {
             done &= self.delete_files(&id);

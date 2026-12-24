@@ -6,7 +6,7 @@ use super::*;
 use rune::{MicPermission, PowerEvent, RecorderState};
 use rusty_slack::ui::MicCapture;
 use slack_core::record::RecordKind;
-use slack_core::{GifOpen, Status, demo_media_dir};
+use slack_core::{GifOpen, Status};
 use std::sync::Arc;
 
 const CMD_SHIFT: Mods = Mods {
@@ -407,18 +407,30 @@ fn a_start_that_is_hidden_is_cancelled() {
 
 #[test]
 fn a_stop_that_fails_keeps_the_recording_and_its_length() {
-    let mic = ByHand::new();
-    let (mut rt, dir) = rig(Box::new(mic.clone()));
-    click(&mut rt, MIC);
-    mic.becomes(RecorderState::Recording);
-    settle(&mut rt);
-    rt.update(|s, tx| ui::on_visibility(s, false, tx));
-    settle(&mut rt);
-    assert_eq!(mic.stops.load(Ordering::Relaxed), 1);
-    assert!(has_key(&rt, PLAY) && has_text(&rt, SAVE_FAILED));
-    assert!(has_text(&rt, "0:02"), "the last time read");
-    assert_eq!(files(&dir, "json").len(), 1);
-    assert!(!ticking(&rt));
+    // With a file, one without data and none.
+    let files_and_notes: [(Option<&[u8]>, &str); 3] = [
+        (Some(b"sound"), SAVE_FAILED),
+        (Some(b""), LOST),
+        (None, LOST),
+    ];
+    for (file, note) in files_and_notes {
+        let mic = ByHand::new();
+        let (mut rt, dir) = rig(Box::new(mic.clone()));
+        click(&mut rt, MIC);
+        mic.becomes(RecorderState::Recording);
+        settle(&mut rt);
+        if let Some(data) = file {
+            let sidecar = files(&dir, "json").remove(0);
+            fs::write(sidecar.with_extension("m4a"), data).unwrap();
+        }
+        rt.update(|s, tx| ui::on_visibility(s, false, tx));
+        settle(&mut rt);
+        assert_eq!(mic.stops.load(Ordering::Relaxed), 1);
+        assert!(has_key(&rt, PLAY) && has_text(&rt, note), "{file:?}");
+        assert!(has_text(&rt, "0:02"), "the last time read");
+        assert_eq!(files(&dir, "json").len(), 1);
+        assert!(!ticking(&rt));
+    }
 }
 
 /// Notes whether the demo's media was still there when it was stopped.
@@ -470,16 +482,17 @@ impl Devices for WatchedDevices {
 
 #[test]
 fn quit_finalizes_the_file_before_demo_media_goes() {
-    let marker = demo_media_dir().join("quit-test");
-    fs::create_dir_all(&marker).unwrap();
+    let media = temp_dir();
+    fs::create_dir_all(&media).unwrap();
     let seen = Rc::new(RefCell::new(Vec::new()));
-    let (mut rt, dir) = rig(Box::new(WatchedDevices(seen.clone(), marker.clone())));
+    let (mut rt, dir) = rig(Box::new(WatchedDevices(seen.clone(), media.clone())));
+    rt.state.demo_media = Some(media.clone());
     record(&mut rt, MIC);
     rt.poll = None;
     rt.update(ui::on_quit);
     settle(&mut rt);
     assert_eq!(seen.borrow().first(), Some(&true), "stopped first");
-    assert!(!marker.exists(), "then the media goes");
+    assert!(!media.exists(), "then the media goes");
     kept(&rt, &dir, "quit");
 }
 

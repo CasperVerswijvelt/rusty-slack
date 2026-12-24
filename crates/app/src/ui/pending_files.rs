@@ -19,7 +19,7 @@ use rune::{
     text,
 };
 use rune_kit::Placement;
-use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind, VIDEO_HELP};
+use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
     merge_restore_doc,
@@ -118,19 +118,23 @@ impl State {
             .on(move |s: &mut State, tx: &mut Tx| {
                 s.open_upload_dialog(pane, tx);
             });
-        let video = Item::new("record-video", RECORD_VIDEO_LABEL)
-            .icon(&icons::VIDEO)
-            .tip(self.record_help(VIDEO_HELP));
-        let mut audio = Item::new("record-audio", RECORD_AUDIO_LABEL)
-            .icon(&icons::MIC)
-            .tip(self.record_help(RECORD_AUDIO_LABEL));
-        if let Some(id) = self.upload_key(pane).filter(|id| self.can_record(id)) {
+        let composer = self.upload_key(pane);
+        let record = |item: Item, kind: RecordKind| {
+            let item = item.tip(self.record_help(kind));
+            let composer = composer.clone();
+            let Some(id) = composer.filter(|id| self.can_record_kind(id, kind)) else {
+                return item;
+            };
             let opener = format!("{}composer-plus", pane.prefix());
-            audio = audio.on(move |s: &mut State, tx: &mut Tx| {
-                s.record_pressed(&id, RecordKind::Voice, &opener, tx)
-            });
-        }
-        let mut items = vec![item, video, audio];
+            item.on(move |s: &mut State, tx: &mut Tx| s.record_pressed(&id, kind, &opener, tx))
+        };
+        let video = Item::new("record-video", RECORD_VIDEO_LABEL).icon(&icons::VIDEO);
+        let audio = Item::new("record-audio", RECORD_AUDIO_LABEL).icon(&icons::MIC);
+        let mut items = vec![
+            item,
+            record(video, RecordKind::Video),
+            record(audio, RecordKind::Voice),
+        ];
         if self.view.gifs_allowed {
             let mut gif = Item::new("attach-gif", "GIF").icon(&icons::GIF);
             let files = self

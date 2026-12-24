@@ -1,4 +1,4 @@
-//! Video clips on the fake camera, started without the button.
+//! Video clips on the fake camera.
 
 use super::*;
 use devices::Answer;
@@ -9,6 +9,7 @@ use slack_core::record::RecordKind;
 use std::sync::Arc;
 
 const EARLY: &str = "Recording stopped early. What was recorded is kept.";
+const BOX: &str = "record-camera";
 const NO_CAMERA_ALLOWED: &str = "Rusty Slack can't use the camera";
 
 /// The conversation the demo opens.
@@ -21,6 +22,84 @@ fn film(rt: &mut Runtime<State>) {
     let channel = open_channel(rt);
     rt.update(|s, tx| s.start_video(&channel, tx));
     settle(rt);
+}
+
+#[test]
+fn the_video_button_records_in_demo() {
+    let (mut rt, dir) = on(&FakeCamera::default());
+    let button = info(&rt, VIDEO).unwrap();
+    assert!(!button.disabled);
+    assert_eq!(button.help.as_deref(), Some("Record video clip"));
+    click(&mut rt, VIDEO);
+    assert!(disabled(&rt, VIDEO) && disabled(&rt, MIC));
+    run(&mut rt, 1.0, 0.05);
+    click(&mut rt, STOP);
+    assert!(has_key(&rt, PLAY) && kept(&dir));
+}
+
+/// `inner` lies inside `outer`.
+fn within(rt: &Runtime<State>, inner: &str, outer: &str) -> bool {
+    let rect = |key| {
+        let shown = info(rt, key).unwrap_or_else(|| panic!("{key} not shown"));
+        shown.rect
+    };
+    let ([x, y, w, h], [ox, oy, ow, oh]) = (rect(inner), rect(outer));
+    x >= ox && y >= oy && x + w <= ox + ow + 0.5 && y + h <= oy + oh + 0.5
+}
+
+#[test]
+fn the_camera_box_shows_stop_and_bin() {
+    let (mut rt, _, camera) = filming();
+    assert!(within(&rt, STOP, BOX) && within(&rt, BIN, BOX));
+    let group = info(&rt, BOX).unwrap().accessible_name;
+    assert_eq!(group.as_deref(), Some("Recording, 0:02"));
+    named(&rt, &[(BIN, "Discard recording"), (STOP, "Stop recording")]);
+    // While the file closes the box stays, with Stop off.
+    click(&mut rt, STOP);
+    assert!(has_key(&rt, BOX) && disabled(&rt, STOP) && !disabled(&rt, BIN));
+    camera.release_finish();
+    settle(&mut rt);
+    assert!(!has_key(&rt, BOX) && has_key(&rt, PLAY));
+}
+
+#[test]
+fn the_plus_menu_records_video_in_a_narrow_thread() {
+    let (mut rt, _) = on(&FakeCamera::default());
+    narrow_thread(&mut rt);
+    click(&mut rt, "thread-composer-plus");
+    click(&mut rt, "record-video");
+    assert!(has_key(&rt, "thread-record-stop"));
+    assert!(within(&rt, "thread-record-camera", "thread-composer"));
+    let [_, _, w, h] = info(&rt, "thread-record-camera").unwrap().rect;
+    assert!((w / h - 16.0 / 9.0).abs() < 0.02, "{w} x {h}");
+}
+
+#[test]
+fn a_covered_camera_box_stops_recording() {
+    // In sight it goes on.
+    let (mut rt, _) = on(&FakeCamera::default());
+    click(&mut rt, VIDEO);
+    run(&mut rt, 2.0, 0.05);
+    assert!(has_key(&rt, STOP) && ticking(&rt));
+    // The channel browser lies over it.
+    press(
+        &mut rt,
+        Key::Command('l'),
+        Mods {
+            shift: true,
+            ..Mods::CMD
+        },
+    );
+    settle(&mut rt);
+    assert!(has_key(&rt, "channel-browser"));
+    assert!(has_key(&rt, PLAY) && !ticking(&rt));
+    // Nothing covers it, but there is no room.
+    let (mut rt, dir) = on(&FakeCamera::default());
+    click(&mut rt, VIDEO);
+    run(&mut rt, 1.0, 0.05);
+    rt.set_viewport((1200.0, 60.0), 1.0);
+    settle(&mut rt);
+    assert!(kept(&dir) && !ticking(&rt));
 }
 
 #[test]
@@ -326,7 +405,7 @@ fn a_video_that_cannot_be_saved_says_so() {
     camera.fail(CameraError::Save("full".into()));
     camera.release_finish();
     settle(&mut rt);
-    assert!(has_text(&rt, SAVE_FAILED) && has_text(&rt, "0:02"));
+    assert!(has_text(&rt, LOST) && has_text(&rt, "0:02"));
     assert!(!ticking(&rt));
     click(&mut rt, BIN);
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);

@@ -1,6 +1,10 @@
 //! The recorder inside the message box: what `slack_core::record` says a composer's recording
 //! is, drawn.
 
+mod video;
+
+pub(super) use video::BIN_FROM_RIGHT;
+
 use super::{
     ClipPhase, ClipSource, Pane, State, clickable::clickable, clips, files::card_button, icons,
     motion::Motion, recorder, switcher, theme::*,
@@ -67,7 +71,6 @@ fn card(
 ) -> (&'static str, El) {
     use RecordPhase as P;
     let pre = pane.prefix();
-    let id = view.id.clone();
     let shell = row()
         .role("group")
         .label(view.label.clone())
@@ -79,16 +82,8 @@ fn card(
         .center_y()
         .radius(clips::CARD_RADIUS)
         .border(HAIRLINE, t.divider)
-        // Marks the place where `State::check_capture` looks for this recording's card.
-        .child(
-            el().key(recorder::card_key(&view.id))
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
-                    s.recorder_drawn(&id, rect);
-                    tx.live_only();
-                }),
-        );
-    let bin = discard(t, (pre, composer), view);
+        .child(mark(view));
+    let bin = bin((pre, composer), view, t.text_secondary, t.hover_pane);
     match view.phase {
         P::Asking => (
             "asking",
@@ -102,15 +97,13 @@ fn card(
                 )
                 .child(bin),
         ),
+        P::Recording | P::Finishing if view.kind == RecordKind::Video => {
+            ("recording", video::camera(s, t, (pre, composer), view))
+        }
         P::Recording | P::Finishing => (
             "recording",
             shell
-                .child(
-                    el().size(DOT, DOT)
-                        .shrink_by(0.0)
-                        .radius(DOT / 2.0)
-                        .fill(t.danger),
-                )
+                .child(red_dot(t))
                 .child(time(&view.time, t.text_secondary))
                 .child(clips::bars(&view.live_bars, view.live_bars.len() as f32, t))
                 .child(bin)
@@ -138,6 +131,24 @@ fn card(
             refused(s, t, shell, (pre, composer), view, fault),
         ),
     }
+}
+
+/// Marks the place where `State::check_capture` looks for the card or bar it is a child of.
+fn mark(view: &RecordView) -> El {
+    let id = view.id.clone();
+    el().key(recorder::card_key(&view.id))
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+            s.recorder_drawn(&id, rect);
+            tx.live_only();
+        })
+}
+
+fn red_dot(t: &Theme) -> El {
+    el().size(DOT, DOT)
+        .shrink_by(0.0)
+        .radius(DOT / 2.0)
+        .fill(t.danger)
 }
 
 /// Under a recording that is being sent, or was not: how that goes, and Retry.
@@ -319,17 +330,13 @@ fn send(
     move |s: &mut State, tx: &mut rune::Tx| s.record_press(&composer, &id, event.clone(), tx)
 }
 
-fn discard(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
-    let b = button(
-        format!("{pre}record-discard"),
-        view.remove_label,
-        &icons::TRASH,
-        t.text_secondary,
-    );
+fn bin((pre, composer): (&str, &str), view: &RecordView, color: Color, hover: Color) -> El {
+    let key = format!("{pre}record-discard");
+    let b = button(key, view.remove_label, &icons::TRASH, color);
     // Not while it is being sent.
     let action = (view.phase != RecordPhase::Sending)
         .then(|| send(composer, &view.id, RecordEvent::Discard));
-    clickable(b, t.hover_pane, action)
+    clickable(b, hover, action)
 }
 
 fn stop(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {

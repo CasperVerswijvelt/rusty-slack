@@ -137,7 +137,7 @@ Tests never open a device, a settings pane or the network. Each task is one comm
 
 # Plan B: video
 
-Done: B2a, B2b, B3a1, B3a2. Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
+Done: B2a, B2b, B3a1, B3a2, B3b. Order: B2a, B2b, B3a1, B3a2, B3b, B4a, B4b, B5. (B1, the spike, is now an optional item in B2b.)
 
 ### [x] B2a. Camera crate: types and state. Model: opus
 Files: `crates/camera/{Cargo.toml, src/lib.rs, src/open.rs, src/session.rs, tests/session.rs}`, root `Cargo.toml` (`members` and `default-members`). Package `slack-camera`, no dependency on Rune or `slack-core`. As built:
@@ -220,7 +220,13 @@ App:
 Tests in `record/video.rs`, driven through `start_recording` (the button comes in B3b): `video_records_and_reaches_preview` (a `.mov` and a finished Video sidecar); `a_denied_camera_shows_the_camera_card`; `a_denied_microphone_stops_video_before_capture` (no camera built, card and its settings request are the microphone's); `no_camera_shows_the_card`; `switching_away_releases_the_camera` (finish held: Finishing, then Preview when released); `a_video_stopped_by_closing_the_window_is_saved`; `quit_waits_for_the_video_with_a_deadline` (answering: saved before demo media goes; never answering: returns, and the sidecar stays for restore); `video_cannot_start_when_it_is_off` (no permission asked, no camera built). Core: `video_is_off_on_a_real_account`, `a_camera_that_ends_at_the_limit_says_so`, `a_video_that_stops_early_is_kept_with_its_note`, `camera_errors_show_their_cards`. Unit test in `microphone.rs`: `a_real_account_never_gets_the_real_camera`.
 Acceptance: all voice tests pass unchanged; `recorder.rs` stays under 800 lines.
 
-### [ ] B3b. Video in the message box. Model: opus
+### [x] B3b. Video in the message box. Model: opus
+As built:
+- `recorder/picture.rs`: `Picture` holds the surface and makes the frame sink. The surface keeps the newest frame only. It goes with the card that fades out, or at once when no card shows (`State::end_picture`).
+- `State::{can_record_kind, record_help(kind), camera_picture}`. The box is `{pre}record-camera` (`record-preview` is the preview's fade slot). `record_button` serves both buttons. Stop and the bin are probed from the bar's rect, `card_key` marks the bar.
+- A frame wakes the app for the poll, which returns false: no view is built or laid out, the window is painted again whole. Rune has no repaint of the surface alone. A fake camera draws at `RECORD_TICK`.
+- `RecordEvent::Lost` when no file with data is left after a failed save.
+
 Files: new `ui/record/video.rs`, `ui/record.rs`, `composer.rs`, `pending_files.rs`, `ui/recorder.rs` and `recorder/capture.rs` (surface, probes), `tests/record/{main.rs, video.rs}`.
 - Composer button and "+" item call `record_pressed(.., Video, ..)` when `state.video` and recording is supported, else disabled with `VIDEO_HELP` or `UNSUPPORTED_HELP`. Add a `video_button` helper beside `mic_button`.
 - The capture holds a `NativeSurface` (mirrored); the frame sink pushes BGRA with `push_bytes`, macOS pixel buffers with `unsafe PixelBuffer::from_raw` then `push` (drop a frame that fails). `set_waker` on the surface.
@@ -281,7 +287,8 @@ Live check steps (for `docs/live-testing.md`):
 | How snaps reach states | the demo env of B4b | demo only code |
 | A cancelled camera still closing its file | the record buttons stay off until it is gone, at most 5 s | one check in `can_record` |
 | A camera whose device went away, while its file closes | the card stays as recording with a still time, then the preview with its note | one core event |
-| A video whose file is lost at the stop | the preview with "Couldn't save the recording properly. It is kept.", as voice, though no file is there | copy, or a card of its own |
+| A recording whose file is lost at the stop | the preview with "Couldn't save the recording.", voice too | copy, or a card of its own |
+| Picture as the camera box leaves | the last one fades out with the box | one call |
 | Glyph of a video refused for its microphone | the video glyph; only Open Settings follows the fault | one line in `record.rs` |
 
 ## Lasting choices (for Casper)

@@ -29,6 +29,7 @@ use support::{
 };
 
 const MIC: &str = "composer-mic";
+const VIDEO: &str = "composer-video";
 const STOP: &str = "record-stop";
 const BIN: &str = "record-discard";
 const PLAY: &str = "record-play";
@@ -40,6 +41,7 @@ const INPUT: &str = "composer-input";
 const PREVIEW: &str = "record-card";
 const DENIED: &str = "Rusty Slack can't use the microphone";
 const SAVE_FAILED: &str = "Couldn't save the recording properly. It is kept.";
+const LOST: &str = "Couldn't save the recording.";
 
 /// The demo's open channel with recording on `devices`, and its folder of recordings.
 fn rig(devices: Box<dyn Devices>) -> (Runtime<State>, PathBuf) {
@@ -368,13 +370,13 @@ fn the_plus_menu_records_in_a_narrow_thread() {
     assert!(!has_key(&rt, "thread-composer-mic"));
     assert!(!has_key(&rt, "thread-composer-video"));
     click(&mut rt, "thread-composer-plus");
-    assert!(disabled(&rt, "record-video"));
+    assert!(!disabled(&rt, "record-video"));
     assert!(!disabled(&rt, "record-audio"));
     click(&mut rt, "record-audio");
     assert!(has_key(&rt, "thread-record-stop"));
     // One recording at a time: the item is off.
     click(&mut rt, "thread-composer-plus");
-    assert!(disabled(&rt, "record-audio"));
+    assert!(disabled(&rt, "record-audio") && disabled(&rt, "record-video"));
 }
 
 fn esc(rt: &mut Runtime<State>) {
@@ -573,6 +575,9 @@ fn focus_moves_from_record_to_stop() {
     tab_to(&mut rt, BIN);
     enter(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some(INPUT));
+    tab_to(&mut rt, VIDEO);
+    enter(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(STOP));
     // A recording that stops by itself keeps the focus on its card.
     let (mut rt, _) = fake(FakeMicrophone::default().unplug_after(2.0));
     tab_to(&mut rt, MIC);
@@ -587,14 +592,20 @@ fn focus_moves_from_record_to_stop() {
     assert_eq!(focused_key(&rt).as_deref(), Some(INPUT));
 }
 
+/// A real account until [`slack_core::record::VIDEO_CLIPS_AVAILABLE`] is on.
 #[test]
-fn video_controls_stay_disabled_and_say_why() {
+fn the_video_controls_are_off_on_a_real_account_and_say_why() {
     let (mut rt, _) = fake(FakeMicrophone::default());
-    assert!(disabled(&rt, "composer-video"));
-    let help = info(&rt, "composer-video").unwrap().help;
-    assert_eq!(help.as_deref(), Some(VIDEO_HELP));
+    rt.state.set_video_available(false);
+    rt.invalidate();
+    settle(&mut rt);
     click(&mut rt, "composer-plus");
-    assert!(disabled(&rt, "record-video"));
+    for key in [VIDEO, "record-video"] {
+        let control = info(&rt, key).unwrap();
+        assert!(control.disabled, "{key}");
+        assert_eq!(control.help.as_deref(), Some(VIDEO_HELP), "{key}");
+    }
+    assert!(!disabled(&rt, MIC) && !disabled(&rt, "record-audio"));
 }
 
 #[test]
@@ -607,9 +618,11 @@ fn without_recording_support_the_controls_are_disabled() {
     wait(&mut rt, "the channel", |s| {
         !s.view_state().messages.is_empty()
     });
-    assert!(disabled(&rt, MIC) && disabled(&rt, "composer-video"));
-    let help = info(&rt, MIC).unwrap().help;
-    assert_eq!(help.as_deref(), Some(UNSUPPORTED_HELP));
+    assert!(disabled(&rt, MIC) && disabled(&rt, VIDEO));
+    for key in [MIC, VIDEO] {
+        let help = info(&rt, key).unwrap().help;
+        assert_eq!(help.as_deref(), Some(UNSUPPORTED_HELP), "{key}");
+    }
     click(&mut rt, "composer-plus");
     assert!(disabled(&rt, "record-audio") && disabled(&rt, "record-video"));
 }
@@ -620,7 +633,7 @@ fn the_plus_menu_has_gifs_and_recording() {
     wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
     click(&mut rt, "composer-plus");
     assert!(has_key(&rt, "attach-gif") && has_key(&rt, "upload-computer"));
-    assert!(disabled(&rt, "record-video"));
+    assert!(!disabled(&rt, "record-video"));
     click(&mut rt, "record-audio");
     assert!(has_key(&rt, STOP));
 }

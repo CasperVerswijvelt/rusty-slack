@@ -31,6 +31,7 @@ const INTERRUPTED_NOTE: &str = "The microphone changed, so recording stopped";
 /// A camera, a microphone or a full disk can end a video.
 const STOPPED_EARLY_NOTE: &str = "Recording stopped early. What was recorded is kept.";
 const SAVE_FAILED_NOTE: &str = "Couldn't save the recording properly. It is kept.";
+const LOST_NOTE: &str = "Couldn't save the recording.";
 
 /// What is recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +134,8 @@ pub enum RecordEvent {
     },
     /// The stopped device or the sidecar returned an error: the file stays.
     SaveFailed,
+    /// As [`RecordEvent::SaveFailed`], with no file left that holds anything.
+    Lost,
     Send,
     Sent,
     SendFailed(String),
@@ -281,6 +284,7 @@ impl Record {
                 none
             }
             (P::Preview, E::SaveFailed) => (vec![self.annotate(SAVE_FAILED_NOTE.into())], false),
+            (P::Preview, E::Lost) => (vec![self.annotate(LOST_NOTE.into())], false),
             (P::Preview | P::Failed(_), E::Send) => {
                 self.phase = P::Sending;
                 none

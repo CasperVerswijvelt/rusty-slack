@@ -1,8 +1,8 @@
 //! The one capture that runs: permission first, then the device, then the poll that feeds core
 //! what it reads and stops a capture nobody sees.
 
-use super::super::{State, motion::Motion};
-use super::{MicCapture, card_key};
+use super::super::{State, motion::Motion, record::BIN_FROM_RIGHT};
+use super::{MicCapture, card_key, picture::Picture};
 use rune::{MicPermission, Picked, RecorderState, Tx, WakeKey};
 use slack_camera::{CameraCapture, CameraState, Limits};
 use slack_core::record::{
@@ -105,6 +105,8 @@ pub(super) struct Capture {
     pub(super) id: String,
     pub(super) target: RecordTarget,
     pub(super) device: Device,
+    /// What the camera sees.
+    pub(super) picture: Option<Picture>,
 }
 
 impl Drop for Capture {
@@ -177,7 +179,7 @@ fn in_sight(stack: &[Picked], mark: &str) -> bool {
 
 impl State {
     /// Video may be recorded in this run.
-    fn video_enabled(&self) -> bool {
+    pub(super) fn video_enabled(&self) -> bool {
         #[cfg(feature = "test-support")]
         if let Some(on) = self.recordings.video {
             return on;
@@ -191,7 +193,7 @@ impl State {
         self.recordings.video = Some(on);
     }
 
-    /// Starts a video clip in `composer`, as its button will.
+    /// Starts a video clip in `composer`, whether its button is there or not.
     #[cfg(feature = "test-support")]
     pub fn start_video(&mut self, composer: &str, tx: &mut Tx) {
         self.start_recording(composer, RecordKind::Video, tx);
@@ -205,10 +207,7 @@ impl State {
         kind: RecordKind,
         tx: &mut Tx,
     ) -> Option<String> {
-        if kind == RecordKind::Video && !self.video_enabled() {
-            return None;
-        }
-        if !self.can_record(composer) {
+        if !self.can_record_kind(composer, kind) {
             return None;
         }
         let target = self.record_target(composer);
@@ -318,24 +317,36 @@ impl State {
             let fault = Fault::StartFailed(*kind);
             return self.record_event(id, RecordEvent::Refused(fault), tx);
         }
-        match &device {
+        let picture = match &device {
             Device::Mic(mic) => {
                 mic.set_waker(Arc::new(wake));
                 mic.start();
+                None
             }
             Device::Camera(camera) => {
                 camera.set_waker(Box::new(wake));
-                // Nothing shows the picture yet.
-                let sink = Box::new(|_| {});
-                camera.start(&kit.dir.join(file), Limits::default(), sink);
+                let picture = Picture::new(self.app.clone());
+                let limits = Limits::default();
+                camera.start(&kit.dir.join(file), limits, picture.sink());
+                Some(picture)
             }
-        }
+        };
         self.recordings.unseen = 0;
         self.recordings.capture = Some(Capture {
             id: id.clone(),
             target: target.clone(),
             device,
+            picture,
         });
+    }
+
+    /// The capture `c` ended: its last picture goes with the card that fades out, or now when no
+    /// card does (`visible`: the window shows), since what is not drawn is not let go.
+    fn end_picture(&self, c: &mut Capture, visible: bool) {
+        let fades = visible && self.recorder_shown(&c.target, ScreenFlags::default());
+        if let Some(picture) = c.picture.take().filter(|_| !fades) {
+            picture.clear();
+        }
     }
 
     /// Core wants recording `id` stopped. A camera that needs time for its file stays the
@@ -350,7 +361,9 @@ impl State {
     /// The device of recording `id` closed its file: lets it go and finishes the sidecar. `end`
     /// is `SaveFailed` when the file did not close well.
     fn end_capture(&mut self, id: &str, end: RecordEvent, tx: &mut Tx) {
-        self.recordings.capture.take_if(|c| c.id == id);
+        if let Some(mut c) = self.recordings.capture.take_if(|c| c.id == id) {
+            self.end_picture(&mut c, tx.window_visible());
+        }
         let failed = end == RecordEvent::SaveFailed;
         let end = if failed {
             // Core keeps the last elapsed time then.
@@ -362,17 +375,17 @@ impl State {
         self.record_event(id, end, tx);
         self.save_recording(id, tx);
         if failed {
-            self.record_event(id, RecordEvent::SaveFailed, tx);
+            self.save_failed(id, tx);
         }
     }
 
     /// Cancels the capture when `which` names it. A camera is held until its file is closed and
-    /// gone: until then nothing records.
-    pub(super) fn cancel_capture(&mut self, which: impl FnOnce(&Capture) -> bool) {
-        let r = &mut self.recordings;
-        if let Some(c) = r.capture.take_if(|c| which(c)) {
+    /// gone: until then nothing records. `visible` as for [`State::end_picture`].
+    pub(super) fn cancel_capture(&mut self, which: impl FnOnce(&Capture) -> bool, visible: bool) {
+        if let Some(mut c) = self.recordings.capture.take_if(|c| which(c)) {
             c.device.cancel();
-            r.cancelled = Some(c).filter(|c| !c.device.wait(Duration::ZERO));
+            self.end_picture(&mut c, visible);
+            self.recordings.cancelled = Some(c).filter(|c| !c.device.wait(Duration::ZERO));
         }
     }
 
@@ -391,14 +404,19 @@ impl State {
         }
     }
 
-    /// Asks what the window shows at the dot and at Stop of recording `id`: its card is in sight
-    /// while one of the two is.
-    fn look_for_card(&self, id: &str, tx: &mut Tx) {
+    /// Asks what the window shows at both ends of the controls of recording `id`: its card is in
+    /// sight while one of the two is.
+    fn look_for_card(&self, id: &str, kind: RecordKind, tx: &mut Tx) {
         let card = self.recordings.card.as_ref();
         let Some(&(_, [x, y, w, h])) = card.filter(|(of, _)| of == id) else {
             return;
         };
-        for at in [x + h / 4.0, x + w - h / 2.0] {
+        // The dot of a voice card, the bin of a video's bar; then Stop.
+        let first = match kind {
+            RecordKind::Voice => x + h / 4.0,
+            RecordKind::Video => x + w - h * BIN_FROM_RIGHT,
+        };
+        for at in [first, x + w - h / 2.0] {
             let key = card_key(id);
             tx.elements_at(at, y + h / 2.0, move |s: &mut State, stack, tx| {
                 s.recordings.seen |= in_sight(&stack, &key);
@@ -415,6 +433,9 @@ impl State {
         // Dropping a capture core no longer knows stops its device.
         let known_id = active.as_ref().map(|(id, _)| id);
         let orphan = (self.recordings.capture).take_if(|c| Some(&c.id) != known_id);
+        if let Some(picture) = orphan.as_ref().and_then(|c| c.picture.as_ref()) {
+            picture.clear();
+        }
         let Some((id, target)) = active else {
             return orphan.is_some();
         };
@@ -469,13 +490,16 @@ impl State {
         if let Some(c) = &self.recordings.capture {
             let (id, target) = (c.id.clone(), c.target.clone());
             let kind = c.device.kind();
-            c.device.tick(clock);
+            // Not at every wake: a fake camera's picture is one.
+            if due || self.recordings.tick.is_none() {
+                c.device.tick(clock);
+            }
             let (state, elapsed) = (c.device.state(), c.device.elapsed());
             let level = c.device.level();
             if due {
                 let seen = std::mem::take(&mut self.recordings.seen);
                 self.recordings.unseen = if seen { 0 } else { self.recordings.unseen + 1 };
-                self.look_for_card(&id, tx);
+                self.look_for_card(&id, kind, tx);
             }
             let held = self.card_focused(&target, tx);
             let before = self.phase_of(&target);
@@ -539,7 +563,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::super::FakeDevices;
+    use super::super::{FakeDevices, picture::holds};
     use super::*;
     use crate::ui::Devices;
     use rune::{Env, Runtime};
@@ -559,6 +583,7 @@ mod tests {
                 id: "a".into(),
                 target: s.record_target("C1"),
                 device: Device::Mic(mic),
+                picture: None,
             });
             s.recordings.tick = Some(0.1);
         });
@@ -571,6 +596,42 @@ mod tests {
             assert!(s.recordings.tick.is_none(), "no wake");
         });
         assert!(dir.join("a.wav").exists(), "the file is kept");
+    }
+
+    #[test]
+    fn no_picture_is_kept_of_a_capture_that_ends_off_screen() {
+        let dir = std::env::temp_dir().join(format!("rusty-slack-picture-{}", std::process::id()));
+        type End = fn(&mut State, &mut Tx);
+        let ends: [(&str, End); 3] = [
+            ("cancelled", |s, _| s.cancel_capture(|_| true, false)),
+            ("not saved", |s, tx| {
+                s.end_capture("a", RecordEvent::SaveFailed, tx);
+            }),
+            ("unknown to core", |s, tx| {
+                s.record_poll(0.0, tx);
+            }),
+        ];
+        for (what, end) in ends {
+            let mut state = State::new(None, None, chrono_tz::Tz::UTC);
+            state.set_recording(Box::new(FakeDevices::default()), dir.clone());
+            let picture = Picture::new(None);
+            let surface = picture.surface().clone();
+            picture.sink()(slack_camera::Frame::Bgra {
+                w: 2,
+                h: 2,
+                data: vec![0; 16],
+            });
+            state.recordings.capture = Some(Capture {
+                id: "a".into(),
+                target: state.record_target("C1"),
+                device: Device::Camera(FakeDevices::default().camera()),
+                picture: Some(picture),
+            });
+            let mut rt = Runtime::new(state, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0));
+            rt.update(end);
+            assert!(rt.state.recordings.capture.is_none(), "{what}");
+            assert!(!holds(&surface), "{what}");
+        }
     }
 
     /// Core reads the camera's error texts: what each one shows.
