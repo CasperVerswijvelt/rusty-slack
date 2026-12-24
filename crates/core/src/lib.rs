@@ -13,11 +13,13 @@ mod day_chip;
 mod demo;
 mod details;
 pub mod dialogs;
+mod display;
 mod drafts;
 mod due;
 mod emoji_names;
 mod failed_edits;
 mod files;
+mod folds;
 mod follows;
 mod gifs;
 mod header;
@@ -32,6 +34,7 @@ mod mrkdwn;
 mod nav;
 mod notify;
 mod notify_prefs;
+mod pane_width;
 mod pending_edits;
 mod permalink;
 mod pins;
@@ -108,10 +111,12 @@ pub use details::{
     AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
     validate_rename_name,
 };
+pub use display::{Display, HourClock, NameForm};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem};
+pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
@@ -137,6 +142,7 @@ pub use notify_prefs::{
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use pane_width::{SidePane, pane_widths};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
@@ -172,7 +178,7 @@ pub use search_tabs::{
 };
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
-pub use settings::{Appearance, Rgb, Settings, ThemeId, ZOOM_STEPS};
+pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeId, ZOOM_STEPS};
 pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,

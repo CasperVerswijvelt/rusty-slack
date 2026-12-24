@@ -323,8 +323,8 @@ fn selected(
             named(ids, &|id| names.conversation(id), UNKNOWN_CONVERSATION)
         }
         Choice::Date(d) => vec![time::date_text(*d, tz)],
-        Choice::Time(t) => vec![time::time_text(*t)],
-        Choice::DateTime(t) => vec![time::date_time_text(*t, tz)],
+        Choice::Time(t) => vec![time::time_text(*t, names.clock())],
+        Choice::DateTime(t) => vec![time::date_time_text(*t, tz, names.clock())],
         Choice::Press | Choice::Text(_) | Choice::Cleared => return None,
     };
     (!texts.is_empty()).then_some(Selected { texts, choice })

@@ -55,7 +55,7 @@ pub(super) fn remind_items(s: &State, channel: &str, ts: &str, clear: bool) -> V
             })
         }
     };
-    let mut items: Vec<Item> = remind_options_now(s.tz)
+    let mut items: Vec<Item> = remind_options_now(s.tz, s.settings.clock)
         .into_iter()
         .enumerate()
         .map(|(i, (label, due))| Item::new(format!("remind-option-{i}"), label).on(send(Some(due))))

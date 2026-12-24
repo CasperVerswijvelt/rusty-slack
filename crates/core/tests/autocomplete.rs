@@ -28,6 +28,7 @@ fn person(id: &str, name: &str, real: &str, handle: &str, member: bool) -> AcPer
     AcPerson {
         id: id.into(),
         name: name.into(),
+        pill_name: name.into(),
         real_name: real.into(),
         handle: handle.into(),
         member,

@@ -10,6 +10,7 @@ mod command;
 mod content_records;
 mod details;
 pub(crate) mod dialogs;
+mod display;
 mod dnd;
 mod element_records;
 mod files;
@@ -422,9 +423,11 @@ pub(crate) fn jump_items_of(sections: &[SidebarSection]) -> Vec<JumpItem> {
             tile: r.tile_label(),
             unread: r.unread,
             presence: r.presence,
-            real_name: r.real_name.clone(),
+            second_name: r.second_name.clone(),
+            search_name: r.search_name.clone(),
             members: r.member_count,
             last_message: r.last_message.clone(),
+            aliases: r.aliases.clone(),
         })
         .collect()
 }

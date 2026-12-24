@@ -2,13 +2,14 @@
 
 use crate::clip::ClipRow;
 use crate::compose::{edit_doc, edit_text};
+use crate::display::HourClock;
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
 use crate::viewer::FullImage;
-use chrono::{DateTime, Datelike, TimeZone};
+use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
@@ -58,10 +59,15 @@ pub struct ChannelRow {
     pub a11y_label: String,
     /// The workspace's #general ([`is_general`]).
     pub general: bool,
-    /// A direct message's person by their real name; empty when unknown or not a DM.
-    pub real_name: String,
+    /// A direct message's person by their other name ([`crate::display::second_name`]); empty
+    /// when there is none or it is not a DM.
+    pub second_name: String,
+    /// What a search writes to mean a direct message's person; empty for the rest.
+    pub search_name: String,
     /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
     pub last_message: String,
+    /// A direct message's person by every name besides the shown one, for matching.
+    pub aliases: Vec<String>,
 }
 
 /// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks
@@ -426,8 +432,9 @@ pub(crate) fn unread_of<'a>(
 }
 
 /// The clock label of a ts, as on message rows.
-pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz) -> String {
-    local_time(ts, tz).format("%H:%M").to_string()
+pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    let t = local_time(ts, tz);
+    clock.padded(t.hour(), t.minute())
 }
 
 /// The local time of a ts.
@@ -492,7 +499,7 @@ pub(crate) fn build_row(
             }
         })
         .collect();
-    let time_label = clock_label(&m.ts, tz);
+    let time_label = clock_label(&m.ts, tz, names.clock());
     let flags = crate::a11y::MessageFlags {
         edited: m.edited,
         files: m.files.len(),

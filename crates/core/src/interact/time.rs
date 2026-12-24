@@ -3,7 +3,8 @@
 
 use super::Choice;
 use super::control::Kind;
-use crate::schedule::{self, BAD_DATE, BAD_TIME, clock};
+use crate::display::HourClock;
+use crate::schedule::{self, BAD_DATE, BAD_TIME};
 use crate::search_state::day_label;
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Timelike, Utc};
 use chrono_tz::Tz;
@@ -73,7 +74,7 @@ pub fn typed_choice(
 }
 
 /// What the date and time fields of a picker show for `choice`, as they read it back.
-pub fn typed_fields(choice: Option<&Choice>, tz: Tz) -> (String, String) {
+pub fn typed_fields(choice: Option<&Choice>, tz: Tz, clock: HourClock) -> (String, String) {
     let (date, time) = match choice {
         Some(Choice::Date(d)) => (Some(*d), None),
         Some(Choice::Time(t)) => (None, Some(*t)),
@@ -85,13 +86,13 @@ pub fn typed_fields(choice: Option<&Choice>, tz: Tz) -> (String, String) {
     };
     (
         date.map(wire_date).unwrap_or_default(),
-        time.map(time_text).unwrap_or_default(),
+        time.map(|t| time_text(t, clock)).unwrap_or_default(),
     )
 }
 
 /// The quarter hour after or before the typed time, with its place among the day's, wrapping.
 /// Without a time, 9:00.
-pub fn step_time(typed: &str, later: bool) -> (usize, String) {
+pub fn step_time(typed: &str, later: bool, clock: HourClock) -> (usize, String) {
     let i = match clock_time(typed) {
         None => 36,
         Some(t) => {
@@ -104,7 +105,7 @@ pub fn step_time(typed: &str, later: bool) -> (usize, String) {
             next % 96
         }
     };
-    (i as usize, clock(i / 4, (i % 4) * 15))
+    (i as usize, clock.unpadded(i / 4, (i % 4) * 15))
 }
 
 /// "Dec 24th", with the year when it is not this one in `tz`.
@@ -118,17 +119,17 @@ pub(super) fn date_text_at(date: NaiveDate, tz: Tz, now: DateTime<Utc>) -> Strin
 }
 
 /// "9:30".
-pub fn time_text(time: NaiveTime) -> String {
-    clock(time.hour(), time.minute())
+pub fn time_text(time: NaiveTime, clock: HourClock) -> String {
+    clock.unpadded(time.hour(), time.minute())
 }
 
 /// "Dec 24th at 9:30" of unix seconds, in `tz`.
-pub fn date_time_text(t: i64, tz: Tz) -> String {
+pub fn date_time_text(t: i64, tz: Tz, clock: HourClock) -> String {
     let t = schedule::local(t, tz);
     format!(
         "{} at {}",
         date_text(t.date_naive(), tz),
-        time_text(t.time())
+        time_text(t.time(), clock)
     )
 }
 

@@ -1,0 +1,104 @@
+//! The sidebar's and the thread pane's widths: saved when a resize ends, and drawn as
+//! `slack_core::pane_widths` limits them to the window. One of each for every workspace.
+
+use super::{State, theme};
+use slack_core::{Settings, SidePane};
+use std::path::Path;
+
+const SIDEBAR: usize = 0;
+const THREAD: usize = 1;
+
+impl State {
+    /// Reads the settings saved in `dir`, where changes go from now on, and takes their widths.
+    pub fn load_settings(&mut self, dir: &Path) {
+        self.settings = Settings::load(dir);
+        self.settings_dir = Some(dir.to_path_buf());
+        self.fit_panes();
+    }
+
+    /// The widths `[sidebar, thread]` are drawn at in this window.
+    fn pane_targets(&self) -> [f32; 2] {
+        let sidebar = SidePane {
+            saved: self.settings.sidebar_width,
+            default: theme::SIDEBAR_W,
+            min: theme::SIDEBAR_MIN_W,
+            max: theme::SIDEBAR_MAX_W,
+            // The split's own minimum, so a dragged sidebar does not jump back.
+            main_min: theme::MAIN_MIN_W,
+        };
+        let thread = SidePane {
+            saved: self.settings.thread_width,
+            default: theme::THREAD_W,
+            min: theme::THREAD_MIN_W,
+            max: theme::THREAD_MAX_W,
+            main_min: theme::CHANNEL_MIN_W,
+        };
+        slack_core::pane_widths(self.card_w, sidebar, self.sidebar.is_open(), thread)
+    }
+
+    /// Gives each pane the width it has in this window, unless the user is moving it. True when
+    /// one changed.
+    pub(super) fn fit_panes(&mut self) -> bool {
+        let before = [self.sidebar.width(), self.thread_pane.width()];
+        // The sidebar first: the thread's room follows from its width.
+        if !self.pane_moved[SIDEBAR] && !self.sidebar.is_resizing() {
+            let w = self.pane_targets()[SIDEBAR];
+            self.sidebar.set_width(w);
+        }
+        if !self.pane_moved[THREAD] && !self.thread_pane.is_resizing() {
+            let w = self.pane_targets()[THREAD];
+            self.thread_pane.set_width(w);
+        }
+        before != [self.sidebar.width(), self.thread_pane.width()]
+    }
+
+    /// The sidebar's edge moved by a user resize.
+    pub(super) fn sidebar_width_changed(&mut self) {
+        self.pane_moved[SIDEBAR] = true;
+        self.save_widths();
+    }
+
+    /// The edge of the thread pane moved by a user resize. A drag within `THREAD_SNAP` of the
+    /// default width snaps to it (Slack's `BaseResizer`); arrow keys and double click do not.
+    pub(super) fn thread_width_changed(&mut self, width: f32) {
+        let default = self.thread_pane.default_width();
+        if self.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
+            self.thread_pane.set_width(default);
+        }
+        self.pane_moved[THREAD] = true;
+        self.save_widths();
+    }
+
+    /// Saves what the user resized and has let go of: at once for a key or a double click, at the
+    /// release for a drag. A width back where it was is not a change; the default saves none.
+    /// True when a resize ended.
+    pub(super) fn save_widths(&mut self) -> bool {
+        let targets = self.pane_targets();
+        let mut picks = [None; 2];
+        let mut ended = false;
+        // Copies: the flags are cleared along the way.
+        let panes = [self.sidebar, self.thread_pane];
+        for (i, pane) in panes.into_iter().enumerate() {
+            if !self.pane_moved[i] || pane.is_resizing() {
+                continue;
+            }
+            self.pane_moved[i] = false;
+            ended = true;
+            let w = pane.width();
+            if w != targets[i].round() {
+                picks[i] = Some((w != pane.default_width()).then_some(w as u32));
+            }
+        }
+        if picks != [None; 2] {
+            self.change_settings(|s| {
+                if let Some(w) = picks[SIDEBAR] {
+                    s.sidebar_width = w;
+                }
+                if let Some(w) = picks[THREAD] {
+                    s.thread_width = w;
+                }
+            });
+        }
+        ended
+    }
+}

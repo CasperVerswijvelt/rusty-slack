@@ -7,6 +7,7 @@ use super::{
     Pane, State, checkbox,
     clickable::{DISABLED, clickable},
     emoji_picker::Target,
+    enter_key,
     fit::measured,
     format_strip::{self, Field},
     icons,
@@ -16,6 +17,7 @@ use super::{
     spelling,
     switcher::{appear_now, fold, instant},
     theme::*,
+    tooltip,
 };
 use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
@@ -137,7 +139,6 @@ fn build(
             .on_edit_opt(edit_access_opt(|s: &mut State| {
                 s.new_msg.as_mut().map(|n| &mut n.text)
             }))
-            .on_submit(|s: &mut State, tx: &mut Tx| s.new_message_send(tx))
     } else {
         field
             // Files or an image on the clipboard attach; text pastes as ever.
@@ -178,8 +179,14 @@ fn build(
                 s.typing_edited(pane, &draft_key);
                 s.ac_changed(&ac_change, pane, false, tx);
             })
-            .on_submit(move |s: &mut State, tx: &mut Tx| s.submit(pane, tx))
     };
+    let field = enter_key::field(s, field, move |s, tx| {
+        if new {
+            s.new_message_send(tx)
+        } else {
+            s.submit(pane, tx)
+        }
+    });
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)
@@ -599,11 +606,9 @@ fn bottom_row(
     };
     let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
         .label("Send now")
-        .help("Send now")
-        .help_keys(["↵"])
         .child(icon(&icons::SEND, COMPOSER_GLYPH).color(glyph_color));
     let send = clickable(
-        tile,
+        tooltip::tip(tile, "Send now", enter_key::send_keys(s)),
         t.hover_send,
         can_send.then_some(move |s: &mut State, tx: &mut Tx| {
             if new {

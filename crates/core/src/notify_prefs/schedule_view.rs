@@ -2,6 +2,7 @@
 //! only draws them.
 
 use super::schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
+use crate::display::HourClock;
 
 /// One option row of a select.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,20 +58,20 @@ pub struct ScheduleView {
 }
 
 /// A time of day as the selects name it: midnight at either end of the day.
-pub fn time_label((h, m): (u32, u32)) -> String {
+pub fn time_label((h, m): (u32, u32), clock: HourClock) -> String {
     if m == 0 && (h == 0 || h == 24) {
         "Midnight".to_string()
     } else {
-        crate::schedule::clock(h, m)
+        clock.unpadded(h, m)
     }
 }
 
 /// The half hours as rows with `current` checked; a `current` off that grid is a checked row
 /// of its own, in order.
-fn time_options(current: (u32, u32)) -> Vec<Choice<(u32, u32)>> {
+fn time_options(current: (u32, u32), clock: HourClock) -> Vec<Choice<(u32, u32)>> {
     let norm = |t: (u32, u32)| if t == (24, 0) { (0, 0) } else { t };
     let cur = norm(current);
-    let mut out: Vec<Choice<(u32, u32)>> = half_hours()
+    let mut out: Vec<Choice<(u32, u32)>> = half_hours(clock)
         .into_iter()
         .map(|(h, m, label)| Choice {
             label,
@@ -83,7 +84,7 @@ fn time_options(current: (u32, u32)) -> Vec<Choice<(u32, u32)>> {
         out.insert(
             at,
             Choice {
-                label: time_label(cur),
+                label: time_label(cur, clock),
                 value: cur,
                 checked: true,
             },
@@ -92,14 +93,14 @@ fn time_options(current: (u32, u32)) -> Vec<Choice<(u32, u32)>> {
     out
 }
 
-fn time_select(current: (u32, u32)) -> TimeSelect {
+fn time_select(current: (u32, u32), clock: HourClock) -> TimeSelect {
     TimeSelect {
-        label: time_label(current),
-        options: time_options(current),
+        label: time_label(current, clock),
+        options: time_options(current, clock),
     }
 }
 
-fn day_row(i: usize, d: &DaySchedule) -> DayRowView {
+fn day_row(i: usize, d: &DaySchedule, clock: HourClock) -> DayRowView {
     let mode = |label: &str, to: DayMode| Choice {
         label: label.to_string(),
         value: DayFrom::Mode(to),
@@ -110,7 +111,7 @@ fn day_row(i: usize, d: &DaySchedule) -> DayRowView {
         mode("All day", DayMode::Disabled),
     ];
     let partial = d.mode == DayMode::Partial;
-    let hours = time_select(d.end);
+    let hours = time_select(d.end, clock);
     from_options.extend(hours.options.into_iter().map(|c| Choice {
         label: c.label,
         value: DayFrom::Time(c.value),
@@ -124,14 +125,14 @@ fn day_row(i: usize, d: &DaySchedule) -> DayRowView {
             DayMode::Partial => hours.label,
         },
         from_options,
-        to: partial.then(|| time_select(d.start)),
+        to: partial.then(|| time_select(d.start, clock)),
     }
 }
 
 impl DndSchedule {
     /// What the schedule section draws. The "from" select holds the hour notifications come
     /// back (`end`), the "to" select the hour they stop (`start`).
-    pub fn view(&self) -> ScheduleView {
+    pub fn view(&self, clock: HourClock) -> ScheduleView {
         let cur = (self.enabled, self.days);
         let opt = |label: &str, value: (bool, Days)| Choice {
             label: label.to_string(),
@@ -145,8 +146,8 @@ impl DndSchedule {
             (true, Days::Custom) => "Custom",
         };
         let hours = (self.enabled && self.days != Days::Custom).then(|| HoursView {
-            from: time_select(self.end),
-            to: time_select(self.start),
+            from: time_select(self.end, clock),
+            to: time_select(self.start, clock),
         });
         let custom = self.enabled && self.days == Days::Custom;
         ScheduleView {
@@ -163,7 +164,7 @@ impl DndSchedule {
                 self.week
                     .iter()
                     .enumerate()
-                    .map(|(i, d)| day_row(i, d))
+                    .map(|(i, d)| day_row(i, d, clock))
                     .collect()
             } else {
                 Vec::new()

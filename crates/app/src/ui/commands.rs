@@ -224,6 +224,9 @@ impl State {
         self.view.thread.is_some()
             && !self.thread_dismissed
             && self.card_w > 0.0
+            // Dragged past what fits, it stays beside until the release: its grip would go with
+            // it, and the drag would never end.
+            && !self.thread_pane.is_resizing()
             && self.card_w - sidebar - self.thread_pane.width() < theme::CHANNEL_MIN_W
     }
 
@@ -271,12 +274,13 @@ impl State {
     }
 
     /// `thread_full` may have changed, whatever the cause (a resize, the sidebar, a pane edge, a
-    /// thread opening or closing): the one place that follows. Core is told what is really visible.
-    /// True when it changed.
+    /// thread opening or closing): the one place that follows, the panes' widths first. Core is told
+    /// what is really visible. True when either changed.
     pub(super) fn layout_swapped(&mut self) -> bool {
+        let fitted = self.fit_panes();
         let full = self.thread_full();
         if full == self.layout_full {
-            return false;
+            return fitted;
         }
         self.layout_full = full;
         self.layout_swap = true;
@@ -299,15 +303,6 @@ impl State {
         }
         self.command(Command::CloseThread);
         true
-    }
-
-    /// The edge of the thread pane moved by a user resize. A drag within `THREAD_SNAP` of the
-    /// default width snaps to it (Slack's `BaseResizer`); arrow keys and double click do not.
-    pub(super) fn thread_width_changed(&mut self, width: f32) {
-        let default = self.thread_pane.default_width();
-        if self.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
-            self.thread_pane.set_width(default);
-        }
     }
 
     /// The conversation `pane` shows.
@@ -627,6 +622,7 @@ impl State {
             source,
             chrono_tz::Tz::UTC,
             None,
+            self.settings.display(),
             self.wake(),
         );
         self.add_core(core);

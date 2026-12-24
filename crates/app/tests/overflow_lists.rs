@@ -493,7 +493,7 @@ fn new_message_suggestions_truncate() {
     rt.state.edit_view(|v| {
         for p in v.people.iter_mut() {
             p.name = name.clone();
-            p.real_name = format!("{name} Real");
+            p.second_name = format!("{name} Real");
         }
     });
     frames(&mut rt);
@@ -543,7 +543,7 @@ fn member_rows_keep_their_remove_button() {
         {
             for r in m {
                 r.name = name.clone();
-                r.real_name = name.clone();
+                r.second_name = name.clone();
                 r.can_remove = true;
             }
         }

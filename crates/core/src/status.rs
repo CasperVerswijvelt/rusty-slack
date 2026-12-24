@@ -2,8 +2,9 @@
 //! at a given time.
 
 use crate::custom_emoji::CustomTarget;
+use crate::display::HourClock;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
-use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc, Weekday};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike, Utc, Weekday};
 use chrono_tz::Tz;
 use slack_store::UserRecord;
 
@@ -142,14 +143,15 @@ pub(crate) fn user_tz(u: &UserRecord, fallback: Tz) -> Tz {
         .unwrap_or(fallback)
 }
 
-/// `u`'s wall clock at `now` as "HH:MM" in its zone (IANA `tz`, else `tz_offset`, else UTC).
-pub(crate) fn local_clock(u: &UserRecord, now: i64) -> String {
+/// `u`'s wall clock at `now` in its zone (IANA `tz`, else `tz_offset`, else UTC).
+pub(crate) fn local_clock(u: &UserRecord, now: i64, clock: HourClock) -> String {
     let utc = Utc.timestamp_opt(now, 0).single().unwrap_or_default();
-    match zone(u.tz.as_deref(), u.tz_offset) {
-        Some(Zone::Named(z)) => utc.with_timezone(&z).format("%H:%M").to_string(),
-        Some(Zone::Fixed(z)) => utc.with_timezone(&z).format("%H:%M").to_string(),
-        None => utc.format("%H:%M").to_string(),
-    }
+    let t = match zone(u.tz.as_deref(), u.tz_offset) {
+        Some(Zone::Named(z)) => utc.with_timezone(&z).time(),
+        Some(Zone::Fixed(z)) => utc.with_timezone(&z).time(),
+        None => utc.time(),
+    };
+    clock.padded(t.hour(), t.minute())
 }
 
 /// Moves [`crate::saved::now_secs`] ahead on this thread, for tests of timers that run on
@@ -194,6 +196,7 @@ pub(crate) fn self_status(
     u: &UserRecord,
     now: i64,
     fallback: Tz,
+    clock: HourClock,
     custom: impl FnOnce(&str) -> Option<CustomTarget>,
 ) -> Option<SelfStatus> {
     let text = u.status_text.clone().unwrap_or_default();
@@ -203,7 +206,7 @@ pub(crate) fn self_status(
     }
     let tz = user_tz(u, fallback);
     let (until_label, end_label) = match u.status_expiration {
-        Some(e) if e > 0 => (until_label(e, now, tz), end_label(e, now, tz)),
+        Some(e) if e > 0 => (until_label(e, now, tz, clock), end_label(e, now, tz, clock)),
         _ => Default::default(),
     };
     Some(SelfStatus {
@@ -223,7 +226,7 @@ fn at_in(t: i64, tz: Tz) -> DateTime<Tz> {
 }
 
 /// "Today at 15:15", "Friday at 15:15", "Dec 24 at 15:15".
-fn end_label(end: i64, now: i64, tz: Tz) -> String {
+fn end_label(end: i64, now: i64, tz: Tz, clock: HourClock) -> String {
     let (end, now) = (at_in(end, tz), at_in(now, tz));
     let day = if end.date_naive() == now.date_naive() {
         "Today".to_string()
@@ -232,13 +235,13 @@ fn end_label(end: i64, now: i64, tz: Tz) -> String {
     } else {
         end.format("%b %-d").to_string()
     };
-    format!("{day} at {}", end.format("%H:%M"))
+    format!("{day} at {}", clock.padded(end.hour(), end.minute()))
 }
 
-fn until_label(end: i64, now: i64, tz: Tz) -> String {
+fn until_label(end: i64, now: i64, tz: Tz, clock: HourClock) -> String {
     let (end, now) = (at_in(end, tz), at_in(now, tz));
     if end.date_naive() == now.date_naive() {
-        format!("Until {}", end.format("%H:%M"))
+        format!("Until {}", clock.padded(end.hour(), end.minute()))
     } else if (end.date_naive() - now.date_naive()).num_days() < 7 {
         format!("Until {}", end.format("%A"))
     } else {

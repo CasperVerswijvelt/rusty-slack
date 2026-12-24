@@ -5,6 +5,8 @@ mod dialog;
 mod fetch;
 mod menu;
 mod messages;
+#[cfg(test)]
+mod names_tests;
 mod unread;
 mod view;
 
@@ -12,6 +14,7 @@ pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
+use crate::display::{Display, HourClock, NameForm};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::{EmojiRef, NameLookup};
@@ -45,7 +48,11 @@ pub(crate) struct Model {
     /// Channel names as the rows last saw them, and a count bumped when they change.
     pub channel_names: (Vec<(String, String)>, u64),
     /// The pill names and the (users, channel names) generations they were built for.
-    pub pill_names: ((u64, u64, u64), Arc<crate::PillNames>),
+    pub pill_names: ((u64, u64, u64, u64), Arc<crate::PillNames>),
+    /// How labels are written, and a count bumped when it changes: cached labels are keyed
+    /// on it.
+    pub display: Display,
+    pub display_gen: u64,
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,
@@ -417,6 +424,8 @@ pub(crate) fn local_rows<'a>(
 #[derive(Default)]
 pub(crate) struct Users {
     map: HashMap<String, UserRecord>,
+    /// Who each name means (lower case), built when first asked after a change.
+    by_name: std::sync::OnceLock<HashMap<String, String>>,
     /// Bumped by every insert that changed a user.
     pub generation: u64,
     /// Bumped when a status ends (D10), so rows showing its emoji are built again.
@@ -436,18 +445,36 @@ impl Users {
         self.map.values()
     }
 
-    /// The id of the user whose handle, display name or real name is `name` (any case); the
-    /// lowest id when several are.
+    /// The id of the user `name` means (any case): the one with that handle, else the lowest
+    /// id with that display or real name.
     pub fn find_by_name(&self, name: &str) -> Option<String> {
-        self.map
-            .values()
-            .filter(|u| {
-                [&u.name, &u.display_name, &u.real_name]
-                    .into_iter()
-                    .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(name))
-            })
-            .map(|u| u.id.clone())
-            .min()
+        let index = self.by_name.get_or_init(|| {
+            let mut users: Vec<&UserRecord> = self.map.values().collect();
+            users.sort_by(|a, b| a.id.cmp(&b.id));
+            let mut index = HashMap::new();
+            // Handles go first: unique in a workspace, though not across organisations.
+            let handles = users.iter().map(|u| (&u.name, &u.id));
+            let others = users
+                .iter()
+                .flat_map(|u| [(&u.display_name, &u.id), (&u.real_name, &u.id)]);
+            for (n, id) in handles.chain(others).filter(|(n, _)| !n.is_empty()) {
+                index
+                    .entry(n.to_ascii_lowercase())
+                    .or_insert_with(|| id.clone());
+            }
+            index
+        });
+        index.get(&name.to_ascii_lowercase()).cloned()
+    }
+
+    /// What to write into a search to mean `id`: the name shown, else the display name, else
+    /// the handle, whichever first means them, else their id. `None` for a user not loaded.
+    pub fn search_name(&self, id: &str, form: NameForm) -> Option<String> {
+        let u = self.map.get(id)?;
+        let name = [form.of(u), &u.display_name, &u.name]
+            .into_iter()
+            .find(|n| !n.is_empty() && self.find_by_name(n).as_deref() == Some(id));
+        Some(name.unwrap_or(id).to_string())
     }
 
     /// The soonest end of a status after `now`, unix seconds.
@@ -462,6 +489,7 @@ impl Users {
     pub fn insert(&mut self, id: String, u: UserRecord) {
         if self.map.get(&id) != Some(&u) {
             self.map.insert(id, u);
+            self.by_name.take();
             self.generation += 1;
         }
     }
@@ -496,8 +524,8 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
     true
 }
 
-/// Names from cached users and conversations. A user shows as display name,
-/// then real name, then handle; `None` when nothing is known.
+/// Names from cached users and conversations. A user shows by [`NameForm`]; `None` when
+/// nothing is known.
 pub(crate) struct Names<'a> {
     users: &'a Users,
     convs: &'a [ConversationRecord],
@@ -505,6 +533,20 @@ pub(crate) struct Names<'a> {
     emoji: &'a CustomEmoji,
     me: Option<&'a str>,
     pins: Option<&'a Pins>,
+    display: Display,
+}
+
+impl Model {
+    /// Names as every label of this workspace shows them.
+    pub(crate) fn names(&self) -> Names<'_> {
+        Names::new(
+            &self.users,
+            &self.convs,
+            &self.emoji,
+            self.self_id.as_deref(),
+            self.display,
+        )
+    }
 }
 
 impl<'a> Names<'a> {
@@ -513,6 +555,7 @@ impl<'a> Names<'a> {
         convs: &'a [ConversationRecord],
         emoji: &'a CustomEmoji,
         me: Option<&'a str>,
+        display: Display,
     ) -> Self {
         let channels = convs
             .iter()
@@ -526,7 +569,13 @@ impl<'a> Names<'a> {
             emoji,
             me,
             pins: None,
+            display,
         }
+    }
+
+    /// Which name people are called by.
+    pub fn form(&self) -> NameForm {
+        self.display.names
     }
 
     /// Rows then say who pinned a message.
@@ -537,15 +586,15 @@ impl<'a> Names<'a> {
 }
 
 impl NameLookup for Names<'_> {
+    fn clock(&self) -> HourClock {
+        self.display.clock
+    }
     fn me(&self) -> Option<&str> {
         self.me
     }
     fn user(&self, id: &str) -> Option<String> {
-        let u = self.users.get(id)?;
-        [&u.display_name, &u.real_name, &u.name]
-            .into_iter()
-            .find(|s| !s.is_empty())
-            .cloned()
+        let name = self.display.names.of(self.users.get(id)?);
+        Some(name.to_string()).filter(|s| !s.is_empty())
     }
     fn channel(&self, id: &str) -> Option<String> {
         self.channels.get(id).map(|s| s.to_string())
@@ -554,8 +603,24 @@ impl NameLookup for Names<'_> {
         let c = self.convs.iter().find(|c| c.id == id)?;
         Some(crate::view::conversation_name(c, self)).filter(|n| !n.is_empty())
     }
-    fn real_name(&self, id: &str) -> Option<String> {
-        Some(self.users.get(id)?.real_name.clone()).filter(|s| !s.is_empty())
+    fn second_name(&self, id: &str) -> Option<String> {
+        let u = self.users.get(id)?;
+        let second = crate::display::second_name(u, self.display.names.of(u));
+        Some(second.to_string()).filter(|s| !s.is_empty())
+    }
+    fn search_name(&self, id: &str) -> Option<String> {
+        self.users.search_name(id, self.display.names)
+    }
+    fn aliases(&self, id: &str) -> Vec<String> {
+        let Some(u) = self.users.get(id) else {
+            return Vec::new();
+        };
+        let shown = self.display.names.of(u);
+        [&u.display_name, &u.real_name, &u.name]
+            .into_iter()
+            .filter(|n| !n.is_empty() && *n != shown)
+            .cloned()
+            .collect()
     }
     fn avatar(&self, id: &str) -> Option<String> {
         self.users.get(id)?.avatar_url.clone()

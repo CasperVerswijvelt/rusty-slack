@@ -7,9 +7,15 @@ impl Model {
     pub fn view(&mut self, tz: chrono_tz::Tz) -> ViewState {
         self.track_channel_names();
         self.settle_uses();
-        let gen_now = (self.users.generation, self.channel_names.1, self.groups_gen);
+        let gen_now = (
+            self.users.generation,
+            self.channel_names.1,
+            self.groups_gen,
+            self.display_gen,
+        );
         if self.pill_names.0 != gen_now {
-            let built = crate::PillNames::build(&self.users, &self.convs).with_groups(&self.groups);
+            let built = crate::PillNames::build(&self.users, &self.convs, self.display.names)
+                .with_groups(&self.groups);
             self.pill_names = (gen_now, Arc::new(built));
         }
         let control_menu = self.menu_view();
@@ -25,6 +31,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         )
         .with_pins(&self.pins);
         let key = || RowKey {
@@ -36,6 +43,7 @@ impl Model {
             status: self.users.expired,
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
+            display: self.display_gen,
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -192,6 +200,7 @@ impl Model {
                 channel_names: self.channel_names.1,
                 emoji: self.emoji_gen,
                 presence_gen: self.presence_gen,
+                display_gen: self.display_gen,
                 me: self.self_id.as_deref(),
                 tz,
             })
@@ -200,8 +209,9 @@ impl Model {
         let me = self.self_id.as_deref();
         let joined = crate::channels::joined_names(&self.convs);
         let browser = self.channels.browser_view(&joined, self.channel_names.1);
-        let person =
-            |u: &UserRecord| crate::channels::person_row(u, self.presence.get(&u.id).copied());
+        let person = |u: &UserRecord| {
+            crate::channels::person_row(u, self.presence.get(&u.id).copied(), self.display.names)
+        };
         let people = self.channels.people.iter().map(person).collect();
         let add_people = self
             .channels
@@ -286,7 +296,7 @@ impl Model {
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
             self_initial: crate::view::initial(
                 me.and_then(|me| self.users.get(me))
-                    .map_or("", crate::channels::person_name),
+                    .map_or("", |u| self.display.names.of(u)),
             ),
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
@@ -331,9 +341,13 @@ impl Model {
             failed_edits: self.failed_edits.list(),
             unconfirmed_edits: self.pending_edits.list(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {
-                crate::status::self_status(u, crate::saved::now_secs(), tz, |n| {
-                    self.emoji.resolve(n)
-                })
+                crate::status::self_status(
+                    u,
+                    crate::saved::now_secs(),
+                    tz,
+                    self.display.clock,
+                    |n| self.emoji.resolve(n),
+                )
             }),
             profile: self.profile_view(tz),
             pins,
@@ -363,7 +377,7 @@ impl Model {
                 .as_deref()
                 .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
             notify_pane: self.notify_pane(),
-            dnd_menu: self.dnd.menu(now, self_tz),
+            dnd_menu: self.dnd.menu(now, self_tz, self.display.clock),
             dnd_badge,
         }
     }
@@ -378,10 +392,14 @@ impl Model {
     /// The open profile popover, built for the present time.
     fn profile_view(&self, tz: chrono_tz::Tz) -> Option<crate::profile::ProfileView> {
         let id = self.profile.as_deref()?;
-        let mut p =
-            crate::profile::build(id, self.users.get(id), crate::saved::now_secs(), tz, |n| {
-                self.emoji.resolve(n)
-            });
+        let mut p = crate::profile::build(
+            id,
+            self.users.get(id),
+            crate::saved::now_secs(),
+            tz,
+            self.display.clock,
+            |n| self.emoji.resolve(n),
+        );
         p.presence = self.presence.get(id).copied();
         p.is_self = self.self_id.as_deref() == Some(id);
         p.dm_channel = self

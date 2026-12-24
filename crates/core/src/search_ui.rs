@@ -32,6 +32,8 @@ pub enum HintKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHint {
     pub kind: HintKind,
+    /// A person's direct message; empty for the other hints.
+    pub id: String,
     /// What the line shows: `from:`, `from:@Ann Lee`, `in:#general`.
     pub label: String,
     /// A word on what the hint is for; empty for people and channels.
@@ -71,8 +73,16 @@ impl ViewState {
 pub(crate) fn prefill_of(item: &JumpItem) -> String {
     match item.kind {
         JumpKind::Channel | JumpKind::PrivateChannel => format!("in:#{} ", item.label),
-        JumpKind::Dm => format!("in:@{} ", quoted(&item.label)),
+        JumpKind::Dm => format!("in:@{} ", quoted(written(item))),
         JumpKind::GroupDm => String::new(),
+    }
+}
+
+/// The text for a direct message's person ([`JumpItem::search_name`]), else the shown name.
+fn written(item: &JumpItem) -> &str {
+    match item.search_name.as_str() {
+        "" => &item.label,
+        name => name,
     }
 }
 
@@ -163,7 +173,9 @@ pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known:
     let is = |n: &str| n.chars().flat_map(char::to_lowercase).eq(value.chars());
     let listed = |person: bool| {
         items.iter().any(|i| {
-            i.kind != JumpKind::GroupDm && (i.kind == JumpKind::Dm) == person && is(&i.label)
+            i.kind != JumpKind::GroupDm
+                && (i.kind == JumpKind::Dm) == person
+                && (is(&i.label) || is(written(i)))
         })
     };
     let named = |p: &AcPerson| is(&p.name) || is(&p.handle) || is(&p.real_name);
@@ -257,6 +269,7 @@ pub fn search_hints(text: &str, caret: usize, items: &[JumpItem]) -> Vec<SearchH
 fn hint(kind: HintKind, label: String, detail: &str, insert: String) -> SearchHint {
     SearchHint {
         kind,
+        id: String::new(),
         label,
         detail: detail.into(),
         insert,
@@ -282,13 +295,14 @@ fn people(
         .cloned()
         .collect();
     for r in jump_results(value, &dms, &[], 4) {
-        let name = quoted(&r.item.label);
+        let name = quoted(written(&r.item));
         let mut h = hint(
             HintKind::Person,
             format!("{neg}{modifier}:@{}", r.item.label),
             "",
             format!("{head}{neg}{modifier}:@{name} "),
         );
+        h.id = r.item.id.clone();
         h.avatar = r.item.avatar.clone();
         h.tile = r.item.tile.clone();
         out.push(h);
@@ -341,8 +355,10 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
         }
     }
 

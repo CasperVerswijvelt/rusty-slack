@@ -86,7 +86,7 @@ impl Model {
             .filter_map(|id| Some((id, self.users.get(id)?)))
             .filter(|(_, u)| !u.deleted)
             .take(HEADER_FACES)
-            .map(|(id, u)| face(id, u))
+            .map(|(id, u)| face(id, u, self.display.names))
             .collect();
         HeaderPeople {
             count: facts.count,
@@ -95,11 +95,11 @@ impl Model {
     }
 }
 
-fn face(id: &str, u: &UserRecord) -> HeaderFace {
+fn face(id: &str, u: &UserRecord, form: crate::NameForm) -> HeaderFace {
     HeaderFace {
         user: id.to_string(),
         avatar: u.avatar_url.clone().map(MediaKey),
-        tile: initial(crate::channels::person_name(u)),
+        tile: initial(form.of(u)),
     }
 }
 
@@ -219,8 +219,10 @@ mod tests {
             status: None,
             a11y_label: String::new(),
             general: false,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
         }
     }
 

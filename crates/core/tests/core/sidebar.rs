@@ -51,8 +51,10 @@ fn rail_badge_counts_unread_and_mentions() {
         starred: false,
         a11y_label: String::new(),
         general: false,
-        real_name: String::new(),
+        second_name: String::new(),
+        search_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
         status: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
@@ -134,8 +136,10 @@ fn dm_row_uses_display_name() {
             starred: false,
             a11y_label: String::new(),
             general: false,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
             status: None,
         }
     );

@@ -1,6 +1,7 @@
 //! The open search: its tabs, their pages, and result rows ready to draw.
 
 use crate::channels::{BrowserRow, Channels, PersonRow, browser_rows, joined_names, person_row};
+use crate::display::HourClock;
 use crate::files::{Entry, FileItem, file_items};
 use crate::media::MediaKey;
 use crate::model::{Model, Names, Users};
@@ -9,7 +10,7 @@ use crate::search_tabs::{SearchStatus, SearchTab, SearchTabs, SearchView, TabSta
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
 use crate::view::{conversation_name, ts_num};
-use chrono::TimeZone;
+use chrono::{TimeZone, Timelike};
 use slack_api::{ChannelInfo, Presence, SearchMatch};
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, UserRecord};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -43,12 +44,13 @@ where
     }
 }
 
-/// "Dec 14th at 16:28": the day with its ordinal, then the 24-hour time messages use.
-pub(crate) fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>) -> String
+/// "Dec 14th at 16:28": the day with its ordinal, then the time as messages write it.
+pub(crate) fn stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>, clock: HourClock) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
-    format!("{} at {}", day_label(t, None), t.format("%H:%M"))
+    let time = clock.padded(t.hour(), t.minute());
+    format!("{} at {time}", day_label(t, None))
 }
 
 /// One result.
@@ -76,7 +78,7 @@ pub struct SearchSpan {
 }
 
 /// What rows read besides their data: generations of what names them, and the signed-in user.
-type RowsKey = (u64, u64, u64, Option<String>);
+type RowsKey = (u64, u64, u64, Option<String>, u64);
 
 /// A loaded result: its identity, so one that comes again on a later page is dropped.
 trait Hit {
@@ -277,10 +279,25 @@ fn remember<S>(ctx: &Ctx<S>, query: &str) {
 }
 
 /// The query for Slack: `from:@name` and `in:@name` become user ids when a known user has
-/// that handle, display name or real name.
-fn api_query(m: &Model, query: &str) -> String {
+/// that handle, display name or real name, or `name` is a known user's id.
+pub(crate) fn api_query(m: &Model, query: &str) -> String {
     let q = crate::search::parse(query);
-    crate::search::api_query(&q, &|name| m.users.find_by_name(name))
+    crate::search::api_query(&q, &|name| {
+        m.users.find_by_name(name).or_else(|| known_id(m, name))
+    })
+}
+
+/// `text` when it has the form of a Slack user id and is that of a loaded user or of a direct
+/// message's person, loaded or not.
+fn known_id(m: &Model, text: &str) -> Option<String> {
+    let form = text.len() > 1
+        && text.starts_with(['U', 'W'])
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    let known =
+        || m.users.contains_key(text) || m.convs.iter().any(|c| c.dm_peer.as_deref() == Some(text));
+    (form && known()).then(|| text.to_string())
 }
 
 /// [`crate::Command::Search`]: publishes the loading state, then the answer of the tab's newest
@@ -486,6 +503,7 @@ pub(crate) struct Parts<'a> {
     pub channel_names: u64,
     pub emoji: u64,
     pub presence_gen: u64,
+    pub display_gen: u64,
     pub me: Option<&'a str>,
     pub tz: chrono_tz::Tz,
 }
@@ -558,24 +576,24 @@ impl SearchState {
     pub fn view(&mut self, p: &Parts) -> SearchView {
         let users = p.users.generation;
         let me = || p.me.map(Into::into);
-        let messages = self
-            .messages
-            .rows((users, p.channel_names, p.emoji, me()), |d| {
-                d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect()
+        let messages = self.messages.rows(
+            (users, p.channel_names, p.emoji, me(), p.display_gen),
+            |d| d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect(),
+        );
+        let files = self.files.rows(
+            (users, p.channel_names, p.emoji, me(), p.display_gen),
+            |d| file_items(d, p.names, p.convs, p.tz),
+        );
+        let people = self
+            .people
+            .rows((users, p.presence_gen, 0, None, p.display_gen), |d| {
+                let row = |u: &UserRecord| {
+                    // The loaded user is the newest.
+                    let u = p.users.get(&u.id).unwrap_or(u);
+                    person_row(u, p.presence.get(&u.id).copied(), p.names.form())
+                };
+                d.iter().map(row).collect()
             });
-        let files = self
-            .files
-            .rows((users, p.channel_names, p.emoji, me()), |d| {
-                file_items(d, p.names, p.convs, p.tz)
-            });
-        let people = self.people.rows((users, p.presence_gen, 0, None), |d| {
-            let row = |u: &UserRecord| {
-                // The loaded user is the newest.
-                let u = p.users.get(&u.id).unwrap_or(u);
-                person_row(u, p.presence.get(&u.id).copied())
-            };
-            d.iter().map(row).collect()
-        });
         let opened = self.channels.state.status == SearchStatus::Loading;
         let words = &self.words;
         let channels = self.channels.rows(
@@ -584,6 +602,7 @@ impl SearchState {
                 p.channel_names,
                 opened.into(),
                 None,
+                p.display_gen,
             ),
             |_| match opened {
                 true => channel_rows(p.channels.list().unwrap_or_default(), p.convs, words),
@@ -667,7 +686,7 @@ fn row(
             .map(MediaKey),
         ts: m.ts.clone(),
         thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
-        stamp_label: stamp(&local),
+        stamp_label: stamp(&local, names.clock()),
         spans: spans(&m.text, names),
     }
 }

@@ -41,6 +41,8 @@ pub(crate) struct RowKey {
     pub pins: u64,
     /// Your keywords, highlighted in rows.
     pub keywords: Vec<String>,
+    /// Changes whenever the way times are written does.
+    pub display: u64,
 }
 
 impl Deref for Messages {

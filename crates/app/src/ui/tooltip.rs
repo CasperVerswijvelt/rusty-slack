@@ -77,6 +77,7 @@ fn keycaps_on(spec: &str, platform: KeyPlatform) -> Vec<String> {
             '⌘' => chord.push_str("mod+"),
             '⇧' => chord.push_str("shift+"),
             '⌥' => chord.push_str("alt+"),
+            '↵' => key.push_str("enter"),
             c => key.push(c),
         }
     }
@@ -101,5 +102,6 @@ mod tests {
         );
         assert_eq!(on("⌘⇧7", KeyPlatform::Linux), ["Ctrl", "Shift", "7"]);
         assert_eq!(on("⇧⌘I", KeyPlatform::Mac), ["⇧", "⌘", "I"]);
+        assert_eq!(on("⌘↵", KeyPlatform::Linux), ["Ctrl", "Enter"]);
     }
 }

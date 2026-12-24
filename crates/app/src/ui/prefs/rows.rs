@@ -2,7 +2,7 @@
 
 use super::FONT;
 use crate::ui::{State, clickable::clickable, theme::*};
-use rune::{Color, El, TextStyle, el, row, spacer, text};
+use rune::{Color, El, IntoPressHandler, TextStyle, el, row, spacer, text};
 
 const ROW_H: f32 = 32.0;
 const RADIO: f32 = 18.0;
@@ -40,11 +40,11 @@ pub(super) fn radio_row(
 }
 
 /// A labelled on and off switch; a press runs `action`.
-pub(super) fn switch_row(
+pub(super) fn switch_row<M>(
     key: &'static str,
     label: &'static str,
     on: bool,
-    action: impl Fn(&mut State) + 'static,
+    action: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
     let knob = el()
@@ -67,13 +67,13 @@ pub(super) fn switch_row(
 }
 
 /// A full-width row: the `mark` of its state, then the label.
-fn choice(
+fn choice<M>(
     key: &'static str,
     role: &'static str,
     label: &'static str,
     checked: bool,
     mark: El,
-    action: impl Fn(&mut State) + 'static,
+    action: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
     clickable(

@@ -250,6 +250,8 @@ pub enum Command {
     SetAllCollapsed(bool),
     /// Sets the sidebar's `channel_sort` pref (D3), fallback mode included.
     SetSort(crate::view_sidebar::Sort),
+    /// How labels are written. A core is given it at its start; this changes it.
+    SetDisplay(crate::Display),
     /// Filters the whole sidebar; kept on this computer.
     SetSidebarShow {
         show: crate::view_sidebar::Show,

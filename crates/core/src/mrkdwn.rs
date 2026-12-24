@@ -91,18 +91,30 @@ fn skin_tone(s: &str) -> Option<u8> {
 }
 
 pub trait NameLookup {
+    /// The names of user `id` besides the one [`NameLookup::user`] gives.
+    fn aliases(&self, _id: &str) -> Vec<String> {
+        Vec::new()
+    }
     fn user(&self, id: &str) -> Option<String>;
     fn channel(&self, id: &str) -> Option<String>;
     /// What a conversation of any kind is called, without `#`.
     fn conversation(&self, id: &str) -> Option<String> {
         self.channel(id)
     }
+    /// The clock times are written in.
+    fn clock(&self) -> crate::display::HourClock {
+        Default::default()
+    }
     /// The signed-in user's id.
     fn me(&self) -> Option<&str> {
         None
     }
-    /// The user's real (full) name.
-    fn real_name(&self, _id: &str) -> Option<String> {
+    /// What a search writes to mean this user.
+    fn search_name(&self, _id: &str) -> Option<String> {
+        None
+    }
+    /// The user's other name, for the line under the shown one.
+    fn second_name(&self, _id: &str) -> Option<String> {
         None
     }
     /// The user's profile image URL.

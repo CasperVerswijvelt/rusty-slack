@@ -59,7 +59,7 @@ pub(super) fn bar(s: &State, t: &Theme) -> Option<El> {
     }
     let v = s.view_state();
     let channel = v.selected.clone()?;
-    let label = v.unread_bar.as_ref()?.text(s.today, s.tz);
+    let label = v.unread_bar.as_ref()?.text(s.today, s.tz, s.settings.clock);
     let ink = t.sidebar_selected_text;
     let part = |key: &'static str, label: String, cmd: Command| {
         clickable(

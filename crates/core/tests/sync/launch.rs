@@ -157,6 +157,7 @@ fn a_clip_asked_for_while_the_keychain_is_unreadable_fails() {
         sessions,
         chrono_tz::UTC,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },
@@ -407,6 +408,7 @@ fn launch_all(dir: &std::path::Path, sessions: FakeSessions) -> (Vec<Core>, Rece
         sessions,
         chrono_tz::UTC,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },
@@ -716,6 +718,7 @@ fn sign_out_in_demo_touches_nothing_on_disk() {
         },
         chrono_tz::UTC,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },

@@ -40,12 +40,16 @@ pub struct JumpItem {
     pub unread: bool,
     /// A direct message's person is active or away.
     pub presence: Option<Presence>,
-    /// A person's real name, beside the display name `label`; empty for the rest.
-    pub real_name: String,
+    /// A person's other name, beside the shown `label`; empty for the rest.
+    pub second_name: String,
+    /// [`crate::view::ChannelRow::search_name`].
+    pub search_name: String,
     /// A group's people, you included; 0 for the rest.
     pub members: u32,
     /// A group's last message day, short ("17 Apr"); empty for the rest or without one.
     pub last_message: String,
+    /// A person's names besides `label`: they match too, after `label` matches.
+    pub aliases: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,22 +102,32 @@ pub fn jump_results(
         list.extend(rest);
         return list.into_iter().map(plain).collect();
     }
-    let mut hits: Vec<(i32, usize, usize, JumpRow)> = items
+    // Matches of the shown label come first, then those of another name alone.
+    let mut hits: Vec<(bool, i32, usize, usize, JumpRow)> = items
         .iter()
         .enumerate()
         .filter_map(|(order, item)| {
-            let (score, matched) = fuzzy(&query, &item.label)?;
+            let (other, score, matched) = match fuzzy(&query, &item.label) {
+                Some((score, matched)) => (false, score, matched),
+                None => {
+                    let names = item.aliases.iter().filter_map(|a| fuzzy(&query, a));
+                    (true, names.map(|f| f.0).max()?, Vec::new())
+                }
+            };
             let recent = rank(&item.id);
             let boost = recent.map_or(0, |r| (RECENT_BOOST - r as i32).max(1));
             let row = JumpRow {
                 item: item.clone(),
                 matched,
             };
-            Some((score + boost, recent.unwrap_or(usize::MAX), order, row))
+            let recent = recent.unwrap_or(usize::MAX);
+            Some((other, score + boost, recent, order, row))
         })
         .collect();
-    hits.sort_by_key(|(score, recent, order, _)| (std::cmp::Reverse(*score), *recent, *order));
-    hits.into_iter().take(limit).map(|h| h.3).collect()
+    hits.sort_by_key(|(other, score, recent, order, _)| {
+        (*other, std::cmp::Reverse(*score), *recent, *order)
+    });
+    hits.into_iter().take(limit).map(|h| h.4).collect()
 }
 
 /// The best score of `query` (lower case) as a subsequence of `label`, and the matched char
@@ -187,9 +201,11 @@ mod tests {
             tile: String::new(),
             unread: false,
             presence: None,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             members: 0,
             last_message: String::new(),
+            aliases: Vec::new(),
         }
     }
 
@@ -274,6 +290,16 @@ mod tests {
         assert_eq!(rows[0].item.id, "C1");
         // The limit holds.
         assert_eq!(jump_results("e", &all, &[], 2).len(), 2);
+    }
+
+    #[test]
+    fn jump_ranks_the_shown_name_before_another_name() {
+        let mut other = item("A", "zed");
+        other.aliases = vec!["mia".into()];
+        let all = [other, item("B", "my instant ideas archive")];
+        let rows = jump_results("mia", &all, &recents(&["A"]), 10);
+        assert_eq!(ids(&rows), ["B", "A"]);
+        assert!(rows[1].matched.is_empty());
     }
 
     #[test]

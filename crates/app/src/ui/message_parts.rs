@@ -20,7 +20,7 @@ use rune::{
 use slack_core::Command;
 
 /// The edit box (D16): the composer's strip, field and bottom row with Cancel and Save inside the
-/// box. Enter saves, Shift+Enter is a new line, Esc cancels. It replaces the name line and the
+/// box. Return saves as it sends in the composer (`enter_key`), Esc cancels. It replaces the name line and the
 /// text, starting at the avatar's top.
 pub(super) fn edit_box(s: &State, e: &Editing, t: &Theme) -> El {
     let spec = EditSpec {
@@ -106,8 +106,8 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
                 cancel(s);
             }
             esc || s.formatting_key(&keys, ev, tx)
-        })
-        .on_submit(move |s: &mut State, tx: &mut Tx| save(s, tx));
+        });
+    let field = super::enter_key::field(s, field, save);
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)

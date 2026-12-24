@@ -1,0 +1,61 @@
+//! Scenes of the Messages and Sidebar settings and of what they change.
+
+use super::*;
+
+/// Preferences on the section whose nav row is `nav`.
+fn prefs_at(rt: &mut Runtime<State>, nav: &'static str) {
+    cmd(rt, ',');
+    rt.click(nav);
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+}
+
+fn close(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::NONE,
+    });
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+}
+
+pub fn prefs_messages(rt: &mut Runtime<State>) {
+    prefs_at(rt, "prefs-nav-messages");
+}
+
+/// The Messages section in the smallest window.
+pub fn prefs_messages_small(rt: &mut Runtime<State>) {
+    rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
+    rt.frame(1.0 / 60.0);
+    prefs_messages(rt);
+}
+
+pub fn prefs_sidebar(rt: &mut Runtime<State>) {
+    prefs_at(rt, "prefs-nav-sidebar");
+}
+
+/// A conversation on a 12-hour clock with full names.
+pub fn twelve_hour_full_names(rt: &mut Runtime<State>) {
+    prefs_messages(rt);
+    rt.click("prefs-names-full");
+    rt.click("prefs-clock");
+    close(rt);
+    open_channel(rt, "CDEMOENG");
+    let twelve = |s: &State| {
+        s.view_state()
+            .messages
+            .iter()
+            .any(|m| m.time_label.ends_with('M'))
+    };
+    wait(rt, "the new labels", twelve);
+}
+
+/// Pictures folded by the setting.
+pub fn pictures_folded(rt: &mut Runtime<State>) {
+    prefs_messages(rt);
+    rt.click("prefs-show-media");
+    close(rt);
+    design_images(rt);
+}

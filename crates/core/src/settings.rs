@@ -1,6 +1,7 @@
-//! App settings: zoom, theme, custom sidebar colour, light or dark, the active workspace and the
-//! tray icon, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names, the
+//! Enter key, pictures, pane widths, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
 
+use crate::display::{Display, HourClock, NameForm};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -52,6 +53,15 @@ impl Appearance {
     }
 }
 
+/// What plain Enter does in a message box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnterKey {
+    #[default]
+    Sends,
+    NewLine,
+}
+
 /// A colour as red, green, blue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -66,6 +76,15 @@ pub struct Settings {
     /// The tray (menu bar) icon is shown.
     pub tray_icon: bool,
     pub appearance: Appearance,
+    pub clock: HourClock,
+    pub names: NameForm,
+    pub enter: EnterKey,
+    /// Pictures and previews show; off, they start folded.
+    pub show_media: bool,
+    /// Widths the sidebar and the thread pane were dragged to, in view points; `None` is the
+    /// default width.
+    pub sidebar_width: Option<u32>,
+    pub thread_width: Option<u32>,
 }
 
 impl Default for Settings {
@@ -77,6 +96,12 @@ impl Default for Settings {
             active_team: None,
             tray_icon: true,
             appearance: Appearance::default(),
+            clock: HourClock::default(),
+            names: NameForm::default(),
+            enter: EnterKey::default(),
+            show_media: true,
+            sidebar_width: None,
+            thread_width: None,
         }
     }
 }
@@ -91,6 +116,10 @@ impl Settings {
         // Each field on its own: a bad value resets that field only.
         let field = |k: &str| file.get(k).cloned();
         let d = Settings::default();
+        let width = |k: &str| {
+            let w = field(k)?.as_f64()?.round();
+            (w >= 1.0 && w <= f64::from(u32::MAX)).then_some(w as u32)
+        };
         let mut s = Settings {
             zoom_percent: field("zoom_percent")
                 .and_then(|v| serde_json::from_value(v).ok())
@@ -108,11 +137,33 @@ impl Settings {
             appearance: field("appearance")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.appearance),
+            clock: field("clock")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.clock),
+            names: field("names")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.names),
+            enter: field("enter")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.enter),
+            show_media: field("show_media")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.show_media),
+            sidebar_width: width("sidebar_width"),
+            thread_width: width("thread_width"),
         };
         s.zoom_percent = s
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
         s
+    }
+
+    /// What every workspace's labels follow.
+    pub fn display(&self) -> Display {
+        Display {
+            clock: self.clock,
+            names: self.names,
+        }
     }
 
     /// Writes the file whole or not at all (temp file, then rename). A file there that does not
@@ -211,6 +262,12 @@ mod tests {
             active_team: None,
             tray_icon: false,
             appearance: Appearance::Dark,
+            clock: HourClock::Twelve,
+            names: NameForm::Full,
+            enter: EnterKey::NewLine,
+            show_media: false,
+            sidebar_width: Some(300),
+            thread_width: Some(512),
         };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d), s);
@@ -312,6 +369,67 @@ mod tests {
                 (Appearance::System, 150, ThemeId::Jade)
             );
         }
+    }
+
+    #[test]
+    fn an_unknown_clock_keeps_the_other_fields() {
+        let d = dir("bad-clock");
+        for bad in [r#""sundial""#, "12"] {
+            let file = format!(r#"{{"clock":{bad},"appearance":"dark","zoom_percent":150}}"#);
+            std::fs::write(d.join(FILE), file).unwrap();
+            let s = Settings::load(&d);
+            assert_eq!(
+                (s.clock, s.appearance, s.zoom_percent),
+                (HourClock::TwentyFour, Appearance::Dark, 150)
+            );
+        }
+        std::fs::write(d.join(FILE), r#"{"clock":"twelve"}"#).unwrap();
+        assert_eq!(Settings::load(&d).display().clock, HourClock::Twelve);
+    }
+
+    #[test]
+    fn an_unknown_name_form_keeps_the_other_fields() {
+        let d = dir("bad-names");
+        std::fs::write(d.join(FILE), r#"{"names":"nick","clock":"twelve"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.names, s.clock), (NameForm::Display, HourClock::Twelve));
+        std::fs::write(d.join(FILE), r#"{"names":"full"}"#).unwrap();
+        assert_eq!(Settings::load(&d).display().names, NameForm::Full);
+    }
+
+    #[test]
+    fn an_unknown_enter_key_keeps_the_other_fields() {
+        let d = dir("bad-enter");
+        std::fs::write(d.join(FILE), r#"{"enter":"never","names":"full"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.enter, s.names), (EnterKey::Sends, NameForm::Full));
+        std::fs::write(d.join(FILE), r#"{"enter":"new_line"}"#).unwrap();
+        assert_eq!(Settings::load(&d).enter, EnterKey::NewLine);
+    }
+
+    #[test]
+    fn a_bad_pane_width_is_none_and_keeps_the_others() {
+        let d = dir("bad-width");
+        for bad in ["0", "-300", "0.2", r#""wide""#, "null", "1e12"] {
+            let file = format!(r#"{{"sidebar_width":{bad},"thread_width":500.4}}"#);
+            std::fs::write(d.join(FILE), file).unwrap();
+            let s = Settings::load(&d);
+            assert_eq!(
+                (s.sidebar_width, s.thread_width),
+                (None, Some(500)),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn pictures_show_unless_saved_off() {
+        let d = dir("media");
+        std::fs::write(d.join(FILE), r#"{"show_media":false}"#).unwrap();
+        assert!(!Settings::load(&d).show_media);
+        std::fs::write(d.join(FILE), r#"{"show_media":"no","enter":"new_line"}"#).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.show_media, s.enter), (true, EnterKey::NewLine));
     }
 
     #[test]

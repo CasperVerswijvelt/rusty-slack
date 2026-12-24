@@ -14,6 +14,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let new = self.dialogs.view(&names, tz);
         self.dialog_view = match (new, self.dialog_view.take()) {

@@ -223,8 +223,10 @@ mod tests {
             a11y_label: String::new(),
             status: None,
             general: false,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
         };
         let view = ViewState {
             sections: vec![SidebarSection {

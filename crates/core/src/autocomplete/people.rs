@@ -1,6 +1,7 @@
 //! `@` rows: people, user groups, `@here`, `@channel`, `@everyone`.
 
 use super::{AcData, AcIcon, AcKind, AcRow, Entry, Insertion, score};
+use crate::display::NameForm;
 use crate::media::MediaKey;
 use slack_store::UserRecord;
 
@@ -10,6 +11,8 @@ pub struct AcPerson {
     pub id: String,
     /// The shown name: display name, else real name, else handle.
     pub name: String,
+    /// What the inserted pill says: the name picked in Preferences, as the sent message will.
+    pub pill_name: String,
     pub real_name: String,
     pub handle: String,
     pub avatar: Option<MediaKey>,
@@ -18,10 +21,12 @@ pub struct AcPerson {
 }
 
 impl AcPerson {
-    pub(crate) fn from_record(u: &UserRecord, member: bool) -> Self {
+    pub(crate) fn from_record(u: &UserRecord, member: bool, form: NameForm) -> Self {
         AcPerson {
             id: u.id.clone(),
-            name: crate::channels::person_name(u).to_string(),
+            // Suggestions are listed and matched by display name, whatever is picked.
+            name: NameForm::Display.of(u).to_string(),
+            pill_name: form.of(u).to_string(),
             real_name: u.real_name.clone(),
             handle: u.name.clone(),
             avatar: u.avatar_url.clone().map(MediaKey),
@@ -80,7 +85,7 @@ fn person_entry(p: &AcPerson, data: &AcData) -> Entry {
         row,
         insertion: Insertion::Pill {
             id: format!("user:{}", p.id),
-            label: format!("@{}", p.name),
+            label: format!("@{}", p.pill_name),
             trailing_space: true,
         },
     }
@@ -175,4 +180,44 @@ pub(super) fn entries(
         out.push(person_entry(p, data));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_names_change_the_pill_only_and_the_mention_keeps_the_id() {
+        let u = UserRecord {
+            id: "U1".into(),
+            name: "al".into(),
+            display_name: "ada".into(),
+            real_name: "Ada Lovelace".into(),
+            ..Default::default()
+        };
+        let offered = |form, query| {
+            let data = AcData {
+                people: std::sync::Arc::new(vec![AcPerson::from_record(&u, false, form)]),
+                ..AcData::default()
+            };
+            let found = entries(query, &data, &[], false);
+            found
+                .into_iter()
+                .filter(|e| e.row.key == "user:U1")
+                .map(|e| (e.row, e.insertion))
+                .next()
+        };
+        // By display name, full name and handle.
+        for query in ["ada", "lovel", "al"] {
+            let (today, _) = offered(NameForm::Display, query).unwrap();
+            let (row, insertion) = offered(NameForm::Full, query).unwrap();
+            assert_eq!(row, today, "{query}");
+            let pill = Insertion::Pill {
+                id: "user:U1".into(),
+                label: "@Ada Lovelace".into(),
+                trailing_space: true,
+            };
+            assert_eq!(insertion, pill);
+        }
+    }
 }

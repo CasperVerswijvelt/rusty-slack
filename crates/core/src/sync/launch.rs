@@ -12,6 +12,7 @@ use super::{
 use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
+use crate::display::Display;
 use crate::media::MediaOptions;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::model::{CACHED_MUTE, Model};
@@ -39,11 +40,13 @@ impl Core {
         source: Source,
         tz: Tz,
         downloads: Option<PathBuf>,
+        display: Display,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         match source {
             Source::Demo { live, workspace } => {
-                let (core, ctx, rx) = Self::demo(live, workspace, tz, downloads, on_change);
+                let (core, ctx, rx) =
+                    Self::demo(live, workspace, tz, downloads, display, on_change);
                 std::thread::Builder::new()
                     .name("slack-core".into())
                     .spawn(move || {
@@ -58,7 +61,10 @@ impl Core {
                 let team = s.team_id.clone();
                 let media = media_options(&data_dir, Some(&team), downloads);
                 let client = session_client(&store, s);
-                Self::start_thread(store, client, tz, media, on_change, in_memory, Some(team))
+                let team = Some(team);
+                Self::start_thread(
+                    store, client, tz, media, display, on_change, in_memory, team,
+                )
             }
         }
     }
@@ -169,6 +175,7 @@ impl Core {
         sessions: impl SessionStore + Send + 'static,
         tz: Tz,
         downloads: Option<PathBuf>,
+        display: Display,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
         let media = media_options(&data_dir, Some(&team), downloads);
@@ -187,6 +194,7 @@ impl Core {
             .spawn(move || {
                 let (store, in_memory) = open_store(&data_dir, &team);
                 let mut model = load_cache(&store);
+                model.set_display(display);
                 model.home_team = Some(team.clone());
                 if !model.convs.is_empty() {
                     shared.publish(model.view(tz));
@@ -239,6 +247,7 @@ impl Core {
         sessions: impl SessionStore + Clone + Send + 'static,
         tz: Tz,
         downloads: Option<PathBuf>,
+        display: Display,
         on_change: impl Fn() + Clone + Send + Sync + 'static,
     ) -> Vec<Core> {
         remove_flat_media(&data_dir);
@@ -252,6 +261,7 @@ impl Core {
                     sessions.clone(),
                     tz,
                     downloads.clone(),
+                    display,
                     on_change.clone(),
                 )
             })
@@ -267,21 +277,33 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        Self::start_thread(store, source, tz, media, on_change, false, None)
+        Self::start_thread(
+            store,
+            source,
+            tz,
+            media,
+            Display::default(),
+            on_change,
+            false,
+            None,
+        )
     }
 
     /// [`Core::start_with`]; `in_memory`: the cache file could not be opened. `team`: the team
     /// it runs for, when known before the cache.
+    #[allow(clippy::too_many_arguments)]
     fn start_thread<S: SlackSource + 'static>(
         store: Store,
         source: S,
         tz: Tz,
         media: MediaOptions,
+        display: Display,
         on_change: impl Fn() + Send + Sync + 'static,
         in_memory: bool,
         team: Option<String>,
     ) -> Core {
         let mut model = load_cache(&store);
+        model.set_display(display);
         model.home_team = team;
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
@@ -302,7 +324,7 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, ctx, rx) = Self::demo(live, workspace, tz, None, on_change);
+        let (core, ctx, rx) = Self::demo(live, workspace, tz, None, Display::default(), on_change);
         tokio::spawn(serve(ctx, rx));
         core
     }
@@ -330,6 +352,7 @@ impl Core {
         live: bool,
         tz: Tz,
         downloads: Option<PathBuf>,
+        display: Display,
         on_change: impl Fn() + Send + Sync + Clone + 'static,
     ) -> Vec<Core> {
         [DemoWorkspace::Main, DemoWorkspace::Second]
@@ -341,6 +364,7 @@ impl Core {
                     source,
                     tz,
                     downloads.clone(),
+                    display,
                     on_change.clone(),
                 )
             })
@@ -355,6 +379,7 @@ impl Core {
         workspace: DemoWorkspace,
         tz: Tz,
         downloads: Option<PathBuf>,
+        display: Display,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
         let data = demo::build_for(workspace);
@@ -373,6 +398,7 @@ impl Core {
         let source = DemoSource::new(&data, live, tz);
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
+        model.set_display(display);
         model.status = Status::Ready;
         let msgs = store
             .latest_messages(profile.open, usize::MAX)
@@ -565,7 +591,9 @@ fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
 /// The display, real and handle names of every cached user, lowercased.
 fn cached_names(store: &Store) -> HashSet<String> {
     let users = store.known_users().unwrap_or_default();
-    let people = users.iter().map(|u| AcPerson::from_record(u, false));
+    let people = users
+        .iter()
+        .map(|u| AcPerson::from_record(u, false, Default::default()));
     people
         .flat_map(|p| [p.name, p.real_name, p.handle])
         .map(|n| n.chars().flat_map(char::to_lowercase).collect())

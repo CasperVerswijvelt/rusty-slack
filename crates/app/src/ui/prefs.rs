@@ -10,8 +10,10 @@ use slack_core::Rgb;
 
 mod appearance;
 mod general;
+mod messages;
 mod notifications;
 mod rows;
+mod sidebar;
 
 /// The largest size; a smaller window shrinks it (`modal::layer`).
 const W: f32 = 860.0;
@@ -37,7 +39,13 @@ pub(super) struct Section {
 pub(super) const NOTIFICATIONS: Section = notifications::SECTION;
 
 /// Every section, in nav order. The first opens until another was shown.
-const SECTIONS: &[Section] = &[appearance::SECTION, NOTIFICATIONS, general::SECTION];
+const SECTIONS: &[Section] = &[
+    appearance::SECTION,
+    NOTIFICATIONS,
+    messages::SECTION,
+    sidebar::SECTION,
+    general::SECTION,
+];
 
 /// The open Preferences.
 pub(super) struct Prefs {

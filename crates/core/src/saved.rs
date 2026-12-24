@@ -227,6 +227,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
@@ -258,7 +259,9 @@ impl Model {
                     message,
                     preview,
                     due: e.due,
-                    due_label: e.due.map(|d| crate::due::due_label(now, d, tz)),
+                    due_label: e
+                        .due
+                        .map(|d| crate::due::due_label(now, d, tz, self.display.clock)),
                     overdue: e.due.is_some_and(|d| d <= now),
                     completed: e.completed.is_some(),
                 }

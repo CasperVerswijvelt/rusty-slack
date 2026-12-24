@@ -193,9 +193,9 @@ fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
             .color(t.text_strong)
             .truncate(),
     );
-    if !m.real_name.is_empty() {
+    if !m.second_name.is_empty() {
         names = names.child(
-            text(m.real_name.clone())
+            text(m.second_name.clone())
                 .font(TextStyle::new(TEXT_FONT, 400.0).lh(TEXT_LINE))
                 .color(t.text_secondary)
                 .truncate(),

@@ -1,0 +1,96 @@
+//! Preferences > Messages: how messages are written.
+
+use super::{
+    Prefs, Section,
+    notifications::{note, section},
+    page,
+    rows::{radio_row, switch_row},
+};
+use crate::ui::{State, theme::*};
+use rune::{El, Tx};
+use slack_core::{Command, EnterKey, HourClock, NameForm, Settings};
+
+/// The newline choice, naming the send chord as this platform does.
+const NEW_LINE_LABEL: &str = if cfg!(target_os = "macos") {
+    "Start a new line (use \u{2318}\u{21b5} to send)"
+} else {
+    "Start a new line (use Ctrl+Enter to send)"
+};
+
+pub(super) const SECTION: Section = Section {
+    label: "Messages",
+    nav: "prefs-nav-messages",
+    body: "prefs-messages",
+    pane,
+};
+
+impl State {
+    /// A pick of how labels are written: saved, and every workspace writes them again.
+    fn set_display(&mut self, pick: impl FnOnce(&mut Settings)) {
+        self.change_settings(pick);
+        let display = self.settings.display();
+        for w in &self.workspaces {
+            w.core.send(Command::SetDisplay(display));
+        }
+    }
+}
+
+fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
+    let name = |key, label, form: NameForm| {
+        let pick = move |s: &mut State| s.set_display(|set| set.names = form);
+        radio_row(key, label, s.settings.names == form, pick, t)
+    };
+    let on = s.settings.clock == HourClock::TwentyFour;
+    let other = if on {
+        HourClock::Twelve
+    } else {
+        HourClock::TwentyFour
+    };
+    let enter = |key, label, mode: EnterKey| {
+        let pick = move |s: &mut State| s.change_settings(|set| set.enter = mode);
+        radio_row(key, label, s.settings.enter == mode, pick, t)
+    };
+    let media = s.settings.show_media;
+    let names = section("Names", t)
+        .child(name("prefs-names-full", "Full names", NameForm::Full))
+        .child(name(
+            "prefs-names-display",
+            "Display names",
+            NameForm::Display,
+        ));
+    let time = section("Time", t).child(switch_row(
+        "prefs-clock",
+        "Show times with a 24-hour clock",
+        on,
+        move |s: &mut State| s.set_display(|set| set.clock = other),
+        t,
+    ));
+    let keys = section("When writing a message, press Enter to...", t)
+        .child(enter(
+            "prefs-enter-send",
+            "Send the message",
+            EnterKey::Sends,
+        ))
+        .child(enter(
+            "prefs-enter-newline",
+            NEW_LINE_LABEL,
+            EnterKey::NewLine,
+        ));
+    let pictures = section("Pictures", t)
+        .child(switch_row(
+            "prefs-show-media",
+            "Show pictures and previews",
+            media,
+            move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx),
+            t,
+        ))
+        .child(note(
+            "Type /collapse or /expand to fold or show them in one conversation.",
+            t,
+        ));
+    page(22.0)
+        .child(names)
+        .child(time)
+        .child(keys)
+        .child(pictures)
+}
