@@ -15,7 +15,7 @@ use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::model::{CACHED_MUTE, Model};
-use crate::on_view::{Choices, Prefs};
+use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
 use chrono_tz::Tz;
@@ -98,21 +98,28 @@ impl Core {
                 });
                 // Errors carry no secrets. A failed read is not "no session": signing in again
                 // could replace a session that still exists.
-                let mut choices = Choices::default();
+                let mut prefs = Prefs::default();
                 let first = loop {
                     if let Ok(s) = sessions.load_all() {
                         break s.into_iter().next();
                     }
-                    let preview = |cached: &mut Option<(String, (Store, bool), Model)>, status| {
+                    let preview = |cached: &mut Option<(String, (Store, bool), Model)>,
+                                   prefs: &Prefs,
+                                   status| {
+                        if let Some(c) = cached {
+                            c.2.set_prefs(prefs.clone());
+                        }
                         let mut v = cached.as_mut().map(|c| c.2.view(tz)).unwrap_or_default();
                         v.status = status;
                         v
                     };
                     let unreadable = Status::Error(KEYCHAIN_UNREADABLE.into());
-                    shared.publish(preview(&mut cached, unreadable));
+                    shared.publish(preview(&mut cached, &prefs, unreadable));
                     let store = cached.as_ref().map(|c| &c.1.0);
-                    match wait_without_session(&mut rx, &shared, true, store, &mut choices) {
-                        Waited::Retry => shared.publish(preview(&mut cached, Status::Loading)),
+                    match wait_without_session(&mut rx, &shared, true, store, &mut prefs) {
+                        Waited::Retry => {
+                            shared.publish(preview(&mut cached, &prefs, Status::Loading))
+                        }
                         // Forgets the previewed team, the one the index lists first.
                         Waited::SignOut => {
                             let mut model = match cached {
@@ -149,7 +156,7 @@ impl Core {
                         (store, model)
                     }
                 };
-                model.choices = choices;
+                model.set_prefs(prefs);
                 let team = s.team_id.clone();
                 model.home_team = Some(team.clone());
                 let client = session_client(&store, s);
@@ -193,7 +200,8 @@ impl Core {
             .spawn(move || {
                 let (store, in_memory) = open_store(&data_dir, &team);
                 let mut model = load_cache(&store);
-                model.set_prefs(prefs);
+                let mut prefs = prefs;
+                model.set_prefs(prefs.clone());
                 model.home_team = Some(team.clone());
                 if !model.convs.is_empty() {
                     shared.publish(model.view(tz));
@@ -213,8 +221,10 @@ impl Core {
                     };
                     shared.publish(model.view(tz));
                     let cache = Some(&store);
-                    let choices = &mut model.choices;
-                    match wait_without_session(&mut rx, &shared, unreadable, cache, choices) {
+                    let waited =
+                        wait_without_session(&mut rx, &shared, unreadable, cache, &mut prefs);
+                    model.set_prefs(prefs.clone());
+                    match waited {
                         Waited::Retry => {
                             model.status = Status::Loading;
                             shared.publish(model.view(tz));
@@ -436,7 +446,7 @@ fn wait_without_session(
     shared: &Shared,
     retry: bool,
     store: Option<&Store>,
-    choices: &mut Choices,
+    prefs: &mut Prefs,
 ) -> Waited {
     let write = || {
         if let Some(store) = store {
@@ -459,7 +469,8 @@ fn wait_without_session(
                 write();
                 shared.flushed(t);
             }
-            Some(Command::SetChoices(c)) => *choices = c,
+            Some(Command::SetChoices(c)) => prefs.choices = c,
+            Some(Command::SetDisplay(d)) => prefs.display = d,
             Some(_) => {}
             None => return Waited::Gone,
         }
@@ -644,20 +655,29 @@ fn load_cache(store: &Store) -> Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::OnView;
+    use crate::on_view::Choices;
+    use crate::{Display, OnView};
 
     #[test]
     fn a_choice_made_while_signed_out_is_kept() {
         let media = MediaOptions::default();
         let (core, mut rx) = Core::new(ViewState::default(), media, || {});
-        let choices = Choices {
-            on_view: OnView::NewestUnread,
-            ..Choices::default()
+        let prefs = Prefs {
+            display: Display {
+                clock: crate::HourClock::Twelve,
+                ..Display::default()
+            },
+            choices: Choices {
+                on_view: OnView::NewestUnread,
+                ..Choices::default()
+            },
         };
-        core.send(Command::SetChoices(choices.clone()));
+        assert_ne!(prefs.display, Display::default());
+        core.send(Command::SetChoices(prefs.choices.clone()));
+        core.send(Command::SetDisplay(prefs.display));
         core.send(Command::Refresh);
-        let mut kept = Choices::default();
+        let mut kept = Prefs::default();
         wait_without_session(&mut rx, &core.shared, true, None, &mut kept);
-        assert_eq!(kept, choices);
+        assert_eq!(kept, prefs);
     }
 }
