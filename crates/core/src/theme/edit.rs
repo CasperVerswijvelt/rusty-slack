@@ -72,6 +72,7 @@ impl ThemeChoice {
 
     /// This choice after picking `c` for `slot`: a custom theme from the colours shown.
     pub fn with_color(mut self, slot: ThemeSlot, c: Rgb) -> Self {
+        let in_use = self.sidebar_filled().is_some();
         let mut custom = self.shown();
         match slot {
             ThemeSlot::Navigation => custom.navigation = c,
@@ -80,7 +81,12 @@ impl ThemeChoice {
             ThemeSlot::Badge => custom.badge = Some(c),
         }
         self.theme = ThemeId::Custom;
-        self.custom = Some(custom);
+        if in_use {
+            self.custom = Some(custom);
+        } else {
+            // From a preset: the saved custom theme it replaces is kept.
+            self.replace_custom(custom);
+        }
         self
     }
 
@@ -134,6 +140,26 @@ mod tests {
             theme,
             ..ThemeChoice::default()
         }
+    }
+
+    #[test]
+    fn an_edit_from_a_preset_keeps_the_custom_theme_it_replaces() {
+        let saved = CustomTheme::from_sidebar_color(PICK);
+        let jade = ThemeChoice {
+            custom: Some(saved),
+            ..preset(ThemeId::Jade)
+        };
+        let edited = jade.with_color(ThemeSlot::Badge, PICK);
+        assert_eq!(edited.previous, Some(saved));
+        // Once Custom is in use, edits leave it alone.
+        let again = edited.with_color(ThemeSlot::Presence, PICK);
+        assert_eq!(again.previous, Some(saved));
+        let custom = ThemeChoice {
+            theme: ThemeId::Custom,
+            custom: Some(saved),
+            previous: None,
+        };
+        assert_eq!(custom.with_color(ThemeSlot::Badge, PICK).previous, None);
     }
 
     #[test]

@@ -496,11 +496,11 @@ fn parse_rejects_with_reason() {
     }
     assert_eq!(
         BadColor("#12345".into()).to_string(),
-        "\"#12345\" is not a color. Use six digits, like #611F69."
+        "\"#12345\" is not a colour. Use six digits, like #611F69."
     );
     assert_eq!(
         WrongCount(5).to_string(),
-        "A theme has 4 colors (or 8 in the old form), this has 5."
+        "A theme has 4 colours (or 8 in the old form), this has 5."
     );
 }
 

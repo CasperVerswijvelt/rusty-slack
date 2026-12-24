@@ -214,10 +214,11 @@ pub(super) fn view(s: &State, p: &Prefs, t: &Theme) -> El {
     if let Some(filled) = choice.sidebar_filled() {
         block = block.child(
             col()
+                .key("theme-sidebar-block")
                 .w_full()
                 .child(switch_row(
                     "theme-sidebar-filled",
-                    "Use the navigation color for the sidebar",
+                    "Use the navigation colour for the sidebar",
                     filled,
                     |s: &mut State| s.edit_theme(ThemeChoice::toggle_sidebar_filled),
                     t,
@@ -241,7 +242,7 @@ pub(super) fn view(s: &State, p: &Prefs, t: &Theme) -> El {
         |s: &mut State, tx: &mut Tx| s.copy_theme(tx),
     );
     block
-        .child(row().w_full().child(copy))
+        .child(row().key("theme-copy-row").w_full().child(copy))
         .child(import(&p.custom, t))
 }
 
@@ -288,7 +289,7 @@ fn color_row(choice: &ThemeChoice, c: &CustomState, slot: ThemeSlot, t: &Theme) 
         col()
             .key(well_key)
             .role("button")
-            .label(format!("Pick the {} color", name.to_lowercase()))
+            .label(format!("Pick the {} colour", name.to_lowercase()))
             .size(FIELD_H, FIELD_H)
             .px(WELL_INSET)
             .py(WELL_INSET)
@@ -312,7 +313,7 @@ fn color_row(choice: &ThemeChoice, c: &CustomState, slot: ThemeSlot, t: &Theme) 
         .min_w(0.0)
         .color(t.text_body)
         .no_focus_ring()
-        .label(format!("{name} color"))
+        .label(format!("{name} colour"))
         .on_edit_opt(edit_access_opt(move |s: &mut State| {
             s.prefs.as_mut().map(|p| &mut p.custom.hex[i])
         }))
@@ -394,7 +395,11 @@ fn import(c: &CustomState, t: &Theme) -> El {
                 .child(input),
         )
         .child(apply);
-    let mut out = col().w_full().gap(4.0).child(line);
+    let mut out = col()
+        .key("theme-import-block")
+        .w_full()
+        .gap(4.0)
+        .child(line);
     if let Some(why) = &c.import_error {
         out = out.child(error_line("theme-import-error", why, t));
     }

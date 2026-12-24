@@ -63,7 +63,7 @@ pub(super) fn switch_row<M>(
     } else {
         track.child(knob).child(spacer())
     };
-    choice(key, "switch", label, on, track, action, t)
+    choice(key, "switch", label, on, track, action, t).press_on_return()
 }
 
 /// A full-width row: the `mark` of its state, then the label.

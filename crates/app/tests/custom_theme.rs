@@ -214,6 +214,44 @@ fn import_applies_and_saves() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Tab reaches the tiles, the switch and Copy; Return and Space press.
+#[test]
+fn tabbed_to_controls_take_return_and_space() {
+    let (mut rt, dir) = prefs("press");
+    // A click focuses, Tab moves on to the next control.
+    click(&mut rt, "theme-jade");
+    press(&mut rt, Key::Tab, Mods::NONE);
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_ne!(saved(&dir).0, ThemeId::Jade, "Return picks a tile");
+    press(&mut rt, Key::Tab, Mods::SHIFT);
+    press(&mut rt, space(), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(saved(&dir).0, ThemeId::Jade, "Space picks a tile");
+
+    retype(&mut rt, "theme-hex-badge", "#123456");
+    let filled = || saved(&dir).1.expect("custom").sidebar_filled;
+    click(&mut rt, "theme-sidebar-filled");
+    assert!(filled());
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(!filled(), "Return flips the switch");
+    press(&mut rt, space(), Mods::NONE);
+    settle(&mut rt);
+    assert!(filled(), "Space flips the switch");
+
+    press(&mut rt, Key::Tab, Mods::NONE);
+    settle(&mut rt);
+    assert!(info(&rt, "theme-copy").expect("copy").focused);
+    for key in [Key::Enter, space()] {
+        press(&mut rt, key, Mods::NONE);
+        settle(&mut rt);
+        assert!(rt.take_copy_request().is_some());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Two workspaces: the switch shows, and the picker goes when the workspace changes.
 #[test]
 fn workspace_switch_closes_the_picker() {
@@ -253,4 +291,8 @@ fn keyboard_opens_the_picker_and_steps_it() {
     settle(&mut rt);
     assert!(info(&rt, "theme-well-navigation").expect("well").focused);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn space() -> Key {
+    Key::Text(" ".into())
 }

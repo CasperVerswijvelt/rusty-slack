@@ -16,12 +16,17 @@ Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sR
 | `hover` | `hover_sidebar` | yes | no |
 | `hover_dark` | `hover_sidebar` | no | yes |
 | `selected_bg` | `sidebar_selected_bg` (selected row fill) | yes | yes |
-| `selected_text` | `sidebar_selected_text` (also rail glyphs and labels) | yes | no |
+| `selected_text` | `sidebar_selected_text` (text on a selected sidebar row) | yes | yes |
+| `selected_tile` | `selected_tile` (letter tile on a selected row) | yes | yes |
 | `rail_selected_tile` | `rail_selected_tile` | yes | no |
 | `rail_hover` | `hover_rail` | yes | no |
 | `underline`, `underline_dark` | `tab_underline` | first | second |
-| `badge_bg`, `badge_bg_dark` | `badge_bg` (counts, pills, letter avatars, loading shapes) | first | second |
+| `badge_bg`, `badge_bg_dark` | `badge_bg` (letter avatars, the Activity thread icon, loading shapes) | first | second |
 | `badge_text`, `badge_text_dark` | `badge_text` | first | second |
+| `count_bg`, `count_text` | `count_bg`, `count_text` (count pills in the sidebar, rail and side views) | yes | yes |
+| `presence` | `nav_presence` (active dot in the rail and sidebar) | yes | yes |
+
+`count_bg`, `count_text` and `presence` are unset unless picked: the app then draws its red pill with white text and its green dot. The counts are not `badge_bg`.
 
 Dark mode (the system's, or the choice in Preferences) also takes the theme's hue on the frame, the sidebar and the rail. Unread and selected text and the rail overlays are the same for every theme. The pane, links and buttons never change.
 
@@ -56,14 +61,40 @@ The rest follows how Aubergine's own values relate (`slack-ui.md`):
 - `frame_dark`: the frame mixed 30% toward black (Aubergine: `#431349` from `#611f69`, within 2).
 - `selected_bg`: Slack's long-standing "Active Item" blue `#1164a3`; `selected_text` white; rail overlays white at 25% and 15%.
 
-## Custom: derived from one sidebar colour
+## Custom: four colours and a switch
 
-The chosen colour is `sidebar_bg`. In HSL, lightness shifts:
+| Colour | Feeds | Unpicked |
+|---|---|---|
+| Navigation | the frame with a light tinted sidebar; with the switch on, the sidebar itself | the preset's frame colour |
+| Selected item | `selected_bg`; its text and letter tile follow | derived from navigation |
+| Presence | `presence` | the app's green |
+| Badge | `count_bg`; its text follows | the app's red |
 
-- `sidebar_text_strong`: black (`#1d1c1d`) or white, whichever has more contrast with the sidebar; pure black or white when that is still under 4.5 (mid greys).
-- `sidebar_text`: strong text 15% toward the sidebar, kept only when contrast is at least 4.5.
-- `frame`: sidebar lightness -0.35 (light colour) or -0.10 (dark one), then darkened until white on it has contrast 4.5. `frame_dark`: the frame 30% toward black.
-- `selected_bg`: lightness -0.25 (light colour) or +0.15 (dark one), darkened until white text has contrast 4.5.
-- `hover`: strong text at 13%; rail overlays as above.
+A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. Only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black at 25%) so its letter still reads.
+
+The switch ("Use the navigation colour for the sidebar") is our form of Slack's darker sidebars. In dark the sidebar stays near black with the hue either way.
+
+- Off: the frame is the navigation colour, darkened until white text on it has contrast 4.5, and the rest follows as for a preset.
+- On: the navigation colour is `sidebar_bg`. In HSL, lightness shifts:
+  - `sidebar_text_strong`: black (`#1d1c1d`) or white, whichever has more contrast with the sidebar; pure black or white when that is still under 4.5 (mid greys).
+  - `sidebar_text`: strong text 15% toward the sidebar, kept only when contrast is at least 4.5.
+  - `frame`: sidebar lightness -0.35 (light colour) or -0.10 (dark one), then darkened until white on it has contrast 4.5. `frame_dark`: the frame 30% toward black.
+  - `selected_bg` (unpicked): lightness -0.25 (light colour) or +0.15 (dark one), darkened until white text has contrast 4.5.
+  - `hover`: strong text at 13%; rail overlays as above.
+
+A theme saved before the four colours (one sidebar colour) is the switch on with nothing picked, and draws as it did.
+
+## Theme strings
+
+Copy writes navigation, selected item, presence, badge as `#RRGGBB`, upper case, comma separated, no spaces: `#611F69,#1164A3,#007A5A,#E01E5A`. Import takes commas or white space, any case, `#` optional. A message offers a theme when it holds 4, 8 or 10 values, each with `#`, separated by commas, not glued to a letter, digit or further colour; code is not read, and nothing is applied without a click.
+
+The old form has eight values (column background, menu background hover, active item, active item text, hover item, text, active presence, mention badge), or ten with the top bar background and text. Values 1, 3, 7 and 8 are used and the sidebar switch is turned on, since those themes coloured the sidebar itself. Four values say nothing about the switch, so it stays as it is.
+
+### Sources and what is inferred
+
+- Slack help article 205166337, read 2026-12-24, states: Share copies the theme, Import theme takes "legacy theme colors", a theme sent in a message shows "Apply Slack theme", a different theme per workspace is suggested, and a light sidebar can be made darker with "Darker sidebars".
+- It does not state the colour names, their count and order, the string format, the eight old fields or an all-workspaces choice.
+- Inferred: the order of both forms. It fits published strings by what their colours look like, but no source names the fields: Dracula `#282A36,#44475A,#50FA7B,#FF5555` (github.com/dracula/slack, INSTALL.md) and Catppuccin Mocha `#1E1E2E,#F8F8FA,#CBA6F7,#1E1E2E,#11111B,#CDD6F4,#CBA6F7,#EBA0AC,#1E1E2E,#CDD6F4` (github.com/catppuccin/slack).
+- Guesses: the preset hues above, and what each of the four colours feeds beyond its name.
 
 Contrast is the WCAG ratio, `(L1 + 0.05) / (L2 + 0.05)` on relative luminance. A test checks 4.5 for 140 colours, mid grey and yellow among them.

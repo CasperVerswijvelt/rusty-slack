@@ -77,3 +77,6 @@
 - 2026-12-23 · The sidebar's filter and hide muted are in "Manage my sidebar" beside compose, a section's filter in its header menu; sort stays in the header menu only · where Slack puts them
 - 2026-12-23 · A row that stops matching because its state changed stays while the pointer is over the sidebar or a menu opened from it is open, then folds away; a changed filter applies at once; the open conversation always shows · rows do not move under the pointer
 - 2026-12-23 · Sidebar filters and hide muted are kept on this computer per workspace, never written to Slack · the server's prefs for them are unverified
+- 2026-12-24 · Theme strings are read and written as navigation, selected item, presence, badge; an old eight or ten colour one gives its values 1, 3, 7 and 8 with the sidebar coloured · Slack states no order, this one is inferred from published strings
+- 2026-12-24 · Themes are saved on this computer only, one for all workspaces unless switched to one each · Slack's account prefs for them are not used
+- 2026-12-24 · A custom theme's navigation colour feeds the frame (or the sidebar), selected the selected row, presence the rail and sidebar dots, badge the count pills; picked colours are drawn exactly and only text is corrected for contrast · the user sees the result live and decides

@@ -11,7 +11,7 @@ use super::{
     profile, reactions,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
-    unread_bar,
+    theme_offer, unread_bar,
 };
 use crate::ui::empty;
 use rune::{
@@ -509,6 +509,11 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     };
     text_col = text_col.child(body.w_full().key("body"));
     if list.is_some() {
+        text_col = text_col.children(
+            m.theme
+                .filter(|_| editing.is_none())
+                .map(|theme| theme_offer::offer(&m.ts, theme, pane, t)),
+        );
         text_col = text_col.children(super::attachments::rich(s, m, t, pane, menu.is_some()));
         text_col = text_col.children(files::files(s, m, t, pane));
         text_col = text_col.children(reactions::bar(s, m, t, pane));

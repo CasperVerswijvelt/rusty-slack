@@ -25,8 +25,9 @@ impl ThemeChoice {
         self.replace_custom(CustomTheme::from_shared(s, in_use.as_ref()));
     }
 
-    /// Edits by hand set `custom` themselves, so they leave `previous` alone.
-    fn replace_custom(&mut self, new: CustomTheme) {
+    /// Takes `new`, keeping a different one it replaces. Edits of the theme in use set `custom`
+    /// themselves, so they leave `previous` alone.
+    pub(crate) fn replace_custom(&mut self, new: CustomTheme) {
         if let Some(old) = self.custom.replace(new)
             && old != new
         {

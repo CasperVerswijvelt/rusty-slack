@@ -10,6 +10,7 @@ mod tests;
 
 pub use custom::CustomTheme;
 pub use edit::{HexInput, ThemeSlot, can_import, hex_input};
+pub(crate) use share::theme_in_message;
 pub use share::{SharedTheme, ThemeStringError, parse_theme, theme_in_text, theme_string};
 
 use crate::settings::{Rgb, ThemeId};

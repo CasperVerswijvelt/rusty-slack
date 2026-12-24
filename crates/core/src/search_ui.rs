@@ -418,6 +418,7 @@ mod tests {
             pinned_by: None,
             author_status: None,
             author_id: None,
+            theme: None,
             keyword_hits: vec![],
             a11y_label: String::new(),
         };

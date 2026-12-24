@@ -274,5 +274,5 @@ fn tile(
                 .font(TextStyle::new(FONT, if on { 700.0 } else { 400.0 }))
                 .color(t.text_strong),
         );
-    clickable(body, Color::TRANSPARENT, Some(action))
+    clickable(body, Color::TRANSPARENT, Some(action)).press_on_return()
 }

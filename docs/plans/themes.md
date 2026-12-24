@@ -56,9 +56,9 @@ String:
 
 - Order: navigation, selected, presence, badge. Copy writes `colors()` as `#RRGGBB`, upper case, comma separated, no spaces.
 - `parse_theme` takes values separated by commas and/or white space, any case, `#` optional, outer white space ignored. 4 values are the four; `sidebar_filled` stays as it is when a custom theme is in use, else false. 8 or 10 values, the old order (column background, menu background hover, active item, active item text, hover item, text, active presence, mention badge, then top bar background and text): 1, 3, 7 and 8 are used, `sidebar_filled` true, since the old themes coloured the sidebar itself.
-- Errors: empty, bad colour (checked before the count: "\"#12345\" is not a color. Use six digits, like #611F69."; the quoted piece is cut to 20 characters on a character boundary), wrong count ("A theme has 4 colors (or 8 in the old form), this has 5."). Never a partial result. Spelling of "color" follows the pane's existing copy.
+- Errors: empty, bad colour (checked before the count: "\"#12345\" is not a colour. Use six digits, like #611F69."; the quoted piece is cut to 20 characters on a character boundary), wrong count ("A theme has 4 colours (or 8 in the old form), this has 5."). Never a partial result. UI copy says "colour".
 - `theme_in_text`: exactly 4, 8 or 10 values, each with `#`, separated by a comma and optional spaces, with no further hex colour, letter or digit touching either end. The first one wins. 5 colours in a row is no theme.
-- `apply_shared` (import and message): sets theme Custom; a custom theme that it replaces and differs from it goes to `previous`. Edits by hand do not touch `previous`.
+- `apply_shared` (import and message): sets theme Custom; a custom theme that it replaces and differs from it goes to `previous`. Edits by hand do not touch `previous`, except one that starts from a preset and so replaces a saved, different custom theme.
 
 Settings file (`settings.json`):
 
@@ -93,7 +93,7 @@ Pane, below the preset tiles:
 - "Custom theme": rows "Navigation", "Selected item", "Presence", "Badge", each a colour well (button, opens the picker) and a hex field. The rows show the colours in use, a preset's too. A change makes the theme Custom, starting from the colours shown. Picking a preset tile is the reset; the saved custom theme keeps its tile until the next edit. A "Previous" tile shows when there is a `previous`; clicking swaps it with the custom theme.
 - Picker: Rune's `ColorPicker` in a popover drawn after `prefs::modal`, like `controls::picker_view` (`window.rs:354`), kit from `day_jump::kit`, swatches `CUSTOM_SWATCHES`, no eyedropper, no `hex_field` (the row has one). Keeps `Hsv` while open (hue survives grey). While dragging the colour lives in separate preview state that `window::view` reads first, never in `settings`, since any `change_settings` saves. `on_commit` (each drag end, key step or swatch) saves. Escape first cancels a drag, then closes the picker only, never Preferences. A click outside closes it. Closing keeps what was committed. It closes with Preferences.
 - Hex field: as today, a valid colour applies and saves, a bad one shows the error line and changes nothing. A field follows a change made elsewhere (picker, import, tile).
-- Switch "Use the navigation color for the sidebar", for a custom theme only, with a note that it shows in light mode.
+- Switch "Use the navigation colour for the sidebar", for a custom theme only, with a note that it shows in light mode.
 - "Copy theme" (toast "Theme copied") and an import field "Paste a theme" with Apply (disabled while empty, Enter applies). An error shows under the field and clears on the next edit; success clears the field.
 - Live preview: the window itself, plus the mini preview in the Custom tile.
 States: default, hover, focus, picker open, error, narrow window (rows wrap, pane scrolls). Motion: popover uses the existing one; the theme change is instant, as today.
@@ -127,6 +127,6 @@ Decide yourself: spacing, exact wording not given here, helper names, token name
 - [x] Task 2
 - [x] Task 3
 - [x] Task 4
-- [ ] Task 5
+- [x] Task 5
 - [ ] Review
 - [ ] Landed

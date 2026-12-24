@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::mrkdwn::Span;
+use crate::rows::content::{BlockRow, ContextItem};
 use crate::settings::Rgb;
 
 /// The colours of a theme string.
@@ -44,11 +46,11 @@ impl fmt::Display for ThemeStringError {
             Self::Empty => write!(f, "Paste a theme first."),
             Self::BadColor(piece) => write!(
                 f,
-                "\"{piece}\" is not a color. Use six digits, like #611F69."
+                "\"{piece}\" is not a colour. Use six digits, like #611F69."
             ),
             Self::WrongCount(n) => write!(
                 f,
-                "A theme has 4 colors (or 8 in the old form), this has {n}."
+                "A theme has 4 colours (or 8 in the old form), this has {n}."
             ),
         }
     }
@@ -122,4 +124,30 @@ pub fn theme_in_text(text: &str) -> Option<SharedTheme> {
         }
     }
     None
+}
+
+/// The theme a message offers: the first one in its text, else in its blocks' text. Code is
+/// not read.
+pub(crate) fn theme_in_message(spans: &[Span], blocks: &[BlockRow]) -> Option<SharedTheme> {
+    let in_blocks = blocks.iter().flat_map(|b| -> Vec<&Span> {
+        match b {
+            BlockRow::Section { spans, fields, .. } => {
+                spans.iter().chain(fields.iter().flatten()).collect()
+            }
+            BlockRow::Header(spans) => spans.iter().collect(),
+            BlockRow::Context(items) => items
+                .iter()
+                .filter_map(|i| match i {
+                    ContextItem::Text(spans) => Some(spans),
+                    ContextItem::Image { .. } => None,
+                })
+                .flatten()
+                .collect(),
+            _ => Vec::new(),
+        }
+    });
+    spans.iter().chain(in_blocks).find_map(|s| match s {
+        Span::Text { text, style } if !style.code => theme_in_text(text),
+        _ => None,
+    })
 }

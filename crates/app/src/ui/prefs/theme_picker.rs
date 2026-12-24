@@ -28,7 +28,7 @@ pub(in crate::ui) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .child(picker);
     let surface = menu::surface("theme-picker", t)
         .role("dialog")
-        .label(format!("{} color", p.slot.name()))
+        .label(format!("{} colour", p.slot.name()))
         .child(bounds::scrolling(body));
     let surface = bounds::surface(surface).modal(true, |s: &mut State| s.close_theme_picker());
     let placed = FloatingPlacement::new(Placement::BottomStart)
