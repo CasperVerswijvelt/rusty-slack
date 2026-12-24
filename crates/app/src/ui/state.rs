@@ -213,7 +213,6 @@ pub struct WsUi {
     pub(super) details_confirm_for: Option<String>,
     /// The field the details were opened from.
     pub(super) details_back: Return,
-    /// Where the focus goes when the full profile closes.
     /// The full profile's edit form, while open or saving.
     pub(super) profile_edit: Option<profile::ProfileEditUi>,
     /// The form closed: "Edit profile" takes the focus as it comes back.

@@ -113,7 +113,7 @@ impl State {
             || self.focused().is_some()
             || self.search.field.focused
             || self.new_msg.is_some()
-            || self.people.field.focused
+            || (self.people.field.focused && !self.people.field.text.is_empty())
             || (self.dm_query.focused && !self.dm_query.text.is_empty());
         !taken && self.close_full_profile()
     }

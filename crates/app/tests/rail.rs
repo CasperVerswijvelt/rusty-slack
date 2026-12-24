@@ -408,10 +408,10 @@ fn profile_menu_opens_own_profile() {
         v.full_profile.as_ref().is_some_and(|p| p.is_self)
     });
     assert!(find(&rt, "profile-menu").is_none());
-    assert!(find(&rt, "full-profile-dialog").is_some());
+    assert!(find(&rt, "profile-pane").is_some());
     // Not loaded yet: nothing to open.
     press(&mut rt, Key::Escape, Mods::NONE);
-    wait(&mut rt, "the dialog gone", |s| {
+    wait(&mut rt, "the profile gone", |s| {
         s.view_state().full_profile.is_none()
     });
     rt.state.edit_view(|v| v.self_id = None);

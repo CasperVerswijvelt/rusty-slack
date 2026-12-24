@@ -160,13 +160,18 @@ impl State {
         }
     }
 
-    /// A key in composer `id` while its list is open: Up and Down move, Tab and Enter accept,
-    /// Esc closes. True when the key was one of them.
     /// Whether a list is open: it takes Esc.
     pub(super) fn ac_open(&self) -> bool {
         self.ac.values().any(|u| u.ac.is_open())
     }
 
+    /// The thread goes: its reply box is not drawn anymore, so neither is that box's list.
+    pub(super) fn ac_drop_thread(&mut self) {
+        self.ac.retain(|_, u| u.pane != Pane::Thread);
+    }
+
+    /// A key in composer `id` while its list is open: Up and Down move, Tab and Enter accept,
+    /// Esc closes. True when the key was one of them.
     pub(super) fn ac_key(&mut self, id: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(u) = self.ac.get_mut(id).filter(|u| u.ac.is_open()) else {
             return false;

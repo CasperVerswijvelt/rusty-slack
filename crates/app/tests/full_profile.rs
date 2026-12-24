@@ -356,3 +356,75 @@ fn a_profile_takes_the_threads_place_and_the_reply_draft_stays() {
     assert!(rt.state.view_state().thread.is_none());
     assert!(!has_key(&rt, "thread-header"));
 }
+
+/// The reply box's suggestions go with its thread: Esc closes the profile that took the pane,
+/// and the channel behind is not marked read.
+#[test]
+fn suggestions_left_in_a_reply_box_do_not_take_the_profiles_escape() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let root = rt.state.view_state().messages.iter();
+    let root = { root }.rfind(|m| m.author_id.is_some());
+    let root = root.expect("a message").ts.clone();
+    rt.state.send(Command::OpenThread {
+        channel: ANNOUNCEMENTS.into(),
+        ts: root.clone(),
+    });
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    rt.click("thread-composer-input");
+    type_text(&mut rt, "@");
+    wait(&mut rt, "the suggestions", |s| {
+        s.autocomplete_list().is_some()
+    });
+    rt.click(&format!("author-thread-{root}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    assert!(rt.state.autocomplete_list().is_none());
+    let reads = rt.state.sent_reads().len();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+    let marked = |c: &Command| matches!(c, Command::MarkRead { .. });
+    assert!(!rt.state.sent_reads()[reads..].iter().any(marked));
+}
+
+/// With a profile in the pane the details give their focus back to the message box when a member
+/// takes the pane over.
+#[test]
+fn a_member_row_over_an_open_profile_gives_the_focus_back() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let users = members(&mut rt);
+    rt.click(&format!("member-{}", users[0]));
+    loaded(&mut rt);
+    rt.click("composer-input");
+    members(&mut rt);
+    rt.click(&format!("member-{}", users[1]));
+    wait(&mut rt, "the other profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.user_id == users[1]) && s.view_state().details.is_none()
+    });
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+/// In a narrow window the profile covers the channel: the hidden message box takes no text and
+/// no file, Esc closes the profile and the box has the keys and Cmd+O again.
+#[test]
+fn a_profile_covering_the_channel_leaves_the_message_box_alone() {
+    let mut rt = open_from_dm();
+    rt.click("composer-input");
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(has_key(&rt, "thread-main"), "it covers");
+    type_text(&mut rt, "unseen");
+    assert_eq!(rt.state.composer_text(), "");
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    assert!(rt.file_dialog().is_none());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, "seen");
+    assert_eq!(rt.state.composer_text(), "seen");
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    assert!(rt.file_dialog().is_some());
+}

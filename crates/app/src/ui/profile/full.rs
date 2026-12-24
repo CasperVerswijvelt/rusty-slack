@@ -32,9 +32,9 @@ impl State {
     /// Opens the full profile of `user_id` in the right pane, in place of the card, the details
     /// or the thread.
     pub(crate) fn open_full_profile(&mut self, user_id: &str, tx: &mut Tx) {
+        // The details close for it: the focus goes where theirs would have.
+        self.details_closing |= self.view.details.is_some();
         if self.view.full_profile.is_none() {
-            // The details close for it: the focus goes where theirs would have.
-            self.details_closing |= self.view.details.is_some();
             self.list_opened = tx.clock();
         }
         self.pins_open = None;
