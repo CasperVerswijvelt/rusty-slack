@@ -116,6 +116,7 @@ impl State {
         self.load_older_if_needed();
         self.search_view_taken();
         self.threads_page_if_needed();
+        self.files_page_if_needed();
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)

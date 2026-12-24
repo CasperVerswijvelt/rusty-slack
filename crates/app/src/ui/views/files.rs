@@ -1,9 +1,12 @@
 //! The Files view (D17): the newest files visible to you, one row each: a coloured type tile (no
 //! thumbnails), the name, who shared it and where, and the size. A click downloads it; the row says how that goes.
 
-use super::{State, error_line, loading, message_line, not_ready};
+use super::{
+    State, error_line, files_bar::clear_filters, footer_line, loading, message_line, not_ready,
+};
 use crate::ui::{
     clickable::clickable,
+    empty,
     files::{REVEAL_LABEL, card_button},
     icons,
     theme::*,
@@ -15,17 +18,43 @@ use slack_core::{
 use std::borrow::Cow;
 
 /// The view's content and its id: another id fades through.
-pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
     let files = data.files().unwrap_or_default();
+    let bar = &s.view_state().files_bar;
     if files.is_empty() {
         return match not_ready(data) {
             Some(ViewStatus::Error(msg)) => {
                 ("error", error_line("view-error", msg, ViewKind::Files, t))
             }
             Some(_) => ("loading", loading(t)),
-            None => ("empty", message_line("view-empty", "No files yet", t)),
+            // Pages with nothing of this filter yet.
+            None => match &bar.more_error {
+                Some(msg) => (
+                    "more-error",
+                    empty::block("files-empty").child(more_error(msg, t)),
+                ),
+                None if bar.has_more => ("loading", loading(t)),
+                None if bar.active => (
+                    "no-match",
+                    empty::block("view-empty")
+                        .gap(SEARCH_HEADER_GAP)
+                        .child(empty::line(
+                            "No files match",
+                            TextStyle::new(BODY_FONT, 400.0),
+                            t.text_tertiary,
+                        ))
+                        .child(clear_filters("files-empty-clear", t)),
+                ),
+                None => ("empty", message_line("view-empty", "No files yet", t)),
+            },
         };
     }
+    let footer = match &bar.more_error {
+        Some(msg) => Some(more_error(msg, t).py(SEARCH_RETRY_PAD_Y)),
+        None => bar
+            .loading_more
+            .then(|| footer_line("files-loading-more".into(), "Loading more", t)),
+    };
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -51,8 +80,46 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
                 Some(f) => file_row(s, f, &t),
                 None => el(),
             },
+        )
+        .on_visible_rows(|s: &mut State, range| {
+            s.files_ui.seen_end = range.end;
+            s.files_page_if_needed();
+            false
+        });
+    let list = super::list_scroll("view-list").child(rows).children(footer);
+    // The fade re-keys its content: the scroller keeps its own key inside it.
+    ("list", col().w_full().grow(1.0).min_h(0.0).child(list))
+}
+
+/// The next page failed: what Slack said and Retry.
+fn more_error(msg: &str, t: &Theme) -> El {
+    let retry = row()
+        .key("files-retry")
+        .role("button")
+        .label("Retry")
+        .px(SEARCH_RETRY_PAD_X)
+        .py(SEARCH_RETRY_PAD_Y)
+        .radius(SEARCH_RETRY_RADIUS)
+        .border(SEARCH_RETRY_BORDER, t.border_strong)
+        .child(
+            text("Retry")
+                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .color(t.text_strong),
         );
-    ("list", super::list_scroll("view-list").child(rows))
+    let load = |s: &mut State| s.command(Command::Files(FilesCommand::LoadMore));
+    row()
+        .key("files-more-error")
+        .w_full()
+        .flex_wrap()
+        .center()
+        .gap(SEARCH_HEADER_GAP)
+        .px(GUTTER)
+        .child(empty::line(
+            msg,
+            TextStyle::new(SECONDARY_FONT, 400.0),
+            t.text_tertiary,
+        ))
+        .child(clickable(retry, t.hover_pane, Some(load)).press_on_return())
 }
 
 /// "sharer · #channel · date", leaving out what is not known.

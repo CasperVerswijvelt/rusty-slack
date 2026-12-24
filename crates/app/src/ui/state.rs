@@ -161,6 +161,8 @@ pub struct WsUi {
     pub(super) view_ui: views::ViewUi,
     /// The same for the side list (DMs, Activity; D21).
     pub(super) side_ui: views::ViewUi,
+    /// The Files view's filters, search field and picker.
+    pub(super) files_ui: views::FilesUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
@@ -288,6 +290,7 @@ impl WsUi {
             day_jump: day_jump::DayJump::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
+            files_ui: Default::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
             drop_hover: None,

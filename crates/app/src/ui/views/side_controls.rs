@@ -13,8 +13,8 @@ use super::super::{
 };
 use super::side_hold::{self, SIDE_MENU};
 use rune::{
-    Color, El, Key, KeyEvent, Mods, TextStyle, Tx, col, edit_access_opt, icon, row, text,
-    text_input,
+    Color, El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, Tx, col, edit_access_opt, icon,
+    row, text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{ActivityKind, Command, SideChoice, ViewData, ViewKind};
@@ -121,6 +121,20 @@ pub(super) fn find_field(s: &State, t: &Theme) -> El {
             false
         })
         .on_submit(|s: &mut State, _: &mut Tx| s.open_first_dm());
+    let clear = (!s.dm_query.text.is_empty()).then_some(|s: &mut State| s.clear_dm_query());
+    col()
+        .w_full()
+        .pb(z(6.0))
+        .child(field_box(field, "dm-find-clear", clear, t))
+}
+
+/// The frame of a list's search field: the magnifier, `field` and, with `clear`, its x.
+pub(super) fn field_box<M>(
+    field: El,
+    clear_key: &'static str,
+    clear: Option<impl IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
     let mut out = row()
         .w_full()
         .h(z(30.0))
@@ -133,26 +147,19 @@ pub(super) fn find_field(s: &State, t: &Theme) -> El {
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .child(icon(&icons::SEARCH, z(14.0)).color(t.text_tertiary))
         .child(field);
-    if !s.dm_query.text.is_empty() {
-        let clear = row()
-            .key("dm-find-clear")
+    if let Some(action) = clear {
+        let x = row()
+            .key(clear_key)
             .role("button")
             .label("Clear search")
             .size(z(20.0), z(20.0))
             .radius(SIDEBAR_ROW_RADIUS)
             .center()
             .child(icon(&icons::CLOSE_16, z(12.0)).color(t.text_secondary));
-        out = out.child(
-            clickable(
-                clear,
-                t.hover_pane,
-                Some(|s: &mut State| s.clear_dm_query()),
-            )
-            // The field keeps the focus.
-            .focusable(false),
-        );
+        // The field keeps the focus.
+        out = out.child(clickable(x, t.hover_pane, Some(action)).focusable(false));
     }
-    col().w_full().pb(z(6.0)).child(out)
+    out
 }
 
 /// The reason a filtered list is empty and the button that clears that filter, then `more`.

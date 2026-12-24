@@ -353,6 +353,7 @@ impl State {
             || self.app_picker.open.is_some()
             || self.picker.is_some()
             || self.search.controls.is_open()
+            || self.files_picker_open()
             || self.modal_open()
     }
 
@@ -362,7 +363,8 @@ impl State {
             && !(self.rail_menu.is_some()
                 || self.recent_open
                 || self.day_calendar_open()
-                || self.search.controls.is_open())
+                || self.search.controls.is_open()
+                || self.files_picker_open())
     }
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
@@ -394,7 +396,7 @@ impl State {
             self.recent_open,
             self.day_calendar_open(),
             self.view.dialog.is_some(),
-            self.search.controls.is_open(),
+            self.search.controls.is_open() || self.files_picker_open(),
             self.shortcut_list.is_some(),
             self.details_confirm.is_some(),
         ];
