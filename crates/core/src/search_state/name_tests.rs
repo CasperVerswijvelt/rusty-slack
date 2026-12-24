@@ -40,7 +40,7 @@ fn model(dms: &[u32], loaded: &[UserRecord], cached: &[UserRecord]) -> Model {
     for u in loaded {
         m.users.insert(u.id.clone(), u.clone());
     }
-    m.channels.known = Some((0, cached.to_vec()));
+    m.set_known(0, cached.to_vec());
     m
 }
 
@@ -264,4 +264,59 @@ fn a_submitted_query_starts_with_no_pins() {
         let got = sent(begin(&mut m, &q, SearchTab::Messages, 1));
         assert!(got.starts_with("from:<@U3> "), "{q}: {got}");
     }
+}
+
+#[test]
+fn the_completion_of_a_shared_name_outlives_a_pin() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], &[sam], &[]);
+    let q = "x from:@Sam";
+    assert_eq!(
+        sent(begin(&mut m, q, SearchTab::Messages, 1)),
+        "from:<@U9> x"
+    );
+    let other = person("U3", "sam.t", "Sam", "Sam Three");
+    m.users.insert(other.id.clone(), other);
+    let form = m.display.names;
+    let write = |id| m.users.search_name(id, form).expect("loaded");
+    assert_eq!(write("U9"), "U9");
+    // The draft holds what the completion writes for U3, then a chip changes it.
+    let draft = format!("x from:@{} has:link", write("U3"));
+    assert_eq!(
+        sent(refine::begin(&mut m, &draft, SearchSort::Relevant)),
+        "from:<@U3> has:link x"
+    );
+}
+
+#[test]
+fn a_cached_person_shares_a_name_too() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let cached = [sam.clone(), person("U3", "sam.t", "Sam", "Sam Three")];
+    let m = model(&[], std::slice::from_ref(&sam), &cached);
+    assert_eq!(
+        m.users.search_name("U9", m.display.names).as_deref(),
+        Some("U9")
+    );
+}
+
+#[test]
+fn submitting_after_a_failed_page_starts_with_no_pins() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], &[sam], &[]);
+    let q = "x from:@Sam";
+    submit(&mut m, q, SearchTab::Messages, 1);
+    let other = person("U3", "sam.t", "Sam", "Sam Three");
+    m.users.insert(other.id.clone(), other);
+    let fail = |m: &mut Model| {
+        let state = &mut m.search.as_mut().unwrap().messages.state;
+        state.status = SearchStatus::Error("no".into());
+    };
+    fail(&mut m);
+    // The Retry button keeps the person.
+    assert_eq!(sent(press(&mut m, SearchTab::Messages)), "from:<@U9> x");
+    fail(&mut m);
+    assert_eq!(
+        sent(submit(&mut m, q, SearchTab::Messages, 1)),
+        "from:<@U3> x"
+    );
 }

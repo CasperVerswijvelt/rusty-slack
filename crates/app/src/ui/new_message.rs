@@ -103,7 +103,8 @@ pub(super) fn replaces_pane(cmd: &Command) -> bool {
         cmd,
         Command::OpenChannel(_)
             | Command::OpenView(_)
-            | Command::Search { .. }
+            // Later pages load by themselves, also while the pane covers the results.
+            | Command::Search { page: 1, .. }
             | Command::JumpToMessage { .. }
             | Command::OpenLinked { .. }
             | Command::OpenThreadFromView { .. }
@@ -628,4 +629,22 @@ fn person_row(s: &State, p: &PersonRow, selected: bool, t: &Theme) -> El {
         Some(move |s: &mut State| s.add_chip(&person)),
     )
     .focusable(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_core::SearchTab;
+
+    /// A later page arrives by itself while the pane covers the results.
+    #[test]
+    fn only_a_first_search_page_replaces_the_pane() {
+        let search = |page| Command::Search {
+            query: "x".into(),
+            tab: SearchTab::Messages,
+            page,
+        };
+        assert!(replaces_pane(&search(1)));
+        assert!(!replaces_pane(&search(2)));
+    }
 }

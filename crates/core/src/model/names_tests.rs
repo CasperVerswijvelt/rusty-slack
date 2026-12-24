@@ -267,8 +267,8 @@ fn pair(a: &str, b: &str) -> (String, String) {
     (a.into(), b.into())
 }
 
-/// Two accounts with the same handle and names (another organisation), or with no handle: the
-/// one no name means is written as their id.
+/// Two accounts with the same handle and names (another organisation), or with no handle:
+/// each is written as their id, also the one the name means.
 #[test]
 fn a_person_no_name_means_is_written_as_their_id() {
     let mut m = dms(
@@ -279,7 +279,7 @@ fn a_person_no_name_means_is_written_as_their_id() {
             ("U6", "", "Ann"),
         ],
     );
-    assert_eq!(prefill_sent(&mut m, "D4"), pair("in:@Ann", "in:<@U4>"));
+    assert_eq!(prefill_sent(&mut m, "D4"), pair("in:@U4", "in:<@U4>"));
     assert_eq!(prefill_sent(&mut m, "D5"), pair("in:@U5", "in:<@U5>"));
     assert_eq!(prefill_sent(&mut m, "D6"), pair("in:@U6", "in:<@U6>"));
     let send = |q| crate::search_state::api_query(&m, q);

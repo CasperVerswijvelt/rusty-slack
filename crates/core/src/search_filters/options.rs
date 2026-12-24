@@ -6,7 +6,7 @@ use super::{FilterEdit, FilterKind, Known};
 use crate::channels::match_people;
 use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
 use crate::media::MediaKey;
-use crate::model::Model;
+use crate::model::{Model, Owners, search_write};
 use crate::search_ui::{prefill_of, quoted};
 use crate::sync::ViewState;
 use crate::view::initial;
@@ -75,32 +75,9 @@ struct Identity {
     names: Vec<String>,
 }
 
-/// The ids carrying each name (lower case), among the cached and loaded users.
-type Owners<'a> = HashMap<String, HashSet<&'a str>>;
-
-fn owners<'a>(all: &HashMap<&'a str, &'a UserRecord>) -> Owners<'a> {
-    let mut out: Owners = HashMap::new();
-    for (&id, u) in all {
-        for n in [&u.name, &u.display_name, &u.real_name] {
-            if !n.is_empty() {
-                out.entry(n.to_ascii_lowercase()).or_default().insert(id);
-            }
-        }
-    }
-    out
-}
-
 fn identity(u: &UserRecord, known: &Known, owners: &Owners) -> Identity {
     let means = |n: &str| !n.is_empty() && known.id(n).as_deref() == Some(u.id.as_str());
-    let shown = known.form.of(u);
-    let shared = owners
-        .get(&shown.to_ascii_lowercase())
-        .is_some_and(|ids| ids.iter().any(|&id| id != u.id));
-    let write = if !shared && means(shown) {
-        shown
-    } else {
-        &u.id
-    };
+    let write = search_write(u, known.form, &[owners], means);
     let names = [&u.name, &u.display_name, &u.real_name]
         .into_iter()
         .map(String::as_str)
@@ -126,7 +103,7 @@ pub(crate) fn answer_people(m: &mut Model, text: String) {
         known.cached.iter().map(|u| (u.id.as_str(), u)).collect();
     // Loaded users are the newest.
     all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
-    let owners = owners(&all);
+    let owners = Owners::of(all.values().copied());
     let needle = text.trim().to_lowercase();
     let self_user = known.me.and_then(|id| all.get(id).copied());
     let others: Vec<UserRecord> = if needle.is_empty() {

@@ -429,7 +429,7 @@ pub(crate) fn load_known<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         users_gen
     };
     let users = ctx.store.lock().unwrap().known_users().unwrap_or_default();
-    ctx.model.lock().unwrap().channels.known = Some((users_gen, users));
+    ctx.model.lock().unwrap().set_known(users_gen, users);
 }
 
 /// The people matching `query` among the cached and loaded users (D13).
