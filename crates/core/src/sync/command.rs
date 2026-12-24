@@ -184,9 +184,15 @@ pub enum Command {
         query: String,
         sort: crate::SearchSort,
     },
+    /// Shows `tab` of the open search, or retries its failed first page. Unlike
+    /// [`Command::Search`] the query is not remembered.
+    SearchTab {
+        tab: crate::SearchTab,
+    },
     /// The Channels tab of the open search lists only the channels you are in, or all.
     SearchOnlyMine(bool),
-    /// The From picker's people for `text` in [`crate::SearchView::people_options`].
+    /// The From picker's people for `text`, and the In picker's direct message people, in
+    /// [`crate::SearchView::people_options`].
     SearchPeopleOptions {
         text: String,
     },

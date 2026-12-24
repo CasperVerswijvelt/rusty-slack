@@ -85,6 +85,8 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
             // `in:@name` is a DM target and keeps its sigil.
             let in_name = match after('@') {
                 Some(user) => format!("@{user}"),
+                // You, as `from:me`; `in:#me` stays a channel.
+                None if value.eq_ignore_ascii_case("me") => format!("@{value}"),
                 None => name('#'),
             };
             let filter = match key.as_str() {

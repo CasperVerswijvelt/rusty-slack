@@ -1,6 +1,6 @@
 //! The search results page, in place of the message pane: a header, four tabs with counts
 //! (Messages, Files, Channels, People), the filters (`search_controls.rs`) and the shown tab's rows. What each tab holds, its page and
-//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search`. The title
+//! its error are `slack_core::SearchView`; this draws them and sends `Command::Search` or `SearchTab`. The title
 //! field is `search.rs`.
 
 use super::{
@@ -61,13 +61,8 @@ impl State {
         if v.tab == tab {
             return;
         }
-        let query = v.query.clone();
         self.search.paging.at_end = false;
-        self.command(Command::Search {
-            query,
-            tab,
-            page: 1,
-        });
+        self.command(Command::SearchTab { tab });
     }
 
     /// Asks for page `page + 1` of the shown tab: the next page, or the retry of a failed one.
@@ -75,7 +70,11 @@ impl State {
         if let Some(v) = &self.view.search {
             let (query, tab, page) = (v.query.clone(), v.tab, v.current().page + 1);
             self.search.paging.asked[index(tab)] = Some(page);
-            self.command(Command::Search { query, tab, page });
+            // A first page is a retry, which must not be remembered.
+            self.command(match page {
+                1 => Command::SearchTab { tab },
+                _ => Command::Search { query, tab, page },
+            });
         }
     }
 
@@ -207,7 +206,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
     if v.query.is_empty() {
         return (
             "blank".into(),
-            empty::message("search-blank", "Type a word or pick a filter to search.", t),
+            empty::message("search-blank", v.tab.blank_text(), t),
         );
     }
     let loaded = match v.tab {

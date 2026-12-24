@@ -3,11 +3,12 @@
 //! `options.rs`.
 
 use crate::display::NameForm;
-use crate::model::Users;
+use crate::model::{Model, Users};
 use crate::search::{DateRange, Filter, parse_at};
 use crate::search_tabs::SearchTab;
 use chrono::{Datelike, Days, NaiveDate};
-use slack_store::ConversationRecord;
+use slack_store::{ConversationRecord, UserRecord};
+use std::collections::HashMap;
 
 mod edit;
 mod options;
@@ -16,7 +17,7 @@ mod tests;
 
 pub use edit::set_filter;
 pub(crate) use options::answer_people;
-pub use options::{PeopleOptions, PickOption};
+pub use options::{DmPerson, PeopleOptions, PickOption};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterKind {
@@ -105,20 +106,31 @@ impl DateChoice {
             DateChoice::After(d) => Some(Filter::After(d)),
         }
     }
+
+    /// The latest day the calendar offers for this choice: nothing is after today.
+    pub fn latest_day(self, today: NaiveDate) -> NaiveDate {
+        match self {
+            DateChoice::After(_) => today.pred_opt().unwrap_or(today),
+            _ => today,
+        }
+    }
 }
 
-/// What a chip change does to the query text.
+/// What a chip change does to the query text. It says the result wanted, not a toggle: the
+/// text it applies to may be a draft that differs from the query the controls show. `names`
+/// are every way the query may name one person or place, as the parser reads it (any case).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilterEdit {
-    /// The positive tokens of the kind become this one, at the place of the first.
-    Pick(FilterKind, String),
-    /// Drops one of two or more typed values, by its token.
-    Remove(FilterKind, String),
+    /// The positive tokens of the kind become this one, at the place of the first; a negation
+    /// of one of the `names` goes too.
+    Pick(FilterKind, String, Vec<String>),
+    /// Drops the positive tokens naming one of these.
+    Remove(FilterKind, Vec<String>),
     /// Drops every token of the kind, negated ones too.
     Clear(FilterKind),
     ClearAll,
     Date(DateChoice),
-    ToggleHas(HasKind),
+    SetHas(HasKind, bool),
 }
 
 /// A line of the Has or Date menu.
@@ -140,33 +152,93 @@ pub struct FilterChip {
     pub choices: Vec<FilterChoice>,
 }
 
-/// What names the people of a query.
+/// What names the people of a query. The one resolver: the query sent to Slack, the chips
+/// and the pickers' checked rows all read it.
 pub(crate) struct Known<'a> {
     pub users: &'a Users,
     pub convs: &'a [ConversationRecord],
     pub form: NameForm,
     pub me: Option<&'a str>,
+    /// The cached users not necessarily loaded; empty until a picker read them.
+    pub cached: &'a [UserRecord],
+    /// Lower case name to the id it meant first in the open search.
+    pub pins: Option<&'a HashMap<String, String>>,
 }
 
-impl Known<'_> {
-    /// The user `value` means, as the query sent to Slack resolves it.
-    fn id(&self, value: &str) -> Option<String> {
-        self.users.find_by_name(value).or_else(|| {
-            let known = self.users.contains_key(value)
+impl<'a> Known<'a> {
+    pub fn of(m: &'a Model) -> Known<'a> {
+        Known {
+            users: &m.users,
+            convs: &m.convs,
+            form: m.display.names,
+            me: m.self_id.as_deref(),
+            cached: m.channels.known.as_ref().map_or(&[][..], |k| &k.1[..]),
+            pins: m.search.as_ref().map(|s| s.pins()),
+        }
+    }
+
+    /// The user `value` (without `@`) means: what it meant before in this search, else a
+    /// loaded user by name or id, else the one cached user by that name, else you for "me".
+    pub fn id(&self, value: &str) -> Option<String> {
+        self.pins
+            .and_then(|p| p.get(&value.to_ascii_lowercase()).cloned())
+            .or_else(|| self.users.find_by_name(value))
+            .or_else(|| self.by_id(value))
+            .or_else(|| self.cached_named(value))
+            .or_else(|| {
+                let me = value.eq_ignore_ascii_case("me");
+                self.me.filter(|_| me).map(Into::into)
+            })
+    }
+
+    /// `text` when it has the form of a Slack user id and is that of a known user or of a
+    /// direct message's person, loaded or not.
+    fn by_id(&self, text: &str) -> Option<String> {
+        let form = text.len() > 1
+            && text.starts_with(['U', 'W'])
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+        let known = || {
+            self.users.contains_key(text)
+                || self.cached.iter().any(|u| u.id == text)
                 || self
                     .convs
                     .iter()
-                    .any(|c| c.dm_peer.as_deref() == Some(value));
-            known.then(|| value.to_string())
+                    .any(|c| c.dm_peer.as_deref() == Some(text))
+        };
+        (form && known()).then(|| text.to_string())
+    }
+
+    /// The only cached user with that handle, else with that display or real name.
+    fn cached_named(&self, name: &str) -> Option<String> {
+        let only = |named: &dyn Fn(&UserRecord) -> bool| {
+            let mut found = self.cached.iter().filter(|u| named(u));
+            let first = found.next()?;
+            found.next().is_none().then(|| first.id.clone())
+        };
+        only(&|u| u.name.eq_ignore_ascii_case(name)).or_else(|| {
+            only(&|u| {
+                u.display_name.eq_ignore_ascii_case(name) || u.real_name.eq_ignore_ascii_case(name)
+            })
         })
+    }
+
+    pub fn user(&self, id: &str) -> Option<&'a UserRecord> {
+        self.users
+            .get(id)
+            .or_else(|| self.cached.iter().find(|u| u.id == id))
     }
 
     /// The shown name for a typed `value`; itself when it names nobody known.
     fn person(&self, value: &str) -> String {
-        let user = self.id(value).and_then(|id| self.users.get(&id));
-        match user {
+        let id = self.id(value);
+        let me = value.eq_ignore_ascii_case("me");
+        if me && id.as_deref() == self.me {
+            return "Me".into();
+        }
+        match id.and_then(|id| self.user(&id)) {
             Some(u) => self.form.of(u).to_string(),
-            None if value.eq_ignore_ascii_case("me") => "Me".into(),
             None => value.to_string(),
         }
     }
@@ -189,6 +261,8 @@ pub(crate) fn chips(
     };
     match tab {
         SearchTab::People => return Vec::new(),
+        // Without a word there is no list to narrow.
+        SearchTab::Channels if query.trim().is_empty() => return Vec::new(),
         SearchTab::Channels => {
             return vec![FilterChip {
                 kind: FilterKind::OnlyMine,
@@ -252,7 +326,7 @@ pub(crate) fn chips(
     let has_choices = HasKind::ALL.map(|(kind, label)| FilterChoice {
         label,
         checked: filters.contains(&kind.filter()),
-        edit: FilterEdit::ToggleHas(kind),
+        edit: FilterEdit::SetHas(kind, !filters.contains(&kind.filter())),
     });
     let mut out = vec![
         chip(FilterKind::From, "From", joined(from, not_from), Vec::new()),
@@ -294,6 +368,14 @@ fn date_label(dates: &[&Filter], today: NaiveDate) -> Option<String> {
     if let [Filter::After(a), Filter::Before(b)] | [Filter::Before(b), Filter::After(a)] = dates
         && let (Some(first), Some(last)) = (a.succ_opt(), b.pred_opt())
     {
+        // No day in between: the two bounds as they are.
+        if first > last {
+            return Some(format!(
+                "After {}, before {}",
+                day(*a, today),
+                day(*b, today)
+            ));
+        }
         return Some(if first == last {
             day(first, today)
         } else {

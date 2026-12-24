@@ -288,6 +288,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 return recording::refuse_queued(&mut rx, &ctx.shared);
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
+            Command::SearchTab { tab } => search_state::show_tab(&ctx, tab),
             Command::RefineSearch { query, sort } => search_state::refine(&ctx, query, sort),
             Command::SearchOnlyMine(on) => search_state::only_mine(&ctx, on),
             Command::SearchPeopleOptions { text } => search_state::people_options(&ctx, text),

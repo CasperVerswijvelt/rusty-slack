@@ -11,13 +11,14 @@
 use crate::channels::{BrowserRow, Channels, PersonRow};
 use crate::files::{Entry, FileItem};
 use crate::model::Model;
-use crate::search_filters::PeopleOptions;
+use crate::search::Filter;
+use crate::search_filters::{Known, PeopleOptions};
 use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
 use slack_api::{SearchMatch, SearchSort};
 use slack_store::{FileRecord, UserRecord};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 mod refine;
@@ -139,6 +140,9 @@ pub(crate) struct SearchState {
     only_mine: bool,
     /// The last [`crate::Command::SearchPeopleOptions`].
     people_options: Option<PeopleOptions>,
+    /// The id each name of a `from:` or `in:@` (lower case) meant first, so users loaded later
+    /// never make it another person.
+    pins: HashMap<String, String>,
     messages: Tab<SearchMatch, SearchRow>,
     files: Tab<Entry, FileItem>,
     /// Rows come from the channel list and the sidebar's channels, so this holds no results;
@@ -203,6 +207,7 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
 
 /// Marks page `page` of `tab` as loading.
 fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
+    pin_names(m);
     let s = m.search.as_mut()?;
     // All cleared: nothing is asked.
     if s.query.is_empty() {
@@ -255,26 +260,54 @@ fn remember<S>(ctx: &Ctx<S>, query: &str) {
     ctx.model.lock().unwrap().searches = list;
 }
 
-/// The query for Slack: `from:@name` and `in:@name` become user ids when a known user has
-/// that handle, display name or real name, or `name` is a known user's id.
+/// The query for Slack: `from:@name` and `in:@name` become user ids as [`Known::id`] reads them.
 pub(crate) fn api_query(m: &Model, query: &str) -> String {
     let q = crate::search::parse(query);
-    crate::search::api_query(&q, &|name| {
-        m.users.find_by_name(name).or_else(|| known_id(m, name))
-    })
+    let known = Known::of(m);
+    crate::search::api_query(&q, &|name| known.id(name))
 }
 
-/// `text` when it has the form of a Slack user id and is that of a loaded user or of a direct
-/// message's person, loaded or not.
-fn known_id(m: &Model, text: &str) -> Option<String> {
-    let form = text.len() > 1
-        && text.starts_with(['U', 'W'])
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
-    let known =
-        || m.users.contains_key(text) || m.convs.iter().any(|c| c.dm_peer.as_deref() == Some(text));
-    (form && known()).then(|| text.to_string())
+/// Pins the names of the open search to the ids they mean now, loading a person only the
+/// cache has so the chip and the rows can name them.
+fn pin_names(m: &mut Model) {
+    let Some(s) = m.search.as_ref() else { return };
+    let filters = crate::search::parse(&s.query).filters;
+    let found: Vec<(String, String, Option<UserRecord>)> = {
+        let known = Known::of(m);
+        let names = filters.iter().filter_map(|f| match f {
+            Filter::From { name, .. } => Some(name.as_str()),
+            Filter::In { name, .. } => name.strip_prefix('@'),
+            _ => None,
+        });
+        names
+            .filter_map(|n| {
+                let id = known.id(n)?;
+                let user = known.user(&id).filter(|_| !m.users.contains_key(&id));
+                Some((n.to_ascii_lowercase(), id, user.cloned()))
+            })
+            .collect()
+    };
+    for (name, id, user) in found {
+        if let Some(u) = user {
+            m.users.insert(u.id.clone(), u);
+        }
+        if let Some(s) = m.search.as_mut() {
+            s.pins.entry(name).or_insert(id);
+        }
+    }
+}
+
+/// [`crate::Command::SearchTab`]: the open search's `tab` from its first page. It was run or
+/// refined already, so it is not remembered again.
+pub(crate) fn show_tab<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, tab: SearchTab) {
+    let load = {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(query) = m.search.as_ref().map(|s| s.query.clone()) else {
+            return;
+        };
+        begin(&mut m, &query, tab, 1)
+    };
+    run(ctx, load);
 }
 
 /// [`crate::Command::Search`]: publishes the loading state, then the answer of the tab's newest
@@ -485,6 +518,7 @@ impl SearchState {
             sort: SearchSort::default(),
             only_mine: false,
             people_options: None,
+            pins: HashMap::new(),
             messages: Tab::default(),
             files: Tab::default(),
             channels: Tab::default(),
@@ -497,6 +531,7 @@ impl SearchState {
         SearchState {
             sort: old.map(|s| s.sort).unwrap_or_default(),
             only_mine: old.is_some_and(|s| s.only_mine),
+            pins: old.map(|s| s.pins.clone()).unwrap_or_default(),
             ..SearchState::new(query, tab)
         }
     }
@@ -504,6 +539,10 @@ impl SearchState {
     /// As typed.
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    pub fn pins(&self) -> &HashMap<String, String> {
+        &self.pins
     }
 
     pub fn set_people_options(&mut self, options: PeopleOptions) {
@@ -562,5 +601,7 @@ impl SearchState {
     }
 }
 
+#[cfg(test)]
+mod name_tests;
 #[cfg(test)]
 mod tests;

@@ -136,6 +136,8 @@ impl SearchState {
             convs: p.convs,
             form: p.names.form(),
             me: p.me,
+            cached: p.channels.known.as_ref().map_or(&[][..], |k| &k.1[..]),
+            pins: Some(&self.pins),
         };
         let today = crate::day_chip::today_in(p.tz);
         SearchView {

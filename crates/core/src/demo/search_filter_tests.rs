@@ -21,7 +21,7 @@ fn demo_answers_every_chip_filter() {
         HasKind::Pin,
         HasKind::Thread,
     ]
-    .map(FilterEdit::ToggleHas);
+    .map(|k| FilterEdit::SetHas(k, true));
     let dates = [
         DateChoice::Today,
         DateChoice::Yesterday,

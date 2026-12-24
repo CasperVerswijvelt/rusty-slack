@@ -105,14 +105,21 @@ fn picking_a_person_updates_the_field_and_searches() {
 fn the_place_picker_takes_arrows_and_enter() {
     let mut rt = search_for("the");
     click(&mut rt, "search-chip-in-open");
-    let first = options(&rt)[..2].to_vec();
-    assert_eq!(first.len(), 2);
+    let second = options(&rt)[1].clone();
     press(&mut rt, Key::Down, Mods::NONE);
     press(&mut rt, Key::Enter, Mods::NONE);
     let q = refined_to(&mut rt);
     assert!(q.starts_with("the in:"), "{q}");
     // The second row was picked: it is the checked one now.
     click(&mut rt, "search-chip-in-open");
+    wait(&mut rt, "the checked row", |s| {
+        let v = s.view_state();
+        v.place_options("")
+            .iter()
+            .any(|o| o.checked && second == format!("search-opt-{}", o.id))
+    });
+    let checked = rt.state.view_state().place_options("");
+    assert_eq!(checked.iter().filter(|o| o.checked).count(), 1);
     type_text(&mut rt, "zzzqqq");
     settle(&mut rt);
     assert!(options(&rt).is_empty());
@@ -339,4 +346,55 @@ fn only_my_channels_toggles_and_clears() {
             .is_some_and(|v| v.tab == SearchTab::People)
     });
     assert!(!has_key(&rt, "search-controls"));
+}
+
+#[test]
+fn a_refined_query_is_not_remembered_by_another_tab() {
+    let mut rt = search_for("the");
+    click(&mut rt, "search-chip-date-open");
+    click(&mut rt, "search-date-today");
+    let refined = refined_to(&mut rt);
+    click(&mut rt, "search-tab-Files");
+    wait(&mut rt, "files", |s| {
+        done(s)
+            && s.view_state()
+                .search
+                .as_ref()
+                .is_some_and(|v| v.tab == SearchTab::Files)
+    });
+    let recents = &rt.state.view_state().searches;
+    assert!(recents.iter().any(|q| q == "the"), "{recents:?}");
+    assert!(!recents.contains(&refined), "{recents:?}");
+}
+
+#[test]
+fn after_offers_no_today() {
+    let mut rt = search_for("the");
+    click(&mut rt, "search-chip-date-open");
+    click(&mut rt, "search-date-after");
+    let today = today_in(chrono_tz::Tz::UTC);
+    let yesterday = today.pred_opt().unwrap();
+    let cell = format!("search-calendar-day-{yesterday}");
+    assert_eq!(focused_key(&rt).as_deref(), Some(cell.as_str()));
+    // Today does nothing.
+    rt.click(&format!("search-calendar-day-{today}"));
+    rt.frame(1.0 / 60.0);
+    settle(&mut rt);
+    assert!(has_key(&rt, "search-calendar-surface"));
+    assert!(refined(&rt).is_empty());
+}
+
+#[test]
+fn a_cleared_people_tab_asks_for_a_name() {
+    let mut rt = search_for("from:me");
+    click(&mut rt, "search-clear");
+    refined_to(&mut rt);
+    click(&mut rt, "search-tab-People");
+    wait(&mut rt, "people", |s| {
+        s.view_state()
+            .search
+            .as_ref()
+            .is_some_and(|v| v.tab == SearchTab::People)
+    });
+    assert!(has_text(&rt, "Type a name to search."));
 }

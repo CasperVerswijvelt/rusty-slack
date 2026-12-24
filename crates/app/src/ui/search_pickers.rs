@@ -33,6 +33,8 @@ pub(super) enum Open {
     Calendar {
         title: &'static str,
         choice: DayChoice,
+        /// The latest day offered.
+        last: NaiveDate,
         days: DatePickerState,
     },
 }
@@ -46,11 +48,10 @@ impl State {
             field: Box::default(),
             sel: 0,
         });
-        if kind == FilterKind::From {
-            self.command(Command::SearchPeopleOptions {
-                text: String::new(),
-            });
-        }
+        // The In picker reads its direct message people from the same answer.
+        self.command(Command::SearchPeopleOptions {
+            text: String::new(),
+        });
         tx.focus(FIELD_KEY, true);
     }
 
@@ -61,13 +62,16 @@ impl State {
         choice: DayChoice,
         tx: &mut Tx,
     ) {
-        let today = day_jump::value(today_in(self.tz));
+        let today = today_in(self.tz);
+        let last = choice(today).latest_day(today);
+        let focus = day_jump::value(last);
         self.search.controls.open = Some(Open::Calendar {
             title: title.trim_end_matches('.'),
             choice,
-            days: DatePickerState::with_focus(None, today),
+            last,
+            days: DatePickerState::with_focus(None, focus),
         });
-        tx.focus(day_jump::cell_key(CALENDAR_KEY, today), true);
+        tx.focus(day_jump::cell_key(CALENDAR_KEY, focus), true);
     }
 
     /// What the open picker lists. `typed`: only what answers the text in its box, which Enter
@@ -151,8 +155,10 @@ pub(super) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
     s.view_state().search.as_ref()?;
     let (surface, anchor) = match s.search.controls.open.as_ref()? {
         Open::Pick { kind, field, sel } => (pick(s, *kind, field, *sel, t), chip_key(*kind)),
-        Open::Calendar { title, days, .. } => (
-            calendar(s, title, days, t, dark),
+        Open::Calendar {
+            title, last, days, ..
+        } => (
+            calendar(s, title, *last, days, t, dark),
             chip_key(FilterKind::Date),
         ),
     };
@@ -166,7 +172,14 @@ pub(super) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
     ))
 }
 
-fn calendar(s: &State, title: &str, days: &DatePickerState, t: &Theme, dark: bool) -> El {
+fn calendar(
+    s: &State,
+    title: &str,
+    last: NaiveDate,
+    days: &DatePickerState,
+    t: &Theme,
+    dark: bool,
+) -> El {
     let today = day_jump::value(today_in(s.tz));
     let label = format!("{title} date");
     let picker = DatePicker::new(days)
@@ -174,7 +187,7 @@ fn calendar(s: &State, title: &str, days: &DatePickerState, t: &Theme, dark: boo
         .key(CALENDAR_KEY)
         .label(label.clone())
         .today(today)
-        .max(today)
+        .max(day_jump::value(last))
         .on_edit(|s: &mut State| {
             let c = &mut s.search.controls;
             match &mut c.open {

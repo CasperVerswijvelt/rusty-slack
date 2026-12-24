@@ -98,7 +98,7 @@ async fn modifiers_are_stripped_for_channels_and_people() {
     for tab in SearchTab::ALL {
         r.search(q, tab, 1).await;
     }
-    let full = "from:@me in:#general after:2024-01-01 plan -draft|1";
+    let full = "from:<@U0> in:#general after:2024-01-01 plan -draft|1";
     assert_eq!(
         r.s.take(),
         [

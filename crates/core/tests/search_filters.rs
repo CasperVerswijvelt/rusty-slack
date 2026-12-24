@@ -68,7 +68,8 @@ async fn picking_a_cached_person_sends_their_id() {
     // Checked now, and picking it again clears.
     let again = people(&r, "zo").await;
     assert!(again[0].checked);
-    assert_eq!(again[0].edit, FilterEdit::Clear(FilterKind::From));
+    let cleared = set_filter(&query, again[0].edit.clone(), Default::default());
+    assert_eq!(cleared, "lunch");
 }
 
 #[tokio::test(start_paused = true)]
@@ -79,7 +80,8 @@ async fn picking_one_of_two_same_names_sends_the_right_id() {
         r.search("lunch", SearchTab::Messages, 1).await;
         let found = people(&r, "alex").await;
         let option = found.iter().find(|o| o.id == id).unwrap();
-        let (_, calls) = pick(&r, "lunch", option).await;
+        let (query, calls) = pick(&r, "lunch", option).await;
+        assert_eq!(query, format!("lunch from:@{id}"));
         assert_eq!(calls, [format!("messages from:<@{id}> lunch|1")]);
         let found = people(&r, "alex").await;
         let checked: Vec<_> = found.iter().filter(|o| o.checked).map(|o| &o.id).collect();
@@ -128,10 +130,12 @@ async fn place_options_check_the_typed_channel() {
             ("plan-secret".to_string(), "", true, false),
         ]
     );
-    assert_eq!(found[0].edit, FilterEdit::Clear(FilterKind::In));
+    let today = Default::default();
+    let q = "lunch in:#general";
+    assert_eq!(set_filter(q, found[0].edit.clone(), today), "lunch");
     assert_eq!(
-        found[1].edit,
-        FilterEdit::Pick(FilterKind::In, "in:#plan-secret".into())
+        set_filter(q, found[1].edit.clone(), today),
+        "lunch in:#plan-secret"
     );
 }
 
@@ -173,4 +177,79 @@ async fn only_mine_rebuilds_rows_and_count() {
     let s = only_mine(&r, false).await;
     assert_eq!(s.tabs.channels.rows, all.tabs.channels.rows);
     assert_eq!(s.tabs.channels.state.total, Some(3));
+}
+
+const TWO: [(&str, &str, &str); 2] = [("U7", "zoe", "Zoe"), ("U8", "amy", "Amy")];
+
+/// The row of `id` in the From picker over `query`, and what it makes of `draft`.
+async fn edited(query: &str, id: &str, draft: &str) -> String {
+    let r = with_cached(&TWO).await;
+    r.search(query, SearchTab::Messages, 1).await;
+    let found = people(&r, "").await;
+    let found = match found.iter().any(|o| o.id == id) {
+        true => found,
+        false => people(&r, if id == "U7" { "zoe" } else { "amy" }).await,
+    };
+    let option = found.iter().find(|o| o.id == id).expect("listed");
+    set_filter(draft, option.edit.clone(), Default::default())
+}
+
+#[tokio::test(start_paused = true)]
+async fn unchecking_a_person_keeps_the_others_of_a_draft() {
+    let draft = "x from:@Zoe from:@Amy";
+    assert_eq!(edited("x from:@Zoe", "U7", draft).await, "x from:@Amy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn unchecking_a_person_keeps_negations() {
+    let q = "x -from:@Amy from:@Zoe";
+    assert_eq!(edited(q, "U7", q).await, "x -from:@Amy");
+}
+
+#[tokio::test(start_paused = true)]
+async fn picking_a_person_drops_only_their_own_negation() {
+    let q = "x -from:@zoe -from:@Amy";
+    assert_eq!(edited(q, "U7", q).await, "x -from:@Amy from:@Zoe");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_has_row_says_on_or_off_whatever_the_draft_holds() {
+    let r = start().await;
+    for (ran, draft, want) in [
+        ("the", "the has:link", "the has:link"),
+        ("the has:link", "the", "the"),
+    ] {
+        let s = r.search(ran, SearchTab::Messages, 1).await;
+        let has = s.chips.iter().find(|c| c.kind == FilterKind::Has);
+        let link = &has.expect("chip").choices[0];
+        assert_eq!(
+            set_filter(draft, link.edit.clone(), Default::default()),
+            want
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_range_with_no_day_in_it_names_both_bounds() {
+    let r = start().await;
+    for after in ["2001-12-17", "2001-12-20"] {
+        let q = format!("after:{after} before:2001-12-18");
+        let s = r.search(&q, SearchTab::Messages, 1).await;
+        let day = &after[8..];
+        let want = format!("After {day} Dec 2001, before 18 Dec 2001");
+        assert_eq!(chip(&s, FilterKind::Date), Some(want.as_str()));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn blank_channels_offer_no_filter() {
+    let r = start().await;
+    r.search("plan", SearchTab::Channels, 1).await;
+    r.core.send(Command::RefineSearch {
+        query: String::new(),
+        sort: SearchSort::Relevant,
+    });
+    r.barrier().await;
+    let s = r.found(|s| s.query.is_empty()).await;
+    assert!(s.chips.is_empty());
 }

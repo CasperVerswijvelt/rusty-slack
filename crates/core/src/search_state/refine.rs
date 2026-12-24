@@ -17,7 +17,7 @@ pub(crate) fn refine<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, query: String,
 
 /// Another query starts every tab over; another order only Messages and Files. The shown tab
 /// loads when it starts over. A blank query leaves a blank search that asks nothing.
-fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load> {
+pub(super) fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load> {
     let query = if query.trim().is_empty() { "" } else { query };
     let s = m.search.as_mut()?;
     let tab = s.tab;

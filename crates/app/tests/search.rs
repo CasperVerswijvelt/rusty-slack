@@ -123,7 +123,12 @@ fn no_results_and_error_states() {
     assert!(found(&rt, "Couldn't search. Try again."));
     // Try again asks for page 1 again (nothing loaded).
     rt.click("search-retry");
-    assert_eq!(searches(&rt).last(), Some(&("zzzqqqxxx".to_string(), 1)));
+    assert!(matches!(
+        rt.state.sent_commands().last(),
+        Some(Command::SearchTab {
+            tab: slack_core::SearchTab::Messages
+        })
+    ));
 }
 
 #[test]

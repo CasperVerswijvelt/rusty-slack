@@ -49,6 +49,8 @@ fn chips_of(query: &str, tab: SearchTab, today: NaiveDate) -> Vec<FilterChip> {
         convs: &convs,
         form: NameForm::default(),
         me: Some("U2"),
+        cached: &[],
+        pins: None,
     };
     chips(query, tab, false, &known, today)
 }
@@ -97,6 +99,11 @@ fn chips_show_typed_modifiers() {
             Some("17 Dec to 20 Dec"),
         ),
         ("before:2026-12-19 after:2026-12-17", Date, Some("18 Dec")),
+        (
+            "after:2026-12-17 before:2026-12-18",
+            Date,
+            Some("After 17 Dec, before 18 Dec"),
+        ),
         ("during:2025", Date, Some("2025")),
         ("during:march", Date, Some("March 2026")),
         ("-before:2026-12-01", Date, None),
@@ -122,10 +129,10 @@ fn chips_show_typed_modifiers() {
 #[test]
 fn edits_keep_every_other_byte() {
     let query = "  a  \"from:q  r\" -from:@ben  from:@ana -in:#x foo:bar from: z ";
-    let pick = FilterEdit::Pick(FilterKind::From, "from:@ben".into());
+    let pick = FilterEdit::Pick(FilterKind::From, "from:@alee".into(), vec![]);
     assert_eq!(
         edit(query, pick),
-        "  a  \"from:q  r\" -from:@ben  from:@ben -in:#x foo:bar from: z "
+        "  a  \"from:q  r\" -from:@ben  from:@alee -in:#x foo:bar from: z "
     );
     assert_eq!(
         edit(query, FilterEdit::Clear(FilterKind::From)),
@@ -137,7 +144,7 @@ fn edits_keep_every_other_byte() {
     );
     assert_eq!(edit("from:@ana  x", FilterEdit::ClearAll), " x");
     assert_eq!(edit("from:@ana has:pin", FilterEdit::ClearAll), "");
-    let pick = FilterEdit::Pick(FilterKind::In, "in:#dev".into());
+    let pick = FilterEdit::Pick(FilterKind::In, "in:#dev".into(), vec![]);
     assert_eq!(edit("x  y ", pick.clone()), "x  y in:#dev");
     assert_eq!(edit("", pick), "in:#dev");
 }
@@ -145,11 +152,18 @@ fn edits_keep_every_other_byte() {
 #[test]
 fn pick_replaces_and_remove_drops_one() {
     let query = "from:@ana ship from:@ben";
-    let pick = FilterEdit::Pick(FilterKind::From, "from:@alee".into());
+    let pick = FilterEdit::Pick(FilterKind::From, "from:@alee".into(), vec![]);
     assert_eq!(edit(query, pick), "from:@alee ship");
-    let remove = |t: &str| FilterEdit::Remove(FilterKind::From, t.into());
-    assert_eq!(edit(query, remove("from:@ana")), "ship from:@ben");
-    assert_eq!(edit(query, remove("from:@ben")), "from:@ana ship");
+    let remove = |n: &str| FilterEdit::Remove(FilterKind::From, vec![n.into()]);
+    assert_eq!(edit(query, remove("Ana")), "ship from:@ben");
+    assert_eq!(edit(query, remove("ben")), "from:@ana ship");
+    // A negation before the picked place keeps its place; only the named one goes.
+    let ana = vec!["ana".into()];
+    let pick = FilterEdit::Pick(FilterKind::From, "from:@ana".into(), ana);
+    assert_eq!(
+        edit("-from:ana -from:ben x from:@zed", pick),
+        "-from:ben x from:@ana"
+    );
 }
 
 #[test]
@@ -206,24 +220,36 @@ fn date_choices_round_trip() {
 }
 
 #[test]
-fn has_toggles() {
+fn has_is_set_on_or_off() {
     for (kind, _) in HasKind::ALL {
-        let on = edit("x", FilterEdit::ToggleHas(kind));
+        let on = edit("x", FilterEdit::SetHas(kind, true));
         assert_eq!(on, format!("x {}", kind.token()));
         assert_eq!(filter_tokens(&on)[0].filter, kind.filter());
-        assert_eq!(edit(&on, FilterEdit::ToggleHas(kind)), "x");
+        assert_eq!(edit(&on, FilterEdit::SetHas(kind, true)), on);
+        assert_eq!(edit(&on, FilterEdit::SetHas(kind, false)), "x");
+        assert_eq!(edit("x", FilterEdit::SetHas(kind, false)), "x");
     }
     let two = "HAS:Link x has:pin";
-    assert_eq!(edit(two, FilterEdit::ToggleHas(HasKind::Link)), "x has:pin");
+    let off = FilterEdit::SetHas(HasKind::Link, false);
+    assert_eq!(edit(two, off), "x has:pin");
     assert_eq!(edit(two, FilterEdit::Clear(FilterKind::Has)), "x");
 }
 
 #[test]
 fn append_after_an_unclosed_quote() {
-    let pin = FilterEdit::ToggleHas(HasKind::Pin);
+    let pin = FilterEdit::SetHas(HasKind::Pin, true);
     assert_eq!(edit("a \"b c", pin.clone()), "a has:pin \"b c");
     assert_eq!(edit("\"b c", pin.clone()), "has:pin \"b c");
-    assert_eq!(edit(&edit("a \"b c", pin.clone()), pin), "a \"b c");
+    let off = FilterEdit::SetHas(HasKind::Pin, false);
+    assert_eq!(edit(&edit("a \"b c", pin), off), "a \"b c");
+}
+
+#[test]
+fn the_calendar_offers_nothing_past_the_choice() {
+    let yesterday = d(2026, 12, 23);
+    assert_eq!(DateChoice::After(today()).latest_day(today()), yesterday);
+    assert_eq!(DateChoice::On(today()).latest_day(today()), today());
+    assert_eq!(DateChoice::Before(today()).latest_day(today()), today());
 }
 
 #[test]
@@ -232,7 +258,7 @@ fn edit_then_parse_gives_the_same_api_query_as_typed() {
         let users = users();
         crate::search::api_query(&parse_at(q, today()), &|n| users.find_by_name(n))
     };
-    let from = FilterEdit::Pick(FilterKind::From, "from:@\"Ann Lee\"".into());
+    let from = FilterEdit::Pick(FilterKind::From, "from:@\"Ann Lee\"".into(), vec![]);
     let edited = edit(&edit("ship", from), FilterEdit::Date(DateChoice::Today));
     assert_eq!(edited, "ship from:@\"Ann Lee\" on:2026-12-24");
     assert_eq!(api(&edited), api("from:\"Ann Lee\" on:today ship"));

@@ -173,7 +173,7 @@ pub use search::{
     parse_at,
 };
 pub use search_filters::{
-    DateChoice, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
+    DateChoice, DmPerson, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
     PickOption, set_filter,
 };
 pub use search_menu::{

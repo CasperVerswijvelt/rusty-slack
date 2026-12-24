@@ -25,6 +25,14 @@ impl SearchTab {
         SearchTab::People,
     ];
 
+    /// The page with every word and filter cleared.
+    pub fn blank_text(self) -> &'static str {
+        match self {
+            SearchTab::Messages | SearchTab::Files => "Type a word or pick a filter to search.",
+            SearchTab::Channels | SearchTab::People => "Type a name to search.",
+        }
+    }
+
     /// What an answer with no rows says on this tab.
     pub fn empty_text(self) -> &'static str {
         match self {

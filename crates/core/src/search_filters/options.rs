@@ -1,15 +1,15 @@
 //! What the From and In pickers list. Each option carries the edit that picking it makes, so a
 //! checked one clears.
 
-use super::edit::filter_tokens;
+use super::edit::{Token, filter_tokens, named};
 use super::{FilterEdit, FilterKind, Known};
 use crate::channels::match_people;
-use crate::jump::{JUMP_LIMIT, JumpItem, JumpKind, jump_results};
+use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::model::Model;
-use crate::search::Filter;
 use crate::search_ui::{prefill_of, quoted};
 use crate::sync::ViewState;
+use crate::view::initial;
 use slack_store::{ConversationKind, UserRecord};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -31,48 +31,104 @@ pub struct PickOption {
     pub edit: FilterEdit,
 }
 
+/// The person of a direct message, as the In picker filters by them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DmPerson {
+    /// The `in:` token picking them writes.
+    token: String,
+    names: Vec<String>,
+    checked: bool,
+}
+
 /// The people listed for `text`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeopleOptions {
     pub text: String,
     pub options: Arc<Vec<PickOption>>,
+    /// By conversation id.
+    pub dms: Arc<HashMap<String, DmPerson>>,
 }
 
-/// The positive tokens of `kind` in `query`, each with the name it holds (`@` kept off).
-fn typed(query: &str, kind: FilterKind) -> Vec<(&str, String)> {
+/// The positive tokens of `kind` in `query`.
+fn typed(query: &str, kind: FilterKind) -> Vec<Token> {
     filter_tokens(query)
         .into_iter()
         .filter(|t| t.kind == kind && !t.negate)
-        .filter_map(|t| match t.filter {
-            Filter::From { name, .. } => Some((&query[t.span], name)),
-            Filter::In { name, .. } => Some((&query[t.span], name.trim_start_matches('@').into())),
-            _ => None,
-        })
         .collect()
 }
 
-/// The edit of an option: `typed` holds the tokens of its kind, `mine` the one naming it.
-fn edit(kind: FilterKind, mine: Option<&str>, typed: usize, token: String) -> FilterEdit {
-    match mine {
-        None => FilterEdit::Pick(kind, token),
-        Some(raw) if typed > 1 => FilterEdit::Remove(kind, raw.into()),
-        Some(_) => FilterEdit::Clear(kind),
+/// The edit of an option: a checked one drops its `names`.
+fn edit(kind: FilterKind, checked: bool, names: Vec<String>, token: String) -> FilterEdit {
+    if checked {
+        FilterEdit::Remove(kind, names)
+    } else {
+        FilterEdit::Pick(kind, token, names)
     }
 }
 
-/// Keeps the answer for `text` in the open search. Everyone listed is loaded into the model,
-/// and everyone sharing a name with them, so the token written means that person alone.
-pub(crate) fn answer_people(m: &mut Model, text: String) {
-    if m.search.is_none() {
-        return;
+/// How one person may be named and what to write for them.
+struct Identity {
+    /// The name to write: the shown one, else their id when another user shares it or it
+    /// means someone else.
+    write: String,
+    /// Every name, their id and "me" that mean them.
+    names: Vec<String>,
+}
+
+/// The ids carrying each name (lower case), among the cached and loaded users.
+type Owners<'a> = HashMap<String, HashSet<&'a str>>;
+
+fn owners<'a>(all: &HashMap<&'a str, &'a UserRecord>) -> Owners<'a> {
+    let mut out: Owners = HashMap::new();
+    for (&id, u) in all {
+        for n in [&u.name, &u.display_name, &u.real_name] {
+            if !n.is_empty() {
+                out.entry(n.to_ascii_lowercase()).or_default().insert(id);
+            }
+        }
     }
-    let cached = m.channels.known.as_ref().map_or(&[][..], |k| &k.1[..]);
-    let mut all: HashMap<&str, &UserRecord> = cached.iter().map(|u| (u.id.as_str(), u)).collect();
+    out
+}
+
+fn identity(u: &UserRecord, known: &Known, owners: &Owners) -> Identity {
+    let means = |n: &str| !n.is_empty() && known.id(n).as_deref() == Some(u.id.as_str());
+    let shown = known.form.of(u);
+    let shared = owners
+        .get(&shown.to_ascii_lowercase())
+        .is_some_and(|ids| ids.iter().any(|&id| id != u.id));
+    let write = if !shared && means(shown) {
+        shown
+    } else {
+        &u.id
+    };
+    let names = [&u.name, &u.display_name, &u.real_name]
+        .into_iter()
+        .map(String::as_str)
+        .chain(["me"])
+        .filter(|n| means(n))
+        .chain([u.id.as_str()])
+        .map(Into::into)
+        .collect();
+    Identity {
+        write: write.to_string(),
+        names,
+    }
+}
+
+/// Keeps the answer for `text` in the open search. Nobody is loaded into the model: only a
+/// picked person is, by the search that names them.
+pub(crate) fn answer_people(m: &mut Model, text: String) {
+    let Some(query) = m.search.as_ref().map(|s| s.query().to_string()) else {
+        return;
+    };
+    let known = Known::of(m);
+    let mut all: HashMap<&str, &UserRecord> =
+        known.cached.iter().map(|u| (u.id.as_str(), u)).collect();
     // Loaded users are the newest.
     all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
-    let me = m.self_id.as_deref();
+    let owners = owners(&all);
     let needle = text.trim().to_lowercase();
-    let self_user = me.and_then(|id| all.get(id).copied());
+    let self_user = known.me.and_then(|id| all.get(id).copied());
     let others: Vec<UserRecord> = if needle.is_empty() {
         recent_people(m, &all)
     } else {
@@ -82,85 +138,60 @@ pub(crate) fn answer_people(m: &mut Model, text: String) {
     let myself = self_user.filter(|u| {
         needle.is_empty() || "me".starts_with(&needle) || others.iter().any(|o| o.id == u.id)
     });
-    let listed: Vec<UserRecord> = myself
+    let listed = myself
         .into_iter()
-        .cloned()
-        .chain(others.into_iter().filter(|u| Some(u.id.as_str()) != me))
-        .collect();
+        .chain(others.iter().filter(|u| Some(u.id.as_str()) != known.me));
 
-    let names =
-        |u: &UserRecord| [&u.name, &u.display_name, &u.real_name].map(|n| n.to_ascii_lowercase());
-    let wanted: HashSet<String> = listed.iter().flat_map(names).collect();
-    let load: Vec<UserRecord> = all
-        .values()
-        .filter(|u| !m.users.contains_key(&u.id))
-        .filter(|u| {
-            listed.iter().any(|l| l.id == u.id)
-                || names(u).iter().any(|n| !n.is_empty() && wanted.contains(n))
-        })
-        .map(|u| (*u).clone())
-        .collect();
-    for u in load {
-        m.users.insert(u.id.clone(), u);
-    }
-
-    let Some(query) = m.search.as_ref().map(|s| s.query().to_string()) else {
-        return;
-    };
-    let known = Known {
-        users: &m.users,
-        convs: &m.convs,
-        form: m.display.names,
-        me,
-    };
     let from = typed(&query, FilterKind::From);
     let options = listed
-        .iter()
-        .filter_map(|u| {
-            let token = m.users.search_name(&u.id, known.form)?;
-            let mine = Some(u.id.as_str()) == known.me;
-            let raw = from.iter().find(|(_, name)| {
-                known.id(name).as_deref() == Some(u.id.as_str())
-                    || (mine && name.eq_ignore_ascii_case("me"))
-            });
-            let name = if mine {
-                "Me".to_string()
-            } else {
-                known.form.of(u).to_string()
-            };
-            Some(PickOption {
+        .map(|u| {
+            let who = identity(u, &known, &owners);
+            let checked = from.iter().any(|t| named(t, &who.names));
+            let token = format!("from:@{}", quoted(&who.write));
+            PickOption {
                 id: u.id.clone(),
-                tile: known
-                    .form
-                    .of(u)
-                    .chars()
-                    .take(1)
-                    .flat_map(char::to_uppercase)
-                    .collect(),
-                name,
+                tile: initial(known.form.of(u)),
+                name: if Some(u.id.as_str()) == known.me {
+                    "Me".to_string()
+                } else {
+                    known.form.of(u).to_string()
+                },
                 avatar: u.avatar_url.clone().map(MediaKey),
                 prefix: "",
                 private: false,
-                checked: raw.is_some(),
-                edit: edit(
-                    FilterKind::From,
-                    raw.map(|r| r.0),
-                    from.len(),
-                    format!("from:@{}", quoted(&token)),
-                ),
-            })
+                checked,
+                edit: edit(FilterKind::From, checked, who.names, token),
+            }
         })
         .collect();
+
+    let places = typed(&query, FilterKind::In);
+    let dms = (m.convs.iter())
+        .filter(|c| c.kind == ConversationKind::Im)
+        .filter_map(|c| {
+            let u = all.get(c.dm_peer.as_deref()?)?;
+            let who = identity(u, &known, &owners);
+            let names: Vec<String> = who.names.iter().map(|n| format!("@{n}")).collect();
+            let person = DmPerson {
+                token: format!("in:@{}", quoted(&who.write)),
+                checked: places.iter().any(|t| named(t, &names)),
+                names,
+            };
+            Some((c.id.clone(), person))
+        })
+        .collect();
+
     if let Some(s) = m.search.as_mut() {
         s.set_people_options(PeopleOptions {
             text,
             options: Arc::new(options),
+            dms: Arc::new(dms),
         });
     }
 }
 
 /// The people of the direct messages, recently opened ones first; no bots.
-fn recent_people(m: &Model, all: &HashMap<&str, &UserRecord>) -> Vec<UserRecord> {
+pub(super) fn recent_people(m: &Model, all: &HashMap<&str, &UserRecord>) -> Vec<UserRecord> {
     let ims = || m.convs.iter().filter(|c| c.kind == ConversationKind::Im);
     let recent = m
         .recents
@@ -182,37 +213,29 @@ impl ViewState {
     pub fn place_options(&self, text: &str) -> Vec<PickOption> {
         let mut items = self.jump_items();
         items.retain(|i| i.kind != JumpKind::GroupDm);
-        let query = self.search.as_ref().map_or("", |s| s.query.as_str());
-        let set = typed(query, FilterKind::In);
-        let written = |i: &JumpItem, name: &str| {
-            i.kind == JumpKind::Dm && i.search_name.eq_ignore_ascii_case(name)
-        };
-        let means = |i: &JumpItem, token: &str, name: &str| {
-            if i.kind != JumpKind::Dm {
-                return !token.contains('@') && i.label.eq_ignore_ascii_case(name);
-            }
-            // The name the picker writes is one person's; other names only without it.
-            token.contains('@')
-                && (written(i, name)
-                    || !items.iter().any(|o| written(o, name))
-                        && [&i.label, &i.second_name]
-                            .into_iter()
-                            .chain(&i.aliases)
-                            .any(|n| n.eq_ignore_ascii_case(name)))
-        };
+        let search = self.search.as_ref();
+        let set = typed(search.map_or("", |s| s.query.as_str()), FilterKind::In);
+        let dms = search
+            .and_then(|s| s.people_options.as_ref())
+            .map(|p| &p.dms);
         jump_results(text, &items, &self.recents, JUMP_LIMIT)
             .into_iter()
             .map(|row| {
                 let i = row.item;
-                let raw = set.iter().find(|(token, name)| means(&i, token, name));
+                let (checked, names, token) = if i.kind == JumpKind::Dm {
+                    match dms.and_then(|d| d.get(&i.id)) {
+                        Some(p) => (p.checked, p.names.clone(), p.token.clone()),
+                        // Not answered yet, or a person nothing is known of.
+                        None => (false, Vec::new(), prefill_of(&i).trim_end().to_string()),
+                    }
+                } else {
+                    let names = vec![i.label.clone()];
+                    let checked = set.iter().any(|t| named(t, &names));
+                    (checked, names, prefill_of(&i).trim_end().to_string())
+                };
                 PickOption {
-                    checked: raw.is_some(),
-                    edit: edit(
-                        FilterKind::In,
-                        raw.map(|r| r.0),
-                        set.len(),
-                        prefill_of(&i).trim_end().to_string(),
-                    ),
+                    checked,
+                    edit: edit(FilterKind::In, checked, names, token),
                     prefix: if i.kind == JumpKind::Channel { "#" } else { "" },
                     private: i.kind == JumpKind::PrivateChannel,
                     id: i.id,

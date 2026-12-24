@@ -1,7 +1,7 @@
 //! Changes to the query text: only the tokens of the changed filter move, every other byte
 //! stays.
 
-use super::{FilterEdit, FilterKind, HasKind};
+use super::{FilterEdit, FilterKind};
 use crate::search::{Filter, parse_at, token_spans};
 use chrono::NaiveDate;
 use std::ops::Range;
@@ -48,12 +48,19 @@ pub fn set_filter(query: &str, edit: FilterEdit, today: NaiveDate) -> String {
         kept.map(|t| t.span.clone()).collect()
     };
     match edit {
-        FilterEdit::Pick(kind, token) => {
-            replace(query, spans(&|t| t.kind == kind && !t.negate), &token)
+        FilterEdit::Pick(kind, token, names) => {
+            let out = remove(
+                query,
+                &spans(&|t| t.kind == kind && t.negate && named(t, &names)),
+            );
+            let positive = filter_tokens(&out)
+                .into_iter()
+                .filter(|t| t.kind == kind && !t.negate);
+            replace(&out, positive.map(|t| t.span).collect(), &token)
         }
-        FilterEdit::Remove(kind, token) => remove(
+        FilterEdit::Remove(kind, names) => remove(
             query,
-            &spans(&|t| t.kind == kind && query[t.span.clone()] == token),
+            &spans(&|t| t.kind == kind && !t.negate && named(t, &names)),
         ),
         FilterEdit::Clear(kind) => remove(query, &spans(&|t| t.kind == kind)),
         FilterEdit::ClearAll => remove(query, &spans(&|_| true)),
@@ -69,15 +76,24 @@ pub fn set_filter(query: &str, edit: FilterEdit, today: NaiveDate) -> String {
             }
             None => remove(query, &spans(&|t| t.kind == FilterKind::Date)),
         },
-        FilterEdit::ToggleHas(has) => toggle(query, has, spans(&|t| t.filter == has.filter())),
+        FilterEdit::SetHas(has, on) => {
+            let set = spans(&|t| t.filter == has.filter());
+            match on {
+                false => remove(query, &set),
+                true if set.is_empty() => append(query, has.token()),
+                true => query.into(),
+            }
+        }
     }
 }
 
-fn toggle(query: &str, has: HasKind, set: Vec<Range<usize>>) -> String {
-    if set.is_empty() {
-        replace(query, set, has.token())
-    } else {
-        remove(query, &set)
+/// Whether `t` names one of `names`, any case.
+pub(super) fn named(t: &Token, names: &[String]) -> bool {
+    match &t.filter {
+        Filter::From { name, .. } | Filter::In { name, .. } => {
+            names.iter().any(|n| n.eq_ignore_ascii_case(name))
+        }
+        _ => false,
     }
 }
 
