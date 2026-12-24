@@ -1,5 +1,6 @@
 //! Video clips on the fake camera.
 
+use super::clip_rig;
 use super::*;
 use devices::Answer;
 use rune::{App, AppSpec, Env, MicPermission};
@@ -107,8 +108,7 @@ fn a_covered_camera_box_stops_recording() {
 #[test]
 fn video_records_and_reaches_preview() {
     let camera = FakeCamera::default();
-    let devices = FakeDevices::default().with_camera(camera.clone());
-    let (mut rt, dir) = rig(Box::new(devices));
+    let (mut rt, dir) = on(&camera);
     film(&mut rt);
     run(&mut rt, 2.0, 0.05);
     assert!(has_text(&rt, "0:02"), "the running time");
@@ -125,9 +125,12 @@ fn video_records_and_reaches_preview() {
     assert!(sidecar.contains("\"levels\":[]"), "{sidecar}");
 }
 
-/// The demo's open channel with `camera`.
+/// The demo's open channel with `camera`. Its players are fake: the platform's need a media
+/// backend, which not every machine has.
 fn on(camera: &FakeCamera) -> (Runtime<State>, PathBuf) {
-    rig(Box::new(FakeDevices::default().with_camera(camera.clone())))
+    let (mut rt, dir) = rig(Box::new(FakeDevices::default().with_camera(camera.clone())));
+    clip_rig::fake_players(&mut rt.state);
+    (rt, dir)
 }
 
 /// `camera` films in the channel for two seconds, and will not close its file when told to.
