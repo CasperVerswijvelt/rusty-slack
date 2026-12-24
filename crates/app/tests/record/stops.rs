@@ -257,6 +257,14 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
     settle(&mut rt);
     kept(&rt, &dir, "preferences in a small window");
+
+    // At the usual size the status dialog covers the recorder.
+    let (mut rt, dir) = recording();
+    rt.set_viewport((1200.0, 800.0), 1.0);
+    cmd(&mut rt, 'y', CMD_SHIFT);
+    assert!(rt.state.status_modal_fields().is_some());
+    run(&mut rt, 2.0, 0.05);
+    kept(&rt, &dir, "the status dialog");
 }
 
 #[test]
