@@ -146,8 +146,8 @@ D21 is under "DMs and Activity views (T10)" below.
 
 - Phase 5 · D1 Sections use the web-only `users.channelSections.*`; a list call that fails or parses to nothing falls back to the built-in Channels and Direct messages sections, and writes then fail with an error toast · alt: local-only sections · cost: lenient parsers, and a wrong shape shows the fallback. List shape confirmed live 2026-12-20 (type `temporary_channels` is new); the writes were not run.
 - Phase 5 · D2 Collapse state is client-local, per workspace, in the store's cache table `collapsed` (no API found) · alt: a guessed `is_collapsed` on `set` · cost: collapse does not sync between devices, and a cache schema bump resets it.
-- Phase 5 · D3 Sort is one sidebar-wide `channel_sort` pref written with `users.prefs.set`: Alphabetical (`default`) and Recent activity (`recent`); `priority` and `recent_dms` read as Recent activity; DMs always sort by recent activity · alt: per-section sort in the `channel_sections` pref · cost: one parser.
-- Phase 5 · D4 Sections are not reordered (no API found); order is the API's linked list, unknown sections after · alt: guess `next_channel_section_id` on `set` · cost: a menu entry later.
+- Phase 5 · (superseded in part by "Sidebar arrange defaults": a section has its own local sort) D3 Sort is one sidebar-wide `channel_sort` pref written with `users.prefs.set`: Alphabetical (`default`) and Recent activity (`recent`); `priority` and `recent_dms` read as Recent activity; DMs always sort by recent activity · alt: per-section sort in the `channel_sections` pref · cost: one parser.
+- Phase 5 · (superseded by "Sidebar arrange defaults": sections are reordered locally) D4 Sections are not reordered (no API found); order is the API's linked list, unknown sections after · alt: guess `next_channel_section_id` on `set` · cost: a menu entry later.
 - Phase 5 · D6 A collapsed section still shows its unread rows and the selected row (Slack's behaviour) · alt: hide all rows · cost: none.
 - Phase 5 · D7 Later uses web-only `saved.*`; Remind me sets `date_due` only (In 20 minutes, In 1 hour, In 3 hours, Tomorrow 9:00, Next week) and fires nothing · alt: documented `todos.*` (token scope unconfirmed) · cost: one source swap.
 - Phase 5 · D8 Activity uses web-only `activity.feed` plus `messages.list` for bodies; filters All, Mentions, Threads, Reactions; R toggles read, C clears (marks read and hides until the next run, no clear API found) · alt: C = read only · cost: a hidden-key set. `activity.feed` confirmed live 2026-12-20; `messages.list` inconclusive (empty reply, ids may not have substituted).
@@ -161,7 +161,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D16 Option+Up/Down walk the visible sidebar rows (top items included, collapsed rows skipped); Option+Shift+Up/Down only unread rows, no wrapping; Cmd+J scrolls to the "New" divider message instantly, with no highlight hold (the divider marks the place), and does nothing without one · alt: wrap around, or highlight like a jump · cost: a flag.
 - Phase 5 · D17 Files uses documented `files.list`: the 50 newest files visible to you; a click downloads · alt: Files stays disabled · cost: one view.
 - Phase 5 · D18 Create channel: name normalised to lowercase with spaces as `-`, a Private toggle, the new channel opens; no invite step · alt: Slack's multi-step flow · cost: more screens.
-- Phase 5 · D19 Menus: a row menu has Mark as read (when unread), Star or Unstar, Move to (sections and New section), Mute, Notifications, Copy, then Leave channel or Close conversation; a section header menu has Rename and Delete (custom only), Create new section, Filter, Sort and Collapse all · alt: Slack's full menus · cost: more items.
+- Phase 5 · (extended by "Sidebar arrange defaults": Remove from section, Move section up and down) D19 Menus: a row menu has Mark as read (when unread), Star or Unstar, Move to (sections and New section), Mute, Notifications, Copy, then Leave channel or Close conversation; a section header menu has Rename and Delete (custom only), Create new section, Filter, Sort and Collapse all · alt: Slack's full menus · cost: more items.
 - Phase 5 · D20 Section collapse animates its rows' height over MEDIUM (a size change); views swap instantly like conversations · alt: no animation · cost: none.
 
 ### Extra logged costs
@@ -637,6 +637,21 @@ What Slack documents and what is a guess: `docs/reference/preferences.md`.
 - The skin tone goes on what the picker, `:` autocomplete and the one-click reactions insert; the chosen three are stored without it · alt: per emoji · cost: one more store.
 - With animations off, custom emoji stand still, also under the pointer · alt: play on hover · cost: a hover state per emoji.
 - The text of "Mark everything as read?" is ours: Slack's is not known · alt: Slack's · cost: copy.
+
+## Sidebar arrange defaults
+
+- D4 Section order and per section sort are in a store table that survives a cache reset, per workspace · alt: `settings.json` · cost: a move of the values.
+- D6 Rail tabs and workspace order are in `settings.json` for all workspaces on this computer · alt: tabs per workspace · cost: a key per team.
+- A section's sort is "Same as sidebar", Alphabetical or Recent activity; Slack's Priority is left out · alt: guess what it means · cost: one sort and a menu item.
+- Slack's "Active only" filter is left out · alt: build it · cost: a filter value and a rule for "active".
+- A row drag adds no empty Starred section as a target; star from the menu then · alt: show one while dragging · cost: the list shifts under the pointer.
+- Once sections are ordered here, an order changed in Slack's other clients is not followed · alt: a "use Slack's order" item · cost: a command that forgets the local order.
+- Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden · cost: none.
+- What is dragged dims to 40% where it is · alt: hide it or leave it · cost: one token.
+- The drop line on the rail is white, in the sidebar the accent blue · alt: blue on both · cost: one colour.
+- Rows of Preferences > Navigation land at once, as swapped rows would cross · alt: glide them · cost: drawing the moved one above.
+- "New section…" from bulk manage closes the dialog first · alt: name it inside the dialog · cost: a field in the dialog.
+- A moved row folds out and in, a moved section and rail tiles glide over 250 ms; to be judged live · alt: everything at once, or a slide · cost: motion code and its tests.
 
 ## Issue batch 4 live check
 

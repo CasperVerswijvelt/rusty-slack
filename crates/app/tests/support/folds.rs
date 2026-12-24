@@ -1,6 +1,6 @@
 //! What the fold tests share: the demo's Projects section and a click on a header.
 
-use super::{demo_runtime_keys, info, wait};
+use super::{demo_runtime_keys, info, wait_synced};
 use rune::{Runtime, Tx};
 use rusty_slack::ui::State;
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ pub fn rect(rt: &Runtime<State>, k: &str) -> [f32; 4] {
 
 pub fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
-    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    wait_synced(&mut rt);
     rt
 }
 

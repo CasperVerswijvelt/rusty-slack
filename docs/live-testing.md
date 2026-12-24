@@ -960,6 +960,23 @@ unarchive comes from the official client. A probe must record:
 - `activity.feed` with `unread_only`: accepted, and paging with it.
 - The `saved_*` event shapes when an item changes state in another client.
 
+## Arranging (needs Casper)
+
+Nothing here has run. These are section writes outside the self-DM and `slack-live` is not widened
+for them, so Casper does them in his own workspace, with a test section and conversations he
+chooses. A probe must record:
+
+- `users.channelSections.channels.bulkUpdate` with several channels at once: accepted, and all moved.
+- The same call with `remove` from Starred: whether it unstars (the app uses `stars.add` and
+  `stars.remove`).
+- `users.channelSections.create` and `set` with an emoji name: accepted.
+- Whether a set emoji reads back from `users.channelSections.list` with or without colons.
+- The gateway event each of these echoes, with its fields.
+- From the official client: what it sends when a section is dragged to reorder (method and fields),
+  and the event it gets back.
+
+Record the answers in docs/reference/slack-web-api.md with the date.
+
 ## Voice recording
 
 Casper's check of the real microphone in rusty-slack itself, without `slack-live`.

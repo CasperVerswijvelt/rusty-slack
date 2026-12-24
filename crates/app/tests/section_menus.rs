@@ -9,6 +9,7 @@ use slack_core::{Command, Sort};
 use std::sync::Arc;
 use support::{
     demo_runtime_keys, focused_key, has_key, hover, info, press, settle, type_text, wait,
+    wait_synced,
 };
 
 const STARRED: &str = "LDEMOSTAR";
@@ -20,7 +21,7 @@ const EMOJI_BUTTON: &str = "form-emoji";
 
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
-    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    wait_synced(&mut rt);
     rt
 }
 
@@ -225,13 +226,7 @@ fn header_draws_the_emoji_in_the_icons_place() {
 #[test]
 fn header_draws_a_custom_emoji() {
     let mut rt = ready();
-    wait(&mut rt, "custom emoji", |s| {
-        !s.view_state().custom_emoji.is_empty()
-    });
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
-    wait(&mut rt, "custom emoji", |s| {
-        !s.view_state().custom_emoji.is_empty()
-    });
     // Through the dialog, so the emoji outlives core's later views.
     rename(&mut rt);
     click(&mut rt, EMOJI_BUTTON);
