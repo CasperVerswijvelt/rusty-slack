@@ -5,17 +5,17 @@ use slack_core::arrange::Side;
 use std::path::PathBuf;
 
 /// A cache file removed at the end.
-struct File(PathBuf);
+pub(super) struct File(PathBuf);
 
 impl File {
-    fn new(name: &str) -> File {
+    pub(super) fn new(name: &str) -> File {
         let file = format!("slack-core-{name}-{}.sqlite", std::process::id());
         let path = std::env::temp_dir().join(file);
         let _ = std::fs::remove_file(&path);
         File(path)
     }
 
-    fn open(&self) -> Store {
+    pub(super) fn open(&self) -> Store {
         seeded(Store::open(&self.0).unwrap())
     }
 

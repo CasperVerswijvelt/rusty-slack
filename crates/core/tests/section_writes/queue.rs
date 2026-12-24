@@ -1,6 +1,7 @@
 //! Section writes go to Slack one after another, each worked out from what Slack holds when it
 //! is sent, and no older section list goes over them.
 
+use super::arranging::File;
 use super::*;
 
 fn ids(channels: &[&str]) -> Vec<String> {
@@ -367,5 +368,34 @@ async fn a_refused_delete_puts_back_the_name_slack_holds() {
         };
         assert_eq!(look(&r), now, "first taken: {first_ok}");
         assert_eq!(titles(&r.core.view())[2..], ["Team", "Later", "Channels"]);
+    }
+}
+
+/// Slack's events come in the order it applied the renames, here all before our answer.
+#[tokio::test(start_paused = true)]
+async fn an_accepted_rename_ends_on_the_last_name_slack_took() {
+    let cases: [(&[&str], &str); 3] = [
+        (&["Ops", "Infra"], "Infra"),
+        (&["Infra", "Ops"], "Ops"),
+        (&["Infra"], "Ops"),
+    ];
+    for (heard, last) in cases {
+        let file = File::new(&format!("rename-heard-{}", heard.concat()));
+        let (f, gw, gate) = gated();
+        let r = start_on(file.open(), f, gw).await;
+        r.send(rename("Ops", "fire"));
+        r.settle().await;
+        assert_eq!(r.calls().len(), 1, "on its way");
+        for name in heard {
+            r.event(renamed(Some(name), Some("fire")));
+        }
+        r.settle().await;
+        assert_eq!(look(&r), named("Ops", "fire"), "{heard:?}");
+        gate.add_permits(1);
+        r.settle().await;
+        assert_eq!(look(&r), named(last, "fire"), "{heard:?}");
+        let cached = file.open().sections().unwrap();
+        let s = cached.iter().find(|s| s.id == "LPR").unwrap();
+        assert_eq!(s.name, last, "cached, {heard:?}");
     }
 }

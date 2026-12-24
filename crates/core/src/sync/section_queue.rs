@@ -71,6 +71,9 @@ pub(crate) struct HeldName {
     emoji: String,
     /// Its renames and deletes Slack has not answered.
     writes: usize,
+    /// The rename Slack is asked for now, until its own event is heard. What comes after
+    /// that event is newer than our answer.
+    sent: Option<(String, String)>,
 }
 
 pub(crate) type HeldNames = HashMap<String, HeldName>;
@@ -81,18 +84,28 @@ pub(super) fn hold_name(held: &mut HeldNames, s: &SectionRecord) {
         name: s.name.clone(),
         emoji: s.emoji.clone(),
         writes: 0,
+        sent: None,
     };
     held.entry(s.id.clone()).or_insert_with(new).writes += 1;
 }
 
-/// A rename (`taken`: the name and emoji Slack took) or a refused delete of section `id` is
-/// answered. After the last one the sidebar shows what Slack has.
-pub(super) fn settle_name(m: &mut Model, id: &str, taken: Option<(String, String)>) {
+/// The rename of section `id` to this name and emoji goes to Slack now.
+pub(super) fn name_sent(held: &mut HeldNames, id: &str, new: (String, String)) {
+    if let Some(h) = held.get_mut(id) {
+        h.sent = Some(new);
+    }
+}
+
+/// A rename (`taken`: Slack took it) or a refused delete of section `id` is answered. After
+/// the last one the sidebar shows what Slack has.
+pub(super) fn settle_name(m: &mut Model, id: &str, taken: bool) {
     let Some(h) = m.held_names.get_mut(id) else {
         return;
     };
-    if let Some(taken) = taken {
-        (h.name, h.emoji) = taken;
+    if let Some(sent) = h.sent.take()
+        && taken
+    {
+        (h.name, h.emoji) = sent;
     }
     h.writes -= 1;
     if h.writes == 0
@@ -120,6 +133,8 @@ pub(crate) fn name_heard(
     if let Some(emoji) = emoji {
         h.emoji = emoji.to_owned();
     }
+    h.sent
+        .take_if(|(name, emoji)| (&*name, &*emoji) == (&h.name, &h.emoji));
     true
 }
 

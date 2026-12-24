@@ -6,7 +6,7 @@ use super::section_list::{
     CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, put_back,
     remove_section, restore, settle_pending, shown_in, take_section,
 };
-use super::section_queue::{hold, hold_name, section_gone, settle, settle_name, turn};
+use super::section_queue::{hold, hold_name, name_sent, section_gone, settle, settle_name, turn};
 use super::sections::persist;
 use super::{Command, Ctx, section_layout, sidebar_filter};
 use crate::model::Model;
@@ -420,11 +420,14 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
     let task = ctx.clone();
     turn.run(ctx, async move {
         let ctx = task;
+        name_sent(&mut ctx.model.lock().unwrap().held_names, &id, new.clone());
         let Err(e) = ctx.source.rename_section(&id, &new.0, &new.1).await else {
-            return settle_name(&mut ctx.model.lock().unwrap(), &id, Some(new));
+            settle_name(&mut ctx.model.lock().unwrap(), &id, true);
+            persist(&ctx);
+            return ctx.publish();
         };
         failed(&ctx, e, "Couldn't rename the section. Try again.", |m| {
-            settle_name(m, &id, None)
+            settle_name(m, &id, false)
         });
     });
 }
@@ -472,7 +475,7 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             {
                 put_back(list, removed);
             }
-            settle_name(m, &id, None);
+            settle_name(m, &id, false);
             channels.iter().for_each(|c| settle(m, c));
         });
     });
