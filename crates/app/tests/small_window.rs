@@ -163,7 +163,7 @@ fn dialogs_stay_inside_the_window() {
 }
 
 /// Preferences content is reachable at the smallest sizes: the theme tiles wrap, the custom
-/// colour field and the swatches scroll into view, and the Notifications help text wraps.
+/// theme's fields scroll into view, and the Notifications help text wraps.
 #[test]
 fn preferences_content_is_reachable() {
     for (size, zoom) in [((732.0, 540.0), 150), ((1280.0, 775.0), 200)] {
@@ -171,7 +171,9 @@ fn preferences_content_is_reachable() {
         support::press(&mut rt, Key::Command(','), Mods::CMD);
         settle(&mut rt);
         let prefs = support::info(&rt, "prefs").expect("prefs").rect;
-        for key in ["prefs-hex-box", "prefs-swatch-#4a154b"] {
+        let out = wider_than(&rt, "prefs");
+        assert!(out.is_empty(), "appearance at {size:?}: {out:#?}");
+        for key in ["theme-hex-navigation-box", "theme-import-box"] {
             rt.update(|_, tx| tx.scroll_into_view(key.to_string()));
             settle(&mut rt);
             let e = support::info(&rt, key).unwrap_or_else(|| panic!("{key} missing"));

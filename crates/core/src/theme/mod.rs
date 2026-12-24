@@ -3,11 +3,13 @@
 
 mod color;
 mod custom;
+mod edit;
 mod share;
 #[cfg(test)]
 mod tests;
 
 pub use custom::CustomTheme;
+pub use edit::{HexInput, ThemeSlot, can_import, hex_input};
 pub use share::{SharedTheme, ThemeStringError, parse_theme, theme_in_text, theme_string};
 
 use crate::settings::{Rgb, ThemeId};
@@ -24,7 +26,7 @@ pub const PRESETS: [ThemeId; 8] = [
     ThemeId::MoodIndigo,
 ];
 
-/// The swatches under the custom hex field.
+/// The swatches of the colour picker.
 pub const CUSTOM_SWATCHES: [Rgb; 12] = [
     Rgb(0x4a, 0x15, 0x4b),
     Rgb(0xe0, 0x1e, 0x5a),

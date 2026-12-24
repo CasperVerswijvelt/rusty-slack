@@ -150,7 +150,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(zoom);
     motion::Motion::sync(cx);
     s.hoverless.set(cx.hover_none());
-    let choice = s.theme_choice();
+    let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
     if contrast {
@@ -350,6 +350,7 @@ fn main_window(
             .chain(new_message::dropdown(s, t))
             .chain(channel_browser::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
+            .chain(prefs::picker_view(s, t, dark))
             // An app's dialog goes over every other modal, and what it opens goes over it.
             .chain(app_dialog::view(s, t))
             .chain(menu::view(s, t))

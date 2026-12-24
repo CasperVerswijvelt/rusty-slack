@@ -333,18 +333,27 @@ pub fn theme(rt: &mut Runtime<State>, id: &str) {
     rt.frame(1.0 / 60.0);
 }
 
+/// Replaces the text of the navigation colour's field in the open Preferences.
+fn type_navigation(rt: &mut Runtime<State>, hex: &str) {
+    rt.update(|_, tx| tx.scroll_into_view("theme-hex-navigation".to_string()));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    rt.click("theme-hex-navigation");
+    cmd(rt, 'a');
+    type_text(rt, hex);
+}
+
 /// A custom colour typed into the field, Preferences left open.
 pub fn prefs_custom(rt: &mut Runtime<State>) {
     cmd(rt, ',');
-    rt.click("prefs-hex");
-    type_text(rt, "#2eb67d");
+    type_navigation(rt, "#2eb67d");
 }
 
 /// A custom colour typed into the field, Preferences closed.
 pub fn custom_theme(rt: &mut Runtime<State>, hex: &str) {
     cmd(rt, ',');
-    rt.click("prefs-hex");
-    type_text(rt, hex);
+    type_navigation(rt, hex);
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::NONE,

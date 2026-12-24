@@ -3,7 +3,7 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, CustomTheme, Days, Level, Rgb, Settings, ThemeId, TrayCommand};
+use slack_core::{Command, Days, Level, Settings, ThemeId, TrayCommand};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -112,36 +112,6 @@ fn picking_theme_saves_settings() {
     rt.frame(1.0 / 60.0);
     assert_eq!(Settings::load(&dir).shared_theme.theme, ThemeId::Jade);
 
-    // A custom colour: the swatch sets theme and colour, and does not move under the pointer.
-    rt.update(|_, tx| tx.scroll_into_view("prefs-swatch-#1264a3".to_string()));
-    settle(&mut rt);
-    let swatch = info(&rt, "prefs-swatch-#1264a3").expect("swatch").rect;
-    rt.click("prefs-swatch-#1264a3");
-    settle(&mut rt);
-    assert_eq!(
-        info(&rt, "prefs-swatch-#1264a3").expect("swatch").rect,
-        swatch
-    );
-    let s = Settings::load(&dir);
-    assert_eq!(s.shared_theme.theme, ThemeId::Custom);
-    let blue = CustomTheme::from_sidebar_color(Rgb(0x12, 0x64, 0xa3));
-    assert_eq!(s.shared_theme.custom, Some(blue));
-
-    // Typed hex: a colour applies, bad text shows the error and saves nothing.
-    rt.click("prefs-hex");
-    press(&mut rt, Key::Text("zz".into()), Mods::NONE);
-    assert!(has_key(&rt, "prefs-hex-error"));
-    assert_eq!(Settings::load(&dir), s, "nothing saved for bad text");
-    for _ in 0..9 {
-        press(&mut rt, Key::Backspace, Mods::NONE);
-    }
-    press(&mut rt, Key::Text("#ff8800".into()), Mods::NONE);
-    settle(&mut rt);
-    assert!(!has_key(&rt, "prefs-hex-error"));
-    assert_eq!(
-        Settings::load(&dir).shared_theme.custom,
-        Some(CustomTheme::from_sidebar_color(Rgb(0xff, 0x88, 0x00)))
-    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -330,9 +330,9 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Left nav | 180 wide, `pane_bg_raised`, 12 padding, row 32 tall, radius 6, selected row `accent_blue` with white bold text | Derived |
 | Content | 24 padding, headings 15 bold, labels 13 | Derived |
 | Preset tile | 108 wide, 12 gap, 5 per row at full size, 4 at the smallest window; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour with two text bars and a selected bar (6 tall, 8 apart, inset 10), dark values in dark; name under it; selected: 2 ring `accent_blue` | Derived |
-| Section order | Colour mode, Zoom, Themes, Custom sidebar colour | Derived |
-| Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it. Beside it, in a 90 tall row that is as tall without one, the saved colour's tile, which picks it again | Derived |
-| Custom swatches | 12 of 28 with 8 gap, radius 6, selected 2 ring `accent_blue` | Derived |
+| Section order | Colour mode, Zoom, Themes (one theme switch, preset, custom and previous tiles), Custom theme | Derived |
+| Custom theme row | name (110 wide), colour well 32 x 32 (opens the picker), hex field 140 x 32: radius 6, 1 border `border_strong`, 2 `danger` with "Use six hex digits, like #4a154b." under it while the text is no colour. Then the sidebar switch (custom theme only), "Copy theme", and the import field (up to 320 wide) with "Apply" | Derived |
+| Colour picker | popover under the well: square 306 x 170, hue strip, the 12 swatches in one row | Derived |
 | Zoom | out, percentage (48 wide), in, "Reset": buttons 32 tall, radius 6, 1 border `border_strong`, 8 gap; disabled when there is no step left | Derived |
 
 ### Emoji picker popover
