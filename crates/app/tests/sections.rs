@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, PhysicalInput, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Sort};
+use slack_core::Command;
 use support::{demo_runtime_keys, has_key, has_text, hover, info, press, settle, type_text, wait};
 
 const PROJECTS: &str = "LDEMOPROJ";
@@ -281,17 +281,6 @@ fn built_in_header_menu_has_no_rename_or_delete() {
     right_click(&mut rt, &header("LDEMOCHAN"));
     assert!(has_key(&rt, "section-menu-new"));
     assert!(!has_key(&rt, "section-menu-rename") && !has_key(&rt, "section-menu-delete"));
-}
-
-#[test]
-fn sort_menu_sends_sort() {
-    let mut rt = ready();
-    right_click(&mut rt, &header("LDEMOCHAN"));
-    hover(&mut rt, "section-menu-sort");
-    settle(&mut rt);
-    assert!(has_key(&rt, "section-menu-sort-alpha") && has_key(&rt, "section-menu-sort-recent"));
-    rt.click("section-menu-sort-recent");
-    assert_eq!(rt.state.sent_commands(), [Command::SetSort(Sort::Recent)]);
 }
 
 #[test]

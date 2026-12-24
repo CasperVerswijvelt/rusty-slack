@@ -472,9 +472,7 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                 .w(TOP_TEXT_INSET - SIDEBAR_ICON_INSET)
                 .center_y()
                 .child(
-                    icon(glyph, SIDEBAR_ICON_SIZE)
-                        .color(t.sidebar_text)
-                        .group_opacity(rest, hover),
+                    super::section_menus::section_icon(s, sec, glyph, t).group_opacity(rest, hover),
                 )
                 .child(
                     super::switcher::caret(SIDEBAR_ICON_SIZE, collapsed != s.fold_waits(&sec.id))
