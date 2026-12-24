@@ -69,7 +69,7 @@ Files: `views/later.rs`, tabs row shared from `activity.rs` into `side.rs`.
 - Tabs In progress, Archived, Completed; actions per default 7; empty copy per tab ("Nothing in progress", "Nothing archived", "Nothing completed yet").
 Tests: Complete moves an item to Completed, "Move to in progress" brings it back; Archived offers only open and Remove.
 
-### [ ] 6. Docs and snaps
+### [x] 6. Docs and snaps
 README features, docs/reference facts, docs/decisions.md (one line each: choices local per workspace; Activity Unreads filters locally; Later tabs read public filters, archive left out), the #131 -> #106 fix, `docs/live-testing.md` pending probe entry (below), headless snaps.
 Snaps, light and dark: DMs, Later (three tabs), Activity with controls; DMs and Activity unread only; an empty result; a narrow window.
 

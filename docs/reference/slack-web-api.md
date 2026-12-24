@@ -63,11 +63,13 @@ Gateway: `thread_marked`, `thread_subscribed` with `subscription{channel, thread
   - `message_reaction`: `item.message{...}` plus `item.reaction{user, name}`.
 - Bodies are not in the feed (unverified live: the `messages.list` recording came back empty): hydrate with `messages.list` (`message_ids` JSON `[{"channel":"C..","timestamps":["ts"]}]`, `org_wide_aware=true`; response `messages_data{<channel>:{messages[]}}`; at most about 8 channels per call, else `too_many_channels`).
 
+`unread_only` is a guess and never sent: the Unreads switch filters the loaded items by `is_unread`, which is confirmed live.
+
 `activity.markRead`, `activity.markUnread`: `entries` JSON `[{"type","key","feed_ts"}]`, all three required. Response `{ok}`.
 
 ## Saved for later (undocumented)
 
-`saved.list`: `filter=saved`, `limit` (50), `cursor`, `include_tombstones=true`.
+`saved.list`: `filter` (`saved` in progress, `completed`, `archived`), `limit` (50), `cursor`, `include_tombstones=true`.
 - Response: `{ok, saved_items[], counts{uncompleted_count, total_count, ...}, response_metadata.next_cursor}`.
 - Item: `item_id` (channel id), `item_type` ("message"), `ts`, `date_created`, `date_due` (0 none), `date_completed`, `is_archived`, `state`.
 
@@ -75,6 +77,11 @@ Gateway: `thread_marked`, `thread_subscribed` with `subscription{channel, thread
 `saved.update`: `item_type`, `item_id`, `ts`, and `mark` (`completed`, `uncompleted`) or `date_due` (0 clears). Response `{ok, item}`.
 `saved.delete`: `item_type`, `item_id`, `ts`. Response `{ok}`.
 Gateway: `saved_added`, `saved_updated`, `saved_deleted` (fields not confirmed).
+
+Tabs of Later, added 2026-12-24:
+- Public, not checked on an account (`https://github.com/korotovsky/slack-mcp-server` README and `pkg/provider/edge/saved.go`): the `filter` values above; the response counts `uncompleted_count`, `completed_count` and `archived_count`; `saved.clearCompleted` exists (not used).
+- Confirmed live: `saved_items[]` has `date_completed`, `is_archived` and `state`; `saved.update` `mark=completed` and `uncompleted`; `saved.delete`.
+- Guess, never sent: any `saved.update` `mark` that archives or unarchives an item.
 
 The documented `todos.*` (changelog 2026-12-07) needs a user token with `todos:*` scopes; not confirmed for a session token, so not used.
 

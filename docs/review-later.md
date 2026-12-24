@@ -222,7 +222,7 @@ D21 is under "DMs and Activity views (T10)" below.
 
 ### Later and Files (T6b)
 
-- Phase 5 · Later lists open items only; a completed item leaves the list and its row stops showing Saved · alt: a Completed tab · cost: one filter and a tab.
+- Phase 5 · Later lists open items only; a completed item leaves the list and its row stops showing Saved · alt: a Completed tab · cost: one filter and a tab. Superseded 2026-12-24: Later has In progress, Archived and Completed tabs.
 - Phase 5 · The saved set loads after the first sync and again on each Later open (10 pages of 50 at most); a list answer that crosses a local write is dropped and read again (#77), at once while no list has loaded yet, else within about a minute; a star list answer that crosses a local write or a live section event is dropped and read again within about a minute · alt: merge it · cost: a change made elsewhere can show up to a minute late.
 - Phase 5 · Live `saved_*` and `star_*` events (shape unconfirmed) only trigger a reread of the list, at most one a minute (#77) · alt: apply the event's fields · cost: a wrong shape clears reminders set elsewhere.
 - Phase 5 · Remind me on an unsaved message saves it with the time; Save on a completed item reopens it (`saved.update` uncompleted) · alt: refuse both · cost: none.
@@ -292,7 +292,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · "Saved for later" (bookmark, 10 pt, tertiary) sits above a saved message, level with its text, also in view rows · alt: a tint on the row · cost: none.
 - Phase 5 · A Files row is a type tile, the name, "sharer · place · date" and "TYPE · size"; a click downloads, the right edge then says Downloading, Downloaded or "Failed, click to retry"; rows are disabled while there is no downloads folder · alt: a Download button per row · cost: one control.
 - Phase 5 · More holds Unread messages, Threads and Browse channels (all rail tabs are shown, so nothing hidden) · alt: Slack's hidden-tab list (Canvases, Lists, Huddles...) · cost: none until those views exist
-- Phase 5 · Later shows open items only, no In progress / Archived / Completed tabs · alt: Slack's tabs · cost: a tab row and a saved.list filter
+- Phase 5 · Later shows open items only, no In progress / Archived / Completed tabs · alt: Slack's tabs · cost: a tab row and a saved.list filter. Superseded 2026-12-24: Later has In progress, Archived and Completed tabs.
 - Phase 5 · Files rows show a type icon, no image thumbnails · alt: thumbnails through the media cache · cost: a media fetch per row
 - Phase 5 · Files opens in the message pane next to the Home sidebar · alt: its own sidebar column (All files, Canvases...) as Slack · cost: a side list like Later
 

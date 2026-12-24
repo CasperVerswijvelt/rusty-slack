@@ -928,6 +928,19 @@ The tool cannot do these, and this sitting does not prove them. Widening any of 
   `users.prefs.set` and `setNotifications`, `users.profile.set`, channel section, bookmark and
   conversation management (#69), and edge `users/list`.
 
+## Side lists (pending)
+
+Nothing here has run, and `slack-live` is not widened for it. The request of an archive and an
+unarchive comes from the official client. A probe must record:
+
+- `saved.list` with `filter=completed` and `filter=archived`: which items come back, `state`,
+  `todo_state`, `is_archived`, `date_completed` and the keys of `counts`.
+- Whether `filter=saved` returns completed items.
+- From the official client: the request of Archive and Unarchive on a Later item (method, `mark`
+  or other field, value), and whether `mark=uncompleted` brings an archived item back.
+- `activity.feed` with `unread_only`: accepted, and paging with it.
+- The `saved_*` event shapes when an item changes state in another client.
+
 ## Voice recording
 
 Casper's check of the real microphone in rusty-slack itself, without `slack-live`.

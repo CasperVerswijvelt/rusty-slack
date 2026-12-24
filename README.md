@@ -37,6 +37,10 @@ Channels and direct messages update live, with threads, reactions, mentions and 
 
 Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only or mentions only, and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
 
+### Direct messages, Activity and Later
+
+The DMs list has "Find a DM", which matches people by any of their names, and an "Unreads" switch. Activity lists mentions, thread replies and reactions, with tabs per kind, the same "Unreads" switch and, on the All tab, a menu that chooses which kinds show. Later has In progress, Archived and Completed tabs. In progress items can be completed, given a reminder or removed, and completed items moved back. Archiving an item and moving it out of the archive are not built yet. The "Unreads" switches and the kinds menu are kept on this computer.
+
 ### Search
 
 Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context.

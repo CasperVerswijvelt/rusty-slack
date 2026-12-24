@@ -141,6 +141,16 @@ Not documented on a help page. Seen in the shots: a fully rounded pill with a do
 - Threads view lists threads you follow, unread ones first. By default you are notified of replies to all threads in one-to-one DMs, and in channels only for threads you started, replied to or were mentioned in. `https://slack.com/help/articles/115000769927-Use-threads-to-organize-discussions`
 - Activity: a numbered badge on the Activity item counts unread notifications. Filters include Unreads, Mentions and Threads. R marks an item read, C clears it. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`
 
+## DMs, Activity and Later lists
+
+Documented (read 2026-12-24):
+
+- From October 2026 To-dos replaces Later. Later's tabs were In progress, Archived and Completed, and archived items moved to Saved. `https://slack.com/help/articles/55757634348435`
+- Activity's filters in the All view include Unreads, Mentions, Threads and Reactions, and a toggle shows only unread items in a view. `https://slack.com/help/articles/19693583638803`
+- The DMs list has a search bar and a filter. `https://slack.com/help/articles/212281468`
+
+Not documented: what Slack does with a row that is read while Unreads is on. We follow our sidebar's rule (a guess): it stays while the pointer is over the list or a menu from it is open.
+
 ## Sidebar filters
 
 Documented:
