@@ -451,6 +451,11 @@ pub struct Row {
     pub keys: Vec<String>,
 }
 
+/// A label as the list draws it: the macOS Return glyph is unreadably small in a keycap.
+fn in_list(label: String) -> String {
+    label.replace('\u{21b5}', "Enter")
+}
+
 /// The chords a binding's row shows; `None` for one that has no row of its own.
 fn shown(platform: Platform, enter: EnterKey, b: &Binding) -> Option<Vec<String>> {
     let of = |action| label(platform, action);
@@ -481,6 +486,7 @@ fn group_rows(platform: Platform, enter: EnterKey, group: Group) -> Vec<Row> {
         let Some(keys) = shown(platform, enter, b) else {
             continue;
         };
+        let keys: Vec<String> = keys.into_iter().map(in_list).collect();
         match rows.iter_mut().find(|r| r.label == b.label) {
             Some(row) => row.keys.extend(keys),
             None => rows.push(Row {

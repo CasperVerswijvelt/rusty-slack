@@ -502,3 +502,24 @@ fn one_row_per_view_with_both_chords() {
     assert_eq!(on("Open the More menu"), ["Alt+0"]);
     assert_eq!(on("Close the thread"), ["Ctrl+."]);
 }
+
+/// The list spells Return out: its glyph is unreadably small in a keycap. Tooltips keep it.
+#[test]
+fn the_list_names_the_enter_key_on_macos() {
+    let p = Platform::Mac;
+    assert_eq!(
+        row(p, EnterKey::Sends, "Send message"),
+        ["Enter", "\u{2318}Enter"]
+    );
+    assert_eq!(
+        row(p, EnterKey::NewLine, "New line"),
+        ["Enter", "\u{21e7}Enter"]
+    );
+    let found: Vec<String> = sections(p, EnterKey::Sends, "enter")
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .map(|r| r.label)
+        .collect();
+    assert_eq!(found, ["Send message", "New line"]);
+    assert_eq!(label(p, Action::Box(BoxAction::Send)), "\u{2318}\u{21b5}");
+}
