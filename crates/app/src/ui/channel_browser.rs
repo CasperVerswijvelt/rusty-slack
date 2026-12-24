@@ -379,23 +379,21 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                 .child(title)
                 .child(tools),
         )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
+        .child(hairline(t.divider).w_full())
         .child(list);
     if browser.is_some_and(|v| v.partial && !rows.is_empty()) {
-        surface = surface
-            .child(el().w_full().h(HAIRLINE).fill(t.divider))
-            .child(
-                row()
-                    .key("browser-partial")
-                    .w_full()
-                    .px(PAD)
-                    .py(z(10.0))
-                    .child(
-                        text(PARTIAL_NOTE)
-                            .font(TextStyle::new(META_FONT, 400.0))
-                            .color(t.text_tertiary),
-                    ),
-            );
+        surface = surface.child(hairline(t.divider).w_full()).child(
+            row()
+                .key("browser-partial")
+                .w_full()
+                .px(PAD)
+                .py(z(10.0))
+                .child(
+                    text(PARTIAL_NOTE)
+                        .font(TextStyle::new(META_FONT, 400.0))
+                        .color(t.text_tertiary),
+                ),
+        );
     }
     Some(modal::layer(
         "channel-browser-scrim",

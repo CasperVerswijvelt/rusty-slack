@@ -133,6 +133,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
+        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Channel, r))
         // A row revealed by the keyboard stops below the stuck chip (and the unread bar), not
         // under it.
         .scroll_margin(day_chip::CLEAR_OF_CHIP + focus_cover)

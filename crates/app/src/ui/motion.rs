@@ -31,8 +31,11 @@ impl Motion {
     /// A tooltip does not grow or shrink while it fades: a scale of 1.
     pub const TOOLTIP_SCALE: f32 = 1.0;
 
-    /// Not motion: how long `--snap --settle` waits for the avatars, previews and loads.
-    pub const SNAP_SETTLE: Duration = Duration::from_secs(10);
+    /// Not motion: the bound on a hung `--snap --settle`, which otherwise ends as soon as the
+    /// avatars, previews and loads are in. It covers the waiting of all frames together, and at
+    /// the limit the capture fails (`main.rs`). Far above any real wait: a debug build on a busy
+    /// machine has taken over 10 s to load #firehose.
+    pub const SNAP_SETTLE: Duration = Duration::from_secs(90);
 
     /// Not motion: how long the highlighted message of a jump keeps its tint before it fades
     /// (`Motion::flash` delays by it). A hold like `SNAP_SETTLE`, not a duration of movement.

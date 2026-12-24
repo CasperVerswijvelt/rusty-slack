@@ -80,6 +80,7 @@ pub mod status;
 mod status_dialog;
 mod sync;
 mod theme;
+mod toolbar_place;
 mod tray;
 mod typing;
 mod tz;
@@ -244,6 +245,7 @@ pub use theme::{
     ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,
     theme_in_text, theme_string,
 };
+pub use toolbar_place::{VSpan, toolbar_rise};
 pub use tray::{
     TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,
     must_reopen, tray_live, tray_setting_label, tray_view,

@@ -80,6 +80,23 @@ fn find(rt: &mut Runtime<State>, ts: &str, key: &str) -> rune::ElementInfo {
     info(rt, key).unwrap_or_else(|| panic!("no element {key}"))
 }
 
+/// A row entering the list must not rebuild the view while pictures are mounted: that frame
+/// costs several times one that only mounts the row (`design_bench` in `scroll_bench.rs`).
+#[test]
+fn scrolling_past_pictures_only_mounts_rows() {
+    let mut rt = runtime();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    open_design(&mut rt);
+    wait(&mut rt, "#design's pictures", all_decoded);
+    let before = rt.stats;
+    for _ in 0..60 {
+        rt.wheel(800.0, 400.0, 40.0);
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.stats.remounts > before.remounts, "rows entered");
+    assert_eq!(rt.stats.rebuilds, before.rebuilds, "the view rebuilt");
+}
+
 #[test]
 fn avatar_requests_media_once() {
     let mut rt = runtime();

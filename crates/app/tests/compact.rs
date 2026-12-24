@@ -390,6 +390,203 @@ fn a_focused_row_has_its_toolbar_where_a_hovered_one_has_it() {
     }
 }
 
+/// A row with the keyboard focus follows the scroll too, hovered or not: at the list's top its
+/// toolbar goes below it, and back above once there is room again. Past either edge the toolbar
+/// is gone with its row.
+#[test]
+fn a_focused_row_scrolled_to_the_top_keeps_its_toolbar_in_sight() {
+    for hovered in [false, true] {
+        let mut rt = compact();
+        press(
+            &mut rt,
+            Key::Up,
+            Mods {
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        for _ in 0..25 {
+            press(&mut rt, Key::Up, Mods::NONE);
+        }
+        settle(&mut rt);
+        let ts = rt.state.focused_message().expect("a message").to_string();
+        let list = info(&rt, LIST).expect("the list").rect;
+        let line = |rt: &Runtime<State>| info(rt, &format!("line-{ts}")).expect("the row").rect;
+        let start = line(&rt)[1];
+        // The unread bar lies over the list's top.
+        let top = info(&rt, "unread-bar").map_or(list[1], |b| b.rect[1] + b.rect[3]);
+        for to in [top + 2.0, start] {
+            let by = line(&rt)[1] - to;
+            rt.wheel(500.0, list[1] + list[3] / 2.0, -by);
+            settle(&mut rt);
+            let row = line(&rt);
+            if hovered {
+                rt.pointer_move(500.0, row[1] + row[3] / 2.0);
+            } else {
+                pointer_away(&mut rt);
+            }
+            settle(&mut rt);
+            settle(&mut rt);
+            assert_eq!(rt.state.focused_message(), Some(ts.as_str()));
+            let bar = info(&rt, &format!("actions-{ts}")).expect("its toolbar");
+            let [_, top, _, height] = bar.rect;
+            assert!(top >= list[1] - 0.5, "{hovered} {to}: {top} over {list:?}");
+            let above = top + height <= row[1] + 1.5;
+            assert_eq!(above, to == start, "{hovered}: {:?} {row:?}", bar.rect);
+            assert!(
+                above || top >= row[1] + row[3] - 1.5,
+                "{hovered}: {:?} hides {row:?}",
+                bar.rect
+            );
+        }
+        pointer_away(&mut rt);
+        settle(&mut rt);
+        let scroll = |rt: &mut Runtime<State>, by: f32| {
+            rt.wheel(500.0, list[1] + list[3] / 2.0, -by);
+            settle(rt);
+            settle(rt);
+        };
+        let bar = |rt: &Runtime<State>| info(rt, &format!("actions-{ts}"));
+        // Just above the list's top and just below its bottom.
+        for to in [list[1] - line(&rt)[3] - 2.0, list[1] + list[3]] {
+            let by = line(&rt)[1] - to;
+            scroll(&mut rt, by);
+            assert!(bar(&rt).is_none(), "{hovered} {to}: {:?}", bar(&rt));
+            let by = line(&rt)[1] - start;
+            scroll(&mut rt, by);
+            assert!(bar(&rt).is_some(), "{hovered} {to}: it comes back");
+        }
+    }
+}
+
+/// How many views each of a few wheel steps runs while message 25 up from the end is just past
+/// an edge of the list, with the keyboard focus or without.
+fn views_run_past_an_edge(focused: bool, above: bool) -> Vec<u64> {
+    let mut rt = compact();
+    press(
+        &mut rt,
+        Key::Up,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    for _ in 0..25 {
+        press(&mut rt, Key::Up, Mods::NONE);
+    }
+    settle(&mut rt);
+    let ts = rt.state.focused_message().expect("a message").to_string();
+    if !focused {
+        press(&mut rt, Key::Escape, Mods::NONE);
+    }
+    pointer_away(&mut rt);
+    settle(&mut rt);
+    let list = info(&rt, LIST).expect("the list").rect;
+    let line = |rt: &Runtime<State>| info(rt, &format!("line-{ts}")).expect("the row").rect;
+    let (to, on) = if above {
+        (list[1] - line(&rt)[3] - 2.0, 7.0)
+    } else {
+        (list[1] + list[3], -7.0)
+    };
+    let by = line(&rt)[1] - to;
+    rt.wheel(500.0, list[1] + list[3] / 2.0, -by);
+    settle(&mut rt);
+    settle(&mut rt);
+    // A frame a step, as a wheel turns: hover waits for the scroll to end.
+    (0..6)
+        .map(|_| {
+            let (at, before) = (line(&rt)[1], rt.stats.rebuilds);
+            rt.wheel(500.0, list[1] + list[3] / 2.0, -on);
+            rt.frame(1.0 / 60.0);
+            assert!((line(&rt)[1] - (at - on)).abs() < 1.0, "no scroll");
+            rt.stats.rebuilds - before
+        })
+        .collect()
+}
+
+#[test]
+fn a_focused_row_out_of_sight_costs_a_scroll_no_view_run() {
+    for above in [true, false] {
+        let (with, without) = (
+            views_run_past_an_edge(true, above),
+            views_run_past_an_edge(false, above),
+        );
+        assert_eq!(with, without, "above: {above}");
+    }
+}
+
+/// The row whose line is at height `y`.
+fn row_at(rt: &Runtime<State>, y: f32) -> Option<(String, [f32; 4])> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.rect[1] <= y && y < e.rect[1] + e.rect[3])
+        .find_map(|e| Some((e.key?.strip_prefix("line-")?.to_string(), e.rect)))
+}
+
+/// The pointer stays near the top of the list while it scrolls under it: the row there has its
+/// toolbar, in sight and clear of its text, also while the same row moves on.
+#[test]
+fn a_scroll_under_a_still_pointer_keeps_the_toolbar_off_the_text() {
+    let mut rt = compact();
+    let list = info(&rt, LIST).expect("the list").rect;
+    // Left of the day chip stuck in the middle.
+    let (x, y) = (500.0, list[1] + 95.0);
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    let (mut below, mut above) = (0, 0);
+    for step in 0..60 {
+        rt.wheel(x, y, 7.0);
+        settle(&mut rt);
+        settle(&mut rt);
+        let Some((ts, row)) = row_at(&rt, y) else {
+            continue;
+        };
+        let Some(bar) = info(&rt, &format!("actions-{ts}")) else {
+            continue;
+        };
+        let [_, top, _, height] = bar.rect;
+        assert!(top >= list[1] - 0.5, "{step}: over the list's top, {top}");
+        if top + height <= row[1] + 1.5 {
+            above += 1;
+        } else {
+            assert!(
+                top >= row[1] + row[3] - 1.5,
+                "{step}: {:?} hides {row:?}",
+                bar.rect
+            );
+            below += 1;
+        }
+    }
+    assert!(above > 5 && below > 5, "{above} above, {below} below");
+}
+
+/// A toolbar below its row lies over the next one: the pointer on it, its rim too, stays on its
+/// row.
+#[test]
+fn a_toolbar_below_its_row_takes_the_pointer() {
+    let mut rt = compact();
+    let list = info(&rt, LIST).expect("the list").rect;
+    let y = list[1] + 45.0;
+    rt.pointer_move(500.0, y);
+    settle(&mut rt);
+    let found = (0..60).find_map(|_| {
+        rt.wheel(500.0, y, 7.0);
+        settle(&mut rt);
+        settle(&mut rt);
+        let (ts, row) = row_at(&rt, y)?;
+        let bar = info(&rt, &format!("actions-{ts}"))?.rect;
+        (bar[1] > row[1] && row[3] < 40.0).then_some((ts, bar))
+    });
+    let (ts, bar) = found.expect("a row with its toolbar below");
+    let under = row_at(&rt, bar[1] + bar[3] - 2.0).expect("the next row").0;
+    assert_ne!(under, ts);
+    rt.pointer_move(bar[0] + bar[2] / 2.0, bar[1] + bar[3] - 2.0);
+    settle(&mut rt);
+    let shown = |ts: &str| info(&rt, &format!("actions-{ts}")).map(|e| (e.rect, e.opacity));
+    assert_eq!(shown(&ts), Some((bar, 1.0)));
+    assert!(shown(&under).is_none_or(|(_, opacity)| opacity == 0.0));
+}
+
 /// Compact rows have no avatar: the name in front of the text opens the card.
 #[test]
 fn the_name_opens_the_profile_card_in_compact() {

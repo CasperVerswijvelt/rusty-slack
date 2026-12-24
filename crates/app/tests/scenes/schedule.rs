@@ -1,23 +1,10 @@
-//! The phase 7 T14a scenes: the send button's schedule menu and the custom time modal.
+//! The Scheduled view's scenes. With scheduling off (#70) the schedule menu, its time modal and
+//! the composer's note cannot be reached, so they have none.
 
-use super::{open_channel, type_text, wait};
+use super::{type_text, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{TopItem, ViewKind, ViewStatus};
-
-/// The send menu open over a composer with text.
-pub fn menu(rt: &mut Runtime<State>) {
-    type_text(rt, "Thanks, I will send the build log tomorrow.");
-    rt.click("composer-send-options");
-    rt.frame(1.0 / 60.0);
-}
-
-/// The custom time modal with its time menu closed.
-pub fn custom(rt: &mut Runtime<State>) {
-    menu(rt);
-    rt.click("schedule-custom");
-    rt.frame(1.0 / 60.0);
-}
 
 /// Scheduling is off (#70), so nothing loads the count or adds the sidebar row: the scene
 /// adds the row.
@@ -75,18 +62,6 @@ pub fn edit(rt: &mut Runtime<State>) {
     });
     type_text(rt, " Thanks!");
     for _ in 0..20 {
-        rt.frame(0.05);
-    }
-}
-
-/// #general with the note above its composer.
-pub fn note(rt: &mut Runtime<State>) {
-    wait(rt, "the scheduled count", |s| {
-        s.view_state().scheduled_count > 0
-    });
-    open_channel(rt, "CDEMOGEN");
-    wait(rt, "the note", |s| s.view_state().scheduled_in_channel > 0);
-    for _ in 0..40 {
         rt.frame(0.05);
     }
 }

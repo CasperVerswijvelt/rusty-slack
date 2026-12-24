@@ -67,8 +67,10 @@ case "${1:-}" in
       # has the hover points.
       scripted() { # out script theme
         local dir; dir="$(mktemp -d)"
+        # A load that hangs fails the run (`startup::SettleBudget`): name the picture it was for.
         RUSTY_SLACK_DEMO_OPEN=CDEMODSN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" \
-          --script "$2" --frames 45 --size 1200x1400 --out "$dir" --theme "$3" --settle
+          --script "$2" --frames 45 --size 1200x1400 --out "$dir" --theme "$3" --settle ||
+          { echo "scripts/gate: capture failed: ${1##*/}" >&2; return 1; }
         cp "$dir/frame_0044.png" "$1"
         rm -rf "$dir"
       }

@@ -207,12 +207,8 @@ impl Clip<'_> {
             .focusable(false)
             .a11y_hidden()
         };
-        let b = el()
-            .key(format!("preview-{}", self.f.id))
-            .size(z(w), z(h))
-            .aspect_fit(w / h.max(1.0))
-            .max_w(z(w))
-            .max_h(z(h))
+        let b = el().key(format!("preview-{}", self.f.id));
+        let b = super::attachments::sized(self.s, b, w, h, self.pane)
             .hover_group()
             .mt(z(4.0))
             .child(frame);

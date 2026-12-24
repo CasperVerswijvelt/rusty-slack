@@ -7,12 +7,11 @@ use rune::{App, AppSpec};
 use rusty_slack::{badge, lifecycle, microphone, notify, startup, system_tz, tray, ui};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
+use std::cell::Cell;
 
 fn main() {
-    let mode = match startup::run_mode(
-        |k| std::env::var_os(k),
-        &std::env::args().collect::<Vec<_>>(),
-    ) {
+    let args = std::env::args().collect::<Vec<_>>();
+    let mode = match startup::run_mode(|k| std::env::var_os(k), &args) {
         Ok(mode) => mode,
         Err(e) => {
             eprintln!("rusty-slack: {e}");
@@ -39,6 +38,7 @@ fn main() {
         rusty_slack::old_copy::warn();
         return;
     }
+    let budget = Cell::new(startup::SettleBudget::new(ui::motion::Motion::SNAP_SETTLE));
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
     // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
@@ -135,9 +135,23 @@ fn main() {
         },
     )
     // `--snap` waits for the visible avatars and previews, the saved set and the loads the shell
-    // draws from. At the limit rune says on stderr that the settle timed out.
-    .settle_ready(ui::motion::Motion::SNAP_SETTLE, |s: &ui::State| {
-        s.shell_settled()
-    })
+    // draws from. At its own limit rune would capture the half-loaded window and exit 0, so the
+    // run fails here first, at the first frame that hangs.
+    .settle_ready(
+        ui::motion::Motion::SNAP_SETTLE.saturating_mul(2),
+        move |s: &ui::State| {
+            let ready = s.shell_settled();
+            let mut left = budget.get();
+            if left.over(ready, std::time::Instant::now()) {
+                eprintln!(
+                    "rusty-slack: --settle timed out, {} is incomplete",
+                    startup::capture_name(&args)
+                );
+                std::process::exit(1);
+            }
+            budget.set(left);
+            ready
+        },
+    )
     .run();
 }

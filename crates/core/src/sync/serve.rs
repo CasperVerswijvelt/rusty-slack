@@ -388,7 +388,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     key.map(|k| (k, m.choices_gen))
                 };
                 if let Some(((channel, ts), choice)) = ts {
-                    tokio::spawn(mark_after_delay(ctx.clone(), channel, ts, choice));
+                    // Counted: the sidebar is not final until it lands, and a snap
+                    // taken just before it showed the row still unread.
+                    ctx.spawn_pending(mark_after_delay(ctx.clone(), channel, ts, choice));
                 }
             }
         }
