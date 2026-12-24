@@ -11,6 +11,8 @@ use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/arrange.rs"]
+mod arrange;
 #[path = "scenes/autocomplete.rs"]
 mod autocomplete;
 #[path = "scenes/channels.rs"]
@@ -54,6 +56,12 @@ mod support;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("arrange-emoji", arrange::emoji),
+    ("arrange-custom-emoji", arrange::custom_emoji),
+    ("arrange-header-sort", arrange::header_sort),
+    ("arrange-manage-sort", arrange::manage_sort),
+    ("arrange-row-menu", arrange::row_menu),
+    ("arrange-rename", arrange::rename),
     ("navigation-pane", navigation::pane),
     ("navigation-rail", navigation::rail),
     ("navigation-more", navigation::more),
@@ -499,7 +507,10 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
             rt.frame(1.0 / 60.0);
         }
     }
-    let root = if WHOLE_WINDOW.contains(&name) || name.starts_with("search-controls-") {
+    let root = if WHOLE_WINDOW.contains(&name)
+        || name.starts_with("search-controls-")
+        || name.starts_with("arrange-")
+    {
         "kit-root"
     } else {
         "pane"
