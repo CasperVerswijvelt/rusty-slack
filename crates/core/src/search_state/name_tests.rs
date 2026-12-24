@@ -358,3 +358,22 @@ fn the_same_query_sent_again_keeps_the_people_it_meant() {
         "from:<@U9> in:<@U4> x"
     );
 }
+
+#[test]
+fn the_same_query_sent_again_drops_a_name_its_person_lost() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], &[sam], &[]);
+    let q = "x from:@Sam";
+    begin(&mut m, q, SearchTab::Messages, 1);
+    more(&mut m);
+    for u in [
+        person("U9", "sam.n", "Bob", "Bob Nine"),
+        person("U3", "sam.t", "Sam", "Sam Three"),
+    ] {
+        m.users.insert(u.id.clone(), u);
+    }
+    assert_eq!(
+        sent(begin(&mut m, q, SearchTab::Messages, 1)),
+        "from:<@U3> x"
+    );
+}

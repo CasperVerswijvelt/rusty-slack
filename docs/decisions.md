@@ -84,4 +84,4 @@
 - 2026-12-24 · Video clips are `.mov` (H.264 and AAC, 720p) sent as ordinary files · what AVFoundation writes without a remux; the official clip format is later (#131)
 - 2026-12-24 · Video recording is off on real accounts until checked on a real camera, behind `VIDEO_CLIPS_AVAILABLE`; the demo has it · nobody has seen it on hardware
 - 2026-12-24 · Search results have sort and filter controls, one person or place per chip; the query text is the only store for filters; dated file orders use the documented `search.files`, Most relevant stays on `search.modules` · a chip and typed text cannot disagree, and a sort `search.modules` ignores would show a false order
-- 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant · it must not switch to another person with the same name
+- 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant, while they still have those names · it must not switch to another person with the same name
