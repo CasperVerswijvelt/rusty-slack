@@ -702,6 +702,8 @@ pub trait SlackSource: Send + Sync {
     }
     /// Demo only: emits the next simulated event, `open` being the open conversation.
     fn demo_tick(&self, _open: Option<&str>) {}
+    /// Demo only: the link drops, `count` messages reach `open` meanwhile, and it is back.
+    fn demo_miss(&self, _open: Option<&str>, _count: usize) {}
     /// Demo only, live: shortly before [`SlackSource::demo_tick`], the author of a coming
     /// message in `open` starts typing.
     fn demo_typing(&self, _open: Option<&str>) {}

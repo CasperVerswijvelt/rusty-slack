@@ -5,6 +5,7 @@
 mod clip_rig;
 mod devices;
 mod kept;
+mod marker;
 mod play;
 mod send;
 mod stops;

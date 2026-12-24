@@ -219,6 +219,45 @@ pub(crate) fn added(id: &str) -> bool {
         || [super::links::LINKS, super::apps::APPS].contains(&id)
 }
 
+/// A channel the demo's user is not in, so it can only be visited.
+pub(crate) fn unjoined(id: &str) -> bool {
+    OTHERS.iter().any(|c| c.0 == id)
+}
+
+/// The name of channel `id` of [`OTHERS`].
+pub(super) fn other_name(id: &str) -> &'static str {
+    OTHERS.iter().find(|c| c.0 == id).map_or("", |c| c.1)
+}
+
+/// What the demo's members wrote in a channel of [`OTHERS`], oldest first.
+const VISITED: [(&str, &str); 4] = [
+    ("UDEMO1", "Welcome in. Everyone is free to read along."),
+    ("UDEMO2", "Shall we meet on Thursday over lunch?"),
+    ("UDEMO3", "Thursday works for me. I'll book the small room."),
+    ("UDEMO1", "Great, see you there."),
+];
+
+/// `conversations.history` of a visited channel: written at its first visit.
+pub(super) fn visit(store: &Store, channel: &str) -> slack_api::Result<()> {
+    if !store
+        .latest_messages(channel, 1)
+        .map_err(store_err)?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    // 2026-12-14 15:00 UTC, before the demo's newest messages.
+    let end = 1_797_260_400;
+    let written: Vec<_> = VISITED
+        .iter()
+        .zip((0..VISITED.len() as i64).rev())
+        .flat_map(|((user, text), back)| {
+            messages(&[text], channel, 1, &[user], 1, end - back * 300)
+        })
+        .collect();
+    store.put_messages(channel, &written).map_err(store_err)
+}
+
 pub(super) fn info(id: &str, name: &str, private: bool, joined: bool) -> ChannelInfo {
     let known = JOINED.iter().chain(&OTHERS).find(|c| c.0 == id);
     let own = TOPICS.iter().find(|c| c.0 == id);

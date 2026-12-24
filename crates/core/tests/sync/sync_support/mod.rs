@@ -81,6 +81,12 @@ pub struct Fake {
     pub replies_error: Option<String>,
     /// Each `conversation_info` call waits for a permit.
     pub info_gate: Option<Arc<Semaphore>>,
+    /// `conversations.join` channels, recorded before `join_gate`.
+    pub join_calls: Arc<Mutex<Vec<String>>>,
+    pub join_gate: Option<Arc<Semaphore>>,
+    pub join_fails: bool,
+    /// The channel of each `conversation_history` call.
+    pub history_asked: Arc<Mutex<Vec<String>>>,
     /// Write calls as "method args", recorded before `write_gate`.
     pub writes: Arc<Mutex<Vec<String>>>,
     /// Write methods that fail with a Slack error.
@@ -212,6 +218,29 @@ impl SlackSource for Fake {
                 code: "channel_not_found".into(),
             })
     }
+    async fn join(&self, channel: &str) -> slack_api::Result<slack_api::ChannelInfo> {
+        self.join_calls.lock().unwrap().push(channel.into());
+        if let Some(g) = &self.join_gate {
+            g.acquire().await.unwrap().forget();
+        }
+        if self.join_fails {
+            return Err(slack_api::Error::Slack {
+                code: "is_archived".into(),
+            });
+        }
+        let info = &self.infos[channel];
+        Ok(slack_api::ChannelInfo {
+            id: info.id.clone(),
+            name: info.name.clone(),
+            is_private: info.is_private,
+            is_archived: false,
+            is_member: true,
+            num_members: Some(3),
+            topic: None,
+            purpose: None,
+            created: None,
+        })
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         if let Some(g) = &self.auth_gate {
             g.acquire().await.unwrap().forget();
@@ -315,6 +344,7 @@ impl SlackSource for Fake {
         limit: u32,
         _cursor: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        self.history_asked.lock().unwrap().push(channel.into());
         let queued = self.history_queue.lock().unwrap().pop_front();
         if let Some((gate, page)) = queued {
             gate.acquire().await.unwrap().forget();
@@ -603,6 +633,10 @@ pub fn fake(auth: AuthResult) -> Fake {
         replies_once: Arc::default(),
         replies_error: None,
         info_gate: None,
+        join_calls: Default::default(),
+        join_gate: None,
+        join_fails: false,
+        history_asked: Default::default(),
         writes: Arc::default(),
         write_errors: Arc::default(),
         write_gate: None,

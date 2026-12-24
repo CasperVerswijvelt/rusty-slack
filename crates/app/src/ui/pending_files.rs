@@ -74,6 +74,10 @@ impl State {
         if pane == Pane::Channel && self.new_msg.is_some() {
             return Some(NEW_MESSAGE_KEY.into());
         }
+        // The join bar stands where the box would be: nothing goes into it.
+        if self.join_bar(pane).is_some() {
+            return None;
+        }
         super::pane_info(&self.view, pane).map(|p| p.id)
     }
 

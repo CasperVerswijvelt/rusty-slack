@@ -6,6 +6,7 @@ mod demo;
 mod display;
 mod drafts;
 mod history;
+mod join_bar;
 mod jump;
 mod jump_date;
 mod launch;

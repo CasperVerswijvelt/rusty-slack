@@ -121,8 +121,8 @@ pub(crate) struct Facts {
     pub general: bool,
     pub archived: bool,
     pub org_mandatory: bool,
-    /// You are in it.
-    pub member: bool,
+    /// You are in it; `None` until Slack said.
+    pub member: Option<bool>,
     pub count: u32,
     /// The people ids once loaded.
     pub members: Option<Vec<String>>,

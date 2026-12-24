@@ -130,6 +130,7 @@ impl Model {
         self.thread = None;
         self.messages.clear();
         self.divider_cursor = None;
+        self.missed = None;
         self.older = Older::default();
         self.window = Window::default();
     }
@@ -146,6 +147,9 @@ impl Model {
     /// Nothing of `channel` stays open: it was left or closed.
     pub(crate) fn put_away(&mut self, channel: &str) {
         self.details.close_for(channel);
+        if let Some(f) = self.details.facts.get_mut(channel) {
+            f.member = None;
+        }
         if self.selected.as_deref() == Some(channel) {
             self.deselect();
         }

@@ -177,6 +177,8 @@ pub(crate) fn jump<S: SlackSource + 'static>(
     };
     crate::sync::opening_dm(ctx, &channel);
     ctx.publish();
+    // A channel you only visit: whether you are in it (the join bar).
+    crate::sync::details_on_open(ctx, &channel);
     tokio::spawn(load_window(
         ctx.clone(),
         channel.clone(),
@@ -271,6 +273,7 @@ async fn window_page<S: SlackSource + 'static>(
     } else {
         m.arrivals(fetch, &recs)
     };
+    m.start_missed();
     m.messages.set(recs);
     for rec in arrived {
         insert_sorted(&mut m.messages, rec);
@@ -286,7 +289,7 @@ async fn window_page<S: SlackSource + 'static>(
     m.window.jump = None;
     m.gap = None;
     if !m.connected {
-        m.note_gap();
+        m.note_gap(true);
     }
     settle_channel(&mut m);
     if let Some((start, row)) = scroll {

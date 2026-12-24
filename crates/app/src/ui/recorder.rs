@@ -180,6 +180,12 @@ impl State {
         (kind == RecordKind::Voice || self.video_enabled()) && self.can_record(composer)
     }
 
+    /// The message box `composer` of this workspace holds an unsent recording.
+    pub(super) fn recording_unsent(&self, composer: &str) -> bool {
+        let team = &self.view_state().team_id;
+        self.recordings.records.unsent(team, composer)
+    }
+
     pub(super) fn can_record(&self, composer: &str) -> bool {
         let r = &self.recordings;
         let supported = r.kit.is_some() && !r.unsupported;

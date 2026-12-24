@@ -1,6 +1,8 @@
 use super::*;
 use crate::{ThreadView, ViewBody, ViewData, ViewKind, ViewState, ViewStatus};
 
+mod video;
+
 fn target(composer: &str) -> RecordTarget {
     RecordTarget {
         team: "T1".into(),
@@ -296,56 +298,6 @@ fn an_interruption_keeps_what_was_saved_with_its_text() {
     }
 }
 
-/// A video recording "a" in composer C1, three seconds in.
-fn filming() -> Records {
-    let mut r = Records::default();
-    assert!(r.begin(&target("C1"), RecordKind::Video, "a".into()));
-    r.step("a", RecordEvent::Started);
-    r.step("a", RecordEvent::Elapsed(3.0));
-    r
-}
-
-#[test]
-fn a_video_that_stops_early_is_kept_with_its_note() {
-    let text = "Recording stopped early. What was recorded is kept.";
-    let mut stopped = filming();
-    stopped.step("a", RecordEvent::Stop);
-    for mut r in [filming(), stopped] {
-        let effects = r.step("a", RecordEvent::Interrupted { duration: 2.0 });
-        assert!(!effects.contains(&RecordEffect::DeleteFiles));
-        assert!(effects.contains(&RecordEffect::Announce(text.into())));
-        let view = r.view(&target("C1")).unwrap();
-        assert_eq!(view.phase, RecordPhase::Preview);
-        assert_eq!(view.note.as_deref(), Some(text));
-        assert_eq!(view.time, "0:02");
-    }
-}
-
-#[test]
-fn a_camera_that_ends_at_the_limit_says_so() {
-    let note = |mut r: Records, duration| {
-        let effects = r.step("a", RecordEvent::Finished { duration });
-        let view = r.view(&target("C1")).unwrap();
-        assert_eq!(view.phase, RecordPhase::Preview);
-        let said = view.note.clone().map(RecordEffect::Announce);
-        assert_eq!(effects, Vec::from_iter(said));
-        view.note
-    };
-    let limit = Some("Reached the 5 minute limit".to_string());
-    assert_eq!(note(filming(), 299.5), limit);
-    assert_eq!(note(filming(), 299.4), None);
-    // The user was just in time.
-    let mut stopped = filming();
-    stopped.step("a", RecordEvent::Stop);
-    assert_eq!(note(stopped, 299.8), None);
-}
-
-#[test]
-fn video_is_off_on_a_real_account() {
-    assert!(!video_available(false));
-    assert!(video_available(true));
-}
-
 #[test]
 fn a_failed_send_keeps_the_recording_and_send_goes_again() {
     let mut r = preview();
@@ -413,6 +365,7 @@ fn entry(id: &str, composer: &str) -> Entry {
         duration: 12.0,
         levels: vec![10, 200],
         finished: true,
+        send_started: false,
     }
 }
 
@@ -464,6 +417,7 @@ fn recorder_shown_is_false_for_each_hidden_case() {
         team_id: "T1".into(),
         selected: Some("C1".into()),
         thread: Some(ThreadView {
+            join_bar: None,
             channel: "C1".into(),
             root_ts: "1.5".into(),
             title: String::new(),
@@ -552,6 +506,19 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     assert_eq!(changed(&|v| v.team_id = "T2".into()), (false, false));
     assert_eq!(changed(&|v| v.selected = Some("C2".into())), (false, true));
     assert_eq!(changed(&|v| v.thread = None), (true, false));
+    // The join bar stands where the box would be, in each pane by itself.
+    let bar = crate::JoinBar {
+        channel: "C1".into(),
+        name: "general".into(),
+        private: false,
+        joining: false,
+        button_label: String::new(),
+    };
+    assert_eq!(changed(&|v| v.join_bar = Some(bar.clone())), (false, true));
+    let barred = |v: &mut ViewState| {
+        v.thread.as_mut().unwrap().join_bar = Some(bar.clone());
+    };
+    assert_eq!(changed(&barred), (true, false));
     let signed_out = crate::Status::SignedOut { by_user: false };
     assert_eq!(changed(&|v| v.status = signed_out.clone()), (false, false));
     assert_eq!(
@@ -758,4 +725,52 @@ fn open_is_offered_only_where_the_conversation_can_be_opened() {
         };
         assert_eq!(toast, expected);
     }
+}
+
+const MAYBE: &str =
+    "This may have been sent already. Check the conversation before you send it again.";
+
+fn started(id: &str, composer: &str) -> Entry {
+    Entry {
+        send_started: true,
+        ..entry(id, composer)
+    }
+}
+
+#[test]
+fn a_recording_whose_send_started_says_it_may_have_gone() {
+    let mut r = Records::default();
+    r.restore(entry("a", "C1"));
+    r.restore(started("b", "C2"));
+    assert_eq!(r.view(&target("C1")).unwrap().note, None);
+    let note = |r: &Records| r.view(&target("C2")).unwrap().note;
+    assert_eq!(note(&r).as_deref(), Some(MAYBE));
+    // While it is sent, and after a failure, the card says how that goes instead.
+    r.step("b", RecordEvent::Send);
+    assert_eq!(note(&r), None);
+    r.step("b", RecordEvent::SendFailed("It is empty.".into()));
+    assert_eq!(note(&r), None);
+}
+
+#[test]
+fn the_launch_message_of_one_recording_says_it_may_have_gone() {
+    let view = ViewState {
+        status: crate::Status::Ready,
+        team_id: "T1".into(),
+        ..ViewState::default()
+    };
+    let said = |entries: Vec<Entry>| {
+        let mut r = Records::default();
+        r.restore_all(Restored {
+            entries,
+            unread: false,
+        });
+        r.take_launch_message(&view, &[&view]).unwrap().0
+    };
+    let one = said(vec![started("a", "C1")]);
+    assert!(one.ends_with(". It may have been sent already."), "{one}");
+    let never = said(vec![entry("a", "C1")]);
+    assert!(!never.contains("may have"), "{never}");
+    let two = said(vec![started("a", "C1"), started("b", "C2")]);
+    assert!(!two.contains("may have"), "{two}");
 }

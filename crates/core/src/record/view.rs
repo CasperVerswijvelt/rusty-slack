@@ -1,7 +1,8 @@
 //! What the app draws of a recording, and what it asks before doing something.
 
 use super::{
-    Fault, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records, VIDEO_CLIPS_AVAILABLE,
+    Fault, MAYBE_SENT_NOTE, RecordEvent, RecordKind, RecordPhase, RecordTarget, Records,
+    VIDEO_CLIPS_AVAILABLE,
 };
 use crate::ViewState;
 use crate::clip::{WAVE_BARS, time_label, wave_bars};
@@ -89,7 +90,8 @@ impl Records {
             remove_label,
             live_bars,
             preview_bars: wave_bars(&r.levels, WAVE_BARS),
-            note: r.note.clone(),
+            // While a send runs or after it failed, the card says how that goes.
+            note: (r.note.clone()).filter(|n| r.phase == P::Preview || n != MAYBE_SENT_NOTE),
         })
     }
 }
@@ -234,12 +236,17 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
         // A view or the search results leave the thread beside them.
         Some((channel, root)) => {
             let open = v.thread.as_ref();
-            !flags.thread_closing && open.is_some_and(|t| t.channel == channel && t.root_ts == root)
+            let here = |t: &crate::ThreadView| {
+                t.channel == channel && t.root_ts == root && t.join_bar.is_none()
+            };
+            !flags.thread_closing && open.is_some_and(here)
         }
         None => {
             v.selected.as_deref() == Some(target.composer.as_str())
                 && v.view.is_none()
                 && v.search.is_none()
+                // The join bar stands where the box would be.
+                && v.join_bar.is_none()
                 && !flags.new_message
                 && !flags.thread_full
         }

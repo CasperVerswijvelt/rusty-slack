@@ -323,6 +323,24 @@ fn switching_away_releases_the_camera() {
     }
 }
 
+/// A camera closes its file later than a microphone: the row is marked all that time.
+#[test]
+fn a_video_still_closing_its_file_marks_its_conversation() {
+    let (mut rt, _, camera) = filming();
+    let here = open_channel(&rt);
+    let mark = format!("recording-{here}");
+    assert!(!has_key(&rt, &mark), "still recording, as voice");
+    rt.click("CDEMOENG");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    settle(&mut rt);
+    assert!(camera.holds_a_file() && has_key(&rt, &mark), "finishing");
+    camera.release_finish();
+    settle(&mut rt);
+    assert!(has_key(&rt, &mark), "unsent");
+}
+
 #[test]
 fn a_finishing_video_becomes_a_preview() {
     let (mut rt, dir, camera) = filming();

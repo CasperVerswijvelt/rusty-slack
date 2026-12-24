@@ -376,3 +376,263 @@ async fn messages_caught_up_while_away_start_it_again() {
     r.until(|v| v.unread_bar.is_some()).await;
     assert_eq!(starts(&r), at(B));
 }
+
+const F: &str = "1700000600.000100";
+
+/// C1 with `ALL`, open in a focused window with its "New" line at B and the bar seen
+/// (`line`), or read to D with neither. Then the link drops and is back, and the catch-up
+/// page (`newest`) waits for [`Dropped::land`].
+struct Dropped {
+    r: Run,
+    calls: Arc<Mutex<Vec<String>>>,
+    history: Arc<Mutex<HashMap<String, HistoryPage>>>,
+    gate: Gate,
+}
+
+impl Dropped {
+    async fn new(line: bool, newest: HistoryPage) -> Self {
+        let (mut f, gw) = fake();
+        let read = if line { A } else { D };
+        *f.counts.lock().unwrap() = counts(&[("C1", line, 0, D, read)]);
+        let (history, calls, gate) = (f.history.clone(), f.calls.clone(), f.history_gate.clone());
+        history
+            .lock()
+            .unwrap()
+            .insert("C1".into(), page(&ALL, newest.has_more));
+        f.older
+            .insert(("C1".into(), "0.000001".into()), page(&ALL[..1], false));
+        let mut all = ALL.to_vec();
+        all.push((E, "U1", "missed"));
+        f.older
+            .insert(("C1".into(), String::new()), page(&all, false));
+        let r = start(f, gw).await;
+        r.open("C1", ALL.len()).await;
+        r.settle().await;
+        if line {
+            r.send(Command::UnreadSeen {
+                channel: "C1".into(),
+            });
+            gone(&r).await;
+        }
+        let d = Dropped {
+            r,
+            calls,
+            history,
+            gate,
+        };
+        d.drop_link(newest).await;
+        d
+    }
+
+    async fn drop_link(&self, newest: HistoryPage) {
+        self.history.lock().unwrap().insert("C1".into(), newest);
+        hold(&self.gate);
+        reconnect(&self.r).await;
+        self.r.settle().await;
+    }
+
+    /// The catch-up page lands. Returns what core asks, before any answer.
+    async fn land(&self) -> Option<u64> {
+        release(&self.gate);
+        self.r.settle().await;
+        self.r.core.view().rows_asked
+    }
+
+    /// The app answers `ask` with the rows on screen.
+    async fn shows(&self, ask: Option<u64>, shown: &[&str]) {
+        self.r.send(Command::RowsShown {
+            ask: ask.expect("core asks for the rows"),
+            shown: shown.iter().map(|s| s.to_string()).collect(),
+        });
+        self.r.settle().await;
+    }
+
+    /// The list is at its end: long enough for the read mark.
+    async fn viewed(&self) {
+        self.r.send(Command::ViewedLatest {
+            channel: "C1".into(),
+        });
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+
+    fn marked(&self, ts: &str) -> bool {
+        let calls = self.calls.lock().unwrap();
+        calls.contains(&format!("mark C1 {ts}"))
+    }
+}
+
+/// `ALL`, then `missed` of U1.
+fn and_missed(missed: &[&'static str]) -> HistoryPage {
+    let mut all = ALL.to_vec();
+    all.extend(missed.iter().map(|ts| (*ts, "U1", "missed")));
+    page(&all, false)
+}
+
+const NONE: (Option<String>, Option<String>) = (None, None);
+
+/// The window is focused: whether the first missed message is on screen decides.
+#[tokio::test(start_paused = true)]
+async fn missed_while_focused_starts_it_only_when_not_on_screen() {
+    // At the end of a long miss the first is above, scrolled up it is below.
+    for shown in [&[F][..], &[A, B], &[]] {
+        let d = Dropped::new(false, and_missed(&[E, F])).await;
+        let ask = d.land().await;
+        assert_eq!(starts(&d.r), NONE, "nothing before the answer");
+        d.shows(ask, shown).await;
+        assert_eq!(starts(&d.r), at(E), "{shown:?}");
+        assert_eq!(d.r.core.view().rows_asked, None);
+    }
+    let d = Dropped::new(false, and_missed(&[E, F])).await;
+    let ask = d.land().await;
+    d.shows(ask, &[D, E, F]).await;
+    assert_eq!(starts(&d.r), NONE);
+    assert_eq!(d.r.core.view().rows_asked, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_older_new_line_moves_only_when_the_missed_are_not_on_screen() {
+    let old = (None, Some(B.to_string()));
+    let d = Dropped::new(true, and_missed(&[E, F])).await;
+    let ask = d.land().await;
+    assert_eq!(starts(&d.r), old);
+    d.shows(ask, &[D, E, F]).await;
+    assert_eq!(starts(&d.r), old);
+    let d = Dropped::new(true, and_missed(&[E, F])).await;
+    let ask = d.land().await;
+    d.shows(ask, &[F]).await;
+    assert_eq!(starts(&d.r), at(E));
+}
+
+/// A live message at the end of the list is marked read, before the page with the missed ones
+/// lands or after.
+#[tokio::test(start_paused = true)]
+async fn a_read_mark_does_not_hide_the_missed() {
+    let d = Dropped::new(false, and_missed(&[E, F])).await;
+    arrives(&d.r, F).await;
+    assert_eq!(starts(&d.r), NONE, "no line at the live one either");
+    d.viewed().await;
+    assert!(d.marked(F));
+    let ask = d.land().await;
+    d.shows(ask, &[F]).await;
+    assert_eq!(starts(&d.r), at(E));
+
+    let d = Dropped::new(false, and_missed(&[E, F])).await;
+    let ask = d.land().await;
+    d.viewed().await;
+    assert!(d.marked(F));
+    d.shows(ask, &[F]).await;
+    assert_eq!(starts(&d.r), at(E));
+    assert!(!row(&d.r.core.view(), "C1").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_reconnect_keeps_the_first_missed_and_asks_again() {
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    let first = d.land().await;
+    d.drop_link(and_missed(&[E, F])).await;
+    let second = d.land().await;
+    assert_ne!(first, second);
+    // Reported before the newer rows came: says nothing about them.
+    d.shows(first, &[D, E]).await;
+    assert_eq!(d.r.core.view().rows_asked, second);
+    d.shows(second, &[F]).await;
+    assert_eq!(starts(&d.r), at(E));
+}
+
+/// Marking another conversation read says nothing about what was missed in the open one.
+#[tokio::test(start_paused = true)]
+async fn a_read_mark_elsewhere_keeps_the_missed() {
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    let ask = d.land().await;
+    d.r.send(Command::MarkRead {
+        channel: "C2".into(),
+    });
+    d.r.settle().await;
+    d.shows(ask, &[]).await;
+    assert_eq!(starts(&d.r), at(E));
+}
+
+/// The page lands after the link went down again: what it brought was seen, so the next
+/// catch-up starts after it.
+#[tokio::test(start_paused = true)]
+async fn seen_messages_are_not_missed_again() {
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    d.r.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    d.r.settle().await;
+    let ask = d.land().await;
+    d.shows(ask, &[D, E]).await;
+    d.history
+        .lock()
+        .unwrap()
+        .insert("C1".into(), and_missed(&[E, F]));
+    d.r.gateway(GatewayEvent::Connected);
+    let v = d.r.until(|v| v.messages.last().unwrap().ts == F).await;
+    d.shows(v.rows_asked, &[A, B]).await;
+    assert_eq!(starts(&d.r), at(F));
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaving_before_the_answer_settles_it() {
+    // The window loses the focus, or a jump replaces the rows: not seen.
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    d.land().await;
+    d.r.send(Command::WindowFocus(false));
+    d.r.settle().await;
+    assert_eq!(starts(&d.r), at(E));
+    let mut newest = and_missed(&[E]);
+    newest.has_more = true;
+    let d = Dropped::new(false, newest).await;
+    d.land().await;
+    d.r.send(Command::JumpToDate {
+        channel: "C1".into(),
+        target: JumpTarget::Beginning,
+        now: Default::default(),
+        tz: chrono_tz::Tz::UTC,
+    });
+    d.r.settle().await;
+    assert_eq!(starts(&d.r), at(E));
+    // Another conversation opens: a late answer does nothing there.
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    let ask = d.land().await;
+    d.r.open("D1", 1).await;
+    d.shows(ask, &[]).await;
+    assert_eq!(starts(&d.r), NONE);
+}
+
+#[tokio::test(start_paused = true)]
+async fn read_on_the_phone_before_the_answer_is_not_missed() {
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    let ask = d.land().await;
+    d.r.event(Event::Marked {
+        channel: "C1".into(),
+        ts: E.into(),
+        unread_count: Some(0),
+        mention_count: Some(0),
+    });
+    d.r.settle().await;
+    assert_eq!(d.r.core.view().rows_asked, None);
+    d.shows(ask, &[]).await;
+    assert_eq!(starts(&d.r), NONE);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_or_only_your_own_missed_asks_nothing() {
+    let mut own = ALL.to_vec();
+    own.push((E, ME, "from the phone"));
+    for newest in [page(&ALL, false), page(&own, false)] {
+        let d = Dropped::new(false, newest).await;
+        assert_eq!(d.land().await, None);
+        assert_eq!(starts(&d.r), NONE);
+    }
+}
+
+/// More missed than a page holds: the first is not even loaded, so nothing is asked.
+#[tokio::test(start_paused = true)]
+async fn missed_beyond_the_page_starts_at_once() {
+    let d = Dropped::new(false, page(&[(F, "U1", "missed")], true)).await;
+    assert_eq!(d.land().await, None);
+    let bar = d.r.core.view().unread_bar.clone().unwrap();
+    assert_eq!((bar.first, bar.since.as_str()), (None, D));
+}

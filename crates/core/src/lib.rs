@@ -25,6 +25,7 @@ mod gifs;
 mod header;
 mod image_fold;
 pub mod interact;
+mod join_bar;
 mod jump;
 mod link_route;
 mod media;
@@ -121,6 +122,7 @@ pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
+pub use join_bar::JoinBar;
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };

@@ -37,7 +37,8 @@ async fn info_parses_creator_topic_and_purpose() {
     let info = client(&server).conversation_info("C0TEAM").await.unwrap();
     assert_eq!(info.id, "C0TEAM");
     assert_eq!(info.name, "team");
-    assert!(info.is_private && info.is_member && info.is_starred);
+    assert!(info.is_private && info.is_starred);
+    assert_eq!(info.is_member, Some(true));
     assert!(!info.is_general && !info.is_archived && !info.is_im && !info.is_org_mandatory);
     assert_eq!(info.creator.as_deref(), Some("U0ANN"));
     assert_eq!(info.created, Some(1_700_000_000));
@@ -51,6 +52,17 @@ async fn info_parses_creator_topic_and_purpose() {
     let sent = &requests(&server, "conversations.info").await[0];
     assert_eq!(field(sent, "channel").as_deref(), Some("C0TEAM"));
     assert_eq!(field(sent, "include_num_members").as_deref(), Some("true"));
+}
+
+#[tokio::test]
+async fn info_of_a_dm_says_nothing_of_membership() {
+    let server = MockServer::start().await;
+    let body = include_str!("fixtures/channel_info_dm.json");
+    mount(&server, "conversations.info", ok_body(body)).await;
+    let info = client(&server).conversation_info("D0ROBIN").await.unwrap();
+    assert!(info.is_im);
+    assert_eq!(info.user.as_deref(), Some("U0ROBIN"));
+    assert_eq!(info.is_member, None);
 }
 
 #[tokio::test]

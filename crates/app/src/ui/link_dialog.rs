@@ -24,7 +24,7 @@ const URL_KEY: &str = "link-url";
 
 /// The open dialog: which field it came from, the range the link goes on, and its two inputs.
 pub(super) struct LinkDialog {
-    field: Field,
+    pub(super) field: Field,
     /// The caret was on a link: the title says "Edit link".
     editing: bool,
     /// Bytes of the field the link covers; empty to insert at the caret.

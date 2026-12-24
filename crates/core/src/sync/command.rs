@@ -107,6 +107,12 @@ pub enum Command {
     UnreadSeen {
         channel: String,
     },
+    /// The messages of the open conversation on screen, asked for with
+    /// [`ViewState::rows_asked`] (its value is `ask`): none when something covers its list.
+    RowsShown {
+        ask: u64,
+        shown: Vec<String>,
+    },
     /// The open conversation shows its newest message: marked read after a second (D9).
     ViewedLatest {
         channel: String,
@@ -402,6 +408,11 @@ pub enum Command {
     /// Joins `channel` and opens it, closing the browser; from the search results (no browser
     /// open) it only joins, and the row shows as joined. A refusal shows a toast.
     Join {
+        channel: String,
+    },
+    /// Joins the channel the join bar names ([`crate::JoinBar`]) where it is: nothing reopens
+    /// or reloads. Ignored while that join runs. A refusal shows a toast.
+    JoinShown {
         channel: String,
     },
     /// Leaves `channel` at once: its row goes and, when it was open, the next sidebar row (else
@@ -780,4 +791,8 @@ pub enum Command {
     /// Other sources ignore it.
     #[cfg(feature = "test-support")]
     DemoTick,
+    /// Demo only: the link drops, this many messages of others reach the open conversation
+    /// meanwhile, and it is back.
+    #[cfg(feature = "test-support")]
+    DemoMiss(usize),
 }

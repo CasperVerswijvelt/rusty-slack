@@ -344,6 +344,7 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
         if m.shown_conversation() != Some(channel.as_str()) || !m.needs_mark(&channel, &ts) {
             return;
         }
+        m.auto_marking(&channel, &ts);
     }
     mark(&ctx, channel, ts);
 }

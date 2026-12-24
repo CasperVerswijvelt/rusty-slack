@@ -63,14 +63,14 @@
 - 2026-12-23 · The title bar's search field at rest uses the search menu's own look (solid, centred), departing from Slack's translucent pill · Casper's choice: the bar is the menu closed, and grows into it
 - 2026-12-23 · The microphone stops whenever the recorder is not visible, also when the window is minimized or covered, and the recording is kept · never a hidden live microphone
 - 2026-12-23 · A crash or power loss while recording leaves a voice recording that is kept but does not play · an `.m4a` is only playable once it is finished
-- 2026-12-23 · Quitting while a recording is being sent can bring it back at the next launch though it did arrive · known limit: core cannot wait for Slack's answer at quit, and a double is better than a lost recording
+- 2026-12-24 · Quitting while a recording is being sent can bring it back at the next launch, marked "may have been sent"; a mark from an earlier run stays until the recording is sent or deleted · core cannot wait for Slack's answer at quit, no later failure says anything about that send, and a double is better than a lost recording
 - 2026-12-23 · The settings work does not wait for decisions: no mockup round for the settings page, headless snaps are judged afterwards · Casper's call
 - 2026-12-23 · The settings page leaves out controls that do nothing yet, unlike the 2026-12-18 rule of showing them disabled · every control there works or is absent
 - 2026-12-23 · The light, dark or follow-the-system choice in Preferences wins over the system · a choice that the system could undo would not be one
 - 2026-12-23 · In dark a theme preset also tints the sidebar and rail · a theme that only changes a thin frame hardly shows
 - 2026-12-24 · The clock, names, Enter key, picture and pane width settings are saved on this computer only, never to Slack · the names of Slack's own preferences are not verified, and a wrong write would change the official client
 - 2026-12-24 · Cmd+Enter (Ctrl+Enter) sends in lists, quotes and code too, whatever plain Enter does · one chord that always sends
-- 2026-12-23 · Messages arriving in the open conversation while the window is not focused start the unread bar and the "New" line again, unless an unread stretch still shows · as Slack does
+- 2026-12-24 · Messages that arrive in the open conversation while the window is not focused, or were missed until a reconnect, start the unread bar and the "New" line again, unless an unread stretch still shows; after a reconnect with the window focused only when the first missed one is not on screen, a partly visible one counting as seen · as Slack does
 - 2026-12-23 · The first page of followed threads is read once at connect · replies in older followed threads notify after a restart
 - 2026-12-23 · `threads_everything` explicitly false stops notifications for followed threads, not for mentions · Slack's own preference; its meaning is assumed, not checked on an account
 - 2026-12-23 · Sidebar filters are "All conversations", "Unreads only" and "Mentions only"; a section's own choice wins over the sidebar's and survives a change of it, "Same as sidebar" is its start · Slack documents that a section's filter wins, not the start values

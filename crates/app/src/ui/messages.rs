@@ -123,7 +123,12 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // Moves with the banner above it: same start, curve and duration.
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
-    let anchor = composer.is_some().then_some("composer");
+    // The toast sits above the box, or above the join bar in its place.
+    let boxed = match s.join_bar(Pane::Channel) {
+        Some(_) => "join-bar",
+        None => "composer",
+    };
+    let anchor = composer.is_some().then_some(boxed);
     let c = super::pending_files::drop_target(s, t, Pane::Channel, c);
     c.children(composer).child(super::toast::slot(s, t, anchor))
 }

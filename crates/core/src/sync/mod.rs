@@ -68,7 +68,9 @@ pub(crate) use closed_dms::{
     opening as opening_dm,
 };
 pub use command::Command;
-pub(crate) use details::{on_archived, on_member, on_note_message, on_renamed};
+pub(crate) use details::{
+    on_archived, on_member, on_note_message, on_open as details_on_open, on_renamed,
+};
 pub(crate) use full::{sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
 pub use interact::APP_ACTIONS_AVAILABLE;
@@ -241,6 +243,9 @@ pub struct ViewState {
     /// The unread messages of the open conversation: the app shows a bar while the first one
     /// is above what is on screen.
     pub unread_bar: Option<crate::unread_bar::UnreadBar>,
+    /// A reconnect brought missed messages: once these rows are laid out, the app reports the
+    /// ones on screen ([`Command::RowsShown`]). A new value asks again.
+    pub rows_asked: Option<u64>,
     /// When the open conversation was created, in unix seconds, once its facts are read.
     pub channel_created: Option<i64>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
@@ -358,6 +363,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
+    /// Stands in for the composer of the open channel when you are not in it.
+    pub join_bar: Option<crate::JoinBar>,
     /// Ids of the conversations that can be opened, in the sidebar or not.
     pub conversations: Arc<HashSet<String>>,
 }
