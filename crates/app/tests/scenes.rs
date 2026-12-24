@@ -43,6 +43,8 @@ mod settings;
 mod shell;
 #[path = "scenes/slash.rs"]
 mod slash;
+#[path = "scenes/snippets.rs"]
+mod snippets;
 mod support;
 #[path = "scenes/viewer_text.rs"]
 mod viewer_text;
@@ -192,6 +194,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
     ("text-cards", viewer_text::cards),
+    ("snippet-expanded", snippets::expanded),
+    ("snippet-failed", snippets::failed),
+    ("snippet-thread", snippets::thread),
     ("text-viewer", viewer_text::snippet),
     ("text-viewer-log", viewer_text::log),
     ("text-viewer-narrow", viewer_text::snippet),
@@ -255,6 +260,9 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 const WHOLE_WINDOW: &[&str] = &[
     "picture-viewer",
     "text-cards",
+    "snippet-expanded",
+    "snippet-failed",
+    "snippet-thread",
     "text-viewer",
     "text-viewer-log",
     "text-viewer-narrow",

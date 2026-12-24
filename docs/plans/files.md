@@ -67,7 +67,7 @@ Tests: limit, HTML rule, decode kinds, line splitting (CRLF, one 1 MB line, empt
 ### [x] T6 `crates/pdf`. Model: opus
 `Pdf::open(&Path) -> Result<Pdf, PdfError { Protected, Broken, Unsupported }>`, `page_count()`, `render(page, longest_px) -> Result<Rgba, PdfError>`; honours rotation and crop box, white background; size arithmetic checked; other systems `Unsupported`, and a const `AVAILABLE`. Tests with small PDFs built in the test (macOS only): count, size, rotation, a coloured rectangle at the right place, broken, protected, absurd page box. Memory: 200 renders in a loop keep the resident size flat (ignored test, number reported).
 
-### [ ] T7 UI: text in messages and the large view (T7a large view: done; T7b text in messages: open)
+### [x] T7 UI: text in messages and the large view
 D10 to D12. Large view gets a content kind (picture, video, text, pdf) instead of more flags. Files view and channel tab rows open it too. Motion: tokens as pictures; expanding eases the row through `row_growth`. Scenes: snippet in message, expanded, large text.
 
 ### [ ] T8 UI and core: PDF in the large view

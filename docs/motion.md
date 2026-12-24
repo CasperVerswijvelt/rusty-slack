@@ -38,6 +38,7 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 - Dismissing a message only you see removes its row at once, on purpose (`ui/ephemeral.rs`).
 - A video's control bar fades out over `SHORT` while it plays and the pointer and keyboard are elsewhere, and in over `SHORT` for either, or on pause. It stays where the pointer cannot hover, and a hidden bar takes no clicks. In the large view the video and the bar count, not the whole viewer. A large view closed by a channel or workspace switch, or because the message or file went, goes without a flight.
 - A text file's large view (`ui/viewer/text_view.rs`) fades in and out as a picture without a thumbnail does (`VIEWER`). A load that lands after the view has appeared fades through (`switcher::fade_through`, `State::text_landed`). Its chrome stays, and its keys scroll at once.
+- A text file or snippet in a message expanding, folding or failing eases its row as folding a picture does (`ui/text_files.rs`, `State::ease_texts`; `text_cards.rs`): the answer lands in a wake-up commit, which asks for `Tx::animated`. "Show less" with the row's top out of sight keeps the row below in place.
 - A loading clip's ring turns once per `SPIN`, only while it loads. Reduce Motion holds it still.
 - Scrolling is native momentum only. Never add scroll animations; the auto-scroll question rule above still applies.
 - Live feel is judged on the Mac, not on a phone.

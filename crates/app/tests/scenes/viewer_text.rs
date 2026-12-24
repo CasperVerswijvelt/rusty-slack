@@ -4,13 +4,22 @@ use crate::support::{click, wait};
 use rune::Runtime;
 use rusty_slack::ui::State;
 use slack_core::TextLoad;
+use std::time::{Duration, Instant};
 
 /// The DM's two text files as cards.
 pub fn cards(rt: &mut Runtime<State>) {
-    click(rt, "DDEMO2");
-    wait(rt, "the DM", |s| {
-        s.view_state().selected.as_deref() == Some("DDEMO2") && !s.view_state().messages.is_empty()
-    });
+    rt.click("DDEMO2");
+    // With frames between the polls: polling the state alone can leave the DM unopened.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !(rt.state.view_state().selected.as_deref() == Some("DDEMO2")
+        && !rt.state.view_state().messages.is_empty())
+    {
+        assert!(Instant::now() < deadline, "timed out: the DM");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(0.05);
+    }
 }
 
 fn open(rt: &mut Runtime<State>, id: &str) {

@@ -94,6 +94,7 @@ mod status_modal;
 mod switch;
 mod switcher;
 mod tabs;
+mod text_files;
 pub mod theme;
 mod theme_offer;
 mod thread;
