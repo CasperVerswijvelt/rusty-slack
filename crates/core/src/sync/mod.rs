@@ -1,5 +1,6 @@
 //! Cache-first sync on its own runtime thread, and the published view.
 
+mod absent;
 mod ac;
 mod activity;
 mod availability;
@@ -191,6 +192,8 @@ pub struct ViewState {
     pub selected: Option<String>,
     /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
+    /// The invite the member check's question started.
+    pub absent_invite: crate::AbsentInvite,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier

@@ -4,7 +4,7 @@ use super::Inline;
 use crate::display::NameForm;
 use crate::model::Users;
 use slack_store::ConversationRecord;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Names of users and channels by id, as the view last knew them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub struct PillNames {
     channels: HashMap<String, String>,
     /// Group handles by id.
     groups: HashMap<String, String>,
+    /// Bots and deactivated accounts.
+    not_people: HashSet<String>,
 }
 
 impl PillNames {
@@ -29,6 +31,11 @@ impl PillNames {
                 .map(|c| (c.id.clone(), c.name.clone()))
                 .collect(),
             groups: HashMap::new(),
+            not_people: users
+                .values()
+                .filter(|u| u.is_bot || u.deleted || u.id == "USLACKBOT")
+                .map(|u| u.id.clone())
+                .collect(),
         }
     }
 
@@ -45,6 +52,11 @@ impl PillNames {
     /// The name of user `id` by the picked form, when known. For chips, read as they draw.
     pub fn user(&self, id: &str) -> Option<&str> {
         self.users.get(id).map(String::as_str)
+    }
+
+    /// The name of `id` when it is known to be a person who can be invited.
+    pub(crate) fn person(&self, id: &str) -> Option<&str> {
+        self.user(id).filter(|_| !self.not_people.contains(id))
     }
 
     /// The name of channel `id`, when known. None for direct messages.

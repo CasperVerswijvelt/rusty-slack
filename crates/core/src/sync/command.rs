@@ -455,6 +455,20 @@ pub enum Command {
         conversation: String,
         users: Vec<String>,
     },
+    /// `people` are mentioned in `conversation`'s box: reads them from the cache, and the
+    /// channel's member list when its count is known and at most 500 and the list is missing
+    /// or older than 5 minutes.
+    CheckMembers {
+        conversation: String,
+        people: Vec<String>,
+    },
+    /// The question's "Invite and send": [`ViewState::absent_invite`] carries `request` and how
+    /// it went.
+    InviteAbsent {
+        conversation: String,
+        users: Vec<String>,
+        request: u64,
+    },
     /// Removes `user` from the channel: gone from the list at once, back with a toast when
     /// Slack refuses. Never yourself (use [`Command::Leave`]).
     Remove {

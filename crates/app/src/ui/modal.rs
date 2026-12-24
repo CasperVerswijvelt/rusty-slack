@@ -236,6 +236,17 @@ pub(super) fn dialog_with(
     cancel: impl Fn(&mut State) + Copy + 'static,
     ok: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    dialog_full(d, t, cancel, Some(ok), None)
+}
+
+/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it.
+pub(super) fn dialog_full(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+    third: Option<El>,
+) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
@@ -254,7 +265,8 @@ pub(super) fn dialog_with(
             t,
             move |s: &mut State, _| cancel(s),
         ))
-        .child(button(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
+        .children(third)
+        .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
     scrim(
         Frame {
             key: format!("{}-confirm", d.prefix),

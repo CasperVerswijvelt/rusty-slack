@@ -7,10 +7,10 @@ use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
-    ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs, dnd,
-    files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile, read_marks,
-    recording, scheduled, sections, share, side_choices, sidebar_filter, slash, status, unfurl,
-    uploads, views,
+    absent, ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs,
+    dnd, files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile,
+    read_marks, recording, scheduled, sections, share, side_choices, sidebar_filter, slash, status,
+    unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -113,6 +113,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::Invite { .. }
             | Command::Remove { .. }
             | Command::Archive { .. } => details::handle(&ctx, cmd),
+            Command::CheckMembers { .. } | Command::InviteAbsent { .. } => {
+                absent::handle(&ctx, cmd)
+            }
             Command::SetChannelLevel { .. }
             | Command::SetMuted { .. }
             | Command::Unmute { .. }

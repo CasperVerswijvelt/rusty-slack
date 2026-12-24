@@ -24,7 +24,7 @@ impl Client {
         channel: &str,
         cursor: Option<&str>,
     ) -> Result<(Vec<String>, Option<String>)> {
-        let mut params = vec![("channel", channel)];
+        let mut params = vec![("channel", channel), ("limit", "200")];
         if let Some(cursor) = cursor {
             params.push(("cursor", cursor));
         }

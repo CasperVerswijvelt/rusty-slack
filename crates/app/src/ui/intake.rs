@@ -52,6 +52,7 @@ impl State {
             self.ac.clear();
             self.confirm_delete = None;
             self.confirm_broadcast = None;
+            self.confirm_absent = None;
             self.pins_open = None;
             self.close_profile_from(false);
             // The list is a new one: it reports again.
@@ -111,6 +112,7 @@ impl State {
         self.track_bookmark_more();
         self.track_create();
         self.track_details();
+        self.check_shown_boxes(&before);
         self.layout_swapped();
         self.report_read();
         self.load_older_if_needed();
@@ -160,6 +162,7 @@ impl State {
                 self.composer_with(&p.id, next).focused = true;
             }
         }
+        self.drop_stale_absent(next);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
             .msg_focus

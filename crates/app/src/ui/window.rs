@@ -115,7 +115,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         tx.instant();
     }
     let record_moved = s.record_poll(clock, tx);
-    super::day_jump::poll(s, clock, tx) || clip_moved || refit || record_moved
+    let invited = s.absent_poll(tx);
+    super::day_jump::poll(s, clock, tx) || clip_moved || refit || record_moved || invited
 }
 
 impl State {
@@ -341,6 +342,7 @@ fn main_window(
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(modal::sign_out_confirm(s, t))
             .chain(broadcast_confirm::view(s, t))
+            .chain(absent_confirm::view(s, t))
             .chain(form_modal::view(s, t))
             .chain(details::confirm(s, t))
             .chain(link_dialog::view(s, t))

@@ -54,6 +54,9 @@ pub struct Shared {
     /// You are a workspace admin.
     pub admin: AtomicBool,
     /// `conversations.info` waits for `release_info` while set.
+    /// `conversations.members` waits for `release_members` while set.
+    pub hold_members: AtomicBool,
+    pub release_members: Notify,
     pub hold_info: AtomicBool,
     pub release_info: Notify,
 }
@@ -66,6 +69,7 @@ pub fn user(id: &str) -> User {
         "U3" => ("Cy", "Cy Clark"),
         "U4" => ("Di", "Di Dunn"),
         "U5" => ("Ed", "Ed Ellis"),
+        "U6" => ("Flo", "Flo Field"),
         _ => ("", ""),
     };
     User {
@@ -74,6 +78,8 @@ pub fn user(id: &str) -> User {
         real_name: Some(real).filter(|s| !s.is_empty()).map(Into::into),
         display_name: Some(display).filter(|s| !s.is_empty()).map(Into::into),
         tz: (id == "U1").then_some("Asia/Tokyo".into()),
+        is_bot: id == "UB",
+        deleted: id == "UD",
         ..Default::default()
     }
 }
@@ -322,6 +328,9 @@ impl SlackSource for Fake {
         cursor: Option<&str>,
     ) -> slack_api::Result<(Vec<String>, Option<String>)> {
         self.s.member_calls.fetch_add(1, Ordering::SeqCst);
+        if self.s.hold_members.load(Ordering::SeqCst) {
+            self.s.release_members.notified().await;
+        }
         if let Some(code) = *self.s.members_error.lock().unwrap() {
             return Err(slack(code));
         }
@@ -437,6 +446,10 @@ pub struct Run {
 impl Run {
     pub fn send(&self, cmd: Command) {
         self.core.send(cmd);
+    }
+
+    pub fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
     }
 
     pub fn event(&self, e: Event) {

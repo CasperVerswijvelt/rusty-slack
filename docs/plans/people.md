@@ -73,7 +73,7 @@ Files: `core/src/views/data.rs`, `build.rs`, `state.rs`, `sync/people.rs`, `core
 - Find is debounced, an older answer never replaces a newer one, matches rank as autocomplete does. Up, Down and Enter work from the find field. Rows: photo, presence, name, display name, title. Click opens the full profile, or the group dialog. History back and forward restore the view.
 - Tests: local first then server without duplicates; bots and deactivated left out; stale answer dropped; failing server; empty result; `users.list` never called; shortcut table; Cmd+Shift+E opens and focuses the find field; groups tab and "no user groups" state.
 
-### T6 (B, first) Member check before sending
+### T6 (B, first) Member check before sending (done)
 Files: `core/src/absent.rs`, `core/src/sync/absent.rs`, `ui/absent_confirm.rs`, `ui/commands.rs`.
 - `absent_ask(&self, conversation, doc) -> Option<Absent{people, can_invite}>`; `Command::CheckMembers{conversation}`; `Command::InviteAbsent{conversation, users}` with state `Idle|Inviting|Failed(words)|Done`. Membership events keep the list right; a joined person is no longer asked about.
 - Tests: unknown, stale, too large or partial list sends at once; no list call without a mention, above 500, or again within 5 minutes; DM, bot, self, deactivated skipped; two people named; invite only on click; refused invite keeps the message; sent exactly once on each path; order with the @channel question; thread reply asks too; leaving the channel while inviting sends nothing.

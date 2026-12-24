@@ -264,12 +264,14 @@ impl Model {
             let audience = crate::send_check::Audience {
                 name: c.name.clone(),
                 members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+                roster: self.roster(&c.id),
             };
             (c.id.clone(), audience)
         })
         .collect();
         ViewState {
             audiences,
+            absent_invite: self.details.invite.clone(),
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),
