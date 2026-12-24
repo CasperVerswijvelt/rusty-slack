@@ -2,7 +2,7 @@
 
 Each fix needs a failing test or measurement first. Cause in Rune or a large rewrite needed: stop, write the cause below.
 
-- [ ] 1 Switching back to a channel: rows glide about 10 px over 14 frames; must be instant
+- [x] 1 Switching back to a channel: rows glide about 10 px over 14 frames; must be instant
 - [ ] 2 Shift+Enter while the Aa strip folds jumps the line about 19 px in one frame (time-boxed)
 - [ ] 3 Built-in sidebar section folds away when its last conversation leaves the list
 - [ ] 4 Thread edge double-click reset sticks when the window is too narrow for the saved width
