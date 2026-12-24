@@ -155,8 +155,8 @@ pub use profile::ProfileView;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
 pub use richtext::{
-    Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, link_url,
-    markdown_trigger, pasted_url, quote_trigger,
+    Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
+    link_url, markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,

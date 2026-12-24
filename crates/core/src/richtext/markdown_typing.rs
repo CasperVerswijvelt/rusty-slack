@@ -1,6 +1,6 @@
 //! Markdown typed in the field: `*b*`, `_i_`, `~s~` and `` `c` `` turn into the style when
-//! the closing marker is typed, and `>` at a line start makes the line a quote
-//! (docs/reference/slack-ui.md, "Formatting toolbar").
+//! the closing marker is typed. `>` at a line start makes the line a quote, three backticks
+//! there a code block (docs/reference/slack-ui.md, "Formatting toolbar").
 
 use super::Style;
 use std::ops::Range;
@@ -15,6 +15,12 @@ pub struct MarkdownConversion {
 /// The last typed character is a `>` that starts its line: the line becomes a quote.
 pub fn quote_trigger(before_caret: &str) -> bool {
     before_caret.rsplit('\n').next() == Some(">")
+}
+
+/// The last typed character is the third backtick of a line holding nothing else before the
+/// caret: the line becomes a code block.
+pub fn fence_trigger(before_caret: &str) -> bool {
+    before_caret.rsplit('\n').next() == Some("```")
 }
 
 /// The conversion the last typed character completes, if any: it is a closing marker, the

@@ -34,8 +34,8 @@ A (this worktree, branch keys-and-input): A1 then A2. B (worktree keys-and-input
 - Tests: Cmd+/ opens, toggles, keeps the draft and restores focus; find filters; the list shows the Enter keys of the chosen mode, live; react targets (focused, newest, thread, none, modal open); Right; rail keys; Cmd+Shift+S. A demo scene for the list, a snap script for light and dark.
 
 ## B1. Search leftovers
-- [ ] #134: Enter opens a focused filter chip, its clear button and the sort button, as Space does. Prefer the shared clickable path so Enter works on every focused control with no text input behind it; if that changes more than chips, keep it to search.
-- [ ] `still_named` in `search_state/refine.rs` (chip change, sort) and `before_retry`: a person renamed mid-search is dropped the same way as on a resubmit. One helper, no copies.
+- [x] #134: Enter opens a focused filter chip, its clear button and the sort button, as Space does. Prefer the shared clickable path so Enter works on every focused control with no text input behind it; if that changes more than chips, keep it to search.
+- [x] `still_named` in `search_state/refine.rs` (chip change, sort) and `before_retry`: a person renamed mid-search is dropped the same way as on a resubmit. One helper, no copies.
 - Tests: Enter on chip, clear and sort; renamed person on chip change, sort and retry, and a not renamed person kept.
 
 ## B2. Emoticons, typed code fence, Enter gaps
@@ -43,8 +43,8 @@ A (this worktree, branch keys-and-input): A1 then A2. B (worktree keys-and-input
 - [ ] The box: typing whitespace (space, Enter for a new line, Shift+Enter) right after an emoticon replaces it with the emoji the autocomplete would insert, as an own undo step after the space, so one undo gives the typed text back and it stays. Only typed input: never paste, undo, redo or a loaded draft. Never in code, a code block, a link or a line that is a slash command.
 - [ ] Sending: an emoticon at the very end of the message is converted in what is sent (message, thread, new message, scheduled, by key or button). Saving an edit does the same only when the message did not end with it before.
 - [ ] Setting `emoticons: bool`, default on (Slack's), saved on this computer. Switch "Convert typed emoticons to emoji" in the Messages pane straight after the Enter group.
-- [ ] Typing ``` at the start of a line makes that line a code block, as Slack does and as "> " does for quotes: own undo step, not inside code. Rest of the line goes into the block.
-- [ ] Enter tests that are missing, both modes, all boxes through one table: numbered list, empty item leaves the list, Shift+Enter in list and code, Cmd+Shift+Enter does not send, typed fence then Enter adds a line and does not send.
+- [x] Typing ``` at the start of a line makes that line a code block, as Slack does and as "> " does for quotes: own undo step, not inside code. Rest of the line goes into the block.
+- [x] Enter tests that are missing, both modes, all boxes through one table: numbered list, empty item leaves the list, Shift+Enter in list and code, Cmd+Shift+Enter does not send, typed fence then Enter adds a line and does not send.
 - `richtext_edit.rs` (786) and `composer.rs` (763) are near the 800 limit: new code goes in a new file.
 - Tests, core: each emoticon; not in "10:30", "http://x", "a:)", "foo:/bar", ":)x"; longest wins (`>:(` over `:(`). App: converts on space; undo restores and a further space does not convert it again; off switch; not in code, code block, link, slash command, paste; send converts the tail; an unchanged edit tail stays.
 

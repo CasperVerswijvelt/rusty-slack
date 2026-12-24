@@ -1,12 +1,12 @@
 //! What happens in a rich field as the writer types and pastes: HTML and links from the
 //! clipboard, and typed markdown turning into marks. Which text is a link and which markers
-//! convert is `slack-core`'s (`pasted_url`, `markdown_trigger`, `quote_trigger`); this maps the
+//! convert is `slack-core`'s (`pasted_url` and the `*_trigger` functions); this maps the
 //! answers onto Rune's field. Lists keep their keys in Rune itself: Enter continues an item and,
 //! on an empty one, leaves the list; Tab and Shift+Tab indent and outdent.
 
 use super::{State, format_strip::Field};
 use rune::{Block, ClipboardContent, InputCause, Mark, Tx};
-use slack_core::{Style, markdown_trigger, pasted_url, quote_trigger};
+use slack_core::{Style, fence_trigger, markdown_trigger, pasted_url, quote_trigger};
 
 impl State {
     /// A paste into a rich field: a link address over a selection links it, HTML keeps its
@@ -35,7 +35,8 @@ impl State {
     }
 
     /// The field was edited: when a typed marker closes a pair (`*b*`, `_i_`, `~s~`, `` `c` ``),
-    /// the pair turns into the style, and a typed `>` that starts a plain line makes it a quote.
+    /// the pair turns into the style. A typed `>` that starts a plain line makes it a quote, three
+    /// backticks there a code block.
     /// Pasting, deleting, undo and typing inside code never convert.
     pub(super) fn typed_markdown(&mut self, field: &Field, tx: &Tx) {
         if !matches!(
@@ -61,6 +62,15 @@ impl State {
             edit.undo_group(|e| {
                 e.set_block(Block::Quote);
                 e.set_selection(a - 1, a);
+                e.insert("");
+            });
+            return;
+        }
+        if edit.active_block() == Block::Paragraph && fence_trigger(before) {
+            // One undo step, back to the three backticks.
+            edit.undo_group(|e| {
+                e.set_block(Block::Code);
+                e.set_selection(a - 3, a);
                 e.insert("");
             });
             return;
