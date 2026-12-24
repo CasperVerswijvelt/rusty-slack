@@ -9,6 +9,7 @@ mod bookmark_command;
 mod bookmarks;
 mod channel_admin;
 mod channel_admin_command;
+mod channel_files;
 mod channels;
 mod closed_dms;
 mod command;
@@ -73,13 +74,14 @@ use crate::search_tabs::SearchView;
 use crate::seq_list::SeqList;
 use crate::typing::TypingEntry;
 use crate::uploads::RecordingOutcome;
-use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
+use crate::view::{ChannelKind, ChannelRow, MessageRow, SidebarSection, ThreadView};
 pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub use availability::Availability;
 pub use bookmark_command::BookmarkCommand;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
 pub use channel_admin_command::ChannelAdminCommand;
+pub(crate) use channel_files::changed as channel_files_changed;
 pub use channels::MPIM_MAX;
 pub(crate) use channels::{load_channel_list, load_known};
 pub(crate) use closed_dms::{
@@ -104,6 +106,8 @@ pub(crate) use read_marks::send_wishes;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
+mod files_command;
+pub use files_command::FilesCommand;
 pub(crate) use section_layout::{forget as forget_section, seen as sections_seen};
 pub(crate) use section_list::{PENDING, insert_section, place, remove_section, starred};
 pub(crate) use section_queue::{
@@ -230,6 +234,12 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// The Files view's filters and paging; its rows are in [`ViewState::view`].
+    pub files_bar: crate::FilesBar,
+    /// The open conversation's tab.
+    pub channel_tab: crate::ChannelTab,
+    /// The list of its "Files and links" tab while that shows.
+    pub channel_files: Option<Arc<crate::ChannelFilesView>>,
     /// The clip of the last [`Command::LoadClip`]; `None` before one and after
     /// [`Command::CancelClip`]. One at a time.
     pub clip_load: Option<crate::media::ClipLoad>,
@@ -464,30 +474,35 @@ impl ViewState {
     }
 }
 
+/// `r` as the switcher lists it.
+pub(crate) fn jump_item(r: &ChannelRow) -> JumpItem {
+    JumpItem {
+        id: r.id.clone(),
+        label: r.name.clone(),
+        kind: match r.kind {
+            ChannelKind::Channel => JumpKind::Channel,
+            ChannelKind::PrivateChannel => JumpKind::PrivateChannel,
+            ChannelKind::Im => JumpKind::Dm,
+            ChannelKind::Mpim => JumpKind::GroupDm,
+        },
+        avatar: r.avatar.clone(),
+        tile: r.tile_label(),
+        unread: r.unread,
+        presence: r.presence,
+        second_name: r.second_name.clone(),
+        search_name: r.search_name.clone(),
+        members: r.member_count,
+        last_message: r.last_message.clone(),
+        aliases: r.aliases.clone(),
+    }
+}
+
 /// [`ViewState::jump_items`] of `sections`.
 pub(crate) fn jump_items_of(sections: &[SidebarSection]) -> Vec<JumpItem> {
     sections
         .iter()
         .flat_map(|s| &s.rows)
-        .map(|r| JumpItem {
-            id: r.id.clone(),
-            label: r.name.clone(),
-            kind: match r.kind {
-                ChannelKind::Channel => JumpKind::Channel,
-                ChannelKind::PrivateChannel => JumpKind::PrivateChannel,
-                ChannelKind::Im => JumpKind::Dm,
-                ChannelKind::Mpim => JumpKind::GroupDm,
-            },
-            avatar: r.avatar.clone(),
-            tile: r.tile_label(),
-            unread: r.unread,
-            presence: r.presence,
-            second_name: r.second_name.clone(),
-            search_name: r.search_name.clone(),
-            members: r.member_count,
-            last_message: r.last_message.clone(),
-            aliases: r.aliases.clone(),
-        })
+        .map(jump_item)
         .collect()
 }
 

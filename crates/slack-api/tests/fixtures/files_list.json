@@ -1,8 +1,8 @@
 {
   "ok": true,
   "files": [
-    {"id": "F0ONE", "name": "plan.pdf", "title": "Plan", "mimetype": "application/pdf", "filetype": "pdf", "size": 12345, "user": "U0ALICE", "created": 1700000500, "channels": ["C0GENERAL"], "groups": ["G0PRIV"], "ims": ["D0BOB"], "url_private_download": "https://files.example.test/F0ONE/download/plan.pdf"},
-    {"id": "F0TWO", "name": "note.txt", "filetype": "text", "user": "U0BOB", "created": 1700000600, "channels": [], "weird": {}},
+    {"id": "F0ONE", "name": "plan.pdf", "title": "Plan", "mimetype": "application/pdf", "filetype": "pdf", "size": 12345, "user": "U0ALICE", "created": 1700000500, "mode": "hosted", "is_external": false, "shares": {"public": {"C0GENERAL": [{"ts": "1700000500.000100", "reply_count": 0}]}, "private": {"G0PRIV": [{"ts": "1700000700.000200", "thread_ts": "1700000600.000100"}, {"no": "ts"}]}}, "channels": ["C0GENERAL"], "groups": ["G0PRIV"], "ims": ["D0BOB"], "url_private_download": "https://files.example.test/F0ONE/download/plan.pdf"},
+    {"id": "F0TWO", "name": "note.txt", "filetype": "text", "user": "U0BOB", "created": 1700000600, "channels": [], "is_external": true, "shares": [], "weird": {}},
     {"name": "no id, dropped"}
   ],
   "paging": {"count": 2, "total": 7, "page": 1, "pages": 4}

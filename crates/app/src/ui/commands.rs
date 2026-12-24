@@ -265,10 +265,10 @@ impl State {
     }
 
     /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
-    /// thread hides it. What is not seen is not read, and the keys of the conversation (Esc,
+    /// thread or "Files and links" tab hides it. What is not seen is not read, and the keys of the conversation (Esc,
     /// Cmd+J) leave it alone.
     pub(super) fn conversation_visible(&self) -> bool {
-        !self.view_shown() && !self.thread_full()
+        !self.view_shown() && !self.thread_full() && !self.files_tab()
     }
 
     /// A pane (New message, a view, the search results) opens: a thread that covers the message
@@ -364,6 +364,7 @@ impl State {
             || self.app_picker.open.is_some()
             || self.picker.is_some()
             || self.search.controls.is_open()
+            || self.files_picker_open()
             || self.modal_open()
     }
 
@@ -373,7 +374,8 @@ impl State {
             && !(self.rail_menu.is_some()
                 || self.recent_open
                 || self.day_calendar_open()
-                || self.search.controls.is_open())
+                || self.search.controls.is_open()
+                || self.files_picker_open())
     }
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
@@ -407,7 +409,7 @@ impl State {
             self.recent_open,
             self.day_calendar_open(),
             self.view.dialog.is_some(),
-            self.search.controls.is_open(),
+            self.search.controls.is_open() || self.files_picker_open(),
             self.shortcut_list.is_some(),
             self.view.group.is_some(),
             self.view.full_profile.is_some(),
@@ -494,8 +496,9 @@ impl State {
         let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        (p.id == *id && !self.edit_focused() && !typing && list_shown && !self.overlay_open())
-            .then_some(())?;
+        let tabbed = *pane == Pane::Channel && self.files_tab();
+        let free = !self.edit_focused() && !typing && !tabbed && !self.overlay_open();
+        (p.id == *id && list_shown && free).then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
     }
 

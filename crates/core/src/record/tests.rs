@@ -433,6 +433,13 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     let none = ScreenFlags::default();
     assert!(recorder_shown(&view, &channel, none));
     assert!(recorder_shown(&view, &thread, none));
+    // The "Files and links" tab hides the channel's box, not the thread's.
+    let tab = ViewState {
+        channel_tab: crate::ChannelTab::Files,
+        ..view.clone()
+    };
+    assert!(!recorder_shown(&tab, &channel, none));
+    assert!(recorder_shown(&tab, &thread, none));
     let flags: [(ScreenFlags, bool); 8] = [
         (
             ScreenFlags {

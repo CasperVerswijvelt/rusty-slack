@@ -7,9 +7,9 @@ use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
-    absent, ac, activity, availability, back, bookmarks, channel_admin, channels, closed_dms,
-    details, dialogs, dnd, files, gifs, groups, interact, later, link_open, notify, options,
-    outgoing, people, pins, profile, profile_full, read_marks, recording, scheduled,
+    absent, ac, activity, availability, back, bookmarks, channel_admin, channel_files, channels,
+    closed_dms, details, dialogs, dnd, files, gifs, groups, interact, later, link_open, notify,
+    options, outgoing, people, pins, profile, profile_full, read_marks, recording, scheduled,
     section_layout, section_writes, sections, share, side_choices, sidebar_filter, slash, status,
     unfurl, uploads, views,
 };
@@ -143,10 +143,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
             }
             Command::OpenComposer(_) => {}
+            Command::SetChannelTab(_)
+            | Command::LoadMoreChannelFiles
+            | Command::RetryChannelFiles => channel_files::handle(&ctx, cmd),
             Command::ForwardMessage { .. }
+            | Command::ShareLink { .. }
             | Command::ForwardQuery { .. }
             | Command::OpenForward => share::handle(&ctx, cmd),
-            Command::DownloadViewFile { id } => files::download(&ctx, id),
+            Command::Files(cmd) => files::handle(&ctx, cmd),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }
             | Command::RemovePending { .. }
@@ -270,14 +274,6 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }
-            Command::Download {
-                channel,
-                ts,
-                file_id,
-            } => media::download(&ctx, channel, ts, file_id),
-            Command::OpenDownload { file_id, reveal } => {
-                media::open_download(&ctx, file_id, reveal)
-            }
             Command::WindowFocus(focused) => {
                 let started = {
                     let mut m = ctx.model.lock().unwrap();
@@ -376,8 +372,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     let mut m = ctx.model.lock().unwrap();
                     // Newer messages are not loaded: none of them is seen. Marked unread:
                     // read only once opened again (D12). Nor when viewing marks nothing.
-                    // A view hides it: not seen.
-                    let hidden = m.views.shown.is_some();
+                    // A view or the files tab hides it: not seen.
+                    let hidden = m.shown_conversation().is_none();
                     if hidden || m.jumped(&channel) || !m.auto_mark_allowed(&channel) {
                         continue;
                     }
@@ -438,6 +434,7 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
 
 /// Opens conversation `id`, leaving the search results and any pane view. A side list stays.
 fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    ctx.model.lock().unwrap().show_messages();
     uncover(ctx, &id);
     ctx.spawn_pending(open_channel(ctx.clone(), id));
 }

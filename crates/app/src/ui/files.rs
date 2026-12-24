@@ -4,8 +4,8 @@
 use super::{Pane, State, clickable::clickable, icons, motion::Motion, theme::*};
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{
-    Command, DownloadState, FILES_FOLD_ID, FileRow, ImagePreview, ImageViewer, MessageRow,
-    SendState, image_fold,
+    Command, DownloadState, FILES_FOLD_ID, FileRow, FilesCommand, ImagePreview, ImageViewer,
+    MessageRow, SendState, image_fold,
 };
 use std::time::Duration;
 
@@ -165,16 +165,21 @@ impl Plan {
             _ => Phase::Idle,
         };
         let command = if phase == Phase::Done {
-            Command::OpenDownload {
+            Command::Files(FilesCommand::OpenDownload {
                 file_id: file_id.to_string(),
                 reveal: false,
-            }
+            })
+        } else if channel.is_empty() {
+            // Opened from a list: no message names the file.
+            Command::Files(FilesCommand::DownloadViewFile {
+                id: file_id.to_string(),
+            })
         } else {
-            Command::Download {
+            Command::Files(FilesCommand::Download {
                 channel: channel.to_string(),
                 ts: ts.to_string(),
                 file_id: file_id.to_string(),
-            }
+            })
         };
         Plan {
             phase,
@@ -321,10 +326,10 @@ pub(super) fn fallback_buttons(
 fn reveal_button(file_id: &str, t: &Theme, can: bool) -> El {
     let id = file_id.to_string();
     let reveal = can.then_some(move |s: &mut State| {
-        s.command(Command::OpenDownload {
+        s.command(Command::Files(FilesCommand::OpenDownload {
             file_id: id.clone(),
             reveal: true,
-        })
+        }))
     });
     card_button(format!("reveal-{file_id}"), REVEAL_LABEL, t, reveal)
 }

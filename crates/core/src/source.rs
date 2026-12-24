@@ -3,11 +3,11 @@
 use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelListing, ChannelsPage,
-    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FilePage, FilesPage,
-    FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget, OwnPresence,
-    PeoplePage, PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter, SavedItem,
-    SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage, StarsPage,
-    ThreadsView, UploadSlot, User, UserBoot, UserGroup,
+    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FileEntry, FilePage,
+    FilesPage, FilesQuery, FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget,
+    OwnPresence, PeoplePage, PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter,
+    SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage,
+    StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use std::collections::HashMap;
 use std::future::Future;
@@ -288,12 +288,12 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     fn saved_delete(&self, _channel: &str, _ts: &str) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `files.list`: page `page` (from 1) of `count` files, newest first.
-    fn files_list(
-        &self,
-        _page: u32,
-        _count: u32,
-    ) -> impl Future<Output = Result<FilesPage>> + Send {
+    /// `files.list`: one page of the files `query` asks for, newest first.
+    fn files_list(&self, _query: &FilesQuery) -> impl Future<Output = Result<FilesPage>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
+    /// `files.info`: one file, with where it was shared.
+    fn files_info(&self, _file: &str) -> impl Future<Output = Result<FileEntry>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
     /// `conversations.list`: one page of the team's channels, `listing` says which.

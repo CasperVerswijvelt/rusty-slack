@@ -139,6 +139,7 @@ impl State {
         self.menu = None;
         self.picker = None;
         self.search.controls.close();
+        self.files_ui.close_picker();
         let menu_was_open = self.menu_closed();
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;

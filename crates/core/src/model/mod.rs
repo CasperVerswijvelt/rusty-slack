@@ -204,6 +204,8 @@ pub(crate) struct Model {
     pub reads: crate::read_state::ReadMarks,
     /// Back and forward (D15).
     pub history: crate::nav::History,
+    /// The "Files and links" tab of the open conversation.
+    pub channel_files: crate::channel_files::ChannelFiles,
     /// The shown view and what the views hold.
     pub views: crate::views::Views,
     /// Channel browser, create modal and people picker state.

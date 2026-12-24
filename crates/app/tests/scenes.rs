@@ -25,6 +25,8 @@ mod compact;
 mod details;
 #[path = "scenes/emoji.rs"]
 mod emoji;
+#[path = "scenes/files.rs"]
+mod files;
 #[path = "scenes/forward.rs"]
 mod forward;
 #[path = "scenes/messaging.rs"]
@@ -206,6 +208,17 @@ const SCENES: &[(&str, Scene)] = &[
     ("rail-activity-badge", rail_activity_badge),
     ("side-later", side_later),
     ("view-files", view_files),
+    ("files-filtered", files::filtered),
+    ("files-picker", files::picker),
+    ("files-no-match", files::no_match),
+    ("files-narrow", files::filtered),
+    ("files-row-menu", files::menu),
+    ("files-share", files::share),
+    ("tab-files", files::tab),
+    ("tab-files-empty", files::tab_empty),
+    ("tab-files-failed", files::tab_failed),
+    ("tab-files-hover", files::tab_hover),
+    ("tab-files-narrow", files::tab),
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
@@ -293,7 +306,7 @@ const SCENES: &[(&str, Scene)] = &[
 ];
 
 /// Scenes shot in a 700 px wide window.
-const NARROW: &[&str] = &["search-controls-narrow"];
+const NARROW: &[&str] = &["search-controls-narrow", "files-narrow", "tab-files-narrow"];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
@@ -430,6 +443,12 @@ const WHOLE_WINDOW: &[&str] = &[
     "rail-activity-badge",
     "side-later",
     "view-files",
+    "files-filtered",
+    "files-picker",
+    "files-no-match",
+    "files-narrow",
+    "files-row-menu",
+    "files-share",
     "rail-more-menu",
     "message-saved",
     "remind-menu",

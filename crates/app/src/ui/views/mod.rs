@@ -7,6 +7,7 @@
 mod activity;
 mod dms;
 pub(super) mod files;
+mod files_bar;
 mod later;
 mod people;
 mod scheduled;
@@ -16,6 +17,7 @@ mod side_hold;
 mod threads;
 mod unreads;
 
+pub(super) use files_bar::{FilesUi, picker as files_picker};
 pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
@@ -96,6 +98,7 @@ impl State {
         if kind(next) == kind(&self.view) {
             return;
         }
+        self.files_ui.view_changed();
         // A pane view newly shown (opened, or reached by Back or Forward) must not sit under a
         // covering thread. Side lists replace the sidebar only: they never reach here.
         if kind(next).is_some_and(|k| !k.is_side_list()) {
@@ -189,6 +192,11 @@ impl State {
                 self.mark_focused_group(&data);
                 true
             }
+            // The search text goes first; then as the other views.
+            (Key::Escape, ViewKind::Files) => {
+                self.files_clear_text(tx);
+                true
+            }
             // Nothing to mark here, and the conversation behind is not open.
             (Key::Escape, _) => true,
             (Key::Up | Key::Down, ViewKind::Unreads) => {
@@ -259,7 +267,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             unreads::body(s, data, t),
         ),
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
-        ViewKind::Files => ("files", None, files::body(data, t)),
+        ViewKind::Files => ("files", None, files::body(s, data, t)),
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
         ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
         _ => return None,
@@ -283,6 +291,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .fill(t.pane_bg)
         .child(title_row)
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
+        // Outside the fade: the controls stay while the list loads.
+        .children((data.kind == ViewKind::Files).then(|| files_bar::controls(s, t)))
         .children(data.people().map(|p| people::head(s, p, t)))
         .child(
             switcher::fade_through(id, body)

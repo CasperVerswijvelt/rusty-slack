@@ -146,7 +146,7 @@ pub(crate) fn restore(m: &mut Model, store: &Store) {
     }
 }
 
-/// [`crate::Command::OpenDownload`]. Opens only a file we saved directly in the downloads
+/// [`crate::FilesCommand::OpenDownload`]. Opens only a file we saved directly in the downloads
 /// folder; anything else, or a file gone from disk, forgets the download so the card offers
 /// Download again.
 pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reveal: bool) {

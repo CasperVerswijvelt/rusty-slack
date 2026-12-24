@@ -6,7 +6,7 @@ mod support;
 use clip_rig::*;
 use rune::{Key, Mods, PlayerState, Runtime};
 use rusty_slack::ui::{ClipPhase, Pane, State};
-use slack_core::{ClipKey, Command};
+use slack_core::{ClipKey, Command, FilesCommand};
 use std::sync::Arc;
 use support::{count, focused_key, has_key, has_text, info, press, settle, step, topmost_in, wait};
 
@@ -341,7 +341,10 @@ fn space_in_the_large_view_toggles_play() {
     assert!(player(&players, 0).borrow().muted);
     assert_eq!(rt.state.viewer_file(), Some(VIDEO));
     assert_eq!(
-        count(&rt, |c| matches!(c, Command::Download { .. })),
+        count(&rt, |c| matches!(
+            c,
+            Command::Files(FilesCommand::Download { .. })
+        )),
         0,
         "nothing else was pressed"
     );

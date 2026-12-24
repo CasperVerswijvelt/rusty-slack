@@ -1,13 +1,13 @@
 //! Demo search: messages and files answered from the demo's own store with the local matcher.
 
-use crate::demo::slack::api_file;
+use crate::demo::slack::files as demo_files;
 use crate::demo::{Data, Profile};
 use crate::model::Users;
 use crate::search::{Filter, LocalMsg, SearchQuery, Term, matches_local, parse};
 use crate::search_state::SEARCH_PAGE;
 use crate::view::ts_num;
 use chrono_tz::Tz;
-use slack_api::{FileEntry, FilePage, SearchMatch, SearchPage, SearchSort};
+use slack_api::{FilePage, SearchMatch, SearchPage, SearchSort};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store};
 use std::collections::HashSet;
 
@@ -37,7 +37,7 @@ pub(crate) fn pinned(data: &Data) -> HashSet<(String, String)> {
 /// demo users. Built once, then again only after the demo store changed.
 pub(crate) struct Index {
     /// Each conversation with its messages, thread replies included.
-    convs: Vec<(ConversationRecord, Vec<MessageRecord>)>,
+    pub(crate) convs: Vec<(ConversationRecord, Vec<MessageRecord>)>,
     users: Users,
 }
 
@@ -114,20 +114,22 @@ pub(crate) fn files(
     sort: SearchSort,
 ) -> FilePage {
     let q = by_id(parse(query), &index.users);
-    let mut found = Vec::new();
-    for (c, all) in &index.convs {
-        for m in all {
-            for f in &m.files {
-                let name = f.name.as_deref().unwrap_or("");
-                if matches_local(&q, &local(index, pins, c, m, name), tz) {
-                    found.push((m, f));
-                }
-            }
-        }
-    }
-    found.sort_by_key(|(m, _)| std::cmp::Reverse(ts_num(&m.ts)));
+    let posted = demo_files::posted(index);
+    let mut entries = demo_files::entries(&posted);
+    let mut found: Vec<_> = posted
+        .iter()
+        .filter(|p| {
+            let name = p.file.name.as_deref().unwrap_or("");
+            let msg = LocalMsg {
+                has_file: true,
+                ..local(index, pins, p.conv, p.message, name)
+            };
+            matches_local(&q, &msg, tz)
+        })
+        .collect();
+    found.sort_by_key(|p| std::cmp::Reverse(ts_num(&p.message.ts)));
     let mut seen = HashSet::new();
-    found.retain(|(_, f)| seen.insert(&f.id));
+    found.retain(|p| seen.insert(&p.file.id));
     if sort == SearchSort::Oldest {
         found.reverse();
     }
@@ -141,14 +143,7 @@ pub(crate) fn files(
             .into_iter()
             .skip(from)
             .take(size)
-            .map(|(m, f)| FileEntry {
-                file: api_file(f.clone()),
-                user: m.user.clone(),
-                created: Some(ts_num(&m.ts).0),
-                channels: Vec::new(),
-                groups: Vec::new(),
-                ims: Vec::new(),
-            })
+            .filter_map(|p| entries.remove(&p.file.id))
             .collect(),
     }
 }

@@ -1,6 +1,7 @@
 //! The search tabs: messages, files, channels and people of one query, each with its own rows,
 //! page and error. A fake source and paused tokio time, no network.
 
+use slack_core::FilesCommand;
 use slack_core::*;
 
 mod search_support;
@@ -168,7 +169,9 @@ async fn a_search_result_file_downloads() {
     .await;
     let s = r.search("plan", SearchTab::Files, 1).await;
     assert_eq!(s.tabs.files.rows[0].name, "plan.pdf");
-    r.core.send(Command::DownloadViewFile { id: "F1".into() });
+    r.core.send(Command::Files(FilesCommand::DownloadViewFile {
+        id: "F1".into(),
+    }));
     let v = r
         .until(|v| v.downloads.get("F1") == Some(&DownloadState::Done))
         .await;

@@ -43,6 +43,9 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         return Ok(false);
     };
     message_arrived(ctx, channel, &rec.ts);
+    if !rec.files.is_empty() || rec.text.contains("<http") {
+        crate::sync::channel_files_changed(ctx, channel);
+    }
     let (to_store, conv, unknown, note, mentioned) = {
         let mut m = ctx.model.lock().unwrap();
         if !m.convs.iter().any(|c| c.id == channel) {

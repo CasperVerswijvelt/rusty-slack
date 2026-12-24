@@ -2,15 +2,11 @@
 //! calendar of "On", "Before" and "After". Who and where they list is `slack_core`.
 
 use super::{
-    State, avatar, bounds, day_jump, emoji_picker, icons, menu, pick_list,
-    search_controls::chip_key, switcher::appear_now, theme::*,
+    State, avatar, day_jump, filter_chips, menu, pick_list, search_controls::chip_key, theme::*,
 };
 use chrono::NaiveDate;
-use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
-    text, text_input,
-};
-use rune_kit::{DatePicker, DatePickerState, FloatingPlacement, Placement};
+use rune::{El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, edit_access_opt, text};
+use rune_kit::{DatePicker, DatePickerState};
 use slack_core::{Command, DateChoice, FilterEdit, FilterKind, JumpKind, PickOption, today_in};
 use std::sync::Arc;
 
@@ -113,8 +109,7 @@ impl State {
                 if let Some(Open::Pick { sel, .. }) = &mut self.search.controls.open
                     && len > 0
                 {
-                    let step = if ev.key == Key::Down { 1 } else { len - 1 };
-                    *sel = (*sel + step) % len;
+                    *sel = filter_chips::step(*sel, len, ev.key == Key::Down);
                     let at = *sel;
                     if let Some(o) = self.search_options(false).get(at) {
                         tx.scroll_into_view(option_key(&o.id));
@@ -162,14 +157,9 @@ pub(super) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
             chip_key(FilterKind::Date),
         ),
     };
-    let surface = bounds::surface(surface).modal(true, |s: &mut State| {
+    Some(filter_chips::popover(surface, anchor, |s: &mut State| {
         s.search.controls.close();
-    });
-    Some(appear_now(
-        FloatingPlacement::new(Placement::BottomStart)
-            .gap(MENU_GAP)
-            .apply(surface, anchor),
-    ))
+    }))
 }
 
 fn calendar(
@@ -219,15 +209,7 @@ fn pick(s: &State, kind: FilterKind, field: &TextEdit, sel: usize, t: &Theme) ->
     } else {
         ("In filter", "Search channels and people")
     };
-    let input = text_input(field, TextStyle::new(PICKER_SEARCH_FONT, 400.0))
-        .key(FIELD_KEY)
-        .single_line()
-        .min_w(0.0)
-        .grow(1.0)
-        .color(t.text_body)
-        .placeholder(hint, t.text_tertiary)
-        .no_focus_ring()
-        .label(hint)
+    let input = filter_chips::picker_input(field, FIELD_KEY, hint, t)
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             match &mut s.search.controls.open {
                 Some(Open::Pick { field, .. }) => Some(field),
@@ -238,41 +220,19 @@ fn pick(s: &State, kind: FilterKind, field: &TextEdit, sel: usize, t: &Theme) ->
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.search_pick_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| s.search_pick_enter());
     let options = s.search_options(false);
-    let mut list = col()
-        .key("search-pick-list")
-        .role("listbox")
-        .label(label)
-        .w_full()
-        .max_h(SEARCH_PICKER_LIST_H)
-        .children(
-            options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| option(s, kind, o, i == sel, t)),
-        );
-    if options.is_empty() {
-        // People not answered yet show nothing rather than "No matches".
-        let answered = kind == FilterKind::In
-            || (s.view_state().search.as_ref())
-                .and_then(|v| v.people_options.as_ref())
-                .is_some_and(|p| p.text == field.text);
-        if answered {
-            list = list.child(
-                row().w_full().h(pick_list::ROW_H).center().child(
-                    text("No matches")
-                        .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                        .color(t.text_tertiary),
-                ),
-            );
-        }
-    }
-    menu::surface("search-picker", t)
-        .role("dialog")
-        .label(label)
-        .w(SEARCH_PICKER_W)
-        .gap(MENU_PAD)
-        .child(emoji_picker::search_box(input, t))
-        .child(bounds::scrolling(list))
+    let rows: Vec<El> = options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| option(s, kind, o, i == sel, t))
+        .collect();
+    // People not answered yet show nothing rather than "No matches".
+    let answered = kind == FilterKind::In
+        || (s.view_state().search.as_ref())
+            .and_then(|v| v.people_options.as_ref())
+            .is_some_and(|p| p.text == field.text);
+    let none = options.is_empty() && answered;
+    let keys = ("search-picker", "search-pick-list");
+    filter_chips::picker(keys, label, input, rows, none, t)
 }
 
 fn option(s: &State, kind: FilterKind, o: &PickOption, current: bool, t: &Theme) -> El {
@@ -302,28 +262,14 @@ fn option(s: &State, kind: FilterKind, o: &PickOption, current: bool, t: &Theme)
             t,
         )
     };
-    let line = pick_list::row_line(option_key(&o.id))
-        .label(o.name.clone())
-        .checked(o.checked)
-        .child(lead)
-        .child(
-            text(o.name.clone())
-                .font(TextStyle::new(pick_list::TEXT_SIZE, 400.0))
-                .color(t.text_strong)
-                .truncate()
-                .min_w(0.0)
-                .shrink(),
-        )
-        .child(spacer())
-        .children(
-            o.checked
-                .then(|| icon(&icons::CHECK, z(12.0)).color(t.text_strong)),
-        );
     let edit = o.edit.clone();
-    pick_list::option(
-        line,
+    filter_chips::pick_row(
+        option_key(&o.id),
+        &o.name,
+        lead,
+        o.checked,
         current,
-        Some(move |s: &mut State| s.search_edit(edit.clone())),
+        move |s: &mut State| s.search_edit(edit.clone()),
         t,
     )
 }

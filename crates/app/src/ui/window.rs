@@ -108,6 +108,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.window_title = title;
     }
     s.apply_edit_reveal(tx);
+    s.channel_tab_poll(tx);
     let clip_moved = s.clip_poll(clock, tx);
     // A pane edge let go of: its width is saved, and the other pane fits beside it.
     let refit = s.save_widths(false) && s.layout_swapped();
@@ -335,6 +336,7 @@ fn main_window(
             .chain(day_jump::calendar(s, t, dark))
             .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
+            .chain(views::files_picker(s, t))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))

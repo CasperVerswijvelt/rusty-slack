@@ -1208,3 +1208,20 @@ official client. Put the value and the constant back.
 
 Record the answers in docs/reference/slack-web-api.md with the date.
 
+## Files view and the Files and links tab
+
+Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes. Nothing here has run live.
+
+1. Files view: each type filter shows only that type, a person only that person's files, both
+   together too. With search text they still hold. Scrolling to the end loads more, and "Clear
+   filters" resets.
+2. A conversation's Files and links tab, in a channel, a DM and a group DM: files and links newest
+   first, the group DM says links are not listed. Compare with the official client.
+3. While the tab shows, have someone post: it stays unread, also on your phone. Back on Messages the
+   scroll position and draft are as before.
+4. Jump to message, from a row of each list, including an old file and a thread reply.
+5. Share a file and a link to your self-DM: each arrives with its preview.
+
+Suggestion for `slack-live`, not made: `files.info` and `files.list` are on its allowlist;
+`search.files` is not. Adding it as a read would let an agent check the shapes the search filters
+read.

@@ -17,7 +17,7 @@ use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, load_known, user_record};
 use slack_api::{SearchMatch, SearchSort};
-use slack_store::{FileRecord, UserRecord};
+use slack_store::UserRecord;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -405,7 +405,7 @@ async fn fetch<S: SlackSource + 'static>(
                 people: p.files.iter().filter_map(|f| f.user.clone()).collect(),
                 total: p.total,
                 has_more: p.has_more,
-                data: p.files.into_iter().map(Entry::from).collect(),
+                data: p.files.into_iter().map(found_file).collect(),
             });
             finish(&ctx, |s| &mut s.files, seq, page, r).await;
         }
@@ -431,6 +431,14 @@ async fn fetch<S: SlackSource + 'static>(
         }
         // Loads through the channel list.
         SearchTab::Channels => {}
+    }
+}
+
+/// A search row names no conversation, in any order; only some answers say one.
+fn found_file(f: slack_api::FileEntry) -> Entry {
+    Entry {
+        channel: None,
+        ..Entry::from(f)
     }
 }
 
@@ -599,10 +607,23 @@ impl SearchState {
         self.messages.data.iter().find(|m| m.channel_id == channel)
     }
 
-    /// The record of file `id` among the loaded results.
-    pub fn file(&self, id: &str) -> Option<&FileRecord> {
-        let mut files = self.files.data.iter().map(|e| &e.file);
-        files.find(|f| f.id == id)
+    /// File `id` among the loaded results.
+    pub fn file(&self, id: &str) -> Option<&Entry> {
+        self.files.data.iter().find(|e| e.file.id == id)
+    }
+
+    /// File `id` was deleted: whether it was among the results. The page to ask next stays: a
+    /// search is a list of its moment.
+    pub fn file_gone(&mut self, id: &str) -> bool {
+        let t = &mut self.files;
+        let before = t.data.len();
+        t.data.retain(|e| e.file.id != id);
+        if t.data.len() == before {
+            return false;
+        }
+        t.rows = None;
+        t.state.total = t.state.total.map(|n| n.saturating_sub(1));
+        true
     }
 
     fn slot(&mut self, tab: SearchTab) -> (&mut u64, &mut TabState) {

@@ -65,10 +65,19 @@ pub(crate) fn full(f: &FileRecord) -> Option<FullImage> {
     })
 }
 
+/// Only the loaded image to show: no zooming it past its own size (100% of it).
+fn max_scale(full: &FullImage) -> f32 {
+    if full.original.is_some() || full.w >= full.natural.0 {
+        MAX_SCALE
+    } else {
+        (full.w as f32 / full.natural.0 as f32).min(MAX_SCALE)
+    }
+}
+
 /// The image open in the viewer, with what its top bar shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageViewer {
-    /// [`crate::Command::Download`] names the file by these three.
+    /// [`crate::FilesCommand::Download`] names the file by these three.
     pub channel: String,
     pub ts: String,
     pub file_id: String,
@@ -116,12 +125,7 @@ impl ImageViewer {
         f: &FileRow,
     ) -> Option<Self> {
         let full = f.full.as_ref().filter(|_| sent)?;
-        // Only the loaded image to show: no zooming it past its own size (100% of it).
-        let max = if full.original.is_some() || full.w >= full.natural.0 {
-            MAX_SCALE
-        } else {
-            (full.w as f32 / full.natural.0 as f32).min(MAX_SCALE)
-        };
+        let max = max_scale(full);
         Some(ImageViewer {
             channel: channel?.to_string(),
             ts: ts.to_string(),
@@ -139,6 +143,33 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             date: String::new(),
             downloadable: true,
+            video: false,
+            sized: true,
+        })
+    }
+
+    /// The viewer for a picture opened from a file list: it has no message, so `channel` and
+    /// `ts` are empty and Download goes by file id
+    /// ([`crate::FilesCommand::DownloadViewFile`]).
+    pub fn for_item(item: &crate::FileItem) -> Option<Self> {
+        let crate::LargeView::Picture { full, placeholder } = item.large.as_ref()?;
+        Some(ImageViewer {
+            channel: String::new(),
+            ts: String::new(),
+            file_id: item.id.clone(),
+            sender: item.sharer.clone(),
+            name: item.name.clone(),
+            key: full.key.clone(),
+            loaded: (full.w, full.h),
+            original: full.original.clone(),
+            placeholder: placeholder.clone(),
+            zoom: Zoom::new(full.natural, max_scale(full)),
+            avatar: None,
+            avatar_emoji: None,
+            thread_ts: None,
+            permalink: item.permalink.clone(),
+            date: item.date_label.clone(),
+            downloadable: !item.external,
             video: false,
             sized: true,
         })

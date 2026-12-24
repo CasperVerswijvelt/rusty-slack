@@ -78,6 +78,8 @@ pub struct WsUi {
     pub(super) viewer: Option<slack_core::ImageViewer>,
     /// The message list the open viewer was opened from.
     pub(super) viewer_pane: Pane,
+    /// The key of the list row the viewer was opened from; `None` from a message.
+    pub(super) viewer_return: Option<String>,
     /// The root of the thread it was opened in, for a video in the thread pane.
     pub(super) viewer_thread: Option<String>,
     /// The link dialog (Cmd+Shift+U), while open.
@@ -172,6 +174,9 @@ pub struct WsUi {
     pub(super) view_ui: views::ViewUi,
     /// The same for the side list (DMs, Activity; D21).
     pub(super) side_ui: views::ViewUi,
+    /// The Files view's filters, search field and picker.
+    pub(super) files_ui: views::FilesUi,
+    pub(super) channel_ui: super::channel_files::ChannelUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
@@ -264,6 +269,7 @@ impl WsUi {
             form: None,
             viewer: None,
             viewer_pane: Pane::Channel,
+            viewer_return: None,
             viewer_thread: None,
             link_dialog: None,
             creating: None,
@@ -316,6 +322,8 @@ impl WsUi {
             day_jump: day_jump::DayJump::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
+            files_ui: Default::default(),
+            channel_ui: Default::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
             hovered_picture: None,

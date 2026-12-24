@@ -538,6 +538,7 @@ fn every_layer_over_the_window_is_judged() {
         "day_jump::calendar",
         "status_modal::calendar",
         "search_pickers::view",
+        "views::files_picker",
         "reaction_tip::view",
         "autocomplete::popover",
         "profile::popover",

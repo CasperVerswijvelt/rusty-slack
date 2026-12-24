@@ -3,7 +3,7 @@
 
 use rune::{Env, ImageCache, Runtime};
 use rusty_slack::ui::{self, State, theme::z};
-use slack_core::{Command, DemoWorkspace, DownloadState, MediaKey, Source};
+use slack_core::{Command, DemoWorkspace, DownloadState, FilesCommand, MediaKey, Source};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -194,7 +194,7 @@ fn download_button_sends_command() {
     let sent = rt.state.sent_commands();
     assert!(
         sent.iter().any(
-            |c| matches!(c, Command::Download { channel, ts: t, file_id }
+            |c| matches!(c, Command::Files(FilesCommand::Download { channel, ts: t, file_id })
             if channel == DESIGN && *t == ts && *file_id == id)
         ),
         "sent: {sent:?}"
@@ -222,7 +222,7 @@ fn download_button_sends_command() {
     rt.frame(1.0 / 60.0);
     assert!(
         rt.state.sent_commands().iter().any(
-            |c| matches!(c, Command::OpenDownload { file_id, reveal: false } if *file_id == id)
+            |c| matches!(c, Command::Files(FilesCommand::OpenDownload { file_id, reveal: false }) if *file_id == id)
         )
     );
 }

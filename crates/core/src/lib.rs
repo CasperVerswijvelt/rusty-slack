@@ -9,6 +9,7 @@ mod background;
 mod bookmarks;
 mod bulk;
 mod channel_admin;
+mod channel_files;
 mod channels;
 pub mod clip;
 mod compose;
@@ -24,6 +25,7 @@ mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
 mod files;
+mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
@@ -114,6 +116,7 @@ pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections
 pub use channel_admin::{
     CONVERT_PRIVATE_AVAILABLE, ChannelSwitches, POSTING_PERMISSIONS_AVAILABLE, Posting, PostingWho,
 };
+pub use channel_files::{ChannelFileRow, ChannelFilesView, ChannelTab, LinkItem};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, BrowseChoices, BrowseKind, BrowseSort, Browser, BrowserRow,
     CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow, live_channel_name,
@@ -146,7 +149,8 @@ pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
-pub use files::{FileClass, FileItem};
+pub use files::{FileClass, FileItem, LargeView};
+pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use groups::GroupView;
@@ -218,7 +222,7 @@ pub use search::{
 };
 pub use search_filters::{
     DateChoice, DmPerson, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
-    PickOption, set_filter,
+    PersonOption, PickOption, set_filter,
 };
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
@@ -248,8 +252,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, ForwardTarget, RailBadge,
-    ScheduledCommand, Status, Toast, ViewState,
+    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, FilesCommand, ForwardTarget,
+    RailBadge, ScheduledCommand, Status, Toast, ViewState,
 };
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,

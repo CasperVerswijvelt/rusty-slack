@@ -7,7 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
-use crate::sync::{BookmarkCommand, ChannelAdminCommand, ScheduledCommand};
+use crate::sync::{BookmarkCommand, ChannelAdminCommand, FilesCommand, ScheduledCommand};
 use crate::window;
 use std::path::PathBuf;
 
@@ -143,21 +143,16 @@ pub enum Command {
     /// The clip is not needed any more: cancels its load, or lets the cache drop its file, and
     /// clears [`ViewState::clip_load`]. Ignored for another clip than that one.
     CancelClip(ClipKey),
-    /// Saves file `file_id` of loaded message `ts` to the downloads folder;
-    /// [`ViewState::downloads`] tracks it. Sent again after `Done`, it saves another copy
-    /// (`name (1)`): the app disables the button once done.
-    Download {
-        channel: String,
-        ts: String,
-        file_id: String,
-    },
-    /// Opens the file saved for `file_id` with the system's app, or shows it in the file
-    /// manager when `reveal`. Only a file this app saved in the downloads folder is opened;
-    /// one gone from disk leaves [`ViewState::downloads`] (the card offers Download again).
-    OpenDownload {
-        file_id: String,
-        reveal: bool,
-    },
+    /// Shows the open conversation's messages, or its files and links
+    /// ([`ViewState::channel_files`]). Opening a conversation (also the open one) and a jump to a
+    /// message or day go back to the messages.
+    SetChannelTab(crate::ChannelTab),
+    /// The next rows of the "Files and links" tab.
+    LoadMoreChannelFiles,
+    /// Asks again for what the tab could not load.
+    RetryChannelFiles,
+    /// Downloading and opening files.
+    Files(FilesCommand),
     /// The text of composer `key` ([`composer_key`]) changed: saved as its draft 400 ms
     /// after the last change; blank text deletes it.
     SaveDraft {
@@ -426,11 +421,6 @@ pub enum Command {
     Bookmark(BookmarkCommand),
     /// A channel's settings.
     ChannelAdmin(ChannelAdminCommand),
-    /// Downloads file `id` of the loaded Files view or of the open search's files, as
-    /// [`Command::Download`].
-    DownloadViewFile {
-        id: String,
-    },
     /// The People view's find text; known matches show at once, Slack's once typing rests.
     SetPeopleQuery {
         query: String,
@@ -597,6 +587,13 @@ pub enum Command {
         channel: String,
         ts: String,
         to: String,
+        note: String,
+    },
+    /// Posts `url`, a file's page or a link, to conversation `to` under `note` (empty for none).
+    /// A toast says how it went; its "View" action opens `to`.
+    ShareLink {
+        to: String,
+        url: String,
         note: String,
     },
     /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").

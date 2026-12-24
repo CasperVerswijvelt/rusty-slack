@@ -2,7 +2,7 @@
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{Command, FilesCommand};
 
 mod support;
 use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
@@ -71,12 +71,9 @@ fn the_download_button_on_the_image_downloads_and_does_not_open_the_viewer() {
     rt.frame(1.0 / 60.0);
     rt.click(&format!("preview-download-{id}"));
     settle(&mut rt);
-    assert!(
-        rt.state
-            .sent_commands()
-            .iter()
-            .any(|c| matches!(c, Command::Download { file_id, .. } if *file_id == id))
-    );
+    assert!(rt.state.sent_commands().iter().any(
+        |c| matches!(c, Command::Files(FilesCommand::Download { file_id, .. }) if *file_id == id)
+    ));
     assert_eq!(rt.state.viewer_file(), None);
 }
 

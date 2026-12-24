@@ -326,7 +326,7 @@ async fn demo_later_and_files() {
     assert!(core.view().toast.as_ref().is_some_and(|t| t.undo.is_some()));
     core.send(Command::OpenView(ViewKind::Files));
     let files = |v: &ViewState| v.view.as_ref().and_then(|d| d.files()).map(<[_]>::to_vec);
-    let v = wait(&core, |v| files(v).is_some_and(|f| f.len() == 8)).await;
+    let v = wait(&core, |v| files(v).is_some_and(|f| f.len() == 50)).await;
     let f = files(&v).unwrap();
     let kinds: std::collections::HashSet<&str> = f.iter().map(|f| f.kind_label.as_str()).collect();
     assert!(kinds.len() >= 3, "{kinds:?}");

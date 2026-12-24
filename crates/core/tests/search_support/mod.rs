@@ -290,6 +290,9 @@ impl SlackSource for Fake {
             .await?;
         Ok(FilePage {
             files: vec![FileEntry {
+                mode: None,
+                is_external: false,
+                shares: vec![],
                 file: File {
                     id: format!("S{page}"),
                     name: Some("plan.pdf".into()),
@@ -297,7 +300,7 @@ impl SlackSource for Fake {
                 },
                 user: Some("U1".into()),
                 created: Some(1_600_000_000),
-                channels: vec![],
+                channels: vec!["C1".into()],
                 groups: vec![],
                 ims: vec![],
             }],
@@ -311,6 +314,9 @@ impl SlackSource for Fake {
         self.0.call(format!("files {query}|{page}")).await?;
         Ok(FilePage {
             files: vec![FileEntry {
+                mode: None,
+                is_external: false,
+                shares: vec![],
                 file: File {
                     id: format!("F{page}"),
                     name: Some("plan.pdf".into()),
@@ -320,7 +326,7 @@ impl SlackSource for Fake {
                 },
                 user: Some("U1".into()),
                 created: Some(1_700_000_000),
-                channels: vec![],
+                channels: vec!["C1".into()],
                 groups: vec![],
                 ims: vec![],
             }],

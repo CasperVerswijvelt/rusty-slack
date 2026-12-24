@@ -184,9 +184,9 @@ const OWN_MODAL: &[&str] = &[
     "nav_bar.rs",
     "popover.rs",
     "picker.rs",
-    "search_pickers.rs",
+    "filter_chips.rs",
     "theme_picker.rs",
-    "viewer.rs",
+    "viewer/mod.rs",
 ];
 
 /// A dialog is built by `modal::layer` or `modal::scrim`, which own its scrim and panel fade. A
@@ -198,7 +198,12 @@ fn dialogs_go_through_the_shared_wrapper() {
     rs_files(&src, &mut files);
     let mut bad = Vec::new();
     for file in files {
-        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        let mut name = file.file_name().unwrap().to_string_lossy().to_string();
+        // A `mod.rs` is named by its folder too.
+        if name == "mod.rs" {
+            let folder = file.parent().unwrap().file_name().unwrap();
+            name = format!("{}/{name}", folder.to_string_lossy());
+        }
         let text = fs::read_to_string(&file).unwrap();
         let (flat, _) = flatten(&text);
         let own = flat.contains(".modal(") || flat.contains(".modal_tx(");
