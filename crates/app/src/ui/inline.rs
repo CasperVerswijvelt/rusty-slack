@@ -1,10 +1,11 @@
 //! Inline message content: spans to `rich()` text, with search highlights.
 
-use super::{State, reactions, right_click::Words, theme::*};
+use super::{Pane, State, avatar, profile, reactions, right_click::Words, theme::*};
 use rune::{
-    Color, El, InlineImage, Link, LinkPaint, Pixels, Span as Run, TextStyle, col, rich, text,
+    Color, El, InlineAlign, InlineBox, InlineImage, Link, LinkPaint, Pixels, Span as Run,
+    TextStyle, col, rich, text,
 };
-use slack_core::Span;
+use slack_core::{MessageRow, Span};
 use std::ops::Range;
 
 /// The inline spans of one message, collected into one `rich()` text.
@@ -17,6 +18,10 @@ struct Inline {
     images: Vec<(std::ops::Range<usize>, String, Option<Pixels>)>,
     /// A preview of a message: its links and mentions are drawn but do nothing.
     quoted: bool,
+    /// A message of emoji alone: they are drawn large.
+    large: bool,
+    /// Elements in the line (what stands beside a compact row's name), each before its byte.
+    boxes: Vec<(usize, InlineBox, El)>,
 }
 
 impl Inline {
@@ -28,16 +33,32 @@ impl Inline {
         }
     }
 
+    /// The side of a custom emoji's image.
+    fn emoji_size(&self) -> f32 {
+        if self.large {
+            LARGE_EMOJI
+        } else {
+            EMOJI_TEXT_IMAGE
+        }
+    }
+
     fn flush(&mut self, t: &Theme, out: &mut Vec<El>) {
         if self.text.is_empty() {
             return;
         }
         let quoted = self.quoted;
+        let large = self.large;
         let this = std::mem::take(self);
-        self.quoted = quoted;
+        (self.quoted, self.large) = (quoted, large);
+        let (font, line) = if large {
+            (LARGE_EMOJI, LARGE_EMOJI_LINE_H)
+        } else {
+            (BODY_FONT, BODY_LINE_H)
+        };
+        let s = this.emoji_size();
         let words = Words(this.text.clone());
         let mut e = rich(this.text, this.runs)
-            .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+            .font(TextStyle::new(font, 400.0).lh(line))
             .color(t.text_body)
             .wrap_anywhere()
             .selectable(true)
@@ -50,10 +71,12 @@ impl Inline {
             // The link id is the address, or a mention's (`slack_core::route_link`).
             e = e.on_link(State::follow_link);
         }
+        for (at, slot, child) in this.boxes {
+            e = e.inline(at, slot, child);
+        }
         for (range, name, px) in this.images {
             // The bytes stay for selection, copy and search; the label names it for readers.
             // Without pixels yet the image still takes its width, so landing moves nothing.
-            let s = EMOJI_TEXT_IMAGE;
             e = e.inline_image(
                 range,
                 InlineImage::new(px.unwrap_or_else(Pixels::new), s, s * 0.8, s * 0.2).label(name),
@@ -123,6 +146,62 @@ pub(super) fn content<'a>(
 ) -> Vec<El> {
     let cur = Inline::default();
     build(s, cur, spans, edited, in_search, flash, t)
+}
+
+/// The words of a message that is emoji alone, drawn large.
+pub(super) fn large<'a>(
+    s: &State,
+    spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
+    edited: bool,
+    t: &Theme,
+) -> Vec<El> {
+    let cur = Inline {
+        large: true,
+        ..Inline::default()
+    };
+    build(s, cur, spans, edited, false, false, t)
+}
+
+/// As [`content`], for a message in the channel or a thread, with the author's name in front of
+/// its first paragraph (a compact row): bold, a press opens the profile, the APP badge and the
+/// status emoji after it.
+pub(super) fn named<'a>(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    spans: impl Iterator<Item = (&'a Span, &'a [Range<usize>])>,
+    flash: bool,
+    t: &Theme,
+) -> Vec<El> {
+    let mut cur = Inline::default();
+    let c = t.text_strong;
+    cur.push(&m.author, |r| r.color(c).weight(900.0));
+    if let Some(id) = m.author_id.as_ref().filter(|_| s.view.dialog.is_none()) {
+        let link = Link::new(0..cur.text.len(), slack_core::user_link(id));
+        cur.links.push(link.hover(LinkPaint::new().underline(c)));
+    }
+    let slot = |w, h| {
+        InlineBox::new(w, h)
+            .align(InlineAlign::TextCenter)
+            .keep_with_prev(true)
+    };
+    if let Some(e) = &m.author_status {
+        cur.push(" ", |r| r);
+        let key = format!("author-status-{}{}", pane.prefix(), m.ts);
+        let chip = profile::status_chip(s, &e.emoji, &e.label, COMPACT_STATUS, key, t);
+        let at = cur.text.len();
+        cur.boxes
+            .push((at, slot(COMPACT_STATUS, COMPACT_STATUS), chip));
+    }
+    if m.app {
+        cur.push(" ", |r| r);
+        let at = cur.text.len();
+        let badge = avatar::app_badge(t);
+        cur.boxes
+            .push((at, slot(COMPACT_APP_W, COMPACT_APP_H), badge));
+    }
+    cur.push(" ", |r| r);
+    build(s, cur, spans, m.edited, false, flash, t)
 }
 
 /// Spans as [`content`] draws them, in a preview: nothing in it can be pressed.
@@ -266,7 +345,7 @@ fn build<'a>(
                     press(&mut cur, start, slack_core::channel_link(id), t);
                 }
             }
-            Span::Emoji(e) => match reactions::custom_pixels(s, e, EMOJI_TEXT_IMAGE) {
+            Span::Emoji(e) => match reactions::custom_pixels(s, e, cur.emoji_size()) {
                 Some(px) => {
                     let name = format!(":{}:", e.name);
                     let start = cur.text.len();

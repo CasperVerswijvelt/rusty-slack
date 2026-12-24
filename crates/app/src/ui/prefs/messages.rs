@@ -1,7 +1,7 @@
 //! Preferences > Messages: how messages are written.
 
 use super::{
-    Prefs, Section,
+    Prefs, Section, emoji,
     notifications::{note, section},
     page,
     rows::{radio_row, switch_row},
@@ -9,7 +9,7 @@ use super::{
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
 use slack_core::shortcuts::{self, Action, BoxAction, Platform};
-use slack_core::{Command, EnterKey, HourClock, NameForm, Settings};
+use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings};
 use std::sync::LazyLock;
 
 /// The newline choice, naming the send chord as this platform does.
@@ -52,6 +52,18 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         radio_row(key, label, s.settings.enter == mode, pick, t)
     };
     let media = s.settings.show_media;
+    let animations = s.settings.play_animations;
+    let layout = |key, label, picked: MessageLayout| {
+        let pick = move |s: &mut State, tx: &mut Tx| s.set_layout(picked, tx);
+        radio_row(key, label, s.settings.layout == picked, pick, t)
+    };
+    let messages = section("Messages", t)
+        .child(layout("prefs-layout-clean", "Clean", MessageLayout::Clean))
+        .child(layout(
+            "prefs-layout-compact",
+            "Compact",
+            MessageLayout::Compact,
+        ));
     let names = section("Names", t)
         .child(name("prefs-names-full", "Full names", NameForm::Full))
         .child(name(
@@ -96,10 +108,19 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(note(
             "Type /collapse or /expand to fold or show them in one conversation.",
             t,
+        ))
+        .child(switch_row(
+            "prefs-animations",
+            "Automatically play animations",
+            animations,
+            move |s: &mut State| s.set_play_animations(!animations),
+            t,
         ));
     page(22.0)
+        .child(messages)
         .child(names)
         .child(time)
+        .children(emoji::sections(s, t))
         .child(keys)
         .child(typed)
         .child(pictures)

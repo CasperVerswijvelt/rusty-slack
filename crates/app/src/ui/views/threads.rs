@@ -2,24 +2,28 @@
 //! thread's root and its latest replies; a click opens the conversation with the thread pane.
 //! The list is virtual and asks for the next page when its end shows (once per page).
 
-use super::{State, conversation_name, error_line, footer_line, loading, message_line, not_ready};
-use crate::ui::{clickable::clickable, icons, messages, theme::*};
+use super::{State, conversation_name, error_line, footer_line, message_line, not_ready};
+use crate::ui::{clickable::clickable, compact_row, icons, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::{Command, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key};
+use slack_core::{
+    Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key,
+};
 use std::borrow::Cow;
+
+const CARD_BOTTOM_PAD: f32 = z(6.0);
 
 /// The view's content and its id: another id fades through.
 pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
-    let _ = s;
+    let loading = || compact_row::placeholders(s, t).key("view-loading");
     let Some(list) = data.threads() else {
-        return ("loading", loading(t));
+        return ("loading", loading());
     };
     if list.items.is_empty() {
         return match not_ready(data) {
             Some(ViewStatus::Error(msg)) => {
                 ("error", error_line("view-error", msg, ViewKind::Threads, t))
             }
-            Some(_) => ("loading", loading(t)),
+            Some(_) => ("loading", loading()),
             None => ("empty", message_line("view-empty", "No threads yet", t)),
         };
     }
@@ -38,7 +42,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .growth(growth)
         .virtual_rows(
             n,
-            VIEW_ITEM_EST,
+            card_estimate(s),
             |s: &State, i| {
                 let key = s
                     .view_state()
@@ -61,7 +65,17 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    ("list", super::list_scroll("view-list").child(rows))
+    ("list", super::list_scroll().child(rows))
+}
+
+/// The height guessed for a card not drawn yet; compact: its title and three lines.
+fn card_estimate(s: &State) -> f32 {
+    match s.settings.layout {
+        MessageLayout::Clean => VIEW_ITEM_EST,
+        MessageLayout::Compact => {
+            VIEW_ITEM_TITLE_H + 3.0 * compact_row::estimate(s, 0.0) + CARD_BOTTOM_PAD
+        }
+    }
 }
 
 /// One followed thread (`index` in the list; a rule sits above every card after the first): where it is, its root, its latest replies. The whole card opens it.
@@ -106,7 +120,7 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
     let (channel, ts) = (item.channel.clone(), item.thread_ts.clone());
     let card = col()
         .w_full()
-        .pb(z(6.0))
+        .pb(CARD_BOTTOM_PAD)
         .child(title)
         .child(messages::view_message(s, &item.root, t))
         .children(item.replies.iter().map(|m| messages::view_message(s, m, t)));

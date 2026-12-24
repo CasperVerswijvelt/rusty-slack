@@ -107,6 +107,7 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
                 m.views.shown = Some(kind);
                 // The hidden conversation is not seen: no mark waits for it.
                 m.pending_mark = None;
+                m.open_mark = None;
                 m.viewed = None;
             }
             m.views.touch();
@@ -280,9 +281,7 @@ fn mark_group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
             .iter()
             .find(|g| g.channel == channel)
             .and_then(|g| g.msgs.last().map(|r| r.ts.clone()));
-        if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-            m.pending_mark = None;
-        }
+        m.drop_mark(&channel);
         m.reads.held.remove(&channel);
         let ts = m.read_target(&channel, shown);
         if ts.is_none() {

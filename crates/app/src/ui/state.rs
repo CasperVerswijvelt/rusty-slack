@@ -54,6 +54,8 @@ pub struct WsUi {
     pub(super) hover_msg: Option<(Pane, String)>,
     /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
     pub(super) hover_prev: Option<(Pane, String)>,
+    /// How far above its row the toolbar of `hover_msg`, then of `hover_prev`, sits.
+    pub(super) hover_top: [f32; 2],
     /// The autocomplete lists, one per composer that had a trigger.
     pub(super) ac: HashMap<String, autocomplete::AcUi>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
@@ -96,6 +98,8 @@ pub struct WsUi {
     pub(super) absent_requests: u64,
     /// What a confirm is sending right now, and the questions answered for it.
     pub(super) answered: Option<super::absent_confirm::Answered>,
+    /// The mark all read confirm is open: what gets the focus back.
+    pub(super) confirm_mark_all: Option<super::edit_flow::Return>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
@@ -140,6 +144,8 @@ pub struct WsUi {
     /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
     /// away from it. Each is sent on a change only.
     pub(super) reported: Option<(String, Option<String>)>,
+    /// The conversation core was last told is in sight.
+    pub(super) seen_sent: Option<String>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
     /// How far the message list is from its end, as it last reported it.
@@ -168,6 +174,8 @@ pub struct WsUi {
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
     pub(super) folds: Folds,
+    /// The picture under the pointer, which plays while animations are off.
+    pub(super) hovered_picture: Option<MediaKey>,
     /// The pane a file drag hovers: its "Upload to" tint shows.
     pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
@@ -240,6 +248,7 @@ impl WsUi {
             msg_focus: None,
             hover_msg: None,
             hover_prev: None,
+            hover_top: [0.0; 2],
             ac: HashMap::new(),
             composer_within: None,
             edit_within: None,
@@ -261,6 +270,7 @@ impl WsUi {
             confirm_absent: None,
             absent_requests: 0,
             answered: None,
+            confirm_mark_all: None,
             app_picker: Default::default(),
             control_popover: None,
             app_dialog: Default::default(),
@@ -287,6 +297,7 @@ impl WsUi {
             at_bottom: None,
             thread_bottoms: HashMap::new(),
             reported: None,
+            seen_sent: None,
             near_top: false,
             list_from_end: 0.0,
             older_asked: None,
@@ -301,6 +312,7 @@ impl WsUi {
             side_ui: views::ViewUi::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
+            hovered_picture: None,
             drop_hover: None,
             restored: 0,
             status_modal: None,
@@ -392,6 +404,7 @@ pub struct State {
     pub(super) sent_reads: Vec<Command>,
     /// The `Typing` frames, kept apart for the same reason: every edit sends one.
     pub(super) sent_typing: Vec<Command>,
+    pub(super) sent_seen: Vec<Command>,
     /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
@@ -590,6 +603,7 @@ impl State {
             px_scale: Cell::new([1.0, 1.0]),
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
+            sent_seen: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
             closed: false,
@@ -641,8 +655,8 @@ impl State {
         s.demo = true;
         s.set_devices(Box::new(super::FakeDevices::default()));
         s.set_recording_supported(cfg!(target_os = "macos"));
-        let display = s.settings.display();
-        let cores = Core::demo_workspaces(live, tz, downloads, display, s.wake());
+        let prefs = s.settings.prefs();
+        let cores = Core::demo_workspaces(live, tz, downloads, prefs, s.wake());
         s.add_cores(cores, None);
         s
     }
@@ -664,8 +678,8 @@ impl State {
         // The record buttons stay disabled until `main` gives it the real devices.
         s.set_recording_supported(cfg!(target_os = "macos"));
         s.apply_color_scheme();
-        let (downloads, display) = (downloads_dir(), s.settings.display());
-        let cores = Core::launch_all(data_dir, sessions, tz, downloads, display, s.wake());
+        let (downloads, prefs) = (downloads_dir(), s.settings.prefs());
+        let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());
         s
@@ -693,8 +707,8 @@ impl State {
             _ => downloads_dir(),
         };
         self.stop_clip();
-        let display = self.settings.display();
-        let core = Core::start(dir, source, tz, downloads, display, self.wake());
+        let prefs = self.settings.prefs();
+        let core = Core::start(dir, source, tz, downloads, prefs, self.wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);
         self.sync_focus();

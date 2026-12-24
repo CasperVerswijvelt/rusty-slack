@@ -68,7 +68,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             let focused = s.view_ui.keyed && s.focused_scheduled(rows) == Some(n);
             item(s, r, n > 0, focused, t)
         }));
-    ("list", super::list_scroll("view-list").child(list))
+    ("list", super::list_scroll().child(list))
 }
 
 /// Nothing scheduled: one centred line.

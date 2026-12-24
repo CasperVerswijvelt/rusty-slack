@@ -6,6 +6,7 @@
 
 use crate::JumpPoint;
 use crate::drafts;
+use crate::left_off::LeftOff;
 use crate::model::{Model, Older, insert_sorted};
 use crate::search_state;
 use crate::search_state::mpdm_handles;
@@ -64,6 +65,7 @@ pub(crate) struct Window {
     pub visiting: Option<ConversationRecord>,
     /// The scroll of the last day jump.
     pub scroll: Option<DayScroll>,
+    pub left_off: LeftOff,
 }
 
 impl Model {
@@ -293,10 +295,12 @@ async fn window_page<S: SlackSource + 'static>(
     }
     settle_channel(&mut m);
     if let Some((start, row)) = scroll {
+        let left_off = std::mem::take(&mut m.window.left_off);
         match m.first_from(start) {
             Some(ts) if row => m.scroll_to_row(ts),
             to => m.scroll_to(to),
         }
+        m.window.left_off = left_off;
     }
     Ok(())
 }
@@ -313,6 +317,8 @@ impl Model {
 
     /// Asks the list to scroll to `to` (`None`: the bottom).
     fn scroll_to(&mut self, to: Option<String>) {
+        // Asked for since the open: the first unread message is no longer the place.
+        self.window.left_off = LeftOff::None;
         self.day_seq += 1;
         self.window.scroll = Some(DayScroll {
             seq: self.day_seq,
@@ -372,18 +378,21 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
 }
 
 /// Shows a window around read cursor `cursor` of the open `channel`, scrolled to the first
-/// message after it.
+/// message after it. `left_off`: what the window is for.
 pub(crate) fn jump_after<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     cursor: String,
+    left_off: LeftOff,
 ) {
     let fetch = {
         let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() != Some(channel.as_str()) || m.window.loading {
             return;
         }
-        m.begin_window(&channel)
+        let fetch = m.begin_window(&channel);
+        m.window.left_off = left_off;
+        fetch
     };
     ctx.publish();
     let (secs, micros) = ts_num(&cursor);
@@ -397,6 +406,7 @@ impl Model {
     /// Starts the load of a window that replaces the rows once it is there: (request, fetch).
     fn begin_window(&mut self, channel: &str) -> (u64, u64) {
         self.scrolled_away(channel);
+        self.window.left_off = LeftOff::None;
         self.window.loading = true;
         // A history refetch meanwhile keeps this request.
         let req = self.bump_history(channel);

@@ -126,6 +126,7 @@ impl Model {
     /// No conversation is shown any more.
     pub(crate) fn deselect(&mut self) {
         self.selected = None;
+        self.open_mark = None;
         // Another conversation closes the thread pane (D38), none does too.
         self.thread = None;
         self.messages.clear();
@@ -156,9 +157,7 @@ impl Model {
         if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
             self.thread = None;
         }
-        if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-            self.pending_mark = None;
-        }
+        self.drop_mark(channel);
     }
 
     /// The newest message of `channel` as far as known: the last loaded one when it is open,

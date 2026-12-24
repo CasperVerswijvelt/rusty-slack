@@ -91,6 +91,7 @@ pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use profile_full::changed as full_profile_changed;
+pub(crate) use read_marks::send_wishes;
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
@@ -123,7 +124,7 @@ const THREAD_CAP: usize = 1000;
 /// Most `users.info` requests in flight at once.
 const USER_FETCHES: usize = 4;
 /// How long the newest message must stay in view before it counts as read (D9).
-const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+pub(crate) const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 /// The longest [`Core::flush_drafts`] waits for the sync thread.
 const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the platform secret store would not give the saved session (denied or failed).
@@ -267,6 +268,8 @@ pub struct ViewState {
     /// The unread messages of the open conversation: the app shows a bar while the first one
     /// is above what is on screen.
     pub unread_bar: Option<crate::unread_bar::UnreadBar>,
+    /// A conversation is unread that [`Command::MarkAllRead`] would mark.
+    pub any_unread: bool,
     /// A reconnect brought missed messages: once these rows are laid out, the app reports the
     /// ones on screen ([`Command::RowsShown`]). A new value asks again.
     pub rows_asked: Option<u64>,
@@ -340,8 +343,10 @@ pub struct ViewState {
     /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,
-    /// The three quick reaction chips (D19), always three.
+    /// The quick reaction chips (D19): three, or none when they are not shown.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// The skin tone new emoji take (2 to 6), `None` for none.
+    pub skin_tone: Option<u8>,
     /// What the composer lists draw from, for the open conversation. The same `Arc` until it
     /// changes.
     pub autocomplete: Arc<crate::autocomplete::AcData>,

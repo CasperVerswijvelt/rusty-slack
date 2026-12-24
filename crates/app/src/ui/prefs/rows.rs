@@ -10,11 +10,11 @@ const SWITCH_W: f32 = 36.0;
 const SWITCH_H: f32 = 20.0;
 
 /// One choice of a set: a ring with a dot when checked, and the label. A press runs `action`.
-pub(super) fn radio_row(
+pub(super) fn radio_row<M>(
     key: &'static str,
     label: &'static str,
     checked: bool,
-    action: impl Fn(&mut State) + 'static,
+    action: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
     let ring = if checked {

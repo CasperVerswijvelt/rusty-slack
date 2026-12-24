@@ -241,15 +241,13 @@ impl Model {
         let forward_targets = self.forward_query.as_deref().map_or_else(Vec::new, |q| {
             crate::sync::forward_targets(q, &sections, &self.recents)
         });
-        let quick: Vec<&str> = if self.quick_reactions.is_empty() {
-            crate::quick_reactions::DEFAULTS.to_vec()
-        } else {
-            self.quick_reactions.iter().map(String::as_str).collect()
-        };
-        let quick_reactions = quick
-            .into_iter()
-            .map(|n| crate::mrkdwn::emoji_ref_with(n, |c| self.emoji.resolve(c)))
-            .collect();
+        let tone = self.tone();
+        let quick_reactions = crate::quick_reactions::shown(
+            &self.choices.one_click,
+            &self.quick_reactions,
+            &self.emoji,
+            tone,
+        );
         let ephemerals = self
             .slash
             .rows
@@ -275,6 +273,7 @@ impl Model {
             (c.id.clone(), audience)
         })
         .collect();
+        let any_unread = self.to_mark_all().next().is_some();
         let self_name = me
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
@@ -336,6 +335,7 @@ impl Model {
             highlight_seq: self.jump_seq,
             day_scroll: self.window.scroll.clone(),
             unread_bar: self.unread_bar(),
+            any_unread,
             rows_asked: self.missed.as_ref().map(|m| m.ask),
             channel_created: self
                 .selected
@@ -382,6 +382,7 @@ impl Model {
             bookmark_add: self.bookmark_add.clone(),
             forward_targets,
             quick_reactions,
+            skin_tone: tone,
             autocomplete: self.ac_data(),
             autocomplete_search: self.ac_search.clone(),
             fold_all: self.slash.fold_all.clone(),

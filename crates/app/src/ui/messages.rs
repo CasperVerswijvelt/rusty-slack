@@ -3,31 +3,25 @@
 use super::{
     Pane, State,
     clickable::clickable,
-    composer, day_chip, ephemeral, files, icons,
-    inline::{NO_HITS, content, keyword_ranges},
-    message_actions,
-    message_parts::{edit_box, failed_line, new_divider},
+    compact_row, composer, day_chip, ephemeral, icons,
     motion::Motion,
-    profile, reactions,
     switcher::{fade_through, fade_through_slot, instant},
     theme::*,
-    theme_offer, unread_bar,
+    unread_bar,
 };
 use crate::ui::empty;
 use rune::{
-    Color, El, GrowthSpec, Mods, ScrollPos, ScrollSpec, Spring, TextStyle, Transition, Tx, col, el,
-    icon, row, spacer, text,
+    Color, El, GrowthSpec, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row,
+    spacer, text,
 };
-use slack_core::{
-    ListItem, MessageRow, SendState, Status, UpdateNotice, ViewState, header_items, list_items,
-    reply_label,
-};
+use slack_core::{ListItem, MessageRow, Status, UpdateNotice, ViewState, header_items, list_items};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
 
-const PLACEHOLDER_ROWS: usize = 8;
+pub(super) use super::message_row::{link_menus, message, view_message};
+
+pub(super) const PLACEHOLDER_ROWS: usize = 8;
 
 /// Key of the message list's scroll viewport.
 pub(super) const LIST_KEY: &str = "message-list";
@@ -248,7 +242,7 @@ fn body(s: &State, v: &ViewState, t: &Theme) -> El {
 
 fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     if v.messages.is_empty() && v.status == Status::Loading {
-        return ("loading", placeholders(t));
+        return ("loading", compact_row::placeholders(s, t));
     }
     if v.selected.is_none() {
         return (
@@ -315,7 +309,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 .selection_group(true)
                 .virtual_rows(
                     items.len() + usize::from(own_reply),
-                    MESSAGE_HEADER_H,
+                    compact_row::estimate(s, MESSAGE_HEADER_H),
                     {
                         let items = items.clone();
                         move |s: &State, i| match items.get(i) {
@@ -413,306 +407,6 @@ pub(super) fn placeholders(t: &Theme) -> El {
                         .child(bar(z(220.0 + 30.0 * (i % 3) as f32))),
                 )
         }))
-}
-
-/// One message row of `pane`'s list.
-pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
-    row_in(s, m, t, Some(pane))
-}
-
-/// A message row of a view (Unreads, Threads): the text only. It belongs to no list of the open
-/// conversation, so it has no toolbar, edit, reactions, files or day line.
-pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
-    row_in(s, m, t, None)
-}
-
-fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
-    // The view row's pane only scopes keys it never uses.
-    let pane = list.unwrap_or(Pane::Channel);
-    // Only the rows whose saved toggle or fold plays carry the height glide (a view row sits in no
-    // growth stack). A row that changes in a commit that is not animated lands whole.
-    let glide = list.is_some() && s.saved_glide.contains(&m.ts);
-    let mut c = col().w_full();
-    if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
-        c = c.child(day_chip::line(&label, t).key("day-line"));
-    }
-    if m.new_divider && list.is_some() {
-        c = c.child(new_divider(t).key("new-divider-row"));
-    }
-    let lead = if m.show_header {
-        profile::avatar_lead(s, m, pane, AVATAR, t)
-    } else {
-        el().w(AVATAR)
-    };
-    // The text swaps for the edit field and back (D16).
-    let editing = s
-        .editing
-        .as_ref()
-        .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
-    // The edit box opening or closing eases the row's height. Typing in it does not (the field
-    // asks for an instant commit). Of the other rows only the last saved or folded ones have the glide.
-    let editing_glide = list.is_some() && s.edit_glide.as_deref() == Some(m.ts.as_str());
-    if editing.is_some() || editing_glide || glide {
-        c = c.fold_glide(Motion::row_growth());
-    }
-    let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
-    // Editing replaces the name line: the box starts at the avatar's top.
-    if m.show_header {
-        let name = row()
-            .mt(-NAME_LIFT)
-            .w_full()
-            .gap(TIMESTAMP_GAP)
-            .center_y()
-            .child(profile::author_name(s, m, pane, t))
-            .child(
-                text(m.time_label.clone())
-                    .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary),
-            );
-        text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
-            // Yours: the line fades out as the box opens and back in as it closes.
-            fade_through_slot(editing.is_none().then(|| ("name".to_string(), name)))
-                .key("name-slot")
-        } else {
-            name.key("name")
-        });
-    }
-    // A reply also sent to the channel says where it came from (D22).
-    if m.broadcast && list == Some(Pane::Channel) {
-        text_col = text_col.child(
-            text("replied to a thread")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
-    }
-    let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
-    let hits = keyword_ranges(m);
-    // The message menu, as on More: a sent row of a list, not the one being edited.
-    let menu = list.filter(|_| m.send_state == SendState::Sent && editing.is_none());
-    let body = match editing {
-        Some(e) => fade_through("edit", edit_box(s, e, t)),
-        None => {
-            let words = content(
-                s,
-                m.spans
-                    .iter()
-                    .enumerate()
-                    .map(|(i, sp)| (sp, hits.get(i).map_or(NO_HITS, |h| h.as_slice()))),
-                m.edited,
-                false,
-                tint.is_some(),
-                t,
-            );
-            fade_through(
-                "view",
-                col().children(words.into_iter().map(|e| match menu {
-                    Some(pane) => link_menus(e, pane, &m.ts),
-                    None => e,
-                })),
-            )
-        }
-    };
-    text_col = text_col.child(body.w_full().key("body"));
-    if list.is_some() {
-        text_col = text_col.children(
-            m.theme
-                .filter(|_| editing.is_none())
-                .map(|theme| theme_offer::offer(&m.ts, theme, pane, t)),
-        );
-        text_col = text_col.children(super::attachments::rich(s, m, t, pane, menu.is_some()));
-        text_col = text_col.children(files::files(s, m, t, pane));
-        text_col = text_col.children(reactions::bar(s, m, t, pane));
-    }
-    // In a thread the root's count is the separator row under it instead.
-    if m.reply_count > 0 && list == Some(Pane::Channel) {
-        text_col = text_col.child(replies_link(m, t));
-    }
-    if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
-        text_col = text_col.child(failed_line(id, t));
-    }
-    let (top, bottom) = if editing.is_some() {
-        (EDIT_BAND_PAD, EDIT_BAND_PAD)
-    } else if m.show_header {
-        (HEADER_PAD_Y, HEADER_PAD_Y)
-    } else {
-        (z(3.15), z(3.15))
-    };
-    // The row's hover fill and toolbar follow its hover group: no state, no rebuild.
-    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    // `group_fill` works on a child of the group, not on the group itself.
-    let backdrop = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(Color::TRANSPARENT);
-    let backdrop = if editing.is_some() {
-        backdrop.fill(t.row_editing)
-    } else if list.is_some()
-        && (s.menu_is_for(pane, &m.ts)
-            || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
-            || s.is_message_focused(pane, &m.ts))
-    {
-        // The pointer is on the open menu, or the row has the keyboard focus: the row keeps
-        // its hover fill itself.
-        backdrop.fill(t.row_hover)
-    } else if list.is_some() {
-        backdrop.group_fill(t.row_hover)
-    } else {
-        // A view row sits in a press target that draws the hover.
-        backdrop
-    };
-    // The slot keeps its place so the label fades and the row eases its height on one start and
-    // one curve; a view row has no animated commit, so it just shows or not.
-    let saved_slot = saved_slot(m, list, t, glide);
-    let pinned_label = m
-        .pinned_by
-        .as_ref()
-        .map(|by| super::pins::pinned_label(m, by, list, t));
-    let message_line = row()
-        .w_full()
-        .items_start()
-        .px(GUTTER)
-        .gap(AVATAR_GAP)
-        .pt(top)
-        .pb(bottom)
-        .child(lead)
-        .child(text_col);
-    // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
-    // its top, and a pale band sits behind both.
-    let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
-    let mut line = eased(col(), glide)
-        .role("article")
-        .label(m.a11y_label.clone())
-        .w_full()
-        .hover_group()
-        .hover_motion(fade, fade)
-        .children(saved_band(m, list, t))
-        .child(backdrop)
-        .children(tint)
-        .children(pinned_label)
-        .child(saved_slot)
-        .child(eased(message_line, glide))
-        .children(toolbar);
-    if m.pinned_by.is_some() {
-        line = line.fill(t.pinned_row);
-    }
-    if let Some(pane) = menu {
-        let ts = m.ts.clone();
-        line = line.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
-            s.right_click_message(pane, &ts, (p.x, p.y), tx)
-        });
-    }
-    // Option-click marks the message unread; a link, reaction or button inside takes its own press.
-    if let (Some(pane), SendState::Sent) = (list, m.send_state) {
-        let ts = m.ts.clone();
-        // Only the row last entered and the one before build their toolbar. Neither is cleared
-        // on leave, so the toolbar of the row just left still fades out with its hover group.
-        line = line.on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-            if inside
-                && s.hover_msg
-                    .as_ref()
-                    .is_none_or(|(p, t)| (*p, t) != (pane, &ts))
-            {
-                s.hover_prev = s.hover_msg.replace((pane, ts.clone()));
-            }
-        });
-    }
-    if list == Some(Pane::Channel) && m.send_state == SendState::Sent {
-        let (channel, ts) = (
-            s.pane_channel(pane).unwrap_or_default().to_string(),
-            m.ts.clone(),
-        );
-        line = line.on_press_with(Mods::ALT, move |s: &mut State| s.mark_unread(&channel, &ts));
-    }
-    // Sending: dimmed until the real message replaces it (D7).
-    if m.send_state == SendState::Pending {
-        line = line.opacity(PENDING_OPACITY);
-    }
-    c.child(line.key(super::right_click::line_key(pane, &m.ts)))
-}
-
-/// Gives the links of a text of message `ts` their right-click.
-pub(super) fn link_menus(e: El, pane: Pane, ts: &str) -> El {
-    let ts = ts.to_string();
-    e.on_link_secondary(move |s: &mut State, url, p, tx: &mut Tx| {
-        s.open_link_menu(pane, &ts, url, (p.x, p.y), tx)
-    })
-}
-
-/// The pale band behind a saved row: always there in a list, it fades in and out.
-fn saved_band(m: &MessageRow, list: Option<Pane>, t: &Theme) -> Option<El> {
-    if m.pinned_by.is_some() {
-        return None;
-    }
-    let band = el()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(t.saved_row);
-    Some(match list {
-        Some(_) => band
-            .key("saved-band")
-            .opacity(if m.saved { 1.0 } else { 0.0 })
-            .opacity_motion(Motion::fade(Motion::MEDIUM, Duration::ZERO)),
-        None => band.opacity(if m.saved { 1.0 } else { 0.0 }),
-    })
-}
-
-/// A block whose size eases with the row's saved toggle (only that row's; others land whole).
-fn eased(el: El, glide: bool) -> El {
-    if glide {
-        el.frame_motion(Motion::size(Motion::MEDIUM))
-    } else {
-        el
-    }
-}
-
-/// Where the "Saved for later" line goes: it fades in and out and the row's height eases with it.
-fn saved_slot(m: &MessageRow, list: Option<Pane>, t: &Theme, glide: bool) -> El {
-    let slot = eased(col().key("saved-slot").w_full(), glide);
-    if !m.saved {
-        return slot;
-    }
-    let fade = Motion::fade(Motion::MEDIUM, Duration::ZERO);
-    slot.child(
-        saved_label(m, list, t)
-            .transition(Transition::opacity())
-            .transition_opacity_motion(fade, fade),
-    )
-}
-
-/// Slack's small "Saved for later" line above a saved message: a bookmark and the words, level
-/// with the message text.
-fn saved_label(m: &MessageRow, list: Option<Pane>, t: &Theme) -> El {
-    let prefix = list.map_or("view-", Pane::prefix);
-    row()
-        .key(format!("{prefix}saved-label-{}", m.ts))
-        .w_full()
-        .h(SAVED_LABEL_H)
-        .pl(GUTTER + AVATAR + AVATAR_GAP)
-        .pt(z(2.0))
-        .gap(z(4.0))
-        .center_y()
-        .child(icon(&icons::BOOKMARK_FILLED, SAVED_LABEL_GLYPH).color(t.danger))
-        .child(
-            text("Saved for later")
-                .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))
-                .color(t.text_tertiary),
-        )
-}
-
-/// "N replies" under a thread's root: opens the thread pane.
-fn replies_link(m: &MessageRow, t: &Theme) -> El {
-    let ts = m.ts.clone();
-    clickable(
-        row()
-            .key(format!("replies-{}", m.ts))
-            .role("button")
-            .radius(z(3.0))
-            .child(
-                text(reply_label(m.reply_count))
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.link),
-            ),
-        t.hover_pane,
-        Some(move |s: &mut State| s.open_thread(&ts)),
-    )
 }
 
 #[cfg(test)]

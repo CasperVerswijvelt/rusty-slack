@@ -63,6 +63,21 @@ pub struct EmojiRef {
     pub custom: Option<MediaKey>,
 }
 
+/// Whether a message's text begins as running text, so that a name fits in front of it: not
+/// empty, and not opening with a code block, a quote or a list.
+pub fn starts_with_paragraph(spans: &[Span]) -> bool {
+    match spans.first() {
+        None | Some(Span::CodeBlock(_)) => false,
+        Some(Span::Text { text, .. }) => {
+            let t = text.trim_start_matches(' ');
+            let number = t.trim_start_matches(|c: char| c.is_ascii_digit());
+            !(t.starts_with(['>', '\n', '•', '◦', '▪'])
+                || (number.len() < t.len() && number.starts_with(". ")))
+        }
+        Some(_) => true,
+    }
+}
+
 /// The standard emoji for a Slack emoji name, such as a reaction's.
 pub fn emoji_ref(name: &str) -> EmojiRef {
     emoji_ref_with(name, |_| None)
@@ -475,4 +490,38 @@ fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
     }
     let e = emoji_ref_with(&name, |base| names.custom_emoji(base));
     (e.unicode.is_some() || e.custom.is_some()).then_some((Span::Emoji(e), len))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoNames;
+
+    impl NameLookup for NoNames {
+        fn user(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn channel(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn only_running_text_starts_a_paragraph() {
+        let first = |raw: &str| starts_with_paragraph(&parse_mrkdwn(raw, &NoNames));
+        for raw in ["hello", "*bold* start", "<!here> look", "2024 was long"] {
+            assert!(first(raw), "{raw}");
+        }
+        for raw in [
+            "",
+            "```x```",
+            "&gt; quoted",
+            "• one",
+            "1. one",
+            "    ◦ nested",
+        ] {
+            assert!(!first(raw), "{raw:?}");
+        }
+    }
 }

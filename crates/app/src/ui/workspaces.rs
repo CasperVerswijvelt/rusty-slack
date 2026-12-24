@@ -81,6 +81,7 @@ impl State {
                 self.command(Command::ScrolledAway { channel });
             }
         }
+        self.tell_seen(None);
         self.stop_clip();
         // The old workspace's full profile does not wait for the way back.
         if self.view.full_profile.is_some() {
@@ -210,7 +211,7 @@ impl State {
             sessions,
             tz,
             downloads_dir(),
-            self.settings.display(),
+            self.settings.prefs(),
             self.wake(),
         );
         let i = self.add_or_replace_core(core, team);

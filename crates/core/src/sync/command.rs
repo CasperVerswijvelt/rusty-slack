@@ -123,6 +123,9 @@ pub enum Command {
     ScrolledAway {
         channel: String,
     },
+    /// The conversation in the user's sight, wherever its list stands: this workspace is
+    /// shown, the window has the focus and nothing covers it. `None`: none.
+    ConversationSeen(Option<String>),
     /// Sends a failed message again.
     RetrySend {
         local_id: u64,
@@ -263,6 +266,9 @@ pub enum Command {
     SetSort(crate::view_sidebar::Sort),
     /// How labels are written. A core is given it at its start; this changes it.
     SetDisplay(crate::Display),
+    /// What viewing a conversation does. A core is given it at its start; this changes it,
+    /// also while signed out.
+    SetChoices(crate::Choices),
     /// Filters the whole sidebar; kept on this computer.
     SetSidebarShow {
         show: crate::view_sidebar::Show,

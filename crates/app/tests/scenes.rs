@@ -15,8 +15,12 @@ use support::step;
 mod autocomplete;
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/compact.rs"]
+mod compact;
 #[path = "scenes/details.rs"]
 mod details;
+#[path = "scenes/emoji.rs"]
+mod emoji;
 #[path = "scenes/forward.rs"]
 mod forward;
 #[path = "scenes/messaging.rs"]
@@ -52,6 +56,27 @@ const SCENES: &[(&str, Scene)] = &[
     ("people-search", people::search),
     ("people-groups", people::groups),
     ("composer-empty", |_| {}),
+    ("compact-thread", compact::thread),
+    ("compact-narrow", compact::narrow),
+    ("compact-prefs", compact::prefs),
+    ("compact-pictures", compact::pictures),
+    ("compact-file-card", compact::file_card),
+    ("compact-new-line", compact::new_line),
+    ("compact-saved", compact::saved),
+    ("compact-toolbar", compact::toolbar),
+    ("compact-follow-up", compact::follow_up),
+    ("compact-twelve", compact::twelve),
+    ("compact-edit", compact::edit),
+    ("compact-ephemeral", compact::ephemeral),
+    ("compact-unreads", compact::unreads),
+    ("compact-threads", compact::threads),
+    ("compact-links", compact::links),
+    ("compact-day-line", compact::day_line),
+    ("emoji-only", emoji::only),
+    ("emoji-only-compact", emoji::only_compact),
+    ("emoji-only-thread", emoji::only_thread),
+    ("prefs-emoji", emoji::prefs),
+    ("prefs-emoji-small", emoji::prefs_small),
     ("composer-text", composer_text),
     ("composer_rich", composer_rich),
     ("link_dialog", link_dialog),
@@ -111,6 +136,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("prefs-custom", prefs_custom),
     ("prefs-messages", prefs_messages),
     ("prefs-messages-small", prefs_messages_small),
+    ("prefs-mark-read", prefs_mark_read),
+    ("prefs-mark-read-small", prefs_mark_read_small),
+    ("mark-all-confirm", mark_all_confirm),
     ("prefs-sidebar", prefs_sidebar),
     ("shortcuts", shortcut_list),
     ("settings-12h-full", twelve_hour_full_names),
@@ -253,6 +281,21 @@ const WHOLE_WINDOW: &[&str] = &[
     "people-search",
     "people-groups",
     "picture-viewer",
+    "compact-thread",
+    "compact-narrow",
+    "compact-prefs",
+    "compact-pictures",
+    "compact-file-card",
+    "compact-new-line",
+    "compact-saved",
+    "compact-toolbar",
+    "compact-follow-up",
+    "compact-twelve",
+    "compact-edit",
+    "compact-unreads",
+    "compact-threads",
+    "compact-links",
+    "compact-day-line",
     "t12-forward-dropdown",
     "t12-forward",
     "t14-menu",
@@ -308,6 +351,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs-custom",
     "prefs-messages",
     "prefs-messages-small",
+    "prefs-mark-read",
+    "prefs-mark-read-small",
+    "mark-all-confirm",
+    "emoji-only",
+    "emoji-only-compact",
+    "emoji-only-thread",
+    "prefs-emoji",
+    "prefs-emoji-small",
     "prefs-sidebar",
     "shortcuts",
     "settings-12h-full",

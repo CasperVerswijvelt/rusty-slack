@@ -118,7 +118,7 @@ impl Messages {
     }
 
     /// The rows of the messages, then of `local` (messages not sent yet), equal to
-    /// [`crate::view::rows_with_local`] over the same input. Builds only what changed.
+    /// [`crate::view_rows::rows_with_local`] over the same input. Builds only what changed.
     pub fn rows(
         &mut self,
         local: &[(&MessageRecord, u64, SendState)],
