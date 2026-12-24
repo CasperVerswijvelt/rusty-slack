@@ -292,7 +292,7 @@ pub(super) fn date(d: DateValue) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(d.year(), u32::from(d.month()), u32::from(d.day()))
 }
 
-/// The key of `d`'s cell in the calendar keyed `calendar`.
+/// The key of the day `d` in the calendar keyed `calendar`.
 pub(super) fn cell_key(calendar: &str, d: DateValue) -> String {
     format!(
         "{calendar}-day-{:04}-{:02}-{:02}",

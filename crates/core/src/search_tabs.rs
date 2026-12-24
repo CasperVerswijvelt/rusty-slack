@@ -2,7 +2,9 @@
 
 use crate::channels::{BrowserRow, PersonRow};
 use crate::files::FileItem;
+use crate::search_filters::{FilterChip, PeopleOptions};
 use crate::search_state::SearchRow;
+use slack_api::SearchSort;
 use std::sync::Arc;
 
 /// A tab of the results, in the order shown.
@@ -22,6 +24,14 @@ impl SearchTab {
         SearchTab::Channels,
         SearchTab::People,
     ];
+
+    /// The page with every word and filter cleared.
+    pub fn blank_text(self) -> &'static str {
+        match self {
+            SearchTab::Messages | SearchTab::Files => "Type a word or pick a filter to search.",
+            SearchTab::Channels | SearchTab::People => "Type a name to search.",
+        }
+    }
 
     /// What an answer with no rows says on this tab.
     pub fn empty_text(self) -> &'static str {
@@ -121,6 +131,12 @@ pub struct SearchView {
     pub query: String,
     /// The tab shown.
     pub tab: SearchTab,
+    /// The order of Messages and Files.
+    pub sort: SearchSort,
+    /// The shown tab's filters, read from `query`; none on People.
+    pub chips: Vec<FilterChip>,
+    /// The answer to the last [`crate::Command::SearchPeopleOptions`] for this query.
+    pub people_options: Option<PeopleOptions>,
     pub tabs: SearchTabs,
 }
 
@@ -139,8 +155,11 @@ impl SearchView {
         self.state(self.tab)
     }
 
-    /// The header title: `Search results for "query"`.
+    /// The header title: `Search results for "query"`, "Search" once everything is cleared.
     pub fn title(&self) -> String {
+        if self.query.is_empty() {
+            return "Search".into();
+        }
         format!("Search results for \"{}\"", self.query)
     }
 }
@@ -223,6 +242,7 @@ mod tests {
             ..SearchView::default()
         };
         assert_eq!(v.title(), "Search results for \"in:#dev ship\"");
+        assert_eq!(SearchView::default().title(), "Search");
         assert_eq!(search_placeholder("Acme"), "Search Acme");
         assert_eq!(search_placeholder(""), "Search");
     }

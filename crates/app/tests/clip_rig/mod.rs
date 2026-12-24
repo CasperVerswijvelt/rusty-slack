@@ -101,11 +101,17 @@ pub fn rig() -> (Runtime<State>, Players) {
 }
 
 pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
-    let players = Players::default();
-    let made = players.clone();
     // Download is disabled without a downloads folder; nothing is saved there.
     let downloads = std::env::temp_dir().join("rusty-slack-clips-test");
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, Some(downloads));
+    let players = fake_players(&mut state);
+    (start(state, size), players)
+}
+
+/// Puts fake players in `state`, and returns the ones made from now on.
+pub fn fake_players(state: &mut State) -> Players {
+    let players = Players::default();
+    let made = players.clone();
     state.set_clip_players(Box::new(move |path: &Path, kind| {
         let player = Rc::new(RefCell::new(Made {
             kind,
@@ -123,7 +129,7 @@ pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
         LAST.set(Some(player.clone()));
         Box::new(Fake(player)) as Box<dyn ClipPlayer>
     }));
-    (start(state, size), players)
+    players
 }
 
 /// The rig with `state`'s own players.

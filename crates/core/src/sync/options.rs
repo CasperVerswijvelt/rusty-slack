@@ -1,5 +1,19 @@
 //! The menu of an app's control: opening it, searching in it, and its picks. Searches only read.
 //! A menu of one sends with [`Command::UseControl`], the picks of several when it closes.
+//!
+//! [`Command::SearchControlOptions`]: Opens the menu of control `id` ([`ViewState::control_menu`]) and lists what fits `query`,
+//! empty at first; sent again at each change of its search field. One menu is open at a
+//! time. Works for every [`crate::interact::control::Kind::Menu`], its own options included.
+//! The same query again does nothing, but after a failure it asks again.
+//!
+//! [`Command::ToggleControlOption`]: Adds a row to the picks of the open multi menu `id`, or takes it away. Nothing is sent:
+//! [`Command::CloseControlMenu`] sends the picks. A menu of one sends its row's `choice` at
+//! once, with [`Command::UseControl`].
+//!
+//! [`Command::CloseControlMenu`]: Closes the open menu. With `send`, the picks of a multi menu go to the app as a
+//! [`Command::UseControl`] would, when they differ from what the control has; else they are
+//! dropped. A control with a confirm is only sent with `confirmed`: the user said yes to it.
+//! A [`Command::UseControl`] of a menu of one may still follow.
 
 use super::Command;
 use super::channels::{load_channel_list, load_known};

@@ -1,5 +1,10 @@
 //! Bookmarks (D14): the channel's list with its open (once per run) and on bookmark events,
 //! and adding a link: shown at once, put back with a toast when Slack refuses it.
+//!
+//! [`crate::Command::AddBookmark`]: Adds a link bookmark to `channel`, at once, then on Slack; a refusal removes it with a
+//! toast. Only http and https links are accepted, a blank `title` is the link's host.
+//! [`ViewState::bookmark_add`] answers each call: an error for the form, else the form
+//! closes.
 
 use super::Command;
 use super::serve::{Ctx, SyncError};

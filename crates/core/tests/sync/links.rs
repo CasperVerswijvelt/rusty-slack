@@ -93,6 +93,28 @@ fn a_view_opened_while_a_link_loads_stays() {
     }
 }
 
+#[test]
+fn a_search_tab_chosen_while_a_link_loads_stays() {
+    let (core, rx, gate) = slow_links();
+    let before = core.view().selected.clone();
+    core.send(Command::Search {
+        query: "x".into(),
+        tab: SearchTab::Messages,
+        page: 1,
+    });
+    settle_quiet(&core, &rx);
+    open(&core, "C8", None);
+    core.send(Command::SearchTab {
+        tab: SearchTab::Files,
+    });
+    settle_quiet(&core, &rx);
+    gate.add_permits(1);
+    settle_quiet(&core, &rx);
+    let v = core.view();
+    assert_eq!(v.selected, before);
+    assert_eq!(v.search.as_ref().map(|s| s.tab), Some(SearchTab::Files));
+}
+
 const GONE: &str = "Couldn't find that message. It may be deleted.";
 
 /// `f` with a history of #C2 that lacks the message linked to.

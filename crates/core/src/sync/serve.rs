@@ -1,346 +1,30 @@
 //! The sync thread: its context, and the command loop.
 
+pub(super) use super::ctx::user_message;
+pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
-use super::launch::Forget;
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
-use super::{Command, FlushTicket, Shared, Status, display};
+use super::{Command, FlushTicket, display};
 use super::{
     ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs, dnd,
     files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile, read_marks,
-    recording, reread, scheduled, sections, share, sidebar_filter, slash, status, unfurl, uploads,
-    views,
+    recording, scheduled, sections, share, sidebar_filter, slash, status, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
-use crate::drafts::{self, Drafts, Unsaved};
-use crate::media::{self, MediaCache};
-use crate::model::Model;
+use crate::drafts;
+use crate::media;
 use crate::nav::NavTarget;
-use crate::notify::Notification;
 use crate::realtime;
 use crate::realtime_messages::name_reactors;
 use crate::search_state;
 use crate::source::SlackSource;
-use crate::user_refresh::{self, UserRefresh};
+use crate::user_refresh;
 use crate::{typing, window};
-use chrono_tz::Tz;
-use slack_api::{GatewaySender, OutFrame};
-use slack_store::{MessageRecord, Store};
-use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::sync::watch;
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum SyncError {
-    #[error(transparent)]
-    Api(#[from] slack_api::Error),
-    #[error("cache: {0}")]
-    Store(#[from] slack_store::Error),
-    /// Boot listed conversations, none made it into the sidebar, and some were dropped for lack
-    /// of any field this app reads: the reply's shape is unknown. Shown as an error, never as an
-    /// empty sidebar.
-    #[error("no conversation in the reply could be read")]
-    Unreadable,
-}
-
-impl SyncError {
-    /// A rate limit's `Retry-After`.
-    pub(crate) fn retry_after(&self) -> Option<std::time::Duration> {
-        match self {
-            SyncError::Api(slack_api::Error::RateLimited { retry_after }) => Some(*retry_after),
-            _ => None,
-        }
-    }
-}
-
-/// The status line text for an error: plain words, no URL or raw error.
-pub(super) fn user_message(e: &SyncError) -> String {
-    use slack_api::Error as Api;
-    match e {
-        SyncError::Api(Api::Http(_)) => "Cannot reach Slack.".into(),
-        SyncError::Api(Api::RateLimited { .. }) => {
-            "Slack is rate limiting requests. Try again in a minute.".into()
-        }
-        SyncError::Api(Api::Slack { code }) => {
-            let code: String = code
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .take(60)
-                .collect();
-            format!("Slack returned an error: {code}")
-        }
-        SyncError::Api(Api::Decode(_)) => "Slack sent a reply this app cannot read.".into(),
-        SyncError::Api(Api::InvalidAuth) => "Your session has ended. Sign in again.".into(),
-        SyncError::Api(Api::Unsupported) => "This is not available here.".into(),
-        SyncError::Api(Api::Status(_) | Api::Stalled) => "The upload did not go through.".into(),
-        SyncError::Store(_) => "The local cache could not be read or written.".into(),
-        SyncError::Unreadable => "Slack sent a conversation list this app cannot read.".into(),
-    }
-}
-
-pub(crate) struct Ctx<S> {
-    pub source: Arc<S>,
-    pub store: Mutex<Store>,
-    pub model: Mutex<Model>,
-    /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `store` or `model`.
-    pub drafts: Mutex<Drafts>,
-    pub(super) shared: Arc<Shared>,
-    pub(super) tz: Tz,
-    pub(super) syncing: AtomicBool,
-    /// A sync was asked for while one ran: another follows it ([`sync_fresh`]).
-    pub(super) sync_again: AtomicBool,
-    /// A Refresh came while a sync ran: the next run refetches the open conversation (#25).
-    pub(super) refetch_again: AtomicBool,
-    /// The last full sync succeeded.
-    pub(super) sync_ok: AtomicBool,
-    /// The realtime stream was asked for (once per core).
-    realtime_started: AtomicBool,
-    /// `emoji.list` was fetched this launch.
-    pub(super) emoji_fetched: AtomicBool,
-    /// The threads list was read for what you follow.
-    pub(super) follows_loaded: AtomicBool,
-    /// The starred conversations were read this launch.
-    pub(super) starred_fetched: AtomicBool,
-    /// Rereads of the stars and the saved messages, and our writes to them.
-    pub(crate) rereads: reread::Rereads,
-    /// Set on sign-out: the realtime stream stops.
-    pub stop: watch::Sender<bool>,
-    /// The cache is in memory (its file could not be opened) and that was not shown yet.
-    pub(super) in_memory: AtomicBool,
-    /// Run by [`Command::SignOut`]: deletes the team's files and saved session.
-    pub(super) forget: Mutex<Option<Forget>>,
-    /// Writes frames to the live connection, while the realtime stream runs.
-    pub gateway: Mutex<Option<GatewaySender>>,
-    /// Users fresh this run and the background refetch queue (#2).
-    pub user_refresh: UserRefresh,
-    /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
-    pub(super) status_wake: tokio::sync::Notify,
-}
-
-/// One load the window draws from, in flight: counted in [`Core::pending_loads`] until
-/// dropped, however the load ends. Counting publishes nothing.
-pub(super) struct Pending<S: SlackSource + 'static>(Arc<Ctx<S>>);
-
-impl<S: SlackSource + 'static> Drop for Pending<S> {
-    fn drop(&mut self) {
-        self.0.shared.pending_loads.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-impl<S: SlackSource + 'static> Ctx<S> {
-    /// Counts a load that is about to start. Taken before the task is spawned, so a view
-    /// published in between already shows it.
-    pub(super) fn pending(self: &Arc<Self>) -> Pending<S> {
-        self.shared.pending_loads.fetch_add(1, Ordering::SeqCst);
-        Pending(self.clone())
-    }
-
-    /// Spawns `load`, counted until it ends or is dropped.
-    pub(crate) fn spawn_pending(
-        self: &Arc<Self>,
-        load: impl std::future::Future<Output = ()> + Send + 'static,
-    ) {
-        let pending = self.pending();
-        tokio::spawn(async move {
-            load.await;
-            drop(pending);
-        });
-    }
-}
-
-impl<S> Ctx<S> {
-    /// The selected conversation and its oldest shown ts, when an older page may exist and
-    /// none is loading. Marks it loading.
-    /// The open conversation, its oldest shown message, and whether its rows are a jumped
-    /// window (not backed by the cache).
-    fn begin_older(&self) -> Option<(String, String, bool)> {
-        let mut m = self.model.lock().unwrap();
-        if m.older.loading || !m.has_older() {
-            return None;
-        }
-        let id = m.selected.clone()?;
-        let oldest = m.messages.first()?.ts.clone();
-        m.older.loading = true;
-        Some((id, oldest, m.window.active))
-    }
-
-    pub(super) fn new(
-        store: Store,
-        mut model: Model,
-        source: S,
-        shared: Arc<Shared>,
-        tz: Tz,
-    ) -> Arc<Self>
-    where
-        S: SlackSource + 'static,
-    {
-        // `None` in memory (demo, a cache file that could not be opened).
-        shared.unsaved.set_path(store.path());
-        model.uses.on = source.app_actions();
-        let ctx = Arc::new(Ctx {
-            source: Arc::new(source),
-            store: Mutex::new(store),
-            model: Mutex::new(model),
-            drafts: Mutex::default(),
-            shared,
-            tz,
-            syncing: AtomicBool::new(false),
-            sync_again: AtomicBool::new(false),
-            refetch_again: AtomicBool::new(false),
-            sync_ok: AtomicBool::new(false),
-            realtime_started: AtomicBool::new(false),
-            emoji_fetched: AtomicBool::new(false),
-            follows_loaded: AtomicBool::new(false),
-            starred_fetched: AtomicBool::new(false),
-            rereads: reread::Rereads::default(),
-            stop: watch::Sender::new(false),
-            in_memory: AtomicBool::new(false),
-            forget: Mutex::default(),
-            gateway: Mutex::default(),
-            user_refresh: UserRefresh::default(),
-            status_wake: tokio::sync::Notify::new(),
-        });
-        sidebar_filter::serve_bells(&ctx);
-        ctx
-    }
-
-    /// Queues `frame` for the live connection; false without one.
-    pub fn send_frame(&self, frame: OutFrame) -> bool {
-        self.gateway
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|g| g.send(frame))
-    }
-
-    pub fn publish(&self) {
-        let v = {
-            let mut m = self.model.lock().unwrap();
-            // A task still in flight at sign-out must not bring the workspace back.
-            if self.shared.signed_out.load(Ordering::SeqCst) {
-                m.status = Status::SignedOut { by_user: true };
-            }
-            m.view(self.tz)
-        };
-        self.shared.publish(v);
-    }
-
-    /// [`Command::SignOut`]: stops the live connection, closes the cache file before
-    /// [`Ctx::forget`] deletes it, then publishes the signed-out state.
-    async fn sign_out(&self) {
-        self.shared.sign_out();
-        self.model.lock().unwrap().clips.stop();
-        self.stop.send_replace(true);
-        *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");
-        let forget = self.forget.lock().unwrap().take();
-        if let Some(forget) = forget {
-            // Keychain and file calls block.
-            let _ = tokio::task::spawn_blocking(forget).await;
-        }
-        {
-            let mut m = self.model.lock().unwrap();
-            m.connecting_banner = false;
-            m.link_gen += 1;
-        }
-        self.publish();
-    }
-
-    /// The user's zone.
-    pub(crate) fn tz(&self) -> Tz {
-        self.tz
-    }
-
-    pub fn media(&self) -> &MediaCache {
-        &self.shared.media
-    }
-
-    pub(crate) fn unsaved(&self) -> &Unsaved {
-        &self.shared.unsaved
-    }
-
-    /// Queues `n` for the app and wakes it.
-    pub fn notify(&self, n: Notification) {
-        self.shared.notifications.lock().unwrap().push(n);
-        self.wake();
-    }
-
-    /// Wakes the UI without a new view.
-    pub fn wake(&self) {
-        (self.shared.on_change)();
-    }
-
-    /// Invalid auth signs out. A transport failure or a rate limit that
-    /// outlasted the retry shows the cache as offline, or an error when
-    /// nothing is cached. Anything else is an error.
-    /// Signing out also stops the realtime stream and its banner.
-    pub fn fail(&self, e: SyncError) {
-        {
-            let mut m = self.model.lock().unwrap();
-            m.status = match e {
-                SyncError::Api(slack_api::Error::InvalidAuth) => {
-                    Status::SignedOut { by_user: false }
-                }
-                SyncError::Api(
-                    slack_api::Error::Http(_) | slack_api::Error::RateLimited { .. },
-                ) if !m.convs.is_empty() => Status::Offline,
-                e => Status::Error(user_message(&e)),
-            };
-            if matches!(m.status, Status::SignedOut { .. }) {
-                self.stop.send_replace(true);
-                m.connecting_banner = false;
-                m.link_gen += 1;
-            }
-        }
-        self.publish();
-    }
-
-    /// Loads cached users among `ids` into the model and queues them for their once-per-run
-    /// refetch; returns the ids still unknown.
-    pub fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
-        let mut m = self.model.lock().unwrap();
-        let unknown: Vec<String> = ids
-            .iter()
-            .filter(|id| !m.users.contains_key(id))
-            .cloned()
-            .collect();
-        if !unknown.is_empty() {
-            for u in self.store.lock().unwrap().users(&unknown)? {
-                m.users.insert(u.id.clone(), u);
-            }
-        }
-        self.user_refresh
-            .need(ids.iter().filter(|id| m.users.contains_key(id)));
-        Ok(unknown
-            .into_iter()
-            .filter(|id| !m.users.contains_key(id))
-            .collect())
-    }
-
-    /// In the sidebar, or open from a jump though the sidebar lacks it.
-    pub(super) fn has_conversation(&self, id: &str) -> bool {
-        let m = self.model.lock().unwrap();
-        m.convs.iter().any(|c| c.id == id) || m.window.visiting.as_ref().is_some_and(|v| v.id == id)
-    }
-
-    /// Stores a message Slack confirmed a change of, then publishes.
-    pub(super) fn store_message(&self, rec: Option<MessageRecord>) {
-        let stored = match &rec {
-            Some(rec) => self
-                .store
-                .lock()
-                .unwrap()
-                .put_messages(&rec.channel, std::slice::from_ref(rec)),
-            None => Ok(()),
-        };
-        match stored {
-            Ok(()) => self.publish(),
-            Err(e) => self.fail(e.into()),
-        }
-    }
-}
 
 pub(super) fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command>) {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -604,6 +288,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 return recording::refuse_queued(&mut rx, &ctx.shared);
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
+            Command::SearchTab { tab } => search_state::show_tab(&ctx, tab),
+            Command::RefineSearch { query, sort } => search_state::refine(&ctx, query, sort),
+            Command::SearchOnlyMine(on) => search_state::only_mine(&ctx, on),
+            Command::SearchPeopleOptions { text } => search_state::people_options(&ctx, text),
             Command::CloseSearch => {
                 let mut m = ctx.model.lock().unwrap();
                 if m.search.is_some() {
@@ -759,33 +447,5 @@ pub(super) fn start_realtime<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     }
     if let Some(rt) = ctx.source.realtime(&team) {
         tokio::spawn(realtime::run(ctx.clone(), rt));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn error_messages_are_plain_words() {
-        let rate = SyncError::Api(slack_api::Error::RateLimited {
-            retry_after: std::time::Duration::from_secs(5),
-        });
-        assert_eq!(
-            user_message(&rate),
-            "Slack is rate limiting requests. Try again in a minute."
-        );
-        let odd = SyncError::Api(slack_api::Error::Slack {
-            code: "bad <https://x.example/?a=1>".into(),
-        });
-        assert_eq!(
-            user_message(&odd),
-            "Slack returned an error: badhttpsxexamplea1"
-        );
-        let cache = SyncError::Store(slack_store::Error::Corrupt("row"));
-        assert_eq!(
-            user_message(&cache),
-            "The local cache could not be read or written."
-        );
     }
 }

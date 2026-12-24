@@ -20,7 +20,7 @@ use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base}
 use crate::view_sidebar::Sort;
 use chrono_tz::Tz;
 use slack_auth::{SessionStore, StoredSession};
-use slack_store::Store;
+use slack_store::{Store, UserRecord};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -594,8 +594,7 @@ fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
 }
 
 /// The display, real and handle names of every cached user, lowercased.
-fn cached_names(store: &Store) -> HashSet<String> {
-    let users = store.known_users().unwrap_or_default();
+fn cached_names(users: &[UserRecord]) -> HashSet<String> {
     let people = users
         .iter()
         .map(|u| AcPerson::from_record(u, false, Default::default()));
@@ -623,7 +622,9 @@ fn load_cache(store: &Store) -> Model {
     for u in store.users(&peers).unwrap_or_default() {
         m.users.insert(u.id.clone(), u);
     }
-    m.cached_names = Arc::new(cached_names(store));
+    let known = store.known_users().unwrap_or_default();
+    m.users.set_cached(&known);
+    m.cached_names = Arc::new(cached_names(&known));
     m.drafts = Arc::new(store.drafts().unwrap_or_default().into_iter().collect());
     m.recents = store.recents().unwrap_or_default();
     m.searches = store.searches().unwrap_or_default();

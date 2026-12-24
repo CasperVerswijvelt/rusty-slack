@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "query": "report",
+  "files": {
+    "total": 22,
+    "paging": { "count": 20, "total": 22, "page": 1, "pages": 2 },
+    "matches": [
+      {
+        "id": "F0FAKE0001",
+        "name": "quarterly-report.pdf",
+        "title": "Quarterly report",
+        "filetype": "pdf",
+        "user": "U0FAKE0001",
+        "created": 1700000000,
+        "size": 12345,
+        "url_private": "https://files.example.invalid/F0FAKE0001/quarterly-report.pdf",
+        "channels": ["C0FAKE0001"],
+        "groups": ["G0FAKE0001"],
+        "ims": ["D0FAKE0001"]
+      },
+      { "name": "no id" }
+    ]
+  }
+}

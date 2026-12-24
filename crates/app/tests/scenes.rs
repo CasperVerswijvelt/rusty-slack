@@ -33,6 +33,8 @@ mod pins;
 mod profile;
 #[path = "scenes/schedule.rs"]
 mod schedule;
+#[path = "scenes/search_controls.rs"]
+mod search_controls;
 #[path = "scenes/settings.rs"]
 mod settings;
 #[path = "scenes/shell.rs"]
@@ -210,7 +212,19 @@ const SCENES: &[(&str, Scene)] = &[
         notify::prefs_notifications_sound,
     ),
     ("keyword_highlight", notify::keyword_highlight),
+    ("search-controls-rest", search_controls::rest),
+    ("search-controls-from-picker", search_controls::from_picker),
+    ("search-controls-in-picker", search_controls::in_picker),
+    ("search-controls-date-menu", search_controls::date_menu),
+    ("search-controls-calendar", search_controls::calendar),
+    ("search-controls-sort-menu", search_controls::sort_menu),
+    ("search-controls-filters-set", search_controls::filters_set),
+    ("search-controls-narrow", search_controls::narrow),
+    ("search-controls-no-results", search_controls::no_results),
 ];
+
+/// Scenes shot in a 700 px wide window.
+const NARROW: &[&str] = &["search-controls-narrow"];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
@@ -371,6 +385,8 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         (488.0, 360.0)
     } else if name == "status-narrow-sidebar" {
         (732.0, 540.0)
+    } else if NARROW.contains(&name) {
+        (700.0, 800.0)
     } else {
         (1200.0, 800.0)
     };
@@ -389,7 +405,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
             rt.frame(1.0 / 60.0);
         }
     }
-    let root = if WHOLE_WINDOW.contains(&name) {
+    let root = if WHOLE_WINDOW.contains(&name) || name.starts_with("search-controls-") {
         "kit-root"
     } else {
         "pane"

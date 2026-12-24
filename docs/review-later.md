@@ -800,3 +800,14 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Availability · D5 Three recent statuses, so that "Pause notifications" stays in sight at 1200x800, kept on this computer, a chosen end stored as "Don't clear", no remove button · alt: Slack's own recents list · cost: web-only calls.
 - Availability · D6 Hovering a status emoji shows plain text in our normal tooltip, no large emoji · alt: Slack's card with the emoji · cost: a tooltip of our own.
 - Availability · D7 `/status` never pauses notifications · alt: a way to ask for it in the command · cost: syntax of our own.
+
+## Search controls defaults
+
+- Sort: shared by Messages and Files, kept while results are open, Most relevant again when they close; Oldest is offered · alt: one per tab, or remembered · cost: a field per tab or a setting.
+- Chips: one person or place per chip, picking another replaces it (OR for repeats is undocumented) · alt: several · cost: a multi select, after the live check of two values.
+- Date: presets Any time, Today, Yesterday, Last 7 days, Last 30 days, Last 3 months, plus On, Before and After · alt: also Last 12 months · cost: one line.
+- Has: Link, File, Reaction, Pin and "In a thread" (`is:thread`); on Files the chip shows only when set, so results are never narrowed unseen · alt: always on Files · cost: one condition.
+- Dates are written into the query as real dates, so "Today" is that day also tomorrow · alt: keep the preset · cost: state beside the query.
+- Chip and sort changes are not kept in recent searches · alt: keep them · cost: one call.
+- People: bots are not in the From list (typed `from:botname` works; it is sent as `from:@botname`, an undocumented form) and group DMs not in the In list (no documented form) · alt: list bots · cost: one filter.
+- Left out: the file type filter, and "Only my channels" and "Exclude automations" on messages (no documented syntax; filtering pages locally would break totals and paging) · alt: filter locally · cost: wrong totals.

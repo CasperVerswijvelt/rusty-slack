@@ -513,6 +513,7 @@ fn every_layer_over_the_window_is_judged() {
         "controls::confirm_view",
         "broadcast_confirm::view",
         "day_jump::calendar",
+        "search_pickers::view",
         "reaction_tip::view",
         "autocomplete::popover",
         "profile::popover",

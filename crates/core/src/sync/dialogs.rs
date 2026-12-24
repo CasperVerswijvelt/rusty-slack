@@ -1,5 +1,15 @@
 //! The dialogs an app opens: their events, and what the user does in them. Every call goes out
 //! once, but for `views.get`, a read.
+//!
+//! [`Command::SetDialogText`]: The text of field `id` ([`crate::dialogs::view_data::TextField`]) of the open dialog, at
+//! each change. An optional field is emptied with an empty text.
+//!
+//! [`Command::SubmitDialog`]: Submits the dialog with this [`crate::dialogs::view_data::DialogView::key`]. Refused with
+//! errors at the fields when they do not fit. Nothing happens when another one is on top.
+//!
+//! [`Command::CloseDialog`]: Closes the dialog with this `key` (Cancel, Esc), or with `all` every one below it that it
+//! belongs to as well (the x). What is typed in it is lost. Nothing happens when another one
+//! is on top.
 
 use super::Command;
 use super::interact::{ANSWER_WAIT, leave, no_answer, report};

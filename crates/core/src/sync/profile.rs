@@ -1,5 +1,9 @@
 //! The profile popover (D12): opening it, and the one `users.info` fetch for a user the cache
 //! lacks the profile fields of.
+//!
+//! [`crate::Command::OpenProfile`]: Opens the profile popover of `user_id` ([`ViewState::profile`]). A user the cache lacks,
+//! or lacks the profile fields for, and that was not fetched this run, is fetched once with
+//! `users.info`. Its Message button sends [`Command::OpenDm`], which closes the popover.
 
 use super::serve::Ctx;
 use super::{Command, user_record};

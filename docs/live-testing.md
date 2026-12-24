@@ -1083,3 +1083,20 @@ whether the camera's time and free disk limits end the file cleanly; the queue t
 arrives on (if the main one, quit takes 5 seconds); whether the movie output and the preview output
 run together on one session; whether the file plays in the app; whether the preview buffers are
 IOSurface backed; lips matching sound.
+
+## Search sort and filters
+
+Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes, without `slack-live`:
+`search.files` is not on its allowlist. Search for a word with many messages and files.
+
+1. Messages, each sort: Newest and Oldest put the dates in opposite orders, and scrolling to the
+   end loads more in the same order. Most relevant is as before.
+2. Files, each sort: Newest and Oldest load (the first real `search.files` calls) and are in date
+   order. A file opens and downloads as from Most relevant.
+3. From and In: pick a person, then a channel, then a direct message. Every hit matches.
+4. Date: choose "After" and a day with messages. Is that day itself left out? Then "On" the day.
+5. Has: Link, File and Reaction each. Every hit has one, and no known one is missing.
+6. Type two values, such as two `from:` people with hits each. Note whether the results hold
+   both (repeats mean OR), one, or none.
+
+Record the answers in docs/reference/search-filters.md and move them out of "Guesses".

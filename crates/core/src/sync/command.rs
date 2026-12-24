@@ -170,23 +170,31 @@ pub enum Command {
         channel: String,
         thread_ts: Option<String>,
     },
-    /// Signs out of this workspace locally; Slack is never called. Stops the live connection,
-    /// closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
-    /// `cache-<team>.sqlite` (with `-wal` and `-shm`) and the saved session. The demo and
-    /// [`Core::start`] change memory only. Ends in `Status::SignedOut { by_user: true }`; the
-    /// core then handles no more commands.
+    /// Signs out of this workspace locally; Slack is never called. Rules: `sync/ctx.rs`.
     SignOut,
-    /// Searches for `query` as typed (modifiers such as `from:@name` included; Channels and
-    /// People use its plain words only). Page 1 of another query starts every tab over, shows
-    /// `tab` and loads only that one; so does page 1 of the open tab again, except that after
-    /// a failed first page it retries that page alone. Page 1 of another tab of the same query
-    /// shows that tab, which loads the first time only. A later page appends to `tab`, and
-    /// only follows its last loaded one while [`crate::TabState::has_more`]. A blank query does
-    /// nothing.
+    /// Searches for `query` as typed, showing `tab` at page `page`. Rules: `search_state.rs`.
     Search {
         query: String,
         tab: crate::SearchTab,
         page: u32,
+    },
+    /// Changes the open search from its page: the query or the order. Not kept among the
+    /// recent searches. A blank query keeps a blank search open that asks nothing.
+    RefineSearch {
+        query: String,
+        sort: crate::SearchSort,
+    },
+    /// Shows `tab` of the open search, or retries its failed first page. Unlike
+    /// [`Command::Search`] the query is not remembered.
+    SearchTab {
+        tab: crate::SearchTab,
+    },
+    /// The Channels tab of the open search lists only the channels you are in, or all.
+    SearchOnlyMine(bool),
+    /// The From picker's people for `text`, and the In picker's direct message people, in
+    /// [`crate::SearchView::people_options`].
+    SearchPeopleOptions {
+        text: String,
     },
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
@@ -200,11 +208,7 @@ pub enum Command {
         ts: String,
         thread_ts: Option<String>,
     },
-    /// The day chip's "Jump to" menu: shows `channel` from the first message at or after the
-    /// start of `target`'s local day (`now` and `tz` say which day that is), no highlight. With
-    /// none, the latest messages; [`JumpTarget::Beginning`] the oldest. Sets
-    /// [`ViewState::day_scroll`] to the row the list scrolls to, once. A load that fails shows
-    /// the error and leaves the rows.
+    /// Shows `channel` from the day of `target`. Rules: `sync/history.rs`.
     JumpToDate {
         channel: String,
         target: crate::JumpTarget,
@@ -356,9 +360,7 @@ pub enum Command {
     },
     /// Your status, or away and active.
     Availability(super::Availability),
-    /// Opens the profile popover of `user_id` ([`ViewState::profile`]). A user the cache lacks,
-    /// or lacks the profile fields for, and that was not fetched this run, is fetched once with
-    /// `users.info`. Its Message button sends [`Command::OpenDm`], which closes the popover.
+    /// Opens the profile popover of `user_id`. Rules: `sync/profile.rs`.
     OpenProfile {
         user_id: String,
     },
@@ -376,10 +378,7 @@ pub enum Command {
     LoadPins {
         channel: String,
     },
-    /// Adds a link bookmark to `channel`, at once, then on Slack; a refusal removes it with a
-    /// toast. Only http and https links are accepted, a blank `title` is the link's host.
-    /// [`ViewState::bookmark_add`] answers each call: an error for the form, else the form
-    /// closes.
+    /// Adds a link bookmark to `channel`. Rules: `sync/bookmarks.rs`.
     AddBookmark {
         channel: String,
         link: String,
@@ -553,11 +552,7 @@ pub enum Command {
     /// The forward modal opened: the query starts over, so the recents show, not the last
     /// query's matches.
     OpenForward,
-    /// Schedules `text` as typed for `post_at` (unix seconds; 5 minutes to 120 days ahead, D22)
-    /// in `channel` or its thread. Nothing changes until Slack accepts it: then the composer's
-    /// draft goes, [`ViewState::composer_cleared`] tells the app to clear it, and a toast says
-    /// "Message scheduled for ..." with a "See all" action opening [`ViewKind::Scheduled`]. A
-    /// refusal keeps the text and shows a toast with the reason.
+    /// Schedules `text` for `post_at` (unix seconds). Rules: `sync/scheduled.rs`.
     Schedule {
         channel: String,
         thread_ts: Option<String>,
@@ -585,17 +580,13 @@ pub enum Command {
         channel: String,
         id: String,
     },
-    /// Moves scheduled message `id` to `post_at`: the new one is scheduled first, the old one
-    /// deleted after, so a failure never loses the message.
+    /// Moves scheduled message `id` to `post_at`. Rules: `sync/scheduled.rs`.
     Reschedule {
         channel: String,
         id: String,
         post_at: i64,
     },
-    /// Replaces scheduled message `id` with `doc` at the same time, in the same conversation
-    /// and thread: the new one is scheduled first, the old one deleted after, so a failure never
-    /// loses the message (a failed delete leaves both). An edit starts from
-    /// [`crate::ScheduledRow::edit_doc`]. A blank `doc` does nothing.
+    /// Replaces the text of scheduled message `id`. Rules: `sync/scheduled.rs`.
     EditScheduled {
         id: String,
         doc: Doc,
@@ -617,11 +608,7 @@ pub enum Command {
         users: Vec<String>,
         doc: Doc,
     },
-    /// Adds files to composer `key` ([`composer_key`]) and starts their uploads (D1, D2). Over
-    /// 10 files in the composer, a file over 1 GB, an empty or unreadable one: nothing is
-    /// added and a toast says why (D4). The files are read from `paths`, never copied.
-    /// [`ViewState::pending_files`] shows them; a [`Command::Send`] of that composer posts
-    /// them with its text as one message, once every upload is done.
+    /// Adds files to composer `key` and starts their uploads. Rules: `sync/uploads.rs`.
     AttachFiles {
         key: String,
         paths: Vec<PathBuf>,
@@ -649,14 +636,7 @@ pub enum Command {
         key: String,
         local_id: u64,
     },
-    /// Sends recording `id` (its media file is `path`) with `doc` and the pending files of
-    /// composer `key` ([`composer_key`]) as one message; `doc` may be empty, a leading `/` is
-    /// text. Nothing of it uploads before this, and [`ViewState::pending_files`] never lists it.
-    /// `broadcast` also posts a reply to the conversation. Every one ends in one
-    /// [`ViewState::recordings_sent`] for `id`, refusals included, which carries the text back
-    /// on a failure; only sent again while it still runs, it adds none. The file is only read.
-    /// Retry is this command again: it reuses what was uploaded, and after an unclear failure
-    /// it first looks for the message.
+    /// Sends recording `id` as one message. Rules: `sync/recording.rs`.
     SendRecording {
         id: String,
         key: String,
@@ -692,11 +672,7 @@ pub enum Command {
         query: String,
         channel: Option<String>,
     },
-    /// Runs the slash command `doc` starts with (see [`crate::is_slash_command`]) in a
-    /// conversation or its thread: built-ins locally, the rest through Slack. The reply or
-    /// error shows as [`ViewState::ephemerals`]; the conversation's earlier command feedback
-    /// goes. A document that is no command is ignored. `/status` without text bumps
-    /// [`ViewState::open_status_seq`].
+    /// Runs the slash command `doc` starts with. Rules: `sync/slash.rs`.
     RunSlash {
         conversation: String,
         thread: Option<String>,
@@ -712,45 +688,28 @@ pub enum Command {
         rev: u64,
         button: usize,
     },
-    /// Uses a control. One of a dialog ([`ViewState::dialog`]) keeps its `choice` for the submit;
-    /// it goes to the app at once only when the app asked for that, and a failure then leaves the
-    /// choice and shows a toast.
-    ///
-    /// One of an app's message in the channel list or the thread pane: `choice` goes to
-    /// the app, once. `id` and `stamp` are of the [`crate::interact::control::Control`] it was
-    /// made on, and its `confirm` is asked before this is sent. Nothing happens while another use
-    /// of the message is on its way, when the control changed since, or when it has this choice
-    /// already. A failure puts the earlier choice back and shows a toast.
+    /// Uses a control of a dialog or of an app's message. Rules: `sync/interact.rs`.
     UseControl {
         id: ControlId,
         stamp: Stamp,
         choice: Choice,
     },
-    /// Opens the menu of control `id` ([`ViewState::control_menu`]) and lists what fits `query`,
-    /// empty at first; sent again at each change of its search field. One menu is open at a
-    /// time. Works for every [`crate::interact::control::Kind::Menu`], its own options included.
-    /// The same query again does nothing, but after a failure it asks again.
+    /// Opens or searches the menu of control `id`. Rules: `sync/options.rs`.
     SearchControlOptions {
         id: ControlId,
         query: MenuQuery,
     },
-    /// Adds a row to the picks of the open multi menu `id`, or takes it away. Nothing is sent:
-    /// [`Command::CloseControlMenu`] sends the picks. A menu of one sends its row's `choice` at
-    /// once, with [`Command::UseControl`].
+    /// Toggles a pick of the open multi menu. Rules: `sync/options.rs`.
     ToggleControlOption {
         id: ControlId,
         key: MenuKey,
     },
-    /// Closes the open menu. With `send`, the picks of a multi menu go to the app as a
-    /// [`Command::UseControl`] would, when they differ from what the control has; else they are
-    /// dropped. A control with a confirm is only sent with `confirmed`: the user said yes to it.
-    /// A [`Command::UseControl`] of a menu of one may still follow.
+    /// Closes the open menu, sending its picks with `send`. Rules: `sync/options.rs`.
     CloseControlMenu {
         send: bool,
         confirmed: bool,
     },
-    /// The text of field `id` ([`crate::dialogs::view_data::TextField`]) of the open dialog, at
-    /// each change. An optional field is emptied with an empty text.
+    /// The text of a field of the open dialog. Rules: `sync/dialogs.rs`.
     SetDialogText {
         id: ControlId,
         text: Typed,
@@ -761,14 +720,11 @@ pub enum Command {
     EnterDialogText {
         id: ControlId,
     },
-    /// Submits the dialog with this [`crate::dialogs::view_data::DialogView::key`]. Refused with
-    /// errors at the fields when they do not fit. Nothing happens when another one is on top.
+    /// Submits the dialog with this `key`. Rules: `sync/dialogs.rs`.
     SubmitDialog {
         key: u64,
     },
-    /// Closes the dialog with this `key` (Cancel, Esc), or with `all` every one below it that it
-    /// belongs to as well (the x). What is typed in it is lost. Nothing happens when another one
-    /// is on top.
+    /// Cancel, Esc or the x of the dialog with this `key`. Rules: `sync/dialogs.rs`.
     CloseDialog {
         key: u64,
         all: bool,

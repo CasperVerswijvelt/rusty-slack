@@ -1,6 +1,15 @@
 //! Sending a recording as a file of an ordinary message (`uploads.rs` posts it). Every send
 //! ends in one [`RecordingOutcome`]: sent only once its message is known to be on Slack. After
 //! an answer that leaves that open, the next attempt looks for the message before it posts.
+//!
+//! [`Command::SendRecording`]: Sends recording `id` (its media file is `path`) with `doc` and the pending files of
+//! composer `key` ([`composer_key`]) as one message; `doc` may be empty, a leading `/` is
+//! text. Nothing of it uploads before this, and [`ViewState::pending_files`] never lists it.
+//! `broadcast` also posts a reply to the conversation. Every one ends in one
+//! [`ViewState::recordings_sent`] for `id`, refusals included, which carries the text back
+//! on a failure; only sent again while it still runs, it adds none. The file is only read.
+//! Retry is this command again: it reuses what was uploaded, and after an unclear failure
+//! it first looks for the message.
 
 use super::posted::show_posted;
 use super::serve::{Ctx, SyncError, user_message};

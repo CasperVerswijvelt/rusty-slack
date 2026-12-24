@@ -3,7 +3,9 @@
 
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DemoWorkspace, HighlightPane, SearchRow, SearchStatus, Source};
+use slack_core::{
+    Command, DemoWorkspace, HighlightPane, SearchRow, SearchSort, SearchStatus, Source,
+};
 
 mod support;
 use support::{press, wait};
@@ -43,6 +45,19 @@ fn search_for(rt: &mut Runtime<State>, query: &str) {
             .search
             .as_ref()
             .is_some_and(|v| v.current().status == SearchStatus::Done)
+    });
+}
+
+/// Picks "Newest" in the sort menu and waits for that page.
+fn newest_first(rt: &mut Runtime<State>) {
+    for key in ["search-sort", "search-sort-newest"] {
+        frames(rt, 0.3);
+        rt.click(key);
+    }
+    wait(rt, "newest first", |s| {
+        s.view_state().search.as_ref().is_some_and(|v| {
+            v.sort == SearchSort::Newest && v.current().status == SearchStatus::Done
+        })
     });
 }
 
@@ -150,6 +165,8 @@ fn result_click_opens_channel_and_highlights() {
     // time there reads it, so a slow search would leave the jump no unread bar to clear.
     rt.window_focus(false);
     search_for(&mut rt, "the");
+    // The oldest of the newest hits is in that conversation; by relevance it need not be.
+    newest_first(&mut rt);
     let r = oldest_top(&mut rt);
     click_result(&mut rt, &r);
     assert_eq!(

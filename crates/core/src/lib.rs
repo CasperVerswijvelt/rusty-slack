@@ -54,6 +54,7 @@ mod saved;
 mod schedule;
 mod scheduled;
 mod search;
+mod search_filters;
 mod search_menu;
 mod search_state;
 mod search_tabs;
@@ -173,6 +174,10 @@ pub use search::{
     DateRange, Filter, LocalMsg, SearchQuery, Term, api_query, highlight, matches_local, parse,
     parse_at,
 };
+pub use search_filters::{
+    DateChoice, DmPerson, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
+    PickOption, set_filter,
+};
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
 };
@@ -183,6 +188,7 @@ pub use search_tabs::{
 pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS};
+pub use slack_api::SearchSort;
 pub use slack_api::{Gif, Presence};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
