@@ -1147,3 +1147,9 @@ each title with `[rusty-slack test]`.
 **Probe.** What to record is under "Snippets" in docs/reference/slack-web-api.md. After step 1 the
 agent runs `"$live" self conversations.history '{"channel": "self", "limit": 5}'` and notes `mode`,
 `filetype`, `title`, `preview`, `lines` and `lines_more` of the file, as far as they are not redacted.
+
+## PDF pages
+
+In rusty-slack on macOS (`scripts/run`), about 2 minutes, nothing is posted. Open a PDF someone sent:
+its first page shows in the large view and Left and Right turn it. A protected PDF says "Can't show
+this PDF" and offers the download.

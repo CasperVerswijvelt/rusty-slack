@@ -92,6 +92,8 @@ pub enum LargeView {
     },
     /// [`crate::TextFilesCommand::Open`].
     Text,
+    /// [`crate::PdfCommand::Open`], where [`crate::ViewState::can_view_pdf`].
+    Pdf,
 }
 
 /// Files state in the model.
@@ -255,7 +257,8 @@ pub(crate) fn file_item(
             full,
             placeholder: row.preview.map(|p| p.key),
         })
-        .or_else(|| text.then_some(LargeView::Text));
+        .or_else(|| text.then_some(LargeView::Text))
+        .or_else(|| (row.pdf && !e.external).then_some(LargeView::Pdf));
     FileItem {
         permalink: row.permalink,
         can_jump,

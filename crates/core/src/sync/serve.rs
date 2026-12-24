@@ -8,7 +8,7 @@ use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
     ac, activity, availability, back, bookmarks, channel_files, channels, closed_dms, details,
-    dialogs, dnd, files, gifs, interact, later, link_open, notify, options, outgoing, pins,
+    dialogs, dnd, files, gifs, interact, later, link_open, notify, options, outgoing, pdf, pins,
     profile, read_marks, recording, scheduled, sections, share, side_choices, sidebar_filter,
     slash, snippet, status, text_files, unfurl, uploads, views,
 };
@@ -148,6 +148,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::Snippet(cmd) => snippet::handle(&ctx, cmd),
             Command::TextFiles(cmd) => text_files::handle(&ctx, cmd),
+            Command::Pdf(cmd) => pdf::handle(&ctx, cmd),
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
                 gifs::handle(&ctx, cmd)
             }

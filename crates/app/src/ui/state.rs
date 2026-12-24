@@ -78,6 +78,8 @@ pub struct WsUi {
     pub(super) viewer_pane: Pane,
     /// The key of the list row the viewer was opened from; `None` from a message.
     pub(super) viewer_return: Option<String>,
+    /// The page of the PDF the viewer shows.
+    pub(super) pdf_page: super::viewer::PdfPage,
     /// The root of the thread it was opened in, for a video in the thread pane.
     pub(super) viewer_thread: Option<String>,
     /// The link dialog (Cmd+Shift+U), while open.
@@ -248,6 +250,7 @@ impl WsUi {
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,
+            pdf_page: Default::default(),
             viewer_thread: None,
             link_dialog: None,
             creating: None,

@@ -589,6 +589,7 @@ impl State {
             let w = &self.workspaces[i];
             w.media.refresh(&w.core);
         }
+        self.sync_pdf();
         self.apply_rail_policy();
         self.take_restored();
         self.post_notifications();
@@ -684,6 +685,7 @@ impl State {
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)
             && self.workspaces.iter().all(|w| w.media.settled())
+            && self.pdf_settled()
             && self
                 .workspaces
                 .iter()

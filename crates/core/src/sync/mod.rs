@@ -42,6 +42,7 @@ mod sections;
 mod side_choices;
 mod sidebar_filter;
 pub(crate) use sidebar_filter::FilterChoices;
+mod pdf;
 mod serve;
 mod share;
 pub(crate) mod slash;
@@ -95,6 +96,8 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 mod files_command;
 pub use files_command::FilesCommand;
+pub use pdf::PdfCommand;
+pub(crate) use pdf::Pdfs;
 pub(crate) use sections::{
     SORT_PREF, insert_section, place, record as section_record, remove_section, starred,
 };
@@ -316,6 +319,10 @@ pub struct ViewState {
     /// The text file of the large view, between [`TextFilesCommand::Open`] and
     /// [`TextFilesCommand::Close`].
     pub text_view: Option<crate::TextView>,
+    /// The PDF of the large view, between [`PdfCommand::Open`] and [`PdfCommand::Close`].
+    pub pdf_view: Option<crate::PdfView>,
+    /// The large view can show PDFs on this system ([`FileRow::pdf`]).
+    pub can_view_pdf: bool,
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
@@ -530,6 +537,7 @@ impl Shared {
 
     fn publish(&self, mut v: ViewState) {
         v.can_download = self.media.downloads_dir.is_some();
+        v.can_view_pdf = self.media.pdf.available;
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *self.view.lock().unwrap() = Arc::new(v);
         (self.on_change)();
@@ -549,6 +557,7 @@ impl Core {
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, UnboundedReceiver<Command>) {
         first.can_download = media.downloads_dir.is_some();
+        first.can_view_pdf = media.pdf.available;
         let (tx, rx) = unbounded_channel();
         let shared = Arc::new(Shared {
             view: Mutex::new(Arc::new(first)),

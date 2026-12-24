@@ -12,6 +12,7 @@ mod dialogs;
 mod links;
 mod media;
 mod notify;
+mod pdf;
 mod pins;
 mod saved;
 mod scheduled;
@@ -181,6 +182,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             links::extend(&mut d);
             apps::extend(&mut d);
             clips::extend(&mut d);
+            pdf::extend(&mut d);
             texts::extend(&mut d);
             d
         }

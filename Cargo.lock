@@ -4404,6 +4404,7 @@ dependencies = [
  "slack-api",
  "slack-auth",
  "slack-core",
+ "slack-pdf",
  "slack-store",
  "thiserror 2.0.21",
  "tokio",

@@ -27,6 +27,9 @@ pub struct FileRow {
     pub clip: Option<ClipRow>,
     /// Set for a text file or snippet: its first lines, and what can be done with it.
     pub text: Option<TextPreview>,
+    /// A PDF the large view can show where the system draws it
+    /// ([`crate::ViewState::can_view_pdf`]).
+    pub pdf: bool,
 }
 
 /// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.
@@ -66,6 +69,7 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         permalink: f.permalink.clone(),
         clip,
         text: crate::text_files::preview(f),
+        pdf: crate::pdf::offered(f),
     }
 }
 

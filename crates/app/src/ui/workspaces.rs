@@ -82,7 +82,7 @@ impl State {
             }
         }
         self.stop_clip();
-        self.close_text_viewer();
+        self.close_document_viewer();
         // Menus and pickers are the old workspace's: they do not wait for the way back.
         self.drop_app_popups();
         self.menu = None;

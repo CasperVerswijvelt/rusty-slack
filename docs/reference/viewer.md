@@ -64,3 +64,10 @@ the download button sits next to `...`.
 Click on the image toggles fit and the larger of 100% and twice the fit (within the zoom limit) at the click point, so an image near its full size still zooms (our rule, `Zoom::toggle_at`). Scroll and pinch zoom around the
 pointer, a drag pans, the zoom clamps at 400%. The header and both control groups fade out when
 the pointer is not over the viewer. Math in `slack_core::viewer`.
+
+## A PDF (ours, D13)
+
+macOS only. The page is a picture (longest side 2400 px): zoom and pan as for images, up to the
+drawn pixels, no rotate. Bottom centre: Previous, "2 of 14", Next, in a box like the controls
+beside it (150 x 31.5, level with them). Left and Right, Page Up and Page Down turn the page; the
+old page stays until the new one is drawn. Failure: "Can't show this PDF" with Download.

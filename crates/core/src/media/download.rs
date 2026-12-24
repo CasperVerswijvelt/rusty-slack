@@ -224,7 +224,7 @@ fn part_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Removes its part file on drop unless claimed: a download task dropped mid-stream leaves no
 /// hidden file behind.
-pub(super) struct PartGuard {
+pub(crate) struct PartGuard {
     path: PathBuf,
     claimed: bool,
 }

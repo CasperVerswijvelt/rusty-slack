@@ -151,8 +151,8 @@ pub(super) fn close_button() -> El {
     .pin(None, Some(9.75), Some(10.5), None)
 }
 
-/// Rotate, and zoom out, the slider and zoom in, bottom left. Zoom out and in are disabled
-/// where they would change nothing.
+/// Rotate (not for a PDF), and zoom out, the slider and zoom in, bottom left. Zoom out and in
+/// are disabled where they would change nothing.
 pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
     let out = (!v.zoom.is_fit(room)).then_some(move |s: &mut State, tx: &mut Tx| {
         s.edit_viewer(tx, true, |v| v.zoom.step(-1, room));
@@ -191,7 +191,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
         .key("viewer-controls")
         .pin(Some(EDGE), None, None, Some(BOTTOM))
         .gap(BOX_GAP)
-        .child(
+        .children((v.kind != ViewerKind::Pdf).then(|| {
             boxed("viewer-rotate-box", ROTATE_W)
                 .center()
                 .child(glyph_button(
@@ -202,8 +202,8 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
                     Some(move |s: &mut State, tx: &mut Tx| {
                         s.edit_viewer(tx, true, |v| v.zoom.rotate(room));
                     }),
-                )),
-        )
+                ))
+        }))
         .child(
             boxed("viewer-zoom-box", ZOOM_W)
                 .child(glyph_button(

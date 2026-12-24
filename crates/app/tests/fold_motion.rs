@@ -146,6 +146,7 @@ fn big_image(id: &str) -> FileRow {
         permalink: None,
         clip: None,
         text: None,
+        pdf: false,
     }
 }
 

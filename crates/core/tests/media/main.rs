@@ -6,4 +6,5 @@ mod clips;
 mod downloads;
 mod loader;
 mod open;
+mod pdf;
 mod texts;

@@ -197,6 +197,7 @@ pub(crate) struct Model {
     pub snippets: crate::snippet::Snippets,
     /// Expanded text files and the one in the large view.
     pub texts: crate::text_files::TextFiles,
+    pub pdf: crate::sync::Pdfs,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// Edits on their way.

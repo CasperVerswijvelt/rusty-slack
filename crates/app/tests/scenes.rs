@@ -48,6 +48,9 @@ mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
 mod support;
+#[cfg(target_os = "macos")]
+#[path = "scenes/viewer_pdf.rs"]
+mod viewer_pdf;
 #[path = "scenes/viewer_text.rs"]
 mod viewer_text;
 
@@ -209,6 +212,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("text-viewer", viewer_text::snippet),
     ("text-viewer-log", viewer_text::log),
     ("text-viewer-narrow", viewer_text::snippet),
+    #[cfg(target_os = "macos")]
+    ("pdf-viewer", viewer_pdf::page),
+    #[cfg(target_os = "macos")]
+    ("pdf-viewer-error", viewer_pdf::error),
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
@@ -275,6 +282,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "text-viewer",
     "text-viewer-log",
     "text-viewer-narrow",
+    "pdf-viewer",
+    "pdf-viewer-error",
     "t12-forward-dropdown",
     "t12-forward",
     "t14-menu",

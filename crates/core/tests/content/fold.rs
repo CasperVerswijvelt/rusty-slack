@@ -18,6 +18,7 @@ fn file(name: &str, image: bool) -> FileRow {
         permalink: None,
         clip: None,
         text: None,
+        pdf: false,
     }
 }
 

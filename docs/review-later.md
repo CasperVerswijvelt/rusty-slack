@@ -667,7 +667,7 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - D10 · Text files up to 1 MB show and open as text, HTML as its source · alt: a higher limit, HTML rendered · cost: one constant; rendering needs a web view.
 - D11 · A message shows 5 lines cut at 400 characters, "Show more" up to 100 · alt: Slack's own heights (not public) · cost: constants.
 - D12 · The large view is monospace, splits lines over 2000 characters and has no zoom or syntax colours · alt: colours · cost: a large crate.
-- D13 · PDF pages show in the large view on macOS only, files up to 50 MB · alt: Windows and Linux too · cost: a PDF library to ship.
+- D13 · PDF pages show in the large view on macOS only, files up to 50 MB; each new page is fitted again; every failure says "Can't show this PDF"; a third open PDF waits for one of two drawing threads · alt: Windows and Linux too, a kept zoom · cost: a PDF library to ship; a few lines.
 - D14 · The snippet dialog keeps its text per message box in memory only; Tab in the content types a tab, Shift+Tab leaves the field · alt: keep it over a restart; Tab moves on · cost: a store table; a few lines.
 - D15 · A type Slack does not know is sent once more without the type · alt: an error · cost: small.
 - D16 · After no answer nothing is sent again by itself; Create looks for the message first · alt: retry by itself · cost: small, risks a double post.

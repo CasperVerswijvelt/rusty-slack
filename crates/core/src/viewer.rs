@@ -84,6 +84,9 @@ pub enum ViewerKind {
     /// A text file or snippet. Its rows are in [`crate::ViewState::text_view`], asked for by
     /// [`crate::TextFilesCommand::Open`]; the image fields are unused.
     Text,
+    /// A PDF. Its page is in [`crate::ViewState::pdf_view`], asked for by
+    /// [`crate::PdfCommand::Open`]; it zooms and pans as a picture and does not turn.
+    Pdf,
 }
 
 /// The file open in the large view, with what its top bar shows.
@@ -165,8 +168,13 @@ impl ImageViewer {
     pub fn for_item(item: &crate::FileItem) -> Option<Self> {
         let (full, placeholder) = match item.large.as_ref()? {
             crate::LargeView::Picture { full, placeholder } => (full, placeholder),
-            crate::LargeView::Text => {
+            kind @ (crate::LargeView::Text | crate::LargeView::Pdf) => {
+                let kind = match kind {
+                    crate::LargeView::Pdf => ViewerKind::Pdf,
+                    _ => ViewerKind::Text,
+                };
                 return Some(ImageViewer {
+                    kind,
                     sender: item.sharer.clone(),
                     permalink: item.permalink.clone(),
                     date: item.date_label.clone(),
@@ -212,6 +220,35 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             ..ImageViewer::text(channel?.to_string(), ts, &f.id, &f.name)
         })
+    }
+
+    /// The large view for the PDF `f` of the message `ts`, as [`ImageViewer::for_text`].
+    /// Offered only where [`crate::ViewState::can_view_pdf`].
+    pub fn for_pdf(
+        channel: Option<&str>,
+        ts: &str,
+        sender: &str,
+        sent: bool,
+        f: &FileRow,
+    ) -> Option<Self> {
+        (f.pdf && sent).then_some(())?;
+        Some(ImageViewer {
+            kind: ViewerKind::Pdf,
+            sender: sender.to_string(),
+            permalink: f.permalink.clone(),
+            ..ImageViewer::text(channel?.to_string(), ts, &f.id, &f.name)
+        })
+    }
+
+    /// Whether this system can show it: all but a PDF where none is drawn.
+    pub fn shows(&self, can_view_pdf: bool) -> bool {
+        self.kind != ViewerKind::Pdf || can_view_pdf
+    }
+
+    /// A newly drawn page of `size` px: fitted, and zoomed up to its own pixels.
+    pub fn show_page(&mut self, size: (u32, u32)) {
+        self.loaded = size;
+        self.zoom = Zoom::new(size, 1.0);
     }
 
     fn text(channel: String, ts: &str, file_id: &str, name: &str) -> Self {

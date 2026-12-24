@@ -221,7 +221,11 @@ impl<S> Ctx<S> {
     /// [`Ctx::forget`] deletes it, then publishes the signed-out state.
     pub(super) async fn sign_out(&self) {
         self.shared.sign_out();
-        self.model.lock().unwrap().clips.stop();
+        {
+            let mut m = self.model.lock().unwrap();
+            m.clips.stop();
+            m.pdf.close();
+        }
         self.stop.send_replace(true);
         *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");
         let forget = self.forget.lock().unwrap().take();

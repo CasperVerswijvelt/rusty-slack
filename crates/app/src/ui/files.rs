@@ -287,10 +287,19 @@ pub(super) fn text_viewer(
     ImageViewer::for_text(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m))
 }
 
+/// The large view a PDF of `m` opens in, where this system draws PDFs.
+fn pdf_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<ImageViewer> {
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    ImageViewer::for_pdf(channel, &m.ts, &m.author, sent, f)
+        .filter(|v| v.shows(s.view_state().can_view_pdf))
+        .map(|v| v.from_message(m))
+}
+
 /// A card's one line: tile, name and kind, and its buttons.
 pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
-    // A text file opens in the large view; the card's button stays its own.
-    let viewer = text_viewer(s, m, f, pane);
+    // A text file or a PDF opens in the large view; the card's button stays its own.
+    let viewer = text_viewer(s, m, f, pane).or_else(|| pdf_viewer(s, m, f, pane));
     let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
     let body = col()
         .grow(1.0)

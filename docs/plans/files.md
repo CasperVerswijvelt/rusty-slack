@@ -70,7 +70,7 @@ Tests: limit, HTML rule, decode kinds, line splitting (CRLF, one 1 MB line, empt
 ### [x] T7 UI: text in messages and the large view
 D10 to D12. Large view gets a content kind (picture, video, text, pdf) instead of more flags. Files view and channel tab rows open it too. Motion: tokens as pictures; expanding eases the row through `row_growth`. Scenes: snippet in message, expanded, large text.
 
-### [ ] T8 UI and core: PDF in the large view
+### [x] T8 UI and core: PDF in the large view
 D13. Core decides page state and commands; pages drawn off the UI thread; a page change drops late renders. Scenes: PDF page (macOS). Measure memory with a 50 page PDF, paging through all: report numbers.
 
 ### [x] T9 Create a snippet: core, then dialog. Model: opus

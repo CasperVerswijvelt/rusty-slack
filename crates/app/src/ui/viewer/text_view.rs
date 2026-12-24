@@ -58,14 +58,17 @@ impl State {
         self.command(command(None));
     }
 
-    /// Closes a text's large view without a focus to return to: its workspace goes out of
-    /// sight, and the document is that workspace's.
-    pub(in crate::ui) fn close_text_viewer(&mut self) {
-        if (self.viewer.as_ref()).is_some_and(|v| v.kind == ViewerKind::Text) {
-            self.viewer = None;
-            self.viewer_return = None;
-            self.drop_text();
+    /// Closes a text's or a PDF's large view without a focus to return to: its workspace goes
+    /// out of sight, and the document is that workspace's.
+    pub(in crate::ui) fn close_document_viewer(&mut self) {
+        let kind = self.viewer.as_ref().map(|v| v.kind);
+        match kind {
+            Some(ViewerKind::Text) => self.drop_text(),
+            Some(ViewerKind::Pdf) => self.drop_pdf(),
+            _ => return,
         }
+        self.viewer = None;
+        self.viewer_return = None;
     }
 
     /// Whether the text landed (or failed) in a large view that had finished appearing: that

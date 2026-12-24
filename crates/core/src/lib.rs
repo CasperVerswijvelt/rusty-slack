@@ -39,6 +39,7 @@ mod nav;
 mod notify;
 mod notify_prefs;
 mod pane_width;
+mod pdf;
 mod pending_edits;
 mod permalink;
 mod pins;
@@ -159,6 +160,7 @@ pub use notify_prefs::{
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
 pub use pane_width::{SidePane, pane_widths, saved_width};
+pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
@@ -202,6 +204,7 @@ pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{Appearance, EnterKey, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS};
 pub use slack_api::SearchSort;
 pub use slack_api::{Gif, Presence};
+pub use slack_pdf::{PdfError, Rgba};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
@@ -219,8 +222,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, Command, Core, FilesCommand, ForwardTarget, RailBadge, ScheduledCommand,
-    SnippetCommand, Status, TextFilesCommand, Toast, ViewState,
+    Availability, Command, Core, FilesCommand, ForwardTarget, PdfCommand, RailBadge,
+    ScheduledCommand, SnippetCommand, Status, TextFilesCommand, Toast, ViewState,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{

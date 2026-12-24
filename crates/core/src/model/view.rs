@@ -356,6 +356,9 @@ impl Model {
             pending_files: self.uploads.view(),
             snippets: self.snippets.view(),
             text_view: self.texts.view(),
+            pdf_view: self.pdf.view(),
+            // Set when published, as `can_download`.
+            can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),
             // Set when published: the core keeps it outside the model.
             recordings_sent: Default::default(),

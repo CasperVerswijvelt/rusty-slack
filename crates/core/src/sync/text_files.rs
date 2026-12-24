@@ -110,7 +110,7 @@ fn expand<S: SlackSource + 'static>(
 
 /// The record of file `id`, from the message it was clicked on, else from a loaded list or
 /// message.
-fn lookup<S: SlackSource + 'static>(
+pub(super) fn lookup<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     id: &str,
     message: Option<(String, String)>,

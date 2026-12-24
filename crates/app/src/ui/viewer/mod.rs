@@ -1,5 +1,5 @@
 //! The large view (`docs/reference/viewer.md`; a video clip opens in it too, `clip_large`, and a
-//! text file, `text_view`): a full-window dark scrim with the image fitted
+//! text file, `text_view`; a PDF's page is a picture with a pager, `pdf_view`): a full-window dark scrim with the image fitted
 //! to the window (never past its natural size). Over it: the sender and file at the top left,
 //! close at the top right, rotate and a zoom slider at the bottom left, download and a menu at
 //! the bottom right. They fade out when the pointer leaves the viewer. Which file is open, the
@@ -23,9 +23,11 @@ use slack_core::{ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
 use std::time::Duration;
 
 mod controls;
+mod pdf_view;
 mod text_view;
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
 pub(in crate::ui) use controls::{bar_hover, glyph_box};
+pub(in crate::ui) use pdf_view::PdfPage;
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
 /// Room kept clear of the chrome above and below the image, and at its sides.
@@ -69,9 +71,13 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
-        if let Some(v) = self.viewer.clone().filter(|v| v.kind == ViewerKind::Text) {
-            self.list_opened = tx.clock();
-            self.load_text(&v);
+        match self.viewer.clone() {
+            Some(v) if v.kind == ViewerKind::Text => {
+                self.list_opened = tx.clock();
+                self.load_text(&v);
+            }
+            Some(v) if v.kind == ViewerKind::Pdf => self.load_pdf(&v),
+            _ => {}
         }
         // The ring shows only when the keyboard opened it.
         tx.focus(CLOSE_KEY, tx.focus_visible());
@@ -91,8 +97,10 @@ impl State {
     fn close_viewer(&mut self, tx: &mut Tx) {
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
-            if v.kind == ViewerKind::Text {
-                self.drop_text();
+            match v.kind {
+                ViewerKind::Text => self.drop_text(),
+                ViewerKind::Pdf => self.drop_pdf(),
+                _ => {}
             }
             if let Some(row) = self.viewer_return.take() {
                 tx.focus(row, tx.focus_visible());
@@ -177,6 +185,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         return Some(text_layer(s, v, t));
     }
     let video = v.is_video();
+    let pdf = v.kind == ViewerKind::Pdf;
     let room = avail(size);
     let (w, h) = v.zoom.size(room);
     let (ox, oy) = v.zoom.offset(room);
@@ -211,13 +220,17 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             },
         );
     }
-    // A video without a still has nothing to load.
+    // A video without a still has nothing to load, and a PDF's page is not from the cache.
     let shown = (!v.key.0.is_empty())
         .then(|| picture(s, v, room).map(|(_, img)| img))
         .flatten();
     image = match shown {
         Some(img) => image.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None if video => image.fill(overlay_dark()),
+        None if pdf && pdf_view::has_page(s) => {
+            image.pixels_fit(&s.pdf_page.pixels, SurfaceFit::Fill)
+        }
+        None if pdf => image,
         None => image.fill(t.pane_bg_raised),
     };
     if video {
@@ -258,7 +271,9 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 true
             });
     }
-    let stage = stage.child(image);
+    let stage = stage
+        .child(image)
+        .children(pdf.then(|| pdf_view::note(s, v, t)).flatten());
     // The chrome rests invisible and shows while the pointer (or the keyboard) is in the viewer.
     let kept = s.menu_is_keyed(MENU_KEY);
     let chrome = move |e: El| {
@@ -278,12 +293,24 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .children(if video {
             clip_large::controls(s, v, t).map(clip_slot)
         } else {
-            Some(chrome(controls(v, room)))
+            (!pdf || pdf_view::has_page(s)).then(|| chrome(controls(v, room)))
         })
+        .children(
+            pdf.then(|| pdf_view::pager(s, panel.0))
+                .flatten()
+                .map(chrome),
+        )
         .child(chrome(actions(s, v)))
         .child(hairline());
-    let layer = backdrop(v, if video { "Video" } else { "Image" }, panel_el);
-    let layer = if video {
+    let kind = match v.kind {
+        ViewerKind::Video => "Video",
+        ViewerKind::Pdf => "PDF",
+        _ => "Image",
+    };
+    let layer = backdrop(v, kind, panel_el);
+    let layer = if pdf {
+        layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.pdf_key(ev))
+    } else if video {
         // Space, unless a focused button took it.
         layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let space = clips::is_space(ev);
