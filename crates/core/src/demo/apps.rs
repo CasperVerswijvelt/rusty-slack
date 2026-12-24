@@ -488,8 +488,13 @@ impl DemoSource {
             let at = text.and_then(|t| NaiveTime::parse_from_str(t, "%H:%M").ok());
             label(v)
                 .or_else(|| Some(format!("*{}*", time::date_text(date?, self.tz))))
-                .or_else(|| Some(format!("*{}*", time::time_text(at?))))
-                .or_else(|| Some(format!("*{}*", time::date_time_text(v.as_i64()?, self.tz))))
+                .or_else(|| Some(format!("*{}*", time::time_text(at?, Default::default()))))
+                .or_else(|| {
+                    Some(format!(
+                        "*{}*",
+                        time::date_time_text(v.as_i64()?, self.tz, Default::default())
+                    ))
+                })
                 .or_else(|| name(v))
         };
         let chosen = action.as_object().into_iter().flatten();

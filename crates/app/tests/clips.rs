@@ -607,6 +607,21 @@ fn collapse_pauses_a_playing_video() {
     assert_eq!(player(&players, 0).borrow().calls, ["play", "pause"]);
 }
 
+#[test]
+fn turning_pictures_off_in_preferences_pauses_a_playing_video() {
+    let (mut rt, players) = tall();
+    let video = play(&mut rt, VIDEO);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    rt.click("prefs-nav-messages");
+    settle(&mut rt);
+    rt.click("prefs-show-media");
+    settle(&mut rt);
+    assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");
+    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert_eq!(player(&players, 0).borrow().calls, ["play", "pause"]);
+}
+
 /// The height of the message row of clip `key`, in the phase it is in now.
 fn height(rt: &mut Runtime<State>, key: &ClipKey, phase: ClipPhase) -> f32 {
     assert_eq!(view(rt, Pane::Channel, key).phase, phase);

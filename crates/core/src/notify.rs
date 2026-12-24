@@ -197,6 +197,7 @@ pub(crate) fn truncate(s: &str) -> String {
 mod tests {
     use super::*;
     use crate::custom_emoji::CustomEmoji;
+    use crate::display::{Display, NameForm};
     use crate::model::Users;
     use slack_store::UserRecord;
 
@@ -274,7 +275,7 @@ mod tests {
         users.insert("U2".into(), user("U2", "Bob"));
         let emoji = CustomEmoji::default();
         let convs = [conv.clone()];
-        let names = Names::new(&users, &convs, &emoji, None);
+        let names = Names::new(&users, &convs, &emoji, None, Default::default());
         should_notify(
             msg,
             &NotifyCtx {
@@ -313,6 +314,42 @@ mod tests {
             run(&dm, &r, true, None).unwrap().thread_ts.as_deref(),
             Some("5.000100")
         );
+    }
+
+    #[test]
+    fn a_notification_calls_people_by_the_picked_name() {
+        let mut users = Users::default();
+        let mut ann = user("U1", "ann");
+        ann.real_name = "Ann Archer".into();
+        users.insert("U1".into(), ann);
+        let emoji = CustomEmoji::default();
+        let convs = [conv("D1", "", ConversationKind::Im)];
+        let full = Display {
+            names: NameForm::Full,
+            ..Display::default()
+        };
+        for (display, title) in [(Display::default(), "ann"), (full, "Ann Archer")] {
+            let names = Names::new(&users, &convs, &emoji, None, display);
+            let n = should_notify(
+                &msg("D1", "U1", "hi"),
+                &NotifyCtx {
+                    me: "U0",
+                    team_id: "T1",
+                    focused: false,
+                    open: None,
+                    conv: &convs[0],
+                    muted: false,
+                    names: &names,
+                    prefs: &NotifyPrefs::default(),
+                    groups: &[],
+                    now: 0,
+                    dnd: false,
+                    followed: None,
+                },
+            )
+            .unwrap();
+            assert_eq!((n.title.as_str(), n.body), (title, format!("{title}: hi")));
+        }
     }
 
     #[test]

@@ -294,6 +294,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
@@ -382,8 +383,8 @@ impl Model {
                 .clone()
                 .or_else(|| e.msg.as_ref().and_then(|m| m.thread_ts.clone())),
             ts,
-            time_label: crate::search_state::stamp(&local),
-            time_short: crate::views::dm_time_label(&i.feed_ts, now, tz),
+            time_label: crate::search_state::stamp(&local, names.clock()),
+            time_short: crate::views::dm_time_label(&i.feed_ts, now, tz, names.clock()),
             preview: e
                 .msg
                 .as_ref()

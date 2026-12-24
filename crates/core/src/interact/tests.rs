@@ -611,7 +611,7 @@ fn unix_seconds_across_clock_changes() {
     );
     let first = utc("2026-10-25T00:30:00Z");
     assert_eq!(at(day(2026, 10, 25), 2, 30, TZ), Ok(first));
-    assert!(date_time_text(first, TZ).ends_with("at 2:30"));
+    assert!(date_time_text(first, TZ, crate::display::HourClock::TwentyFour).ends_with("at 2:30"));
 }
 
 #[test]

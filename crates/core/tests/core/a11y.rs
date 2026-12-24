@@ -20,12 +20,14 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         member_count: 0,
         muted: false,
         presence: None,
-        collapsed_hidden: false,
+        out_of_sight: false,
         starred: false,
         a11y_label: String::new(),
         general: false,
-        real_name: String::new(),
+        second_name: String::new(),
+        search_name: String::new(),
         last_message: String::new(),
+        aliases: Vec::new(),
         status: None,
     }
 }

@@ -140,6 +140,12 @@ impl Model {
     pub fn left(&mut self, channel: &str) -> bool {
         let before = self.convs.len();
         self.convs.retain(|c| c.id != channel);
+        self.put_away(channel);
+        self.convs.len() != before
+    }
+
+    /// Nothing of `channel` stays open: it was left or closed.
+    pub(crate) fn put_away(&mut self, channel: &str) {
         self.details.close_for(channel);
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.member = None;
@@ -153,7 +159,6 @@ impl Model {
         if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
             self.pending_mark = None;
         }
-        self.convs.len() != before
     }
 
     /// The newest message of `channel` as far as known: the last loaded one when it is open,

@@ -208,7 +208,7 @@ async fn set_due_updates_label() {
     let item = &later(&v).unwrap()[0];
     assert_eq!(
         item.due_label.as_deref(),
-        Some(due_label(t, due, chrono_tz::UTC).as_str())
+        Some(due_label(t, due, chrono_tz::UTC, slack_core::HourClock::TwentyFour).as_str())
     );
     assert!(!item.overdue);
     let past = t - 2 * 3600 - 30;

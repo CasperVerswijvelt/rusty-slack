@@ -5,6 +5,7 @@ use super::{
     DmRow, Group, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS, UnreadGroup, ViewBody, ViewData,
     ViewKind, ViewStatus,
 };
+use crate::display::HourClock;
 use crate::model::{Model, Names};
 use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
@@ -116,9 +117,10 @@ impl Model {
         self.views.message_arrived(rec, dm);
     }
 
-    /// Unread for the sidebar: unread and not muted, or mentioned.
+    /// Unread for the sidebar: unread and not muted, or mentioned. A closed DM never is.
     fn draws_unread(&self, c: &slack_store::ConversationRecord) -> bool {
-        (c.unread && !self.is_muted(&c.id)) || c.mentions > 0
+        crate::view_sidebar::draws_unread(c.unread, self.is_muted(&c.id), c.mentions)
+            && !self.closed_away(&c.id)
     }
 
     /// The sidebar's top group.
@@ -170,9 +172,11 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let selected = self.selected.as_deref();
-        let order: Vec<String> = sidebar(&self.convs, &self.layout, selected, &self.hidden, &names)
+        let closed = self.closed.ids();
+        let order: Vec<String> = sidebar(&self.convs, &self.layout, selected, &closed, &names)
             .into_iter()
             .flat_map(|s| s.rows)
             .map(|r| r.id)
@@ -238,6 +242,7 @@ impl Model {
                 0
             },
             saved: self.views.saved.generation,
+            display: self.display_gen,
             unread: if kind == ViewKind::Unreads {
                 self.unread_group_ids()
             } else {
@@ -259,7 +264,7 @@ impl Model {
         let mut dms: Vec<_> = self
             .convs
             .iter()
-            .filter(|c| c.kind != ConversationKind::Channel && !self.hidden.contains(&c.id))
+            .filter(|c| c.kind != ConversationKind::Channel && !self.closed.contains(&c.id))
             .collect();
         dms.sort_by_key(|c| std::cmp::Reverse(c.latest_ts.as_deref().map(ts_num)));
         dms
@@ -344,6 +349,7 @@ impl Model {
             status: self.users.expired,
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
+            display: self.display_gen,
         }
     }
 
@@ -354,6 +360,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
@@ -391,6 +398,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
@@ -436,6 +444,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let me = self.self_id.as_deref();
         self.dm_list()
@@ -463,10 +472,9 @@ impl Model {
                     unread: c.unread && !self.is_muted(&c.id),
                     mentions: c.mentions,
                     preview,
-                    time_label: c
-                        .latest_ts
-                        .as_deref()
-                        .map_or_else(String::new, |ts| dm_time_label(ts, now, tz)),
+                    time_label: c.latest_ts.as_deref().map_or_else(String::new, |ts| {
+                        dm_time_label(ts, now, tz, self.display.clock)
+                    }),
                     latest_ts: c.latest_ts.clone(),
                 }
             })
@@ -475,14 +483,14 @@ impl Model {
 }
 
 /// The DMs view's time of a message at `ts`, seen at `now` (unix seconds) in `tz`.
-pub(crate) fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz) -> String {
-    use chrono::{Datelike, TimeZone};
+pub(crate) fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    use chrono::{Datelike, TimeZone, Timelike};
     let at = |secs: i64| tz.timestamp_opt(secs, 0).single();
     let (Some(then), Some(today)) = (at(ts_num(ts).0), at(now)) else {
         return String::new();
     };
     match (today.date_naive() - then.date_naive()).num_days() {
-        ..=0 => then.format("%H:%M").to_string(),
+        ..=0 => clock.padded(then.hour(), then.minute()),
         1 => "Yesterday".to_string(),
         2..=6 => then.format("%A").to_string(),
         _ if then.year() == today.year() => then.format("%b %-d").to_string(),
@@ -500,10 +508,29 @@ mod tests {
         // Saturday 19 Dec 2026, 12:00.
         let now = 1_797_681_600;
         let ago = |secs: i64| format!("{}.000100", now - secs);
-        assert_eq!(dm_time_label(&ago(90 * 60), now, tz), "10:30");
-        assert_eq!(dm_time_label(&ago(13 * 3600), now, tz), "Yesterday");
-        assert_eq!(dm_time_label(&ago(3 * 86_400), now, tz), "Wednesday");
-        assert_eq!(dm_time_label(&ago(20 * 86_400), now, tz), "Nov 29");
-        assert_eq!(dm_time_label(&ago(400 * 86_400), now, tz), "Nov 14, 2025");
+        assert_eq!(
+            dm_time_label(&ago(90 * 60), now, tz, HourClock::TwentyFour),
+            "10:30"
+        );
+        assert_eq!(
+            dm_time_label(&ago(13 * 3600), now, tz, HourClock::TwentyFour),
+            "Yesterday"
+        );
+        assert_eq!(
+            dm_time_label(&ago(3 * 86_400), now, tz, HourClock::TwentyFour),
+            "Wednesday"
+        );
+        assert_eq!(
+            dm_time_label(&ago(20 * 86_400), now, tz, HourClock::TwentyFour),
+            "Nov 29"
+        );
+        assert_eq!(
+            dm_time_label(&ago(400 * 86_400), now, tz, HourClock::TwentyFour),
+            "Nov 14, 2025"
+        );
+        assert_eq!(
+            dm_time_label(&ago(90 * 60), now, tz, HourClock::Twelve),
+            "10:30 AM"
+        );
     }
 }

@@ -334,11 +334,21 @@ impl State {
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
         let doc = richtext_edit::doc_from_edit(&n.text);
+        // As the Send button: without files it takes text.
+        if files.is_none() && doc.is_empty() {
+            return;
+        }
         n.sent = Some(doc.clone());
         let focused = n.text.focused;
         n.text = richtext_edit::empty_edit();
         n.text.focused = focused;
         self.command(Command::OpenDmAndSendDoc { users, doc });
+    }
+
+    /// The text in the New message composer, `None` while the pane is closed.
+    #[cfg(feature = "test-support")]
+    pub fn new_message_text(&self) -> Option<&str> {
+        self.new_msg.as_ref().map(|n| n.text.text.as_str())
     }
 
     /// The people chipped, for tests.
@@ -479,6 +489,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
 /// A picked person: name and a remove button.
 fn chip(s: &State, c: &Chip, t: &Theme) -> El {
     let id = c.id.clone();
+    // By id, so a change of the names setting shows at once.
+    let name = s.view.pill_names.user(&c.id).unwrap_or(&c.name);
     row()
         .key(format!("new-chip-{}", c.id))
         .h(CHIP_H)
@@ -491,14 +503,14 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
         .child(avatar::tile(
             s,
             c.avatar.as_ref(),
-            initial(&c.name),
+            initial(name),
             CHIP_AVATAR,
             CHIP_RADIUS,
             SECONDARY_FONT,
             (t.badge_text, t.badge_bg),
         ))
         .child(
-            text(c.name.clone())
+            text(name.to_string())
                 .font(TextStyle::new(BODY_FONT, 600.0))
                 .color(t.text_strong),
         )
@@ -507,8 +519,8 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                 row()
                     .key(format!("new-chip-remove-{}", c.id))
                     .role("button")
-                    .label(format!("Remove {}", c.name))
-                    .help(format!("Remove {}", c.name))
+                    .label(format!("Remove {name}"))
+                    .help(format!("Remove {name}"))
                     .size(z(16.0), z(16.0))
                     .radius(z(8.0))
                     .center()
@@ -592,9 +604,9 @@ fn person_row(s: &State, p: &PersonRow, selected: bool, t: &Theme) -> El {
             TextStyle::new(SIDEBAR_FONT, 700.0),
             t.text_strong,
         ));
-    if !p.real_name.is_empty() && p.real_name != p.name {
+    if !p.second_name.is_empty() {
         line = line.child(
-            text(p.real_name.clone())
+            text(p.second_name.clone())
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(t.text_tertiary)
                 .truncate(),

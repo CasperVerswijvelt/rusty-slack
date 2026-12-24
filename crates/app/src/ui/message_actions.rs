@@ -325,9 +325,12 @@ impl State {
             ts,
             m.thread_ts.as_deref(),
         );
-        tx.copy(link);
-        self.command(Command::ShowToast {
-            text: "Link copied".into(),
-        });
+        self.copy_confirmed(link, "Link copied", tx);
+    }
+
+    /// `text` on the clipboard, and a toast saying so.
+    pub(super) fn copy_confirmed(&mut self, text: String, toast: &str, tx: &mut Tx) {
+        tx.copy(text);
+        self.command(Command::ShowToast { text: toast.into() });
     }
 }

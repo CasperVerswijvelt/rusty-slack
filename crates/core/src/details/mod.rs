@@ -7,7 +7,6 @@ mod members;
 mod perms;
 mod rename;
 
-use crate::channels::person_name;
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::view::title;
@@ -42,10 +41,10 @@ pub enum DetailsTab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberRow {
     pub user: String,
-    /// Display name, else real name, else handle; the id until the person is known.
+    /// By the picked name form; the id until the person is known.
     pub name: String,
-    /// Empty when unknown or the same as `name`.
-    pub real_name: String,
+    /// The line under `name`: the other name, empty when there is none.
+    pub second_name: String,
     pub avatar: Option<MediaKey>,
     pub presence: Option<crate::Presence>,
     pub is_self: bool,
@@ -324,6 +323,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let row = channel_row(conv, &names);
         let is_dm = conv.kind != ConversationKind::Channel;
@@ -348,7 +348,10 @@ impl Model {
             .as_deref()
             .zip(f.created)
             .and_then(|(who, at)| {
-                let name = self.users.get(who).map(|u| person_name(u).to_string())?;
+                let name = self
+                    .users
+                    .get(who)
+                    .map(|u| names.form().of(u).to_string())?;
                 Some((name, date_label(at, tz)?))
             })
             .filter(|_| !is_dm);
@@ -358,9 +361,14 @@ impl Model {
             .filter(|_| conv.kind == ConversationKind::Im)
             .map(|id| {
                 let now = crate::saved::now_secs();
-                let p = crate::profile::build(id, self.users.get(id), now, tz, |n| {
-                    self.emoji.resolve(n)
-                });
+                let p = crate::profile::build(
+                    id,
+                    self.users.get(id),
+                    now,
+                    tz,
+                    self.display.clock,
+                    |n| self.emoji.resolve(n),
+                );
                 DmPeer {
                     user: id.to_string(),
                     avatar: p.avatar,

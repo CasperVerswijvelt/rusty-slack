@@ -58,6 +58,10 @@ pub struct Fake {
     pub boot_gate: Gate,
     /// When set, `user_info` waits for a permit.
     pub user_gate: Gate,
+    /// When set, `conversations_close` waits for a permit before Slack closes it.
+    pub close_gate: Gate,
+    /// `conversations_close` fails.
+    pub close_fails: Arc<AtomicBool>,
     /// Ids `user_info` was asked for.
     pub user_calls: Arc<Mutex<Vec<String>>>,
     pub posted: AtomicUsize,
@@ -225,6 +229,49 @@ impl SlackSource for Fake {
         self.call(format!("mark {channel} {ts}"));
         Ok(())
     }
+    async fn conversations_close(&self, channel: &str) -> slack_api::Result<()> {
+        self.call(format!("close {channel}"));
+        pass(&self.close_gate).await;
+        if self.close_fails.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack {
+                code: "internal_error".into(),
+            });
+        }
+        list_open(&self.boot, channel, false);
+        Ok(())
+    }
+    async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
+        self.call(format!("open {}", users.join(",")));
+        let id = if users.len() == 1 { "D1" } else { "G1" };
+        list_open(&self.boot, id, true);
+        Ok(id.into())
+    }
+    async fn resume_conversation(&self, channel: &str) -> slack_api::Result<()> {
+        self.call(format!("open {channel}"));
+        list_open(&self.boot, channel, true);
+        Ok(())
+    }
+    async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
+        self.call(format!("prefs {name} {value}"));
+        Ok(())
+    }
+    async fn prefs_set_many(
+        &self,
+        prefs: &serde_json::Map<String, serde_json::Value>,
+    ) -> slack_api::Result<()> {
+        self.call(format!("prefs {prefs:?}"));
+        Ok(())
+    }
+    async fn prefs_set_notification(
+        &self,
+        name: &str,
+        value: &str,
+        _: &slack_api::NotifyTarget,
+        _: bool,
+    ) -> slack_api::Result<()> {
+        self.call(format!("notify {name} {value}"));
+        Ok(())
+    }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
@@ -237,6 +284,21 @@ impl SlackSource for Fake {
             .unwrap()
             .push(team_id.to_string());
         self.realtime.lock().unwrap().take()
+    }
+}
+
+/// Marks DM or group DM `id` open or closed in boot, as Slack does.
+pub fn list_open(boot: &Mutex<UserBoot>, id: &str, open: bool) {
+    let mut b = boot.lock().unwrap();
+    b.is_open.retain(|o| o != id);
+    if open {
+        b.is_open.push(id.into());
+    }
+    let b = &mut *b;
+    for c in b.ims.iter_mut().chain(b.mpims.iter_mut()) {
+        if c.id == id {
+            c.is_open = Some(open);
+        }
     }
 }
 
@@ -378,6 +440,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         is_open: vec!["D1".into(), "G1".into()],
         muted: Default::default(),
         channel_sort: None,
+        sidebar_behavior: None,
         enterprise_id: None,
         notify_prefs: Default::default(),
         ims: vec![api_conv("D1", "", ApiKind::Im, Some("U1"))],
@@ -420,6 +483,8 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         replies_gone: Arc::default(),
         boot_gate: Arc::default(),
         user_gate: Arc::default(),
+        close_gate: Arc::default(),
+        close_fails: Arc::default(),
         user_calls: Arc::default(),
         posted: AtomicUsize::new(0),
         realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),

@@ -278,7 +278,13 @@ fn incremental_rows_match_full_rebuild() {
                 chrono_tz::Europe::Brussels
             };
             let v = m.view(tz);
-            let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
+            let names = Names::new(
+                &m.users,
+                &m.convs,
+                &m.emoji,
+                m.self_id.as_deref(),
+                Default::default(),
+            );
             let ctx = RowContext {
                 self_id: m.self_id.as_deref(),
                 read_cursor: m.divider_cursor.as_deref(),
@@ -591,7 +597,13 @@ fn cached_view_rows_match_full_rebuild() {
             }
             _ => {}
         }
-        let names = Names::new(&m.users, &m.convs, &m.emoji, m.self_id.as_deref());
+        let names = Names::new(
+            &m.users,
+            &m.convs,
+            &m.emoji,
+            m.self_id.as_deref(),
+            Default::default(),
+        );
         let ctx = RowContext {
             self_id: m.self_id.as_deref(),
             read_cursor: None,
@@ -665,6 +677,7 @@ fn row_key_changes_when_attachments_change() {
     // Entry rows (Later, Activity) compare the record.
     let mut entries = super::EntryRows::<String>::default();
     let key = super::RowKey {
+        display: 0,
         names: (0, 0),
         emoji: 0,
         self_id: None,

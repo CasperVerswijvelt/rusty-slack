@@ -146,7 +146,7 @@ async fn im_created_mpim_joined_im_close_parsed() {
 }
 
 #[tokio::test]
-async fn im_open_and_mpim_close_parsed() {
+async fn im_open_mpim_open_and_mpim_close_parsed() {
     let (_server, mut gateway, mut conn) = connected().await;
     // As Slack documents im_open.
     conn.send(json!({"type": "im_open", "user": "U024BE7LH", "channel": "D024BE91L"}))
@@ -165,6 +165,14 @@ async fn im_open_and_mpim_close_parsed() {
         Event::ImOpen {
             channel: "D2".into(),
             user: None
+        }
+    );
+    conn.send(json!({"type": "mpim_open", "channel": "G1"}))
+        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::MpimOpen {
+            channel: "G1".into()
         }
     );
     // Without a channel it is dropped.

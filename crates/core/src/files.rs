@@ -112,6 +112,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         file_items(&self.views.files.entries, &names, &self.convs, tz)
     }
@@ -139,7 +140,9 @@ pub(crate) fn file_items(
             let date_label = e
                 .created
                 .and_then(|t| tz.timestamp_opt(t, 0).single())
-                .map_or_else(String::new, |t| crate::search_state::stamp(&t));
+                .map_or_else(String::new, |t| {
+                    crate::search_state::stamp(&t, names.clock())
+                });
             FileItem {
                 id: e.file.id.clone(),
                 name: row.name,

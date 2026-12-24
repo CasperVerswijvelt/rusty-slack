@@ -1,6 +1,7 @@
 //! Channel browser rows (D14), channel names for the create modal (D18) and the people picker
 //! of a new message (D13). Pure; the commands live in `sync/channels.rs`.
 
+use crate::display::{NameForm, second_name};
 use crate::media::MediaKey;
 use slack_api::{ChannelInfo, Presence};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
@@ -52,10 +53,10 @@ pub struct CreateChannelState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonRow {
     pub id: String,
-    /// Display name, else real name, else handle.
+    /// By the picked [`NameForm`].
     pub name: String,
-    /// Empty when unknown.
-    pub real_name: String,
+    /// The line under `name` ([`second_name`]); empty when there is none.
+    pub second_name: String,
     /// What they do; empty when unknown.
     pub title: String,
     pub avatar: Option<MediaKey>,
@@ -216,19 +217,12 @@ pub(crate) fn browser_rows<'a>(
         .collect()
 }
 
-/// The shown name of `u`: display name, else real name, else handle.
-pub(crate) fn person_name(u: &UserRecord) -> &str {
-    [&u.display_name, &u.real_name, &u.name]
-        .into_iter()
-        .find(|s| !s.is_empty())
-        .map_or("", |s| s.as_str())
-}
-
-pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>) -> PersonRow {
+pub(crate) fn person_row(u: &UserRecord, presence: Option<Presence>, form: NameForm) -> PersonRow {
+    let name = form.of(u);
     PersonRow {
         id: u.id.clone(),
-        name: person_name(u).to_string(),
-        real_name: u.real_name.clone(),
+        name: name.to_string(),
+        second_name: second_name(u, name).to_string(),
         title: u.title.clone().unwrap_or_default(),
         avatar: u.avatar_url.clone().map(MediaKey),
         presence,
@@ -259,6 +253,7 @@ pub(crate) fn match_people<'a>(
     users: impl IntoIterator<Item = &'a UserRecord>,
     query: &str,
     me: Option<&str>,
+    form: NameForm,
 ) -> Vec<UserRecord> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -271,7 +266,7 @@ pub(crate) fn match_people<'a>(
     let mut hits: Vec<(u8, String, &UserRecord)> = users
         .into_iter()
         .filter(|u| !u.is_bot && !u.deleted && Some(u.id.as_str()) != me)
-        .filter_map(|u| Some((rank(u)?, person_name(u).to_lowercase(), u)))
+        .filter_map(|u| Some((rank(u)?, form.of(u).to_lowercase(), u)))
         .collect();
     hits.sort_by(|a, b| (a.0, &a.1, &a.2.id).cmp(&(b.0, &b.1, &b.2.id)));
     hits.into_iter()

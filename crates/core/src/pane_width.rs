@@ -1,0 +1,84 @@
+//! The widths the sidebar and the thread pane are drawn at: the saved ones, limited to what fits
+//! the window. All in view points, so the zoom is already in them.
+
+/// One side pane and its saved width.
+#[derive(Debug, Clone, Copy)]
+pub struct SidePane {
+    pub saved: Option<u32>,
+    pub default: f32,
+    pub min: f32,
+    pub max: f32,
+    /// What the message pane keeps beside it.
+    pub main_min: f32,
+}
+
+impl SidePane {
+    /// The saved width, no wider than `room` and never under the pane's minimum: with no room at
+    /// all the layout degrades (a thread covers the messages). Whole points, as panes keep them.
+    fn drawn(self, room: f32) -> f32 {
+        match self.saved {
+            Some(w) => (w as f32).min(room.floor()).clamp(self.min, self.max),
+            None => self.default.round(),
+        }
+    }
+}
+
+/// `[sidebar, thread]` in a window whose card (sidebar, messages and thread) is `card` wide, 0
+/// before the first layout. The sidebar comes first; the thread gets what it leaves.
+pub fn pane_widths(card: f32, sidebar: SidePane, sidebar_open: bool, thread: SidePane) -> [f32; 2] {
+    let card = if card > 0.0 { card } else { f32::INFINITY };
+    let s = sidebar.drawn(card - sidebar.main_min);
+    let beside = if sidebar_open { s } else { 0.0 };
+    [s, thread.drawn(card - beside - thread.main_min)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn widths(card: f32, sidebar: Option<u32>, open: bool, thread: Option<u32>) -> [f32; 2] {
+        let s = SidePane {
+            saved: sidebar,
+            default: 272.5,
+            min: 200.0,
+            max: 400.0,
+            main_min: 320.0,
+        };
+        let t = SidePane {
+            saved: thread,
+            default: 400.0,
+            min: 320.0,
+            max: 720.0,
+            main_min: 387.5,
+        };
+        pane_widths(card, s, open, t)
+    }
+
+    #[test]
+    fn a_saved_width_too_wide_is_limited_and_back_in_a_larger_window() {
+        let at = |card| widths(card, Some(380), true, Some(600));
+        assert_eq!(at(1500.0), [380.0, 600.0]);
+        // The thread gets what the sidebar and the messages leave, in whole points.
+        assert_eq!(at(1200.0), [380.0, 432.0]);
+        // No room: both stay at their minimum.
+        assert_eq!(at(500.0), [200.0, 320.0]);
+        assert_eq!(at(1500.0), [380.0, 600.0]);
+        // Before the first layout nothing is known to limit.
+        assert_eq!(at(0.0), [380.0, 600.0]);
+    }
+
+    #[test]
+    fn a_closed_sidebar_leaves_its_room_to_the_thread() {
+        assert_eq!(widths(1000.0, Some(380), false, Some(600))[1], 600.0);
+    }
+
+    #[test]
+    fn nothing_saved_is_the_default_whatever_the_room() {
+        assert_eq!(widths(500.0, None, true, None), [273.0, 400.0]);
+    }
+
+    #[test]
+    fn a_saved_width_outside_the_range_is_clamped() {
+        assert_eq!(widths(2000.0, Some(1), true, Some(9000)), [200.0, 720.0]);
+    }
+}

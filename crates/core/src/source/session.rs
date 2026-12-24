@@ -222,11 +222,17 @@ impl SlackSource for SessionClient {
     async fn leave(&self, channel: &str) -> Result<()> {
         self.client().leave(channel).await
     }
+    async fn conversations_close(&self, channel: &str) -> Result<()> {
+        self.client().conversations_close(channel).await
+    }
     async fn create_channel(&self, name: &str, private: bool) -> Result<ChannelInfo> {
         self.client().create_channel(name, private).await
     }
     async fn open_conversation(&self, users: &[String]) -> Result<String> {
         self.client().open_conversation(users).await
+    }
+    async fn resume_conversation(&self, channel: &str) -> Result<()> {
+        self.client().resume_conversation(channel).await
     }
     async fn get_upload_url(&self, filename: &str, length: u64) -> Result<UploadSlot> {
         self.client().get_upload_url(filename, length).await

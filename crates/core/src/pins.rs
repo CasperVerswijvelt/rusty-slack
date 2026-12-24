@@ -218,13 +218,15 @@ mod tests {
             member_count: 0,
             muted: false,
             presence: None,
-            collapsed_hidden: false,
+            out_of_sight: false,
             starred: false,
             a11y_label: String::new(),
             status: None,
             general: false,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             last_message: String::new(),
+            aliases: Vec::new(),
         };
         let view = ViewState {
             sections: vec![SidebarSection {
@@ -237,6 +239,8 @@ mod tests {
                 id: "s".into(),
                 kind: SectionKind::Custom,
                 collapsed: false,
+                show: None,
+                effective_show: Default::default(),
                 can_rename: true,
                 can_delete: true,
             }],

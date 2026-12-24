@@ -41,6 +41,8 @@ pub struct UserBoot {
     /// The `channel_sort` pref (`default`, `recent`, ...) from either prefs object; `None`
     /// when absent.
     pub channel_sort: Option<String>,
+    /// The `sidebar_behavior` pref, the same way. Values unprobed.
+    pub sidebar_behavior: Option<String>,
     /// The Enterprise Grid org id (`E...`) on Grid, from the team, `self` or the top level.
     pub enterprise_id: Option<String>,
     /// The notification prefs ([`super::NOTIFY_PREFS`]) as Slack sent them, `self`'s winning over the
@@ -147,6 +149,12 @@ impl From<RawUserBoot> for UserBoot {
         .into_iter()
         .flatten()
         .find(|id| !id.is_empty());
+        let pref = |name: &str| {
+            [&raw.prefs, &raw.self_user.prefs]
+                .into_iter()
+                .find_map(|p| p.get(name)?.as_str().map(str::to_owned))
+        };
+        let (channel_sort, sidebar_behavior) = (pref("channel_sort"), pref("sidebar_behavior"));
         Self {
             self_user: raw.self_user.user,
             team: raw.team.team,
@@ -155,9 +163,8 @@ impl From<RawUserBoot> for UserBoot {
             mpims,
             is_open: raw.is_open,
             muted: prefs::muted_from_prefs([&raw.prefs, &raw.self_user.prefs]),
-            channel_sort: [&raw.prefs, &raw.self_user.prefs]
-                .into_iter()
-                .find_map(|p| p.get("channel_sort")?.as_str().map(str::to_owned)),
+            channel_sort,
+            sidebar_behavior,
             enterprise_id,
             notify_prefs: prefs::notify_prefs([&raw.prefs, &raw.self_user.prefs]),
         }

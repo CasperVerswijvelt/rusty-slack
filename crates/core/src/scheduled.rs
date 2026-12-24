@@ -188,6 +188,7 @@ impl Model {
             &self.convs,
             &self.emoji,
             self.self_id.as_deref(),
+            self.display,
         );
         let me = self.self_id.as_deref();
         let author = me.and_then(|m| names.user(m)).unwrap_or_default();
@@ -225,7 +226,10 @@ impl Model {
                     spans: parse_mrkdwn(&i.text, &names),
                     edit_doc: crate::compose::edit_doc_of(&i.blocks, &i.text),
                     when_label: crate::schedule::sentence(crate::schedule::when_label(
-                        now, i.post_at, tz,
+                        now,
+                        i.post_at,
+                        tz,
+                        names.clock(),
                     )),
                     editable: self.scheduled.known.contains(&i.id),
                 }

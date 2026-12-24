@@ -4,8 +4,9 @@
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, List, SyncError, conv_record, dialogs, fetch_history_or_limit, fetch_thread,
-    refresh_activity_badge, spelled, sync_fresh, sync_or_limit, thread_fetch_failed, toggle,
+    Ctx, List, SyncError, closed_elsewhere, conv_record, counts_arrived, dialogs,
+    fetch_history_or_limit, fetch_thread, opened_elsewhere, refresh_activity_badge, spelled,
+    sync_fresh, sync_or_limit, thread_fetch_failed, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -194,6 +195,9 @@ async fn catch_up_once<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Option<Du
     if let Err(e) = ctx.store.lock().unwrap().put_conversations(&changed) {
         return limit_or_fail(ctx, e.into());
     }
+    if counts_arrived(ctx, &counts) {
+        tokio::spawn(sync_fresh(ctx.clone()));
+    }
     ctx.publish();
     let (selected, thread) = {
         let m = ctx.model.lock().unwrap();
@@ -334,25 +338,22 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::PrefChange { name, value } => on_pref(ctx, &name, &value),
         // Sync lists the new conversation and its people, as for an unknown one.
         Event::ImCreated { channel, .. } | Event::MpimJoined { channel } => {
-            let shown = ctx.model.lock().unwrap().hidden.remove(&channel);
+            let shown = opened_elsewhere(ctx, &channel);
             tokio::spawn(sync_fresh(ctx.clone()));
             Ok(shown)
         }
-        Event::ImOpen { channel, .. } => {
-            let (shown, known) = {
-                let mut m = ctx.model.lock().unwrap();
-                let known = m.convs.iter().any(|c| c.id == channel);
-                (m.hidden.remove(&channel), known)
-            };
+        Event::ImOpen { channel, .. } | Event::MpimOpen { channel } => {
+            let shown = opened_elsewhere(ctx, &channel);
+            let m = ctx.model.lock().unwrap();
+            let known = m.convs.iter().any(|c| c.id == channel);
+            drop(m);
             if !known {
                 tokio::spawn(sync_fresh(ctx.clone()));
             }
             Ok(shown)
         }
         Event::ImClose { channel } | Event::MpimClose { channel } => {
-            let mut m = ctx.model.lock().unwrap();
-            m.hidden_gen += 1;
-            Ok(m.hidden.insert(channel))
+            Ok(closed_elsewhere(ctx, &channel))
         }
         Event::UserChange(user)
         | Event::UserStatusChanged(user)

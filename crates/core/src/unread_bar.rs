@@ -2,6 +2,7 @@
 //! counts, its text, when it shows and where a click goes.
 
 use crate::day_chip::{day_chip_label, day_in};
+use crate::display::HourClock;
 use crate::model::Model;
 use crate::read_state::ts_before;
 use crate::source::SlackSource;
@@ -56,7 +57,7 @@ pub enum BarSight {
 
 impl UnreadBar {
     /// "3 new messages since 09:41", "50+ new messages since 09:41 yesterday".
-    pub fn text(&self, today: NaiveDate, tz: chrono_tz::Tz) -> String {
+    pub fn text(&self, today: NaiveDate, tz: chrono_tz::Tz, clock: HourClock) -> String {
         let plus = if self.more { "+" } else { "" };
         let noun = if self.count == 1 && !self.more {
             "message"
@@ -65,7 +66,7 @@ impl UnreadBar {
         };
         let secs = ts_num(&self.since).0;
         let day = day_in(DateTime::from_timestamp(secs, 0).unwrap_or_default(), tz);
-        let clock = clock_label(&self.since, tz);
+        let clock = clock_label(&self.since, tz, clock);
         let since = if day == today {
             clock
         } else if today.pred_opt() == Some(day) {
@@ -445,17 +446,24 @@ mod tests {
         let tz = chrono_tz::Tz::UTC;
         let day = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
         let mut got = bar(&[rec(AT, "U1")], AT - 60, false).unwrap();
-        assert_eq!(got.text(day(18), tz), "1 new message since 09:41");
+        assert_eq!(
+            got.text(day(18), tz, HourClock::TwentyFour),
+            "1 new message since 09:41"
+        );
         got.count = 3;
         assert_eq!(
-            got.text(day(19), tz),
+            got.text(day(19), tz, HourClock::TwentyFour),
             "3 new messages since 09:41 yesterday"
         );
         got.count = 50;
         got.more = true;
         assert_eq!(
-            got.text(day(21), tz),
+            got.text(day(21), tz, HourClock::TwentyFour),
             "50+ new messages since 09:41 on Friday, 18 December"
+        );
+        assert_eq!(
+            got.text(day(18), tz, HourClock::Twelve),
+            "50+ new messages since 9:41 AM"
         );
     }
 

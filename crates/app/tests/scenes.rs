@@ -6,6 +6,7 @@
 use messaging::*;
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
+use settings::*;
 use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
@@ -32,6 +33,8 @@ mod pins;
 mod profile;
 #[path = "scenes/schedule.rs"]
 mod schedule;
+#[path = "scenes/settings.rs"]
+mod settings;
 #[path = "scenes/shell.rs"]
 mod shell;
 #[path = "scenes/slash.rs"]
@@ -98,6 +101,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("zoom-125", zoom_125),
     ("prefs", |rt| cmd(rt, ',')),
     ("prefs-custom", prefs_custom),
+    ("prefs-messages", prefs_messages),
+    ("prefs-messages-small", prefs_messages_small),
+    ("prefs-sidebar", prefs_sidebar),
+    ("settings-12h-full", twelve_hour_full_names),
+    ("settings-folded", pictures_folded),
     ("theme-aubergine", |rt| theme(rt, "aubergine")),
     ("theme-clementine", |rt| theme(rt, "clementine")),
     ("theme-banana", |rt| theme(rt, "banana")),
@@ -112,7 +120,17 @@ const SCENES: &[(&str, Scene)] = &[
     ("toast-undo", toast_undo),
     ("sidebar-sections", sidebar_sections),
     ("sidebar-collapsed", sidebar_collapsed),
+    ("sidebar-manage-menu", sidebar_manage_menu),
+    ("sidebar-unreads", sidebar_unreads),
+    ("sidebar-mentions", sidebar_mentions),
+    ("sidebar-section-filter", sidebar_section_filter),
+    ("sidebar-narrow", sidebar_narrow),
     ("sidebar-row-menu", sidebar_row_menu),
+    (
+        "sidebar-row-menu-notifications",
+        sidebar_row_menu_notifications,
+    ),
+    ("sidebar-row-menu-dm", sidebar_row_menu_dm),
     ("sidebar-header-menu", sidebar_header_menu),
     ("create-section-modal", create_section_modal),
     ("view-unreads", view_unreads),
@@ -242,6 +260,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "zoom-125",
     "prefs",
     "prefs-custom",
+    "prefs-messages",
+    "prefs-messages-small",
+    "prefs-sidebar",
+    "settings-12h-full",
+    "settings-folded",
     "theme-aubergine",
     "theme-clementine",
     "theme-banana",
@@ -256,7 +279,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "link_dialog",
     "sidebar-sections",
     "sidebar-collapsed",
+    "sidebar-manage-menu",
+    "sidebar-unreads",
+    "sidebar-mentions",
+    "sidebar-section-filter",
+    "sidebar-narrow",
     "sidebar-row-menu",
+    "sidebar-row-menu-notifications",
+    "sidebar-row-menu-dm",
     "sidebar-header-menu",
     "create-section-modal",
     "view-unreads",

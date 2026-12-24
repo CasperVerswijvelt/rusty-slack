@@ -83,6 +83,17 @@ impl Client {
         }
     }
 
+    /// `conversations.close` of a DM or group DM. One already closed is not an error.
+    pub async fn conversations_close(&self, channel: &str) -> Result<()> {
+        match self
+            .call_ok("conversations.close", &[("channel", channel)])
+            .await
+        {
+            Err(Error::Slack { code }) if code == "already_closed" => Ok(()),
+            other => other,
+        }
+    }
+
     /// `conversations.create`. Errors such as `name_taken` come back as [`Error::Slack`].
     pub async fn create_channel(&self, name: &str, private: bool) -> Result<ChannelInfo> {
         let private = if private { "true" } else { "false" };
@@ -112,6 +123,12 @@ impl Client {
             )
             .await?;
         Ok(opened.channel.id)
+    }
+
+    /// `conversations.open` of the closed DM or group DM `channel`, by its id.
+    pub async fn resume_conversation(&self, channel: &str) -> Result<()> {
+        self.call_ok("conversations.open", &[("channel", channel)])
+            .await
     }
 
     /// One page of `files.list` (1-based).

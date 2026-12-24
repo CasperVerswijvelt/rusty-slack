@@ -284,7 +284,7 @@ fn search_row(key: &str, lead: MenuLead, prefix: &str, query: &str, action: Menu
 
 fn conv_row(item: JumpItem, hits: Vec<usize>) -> MenuRow {
     let tail = match item.kind {
-        JumpKind::Dm => item.real_name.clone(),
+        JumpKind::Dm => item.second_name.clone(),
         JumpKind::GroupDm => item.last_message.clone(),
         _ => String::new(),
     };
@@ -329,6 +329,7 @@ fn hint_row(h: SearchHint, value: &str, items: &[JumpItem]) -> MenuRow {
     let found = kind.and_then(|k| {
         items.iter().find(|i| {
             i.label == label
+                && (h.id.is_empty() || i.id == h.id)
                 && match k {
                     JumpKind::Dm => i.kind == JumpKind::Dm,
                     _ => matches!(i.kind, JumpKind::Channel | JumpKind::PrivateChannel),
@@ -345,10 +346,10 @@ fn hint_row(h: SearchHint, value: &str, items: &[JumpItem]) -> MenuRow {
     };
     let (lead, tail) = match found {
         Some(i) => {
-            let real = if i.real_name == i.label {
+            let real = if i.second_name == i.label {
                 String::new()
             } else {
-                i.real_name.clone()
+                i.second_name.clone()
             };
             (MenuLead::Conversation(i.clone()), real)
         }
@@ -364,7 +365,7 @@ fn hint_row(h: SearchHint, value: &str, items: &[JumpItem]) -> MenuRow {
         }
     };
     MenuRow {
-        key: format!("hint-{}", h.label),
+        key: format!("hint-{}{}", h.label, h.id),
         lead,
         pre,
         label,
@@ -401,15 +402,17 @@ mod tests {
             tile: String::new(),
             unread: false,
             presence: None,
-            real_name: String::new(),
+            second_name: String::new(),
+            search_name: String::new(),
             members: 0,
             last_message: String::new(),
+            aliases: Vec::new(),
         }
     }
 
     fn person(id: &str, label: &str, real: &str) -> JumpItem {
         JumpItem {
-            real_name: real.into(),
+            second_name: real.into(),
             ..item(id, label, JumpKind::Dm)
         }
     }

@@ -45,12 +45,30 @@ fn highlights_map_onto_spans_by_shown_text() {
 #[test]
 fn stamp_is_short_with_ordinal_day() {
     let t = |d: u32, h: u32| chrono::Utc.with_ymd_and_hms(2026, 12, d, h, 28, 0).unwrap();
-    assert_eq!(stamp(&t(14, 16)), "Dec 14th at 16:28");
-    assert_eq!(stamp(&t(1, 0)), "Dec 1st at 00:28");
-    assert_eq!(stamp(&t(2, 12)), "Dec 2nd at 12:28");
-    assert_eq!(stamp(&t(3, 9)), "Dec 3rd at 09:28");
-    assert_eq!(stamp(&t(11, 9)), "Dec 11th at 09:28");
-    assert_eq!(stamp(&t(22, 9)), "Dec 22nd at 09:28");
+    assert_eq!(
+        stamp(&t(14, 16), crate::display::HourClock::TwentyFour),
+        "Dec 14th at 16:28"
+    );
+    assert_eq!(
+        stamp(&t(1, 0), crate::display::HourClock::TwentyFour),
+        "Dec 1st at 00:28"
+    );
+    assert_eq!(
+        stamp(&t(2, 12), crate::display::HourClock::TwentyFour),
+        "Dec 2nd at 12:28"
+    );
+    assert_eq!(
+        stamp(&t(3, 9), crate::display::HourClock::TwentyFour),
+        "Dec 3rd at 09:28"
+    );
+    assert_eq!(
+        stamp(&t(11, 9), crate::display::HourClock::TwentyFour),
+        "Dec 11th at 09:28"
+    );
+    assert_eq!(
+        stamp(&t(22, 9), crate::display::HourClock::TwentyFour),
+        "Dec 22nd at 09:28"
+    );
 }
 
 #[test]

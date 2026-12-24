@@ -84,8 +84,7 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
     let pane = &s.view_state().notify_pane;
     page(22.0)
         .child(note(
-            "These settings are saved to Slack, for the active workspace only. \
-             Other settings are saved on this computer.",
+            "These settings are saved to Slack, for the active workspace only.",
             t,
         ))
         .child(level_section(pane.global, t))
@@ -94,11 +93,11 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
         .child(sound_section(pane.mute_sounds, p.show_schedule, t))
 }
 
-fn section(title: &str, t: &Theme) -> El {
+pub(super) fn section(title: &str, t: &Theme) -> El {
     col().w_full().gap(8.0).child(heading(t, title))
 }
 
-fn note(label: &str, t: &Theme) -> El {
+pub(super) fn note(label: &str, t: &Theme) -> El {
     text(label.to_string())
         .font(TextStyle::new(FONT - 1.0, 400.0))
         .color(t.text_tertiary)

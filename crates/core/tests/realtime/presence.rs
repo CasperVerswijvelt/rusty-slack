@@ -489,14 +489,7 @@ async fn im_close_hides_dm_until_new_message() {
 
 /// Marks DM or group DM `id` closed in boot, as Slack does after `im_close`.
 fn close(boot: &Mutex<UserBoot>, id: &str) {
-    let mut b = boot.lock().unwrap();
-    b.is_open.retain(|o| o != id);
-    let b = &mut *b;
-    for c in b.ims.iter_mut().chain(b.mpims.iter_mut()) {
-        if c.id == id {
-            c.is_open = Some(false);
-        }
-    }
+    list_open(boot, id, false);
 }
 
 /// Closed in another client, opened again there: the next sync lists it open and shows it.

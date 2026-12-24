@@ -54,7 +54,7 @@ fn second_demo_workspace_has_own_team_and_data() {
 
 #[test]
 fn demo_workspaces_returns_main_then_second() {
-    let cores = Core::demo_workspaces(false, chrono_tz::UTC, None, || {});
+    let cores = Core::demo_workspaces(false, chrono_tz::UTC, None, Default::default(), || {});
     let teams: Vec<String> = cores.iter().map(|c| c.view().team_id.clone()).collect();
     assert_eq!(teams, ["TDEMO", "TDEMO2"]);
     assert_eq!(cores[0].view().channel_title, "#firehose");
@@ -72,6 +72,7 @@ fn demo_start_is_complete_and_selects_firehose() {
         },
         chrono_tz::Europe::Brussels,
         None,
+        Default::default(),
         move || {
             let _ = tx.lock().unwrap().send(());
         },

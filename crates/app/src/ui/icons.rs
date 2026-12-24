@@ -61,6 +61,11 @@ line_icon!(
     "rs-home",
     r#"<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>"#
 );
+line_icon!(
+    FILTER,
+    "rs-filter",
+    r#"<path d="M4 7h16M7 12h10M10 17h4"/>"#
+);
 line_icon!(DMS, "rs-dms", r#"<path d="M4 4h16v12H9l-5 4z"/>"#);
 line_icon!(
     FILES,

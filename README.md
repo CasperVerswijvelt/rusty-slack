@@ -33,6 +33,10 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted. When the first unread message is above what you see, a bar says how many are new and since when, goes there on a click and marks the conversation as read.
 
+### Sidebar
+
+Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only or mentions only, and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
+
 ### Search
 
 Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context.
@@ -65,7 +69,7 @@ Sign in to Slack in a separate window and stay signed in to several workspaces a
 
 ### Keyboard and appearance
 
-The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. Preferences (Cmd+, or the workspace menu, the tray menu and, on macOS, Settings in the app menu) has light, dark or follow the system, color presets and a custom sidebar color (in dark too), zoom, notifications and the tray icon. There are VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home and More are Ctrl+1 and Ctrl+0 on macOS, and Alt+1 and Alt+0 on Windows and Linux.
+The main actions have shortcuts, a focused message takes single keys (E to edit, R to react, T for its thread), and F6 moves between sections. Preferences (Cmd+, or the workspace menu, the tray menu and, on macOS, Settings in the app menu) has light, dark or follow the system, color presets and a custom sidebar color (in dark too), zoom, notifications and the tray icon. It also sets full or display names, a 12 or 24-hour clock, whether Enter sends or starts a new line, whether pictures and previews show or start folded, and how channels are sorted. The sidebar and thread widths you drag are remembered, as far as the window has room. There are VoiceOver labels on macOS. On Windows and Linux, use Ctrl where this page says Cmd. Home and More are Ctrl+1 and Ctrl+0 on macOS, and Alt+1 and Alt+0 on Windows and Linux.
 
 ## What is missing
 

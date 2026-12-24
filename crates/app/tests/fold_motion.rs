@@ -9,7 +9,10 @@ use rusty_slack::ui::{self, State};
 use slack_core::{FileRow, ImagePreview, MediaKey};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::{demo_runtime, demo_state, focused_key, info, press, settle, step, type_text, wait};
+use support::{
+    demo_runtime, demo_runtime_keys, demo_state, focused_key, info, press, settle, step, type_text,
+    wait,
+};
 
 const LIST: &str = "message-list";
 
@@ -439,5 +442,49 @@ fn collapse_in_a_thread_keeps_the_channels_place_and_eases() {
         );
         let mid = |r: &&[f32; 2]| (r[1] - h0).abs() > 1.0 && (r[1] - h1).abs() > 1.0;
         assert!(f.iter().filter(mid).count() >= 4, "{command} eases: {f:?}");
+    }
+}
+
+/// The pictures setting turned off and on behind Preferences, with the list scrolled up: as with
+/// `/collapse`, the message under a picture that starts above the list stays while it eases.
+#[test]
+fn the_pictures_setting_keeps_the_place_and_eases_like_collapse() {
+    let mut rt = demo_runtime_keys();
+    let (picture, _, below, _) = upload(&mut rt, 900.0);
+    // Real pointer events: `Runtime::click` moves this list on its own.
+    let tap = |rt: &mut Runtime<State>, k: &str| {
+        let r = rect(rt, k);
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    };
+    for (folded, y) in [(true, 150.0), (false, 40.0)] {
+        place(&mut rt, &below, y);
+        let (y0, h0) = (rect(&rt, &below)[1], rect(&rt, &picture)[3]);
+        press(&mut rt, Key::Command(','), Mods::CMD);
+        settle(&mut rt);
+        if folded {
+            tap(&mut rt, "prefs-nav-messages");
+            settle(&mut rt);
+        }
+        tap(&mut rt, "prefs-show-media");
+        let at = |rt: &Runtime<State>| [rect(rt, &below)[1], rect(rt, &picture)[3]];
+        let mut f = vec![at(&rt)];
+        for _ in 0..40 {
+            step(&mut rt, 1.0 / 60.0);
+            f.push(at(&rt));
+        }
+        let h1 = f[f.len() - 1][1];
+        assert!((h1 - h0).abs() > 50.0, "{folded}: {h0} to {h1}");
+        assert!(
+            f.iter().all(|r| (r[0] - y0).abs() < 1.0),
+            "{folded}: the message stays at {y0}: {f:?}"
+        );
+        let mid = |r: &&[f32; 2]| (r[1] - h0).abs() > 1.0 && (r[1] - h1).abs() > 1.0;
+        assert!(f.iter().filter(mid).count() >= 4, "{folded} eases: {f:?}");
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
     }
 }

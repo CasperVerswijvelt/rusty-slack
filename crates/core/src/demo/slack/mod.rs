@@ -174,6 +174,9 @@ impl SlackSource for DemoSource {
     async fn leave(&self, channel: &str) -> slack_api::Result<()> {
         self.channels.leave(&self.store.lock().unwrap(), channel)
     }
+    async fn conversations_close(&self, channel: &str) -> slack_api::Result<()> {
+        self.channels.close(&self.store.lock().unwrap(), channel)
+    }
     async fn create_channel(
         &self,
         name: &str,
@@ -184,6 +187,10 @@ impl SlackSource for DemoSource {
     }
     async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
         self.channels.open(&self.store.lock().unwrap(), users)
+    }
+    async fn resume_conversation(&self, channel: &str) -> slack_api::Result<()> {
+        self.channels.resume(channel);
+        Ok(())
     }
     /// Kept in the demo's own user record, so a refetch of you shows it too.
     async fn users_profile_set_status(

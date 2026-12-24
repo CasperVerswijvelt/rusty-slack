@@ -33,7 +33,15 @@ fn a_recording_sent_without_a_session_reports_failed() {
         let _ = tx.lock().unwrap().send(());
     };
     let (data, team) = (dir.clone(), "T1".to_string());
-    let waits = Core::launch_team(data, team, sessions(), chrono_tz::UTC, None, wake);
+    let waits = Core::launch_team(
+        data,
+        team,
+        sessions(),
+        chrono_tz::UTC,
+        None,
+        Default::default(),
+        wake,
+    );
     wait_for(&waits, &rx, |v| v.status == Status::NoSession);
     send(&waits, "one");
     wait_for(&waits, &rx, |v| v.recordings_sent.len() == 1);

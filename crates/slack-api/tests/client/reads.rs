@@ -173,6 +173,7 @@ async fn user_boot_parses_real_shape() {
     assert_eq!(boot.mpims[0].kind, ConversationKind::Mpim);
     assert_eq!(boot.mpims[0].members, ["U0ME", "U0PEER1", "U0PEER2"]);
     assert_eq!(boot.channel_sort.as_deref(), Some("recent"));
+    assert_eq!(boot.sidebar_behavior.as_deref(), Some("hide_read_channels"));
 }
 
 #[tokio::test]

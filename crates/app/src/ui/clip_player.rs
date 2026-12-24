@@ -344,9 +344,10 @@ impl State {
         }
     }
 
-    /// A playing video that `/collapse` just folded away with its conversation's pictures pauses.
+    /// A playing video that `/collapse` or the setting just folded away pauses.
     pub(super) fn pause_collapsed_clip(&mut self) {
-        let Some(p) = self.clips.playing.as_ref() else {
+        let playing = self.clips.playing.as_ref();
+        let Some(p) = playing.filter(|p| p.at.team == self.view.team_id) else {
             return;
         };
         let Some(key) = p.at.source.message() else {

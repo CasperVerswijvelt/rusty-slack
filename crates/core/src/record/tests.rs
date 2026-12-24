@@ -634,7 +634,7 @@ fn the_launch_message_waits_and_counts_what_is_signed_in() {
 fn a_message_names_the_thread_and_among_several_the_workspace() {
     use crate::Status::{NoSession, Ready};
     let design = crate::demo::conv("C1", "design", slack_store::ConversationKind::Channel);
-    let names = crate::PillNames::build(&Default::default(), &[design]);
+    let names = crate::PillNames::build(&Default::default(), &[design], Default::default());
     let mut here = view_of("T1", Ready);
     here.pill_names = std::sync::Arc::new(names);
     let (other, out) = (view_of("T2", Ready), view_of("T3", NoSession));

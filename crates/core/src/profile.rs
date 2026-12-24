@@ -16,7 +16,7 @@ pub struct ProfileView {
     pub title: Option<String>,
     /// The 192 px picture, else the 72 px one.
     pub avatar: Option<MediaKey>,
-    /// "10:42 local time", on the 24 hour clock the message rows use, in the user's zone;
+    /// "10:42 local time", on the clock the message rows use, in the user's zone;
     /// empty while the zone is unknown.
     pub local_time_label: String,
     /// Emoji, text and "Until 15:30" (empty when it has no end); none when unset or ended.
@@ -34,6 +34,7 @@ pub(crate) fn build(
     u: Option<&UserRecord>,
     now: i64,
     fallback: chrono_tz::Tz,
+    clock: crate::display::HourClock,
     custom: impl Fn(&str) -> Option<crate::custom_emoji::CustomTarget>,
 ) -> ProfileView {
     let mut view = ProfileView {
@@ -65,9 +66,9 @@ pub(crate) fn build(
         .or_else(|| u.avatar_url.clone())
         .map(MediaKey);
     if u.tz.is_some() || u.tz_offset.is_some() {
-        view.local_time_label = format!("{} local time", local_clock(u, now));
+        view.local_time_label = format!("{} local time", local_clock(u, now, clock));
     }
-    view.status = self_status(u, now, fallback, &custom).map(|s| {
+    view.status = self_status(u, now, fallback, clock, &custom).map(|s| {
         // Slack gives a text without an emoji the speech balloon.
         let emoji = s
             .emoji

@@ -75,9 +75,10 @@ async fn search<S: SlackSource + 'static>(
             .map(user_record)
             .filter(|u| !u.deleted)
             .collect();
+        let form = ctx.model.lock().unwrap().display.names;
         result.people = records
             .iter()
-            .map(|u| AcPerson::from_record(u, false))
+            .map(|u| AcPerson::from_record(u, false, form))
             .collect();
         // Known from now on; a cache that cannot be written only loses them.
         let _ = ctx.update_listed_users(records);

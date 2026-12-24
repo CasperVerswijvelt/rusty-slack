@@ -105,7 +105,11 @@ impl DemoNotify {
             NotifyTarget::Global => &mut all["global"],
             NotifyTarget::Channel(id) => &mut all["channels"][id.as_str()],
         };
-        slot[name] = value.into();
+        // Slack keeps `muted` as a boolean, and reading the prefs again drops a string.
+        slot[name] = match name {
+            "muted" => Value::Bool(value == "true"),
+            _ => value.into(),
+        };
         prefs.insert(ALL.into(), all.to_string().into());
     }
 

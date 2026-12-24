@@ -431,6 +431,60 @@ pub fn sidebar_sections(rt: &mut Runtime<State>) {
     sections_ready(rt);
 }
 
+/// The Manage menu with its Filter submenu open.
+pub fn sidebar_manage_menu(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    rt.click("sidebar-manage");
+    rt.frame(1.0 / 60.0);
+    hover_key(rt, "manage-filter");
+}
+
+/// The whole sidebar filtered from the Manage menu.
+fn filtered(rt: &mut Runtime<State>, item: &str, show: slack_core::Show) {
+    sidebar_manage_menu(rt);
+    rt.click(item);
+    wait(rt, "the filter", |s| s.view_state().show == show);
+    rt.pointer_move(700.0, 400.0);
+}
+
+pub fn sidebar_unreads(rt: &mut Runtime<State>) {
+    filtered(rt, "manage-filter-unreads", slack_core::Show::Unreads);
+}
+
+/// Mentions only: some sections keep just their header.
+pub fn sidebar_mentions(rt: &mut Runtime<State>) {
+    filtered(rt, "manage-filter-mentions", slack_core::Show::Mentions);
+}
+
+/// The Filter submenu of the Channels header, which shows its own filter.
+pub fn sidebar_section_filter(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    let open = |rt: &mut Runtime<State>| {
+        right_click(rt, "section-header-LDEMOCHAN");
+        hover_key(rt, "section-menu-filter");
+    };
+    open(rt);
+    rt.click("section-menu-filter-unreads");
+    wait(rt, "the filter", |s| {
+        let mut sections = s.view_state().sections.iter();
+        sections.any(|x| x.show == Some(slack_core::Show::Unreads))
+    });
+    open(rt);
+}
+
+/// The narrowest sidebar with a long workspace name.
+pub fn sidebar_narrow(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    let (x, y) = center(rt, "sidebar-grip");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x - 2000.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x - 2000.0, y);
+    rt.state
+        .edit_view(|v| v.workspace_name = "Northwind Research and Development".into());
+}
+
 /// Projects collapsed: its read row hides, the unread ones stay.
 pub fn sidebar_collapsed(rt: &mut Runtime<State>) {
     sections_ready(rt);
@@ -459,6 +513,20 @@ pub fn sidebar_row_menu(rt: &mut Runtime<State>) {
     sections_ready(rt);
     right_click(rt, "CDEMOANN");
     hover_key(rt, "row-menu-move");
+}
+
+/// The row menu of a channel, its Notifications submenu open.
+pub fn sidebar_row_menu_notifications(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "CDEMOANN");
+    hover_key(rt, "row-menu-notifications");
+}
+
+/// The row menu of a DM low in the sidebar, its Copy submenu open.
+pub fn sidebar_row_menu_dm(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    right_click(rt, "DDEMO2");
+    hover_key(rt, "row-menu-copy");
 }
 
 /// The header menu of Channels, its Sort submenu open.

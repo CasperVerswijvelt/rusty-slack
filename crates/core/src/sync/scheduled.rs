@@ -229,7 +229,7 @@ async fn schedule<S: SlackSource + 'static>(
             return ctx.write_failed(e, Some(why));
         }
     };
-    let when = when_label(now_secs(), item.post_at, ctx.tz());
+    let when = when_label(now_secs(), item.post_at, ctx.tz(), ctx.clock());
     remember(&ctx, &channel, &item.id, thread_ts.as_deref());
     {
         let mut m = ctx.model.lock().unwrap();
@@ -451,7 +451,7 @@ async fn replace<S: SlackSource + 'static>(
             "Saved, but the earlier version is still scheduled. Delete it to avoid sending both.";
         ("Scheduled message updated".to_string(), kept)
     } else {
-        let when = sentence(when_label(now_secs(), new.post_at, ctx.tz()));
+        let when = sentence(when_label(now_secs(), new.post_at, ctx.tz(), ctx.clock()));
         let kept = "Rescheduled, but the earlier scheduled message is still there.";
         (format!("Message rescheduled for {when}"), kept)
     };

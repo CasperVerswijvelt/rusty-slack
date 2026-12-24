@@ -6,9 +6,14 @@ use super::{
     State, form_modal,
     menu::{Anchor, Item, Menu},
     modal,
+    notify_menu::bell_items,
+    sidebar::{MANAGE_KEY, MANAGE_MENU},
 };
 use rune::Tx;
-use slack_core::{ChannelKind, Command, SectionKind, Sort};
+use rune_kit::Placement;
+use slack_core::{
+    BellChoice, ChannelKind, ChannelRow, Command, SectionKind, Show, Sort, channel_url,
+};
 use std::sync::Arc;
 
 /// "Leave channel" (danger), shared by the row menu and the header menu. `None` for a DM, which
@@ -39,7 +44,62 @@ pub(super) fn leave_item(
     })
 }
 
+/// The "Copy" submenu of a row: its name and its link.
+fn copy_menu(row: &ChannelRow, team_url: &str) -> Item {
+    let (name, link) = (row.copy_name(), channel_url(team_url, &row.id));
+    Item::new("row-menu-copy", "Copy").submenu(vec![
+        Item::new("row-menu-copy-name", "Copy name")
+            .on(move |s, tx| s.copy_confirmed(name.clone(), "Name copied", tx)),
+        Item::new("row-menu-copy-link", "Copy link")
+            .on(move |s, tx| s.copy_confirmed(link.clone(), "Link copied", tx)),
+    ])
+}
+
+/// The three filters, in menu order.
+const FILTERS: [(Show, &str, &str); 3] = [
+    (Show::All, "all", "All conversations"),
+    (Show::Unreads, "unreads", "Unreads only"),
+    (Show::Mentions, "mentions", "Mentions only"),
+];
+
+/// One item per filter, keyed `<key>-<filter>`, `current` checked.
+fn filter_items(key: &str, current: Option<Show>, cmd: impl Fn(Show) -> Command) -> Vec<Item> {
+    FILTERS
+        .iter()
+        .map(|&(show, slug, label)| {
+            let cmd = cmd(show);
+            Item::new(format!("{key}-{slug}"), label)
+                .checked(current == Some(show))
+                .on(move |s, _| s.command(cmd.clone()))
+        })
+        .collect()
+}
+
 impl State {
+    /// "Manage my sidebar": the whole sidebar's filter, and hide muted.
+    pub(super) fn open_manage_menu(&mut self) {
+        let (show, hide) = (self.view.show, self.view.hide_muted);
+        let filters = filter_items("manage-filter", Some(show), |show| {
+            Command::SetSidebarShow { show }
+        });
+        let label = if hide {
+            "Show muted conversations"
+        } else {
+            "Hide muted conversations"
+        };
+        let items = vec![
+            Item::new("manage-filter", "Filter").submenu(filters),
+            Item::new("manage-muted", label)
+                .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
+        ];
+        let anchor = Anchor::Element {
+            key: MANAGE_KEY.into(),
+            placement: Placement::BottomStart,
+            gap: 4.0,
+        };
+        self.open_menu(Menu::new(MANAGE_MENU, anchor, items));
+    }
+
     /// A click on a section header: collapses it, or expands it when it is collapsed.
     pub(super) fn toggle_section(&mut self, id: &str, collapsed: bool) {
         self.command(Command::SetCollapsed {
@@ -53,7 +113,8 @@ impl State {
         self.command(Command::SetAllCollapsed(collapse));
     }
 
-    /// Right-click on a conversation row: Mark as read (when unread), Star, Move to.
+    /// Right-click on a conversation row: Mark as read (when unread); Star, Move to; Mute,
+    /// Notifications, Copy; Leave, or Close conversation for a DM.
     pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
         let Some((current, row)) = view.sections.iter().find_map(|sec| {
@@ -74,6 +135,7 @@ impl State {
                     channel: channel.clone(),
                 })
             }));
+            items.push(Item::separator());
         }
         let noun = match row.kind {
             ChannelKind::Im | ChannelKind::Mpim => "conversation",
@@ -123,21 +185,62 @@ impl State {
         }
         items.push(star);
         items.push(mv);
-        if let Some(leave) = leave_item(
+        items.push(Item::separator());
+        items.extend(self.notify_items(&row.id, noun));
+        items.push(copy_menu(row, &view.workspace_url));
+        items.push(Item::separator());
+        match leave_item(
             "row-menu-leave",
             &row.id,
             row.kind.is_channel(),
             row.kind == ChannelKind::PrivateChannel,
             row.can_leave(),
         ) {
-            items.push(Item::separator());
-            items.push(leave);
+            Some(leave) => items.push(leave),
+            None => items.push(Item::new("row-menu-close", "Close conversation").on(
+                move |s, _| {
+                    s.command(Command::CloseConversation {
+                        channel: channel.clone(),
+                    })
+                },
+            )),
         }
         self.open_menu(Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id));
     }
 
+    /// "Mute" or "Unmute" and the "Notifications" submenu of `channel`, open or not. None
+    /// without its bell.
+    fn notify_items(&self, channel: &str, noun: &str) -> Vec<Item> {
+        let Some(bell) = self.ws().and_then(|w| w.core.bell(channel)) else {
+            return Vec::new();
+        };
+        // Muted for good or for a while: Unmute ends both.
+        let muted = bell.choice() == BellChoice::MuteAndHide;
+        let label = if muted { "Unmute" } else { "Mute" };
+        let c = channel.to_string();
+        let mute =
+            Item::new("row-menu-mute", format!("{label} {noun}")).on(move |s: &mut State, _| {
+                let channel = c.clone();
+                s.command(if muted {
+                    Command::Unmute { channel }
+                } else {
+                    Command::SetMuted {
+                        channel,
+                        muted: true,
+                    }
+                })
+            });
+        let (mut sub, more) = bell_items(channel, &bell);
+        sub.push(Item::separator());
+        sub.extend(more);
+        vec![
+            mute,
+            Item::new("row-menu-notifications", "Notifications").submenu(sub),
+        ]
+    }
+
     /// Right-click on a section header: Rename and Delete (custom sections), Create new
-    /// section, Sort, Collapse all.
+    /// section, Filter, Sort, Collapse all.
     pub(super) fn open_header_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
         let Some(sec) = view.sections.iter().find(|s| s.id == id) else {
@@ -172,6 +275,21 @@ impl State {
                 .checked(view.sort == sort)
                 .on(move |s, _| s.command(Command::SetSort(sort)))
         };
+        let section = sec.id.clone();
+        let own = move |show| Command::SetSectionShow {
+            section: section.clone(),
+            show,
+        };
+        let same = own(None);
+        let mut filters = vec![
+            Item::new("section-menu-filter-same", "Same as sidebar")
+                .checked(sec.show.is_none())
+                .on(move |s, _| s.command(same.clone())),
+        ];
+        filters.extend(filter_items("section-menu-filter", sec.show, |show| {
+            own(Some(show))
+        }));
+        items.push(Item::new("section-menu-filter", "Filter").submenu(filters));
         items.push(Item::new("section-menu-sort", "Sort").submenu(vec![
             sort_item(
                 "section-menu-sort-alpha",

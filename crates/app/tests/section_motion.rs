@@ -21,16 +21,10 @@ static MOTION: RwLock<()> = RwLock::new(());
 fn shown(rt: &Runtime<State>) -> Vec<(String, f32, f32)> {
     let v = rt.state.view_state();
     let sec = v.sections.iter().find(|s| s.id == PROJECTS).unwrap();
-    let open = v.selected.as_deref();
-    // A fold is named after the first row of its run.
-    let (mut first, mut keys) = (None, vec![(HEADER.to_string(), None)]);
+    let mut keys = vec![(HEADER.to_string(), None)];
     for r in &sec.rows {
-        if slack_core::hidden_when_collapsed(r, open) {
-            first.get_or_insert_with(|| format!("fold-{PROJECTS}-{}", r.id));
-        } else {
-            first = None;
-        }
-        keys.push((r.id.clone(), first.clone()));
+        let fold = format!("fold-row-{PROJECTS}-{}", r.id);
+        keys.push((r.id.clone(), Some(fold)));
     }
     keys.push((NEXT.to_string(), None));
     keys.into_iter()
@@ -234,13 +228,15 @@ fn a_section_that_starts_shut_builds_no_rows_and_requests_no_images() {
         for i in 0..50 {
             row.id = format!("DSHUT{i}");
             row.avatar = Some(MediaKey(format!("demo:shut-{i}")));
-            row.collapsed_hidden = true;
+            row.out_of_sight = true;
             sec.rows.push(row.clone());
         }
     });
     rt.invalidate();
     settle(&mut rt);
     assert!(!has_key(&rt, "DSHUT0") && !in_a11y(&rt, "DSHUT0"));
+    let folds = rt.elements().into_iter().filter_map(|e| e.key);
+    assert_eq!(folds.filter(|k| k.contains("DSHUT")).count(), 0);
     let requests = rt.state.media_requests();
     let asked = requests.iter();
     assert_eq!(asked.filter(|k| k.0.contains("shut-")).count(), 0);
@@ -260,7 +256,7 @@ fn switching_workspace_folds_nothing() {
             sec.id = "channels".into();
             sec.collapsed = shut;
             for r in &mut sec.rows {
-                r.collapsed_hidden = shut && !r.unread && r.mentions == 0;
+                r.out_of_sight = shut && !r.unread && r.mentions == 0;
             }
         });
     }

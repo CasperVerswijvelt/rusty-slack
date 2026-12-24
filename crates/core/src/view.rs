@@ -2,13 +2,14 @@
 
 use crate::clip::ClipRow;
 use crate::compose::{edit_doc, edit_text};
+use crate::display::HourClock;
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{AttachmentRow, BlockRow, attachment_rows, block_rows, body_spans};
 use crate::viewer::FullImage;
-use chrono::{DateTime, Datelike, TimeZone};
+use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
@@ -47,9 +48,9 @@ pub struct ChannelRow {
     pub muted: bool,
     /// A direct message's person is active or away; `None` when unknown or not a DM.
     pub presence: Option<Presence>,
-    /// Its section is collapsed and the row is not unread, mentioned or open (D6): not drawn
-    /// once the section has folded shut, but kept for Cmd+K and the rail badge.
-    pub collapsed_hidden: bool,
+    /// Not drawn ([`crate::out_of_sight`]: collapsed, filtered or muted away), but kept for
+    /// Cmd+K and the rail badge.
+    pub out_of_sight: bool,
     /// In the Starred section.
     pub starred: bool,
     /// A direct message's person has a status with an emoji that has not ended (D10, D11).
@@ -58,10 +59,15 @@ pub struct ChannelRow {
     pub a11y_label: String,
     /// The workspace's #general ([`is_general`]).
     pub general: bool,
-    /// A direct message's person by their real name; empty when unknown or not a DM.
-    pub real_name: String,
+    /// A direct message's person by their other name ([`crate::display::second_name`]); empty
+    /// when there is none or it is not a DM.
+    pub second_name: String,
+    /// What a search writes to mean a direct message's person; empty for the rest.
+    pub search_name: String,
     /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
     pub last_message: String,
+    /// A direct message's person by every name besides the shown one, for matching.
+    pub aliases: Vec<String>,
 }
 
 /// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks
@@ -89,6 +95,11 @@ impl ChannelRow {
         }
     }
 
+    /// What "Copy name" copies: `#name` for a channel, the shown name for a DM.
+    pub fn copy_name(&self) -> String {
+        title(self)
+    }
+
     /// Leave channel is offered: a channel (not a DM) other than #general, which Slack refuses.
     pub fn can_leave(&self) -> bool {
         self.kind.is_channel() && !self.general
@@ -103,6 +114,10 @@ pub struct SidebarSection {
     pub id: String,
     pub kind: crate::view_sidebar::SectionKind,
     pub collapsed: bool,
+    /// The section's own filter; `None` is "Same as sidebar".
+    pub show: Option<crate::view_sidebar::Show>,
+    /// The filter in force here.
+    pub effective_show: crate::view_sidebar::Show,
     /// Custom sections only.
     pub can_rename: bool,
     pub can_delete: bool,
@@ -419,8 +434,9 @@ pub(crate) fn unread_of<'a>(
 }
 
 /// The clock label of a ts, as on message rows.
-pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz) -> String {
-    local_time(ts, tz).format("%H:%M").to_string()
+pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    let t = local_time(ts, tz);
+    clock.padded(t.hour(), t.minute())
 }
 
 /// The local time of a ts.
@@ -485,7 +501,7 @@ pub(crate) fn build_row(
             }
         })
         .collect();
-    let time_label = clock_label(&m.ts, tz);
+    let time_label = clock_label(&m.ts, tz, names.clock());
     let flags = crate::a11y::MessageFlags {
         edited: m.edited,
         files: m.files.len(),

@@ -27,6 +27,7 @@ mod details;
 mod edit_flow;
 mod emoji_picker;
 mod empty;
+mod enter_key;
 mod ephemeral;
 mod files;
 mod fit;
@@ -42,6 +43,7 @@ mod keys;
 mod link_dialog;
 mod links;
 mod media;
+mod media_fold;
 mod menu;
 mod message_actions;
 mod message_parts;
@@ -51,6 +53,7 @@ pub mod motion;
 mod nav_bar;
 mod new_message;
 mod notify_menu;
+mod pane_widths;
 mod pending_files;
 mod pick_list;
 mod picture;
@@ -75,6 +78,7 @@ mod search_menu;
 mod search_results;
 mod section_menus;
 mod sidebar;
+mod sidebar_hold;
 mod signin;
 mod status_modal;
 mod switcher;
@@ -101,9 +105,9 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, Doc, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings, Source,
-    Status, ThreadView, UpdateChecker, ViewState, bookmarks_bar_change, composer_key, rail_policy,
-    signed_in_count,
+    Command, Core, Doc, Folds, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings,
+    Source, Status, ThreadView, UpdateChecker, ViewState, bookmarks_bar_change, composer_key,
+    rail_policy, signed_in_count,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

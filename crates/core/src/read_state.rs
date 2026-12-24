@@ -231,7 +231,7 @@ impl Model {
         Next::Send(r.queue.remove(at).unwrap_or_default(), single.is_none())
     }
 
-    /// Marks every unread conversation read at once (D11), replacing the last batch. Returns
+    /// Marks every unread conversation in sight read at once (D11; a closed DM stays unread), replacing the last batch. Returns
     /// how many it marked and whether the drain must start.
     pub fn mark_all(&mut self) -> (usize, bool) {
         self.bar_done = true;
@@ -239,7 +239,7 @@ impl Model {
         let ids: Vec<(String, String)> = self
             .convs
             .iter()
-            .filter(|c| c.unread || c.mentions > 0)
+            .filter(|c| (c.unread || c.mentions > 0) && !self.closed_away(&c.id))
             .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
             .collect();
         let mut entries = Vec::new();

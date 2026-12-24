@@ -5,7 +5,10 @@ use crate::mrkdwn::NameLookup;
 use crate::notify::{Notification, NotifyCtx, should_notify};
 use crate::reactors::NAMED_MAX;
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SyncError, authors, fetch_users, records, refresh_activity_badge, sync};
+use crate::sync::{
+    Ctx, SyncError, authors, fetch_users, message_arrived, records, refresh_activity_badge,
+    sync_fresh,
+};
 use crate::typing;
 use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
@@ -39,10 +42,9 @@ pub(super) fn on_message<S: SlackSource + 'static>(
     let Some(rec) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
+    message_arrived(ctx, channel, &rec.ts);
     let (to_store, conv, unknown, note, mentioned) = {
         let mut m = ctx.model.lock().unwrap();
-        // A closed DM shows again with its next message.
-        m.hidden.remove(channel);
         if !m.convs.iter().any(|c| c.id == channel) {
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
@@ -54,7 +56,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
             if !m.unknown_synced.contains_key(channel) {
                 m.unknown_synced.insert(channel.to_string(), now);
                 drop(m);
-                tokio::spawn(sync(ctx.clone(), false));
+                tokio::spawn(sync_fresh(ctx.clone()));
             } else {
                 drop(m);
             }
@@ -194,7 +196,7 @@ fn notification(
     }
     m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
     let me = m.self_id.as_deref()?;
-    let names = Names::new(&m.users, &m.convs, &m.emoji, Some(me));
+    let names = Names::new(&m.users, &m.convs, &m.emoji, Some(me), m.display);
     let stub;
     let conv = match m.convs.iter().find(|c| c.id == rec.channel) {
         Some(c) => c,

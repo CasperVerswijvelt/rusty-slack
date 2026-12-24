@@ -175,6 +175,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             m.thread_seq,
         )
     };
+    crate::sync::opening_dm(ctx, &channel);
     ctx.publish();
     // A channel you only visit: whether you are in it (the join bar).
     crate::sync::details_on_open(ctx, &channel);

@@ -90,12 +90,13 @@ impl State {
         self.reaction_tip = None;
         self.active = i;
         self.folding.clear();
-        self.kept_apart.clear();
+        self.hold.rows.clear();
         self.ws_menu = false;
         self.recent_open = false;
         self.confirm_sign_out = None;
         self.sync_focus();
         // Its panes mount as the window is now: nothing to swap.
+        self.fit_panes();
         self.layout_full = self.thread_full();
         self.report_read();
         self.save_active_team();
@@ -152,7 +153,7 @@ impl State {
         self.active = active_after_remove(self.active, i, self.workspaces.len());
         if was_active {
             self.folding.clear();
-            self.kept_apart.clear();
+            self.hold.rows.clear();
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();
@@ -197,6 +198,7 @@ impl State {
             sessions,
             tz,
             downloads_dir(),
+            self.settings.display(),
             self.wake(),
         );
         let i = self.add_or_replace_core(core, team);

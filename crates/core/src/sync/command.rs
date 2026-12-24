@@ -256,6 +256,21 @@ pub enum Command {
     SetAllCollapsed(bool),
     /// Sets the sidebar's `channel_sort` pref (D3), fallback mode included.
     SetSort(crate::view_sidebar::Sort),
+    /// How labels are written. A core is given it at its start; this changes it.
+    SetDisplay(crate::Display),
+    /// Filters the whole sidebar; kept on this computer.
+    SetSidebarShow {
+        show: crate::view_sidebar::Show,
+    },
+    /// Filters one section; `None` follows the sidebar. Kept on this computer.
+    SetSectionShow {
+        section: String,
+        show: Option<crate::view_sidebar::Show>,
+    },
+    /// Hides or shows muted conversations; kept on this computer.
+    SetHideMuted {
+        hide: bool,
+    },
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
     /// just before it, with the divider when open. Seeing the newest message does not mark it
     /// read again until the conversation is opened again; Esc ([`Command::MarkRead`]) does.
@@ -405,6 +420,11 @@ pub enum Command {
     Leave {
         channel: String,
     },
+    /// Closes DM or group DM `channel` at once, as [`Command::Leave`] does a channel. It stays
+    /// unread, and comes back with a newer message or when it is opened. Ignored for a channel.
+    CloseConversation {
+        channel: String,
+    },
     /// Opens the details of `conversation` on `tab` ([`ViewState::details`]): its facts and
     /// Slack's permissions load once per open, the people and apps with their tabs. Closes
     /// any other open details.
@@ -458,6 +478,10 @@ pub enum Command {
     SetChannelLevel {
         channel: String,
         level: crate::Level,
+    },
+    /// Ends both kinds of mute, the lasting and the temporary one.
+    Unmute {
+        channel: String,
     },
     /// "Mute and hide": as [`Command::SetChannelLevel`] for the `muted` pref; an unmute also
     /// takes the conversation out of the legacy `muted_channels` list.
