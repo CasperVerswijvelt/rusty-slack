@@ -63,6 +63,13 @@ impl State {
         });
     }
 
+    /// The open edit has the focus, in its field or on a control of its box. A box that came
+    /// back without it is not being typed in.
+    pub(super) fn edit_focused(&self) -> bool {
+        let within = self.edit_within == Some(Field::Edit);
+        (self.editing.as_ref()).is_some_and(|e| e.edit.focused || within)
+    }
+
     /// Closes the open box and keeps it, unless its text did not change. `reopen`: it comes
     /// back with its row, else only when its edit is started again.
     pub(super) fn park_edit(&mut self, reopen: bool) {
@@ -72,6 +79,8 @@ impl State {
         if self.edit_within == Some(Field::Edit) {
             self.edit_within = None;
         }
+        // Left open, it would write into the box of another message.
+        self.link_dialog.take_if(|d| d.field == Field::Edit);
         if e.untouched.as_ref() == Some(&doc_from_edit(&e.edit)) {
             return;
         }
@@ -203,6 +212,9 @@ impl State {
     /// Closes the edit box; its row keeps easing its height until the next channel.
     fn close_edit(&mut self) {
         self.edit_glide = self.editing.take().map(|e| e.ts);
+        if self.edit_within == Some(Field::Edit) {
+            self.edit_within = None;
+        }
         self.saved_glide.clear();
     }
 
@@ -235,14 +247,16 @@ impl State {
             let doc = doc.with_code_attrs_of(&e.source);
             self.saved_edit_panes.insert(ts.clone(), pane);
             self.command(Command::EditDoc {
-                conversation: channel,
-                ts,
+                conversation: channel.clone(),
+                ts: ts.clone(),
                 doc,
             });
         } else {
             self.drop_kept_edit(&ts);
         }
         self.close_edit();
+        // Parked for the other pane's row, an older text would come back over this one.
+        (self.parked_edits).retain(|(c, _, t), _| *c != channel || *t != ts);
         self.focus_composer(pane);
     }
 

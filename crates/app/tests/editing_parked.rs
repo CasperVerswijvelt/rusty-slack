@@ -314,3 +314,71 @@ fn delete_forgets_a_parked_edit() {
     edit_from_menu(&mut rt, &first);
     assert_eq!(rt.state.edit_field_text(), Some("one"));
 }
+
+/// A box that came back without the focus is not typing: the list's keys work.
+#[test]
+fn a_returned_box_without_the_focus_leaves_the_keys() {
+    let mut rt = start();
+    let ts = send(&mut rt, "words");
+    let doc = edit_newest(&mut rt, &ts, " more");
+    open(&mut rt, AWAY);
+    open(&mut rt, HOME);
+    came_back(&rt, &ts, &doc);
+    let marks = |rt: &Runtime<State>| count(rt, |c| matches!(c, Command::MarkRead { .. }));
+    let before = marks(&rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(marks(&rt), before + 1, "Esc marks read");
+    press(&mut rt, Key::Escape, Mods::SHIFT);
+    assert_eq!(count(&rt, |c| matches!(c, Command::MarkAllRead)), 1);
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    assert_eq!(rt.state.focused_message(), Some(ts.as_str()));
+    nothing_sent(&rt);
+}
+
+/// Saved in the thread, the older text parked for the channel's row is gone.
+#[test]
+fn a_save_forgets_the_box_parked_in_the_other_pane() {
+    let mut rt = start();
+    let ts = send(&mut rt, "root");
+    edit_from_menu(&mut rt, &ts);
+    type_text(&mut rt, " old");
+    rt.state.notification_clicked(HOME, Some(&ts));
+    wait(&mut rt, "the thread", |s| {
+        (s.view_state().thread.as_ref()).is_some_and(|t| !t.rows.is_empty())
+    });
+    let row = format!("thread-{ts}");
+    hover(&mut rt, &row);
+    rt.click(&format!("thread-more-{ts}"));
+    settle(&mut rt);
+    rt.click("menu-edit");
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("root"));
+    type_text(&mut rt, " new");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the save", |s| {
+        let rows = &s.view_state().messages;
+        rows.iter().any(|m| m.ts == ts && m.edited)
+    });
+    edit_from_menu(&mut rt, &ts);
+    assert_eq!(rt.state.edit_field_text(), Some("root new"));
+}
+
+/// The link dialog belongs to the box it was opened for.
+#[test]
+fn the_link_dialog_goes_with_its_edit() {
+    let mut rt = start();
+    let ts = send(&mut rt, "words");
+    let doc = edit_newest(&mut rt, &ts, " more");
+    press(&mut rt, Key::Command('u'), Mods::CMD.union(Mods::SHIFT));
+    settle(&mut rt);
+    assert!(has_key(&rt, "link-dialog"));
+    rt.state.open_channel(AWAY);
+    wait(&mut rt, "away", |s| {
+        s.view_state().selected.as_deref() == Some(AWAY)
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, "link-dialog"));
+    open(&mut rt, HOME);
+    assert_eq!(rt.state.edit_field_doc(), Some(doc));
+}

@@ -5,7 +5,6 @@
 use super::{State, conversation_name, error_line, footer_line, loading, message_line, not_ready};
 use crate::ui::{clickable::clickable, icons, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
-use slack_core::record::{Marker, composer_marker};
 use slack_core::{Command, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key};
 use std::borrow::Cow;
 
@@ -92,7 +91,7 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
     }
     // The box has no draft mark here: only a recording shows.
     let recording = s.recording_unsent(&composer_key(&item.channel, Some(&item.thread_ts)));
-    if composer_marker(0, false, recording) == Some(Marker::Recording) {
+    if recording {
         title = title.child(
             icon(&icons::MIC, z(13.0))
                 .key(format!(

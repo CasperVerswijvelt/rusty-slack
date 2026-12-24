@@ -18,7 +18,7 @@ impl State {
         });
     }
 
-    /// A composer holds text being typed, or a message is being edited.
+    /// A composer holds text being typed, or the open edit has the focus.
     pub(super) fn typing_text(&self) -> bool {
         let channel = self.view.selected.clone();
         let thread = self
@@ -26,7 +26,7 @@ impl State {
             .thread
             .as_ref()
             .map(|t| composer_key(&t.channel, Some(&t.root_ts)));
-        self.editing.is_some()
+        self.edit_focused()
             || [channel, thread].iter().flatten().any(|id| {
                 self.composers
                     .get(id)

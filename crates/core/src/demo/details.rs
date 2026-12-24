@@ -98,7 +98,7 @@ impl DemoSource {
             is_private: c.is_private,
             is_general: c.name == "general",
             is_archived: archived,
-            is_member: member,
+            is_member: Some(member),
             is_im: c.kind == ConversationKind::Im,
             is_mpim: c.kind == ConversationKind::Mpim,
             is_org_mandatory: false,

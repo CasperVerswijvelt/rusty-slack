@@ -258,7 +258,7 @@ impl SlackSource for Fake {
             is_private: false,
             is_general: false,
             is_archived: false,
-            is_member: false,
+            is_member: Some(false),
             is_im: false,
             is_mpim: false,
             is_org_mandatory: false,

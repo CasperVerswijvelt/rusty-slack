@@ -103,7 +103,8 @@ impl State {
     }
 
     /// A bar of the open conversation or thread came or went since `before`: the swap animates.
-    /// When one went, its box takes the focus if the button or nothing had it.
+    /// When one went, its box takes the focus if the button or nothing had it: no element and
+    /// no message.
     pub(super) fn join_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
         let same_channel = before.selected == self.view.selected;
         let root = |v: &ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
@@ -119,7 +120,10 @@ impl State {
         let to = [Pane::Thread, Pane::Channel]
             .into_iter()
             .filter(|p| went(*p))
-            .find(|p| held.as_ref().is_none_or(|k| *k == button_key(*p)));
+            .find(|p| match &held {
+                Some(k) => *k == button_key(*p),
+                None => self.focused().is_none(),
+            });
         if let Some(pane) = to {
             self.focus_composer(pane);
         }

@@ -539,6 +539,19 @@ async fn a_second_reconnect_keeps_the_first_missed_and_asks_again() {
     assert_eq!(starts(&d.r), at(E));
 }
 
+/// Marking another conversation read says nothing about what was missed in the open one.
+#[tokio::test(start_paused = true)]
+async fn a_read_mark_elsewhere_keeps_the_missed() {
+    let d = Dropped::new(false, and_missed(&[E])).await;
+    let ask = d.land().await;
+    d.r.send(Command::MarkRead {
+        channel: "C2".into(),
+    });
+    d.r.settle().await;
+    d.shows(ask, &[]).await;
+    assert_eq!(starts(&d.r), at(E));
+}
+
 /// The page lands after the link went down again: what it brought was seen, so the next
 /// catch-up starts after it.
 #[tokio::test(start_paused = true)]

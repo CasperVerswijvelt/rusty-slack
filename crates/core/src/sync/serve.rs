@@ -551,7 +551,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
                     m.dismiss_bar(&channel);
-                    m.missed = None;
+                    if m.selected.as_ref() == Some(&channel) {
+                        m.missed = None;
+                    }
                     if m.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
                         m.pending_mark = None;
                     }

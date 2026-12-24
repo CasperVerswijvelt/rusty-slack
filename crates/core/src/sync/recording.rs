@@ -309,6 +309,12 @@ impl From<&str> for Failure {
 /// Posts recording `id` with the other files of `post`, and reports how it ended.
 pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post, id: String) {
     let r = deliver(&ctx, &post, &id).await;
+    // The mark goes before the failure is reported, and outside the lock: the write syncs.
+    if matches!(&r, Err(failure) if failure.unmark)
+        && let Some(file) = sending_file(&ctx, &post.key, &id)
+    {
+        remember_send(&id, &file, false);
+    }
     {
         let mut m = ctx.model.lock().unwrap();
         let up = &mut m.uploads;
@@ -332,10 +338,6 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
                 ctx.shared.report(id, &post.key, Ok(()), unsent);
             }
             Err(failure) => {
-                let kept = up.recordings.get(&id).filter(|_| failure.unmark);
-                if let Some(Source::Path(file)) = kept.map(|r| &r.file.source) {
-                    remember_send(&id, file, false);
-                }
                 report(&ctx, &post.key, job, Err(failure.why.clone()));
             }
         }
@@ -354,6 +356,17 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
     match show_posted(&ctx, &post.channel, sent.msg) {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e),
+    }
+}
+
+/// The file of recording `id` while the composer `key` still sends it.
+fn sending_file<S: SlackSource>(ctx: &Ctx<S>, key: &str, id: &str) -> Option<PathBuf> {
+    let m = ctx.model.lock().unwrap();
+    let job = m.uploads.composers.get(key)?.send.as_ref()?;
+    let kept = m.uploads.recordings.get(id);
+    match (job.recording.as_deref() == Some(id), &kept?.file.source) {
+        (true, Source::Path(file)) => Some(file.clone()),
+        _ => None,
     }
 }
 

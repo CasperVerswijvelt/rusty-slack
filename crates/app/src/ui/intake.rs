@@ -125,6 +125,9 @@ impl State {
         };
         let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
         if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
+            // Its link dialog, which goes too, took the focus from it.
+            let dialog =
+                (self.link_dialog.as_ref()).is_some_and(|d| d.field == format_strip::Field::Edit);
             self.park_edit(true);
             // Its emoji picker goes with it. The composer gets the focus back only when the edit
             // or its picker had it: the user may be typing in the other pane.
@@ -137,7 +140,7 @@ impl State {
                     )
                 })
                 .is_some();
-            if picker || focused {
+            if picker || dialog || focused {
                 self.focus_composer(pane);
             }
         }

@@ -440,15 +440,15 @@ impl State {
             .find(|m| m.ts == ts && m.send_state == SendState::Sent)
     }
 
-    /// The message with keyboard focus and its pane: set while its row is there, nothing is
-    /// edited, no composer and not the search field holds the focus and the list is shown (no
+    /// The message with keyboard focus and its pane: set while its row is there, no edit box,
+    /// no composer and not the search field holds the focus and the list is shown (no
     /// search results over it).
     pub(super) fn focused(&self) -> Option<(Pane, &str)> {
         let (pane, id, ts) = self.msg_focus.as_ref()?;
         let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        (p.id == *id && self.editing.is_none() && !typing && list_shown && !self.overlay_open())
+        (p.id == *id && !self.edit_focused() && !typing && list_shown && !self.overlay_open())
             .then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
     }

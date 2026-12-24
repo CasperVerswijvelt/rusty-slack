@@ -16,6 +16,7 @@ use slack_api::ConversationInfo;
 use slack_api::EdgeFilter;
 use slack_store::ConversationKind;
 use slack_store::ConversationRecord;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// Most pages of people or apps read for one list.
@@ -105,18 +106,17 @@ fn start_tab<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// A channel opened: its facts load once, for the header topic. One you only visit, also until
-/// your membership is known (the join bar).
+/// your membership is known (the join bar) and while it is named by its id.
 pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let wanted = {
         let m = ctx.model.lock().unwrap();
         let of = |c: &ConversationRecord| c.id == channel && c.kind == ConversationKind::Channel;
         let listed = m.convs.iter().any(of) && !m.details.facts.contains_key(channel);
+        let unknown = (m.details.facts.get(channel)).is_none_or(|f| f.member.is_none());
+        // A new jump to it starts from its id again, which may also stand for a DM.
         let visited = !m.convs.iter().any(of)
-            && m.window.visiting.as_ref().is_some_and(of)
-            && m.details
-                .facts
-                .get(channel)
-                .is_none_or(|f| f.member.is_none());
+            && (m.window.visiting.as_ref())
+                .is_some_and(|v| of(v) && (unknown || v.name == channel));
         listed || visited
     };
     if wanted {
@@ -146,8 +146,9 @@ async fn fetch_info<S: SlackSource + 'static>(
         apply_info(&mut m, channel, &info);
     }
     ctx.publish();
-    if let Some(creator) = info.creator {
-        let missing = ctx.known_users([creator].into())?;
+    let named: BTreeSet<String> = info.creator.into_iter().chain(info.user).collect();
+    if !named.is_empty() {
+        let missing = ctx.known_users(named)?;
         let fetched = fetch_users(&ctx.source, missing).await?;
         ctx.add_users(fetched)?;
         ctx.publish();
@@ -155,7 +156,8 @@ async fn fetch_info<S: SlackSource + 'static>(
     Ok(())
 }
 
-/// What `conversations.info` says of `channel`, into the facts.
+/// What `conversations.info` says of `channel`, into the facts, and into the record of a
+/// visited one: a jump knows neither its name nor whether it is a DM.
 pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo) {
     let f = m.details.facts.entry(channel.into()).or_default();
     f.topic = info.topic.value.clone();
@@ -166,10 +168,13 @@ pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo) 
     f.general = info.is_general;
     f.archived = info.is_archived;
     f.org_mandatory = info.is_org_mandatory;
-    f.member = Some(info.is_member);
+    f.member = info.is_member.or(f.member);
     match &f.members {
         Some(list) => f.count = list.len() as u32,
         None => f.count = info.num_members.unwrap_or(f.count),
+    }
+    if m.window.visiting.as_ref().is_some_and(|v| v.id == channel) {
+        m.window.visiting = Some(super::link_open::record(channel, info.clone()));
     }
 }
 

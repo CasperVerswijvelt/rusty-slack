@@ -178,3 +178,31 @@ fn a_toast_shows_above_the_bar() {
         "{toast:?} {bar:?}"
     );
 }
+
+/// A bar that goes while the keyboard is on a message leaves the focus there.
+#[test]
+fn a_bar_that_goes_leaves_a_focused_message_alone() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    let held = rt.state.focused_message().map(str::to_string);
+    assert!(held.is_some());
+    // The bar as if you had left the channel, then you join in another client.
+    rt.state.edit_view(|v| {
+        v.join_bar = Some(slack_core::JoinBar {
+            channel: v.selected.clone().unwrap_or_default(),
+            name: "here".into(),
+            private: false,
+            joining: false,
+            button_label: "Join #here".into(),
+        })
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+    settle(&mut rt);
+    assert!(!has_key(&rt, "join-bar"));
+    assert_eq!(rt.state.focused_message(), held.as_deref());
+    assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
+}

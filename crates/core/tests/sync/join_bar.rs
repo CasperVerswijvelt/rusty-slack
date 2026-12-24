@@ -81,9 +81,10 @@ fn a_private_channel_says_so() {
 #[test]
 fn no_bar_for_a_member_an_archived_channel_or_a_dm() {
     for edit in [
-        (|i: &mut slack_api::ConversationInfo| i.is_member = true) as fn(&mut _),
+        (|i: &mut slack_api::ConversationInfo| i.is_member = Some(true)) as fn(&mut _),
         |i| i.is_archived = true,
         |i| i.is_im = true,
+        |i| i.is_member = None,
     ] {
         let (core, _rx) = visit(elsewhere(edit));
         assert_eq!(core.view().join_bar, None);
@@ -118,7 +119,64 @@ fn a_jump_into_a_channel_you_are_not_in_offers_to_join() {
         ts: TS.into(),
         thread_ts: None,
     });
+    let v = wait_for(&core, &rx, |v| v.join_bar.is_some());
+    // Named as Slack names it, not by its id.
+    assert_eq!(v.join_bar.as_ref().unwrap().name, "elsewhere");
+    assert!(v.channel_title.contains("elsewhere"), "{}", v.channel_title);
+}
+
+fn jump_far(core: &Core) {
+    core.send(Command::JumpToMessage {
+        channel: "C9".into(),
+        ts: TS.into(),
+        thread_ts: None,
+    });
+}
+
+/// A jump to a conversation the sidebar lacks cannot know what it is until Slack says.
+#[test]
+fn a_jump_to_a_dm_or_group_dm_keeps_the_box() {
+    for edit in [
+        (|i: &mut slack_api::ConversationInfo| {
+            i.is_im = true;
+            i.user = Some("U1".into());
+            i.name = String::new();
+            i.is_member = None;
+        }) as fn(&mut _),
+        |i| {
+            i.is_mpim = true;
+            i.name = "mpdm-ann--bob-1".into();
+        },
+    ] {
+        let (core, rx) = ready(elsewhere(edit));
+        jump_far(&core);
+        wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+        settle_quiet(&core, &rx);
+        let v = core.view();
+        assert_eq!(v.join_bar, None);
+        assert!(!v.channel_title.contains("C9"), "{}", v.channel_title);
+    }
+}
+
+#[test]
+fn a_second_jump_names_the_channel_again_and_so_does_a_failed_join() {
+    let mut f = elsewhere(|_| {});
+    f.join_fails = true;
+    let (core, rx) = ready(f);
+    jump_far(&core);
     wait_for(&core, &rx, |v| v.join_bar.is_some());
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    settle_quiet(&core, &rx);
+    jump_far(&core);
+    let named = |v: &ViewState| v.join_bar.as_ref().is_some_and(|b| b.name == "elsewhere");
+    wait_for(&core, &rx, named);
+    join(&core);
+    let v = wait_for(&core, &rx, |v| v.toast.is_some());
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't join #elsewhere. Try again."
+    );
 }
 
 #[test]
