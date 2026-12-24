@@ -73,8 +73,6 @@ jobs:
         env:
           RUSTY_SLACK_SKIP_SNAP: ${{ matrix.skip_snap }}
           RUSTY_SLACK_SNAP_DIR: ${{ runner.temp }}/snaps
-          # Trial: the linker that comes with the toolchain. Only MSVC builds read it.
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
         run: scripts/gate full
       - name: Upload demo snaps
         if: always()
