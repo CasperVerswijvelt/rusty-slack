@@ -38,21 +38,37 @@ fn has_key(rt: &Runtime<State>, key: &str) -> bool {
 /// The first frame draws the loading window while the Keychain read still waits.
 #[test]
 fn startup_does_not_block_on_session_load() {
-    let (release, wait) = channel();
     let dir = std::env::temp_dir().join(format!("rusty-slack-startup-{}", std::process::id()));
-    let loaded = Arc::new(AtomicBool::new(false));
-    let state = State::launch(
-        None,
-        dir.clone(),
-        SlowSessions(Arc::new(Mutex::new(wait)), loaded.clone()),
-        chrono_tz::Tz::UTC,
-    );
-    let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    // Only this test ends the read, so a frame that waited on it would find it over.
+    // A start to its first frame, with the Keychain read still waiting.
+    let start = || {
+        let (release, wait) = channel();
+        let loaded = Arc::new(AtomicBool::new(false));
+        let started = Instant::now();
+        let state = State::launch(
+            None,
+            dir.clone(),
+            SlowSessions(Arc::new(Mutex::new(wait)), loaded.clone()),
+            chrono_tz::Tz::UTC,
+        );
+        let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let took = started.elapsed();
+        // Only this test ends the read, so a frame that waited on it would find it over.
+        assert!(
+            !loaded.load(Ordering::SeqCst),
+            "the first frame waited on the Keychain"
+        );
+        (took, release, rt)
+    };
+    // A wait that gives up by itself leaves the read going, so only the clock shows it. The
+    // fastest of three: load slows one start, a wait slows them all.
+    let (first, ..) = start();
+    let (second, ..) = start();
+    let (third, release, mut rt) = start();
+    let fastest = first.min(second).min(third);
     assert!(
-        !loaded.load(Ordering::SeqCst),
-        "the first frame waited on the Keychain"
+        fastest < Duration::from_millis(1500),
+        "every first frame took {fastest:?} or more"
     );
     assert!(has_key(&rt, "sidebar-rows"), "loading window");
     assert!(!has_key(&rt, "sign-in-screen"));

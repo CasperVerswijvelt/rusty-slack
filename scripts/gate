@@ -20,10 +20,18 @@ fast() {
 # Every failing test in one run, not just the first. cargo-nextest, when installed, runs the test
 # binaries side by side (.config/nextest.toml); cargo alone runs them one after another.
 run_tests() {
-  if ! cargo nextest --version >/dev/null 2>&1; then
+  local nextest
+  if ! nextest="$(cargo nextest --version 2>/dev/null)"; then
+    # CI installs it: missing there means a broken install, not a slower run.
+    if [ "${CI:-}" = "true" ]; then
+      echo "scripts/gate: cargo-nextest is missing on CI" >&2
+      exit 1
+    fi
+    echo "scripts/gate: tests run with cargo test (no cargo-nextest)"
     cargo test --workspace --no-fail-fast
     return
   fi
+  echo "scripts/gate: tests run with ${nextest%%$'\n'*}"
   local failed=""
   cargo nextest run --workspace --no-fail-fast || failed=1
   # nextest runs no doctests.
