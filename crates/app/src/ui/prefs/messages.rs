@@ -96,15 +96,15 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx),
             t,
         ))
+        .child(note(
+            "Type /collapse or /expand to fold or show them in one conversation.",
+            t,
+        ))
         .child(switch_row(
             "prefs-animations",
             "Automatically play animations",
             animations,
             move |s: &mut State| s.set_play_animations(!animations),
-            t,
-        ))
-        .child(note(
-            "Type /collapse or /expand to fold or show them in one conversation.",
             t,
         ));
     page(22.0)
