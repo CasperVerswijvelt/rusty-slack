@@ -5,7 +5,7 @@ One worktree, one task at a time, in this order. Rulings under each task are set
 - [x] A. #132: the sidecar remembers a started send. Flag with a serde default (old sidecars load as not started), on disk
   before the send leaves. A sure failure clears a mark its own attempt made, an unclear one keeps it. After a restart the card says
   "This may have been sent already. Check the conversation before you send it again."; the launch message for a single recording says it too.
-- [ ] B. Right-click selects the word only on macOS (decided in one testable place). Elsewhere: no selection, the menu opens
+- [x] B. Right-click selects the word only on macOS (decided in one testable place). Elsewhere: no selection, the menu opens
   as before. Plus Shift+Enter while the formatting strip folds: fix only when about 30 production lines or fewer, otherwise leave.
 - [ ] C. Model: opus. Missed messages after a reconnect with the window focused: bar and New line start at the first of them when it is
   not on screen once the rows are in. All on screen: nothing changes. A read mark that lands first must not hide them.
@@ -26,3 +26,8 @@ A (#132):
 - A send ended by sign-out or by discarding the message box keeps the mark.
 - A reply also sent to the channel is marked before the completing call that precedes the share.
 - No demo snap: the demo's recordings folder is new on each run.
+
+B:
+- Off macOS a right-click leaves any selection as it is. "Copy" shows only for a selection in the clicked message, as before.
+- Shift+Enter during the strip fold: left. It reproduces headless (the box top moves about 19 px in one frame), but Rune lands
+  changed frames on fold ticks and no small app-side fix keeps the other motion (`docs/motion.md` already says it lands at once).
