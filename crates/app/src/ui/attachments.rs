@@ -83,7 +83,8 @@ pub(super) fn fitted(s: &State, e: El, p: &ImagePreview, pane: Pane) -> El {
 
 /// Sizes `e` as a `w` x `h` picture or video, the largest it is drawn: in a narrow column the box
 /// shrinks at its ratio. A roomy channel list sets the size outright: Rune rebuilds the whole view
-/// on every new row of a scroll while any `aspect_fit` element is mounted.
+/// on every new row of a scroll while any `aspect_fit` element is mounted. Narrower channel lists
+/// and the thread pane still rebuild: there the box must be able to shrink.
 pub(super) fn sized(s: &State, e: El, w: f32, h: f32, pane: Pane) -> El {
     let e = e.size(z(w), z(h));
     if pane == Pane::Channel && s.roomy_list && w <= FIXED_PICTURE_W {

@@ -356,7 +356,7 @@ fn body(s: &State, t: &Theme) -> El {
         .min_h(0.0)
         .child(hairline(t.row_hover).w_full())
         .child(bounds::scrolling(list).frame_motion(ease()))
-        .child(footer(t).frame_motion(ease()))
+        .child(footer(t, s.px_scale.get()[1]).frame_motion(ease()))
         .transition(Transition::opacity())
         .transition_opacity_motion(fade(Motion::SHORT), fade(Motion::HALF_MEDIUM))
 }
@@ -449,7 +449,7 @@ fn divider(n: usize, t: &Theme, glides: (bool, bool)) -> El {
     )
 }
 
-fn footer(t: &Theme) -> El {
+fn footer(t: &Theme, px_per_pt: f32) -> El {
     let cap = |glyph: &'static Icon| {
         row()
             .size(KEY_CAP, KEY_CAP)
@@ -461,7 +461,7 @@ fn footer(t: &Theme) -> El {
     col().w_full().child(hairline(t.row_hover).w_full()).child(
         row()
             .w_full()
-            .h(FOOTER_H - HAIRLINE)
+            .h(FOOTER_H - hairline_h(px_per_pt))
             .px(ROW_PAD_X)
             .gap(4.0)
             .center_y()

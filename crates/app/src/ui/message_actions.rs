@@ -28,21 +28,20 @@ fn more_key(pane: Pane, ts: &str) -> String {
     format!("{}more-{ts}", pane.prefix())
 }
 
-/// Where the rows that build a toolbar (`hover_msg`, `hover_prev`) and the two message lists
-/// are on screen, as their layout last reported.
+/// Where the rows that build a toolbar and the two message lists are on screen, as their layout
+/// last reported. A row reports for as long as it builds one, so no reading here goes stale
+/// while it is used.
 #[derive(Default)]
 pub(super) struct Room {
-    rows: [Option<(Pane, String, VSpan)>; 2],
+    rows: Vec<(Pane, String, VSpan)>,
     /// The channel's list, then the thread's.
     lists: [Option<VSpan>; 2],
 }
 
 impl Room {
     fn row(&self, pane: Pane, ts: &str) -> Option<VSpan> {
-        let rows = self.rows.iter().flatten();
-        rows.filter(|(p, t, _)| *p == pane && t == ts)
-            .map(|r| r.2)
-            .next()
+        let mut rows = self.rows.iter();
+        rows.find(|(p, t, _)| *p == pane && t == ts).map(|r| r.2)
     }
 }
 
@@ -63,12 +62,8 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> f32 {
             TOOLBAR_TOP_CONTINUATION
         };
     }
-    // The keyboard focus stops a row clear of the day chip, where the group has its room.
     let list = s.toolbar_room.lists[pane as usize];
-    let row = s
-        .toolbar_room
-        .row(pane, &m.ts)
-        .filter(|_| !s.is_message_focused(pane, &m.ts));
+    let row = s.toolbar_room.row(pane, &m.ts);
     let Some((row, list)) = row.zip(list) else {
         return TOOLBAR_RISE;
     };
@@ -120,31 +115,44 @@ impl State {
                 s.toolbar_room.lists[pane as usize] = Some(list);
             }
             if let Some(row) = find(&line) {
-                s.toolbar_room.rows[0] = Some((pane, ts, row));
+                s.put_row(pane, &ts, row);
             }
         });
     }
 
     fn take_hover(&mut self, pane: Pane, ts: String) {
         self.hover_prev = self.hover_msg.replace((pane, ts));
-        let last = self.toolbar_room.rows[0].take();
-        self.toolbar_room.rows[1] = last;
+    }
+
+    /// Whether the row of message `ts` builds its toolbar: hovered now or just before, focused,
+    /// or with its menu or picker open. Every row building a hidden one costs about 40% of a
+    /// scroll frame.
+    fn has_toolbar(&self, pane: Pane, ts: &str) -> bool {
+        let hovered = [&self.hover_msg, &self.hover_prev]
+            .into_iter()
+            .flatten()
+            .any(|(p, t)| *p == pane && t == ts);
+        hovered
+            || self.is_message_focused(pane, ts)
+            || self.menu_is_for(pane, ts)
+            || self.picker.as_ref().is_some_and(|p| p.is_for(pane, ts))
+    }
+
+    fn put_row(&mut self, pane: Pane, ts: &str, row: VSpan) {
+        let mut rows = std::mem::take(&mut self.toolbar_room.rows);
+        rows.retain(|(p, t, _)| (*p, t.as_str()) != (pane, ts) && self.has_toolbar(*p, t));
+        rows.push((pane, ts.to_string(), row));
+        self.toolbar_room.rows = rows;
     }
 
     /// The row of message `ts`, one that builds a toolbar, is at `rect`: a scroll, a new message
     /// or a resize moved it. The view runs again only when that moves the toolbar.
     pub(super) fn row_moved(&mut self, pane: Pane, ts: &str, rect: [f32; 4], tx: &mut Tx) {
-        let is =
-            |h: &Option<(Pane, String)>| h.as_ref().is_some_and(|(p, t)| *p == pane && t == ts);
-        let slot = if is(&self.hover_msg) {
-            0
-        } else if is(&self.hover_prev) {
-            1
-        } else {
+        if !self.has_toolbar(pane, ts) {
             return tx.live_only();
-        };
+        }
         let before = self.toolbar_rise_of(pane, ts);
-        self.toolbar_room.rows[slot] = Some((pane, ts.to_string(), span(rect)));
+        self.put_row(pane, ts, span(rect));
         if self.toolbar_rise_of(pane, ts) == before {
             tx.live_only();
         }
@@ -177,15 +185,9 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         return None;
     }
     let ts = m.ts.clone();
-    // Built for the hovered or focused row, or one with its menu or picker open: every row
-    // building a hidden toolbar costs about 40% of a scroll frame.
     let picking = s.picker.as_ref().is_some_and(|p| p.is_for(pane, &ts));
     let open = s.menu_is_for(pane, &ts);
-    let hovered = [&s.hover_msg, &s.hover_prev]
-        .into_iter()
-        .flatten()
-        .any(|(p, t)| *p == pane && *t == ts);
-    if !(hovered || picking || open || s.is_message_focused(pane, &ts)) {
+    if !s.has_toolbar(pane, &ts) {
         return None;
     }
     let pre = pane.prefix();

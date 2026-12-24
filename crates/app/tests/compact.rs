@@ -390,6 +390,55 @@ fn a_focused_row_has_its_toolbar_where_a_hovered_one_has_it() {
     }
 }
 
+/// A row with the keyboard focus follows the scroll too, hovered or not: at the list's top its
+/// toolbar goes below it, and back above once there is room again.
+#[test]
+fn a_focused_row_scrolled_to_the_top_keeps_its_toolbar_in_sight() {
+    for hovered in [false, true] {
+        let mut rt = compact();
+        press(
+            &mut rt,
+            Key::Up,
+            Mods {
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        for _ in 0..25 {
+            press(&mut rt, Key::Up, Mods::NONE);
+        }
+        settle(&mut rt);
+        let ts = rt.state.focused_message().expect("a message").to_string();
+        let list = info(&rt, LIST).expect("the list").rect;
+        let line = |rt: &Runtime<State>| info(rt, &format!("line-{ts}")).expect("the row").rect;
+        let start = line(&rt)[1];
+        for to in [list[1] + 2.0, start] {
+            let by = line(&rt)[1] - to;
+            rt.wheel(500.0, list[1] + list[3] / 2.0, -by);
+            settle(&mut rt);
+            let row = line(&rt);
+            if hovered {
+                rt.pointer_move(500.0, row[1] + row[3] / 2.0);
+            } else {
+                pointer_away(&mut rt);
+            }
+            settle(&mut rt);
+            settle(&mut rt);
+            assert_eq!(rt.state.focused_message(), Some(ts.as_str()));
+            let bar = info(&rt, &format!("actions-{ts}")).expect("its toolbar");
+            let [_, top, _, height] = bar.rect;
+            assert!(top >= list[1] - 0.5, "{hovered} {to}: {top} over {list:?}");
+            let above = top + height <= row[1] + 1.5;
+            assert_eq!(above, to == start, "{hovered}: {:?} {row:?}", bar.rect);
+            assert!(
+                above || top >= row[1] + row[3] - 1.5,
+                "{hovered}: {:?} hides {row:?}",
+                bar.rect
+            );
+        }
+    }
+}
+
 /// The row whose line is at height `y`.
 fn row_at(rt: &Runtime<State>, y: f32) -> Option<(String, [f32; 4])> {
     rt.elements()

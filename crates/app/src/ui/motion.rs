@@ -32,9 +32,9 @@ impl Motion {
     pub const TOOLTIP_SCALE: f32 = 1.0;
 
     /// Not motion: the bound on a hung `--snap --settle`, which otherwise ends as soon as the
-    /// avatars, previews and loads are in. Far above any real wait: at the limit rune captures
-    /// the half-loaded window and still exits 0, and a debug build on a busy machine has taken
-    /// over 10 s to load #firehose.
+    /// avatars, previews and loads are in. It covers the waiting of all frames together, and at
+    /// the limit the capture fails (`main.rs`). Far above any real wait: a debug build on a busy
+    /// machine has taken over 10 s to load #firehose.
     pub const SNAP_SETTLE: Duration = Duration::from_secs(90);
 
     /// Not motion: how long the highlighted message of a jump keeps its tint before it fades

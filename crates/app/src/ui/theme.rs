@@ -23,6 +23,12 @@ pub fn hairline(color: Color) -> El {
     rune::rule(HAIRLINE, color)
 }
 
+/// The room a [`hairline`] takes, in points, at `px_per_pt` device pixels a point: whole device
+/// pixels and at least one, as Rune snaps it. A height that counts a hairline adds this.
+pub fn hairline_h(px_per_pt: f32) -> f32 {
+    (HAIRLINE * px_per_pt).floor().max(1.0) / px_per_pt
+}
+
 /// A 1 px rule over the top edge of its parent: a sibling between rows never drew.
 pub fn top_rule(key: String, t: &Theme) -> El {
     el().key(key)
