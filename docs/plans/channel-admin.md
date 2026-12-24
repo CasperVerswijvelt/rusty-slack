@@ -98,4 +98,4 @@ Small wording, spacing from docs/reference/slack-ui.md, file splits. Anything un
 - Convert offered to admins only.
 
 ## Progress
-- [x] T0 - [ ] T1 - [ ] T2 - [ ] T3 - [ ] T4 - [ ] T5 - [ ] T6
+- [x] T0 - [ ] T1 - [x] T2 - [ ] T3 - [ ] T4 - [ ] T5 - [ ] T6

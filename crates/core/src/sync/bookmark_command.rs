@@ -20,7 +20,8 @@ pub enum BookmarkCommand {
         title: String,
         emoji: Option<String>,
     },
-    /// Changes the link or folder `id`.
+    /// Changes the link or folder `id`; a folder takes the title only. A blank title of a link is
+    /// its host.
     Edit {
         channel: String,
         id: String,
@@ -28,7 +29,7 @@ pub enum BookmarkCommand {
     },
     /// Removes bookmark `id` for everyone; a folder goes with its links.
     Remove { channel: String, id: String },
-    /// Moves bookmark `id` next to its sibling `anchor`.
+    /// Moves bookmark `id` next to its sibling `anchor` ([`crate::bookmark_step`] for one step).
     Move {
         channel: String,
         id: String,

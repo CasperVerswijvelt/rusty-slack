@@ -107,8 +107,8 @@ pub use absent::{
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
-    BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkRow,
-    bar_change as bookmarks_bar_change, split_visible,
+    BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkKind, BookmarkRow,
+    bar_change as bookmarks_bar_change, bookmark_step, split_visible,
 };
 pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
 pub use channel_admin::{

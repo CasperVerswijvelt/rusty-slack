@@ -1,5 +1,5 @@
-//! Pins and bookmarks (D13, D14). Headless, on demo data: #general has pins and three bookmarks
-//! (a link with an emoji, a link with an icon, and a file without a link).
+//! Pins and bookmarks (D13, D14). Headless, on demo data: #general has pins and four bookmarks
+//! (a link with an emoji, a link with an icon, a file without a link, and a folder).
 
 mod support;
 use rune::{Key, Mods, Runtime};
@@ -160,7 +160,7 @@ fn add_bookmark_form_sends_command() {
     );
     // Core accepted it: the form closes and the chip joins the bar.
     wait(&mut rt, "the bookmark", |s| {
-        s.view_state().bookmarks.len() == 4
+        s.view_state().bookmarks.len() == 5
     });
     settle(&mut rt);
     assert!(!has_key(&rt, "form-modal"));
@@ -187,7 +187,7 @@ fn add_bookmark_form_shows_core_error() {
         .unwrap();
     assert!(has_key(&rt, "form-modal"), "the form stays open");
     assert!(has_text(&rt, &error), "shows core's error: {error}");
-    assert_eq!(rt.state.view_state().bookmarks.len(), 3);
+    assert_eq!(rt.state.view_state().bookmarks.len(), 4);
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn narrow_bar_hides_chips_behind_more() {
     let mut rt = open_general();
     // All fit: no More chip.
     assert!(!has_key(&rt, "bookmark-more"));
-    add_bookmarks(&mut rt, 17);
+    add_bookmarks(&mut rt, 16);
     let all = rt.state.view_state().bookmarks.clone();
     assert_eq!(all.len(), 20);
     assert!(has_key(&rt, "bookmark-more"), "the More chip shows");

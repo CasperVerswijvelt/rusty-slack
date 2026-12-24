@@ -1,5 +1,5 @@
 //! The demo's pins and bookmarks (D13, D14): the first pinned channel of the profile (#general)
-//! starts with 2 pins, one by you, and 3 bookmarks; every other [`Profile::pins`] channel keeps
+//! starts with 2 pins, one by you, and 4 bookmarks, one a folder of 2 links; every other [`Profile::pins`] channel keeps
 //! the one pin `has:pin` finds. Changes live in memory.
 
 use super::channels::slack;
@@ -68,7 +68,26 @@ impl DemoPins {
             );
             roadmap.icon_url = Some("demo:avatar-4".into());
             let plan = bookmark("BkDemo3", "Q3 plan.pdf", "0003", None, "file");
-            bookmarks.insert(general.to_string(), vec![handbook, roadmap, plan]);
+            // Ranked between the last one and the first added.
+            let folder = bookmark("BkDemoDir", "Runbooks", "0003a", None, "local_folder");
+            let inside = |id, title, rank, link| Bookmark {
+                parent_id: Some(folder.id.clone()),
+                ..bookmark(id, title, rank, Some(link), "link")
+            };
+            let deploy = inside(
+                "BkDemoDir1",
+                "Deploy steps",
+                "0003b",
+                "https://example.com/deploy",
+            );
+            let on_call = inside(
+                "BkDemoDir2",
+                "On call guide",
+                "0003c",
+                "https://example.com/on-call",
+            );
+            let list = vec![handbook, roadmap, plan, folder, deploy, on_call];
+            bookmarks.insert(general.to_string(), list);
         }
         DemoPins {
             pins: Mutex::new(pins),

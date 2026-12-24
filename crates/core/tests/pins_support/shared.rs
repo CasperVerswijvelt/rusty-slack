@@ -1,6 +1,8 @@
 //! What the test sets on the fake and reads back from it.
 
 use super::*;
+use std::collections::VecDeque;
+use tokio::sync::oneshot;
 
 #[derive(Default)]
 pub struct Shared {
@@ -20,6 +22,15 @@ pub struct Shared {
     pub bookmark_calls: AtomicUsize,
     /// (channel, title, link) of each `bookmarks.add`.
     pub bookmark_writes: Mutex<Vec<(String, String, String)>>,
+    /// The other bookmark writes in order, as words: `edit Bk1 Docs`, `remove Bk1`,
+    /// `folder Specs`, `order Bk2,Bk1`. One Slack takes changes `bookmarks`.
+    pub bookmark_log: Mutex<Vec<String>>,
+    /// One per coming write of `bookmark_log`: it waits for its verdict, a code refuses it.
+    pub bookmark_gates: Mutex<VecDeque<oneshot::Receiver<Result<(), &'static str>>>>,
+    /// One per coming `bookmarks.list`: it waits with the list it read.
+    pub bookmark_list_gates: Mutex<VecDeque<oneshot::Receiver<()>>>,
+    /// Bookmarks take another order.
+    pub bookmark_order: AtomicBool,
     pub add_hold: AtomicBool,
     pub add_release: Notify,
     pub add_fail: AtomicBool,
