@@ -9,6 +9,7 @@ mod dialogs;
 mod edge;
 mod files;
 mod notify;
+mod profile;
 mod sections;
 mod views;
 

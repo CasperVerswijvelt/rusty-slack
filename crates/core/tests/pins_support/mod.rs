@@ -84,6 +84,8 @@ fn refused() -> slack_api::Error {
     }
 }
 
+impl PeopleSource for Fake {}
+
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         if self.s.auth_fail.load(Ordering::SeqCst) {

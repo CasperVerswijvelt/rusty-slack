@@ -8,6 +8,7 @@ use slack_api::SearchSort;
 mod content;
 mod convert;
 mod messages;
+mod people;
 mod session;
 
 pub(super) use convert::{api_conv, api_user, range_page};
