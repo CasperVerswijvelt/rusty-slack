@@ -105,6 +105,16 @@ pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) 
     settle(rt);
 }
 
+/// Waits for the demo's first sync. The first view comes from the cache, and what a test writes
+/// before the sync lands can be overwritten by it. The muted list is not cached, so the muted
+/// #random shows the sync is in.
+pub fn wait_synced(rt: &mut Runtime<State>) {
+    wait(rt, "the first sync", |s| {
+        let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
+        rows.any(|r| r.id == "CDEMORND" && r.muted)
+    });
+}
+
 /// Waits for the message just sent, ending in `text`, to be the last of `rows` as Slack took it,
 /// and returns its ts. Until then it is a local row: `last_own_ts` skips it (Cmd+Up would edit
 /// an older message) and its ts is not the one it keeps.

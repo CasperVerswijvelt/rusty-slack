@@ -148,6 +148,8 @@ impl State {
             Item::new("manage-sort", "Sort").submenu(sorts),
             Item::new("manage-muted", label)
                 .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
+            Item::new("manage-bulk", "Bulk manage conversations")
+                .on(|s, tx| s.open_bulk_manage(tx)),
         ];
         let anchor = Anchor::Element {
             key: MANAGE_KEY.into(),
@@ -227,7 +229,7 @@ impl State {
             let c = channel.clone();
             sub.push(
                 Item::new("row-menu-new-section", "New section\u{2026}")
-                    .on(move |s, tx| s.ask_new_section(Some(c.clone()), tx)),
+                    .on(move |s, tx| s.ask_new_section(vec![c.clone()], tx)),
             );
             mv = mv.submenu(sub);
         }
@@ -324,7 +326,7 @@ impl State {
         }
         let mut new = Item::new("section-menu-new", "Create new section");
         if view.sections_editable {
-            new = new.on(|s, tx| s.ask_new_section(None, tx));
+            new = new.on(|s, tx| s.ask_new_section(Vec::new(), tx));
         }
         items.push(new);
         let section = sec.id.clone();
@@ -379,8 +381,8 @@ impl State {
         self.open_menu(Menu::new("section-menu", Anchor::Point(at.0, at.1), items).target(id));
     }
 
-    /// The "Create a section" form; with `with_channel` that conversation moves into it.
-    fn ask_new_section(&mut self, with_channel: Option<String>, tx: &mut Tx) {
+    /// The "Create a section" form; `channels` move into the new section.
+    pub(super) fn ask_new_section(&mut self, channels: Vec<String>, tx: &mut Tx) {
         let spec = form_modal::Spec {
             title: "Create a section".into(),
             label: "Section name".into(),
@@ -394,7 +396,7 @@ impl State {
             s.command(Command::CreateSection {
                 name,
                 emoji,
-                channels: with_channel.iter().cloned().collect(),
+                channels: channels.clone(),
             });
             s.close_form();
         });

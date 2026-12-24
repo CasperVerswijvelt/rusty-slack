@@ -228,6 +228,7 @@ pub struct WsUi {
     pub(super) people: super::views::PeopleUi,
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
+    pub(super) bulk: Option<bulk_manage::BulkManage>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
     /// Measured chip widths of the bookmarks bar, for its "More" split.
@@ -340,6 +341,7 @@ impl WsUi {
             member_search: TextEdit::default(),
             people: Default::default(),
             add_people: None,
+            bulk: None,
             bookmark_wait: None,
             bookmark_bar: bookmarks::Measured::default(),
             fit: fit::Fit::default(),
