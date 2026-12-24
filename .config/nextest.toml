@@ -9,7 +9,8 @@ slow-timeout = "60s"
 final-status-level = "slow"
 
 # Tests that a loaded machine can fail on the clock (an upper limit on real time, or an order
-# that rests on a short sleep) run alone: nothing else starts beside them.
+# that rests on a short sleep) run alone: nothing else starts beside them. They go first, so
+# waiting for a free machine never leaves cores idle behind a long test.
 [[profile.default.overrides]]
 filter = """
 (package(slack-core) & binary(sync) & (
@@ -38,3 +39,4 @@ filter = """
   | test(startup_does_not_block_on_session_load)))
 """
 threads-required = "num-test-threads"
+priority = 100
