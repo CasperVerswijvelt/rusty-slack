@@ -1,14 +1,16 @@
-//! The details modal's confirms with Slack's copy: leaving a private channel, archiving a
-//! channel and removing a member. Over the modal, Esc and a press outside cancel, the action button has the focus.
+//! The details modal's confirms with Slack's copy: leaving a private channel, archiving and
+//! unarchiving a channel, making it private and removing a member. Over the modal, Esc and a
+//! press outside cancel, the action button has the focus. The posting permissions dialog
+//! (`posting.rs`) is one more of them.
 
-use super::{TEXT_FONT, TEXT_LINE};
+use super::{TEXT_FONT, TEXT_LINE, posting};
 use crate::ui::{
     State,
     modal::{self, Kind},
     theme::*,
 };
 use rune::{El, TextStyle, Tx, col, row, text};
-use slack_core::{Command, DetailsView};
+use slack_core::{ChannelAdminCommand, Command, DetailsView, Posting};
 
 /// Key of the action button of either confirm: focused on open, so Enter confirms.
 pub(super) const OK_KEY: &str = "details-confirm-ok";
@@ -17,6 +19,13 @@ pub(super) const OK_KEY: &str = "details-confirm-ok";
 pub(crate) enum Confirm {
     Leave,
     Archive,
+    Unarchive,
+    MakePrivate,
+    /// The posting permissions dialog: what it opened with and what it shows now.
+    Posting {
+        was: Posting,
+        draft: Posting,
+    },
     /// Removing a member of the open channel.
     Remove {
         user: String,
@@ -39,7 +48,11 @@ impl State {
         self.menu = None;
         self.details_confirm_for = self.view.details.as_ref().map(|d| d.conversation.clone());
         self.details_confirm = Some(what);
-        tx.focus(OK_KEY, true);
+        let key = match self.details_confirm {
+            Some(Confirm::Posting { .. }) => posting::FIRST_KEY,
+            _ => OK_KEY,
+        };
+        tx.focus(key, true);
     }
 
     fn cancel_details_confirm(&mut self) {
@@ -58,36 +71,78 @@ impl State {
                 channel: conversation,
             },
             Confirm::Archive => Command::Archive { conversation },
+            Confirm::Unarchive => Command::ChannelAdmin(ChannelAdminCommand::Unarchive {
+                channel: conversation,
+            }),
+            Confirm::MakePrivate => Command::ChannelAdmin(ChannelAdminCommand::MakePrivate {
+                channel: conversation,
+            }),
+            // It has its own Save.
+            Confirm::Posting { .. } => return,
             Confirm::Remove { user, .. } => Command::Remove { conversation, user },
         });
     }
 }
 
+const UNARCHIVE_BODY: &str =
+    "The channel opens again for everyone, with its members and history. You are added to it.";
+const PRIVATE_BULLETS: [&str; 3] = [
+    "Only people in the channel can find it or read it",
+    "A message in the channel tells members about the change",
+    "Only an owner or org admin can make it public again",
+];
+
 /// What a confirm says: title, action label, paragraphs (the bullets follow the first), bullets.
 struct Copy {
     title: String,
     ok: &'static str,
+    kind: Kind,
     paragraphs: Vec<&'static str>,
     bullets: Vec<&'static str>,
 }
 
 fn copy(what: &Confirm, d: &DetailsView) -> Copy {
     match what {
+        Confirm::Unarchive => Copy {
+            title: "Unarchive this channel?".into(),
+            ok: "Unarchive Channel",
+            kind: Kind::Primary,
+            paragraphs: vec![UNARCHIVE_BODY],
+            bullets: vec![],
+        },
+        Confirm::MakePrivate => Copy {
+            title: format!("Change {} to a private channel?", d.title),
+            ok: "Change to Private",
+            kind: Kind::Danger,
+            paragraphs: vec![],
+            bullets: PRIVATE_BULLETS.to_vec(),
+        },
         Confirm::Leave => Copy {
             title: format!("Leave {}", d.title),
             ok: "Leave Channel",
+            kind: Kind::Danger,
             paragraphs: vec![LEAVE_BODY],
             bullets: vec![],
         },
         Confirm::Archive => Copy {
             title: "Archive this channel?".into(),
             ok: "Archive Channel",
+            kind: Kind::Danger,
             paragraphs: vec![ARCHIVE_INTRO, ARCHIVE_OUTRO],
             bullets: ARCHIVE_BULLETS.to_vec(),
         },
         Confirm::Remove { name, .. } => Copy {
             title: format!("Remove {name} from {}?", d.title),
             ok: "Remove",
+            kind: Kind::Danger,
+            paragraphs: vec![],
+            bullets: vec![],
+        },
+        // Drawn by `posting::dialog`, not from words.
+        Confirm::Posting { .. } => Copy {
+            title: String::new(),
+            ok: "",
+            kind: Kind::Primary,
             paragraphs: vec![],
             bullets: vec![],
         },
@@ -98,6 +153,9 @@ fn copy(what: &Confirm, d: &DetailsView) -> Copy {
 pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
     let what = s.details_confirm.as_ref()?;
     let d = s.view.details.as_ref()?;
+    if let Confirm::Posting { was, draft } = what {
+        return Some(posting::dialog(*was, *draft, t));
+    }
     let c = copy(what, d);
     let line = |line: &str| {
         text(line.to_string())
@@ -105,20 +163,21 @@ pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
             .color(t.text_strong)
             .wrap()
     };
-    let mut body = col().w_full().gap(10.0);
-    for (i, p) in c.paragraphs.iter().enumerate() {
-        body = body.child(line(p));
-        if i == 0 {
-            body = body.children(c.bullets.iter().map(|b| {
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .pl(8.0)
-                    .child(line("\u{2022}"))
-                    .child(line(b).grow(1.0))
-            }));
-        }
-    }
+    let bullet = |b: &&str| {
+        row()
+            .w_full()
+            .gap(8.0)
+            .pl(8.0)
+            .child(line("\u{2022}"))
+            .child(line(b).grow(1.0))
+    };
+    let mut paragraphs = c.paragraphs.iter();
+    let body = col()
+        .w_full()
+        .gap(10.0)
+        .children(paragraphs.next().map(|p| line(p)))
+        .children(c.bullets.iter().map(bullet))
+        .children(paragraphs.map(|p| line(p)));
     Some(
         modal::dialog(
             modal::Dialog {
@@ -128,7 +187,7 @@ pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
                 ok_key: OK_KEY,
                 ok_label: c.ok.into(),
                 cancel_label: "Cancel".into(),
-                ok_kind: Kind::Danger,
+                ok_kind: c.kind,
             },
             t,
             State::cancel_details_confirm,

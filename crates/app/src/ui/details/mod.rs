@@ -1,6 +1,6 @@
 //! The conversation details modal (slack-ui.md "Conversation details modal (channel)"): Cmd+Shift+I
-//! or the header name opens it on About; Settings holds rename, the notification level, leave and
-//! archive. Core owns what is open (`ViewState.details`), what each control is allowed
+//! or the header name opens it on About; Settings holds rename, the notification level, leave,
+//! archive or unarchive, and the posting permissions. Core owns what is open (`ViewState.details`), what each control is allowed
 //! (`can_*`) and every refusal; this draws it and sends the commands. It shows at once and fades out over
 //! `Motion::SHORT`, like every modal; tab bodies swap through `switcher::fade_through`.
 
@@ -8,6 +8,7 @@ mod about;
 mod confirm;
 mod integrations;
 mod members;
+mod posting;
 mod settings;
 
 pub(super) use confirm::{Confirm, confirm};

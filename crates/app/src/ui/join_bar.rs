@@ -28,10 +28,13 @@ pub(super) fn card(bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
         }
         ComposerBar::Archived(bar) => {
             let line = viewing(&bar.name, bar.private, Some(", an archived channel"), t);
-            frame(key, t)
-                .child(line)
+            let buttons = row()
+                .shrink_by(0.0)
+                .gap(COMPOSER_INSET)
                 .children(bar.can_unarchive.then(|| unarchive_button(bar, pane, t)))
-                .child(close_button(bar, pane, t))
+                .child(close_button(bar, pane, t));
+            // A narrow pane puts the buttons on a line of their own.
+            frame(key, t).flex_wrap().child(line).child(buttons)
         }
     }
 }
@@ -122,13 +125,18 @@ fn viewing(name: &str, private: bool, after: Option<&str>, t: &Theme) -> El {
         .center_y()
         .child(name)
         .children(after.map(plain));
-    row()
+    let line = row()
         .shrink()
         .min_w(0.0)
         .gap(z(4.0))
         .center_y()
         .child(plain("You are viewing"))
-        .child(named)
+        .child(named);
+    // The longer line of an archived channel breaks before the name gets too short to read.
+    match after {
+        Some(_) => line.flex_wrap().justify_center(),
+        None => line,
+    }
 }
 
 impl State {

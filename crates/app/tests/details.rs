@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, DetailsTab, Level, Loadable, MemberRow};
+use slack_core::{ChannelAdminCommand, Command, DetailsTab, Level, Loadable, MemberRow};
 use support::{
     count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, type_text, wait,
 };
@@ -243,6 +243,40 @@ fn archive_confirm_archives() {
             .as_ref()
             .is_some_and(|d| d.is_archived)
     });
+}
+
+#[test]
+fn unarchive_asks_first_and_sends_one_command() {
+    let unarchives = |rt: &Runtime<State>| {
+        count(rt, |c| {
+            matches!(
+                c,
+                Command::ChannelAdmin(ChannelAdminCommand::Unarchive { .. })
+            )
+        })
+    };
+    let archived = |rt: &mut Runtime<State>, want: bool| {
+        wait(rt, "archived or not", |s| {
+            let details = s.view_state().details.as_ref();
+            details.is_some_and(|d| d.is_archived == want)
+        });
+    };
+    let mut rt = ready();
+    open(&mut rt);
+    settings(&mut rt);
+    rt.click("details-archive");
+    rt.frame(1.0 / 60.0);
+    rt.click("details-confirm-ok");
+    archived(&mut rt, true);
+    // Where Archive was.
+    assert!(!has_key(&rt, "details-archive"));
+    rt.click("details-unarchive");
+    rt.frame(1.0 / 60.0);
+    assert!(has_key(&rt, "details-confirm"));
+    assert_eq!(unarchives(&rt), 0);
+    rt.click("details-confirm-ok");
+    assert_eq!(unarchives(&rt), 1);
+    archived(&mut rt, false);
 }
 
 #[test]
