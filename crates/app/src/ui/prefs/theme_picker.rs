@@ -1,4 +1,5 @@
-//! The colour picker of the custom theme: a popover under its well, drawn over Preferences.
+//! The colour picker of the custom theme: a popover drawn over Preferences, under where its
+//! well was at the opening.
 
 use super::custom_theme::keys;
 use crate::ui::{State, bounds, day_jump, menu, switcher::appear_now, theme::*};
@@ -33,6 +34,7 @@ pub(in crate::ui) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
     let surface = bounds::surface(surface).modal(true, |s: &mut State| s.close_theme_picker());
     let placed = FloatingPlacement::new(Placement::BottomStart)
         .gap(MENU_GAP)
-        .apply(surface, keys(p.slot)[0]);
+        .scope(keys(p.slot)[0])
+        .apply_rect(surface, p.anchor);
     Some(appear_now(placed))
 }

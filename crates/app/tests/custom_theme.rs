@@ -306,33 +306,65 @@ fn picker_stays_put_during_the_first_drag() {
     press(&mut rt, Key::Command(','), Mods::CMD);
     settle(&mut rt);
     click(&mut rt, "theme-well-badge");
+    press_and_drag(&mut rt, "theme-hex-badge", 0.5, 0.5);
+    assert!(!has_key(&rt, "theme-custom"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, "theme-custom"), "shown once closed");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Presses in the open picker's square at `(fx, fy)` of it, drags a point and lets go: the
+/// square stays where it opened, so the colour follows the pointer alone.
+fn press_and_drag(rt: &mut Runtime<State>, hex_key: &str, fx: f32, fy: f32) {
     let square = |rt: &Runtime<State>| info(rt, "square").expect("square").rect;
     let channels = |rt: &Runtime<State>| {
-        let hex = field(rt, "theme-hex-badge");
+        let hex = field(rt, hex_key);
         [1, 3, 5].map(|i| i32::from(u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")))
     };
-    let at = square(&rt);
-    let (x, y) = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+    let at = square(rt);
+    let (x, y) = (at[0] + at[2] * fx, at[1] + at[3] * fy);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
-    settle(&mut rt);
-    assert_eq!(square(&rt), at, "pressed");
-    let pressed = channels(&rt);
+    settle(rt);
+    assert_eq!(square(rt), at, "pressed");
+    let pressed = channels(rt);
     rt.pointer_move(x + 1.0, y);
-    settle(&mut rt);
-    assert_eq!(square(&rt), at, "dragged");
-    let moved = channels(&rt);
+    settle(rt);
+    assert_eq!(square(rt), at, "dragged");
+    let moved = channels(rt);
     assert!(
         pressed.iter().zip(moved).all(|(a, b)| (a - b).abs() <= 8),
         "{pressed:?} to {moved:?}"
     );
     rt.pointer_up(x + 1.0, y);
+    settle(rt);
+    assert_eq!(square(rt), at, "released");
+}
+
+/// The press takes the "too light" note away, and the pane, scrolled to its end, moves.
+#[test]
+fn picker_stays_put_when_the_note_goes() {
+    let (mut rt, dir) = prefs("note");
+    retype(&mut rt, "theme-hex-navigation", "#f2c744");
+    assert!(has_key(&rt, "theme-darkened-note"));
+    rt.wheel(600.0, 400.0, -5000.0);
     settle(&mut rt);
-    assert_eq!(square(&rt), at, "released");
-    assert!(!has_key(&rt, "theme-custom"));
-    press(&mut rt, Key::Escape, Mods::NONE);
-    settle(&mut rt);
-    assert!(has_key(&rt, "theme-custom"), "shown once closed");
+    click(&mut rt, "theme-well-navigation");
+    press_and_drag(&mut rt, "theme-hex-navigation", 0.5, 0.9);
+    assert!(!has_key(&rt, "theme-darkened-note"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The press clears another field's error line, above the well of the open picker.
+#[test]
+fn picker_stays_put_when_an_error_line_goes() {
+    let (mut rt, dir) = prefs("error-line");
+    retype(&mut rt, "theme-hex-navigation", "#12");
+    assert!(has_key(&rt, "theme-hex-error-navigation"));
+    click(&mut rt, "theme-well-badge");
+    press_and_drag(&mut rt, "theme-hex-badge", 0.5, 0.5);
+    assert!(!has_key(&rt, "theme-hex-error-navigation"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

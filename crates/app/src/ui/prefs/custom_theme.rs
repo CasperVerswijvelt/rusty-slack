@@ -53,17 +53,22 @@ pub(super) struct CustomState {
     import: TextEdit,
     import_error: Option<String>,
     pub(super) picker: Option<Picker>,
+    /// Where each well is laid out, for the picker to open at.
+    wells: [[f32; 4]; 4],
 }
 
 /// The open colour picker.
 pub(super) struct Picker {
     pub(super) slot: ThemeSlot,
+    /// The well's rect at the opening. The popover stays there while lines around the well
+    /// come and go, so the colour under a held pointer does not jump.
+    pub(super) anchor: [f32; 4],
     /// Kept while open, so the hue survives a grey.
     pub(super) hsv: Hsv,
     /// The colour of a running drag: drawn, never saved.
     preview: Option<Rgb>,
     /// The tiles of [`saved_tiles`] as at the opening. An edit adds one only after the close,
-    /// else the wrapped row would move the well, and the popover, under the pointer.
+    /// else the wrapped row would move the wells away from the pinned popover.
     tiles: [bool; 2],
 }
 
@@ -91,6 +96,7 @@ impl CustomState {
             import: TextEdit::new(""),
             import_error: None,
             picker: None,
+            wells: [[0.0; 4]; 4],
         }
     }
 }
@@ -154,6 +160,7 @@ impl State {
         if let Some(p) = &mut self.prefs {
             p.custom.picker = Some(Picker {
                 slot,
+                anchor: p.custom.wells[slot as usize],
                 hsv: Hsv::from_srgb8([c.0, c.1, c.2]),
                 preview: None,
                 tiles,
@@ -288,6 +295,11 @@ fn color_row(choice: &ThemeChoice, c: &CustomState, slot: ThemeSlot, t: &Theme) 
             .py(WELL_INSET)
             .radius(6.0)
             .border(1.0, t.border_strong)
+            .on_layout(move |s: &mut State, r: [f32; 4]| {
+                if let Some(p) = &mut s.prefs {
+                    p.custom.wells[i] = r;
+                }
+            })
             .child(
                 el().w_full()
                     .grow(1.0)
