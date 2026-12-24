@@ -39,7 +39,7 @@ Right-click a conversation to mark it read, star or move it, mute it, set its no
 
 ### Search
 
-Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context.
+Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context. Messages and files sort by relevance, newest or oldest. Chips under the tabs filter by person, channel or direct message, date and content without typing modifiers, and the channel results can show only your channels.
 
 <p align="center">
   <picture>
@@ -77,6 +77,7 @@ The main actions have shortcuts, a focused message takes single keys (E to edit,
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
 - Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106)): works in the demo, off on real accounts until checked on a real camera
 - Recording voice messages on Windows and Linux ([#129](https://github.com/CasperVerswijvelt/rusty-slack/issues/129))
+- Filtering search results by file type, limiting message results to your channels or excluding automations, and picking more than one person or place in a filter
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 
 Huddles, canvases and lists are not planned for now. Windows and Linux have only run with demo data.
