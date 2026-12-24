@@ -3,8 +3,8 @@
 use serde::Deserialize;
 
 use super::{
-    Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, lenient_num, lenient_nums,
-    lenient_str, nullable, opt_ts, rich_text, str_at,
+    Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, lenient_bool, lenient_num,
+    lenient_nums, lenient_str, nullable, opt_ts, rich_text, str_at,
 };
 
 /// One page of `conversations.history` (newest message first) or of
@@ -114,6 +114,22 @@ pub struct File {
     /// The file's page in the workspace.
     #[serde(default)]
     pub permalink: Option<String>,
+    /// `hosted`, `external`, `snippet` or `post`.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub mode: Option<String>,
+    /// The first few lines of a text file, plain, each maybe cut.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub preview: Option<String>,
+    /// Lines of a text file, and how many of them `preview` leaves out.
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub lines: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_num")]
+    pub lines_more: Option<u32>,
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub preview_is_truncated: bool,
+    /// Kept outside Slack, such as a Google Doc.
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub is_external: bool,
     /// `slack_audio` or `slack_video` for a clip recorded in Slack.
     #[serde(default, deserialize_with = "lenient_str")]
     pub subtype: Option<String>,

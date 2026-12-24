@@ -148,6 +148,22 @@ pub struct FileRecord {
     /// What playing it needs; empty for other files.
     #[serde(default)]
     pub clip: ClipRecord,
+    /// `hosted`, `external`, `snippet` or `post`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// The first lines of a text file, cut to 5 of 400 characters.
+    #[serde(default)]
+    pub preview: Option<String>,
+    /// Lines of the whole file, and how many Slack's preview left out.
+    #[serde(default)]
+    pub lines: Option<u32>,
+    #[serde(default)]
+    pub lines_more: Option<u32>,
+    #[serde(default)]
+    pub preview_is_truncated: bool,
+    /// Kept outside Slack: never fetched.
+    #[serde(default)]
+    pub is_external: bool,
 }
 
 /// The video and audio fields of a file.

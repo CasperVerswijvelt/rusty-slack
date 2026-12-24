@@ -192,7 +192,23 @@ impl DemoSource {
                     // A recording plays from its own bytes.
                     None => (clip.map(|_| key), Vec::new()),
                 };
+                let typed = snippet.as_ref().and_then(|_| {
+                    let bytes = self
+                        .uploads
+                        .1
+                        .lock()
+                        .unwrap()
+                        .get(&upload_key(id))
+                        .cloned()?;
+                    Some(String::from_utf8_lossy(&bytes).into_owned())
+                });
                 Ok(FileRecord {
+                    mode: typed.as_ref().map(|_| "snippet".into()),
+                    preview: typed.as_deref().map(crate::text_files::cut_preview),
+                    lines: typed.as_deref().map(|t| t.lines().count() as u32),
+                    lines_more: None,
+                    preview_is_truncated: false,
+                    is_external: false,
                     id: id.clone(),
                     name: Some(name.clone()),
                     title: Some(title.clone()),

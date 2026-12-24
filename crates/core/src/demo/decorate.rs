@@ -42,7 +42,7 @@ pub(super) fn attach_files(top: &mut [MessageRecord]) {
                 permalink: Some(format!(
                     "https://demo.slack.com/files/UDEMO1/FDEMO{i}I/{kind}-{i}.png"
                 )),
-                clip: Default::default(),
+                ..FileRecord::default()
             });
         }
         if i % 10 == 0 {

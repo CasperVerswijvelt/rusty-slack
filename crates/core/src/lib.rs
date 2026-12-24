@@ -72,6 +72,7 @@ mod spelling;
 pub mod status;
 mod status_dialog;
 mod sync;
+mod text_files;
 mod theme;
 mod tray;
 mod typing;
@@ -215,8 +216,9 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, Command, Core, FilesCommand, ForwardTarget, RailBadge, ScheduledCommand,
-    SnippetCommand, Status, Toast, ViewState,
+    SnippetCommand, Status, TextFilesCommand, Toast, ViewState,
 };
+pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
     ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,

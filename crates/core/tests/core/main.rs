@@ -77,6 +77,7 @@ fn rows_for(msgs: &[MessageRecord], cursor: Option<&str>) -> Vec<MessageRow> {
         read_cursor: cursor,
         saved: None,
         uses: None,
+        texts: None,
     };
     message_rows(msgs, &Names, chrono_tz::Europe::Brussels, ctx)
 }
@@ -129,7 +130,7 @@ fn image(id: &str, w: u32, h: u32, largest: u32) -> FileRecord {
         original_w: Some(w),
         original_h: Some(h),
         permalink: None,
-        clip: Default::default(),
+        ..FileRecord::default()
     }
 }
 

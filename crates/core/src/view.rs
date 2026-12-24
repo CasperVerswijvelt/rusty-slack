@@ -265,6 +265,8 @@ pub struct RowContext<'a> {
     pub saved: Option<&'a crate::saved::OpenSet>,
     /// `None`: the controls of app messages cannot be used here.
     pub uses: Option<&'a crate::interact::Uses>,
+    /// `None`: text files cannot be expanded here.
+    pub texts: Option<&'a crate::text_files::TextFiles>,
 }
 
 /// Mention badge text: the count, "99+" above 99.
@@ -460,6 +462,8 @@ pub(crate) fn build_row(
     let attachments = attachment_rows(m, own, names, tz, &controls);
     let blocks = block_rows(&m.blocks, names, &controls, None);
     let spans = body_spans(m, &blocks, &attachments, names);
+    let mut files: Vec<FileRow> = m.files.iter().map(file_row).collect();
+    crate::text_files::apply(&mut files, ctx.texts);
     let reactions: Vec<ReactionRow> = m
         .reactions
         .iter()
@@ -516,7 +520,7 @@ pub(crate) fn build_row(
             .map(|e| emoji_ref_with(e.trim_matches(':'), |base| names.custom_emoji(base)))
             .filter(|e| e.unicode.is_some() || e.custom.is_some()),
         app: bot.is_some(),
-        files: m.files.iter().map(file_row).collect(),
+        files,
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),
         // Block Kit blocks beside the text (not `rich_text`) have no place in the editor, and a

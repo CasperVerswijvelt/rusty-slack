@@ -193,6 +193,8 @@ pub(crate) struct Model {
     /// Files waiting in composers.
     pub uploads: crate::uploads::Uploads,
     pub snippets: crate::snippet::Snippets,
+    /// Expanded text files and the one in the large view.
+    pub texts: crate::text_files::TextFiles,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// Edits on their way.

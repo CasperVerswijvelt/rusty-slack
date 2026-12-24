@@ -10,7 +10,7 @@ use super::{
     ac, activity, availability, back, bookmarks, channels, closed_dms, details, dialogs, dnd,
     files, gifs, interact, later, link_open, notify, options, outgoing, pins, profile, read_marks,
     recording, scheduled, sections, share, side_choices, sidebar_filter, slash, snippet, status,
-    unfurl, uploads, views,
+    text_files, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -143,6 +143,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 recording::handle(&ctx, cmd)
             }
             Command::Snippet(cmd) => snippet::handle(&ctx, cmd),
+            Command::TextFiles(cmd) => text_files::handle(&ctx, cmd),
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
                 gifs::handle(&ctx, cmd)
             }

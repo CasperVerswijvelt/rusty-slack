@@ -24,8 +24,9 @@ fn main_demo_unchanged() {
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
     // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
-    // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty).
-    assert_eq!(digest(&all), 18_117_079_807_849_841_542);
+    // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty). Text previews added `mode`, `preview` and the
+    // line fields to files (all empty).
+    assert_eq!(digest(&all), 14_369_020_286_443_841_198);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

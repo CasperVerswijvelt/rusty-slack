@@ -161,6 +161,11 @@ fn lenient_num<'de, D: Deserializer<'de>, T: TryFrom<u64>>(d: D) -> Result<Optio
         .and_then(|n| T::try_from(n).ok()))
 }
 
+/// `true` only for a JSON true.
+fn lenient_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_bool() == Some(true))
+}
+
 /// A non-empty string, or none for anything else.
 fn lenient_str<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match serde_json::Value::deserialize(d)? {

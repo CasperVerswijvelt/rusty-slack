@@ -24,6 +24,7 @@ mod slash;
 mod source;
 #[cfg(test)]
 mod tests;
+mod texts;
 mod uploads;
 mod views;
 
@@ -180,6 +181,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             links::extend(&mut d);
             apps::extend(&mut d);
             clips::extend(&mut d);
+            texts::extend(&mut d);
             d
         }
         DemoWorkspace::Second => second::build(),

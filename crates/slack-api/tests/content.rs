@@ -672,3 +672,27 @@ fn odd_clip_field_types_do_not_drop_the_message() {
     let f: File = serde_json::from_value(json!({ "id": "F1", "mp4": "", "aac": 3 })).unwrap();
     assert_eq!((f.mp4, f.aac), (None, None));
 }
+
+#[test]
+fn text_file_fields_parse_and_odd_ones_read_as_missing() {
+    let f: File = serde_json::from_value(json!({
+        "id": "F1", "mode": "snippet", "preview": "a\nb", "lines": 9, "lines_more": 7,
+        "preview_is_truncated": true, "is_external": false
+    }))
+    .unwrap();
+    assert_eq!(f.mode.as_deref(), Some("snippet"));
+    assert_eq!(f.preview.as_deref(), Some("a\nb"));
+    assert_eq!((f.lines, f.lines_more), (Some(9), Some(7)));
+    assert!(f.preview_is_truncated && !f.is_external);
+
+    let odd: File = serde_json::from_value(json!({
+        "id": "F1", "mode": 3, "preview": {}, "lines": "9", "lines_more": -1,
+        "preview_is_truncated": "yes", "is_external": null
+    }))
+    .unwrap();
+    let want = File {
+        id: "F1".into(),
+        ..File::default()
+    };
+    assert_eq!(odd, want);
+}

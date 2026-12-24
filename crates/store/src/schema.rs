@@ -1,7 +1,7 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
 //! all but the [`KEPT`] tables. A change to any of those needs a real migration.
 
-pub const VERSION: i32 = 21;
+pub const VERSION: i32 = 22;
 
 /// The tables a version change keeps, each created on every open.
 pub const KEPT: [(&str, &str); 5] = [

@@ -73,6 +73,9 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     if let Some(clip) = name.strip_prefix("clip-") {
         return super::clips::bytes(clip);
     }
+    if let Some(text) = name.strip_prefix("text-") {
+        return super::texts::bytes(text);
+    }
     if let Some(file) = name.strip_prefix("file-") {
         return match file.rsplit_once('.')?.1 {
             "pdf" => Some((PDF.to_vec(), "application/pdf")),

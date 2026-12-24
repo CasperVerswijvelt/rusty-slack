@@ -46,6 +46,7 @@ mod share;
 pub(crate) mod slash;
 mod snippet;
 mod status;
+mod text_files;
 mod toast;
 mod unfurl;
 mod uploads;
@@ -103,6 +104,7 @@ pub use snippet::SnippetCommand;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+pub use text_files::TextFilesCommand;
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -303,6 +305,9 @@ pub struct ViewState {
     /// The snippet of each composer ([`composer_key`]) that is being sent or was; one without
     /// an entry has none. The same `Arc` until one changes.
     pub snippets: Arc<HashMap<String, crate::SnippetSend>>,
+    /// The text file of the large view, between [`TextFilesCommand::Open`] and
+    /// [`TextFilesCommand::Close`].
+    pub text_view: Option<crate::TextView>,
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,

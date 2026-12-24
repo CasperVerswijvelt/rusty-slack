@@ -37,7 +37,7 @@ pub(crate) fn start<S: SlackSource + 'static>(
 }
 
 /// File `file_id` of message `ts` in `channel`, loaded or cached.
-pub(super) fn find_file<S: SlackSource + 'static>(
+pub(crate) fn find_file<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
     ts: &str,

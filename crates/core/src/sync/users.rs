@@ -191,6 +191,12 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
         original_w: f.original_w,
         original_h: f.original_h,
         permalink: f.permalink,
+        mode: f.mode,
+        preview: f.preview.as_deref().map(crate::text_files::cut_preview),
+        lines: f.lines,
+        lines_more: f.lines_more,
+        preview_is_truncated: f.preview_is_truncated,
+        is_external: f.is_external,
     }
 }
 
