@@ -20,7 +20,7 @@ use slack_core::{Command, EditField, EditForm, FieldId, InputKind, SaveState};
 
 const EDIT_KEY: &str = "full-profile-edit";
 /// How far the fields fade where more is scrolled out.
-const EDGE_FADE: f32 = 24.0;
+pub(super) const EDGE_FADE: f32 = 24.0;
 
 /// The open edit form.
 pub(crate) struct ProfileEditUi {

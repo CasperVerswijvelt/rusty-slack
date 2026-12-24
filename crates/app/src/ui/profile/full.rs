@@ -76,6 +76,7 @@ pub(crate) fn pane(s: &State, p: &FullProfileView, t: &Theme) -> El {
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default())
+        .scroll_edge_fade(z(edit::EDGE_FADE))
         .child(content);
     let [bar, rule] = side_pane::header(
         "profile",
