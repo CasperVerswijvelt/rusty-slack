@@ -1,6 +1,7 @@
 //! Headless scroll benchmark on demo data. `#[ignore]`d: timing is for humans, not the gate.
 //!
 //! Run: `cargo test --release -p rusty-slack --test scroll_bench -- --ignored --nocapture`
+//! `LAYOUT=compact` in front measures the Compact layout.
 //!
 //! `rt.frame` covers the view build (when state changed), layout and the scroll animation step.
 //! It does not cover painting, which the headless Runtime does not do.
@@ -10,6 +11,8 @@ use rusty_slack::ui::{self, State};
 use slack_core::{DemoWorkspace, Source};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+mod support;
 
 const DT: f64 = 1.0 / 120.0;
 
@@ -22,7 +25,12 @@ fn demo_runtime(size: (f32, f32)) -> Runtime<State> {
         }),
         chrono_tz::Tz::UTC,
     );
-    let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        support::in_layout(state),
+        ui::view,
+        size,
+        Env::new(true, 1.0),
+    );
     rt.set_trackpad_momentum(true);
     rt.frame(0.0);
     rt

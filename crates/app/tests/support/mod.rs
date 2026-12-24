@@ -31,6 +31,17 @@ pub fn emoji_doc(text: &str, name: &str) -> Doc {
     }
 }
 
+/// `state` in the Compact layout when `LAYOUT=compact` is set, for the benchmarks.
+pub fn in_layout(mut state: State) -> State {
+    if std::env::var("LAYOUT").is_ok_and(|v| v == "compact") {
+        let dir = std::env::temp_dir().join(format!("rusty-slack-bench-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), r#"{"layout":"compact"}"#).unwrap();
+        state.load_settings(&dir);
+    }
+    state
+}
+
 /// One frame of `dt` seconds, then what the host does once it presented: runs the
 /// `after_presented` callbacks (the jump tint's fade waits for them).
 pub fn step(rt: &mut Runtime<State>, dt: f64) {
