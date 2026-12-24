@@ -48,6 +48,8 @@ pub struct Shared {
     pub writes: Mutex<Vec<String>>,
     /// The error code every write answers with.
     pub write_error: Mutex<Option<&'static str>>,
+    /// An invite naming one of these people fails as a whole, with their code.
+    pub invite_errors: Mutex<Vec<(&'static str, &'static str)>>,
     /// Writes wait for `release` while set.
     pub hold: AtomicBool,
     pub release: Notify,
@@ -343,7 +345,12 @@ impl SlackSource for Fake {
     }
     async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {
         self.write(format!("invite {channel} {}", users.join(",")))
-            .await
+            .await?;
+        let refused = self.s.invite_errors.lock().unwrap();
+        match refused.iter().find(|(id, _)| users.iter().any(|u| u == id)) {
+            Some((_, code)) => Err(slack(code)),
+            None => Ok(()),
+        }
     }
     async fn conversation_kick(&self, channel: &str, user: &str) -> slack_api::Result<()> {
         self.write(format!("kick {channel} {user}")).await

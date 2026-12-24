@@ -121,14 +121,10 @@ fn invite<S: SlackSource + 'static>(
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let mut r = match users.is_empty() {
+        let r = match users.is_empty() {
             true => Ok(()),
-            false => invite_people(&ctx, &conversation, &users).await,
+            false => invite_each(&ctx, &conversation, &users).await,
         };
-        if matches!(&r, Err(slack_api::Error::Slack { code }) if code == "already_in_channel") {
-            add_people(&ctx, &conversation, &users);
-            r = Ok(());
-        }
         match r {
             Ok(()) => {
                 set_state(&ctx, request, InviteState::Done);
@@ -142,4 +138,31 @@ fn invite<S: SlackSource + 'static>(
             }
         }
     });
+}
+
+/// One call for everyone. Slack invites nobody when one is there already, so several people are
+/// then invited one by one.
+async fn invite_each<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: &str,
+    users: &[String],
+) -> slack_api::Result<()> {
+    let there = |r: &slack_api::Result<()>| matches!(r, Err(slack_api::Error::Slack { code }) if code == "already_in_channel");
+    let all = invite_people(ctx, conversation, users).await;
+    if !there(&all) {
+        return all;
+    }
+    if users.len() == 1 {
+        add_people(ctx, conversation, users);
+        return Ok(());
+    }
+    for user in users.chunks(1) {
+        let one = invite_people(ctx, conversation, user).await;
+        if there(&one) {
+            add_people(ctx, conversation, user);
+        } else {
+            one?;
+        }
+    }
+    Ok(())
 }

@@ -247,3 +247,25 @@ async fn someone_already_there_counts_as_invited() {
     assert_eq!(invite(&r, &["U5"]).await, InviteState::Done);
     assert!(asked(&r, &["U5"]).is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn one_already_there_does_not_keep_the_others_out() {
+    let r = open(Shared::plain(), 5).await;
+    check(&r).await;
+    *r.s.invite_errors.lock().unwrap() = vec![("U5", "already_in_channel")];
+    assert_eq!(invite(&r, &["U5", "U6"]).await, InviteState::Done);
+    let each = ["invite C2 U5,U6", "invite C2 U5", "invite C2 U6"];
+    assert_eq!(r.s.writes(), each);
+    assert!(asked(&r, &["U5", "U6"]).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_refusal_in_the_one_by_one_invite_is_shown() {
+    let r = open(Shared::plain(), 5).await;
+    check(&r).await;
+    *r.s.invite_errors.lock().unwrap() = vec![("U5", "already_in_channel"), ("U6", "cant_invite")];
+    assert_eq!(
+        invite(&r, &["U5", "U6"]).await,
+        InviteState::Failed("They can't be added to this channel.".into())
+    );
+}
