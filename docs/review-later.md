@@ -797,6 +797,6 @@ Follow-up issues: #9, #10, #11, #12, #13, #14, #15, #16, #17, #18, #19
 - Availability · D2 With "Don't clear" the pause is not offered, so "Vacationing" does not pause notifications as in Slack · alt: pause without an end · cost: an endless snooze call.
 - Availability · D3 Clearing a status here ends the pause it started; clearing it in another client leaves the pause running · alt: end it on the event too · cost: one event branch.
 - Availability · D4 The menu's words follow whether you set yourself away by hand, the dot follows what others see · alt: both follow the dot · cost: one condition.
-- Availability · D5 Five recent statuses, kept on this computer, a chosen end stored as "Don't clear", no remove button · alt: Slack's own recents list · cost: web-only calls.
+- Availability · D5 Three recent statuses, so that "Pause notifications" stays in sight at 1200x800, kept on this computer, a chosen end stored as "Don't clear", no remove button · alt: Slack's own recents list · cost: web-only calls.
 - Availability · D6 Hovering a status emoji shows plain text in our normal tooltip, no large emoji · alt: Slack's card with the emoji · cost: a tooltip of our own.
 - Availability · D7 `/status` never pauses notifications · alt: a way to ask for it in the command · cost: syntax of our own.

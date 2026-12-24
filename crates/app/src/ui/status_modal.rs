@@ -20,7 +20,9 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::status::MAX_TEXT;
-use slack_core::{Availability, ClearAfter, Command, EmojiRef, StatusDialog, StatusSuggestion};
+use slack_core::{
+    Availability, ClearAfter, Command, EmojiRef, StatusDialog, StatusSuggestion, ViewState,
+};
 
 /// Key of the text field: focused on open.
 pub(super) const INPUT_KEY: &str = "status-input";
@@ -65,11 +67,11 @@ impl StatusModal {
         }
     }
 
-    /// When the status is to clear, or what is wrong with the chosen date and time.
+    /// When the status is to clear, or what is wrong with that end.
     fn chosen(&self, d: &StatusDialog) -> Result<ClearAfter, &'static str> {
         match &self.custom {
             Some(c) => d.custom_end(&c.date, c.time),
-            None => Ok(self.clear),
+            None => self.clear.still_ahead(),
         }
     }
 
@@ -123,6 +125,12 @@ impl State {
         if self.menu.take().is_none() && !self.close_status_calendar() {
             self.close_status_modal();
         }
+    }
+
+    /// Your status ended while the dialog shows, so its end is an error now.
+    pub(super) fn status_ended(&self, before: &ViewState) -> bool {
+        let ended = before.self_status.is_some() && self.view.self_status.is_none();
+        ended && self.status_modal.is_some()
     }
 
     /// Closes the modal; the focus goes back to the composer it came from.
@@ -265,11 +273,7 @@ fn suggestions(
                         .shrink(),
                 )
                 .child(spacer())
-                .child(
-                    text(s.view.status_dialog.clear_label(p.clear))
-                        .font(font)
-                        .color(t.text_secondary),
-                ),
+                .child(text(p.clear.label()).font(font).color(t.text_secondary)),
             t.hover_pane,
             Some(move |s: &mut State| s.pick_suggestion(picked.clone())),
         )
@@ -402,7 +406,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let until = col()
         .w_full()
         .child(select)
-        .child(fade_through_slot(fields).w_full());
+        .child(fade_through_slot(fields).w_full())
+        .child(custom::error(chosen.err(), t));
     let body = body
         .child(
             text("Clear after")
@@ -411,7 +416,6 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .mt(12.0),
         )
         .child(until)
-        .children(chosen.err().map(|e| custom::error(e, t)))
         .child(
             col()
                 .key("status-pause-slot")

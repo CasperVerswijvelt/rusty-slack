@@ -69,10 +69,6 @@ fn status_items(
             Some(set_status),
         )];
     };
-    let mut label = st.text.clone();
-    if !st.until_label.is_empty() {
-        label = format!("{label} · {}", st.until_label);
-    }
     let current = clickable(
         row()
             .key("workspace-menu-status")
@@ -93,7 +89,7 @@ fn status_items(
                     }),
             )
             .child(
-                text(label)
+                text(st.label.clone())
                     .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                     .color(t.text_strong)
                     .truncate(),

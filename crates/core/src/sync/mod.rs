@@ -74,6 +74,7 @@ pub use command::Command;
 pub(crate) use details::{
     on_archived, on_member, on_note_message, on_open as details_on_open, on_renamed,
 };
+pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
 pub use interact::APP_ACTIONS_AVAILABLE;

@@ -2,11 +2,11 @@
 //! goes with a status. What the fields say is `slack_core::StatusDialog`.
 
 use super::super::day_jump::{calendar_surface, cell_key, date, kit, under, value, week_start};
-use super::super::switcher::appear_now;
+use super::super::switcher::{appear_now, fade_through_slot};
 use super::super::time_field::{select_field, time_label, time_menu};
 use super::super::{State, checkbox, clickable::DISABLED, clickable::clickable, theme::*};
 use super::TEXT_SIZE;
-use chrono::{Days, NaiveDate};
+use chrono::NaiveDate;
 use rune::{Color, El, HasPopup, TextStyle, Tx, col, row, text};
 use rune_kit::{DatePicker, DatePickerState, DateValue};
 
@@ -19,8 +19,6 @@ const NOTE_SIZE: f32 = 13.0;
 /// From this window height the calendar (262 high) fits above or below the field wherever the
 /// field is; a lower window has it in the middle.
 const ROOM_FOR_CALENDAR: f32 = 600.0;
-/// Slack takes an end at most this far ahead.
-const DAYS_AHEAD: u64 = 365;
 
 /// "Choose date and time": the fields under the select.
 pub(super) struct Custom {
@@ -163,31 +161,28 @@ pub(super) fn pause_row(on: bool, endless: bool, hint: Option<&str>, t: &Theme) 
         true => Some("Choose when to clear the status first"),
         false => hint.filter(|_| on),
     };
+    let hint = note.map(|n| note_line("status-pause-hint", n, t.text_secondary, 4.0));
     col()
         .w_full()
-        .gap(z(4.0))
         .child(row().w_full().child(line))
-        .children(note.map(|n| {
-            text(n)
-                .key("status-pause-hint")
-                .font(TextStyle::new(NOTE_SIZE, 400.0))
-                .color(t.text_secondary)
-                .wrap()
-                .w_full()
-                .min_w(0.0)
-        }))
+        .child(fade_through_slot(hint).w_full())
 }
 
-/// What is wrong with the chosen end.
-pub(super) fn error(reason: &'static str, t: &Theme) -> El {
-    text(reason)
-        .key("status-error")
-        .role("alert")
+/// What is wrong with the chosen end, under the fields.
+pub(super) fn error(reason: Option<&'static str>, t: &Theme) -> El {
+    let line = reason.map(|r| note_line("status-error", r, t.danger, 8.0));
+    fade_through_slot(line.map(|(key, l)| (key, l.role("alert")))).w_full()
+}
+
+/// A small line `gap` under what it is about, for a slot.
+fn note_line(key: &str, words: &str, color: Color, gap: f32) -> (String, El) {
+    let line = text(words)
         .font(TextStyle::new(NOTE_SIZE, 400.0))
-        .color(t.danger)
+        .color(color)
         .wrap()
         .w_full()
-        .min_w(0.0)
+        .min_w(0.0);
+    (key.to_string(), line.pt(z(gap)))
 }
 
 /// The calendar under the date field, over the dialog.
@@ -196,10 +191,8 @@ pub(in super::super) fn calendar(s: &State, t: &Theme, dark: bool, window_h: f32
     if !c.calendar_open {
         return None;
     }
-    let today = s.view.status_dialog.today();
-    let last = today
-        .checked_add_days(Days::new(DAYS_AHEAD))
-        .unwrap_or(today);
+    let dialog = &s.view.status_dialog;
+    let (today, last) = (dialog.today(), dialog.last_day());
     let picker = DatePicker::new(&s.status_calendar)
         .first_day_of_week(week_start())
         .key(CALENDAR_KEY)

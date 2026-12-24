@@ -10,6 +10,8 @@ use slack_store::Store;
 
 const HOUR: i64 = 3600;
 
+type Step = fn(&Run);
+
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -55,6 +57,32 @@ fn snoozed(end: Option<i64>) -> DndInfo {
     }
 }
 
+/// Nothing is paused.
+fn slack() -> Shared {
+    Shared {
+        dnd: Some(DndInfo::default()).into(),
+        ..Default::default()
+    }
+}
+
+/// Someone pauses for `hours` on another device.
+fn pause_elsewhere(r: &Run, hours: i64) {
+    *r.s.dnd.lock().unwrap() = Some(snoozed(Some(now() + hours * HOUR)));
+}
+
+fn toast(r: &Run) -> Option<String> {
+    r.core.view().toast.as_ref().map(|t| t.text.clone())
+}
+
+fn hold(r: &Run, on: bool) {
+    r.s.hold.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+async fn release(r: &Run) {
+    r.s.release.notify_one();
+    r.settle().await;
+}
+
 fn slash(r: &Run, text: &str) {
     r.send(Command::RunSlash {
         conversation: "C1".into(),
@@ -65,13 +93,13 @@ fn slash(r: &Run, text: &str) {
 
 #[tokio::test(start_paused = true)]
 async fn the_pause_follows_the_accepted_status() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     save(&r, "Out", ClearAfter::Minutes30, true);
     r.settle().await;
     assert_eq!(r.s.writes(), ["status :bus: Out", "snooze 30"]);
     assert!(ours(&r));
     // No end: nothing to pause until.
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     save(&r, "Out", ClearAfter::Never, true);
     r.settle().await;
     assert_eq!(r.s.writes(), ["status :bus: Out"]);
@@ -79,7 +107,7 @@ async fn the_pause_follows_the_accepted_status() {
 
 #[tokio::test(start_paused = true)]
 async fn a_refused_status_pauses_nothing_and_a_refused_pause_keeps_the_status() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     *r.s.refuse.lock().unwrap() = Some("status");
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
@@ -104,11 +132,11 @@ async fn clearing_ends_our_pause_after_a_restart() {
     let path =
         std::env::temp_dir().join(format!("slack-core-status-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);
-    let r = start_with(Shared::default(), Store::open(&path).unwrap()).await;
+    let r = start_with(slack(), Store::open(&path).unwrap()).await;
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
     drop(r);
-    let s = Shared::default();
+    let s = slack();
     *s.dnd.lock().unwrap() = Some(snoozed(Some(now() + HOUR)));
     let r = start_with(s, Store::open(&path).unwrap()).await;
     assert_eq!(r.core.view().status_dialog.recents[0].text, "Out");
@@ -120,7 +148,7 @@ async fn clearing_ends_our_pause_after_a_restart() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// The record against what `dnd.info` said (`None`: it has not arrived).
+/// The record against what `dnd.info` said (`None`: it failed).
 #[tokio::test(start_paused = true)]
 async fn the_record_counts_only_while_it_matches_the_pause() {
     let end = now() + HOUR;
@@ -129,10 +157,11 @@ async fn the_record_counts_only_while_it_matches_the_pause() {
         (end, Some(snoozed(Some(end + 60))), false),
         (end, Some(snoozed(None)), false),
         (end, Some(DndInfo::default()), false),
-        (end, None, true),
-        (now() - 60, None, false),
+        (now() - 60, Some(snoozed(Some(now() - 60))), false),
+        // Unknown: left alone.
+        (end, None, false),
     ] {
-        let s = Shared::default();
+        let s = slack();
         *s.dnd.lock().unwrap() = info.clone();
         let store = Store::open_in_memory().unwrap();
         store.put_status_pause(Some(record)).unwrap();
@@ -145,7 +174,7 @@ async fn the_record_counts_only_while_it_matches_the_pause() {
 
 #[tokio::test(start_paused = true)]
 async fn a_manual_pause_or_resume_takes_the_pause_over() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
     // The same end, but chosen by hand.
@@ -167,7 +196,7 @@ async fn a_manual_pause_or_resume_takes_the_pause_over() {
 
 #[tokio::test(start_paused = true)]
 async fn a_refused_manual_change_leaves_the_pause_ours() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
     *r.s.refuse.lock().unwrap() = Some("snooze 120");
@@ -199,7 +228,7 @@ async fn a_pause_that_lasts_as_long_is_left_alone() {
             vec!["snooze 240", "end snooze"],
         ),
     ] {
-        let s = Shared::default();
+        let s = slack();
         *s.dnd.lock().unwrap() = Some(snoozed(other));
         let r = start(s).await;
         save(&r, "Out", clear_after, true);
@@ -223,7 +252,7 @@ async fn an_unknown_pause_is_read_before_pausing() {
 
 #[tokio::test(start_paused = true)]
 async fn saving_again_moves_or_ends_our_pause() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
     let end = r.core.view().self_status.clone().unwrap().expires_at;
@@ -244,7 +273,7 @@ async fn saving_again_moves_or_ends_our_pause() {
 
 #[tokio::test(start_paused = true)]
 async fn a_clear_during_the_pause_call_ends_it_afterwards() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     r.s.hold.store(true, std::sync::atomic::Ordering::SeqCst);
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
@@ -263,7 +292,7 @@ async fn a_clear_during_the_pause_call_ends_it_afterwards() {
 /// Only the latest save runs its pause step.
 #[tokio::test(start_paused = true)]
 async fn an_overtaken_save_pauses_nothing() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     r.s.hold.store(true, std::sync::atomic::Ordering::SeqCst);
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
@@ -275,9 +304,108 @@ async fn an_overtaken_save_pauses_nothing() {
     assert!(dnd(&r).is_empty());
 }
 
+/// A refused request changes nothing, so the pause is what the newest accepted one asked for:
+/// (the save or clear before, the refused one after, the calls about the pause).
+#[tokio::test(start_paused = true)]
+async fn a_refused_request_leaves_the_pause_to_the_accepted_one() {
+    let first: [(Step, &[&str]); 2] = [
+        (
+            |r| save(r, "Out", ClearAfter::Hours4, true),
+            &["snooze 240"],
+        ),
+        (clear, &["end snooze"]),
+    ];
+    for (accepted, sent) in first {
+        for refused_first in [false, true] {
+            let r = start(slack()).await;
+            save(&r, "Before", ClearAfter::Hour1, true);
+            r.settle().await;
+            hold(&r, true);
+            accepted(&r);
+            r.settle().await;
+            *r.s.refuse.lock().unwrap() = Some("status :bus: Refused");
+            hold(&r, !refused_first);
+            save(&r, "Refused", ClearAfter::Minutes30, false);
+            r.settle().await;
+            assert_eq!(dnd(&r), ["snooze 60"], "one is still on its way");
+            hold(&r, false);
+            release(&r).await;
+            release(&r).await;
+            assert_eq!(dnd(&r)[1..], *sent, "refused first: {refused_first}");
+        }
+    }
+}
+
+/// A resume by hand while the newer save is on its way is newer than the accepted one.
+#[tokio::test(start_paused = true)]
+async fn a_waiting_pause_gives_way_to_a_manual_resume() {
+    let r = start(slack()).await;
+    hold(&r, true);
+    save(&r, "Out", ClearAfter::Hour1, true);
+    save(&r, "Refused", ClearAfter::Hour1, true);
+    r.settle().await;
+    *r.s.refuse.lock().unwrap() = Some("status :bus: Refused");
+    hold(&r, false);
+    release(&r).await;
+    r.send(Command::EndSnooze);
+    r.settle().await;
+    release(&r).await;
+    assert_eq!(dnd(&r), ["end snooze"]);
+}
+
+/// A longer pause set on the phone while this computer slept: `dnd_updated` was missed.
+#[tokio::test(start_paused = true)]
+async fn a_pause_set_elsewhere_while_offline_is_left_alone() {
+    let steps: [Step; 2] = [clear, |r| save(r, "Out", ClearAfter::Hours4, true)];
+    for step in steps {
+        let r = start(slack()).await;
+        save(&r, "Out", ClearAfter::Hour1, true);
+        r.settle().await;
+        pause_elsewhere(&r, 8);
+        r.s.hold_dnd
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        r.reconnect();
+        r.settle().await;
+        // Slack takes it before the answer to `dnd.info` is there.
+        step(&r);
+        r.settle().await;
+        assert_eq!(dnd(&r), ["snooze 60"]);
+        r.s.hold_dnd
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        r.s.release_dnd.notify_waiters();
+        r.settle().await;
+        assert_eq!(dnd(&r), ["snooze 60"]);
+        assert!(!ours(&r) && toast(&r).is_none());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pause_that_cannot_be_read_is_not_ended_or_moved() {
+    let r = start(slack()).await;
+    save(&r, "Out", ClearAfter::Hour1, true);
+    r.settle().await;
+    *r.s.dnd.lock().unwrap() = None;
+    r.reconnect();
+    r.settle().await;
+    save(&r, "Out", ClearAfter::Minutes30, true);
+    r.settle().await;
+    let text = "Couldn't pause notifications. Try again.";
+    assert_eq!(toast(&r).as_deref(), Some(text));
+    clear(&r);
+    r.settle().await;
+    let text = "Couldn't resume notifications. Try again.";
+    assert_eq!(toast(&r).as_deref(), Some(text));
+    assert_eq!(dnd(&r), ["snooze 60"]);
+    // Still known as ours: once it can be read, a clear ends it.
+    *r.s.dnd.lock().unwrap() = Some(snoozed(Some(now() + HOUR)));
+    clear(&r);
+    r.settle().await;
+    assert_eq!(dnd(&r), ["snooze 60", "end snooze"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn slash_status_ends_our_pause_and_is_a_recent() {
-    let r = start(Shared::default()).await;
+    let r = start(slack()).await;
     r.open("C1").await;
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
@@ -301,7 +429,7 @@ async fn slash_status_ends_our_pause_and_is_a_recent() {
 #[tokio::test(start_paused = true)]
 async fn an_end_that_passed_or_is_too_far_is_refused() {
     for end in [now() - 1, now() + 366 * 24 * HOUR] {
-        let r = start(Shared::default()).await;
+        let r = start(slack()).await;
         save(&r, "Out", ClearAfter::At(end), true);
         r.settle().await;
         let v = r.core.view();

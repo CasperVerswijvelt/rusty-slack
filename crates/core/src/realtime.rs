@@ -118,10 +118,13 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 m.presence_sub = None;
                 // Names that failed while the link was down are asked for again.
                 m.reactors_asked.clear();
+                // A pause set elsewhere meanwhile was missed.
+                m.dnd.known = false;
                 m.link_gen
             };
             presence::subscribe(ctx);
             crate::sync::read_presence(ctx);
+            tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
             crate::sync::reread_on_connect(ctx);
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);
@@ -149,6 +152,7 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         m.connected = false;
         m.link_gen += 1;
+        m.dnd.known = false;
         // An earlier gap still waiting for its page stays.
         if m.gap.is_none() {
             m.note_gap(true);

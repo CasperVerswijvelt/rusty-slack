@@ -117,6 +117,35 @@ fn a_past_end_disables_save() {
     assert!(has_key(&rt, "status-modal"));
 }
 
+/// The end the status has passes while the dialog is open: the typed text stays.
+#[test]
+fn a_kept_end_that_passed_disables_save() {
+    let mut rt = open_at((1200.0, 800.0));
+    click(&mut rt, "status-preset-0");
+    click(&mut rt, "status-save");
+    let first = saved(&rt);
+    assert!(first.is_some());
+    wait(&mut rt, "the status", |s| {
+        s.view_state()
+            .self_status
+            .as_ref()
+            .is_some_and(|st| st.text == "In a meeting")
+    });
+    open(&mut rt);
+    type_text(&mut rt, " again");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "status-error"));
+    slack_core::status::advance_test_clock(3601);
+    rt.update(|_, _| {});
+    settle(&mut rt);
+    assert!(has_key(&rt, "status-error"));
+    click(&mut rt, "status-save");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(saved(&rt), first);
+    let (text, ..) = rt.state.status_modal_fields().unwrap();
+    assert_eq!(text, "In a meeting again");
+}
+
 #[test]
 fn pause_needs_an_end() {
     let mut rt = open_at((1200.0, 800.0));

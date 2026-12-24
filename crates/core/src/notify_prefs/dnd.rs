@@ -23,7 +23,8 @@ pub struct DndState {
     /// `dnd.info`'s next scheduled hold (start, end) while its schedule is on; decides only
     /// while [`Self::schedule`] is unread.
     pub next_window: Option<(i64, i64)>,
-    /// Slack said what is paused, in `dnd.info` or an event.
+    /// Slack said what is paused, in `dnd.info`, an event or an answer, on this connection. A
+    /// break or a refused change ends that.
     pub known: bool,
 }
 

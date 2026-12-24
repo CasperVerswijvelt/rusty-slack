@@ -45,9 +45,12 @@ pub struct Shared {
     pub hold: AtomicBool,
     pub release: Notify,
     pub boots: AtomicUsize,
-    /// What `dnd.info` answers; `None` fails it.
+    /// What `dnd.info` answers; `None` fails it. A pause or resume Slack takes changes it.
     pub dnd: Mutex<Option<DndInfo>>,
     pub dnd_calls: AtomicUsize,
+    /// `dnd.info` waits for `release_dnd` while set, with the answer it had when asked.
+    pub hold_dnd: AtomicBool,
+    pub release_dnd: Notify,
 }
 
 pub fn prefs(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -82,6 +85,12 @@ impl Shared {
 
     pub fn writes(&self) -> Vec<String> {
         self.writes.lock().unwrap().clone()
+    }
+
+    fn paused(&self, info: DndInfo) {
+        if let Some(d) = &mut *self.dnd.lock().unwrap() {
+            *d = info;
+        }
     }
 }
 
@@ -307,12 +316,11 @@ impl SlackSource for Fake {
     }
     async fn dnd_info(&self) -> slack_api::Result<DndInfo> {
         self.s.dnd_calls.fetch_add(1, Ordering::SeqCst);
-        self.s
-            .dnd
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or(slack_api::Error::Unsupported)
+        let answer = self.s.dnd.lock().unwrap().clone();
+        if self.s.hold_dnd.load(Ordering::SeqCst) {
+            self.s.release_dnd.notified().await;
+        }
+        answer.ok_or(slack_api::Error::Unsupported)
     }
     async fn dnd_set_snooze(&self, minutes: u32) -> slack_api::Result<DndInfo> {
         self.write(format!("snooze {minutes}")).await?;
@@ -321,14 +329,18 @@ impl SlackSource for Fake {
             .unwrap()
             .as_secs() as i64
             + i64::from(minutes) * 60;
-        Ok(DndInfo {
+        let info = DndInfo {
             snooze_enabled: true,
             snooze_end: Some(end),
             ..Default::default()
-        })
+        };
+        self.s.paused(info.clone());
+        Ok(info)
     }
     async fn dnd_end_snooze(&self) -> slack_api::Result<()> {
-        self.write("end snooze".into()).await
+        self.write("end snooze".into()).await?;
+        self.s.paused(DndInfo::default());
+        Ok(())
     }
     async fn usergroups_list(&self, include_users: bool) -> slack_api::Result<Vec<UserGroup>> {
         self.s.group_calls.lock().unwrap().push(include_users);
@@ -354,6 +366,14 @@ impl Run {
 
     pub fn event(&self, e: Event) {
         self.gw.send(GatewayEvent::Event(e)).unwrap();
+    }
+
+    /// The live connection breaks and comes back.
+    pub fn reconnect(&self) {
+        let retry_in = Duration::from_secs(1);
+        let down = GatewayEvent::Disconnected { retry_in };
+        self.gw.send(down).unwrap();
+        self.gw.send(GatewayEvent::Connected).unwrap();
     }
 
     pub fn pref(&self, name: &str, value: Value) {

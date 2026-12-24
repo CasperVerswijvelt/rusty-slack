@@ -504,8 +504,12 @@ async fn dnd_updated_sets_snooze() {
     let s = Shared::default();
     *s.dnd.lock().unwrap() = Some(DndInfo::default());
     let r = start(s).await;
-    // `dnd.info` once per sync.
-    assert_eq!(r.s.dnd_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // `dnd.info` once per sync and once per connection.
+    let calls = || r.s.dnd_calls.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(calls(), 2);
+    r.reconnect();
+    r.settle().await;
+    assert_eq!(calls(), 3);
     r.event(Event::DndUpdated(DndInfo {
         snooze_enabled: true,
         snooze_end: Some(now() + 3600),
@@ -516,6 +520,35 @@ async fn dnd_updated_sets_snooze() {
     r.event(Event::DndUpdated(DndInfo::default()));
     let v = r.until(|v| !v.dnd_badge).await;
     assert_eq!(v.dnd_menu.paused_until_label, None);
+}
+
+/// The answer to `dnd.info` was given before the pause or resume: it does not undo it.
+#[tokio::test(start_paused = true)]
+async fn an_overtaken_dnd_info_keeps_the_pause_and_the_resume() {
+    let later = |hours: i64| PauseFor::At(now() + hours * 3600);
+    for (cmd, paused) in [
+        (Command::Snooze { pause: later(4) }, true),
+        (Command::EndSnooze, false),
+    ] {
+        let s = Shared::default();
+        *s.dnd.lock().unwrap() = Some(DndInfo {
+            snooze_enabled: !paused,
+            snooze_end: (!paused).then(|| now() + 3600),
+            ..Default::default()
+        });
+        let r = start(s).await;
+        r.until(|v| v.dnd_badge != paused).await;
+        r.s.hold_dnd
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        r.reconnect();
+        r.settle().await;
+        r.send(cmd);
+        r.settle().await;
+        assert_eq!(r.core.view().dnd_badge, paused);
+        r.s.release_dnd.notify_waiters();
+        r.settle().await;
+        assert_eq!(r.core.view().dnd_badge, paused);
+    }
 }
 
 #[tokio::test(start_paused = true)]

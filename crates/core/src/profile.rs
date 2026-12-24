@@ -2,7 +2,7 @@
 
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
-use crate::status::{chip_label, local_clock, self_status};
+use crate::status::{local_clock, self_status};
 use slack_api::Presence;
 use slack_store::UserRecord;
 
@@ -71,15 +71,13 @@ pub(crate) fn build(
     if u.tz.is_some() || u.tz_offset.is_some() {
         view.local_time_label = format!("{} local time", local_clock(u, now, clock));
     }
-    view.status = self_status(u, now, reader, clock, &custom).map(|s| {
+    if let Some(s) = self_status(u, now, reader, clock, &custom) {
         // Slack gives a text without an emoji the speech balloon.
         let emoji = s
             .emoji
             .unwrap_or_else(|| emoji_ref_with("speech_balloon", &custom));
-        (emoji, s.text, s.until_label)
-    });
-    if let Some((emoji, text, until)) = &view.status {
-        view.status_label = chip_label(text, until, emoji);
+        view.status = Some((emoji, s.text, s.until_label));
+        view.status_label = s.label;
     }
     view
 }

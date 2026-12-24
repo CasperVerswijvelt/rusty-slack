@@ -1,4 +1,4 @@
-//! Do Not Disturb (T10b): `dnd.info` once per sync, the pause and resume calls and the
+//! Do Not Disturb (T10b): `dnd.info` once per sync and connection, the pause and resume calls and the
 //! schedule write (D9). Each change shows at once and is put back when Slack refuses.
 
 use super::Command;
@@ -47,20 +47,28 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 }
 
 /// Reads `dnd.info`; a failure keeps the state held.
-pub(super) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let generation = ctx.model.lock().unwrap().snooze_gen;
-    let Ok(info) = ctx.source.dnd_info().await else {
-        return;
-    };
-    let changed = {
+pub(crate) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let changed = loop {
+        let (generation, link) = {
+            let m = ctx.model.lock().unwrap();
+            (m.snooze_gen, m.link_gen)
+        };
+        let Ok(info) = ctx.source.dnd_info().await else {
+            return;
+        };
         let mut m = ctx.model.lock().unwrap();
+        // The answer may be from before the connection broke: ask again.
+        if m.link_gen != link {
+            continue;
+        }
         let before = m.dnd.clone();
         m.dnd.take_info(&info);
         // A pause or resume since is newer than this answer.
         if m.snooze_gen != generation {
             restore_snooze(&mut m.dnd, &before);
+            m.dnd.known = before.known;
         }
-        m.dnd != before
+        break m.dnd != before;
     };
     if changed {
         ctx.publish();
@@ -75,6 +83,7 @@ pub(super) fn snooze<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     until: i64,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
+    ctx.model.lock().unwrap().status_kept.writes.overrule();
     pause(ctx, until, false)
 }
 
@@ -113,6 +122,7 @@ fn pause<S: SlackSource + 'static>(
                 // An answer without the snooze keeps what is shown.
                 Ok(info) if info.snooze_enabled => {
                     m.dnd.take_snooze(info);
+                    m.dnd.known = true;
                     if for_status {
                         m.status_kept.pause = m.dnd.snooze_until;
                     }
@@ -120,6 +130,8 @@ fn pause<S: SlackSource + 'static>(
                 Ok(_) => {}
                 Err(_) => {
                     restore_snooze(&mut m.dnd, &before);
+                    // A `dnd.info` answered meanwhile is lost with that.
+                    m.dnd.known = false;
                     m.status_kept.pause = owner;
                 }
             }
@@ -135,6 +147,14 @@ fn pause<S: SlackSource + 'static>(
 pub(super) fn end_snooze<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
+    ctx.model.lock().unwrap().status_kept.writes.overrule();
+    end_snooze_for_status(ctx)
+}
+
+/// [`end_snooze`] for your status, whose pause it is.
+pub(super) fn end_snooze_for_status<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+) -> impl Future<Output = slack_api::Result<()>> + use<S> {
     let (before, owner, generation) = {
         let mut m = ctx.model.lock().unwrap();
         m.snooze_gen += 1;
@@ -148,11 +168,18 @@ pub(super) fn end_snooze<S: SlackSource + 'static>(
     let ctx = ctx.clone();
     async move {
         let r = ctx.source.dnd_end_snooze().await;
-        if r.is_err() {
+        if r.is_ok() {
+            let mut m = ctx.model.lock().unwrap();
+            if m.snooze_gen == generation {
+                m.dnd.known = true;
+            }
+        } else {
             {
                 let mut m = ctx.model.lock().unwrap();
                 if m.snooze_gen == generation {
                     restore_snooze(&mut m.dnd, &before);
+                    // A `dnd.info` answered meanwhile is lost with that.
+                    m.dnd.known = false;
                     m.status_kept.pause = owner;
                 }
             }

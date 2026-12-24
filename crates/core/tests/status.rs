@@ -471,6 +471,27 @@ async fn expired_status_is_hidden_and_republished_at_expiry() {
     assert_eq!(shown(&v), (None, None));
 }
 
+/// "Until Friday" becomes "Until 12:00" on Friday, with no side view open.
+#[tokio::test(start_paused = true)]
+async fn the_until_label_changes_when_a_day_begins() {
+    const DAY: i64 = 24 * 3600;
+    let r = start(Shared::default()).await;
+    let today = now() / DAY * DAY;
+    r.send(Command::Availability(Availability::SetStatus {
+        text: "Out".into(),
+        emoji: "bus".into(),
+        clear: ClearAfter::At(today + 3 * DAY + DAY / 2),
+        pause: false,
+    }));
+    // Past a full minute, so the day is known.
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    let until = || r.core.view().self_status.clone().unwrap().until_label;
+    assert!(!until().contains(':'), "{}", until());
+    slack_core::status::advance_test_clock(today + 3 * DAY + DAY / 4 - now());
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    assert!(until().contains(':'), "{}", until());
+}
+
 fn event_user(id: &str, f: impl FnOnce(&mut User)) -> User {
     let mut u = User {
         id: id.into(),

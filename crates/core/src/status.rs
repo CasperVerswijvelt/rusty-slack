@@ -4,6 +4,8 @@
 use crate::custom_emoji::CustomTarget;
 use crate::display::HourClock;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
+use crate::saved::now_secs;
+use crate::schedule::check_status_end;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike, Utc, Weekday};
 use chrono_tz::Tz;
 use slack_store::UserRecord;
@@ -23,7 +25,7 @@ pub enum ClearAfter {
     /// The coming Friday 23:59:59 local; on Saturday and Sunday, that Sunday 23:59:59.
     ThisWeek,
     /// A chosen end (unix seconds), or the one the status already has. Not in [`Self::ALL`].
-    /// [`crate::StatusDialog::clear_label`] words it.
+    /// [`SelfStatus::end_label`] words the latter.
     At(i64),
 }
 
@@ -48,6 +50,14 @@ impl ClearAfter {
             ClearAfter::ThisWeek => "This week",
             ClearAfter::At(_) => "Current end",
         }
+    }
+
+    /// Itself, unless it is an end that has passed: then what to tell the person.
+    pub fn still_ahead(self) -> Result<Self, &'static str> {
+        if let ClearAfter::At(end) = self {
+            check_status_end(end, now_secs(), true)?;
+        }
+        Ok(self)
     }
 
     /// How the cache keeps it; a chosen end is not kept.
@@ -216,14 +226,14 @@ pub(crate) fn chip(
         Some(e) if e > 0 => until_label(e, now, tz, clock),
         _ => String::new(),
     };
-    let label = chip_label(u.status_text.as_deref().unwrap_or(""), &until, &emoji);
+    let label = chip_label(u.status_text.as_deref().unwrap_or(""), &until, &emoji.name);
     Some(StatusChip { emoji, label })
 }
 
 /// The text and the end, what there is of them; else the emoji's `:name:`.
-pub(crate) fn chip_label(text: &str, until: &str, emoji: &EmojiRef) -> String {
+pub(crate) fn chip_label(text: &str, until: &str, emoji: &str) -> String {
     match (text.trim(), until) {
-        ("", "") => format!(":{}:", emoji.name),
+        ("", "") => format!(":{emoji}:"),
         ("", until) => until.into(),
         (text, "") => text.into(),
         (text, until) => format!("{text} \u{b7} {until}"),
@@ -237,6 +247,8 @@ pub struct SelfStatus {
     pub text: String,
     /// "Until 15:30", "Until Friday", "Until Dec 24"; empty when it never ends.
     pub until_label: String,
+    /// All of it on one line, as [`StatusChip::label`].
+    pub label: String,
     /// When it ends, unix seconds; `None` when it never ends. The status modal keeps it when
     /// the person edits without choosing a new clear-after.
     pub expires_at: Option<i64>,
@@ -263,10 +275,13 @@ pub(crate) fn self_status(
         Some(e) if e > 0 => (until_label(e, now, tz, clock), end_label(e, now, tz, clock)),
         _ => Default::default(),
     };
+    let name = emoji.as_ref().map_or("", |e| &e.name);
+    let label = chip_label(&text, &until_label, name);
     Some(SelfStatus {
         emoji,
         text,
         until_label,
+        label,
         expires_at: u.status_expiration.filter(|e| *e > 0),
         end_label,
     })

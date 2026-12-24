@@ -1,4 +1,5 @@
 use super::*;
+use crate::display::HourClock;
 use crate::status::chip;
 use slack_store::UserRecord;
 
@@ -16,7 +17,9 @@ fn recents_are_newest_first_without_doubles_or_defaults() {
         remember(&mut r, ":bus:", text, ClearAfter::Hour1, false);
     }
     let kept: Vec<_> = r.iter().map(|r| r.text.as_str()).collect();
-    assert_eq!(kept, ["f", "e", "d", "c", "b"]);
+    assert_eq!(kept, ["f", "e", "d"]);
+    remember(&mut r, ":bus:", "c", ClearAfter::Today, false);
+    remember(&mut r, ":bus:", "e", ClearAfter::Hour1, false);
     remember(&mut r, ":bus:", "c", ClearAfter::Today, false);
     remember(
         &mut r,
@@ -25,8 +28,8 @@ fn recents_are_newest_first_without_doubles_or_defaults() {
         ClearAfter::Never,
         false,
     );
-    assert_eq!(texts(&r)[..2], [("c", "today"), ("f", "1h")]);
-    assert_eq!(r.len(), 5);
+    assert_eq!(texts(&r)[..2], [("c", "today"), ("e", "1h")]);
+    assert_eq!(r.len(), 3);
     // Another emoji is another status.
     remember(&mut r, ":car:", "In a meeting", ClearAfter::Never, false);
     assert_eq!(texts(&r)[..2], [("In a meeting", "never"), ("c", "today")]);
@@ -82,7 +85,7 @@ fn chip_labels() {
 }
 
 #[test]
-fn dialog_words_ends_and_the_pause_already_on() {
+fn a_longer_pause_that_is_not_ours_is_a_hint() {
     let now = now_secs();
     let mut m = Model::default();
     m.dnd.snooze_until = Some(now + 7200);
@@ -94,16 +97,17 @@ fn dialog_words_ends_and_the_pause_already_on() {
     m.status_kept.pause = Some(now + 7200);
     let ours = m.status_dialog(Tz::UTC);
     assert_eq!(ours.pause_hint(ClearAfter::Hour1), None);
+}
 
-    let d = StatusDialog {
-        current_end: Some(now + 3600),
-        ..d
-    };
-    assert_eq!(d.clear_label(ClearAfter::At(now + 3600)), "Current end");
-    let other = d.clear_label(ClearAfter::At(now + 7200));
-    assert!(other.contains(" at "), "{other}");
-    assert_eq!(d.clear_label(ClearAfter::Today), "Today");
+#[test]
+fn a_chosen_end_is_ahead_and_within_a_year() {
+    let now = now_secs();
+    let d = Model::default().status_dialog(Tz::UTC);
     assert!(d.custom_end("2020-01-01", (9, 0)).is_err());
+    let day = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
+    assert!(d.custom_end(&day(d.last_day()), (0, 0)).is_ok());
+    let after = d.last_day().succ_opt().unwrap();
+    assert!(d.custom_end(&day(after), (0, 0)).is_err());
     let (date, time) = d.custom_default();
     let end = d.custom_end(&date, time).unwrap();
     assert!(matches!(end, ClearAfter::At(t) if t > now));
