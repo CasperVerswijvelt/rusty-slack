@@ -64,7 +64,7 @@ Tests: order survives a sync, a restart, a schema reset, fallback mode and a sec
 Files: core `rail_tab.rs`, `settings.rs`, new `nav_prefs.rs`; app `rail.rs` (split the More menu out if it grows), `workspaces.rs`, `keys.rs`, `prefs.rs`, new `prefs/navigation.rs`.
 - `Settings.rail_order: Vec<RailTab>`, `rail_hidden: Vec<RailTab>`, `workspace_order: Vec<String>`; lenient load (unknown names skipped, Home never hidden).
 - core `shown_tabs(&Settings) -> Vec<RailTab>`, `hidden_tabs`, `set_tab_shown`, `move_tab(tab, anchor, side)`, `ordered_workspaces(teams, &Settings)`, `move_workspace`.
-- Navigation pane between Mark as read and Sidebar... or where Slack's order puts it (after Notifications): title "Navigation", text "Configure these tabs in the navigation bar", a row per tab: check box, icon, name, up and down buttons. Applies live. Home's box is checked and disabled.
+- Navigation pane after Notifications: title "Navigation", text "Configure these tabs in the navigation bar", a row per tab: check box, icon, name, up and down buttons. Applies live. Home's box is checked and disabled.
 - Workspace menu items per D7. Order kept when a signed out workspace comes back.
 States: hiding the open tab keeps its view, More is selected. Rail changes: tiles ease as motion.md allows (fade in and out, others glide).
 Tests: core rules and load; app: hide a tab, More lists and opens it, Ctrl+PageDown skips it, Cmd+1 follows the order.
@@ -95,5 +95,32 @@ Dialog from the Manage menu: find field, the sidebar's conversations with check 
 ### T7 Close
 Scenes for: emoji sections, drag marker (row and header), Navigation pane, More with hidden tabs, bulk dialog, light and dark. README, decisions.md (supersedes line 77 on sort), review-later.md (D4, D6 and lasting defaults), live-testing.md (record `move` with several channels, emoji on create and set, and what the web client sends on a section reorder), motion.md. Delete this file. Land.
 
+## Preflight (wins over the tasks above it)
+All core (T1):
+- P1 `section_sort` uses the fixed name key like the order; `section_show` stays by id. Both store under one key function.
+- P2 Place channels in Slack's section order first (a channel in two sections keeps its slot), then sort the sections for display by rank. Never rebuild the list from keys: two sections with one key both survive. The merge base is every section, hidden, empty and synthetic ones too.
+- P3 Once a local order exists, a newcomer's place is saved the first time it is seen, so it does not follow a neighbour later.
+- P4 Delete: the key is forgotten only on success or the deleted event, so nothing needs restoring. Pending: replace the key by the real id, never both, also when the event came first; prune `pending:` keys at load.
+- P5 Multi move: revert per channel and only where it still sits in the failed target. Moves out of Starred hold the star reread guard (`rereads.stars.write()`).
+- P6 Commands take lists: `MoveToSection{channels, section}`, `MoveHome{channels}`, `SetStarred{channels, starred}`, `CreateSection{name, emoji, channels}`. Home is resolved in core per conversation, also when the built-in section is synthetic (not in Slack's list). The row carries its home kind from core. If core cannot tell an app's DM from a DM, home follows what main shows (Direct messages).
+- P7 Rename must not return early when only the emoji changed, and its revert restores both. slack-api `create_section`, `source.rs`, `client.rs`, `session.rs` and the demo take the emoji.
+- P8 A new KEPT table is created on every open: no `VERSION` bump.
+- P9 Row drops need `sections_editable`; section order and sort are local and always work.
+- P10 Tests also: a doubly listed channel after a reorder, two sections with one key, overlapping second move, key navigation and Collapse all follow the drawn order.
+Drag (T4):
+- P11 No empty built-in section is inserted during a drag. Row menu gets "Remove from section" (home) where it applies.
+- P12 `sidebar_hold.rs` compares ids over all sections: compare (section, id), so one moved row folds out and in, for every single move by the user (drop, menu, star). Several rows at once land at once. Holds last through the drag and are released at its end. The wake-up commit (`intake.rs`) animates for a section move too.
+- P13 Rune: payload drag. Edge scroll, hover with a still pointer after a scroll, Escape, blur and no click after a drag are built in: write none of them. `RowDrag{team,..}`, `SectionDrag{team,..}`; the section wrapper is the one target (`accepts_payload`, `on_payload_hover`, `on_payload_drop_as`); clear the marker in `on_payload_drag_end`; marker is an absolute overlay; workspace switch calls `tx.cancel_pointer()` where it can, a team mismatch is refused.
+- P14 Glide: first test `El::frame_motion(Motion::size(MEDIUM))` on a keyed wrapper outside the fold, on only while a section glides, `raise()` the moved one, `tx.animated()` for that commit. If it does not glide a reordered child, use `.growth(GrowthSpec::default())` on the sections column (Rune `row_reorder_tests.rs`) and check folds do not animate twice. `fold_mounts` calls `tx.instant()`, which wins: a row fold and a section glide never share a commit. The menu moves glide the same way.
+Rail (T2, T5):
+- P15 Navigation goes after Notifications. The pane steps among all rows; the rail lists shown ones. Ctrl+PageUp/Down from a hidden open tab goes to the nearest shown one by the full order.
+- P16 With Activity hidden its badge shows on More and on its menu item.
+- P17 Workspace order never rewrites `sessions.json` (`slack-live` picks by place). Reorder and remap every index (`active`, `rail_target`, `remove_workspace`, tile captures) by team id in one function. Never store an empty team id; a signed out team keeps its place. Tests: sign out and add after a reorder.
+- P18 Settings: tab lists parsed per entry, duplicates dropped, missing tabs added, Home never hidden.
+Menus (T3):
+- P19 Two sorts, two labels: Manage menu "Sort" is the sidebar's (written to Slack as now), a section's Sort starts with "Same as sidebar".
+- P20 An unknown emoji name draws the folder icon.
+- P21 Files near 800: `sync/sections.rs`, `state.rs`, `command.rs`, `intake.rs`: split by subject when touched.
+
 ## Progress
-- [ ] T0 [ ] T1 [ ] T2 [ ] T3 [ ] T4 [ ] T5 [ ] T6 [ ] T7
+- [x] T0 [ ] T1 [ ] T2 [ ] T3 [ ] T4 [ ] T5 [ ] T6 [ ] T7

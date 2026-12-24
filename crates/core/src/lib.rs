@@ -3,6 +3,7 @@
 mod a11y;
 mod absent;
 mod activity;
+pub mod arrange;
 pub mod autocomplete;
 mod background;
 mod bookmarks;
