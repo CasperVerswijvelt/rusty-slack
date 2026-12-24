@@ -4421,6 +4421,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "slack-pdf"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slack-store"
 version = "0.2.0"
 dependencies = [

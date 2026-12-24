@@ -64,7 +64,7 @@ Tests: tab switch, Messages returns with its scroll position and draft kept, loa
 `File`/`FileRecord` gain `mode, preview, lines, lines_more, preview_is_truncated` (preview stored cut to 5 lines of 400 characters); store version as the repo does it; `FileRow.text: Option<TextPreview>`; `sync/text_files.rs`: load by file id with the 1 MB limit, HTML allowed only for a file that is HTML by type (a login page for another type is an error), decode and split off thread; expanded state per file, bounded: at most 20 expanded texts of 100 lines held.
 Tests: limit, HTML rule, decode kinds, line splitting (CRLF, one 1 MB line, empty file), eviction, late answer after close.
 
-### [ ] T6 `crates/pdf`. Model: opus
+### [x] T6 `crates/pdf`. Model: opus
 `Pdf::open(&Path) -> Result<Pdf, PdfError { Protected, Broken, Unsupported }>`, `page_count()`, `render(page, longest_px) -> Result<Rgba, PdfError>`; honours rotation and crop box, white background; size arithmetic checked; other systems `Unsupported`, and a const `AVAILABLE`. Tests with small PDFs built in the test (macOS only): count, size, rotation, a coloured rectangle at the right place, broken, protected, absurd page box. Memory: 200 renders in a loop keep the resident size flat (ignored test, number reported).
 
 ### [ ] T7 UI: text in messages and the large view

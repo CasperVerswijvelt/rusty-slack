@@ -1,0 +1,29 @@
+[package]
+name = "slack-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# `autoreleasepool` only: a worker thread has no pool of its own.
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFString", "CFURL"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGImage",
+    "CGPDFDocument",
+    "CGPDFPage",
+] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Memory use, for the ignored test.
+libc.workspace = true
+# Writes the password protected files of the tests.
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGPDFContext"] }
