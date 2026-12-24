@@ -7,7 +7,7 @@ Each fix needs a failing test or measurement first. Cause in Rune or a large rew
 - [x] 3 Built-in sidebar section folds away when its last conversation leaves the list
 - [x] 4 Thread edge double-click reset sticks when the window is too narrow for the saved width
 - [x] 5 Rune "growth stack" debug warning from the message list (known in #127: `list_end` is on purpose)
-- [ ] 6 README #129 to #128, stale docs/images retaken
+- [x] 6 README #129 to #128, stale docs/images retaken
 - [ ] 7 beta.5 release notes draft (scratchpad only)
 - [ ] Review, land
 
