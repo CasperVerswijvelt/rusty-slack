@@ -405,6 +405,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             let mut m = ctx.model.lock().unwrap();
             let before = m.dnd.clone();
             m.dnd.take_info(&info);
+            m.dnd_events += 1;
             Ok(m.dnd != before)
         }
         Event::ChannelRenamed { channel, name } => crate::sync::on_renamed(ctx, &channel, &name),

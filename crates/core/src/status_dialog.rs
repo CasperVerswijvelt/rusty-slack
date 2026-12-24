@@ -10,7 +10,7 @@ use crate::schedule::{
 use crate::status::{ClearAfter, expiration, presets};
 use chrono::NaiveDate;
 use chrono_tz::Tz;
-use slack_store::StatusRecentRecord;
+use slack_store::{StatusRecentRecord, UserRecord};
 use std::sync::Arc;
 
 /// Recent statuses kept.
@@ -97,8 +97,25 @@ pub(crate) struct Kept {
     /// The end of the pause your status started, as Slack gave it.
     pub pause: Option<i64>,
     pub writes: Writes,
+    /// Per save or clear on its way: its id, you before it and you as it shows you.
+    pub undo: Vec<(u64, UserRecord, UserRecord)>,
     /// Held while a save or clear changes the pause, so their calls go one after the other.
     pub turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Kept {
+    /// Slack answered `id`: you before it and as it showed you. A refused one was never your
+    /// status, so a later one that replaced it goes back to what was there before both.
+    pub fn answered(&mut self, id: u64, refused: bool) -> Option<(UserRecord, UserRecord)> {
+        let at = self.undo.iter().position(|u| u.0 == id)?;
+        let (_, prev, next) = self.undo.remove(at);
+        for later in self.undo.iter_mut().filter(|u| refused && u.0 > id) {
+            if later.1 == next {
+                later.1 = prev.clone();
+            }
+        }
+        Some((prev, next))
+    }
 }
 
 /// Your saves and clears on their way to Slack, and the pause the newest one it took asks for.
@@ -110,6 +127,8 @@ pub(crate) struct Writes {
     taken: u64,
     /// The end of the pause `taken` asks for, 0 for none; `None` once that was seen to.
     pause: Option<i64>,
+    /// The newest one sent before the last pause or resume by hand: up to it none has a say.
+    by_hand: u64,
 }
 
 impl Writes {
@@ -125,7 +144,7 @@ impl Writes {
         self.on_the_way.retain(|w| *w != id);
         if pause.is_some() && id > self.taken {
             self.taken = id;
-            self.pause = pause;
+            self.pause = pause.filter(|_| id > self.by_hand);
         }
     }
 
@@ -142,8 +161,9 @@ impl Writes {
         Some(due)
     }
 
-    /// A pause or resume by hand is newer than what was asked for.
+    /// A pause or resume by hand is newer than what every save and clear sent so far asks for.
     pub fn overrule(&mut self) {
+        self.by_hand = self.last;
         self.pause = None;
     }
 }

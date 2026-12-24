@@ -63,6 +63,10 @@ pub(super) fn set<S: SlackSource + 'static>(
     if let Some(n) = &next {
         put(ctx, n.clone());
     }
+    if let (Some(prev), Some(next)) = (prev, next) {
+        let mut m = ctx.model.lock().unwrap();
+        m.status_kept.undo.push((id, prev, next));
+    }
     let failed = if clearing {
         "Could not clear the status."
     } else {
@@ -78,6 +82,7 @@ pub(super) fn set<S: SlackSource + 'static>(
         let wants = r.is_ok().then_some(end);
         let mut m = ctx.model.lock().unwrap();
         m.status_kept.writes.done(id, wants);
+        let undo = m.status_kept.answered(id, r.is_err());
         drop(m);
         tokio::spawn(settle_pause(ctx.clone()));
         let Err(e) = r else {
@@ -87,7 +92,7 @@ pub(super) fn set<S: SlackSource + 'static>(
             return true;
         };
         // Put back unless a live event changed the user since.
-        if let (Some(prev), Some(next)) = (prev, next) {
+        if let Some((prev, next)) = undo {
             let unchanged = ctx.model.lock().unwrap().users.get(&next.id) == Some(&next);
             if unchanged {
                 put(&ctx, prev);

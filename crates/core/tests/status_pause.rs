@@ -437,3 +437,74 @@ async fn an_end_that_passed_or_is_too_far_is_refused() {
         assert!(r.s.writes().is_empty());
     }
 }
+
+/// Slack takes the status only after the resume, which is the newer wish. A save sent after
+/// the resume pauses again, whichever Slack answers first.
+#[tokio::test(start_paused = true)]
+async fn a_manual_resume_overrules_a_save_still_on_its_way() {
+    for save_again in [false, true] {
+        let r = start(slack()).await;
+        r.send(Command::Snooze {
+            pause: PauseFor::Minutes(30),
+        });
+        r.settle().await;
+        hold(&r, true);
+        save(&r, "Out", ClearAfter::Hour1, true);
+        r.settle().await;
+        hold(&r, false);
+        r.send(Command::EndSnooze);
+        r.settle().await;
+        let mut sent = vec!["snooze 30", "end snooze"];
+        if save_again {
+            save(&r, "Away", ClearAfter::Hours4, true);
+            r.settle().await;
+            sent.push("snooze 240");
+        }
+        release(&r).await;
+        assert_eq!(dnd(&r), sent);
+    }
+}
+
+/// The answer to `dnd.info` is from before a pause set on the phone, whose event came first.
+#[tokio::test(start_paused = true)]
+async fn an_event_during_the_read_is_newer_than_its_answer() {
+    let r = start(slack()).await;
+    save(&r, "Out", ClearAfter::Hour1, true);
+    r.settle().await;
+    r.s.hold_dnd
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    r.reconnect();
+    r.settle().await;
+    r.event(slack_api::Event::DndUpdated(snoozed(Some(
+        now() + 8 * HOUR,
+    ))));
+    r.settle().await;
+    r.s.hold_dnd
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    r.s.release_dnd.notify_waiters();
+    r.settle().await;
+    assert!(r.core.view().dnd_badge && !ours(&r));
+    // The state is known: a clear leaves that pause alone, without a word.
+    clear(&r);
+    r.settle().await;
+    assert_eq!(dnd(&r), ["snooze 60"]);
+    assert_eq!(toast(&r), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_refused_saves_go_back_to_the_status_slack_has() {
+    let r = start(slack()).await;
+    save(&r, "Before", ClearAfter::Hour1, false);
+    r.settle().await;
+    hold(&r, true);
+    save(&r, "One", ClearAfter::Hour1, false);
+    r.settle().await;
+    save(&r, "Two", ClearAfter::Hour1, false);
+    r.settle().await;
+    *r.s.refuse.lock().unwrap() = Some("status");
+    let shown = |r: &Run| r.core.view().self_status.as_ref().unwrap().text.clone();
+    release(&r).await;
+    assert_eq!(shown(&r), "Two");
+    release(&r).await;
+    assert_eq!(shown(&r), "Before");
+}

@@ -49,9 +49,9 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// Reads `dnd.info`; a failure keeps the state held.
 pub(crate) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let changed = loop {
-        let (generation, link) = {
+        let (generation, link, events) = {
             let m = ctx.model.lock().unwrap();
-            (m.snooze_gen, m.link_gen)
+            (m.snooze_gen, m.link_gen, m.dnd_events)
         };
         let Ok(info) = ctx.source.dnd_info().await else {
             return;
@@ -59,6 +59,13 @@ pub(crate) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         // The answer may be from before the connection broke: ask again.
         if m.link_gen != link {
+            continue;
+        }
+        // An event since is newer and whole. Ask again only when a refused pause lost it.
+        if m.dnd_events != events {
+            if m.dnd.known {
+                return;
+            }
             continue;
         }
         let before = m.dnd.clone();
