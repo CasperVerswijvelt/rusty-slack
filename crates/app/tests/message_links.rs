@@ -343,27 +343,49 @@ fn copy_comes_first_while_text_of_the_message_is_selected() {
     }
 }
 
+/// macOS picks the word under the pointer; elsewhere a right-click selects nothing, and Copy
+/// keeps to what was selected in the message.
 #[test]
-fn a_right_click_outside_the_selection_selects_the_word_there() {
+fn a_right_click_outside_the_selection_selects_the_word_there_on_macos_only() {
+    let default = open_announcements().state.right_click_picks_word;
+    assert_eq!(default, cfg!(target_os = "macos"));
+    for picks in [true, false] {
+        let mut rt = open_announcements();
+        put(&mut rt, vec![plain("Selectable words to pick from")]);
+        let words = "Selectable words to pick from";
+        let at = first_word(&rt, words);
+        double_click(&mut rt, at);
+        let r = text_rect(&rt, words);
+        // On the last word.
+        let end = r[0]
+            + rt.elements()
+                .into_iter()
+                .find_map(|e| {
+                    (e.text.as_deref() == Some(words)).then(|| e.text_size.expect("a size")[0])
+                })
+                .unwrap()
+            - 8.0;
+        rt.state.right_click_picks_word = picks;
+        let selected = rt.selected_text().expect("a selection");
+        right_click(&mut rt, (end, at.1));
+        let expected = if picks { "from" } else { &selected };
+        assert_eq!(rt.selected_text().as_deref(), Some(expected), "{picks}");
+        rt.click("menu-copy");
+        assert_eq!(rt.take_copy_request().as_deref(), Some(expected), "{picks}");
+    }
+}
+
+/// With nothing selected, the menu off macOS offers no Copy.
+#[test]
+fn a_right_click_on_a_word_selects_nothing_off_macos() {
     let mut rt = open_announcements();
-    put(&mut rt, vec![plain("Selectable words to pick from")]);
-    let words = "Selectable words to pick from";
-    let at = first_word(&rt, words);
-    double_click(&mut rt, at);
-    let r = text_rect(&rt, words);
-    // On the last word.
-    let end = r[0]
-        + rt.elements()
-            .into_iter()
-            .find_map(|e| {
-                (e.text.as_deref() == Some(words)).then(|| e.text_size.expect("a size")[0])
-            })
-            .unwrap()
-        - 8.0;
-    right_click(&mut rt, (end, at.1));
-    assert_eq!(rt.selected_text().as_deref(), Some("from"));
-    rt.click("menu-copy");
-    assert_eq!(rt.take_copy_request().as_deref(), Some("from"));
+    put(&mut rt, vec![plain("Selectable words")]);
+    rt.state.right_click_picks_word = false;
+    let at = first_word(&rt, "Selectable words");
+    right_click(&mut rt, at);
+    assert!(has_key(&rt, "message-menu"));
+    assert!(!has_key(&rt, "menu-copy"));
+    assert_eq!(rt.selected_text(), None);
 }
 
 #[test]

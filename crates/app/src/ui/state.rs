@@ -412,6 +412,8 @@ pub struct State {
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
     pub(super) force_contrast: bool,
+    /// A right-click on a message's text selects the word there: macOS only. Tests set it.
+    pub right_click_picks_word: bool,
     /// The screen area the window minimum was last set for (None inside: unknown); None until the first sync.
     pub(super) min_screen: Option<Option<(f32, f32)>>,
 }
@@ -653,6 +655,7 @@ impl State {
             hoverless: Default::default(),
             updates: None,
             force_contrast: false,
+            right_click_picks_word: cfg!(target_os = "macos"),
             min_screen: None,
         };
         if let Some(source) = source {
