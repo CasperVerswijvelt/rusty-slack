@@ -247,6 +247,7 @@ mod tests {
         let names = crate::model::Names::new(
             &model.users,
             &model.convs,
+            &model.groups,
             &model.emoji,
             None,
             Default::default(),

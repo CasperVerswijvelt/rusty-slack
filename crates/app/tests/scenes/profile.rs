@@ -3,7 +3,7 @@
 use super::{open_channel, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{EmojiRef, Loadable, StatusChip};
+use slack_core::{EmojiRef, Loadable, Span, StatusChip};
 
 const BARBARA: &str = "UDEMO6";
 
@@ -33,6 +33,29 @@ pub fn profile(rt: &mut Runtime<State>) {
     for _ in 0..4 {
         rt.frame(1.0 / 60.0);
     }
+}
+
+/// The dialog of @design over #announcements, opened from a mention in the newest message.
+pub fn group(rt: &mut Runtime<State>) {
+    names(rt);
+    rt.state.edit_view(|v| {
+        let m = v.messages.last_mut().expect("a message");
+        std::sync::Arc::make_mut(m).spans = vec![Span::GroupMention {
+            id: "SDEMODSN".into(),
+            name: "design".into(),
+            is_self: true,
+            style: Default::default(),
+        }];
+    });
+    rt.invalidate();
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    rt.click(&slack_core::group_link("SDEMODSN"));
+    wait(rt, "the group", |s| {
+        let group = s.view_state().group.as_ref();
+        group.is_some_and(|g| matches!(&g.members, Loadable::Ready(rows) if !rows.is_empty()))
+    });
 }
 
 /// The set-status modal with its recents and presets.

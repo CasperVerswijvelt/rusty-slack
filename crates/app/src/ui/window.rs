@@ -327,6 +327,7 @@ fn main_window(
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(details::view(s, t, window_h))
+            .chain(group::view(s, t))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
             .chain(day_jump::calendar(s, t, dark))

@@ -458,6 +458,7 @@ impl State {
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
         let gifs_id = self.gif_list_id();
+        let group_body = self.group_list_id();
         let before_view = self.view.clone();
         let menu_body = self.control_popover_body();
         let fold_seq = self.folds.seq();
@@ -481,7 +482,9 @@ impl State {
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
         let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
-        // So does the body of an app control's menu.
+        // So do the group dialog's members and the body of an app control's menu.
+        let group_swapped = list_swap(group_body, self.group_list_id())
+            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
@@ -530,6 +533,7 @@ impl State {
             || self.status_ended(&before_view)
             || list_swapped
             || menu_swapped
+            || group_swapped
             || dialog_moved
             || gifs_swapped
             || saved.is_some()

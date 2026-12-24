@@ -14,7 +14,7 @@ use crate::view_sidebar::channel_row;
 use slack_store::{ConversationKind, ConversationRecord};
 use std::collections::HashMap;
 
-pub(crate) use members::{app_row, person_rows};
+pub(crate) use members::{app_row, id_rows, person_rows};
 pub(crate) use perms::{PERMISSIONS, Slack, rights};
 pub(crate) use rename::rename_error;
 pub use rename::{normalize_rename_name, validate_rename_name};
@@ -344,6 +344,7 @@ impl Model {
         let names = Names::new(
             &self.users,
             &self.convs,
+            &self.groups,
             &self.emoji,
             self.self_id.as_deref(),
             self.display,

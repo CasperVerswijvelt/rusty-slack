@@ -29,6 +29,7 @@ impl State {
                 self.open_profile(&user, "mention".into());
                 self.profile_anchor_rect = rect;
             }
+            LinkRoute::Group(id) => self.open_group(id, tx),
             LinkRoute::Open {
                 team,
                 channel,

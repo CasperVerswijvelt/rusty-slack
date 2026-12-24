@@ -368,6 +368,13 @@ pub enum Command {
         user_id: String,
     },
     CloseProfile,
+    /// Opens the dialog of user group `id` ([`ViewState::group`]). Rules: `sync/groups.rs`.
+    OpenGroup {
+        id: String,
+    },
+    CloseGroup,
+    /// Looks up the next members of the open group.
+    MoreGroupMembers,
     /// Pins message `ts` of `channel`, or unpins it when it is pinned there: the row and the
     /// list change at once, then Slack; a refusal puts it back with a toast. A toast says
     /// "Pinned to #channel" or "Unpinned from #channel" ("this conversation" in a DM). Only a

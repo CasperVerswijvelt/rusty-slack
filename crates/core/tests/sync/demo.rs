@@ -116,7 +116,7 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.user_unknown |= id == name;
                 }
                 Span::ChannelMention { id, name, style: _ } => k.channel |= id != name,
-                Span::Broadcast { .. } => {}
+                Span::Broadcast { .. } | Span::GroupMention { .. } => {}
                 Span::Emoji(e) => {
                     k.emoji |= e.unicode.is_some();
                     k.emoji_alias |= e.name == "thumbsup" && e.unicode.is_some();

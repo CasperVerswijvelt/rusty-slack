@@ -121,6 +121,7 @@ pub(super) struct BuildKey {
     pub(super) kind: ViewKind,
     pub(super) names: (u64, u64),
     pub(super) emoji: u64,
+    pub(super) groups: u64,
     pub(super) self_id: Option<String>,
     pub(super) tz: chrono_tz::Tz,
     /// The DMs view only: each DM's (id, unread, mentions, latest, presence).

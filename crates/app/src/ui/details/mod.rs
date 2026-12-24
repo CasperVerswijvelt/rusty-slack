@@ -11,6 +11,7 @@ mod members;
 mod settings;
 
 pub(super) use confirm::{Confirm, confirm};
+pub(super) use members::member as member_row;
 
 use super::{State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
 use rune::{El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};

@@ -37,6 +37,14 @@ pub enum Span {
         name: String,
         style: TextStyle,
     },
+    /// A user group; `name` is its handle, without the `@`.
+    GroupMention {
+        id: String,
+        name: String,
+        /// You are in the group.
+        is_self: bool,
+        style: TextStyle,
+    },
     /// `@here`, `@channel` or `@everyone`: `name` is without the `@`. Styled like a mention of you.
     Broadcast {
         name: String,
@@ -100,6 +108,10 @@ pub trait NameLookup {
     /// What a conversation of any kind is called, without `#`.
     fn conversation(&self, id: &str) -> Option<String> {
         self.channel(id)
+    }
+    /// The handle of user group `id`, and whether you are in it.
+    fn group(&self, _id: &str) -> Option<(String, bool)> {
+        None
     }
     /// The clock times are written in.
     fn clock(&self) -> crate::display::HourClock {
@@ -379,6 +391,9 @@ fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span>
                 name: cmd.into(),
                 style,
             });
+        }
+        if let Some(id) = cmd.strip_prefix("subteam^") {
+            return Some(crate::groups::mention(id, label, names, style));
         }
         let text = match label {
             Some(l) => l.to_string(),

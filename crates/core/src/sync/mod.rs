@@ -19,6 +19,7 @@ mod element_records;
 mod files;
 mod full;
 mod gifs;
+mod groups;
 mod history;
 mod interact;
 mod later;
@@ -315,6 +316,8 @@ pub struct ViewState {
     /// The open profile popover. Built at each publish, so its local time follows the clock
     /// (a publish each minute while it is open).
     pub profile: Option<crate::profile::ProfileView>,
+    /// The open group dialog.
+    pub group: Option<crate::GroupView>,
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,

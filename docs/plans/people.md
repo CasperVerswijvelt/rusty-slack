@@ -62,7 +62,7 @@ Files: `ui/profile/` (card, `full.rs`, `edit.rs`), `ui/details/members.rs`, `ui/
 - Shared components: `modal::layer`, `pick_list`, `switcher`, the app's text field, menu for options.
 - Tests: opens from member row (details gone), DM avatar, card; copy puts the right text on the clipboard; edit saves and shows the new name; refused save keeps text; Tab order and Esc; disabled custom field cannot be focused; scenes light and dark, narrow window.
 
-### T4 (B, after T6) Group mentions and the group dialog
+### T4 (B, after T6) Group mentions and the group dialog done
 Files: `core/src/mrkdwn.rs` and the rich text path, `core/src/link_route.rs`, `core/src/groups.rs`, `sync/groups.rs`, `ui/group.rs`.
 - `<!subteam^S1|@eng>`, `<!subteam^S1>` and the `usergroup` block element draw as a mention `@handle` (from the loaded groups, else the label, else "@group"), clickable (`slack-group:` route), your own group highlighted as a mention of you. Search results, threads and pins get the same.
 - `GroupView { id, name, handle, description, count, members: Vec<PersonRow>, load }`; `OpenGroup{id}`, `CloseGroup`. A deleted or unknown group says so. T4 adds `usergroup_users` only if T1 is not merged yet: merge `people` first.

@@ -8,7 +8,7 @@
 use slack_api::{
     AuthTest, ChannelInfo, ChannelsPage, Conversation, ConversationCounts, ConversationInfo,
     ConversationKind as ConvKind, ConversationNote, Counts, EdgeFilter, Event, GatewayEvent,
-    HistoryPage, Message, Team, ThreadCounts, User, UserBoot,
+    HistoryPage, Message, Team, ThreadCounts, User, UserBoot, UserGroup,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -61,6 +61,11 @@ pub struct Shared {
     pub release_members: Notify,
     pub hold_info: AtomicBool,
     pub release_info: Notify,
+    /// What `usergroups.list` answers.
+    pub groups: Mutex<Vec<UserGroup>>,
+    /// What `usergroups.users.list` answers; `None` fails.
+    pub group_members: Mutex<Option<Vec<String>>>,
+    pub group_member_calls: AtomicUsize,
 }
 
 pub fn user(id: &str) -> User {
@@ -205,9 +210,18 @@ impl Fake {
     }
 }
 
-impl PeopleSource for Fake {}
+impl PeopleSource for Fake {
+    async fn usergroup_users(&self, _: &str) -> slack_api::Result<Vec<String>> {
+        self.s.group_member_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.s.group_members.lock().unwrap().clone();
+        answer.ok_or_else(|| slack("internal_error"))
+    }
+}
 
 impl SlackSource for Fake {
+    async fn usergroups_list(&self, _: bool) -> slack_api::Result<Vec<UserGroup>> {
+        Ok(self.s.groups.lock().unwrap().clone())
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: ME.into(),
