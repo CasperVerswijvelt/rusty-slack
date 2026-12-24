@@ -212,6 +212,8 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// The Files view's filters and paging; its rows are in [`ViewState::view`].
+    pub files_bar: crate::FilesBar,
     /// The clip of the last [`Command::LoadClip`]; `None` before one and after
     /// [`Command::CancelClip`]. One at a time.
     pub clip_load: Option<crate::media::ClipLoad>,

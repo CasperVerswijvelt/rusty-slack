@@ -20,6 +20,7 @@ mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
 mod files;
+mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
@@ -124,7 +125,8 @@ pub use display::{Display, HourClock, NameForm};
 pub use drafts::composer_key;
 pub use due::{due_label, remind_options, remind_options_now};
 pub use failed_edits::FailedEdit;
-pub use files::{FileClass, FileItem};
+pub use files::{FileClass, FileItem, LargeView};
+pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
@@ -182,7 +184,7 @@ pub use search::{
 };
 pub use search_filters::{
     DateChoice, DmPerson, FilterChip, FilterChoice, FilterEdit, FilterKind, HasKind, PeopleOptions,
-    PickOption, set_filter,
+    PersonOption, PickOption, set_filter,
 };
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,

@@ -1,5 +1,6 @@
 use super::*;
 use crate::demo::{MAIN, build, fill};
+use slack_api::FileTypes;
 use slack_api::SearchSort;
 use slack_store::Store;
 use std::collections::HashSet;
@@ -79,7 +80,10 @@ fn filters_by_type_and_person() {
         let found = all(&index, q);
         assert!(!found.is_empty(), "{types:?}");
         assert!(found.len() < every.len(), "{types:?}");
-        assert!(found.iter().all(|f| is_of(f, types)), "{types:?}");
+        assert!(
+            found.iter().all(|f| FileKind::from(types).matches(f)),
+            "{types:?}"
+        );
     }
     let people: HashSet<&str> = every.iter().filter_map(|f| f.user.as_deref()).collect();
     assert!(people.len() >= 3, "{people:?}");

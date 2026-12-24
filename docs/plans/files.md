@@ -39,7 +39,7 @@ Decide yourself: spacing within the existing row and card components, wording of
 ## Tasks
 Every task: tests first, `cargo fmt`, clippy clean for touched crates, commit on `files`.
 
-### [ ] T1 API and core of the Files view
+### [x] T1 API and core of the Files view
 Files: `slack-api/src/methods/channels.rs`, `types/channels.rs`, `core/src/{source.rs,files.rs,sync/files.rs,sync/command.rs}`, demo source, fixtures.
 Interfaces: `FilesQuery { channel, user, types: Option<FileTypes>, page, count }`, `files_list(&FilesQuery)`; `FileEntry` gains `mode`, `shares: Vec<FileShare { channel, ts, thread_ts }>`; `FilesFilter { kind: Option<FileKind>, person: Option<PersonRef>, text: String }`; commands `FilterFiles(FilesFilter)`, `LoadMoreFiles`, `JumpToFile { id, channel: Option<..> }`, `files.info` if no share is known. `FileItem` gains what D4 needs (permalink, openable picture). Person options come from the same core source as the search picker, without a `FilterEdit` tied to the query text.
 Tests: query params sent only when set; shares parsed from public and private; filter change drops a late answer; next page appended once, no duplicates, stops at the last page; text plus type loads on until 20 matches or 5 pages; error on page 2 keeps page 1; jump uses shares, else files.info, else toast; demo filters work.

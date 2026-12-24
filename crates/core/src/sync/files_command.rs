@@ -1,5 +1,7 @@
 //! The commands of files, [`crate::Command::Files`].
 
+use crate::files_filter::FilesFilter;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilesCommand {
     /// Saves file `file_id` of loaded message `ts` to the downloads folder;
@@ -17,4 +19,17 @@ pub enum FilesCommand {
     /// Downloads file `id` of the loaded Files view or of the open search's files, as
     /// [`FilesCommand::Download`].
     DownloadViewFile { id: String },
+    /// Narrows the Files view. A type or person loads at once; changed search text waits
+    /// for typing to rest. An unchanged filter only retries a failed load.
+    Filter(FilesFilter),
+    /// [`FilesCommand::Filter`] without the wait: Return in the search field.
+    FilterNow(FilesFilter),
+    /// The next page of the Files view; ignored while one loads or after the last.
+    LoadMore,
+    /// Opens a message file `id` was shared in: in `channel` the newest, else the first in a
+    /// conversation the app knows. Asks `files.info` when no share is known.
+    Jump { id: String, channel: Option<String> },
+    /// The people of the Files view's person filter for `text`, in
+    /// [`crate::FilesBar::people`].
+    People { text: String },
 }

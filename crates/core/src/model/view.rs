@@ -277,6 +277,7 @@ impl Model {
             .to_string();
         ViewState {
             audiences,
+            files_bar: self.files_bar(),
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),

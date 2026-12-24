@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::demo::search::Index;
-use crate::files::{FileClass, file_class};
+use crate::files_filter::FileKind;
 use crate::view::ts_num;
-use slack_api::{FileEntry, FileShare, FileTypes, FilesPage, FilesQuery};
+use slack_api::{FileEntry, FileShare, FilesPage, FilesQuery};
 use std::borrow::Cow;
 
 /// Slack's `files.list` page size when none is asked.
@@ -175,19 +175,6 @@ pub(crate) fn entries(posted: &[Posted]) -> HashMap<String, FileEntry> {
     out
 }
 
-fn is_of(e: &FileEntry, types: FileTypes) -> bool {
-    let filetype = e.file.filetype.as_deref();
-    let mimetype = e.file.mimetype.as_deref();
-    match types {
-        FileTypes::Images => mimetype.is_some_and(|m| m.starts_with("image/")),
-        FileTypes::Pdfs => filetype == Some("pdf"),
-        FileTypes::Snippets => e.mode.as_deref() == Some("snippet"),
-        FileTypes::Zips => file_class(filetype, mimetype) == FileClass::Archive,
-        FileTypes::Spaces => e.mode.as_deref() == Some("post"),
-        FileTypes::Gdocs => matches!(filetype, Some("gdoc" | "gsheet" | "gpres")),
-    }
-}
-
 /// `files.list` over the demo: the page of `query`, newest first.
 pub(crate) fn list(index: &Index, query: &FilesQuery) -> FilesPage {
     let mut found: Vec<FileEntry> = entries(&posted(index))
@@ -199,7 +186,7 @@ pub(crate) fn list(index: &Index, query: &FilesQuery) -> FilesPage {
                     .user
                     .as_ref()
                     .is_none_or(|u| e.user.as_ref() == Some(u))
-                && query.types.is_none_or(|t| is_of(e, t))
+                && query.types.is_none_or(|t| FileKind::from(t).matches(e))
         })
         .collect();
     found.sort_by(|a, b| (b.created, &b.file.id).cmp(&(a.created, &a.file.id)));
