@@ -1,12 +1,12 @@
 //! Bookmarks (D14): the channel's list with its open (once per run) and on bookmark events,
 //! and adding a link: shown at once, put back with a toast when Slack refuses it.
 //!
-//! [`crate::Command::AddBookmark`]: Adds a link bookmark to `channel`, at once, then on Slack; a refusal removes it with a
+//! [`BookmarkCommand::Add`]: shown at once, then added on Slack; a refusal removes it with a
 //! toast. Only http and https links are accepted, a blank `title` is the link's host.
 //! [`ViewState::bookmark_add`] answers each call: an error for the form, else the form
 //! closes.
 
-use super::Command;
+use super::BookmarkCommand;
 use super::serve::{Ctx, SyncError};
 use crate::bookmarks::{BookmarkAdd, check_link};
 use crate::source::SlackSource;
@@ -16,14 +16,20 @@ use std::time::Duration;
 /// How long bookmark events gather before one refetch of the channel's list.
 const EVENT_WAIT: Duration = Duration::from_millis(500);
 
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
-    if let Command::AddBookmark {
-        channel,
-        link,
-        title,
-    } = cmd
-    {
-        add(ctx, channel, link, title);
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: BookmarkCommand) {
+    match cmd {
+        BookmarkCommand::Add {
+            channel,
+            folder,
+            title,
+            link,
+            emoji,
+        } => add(ctx, channel, folder, link, title, emoji),
+        // Nothing sends these yet: T2 of docs/plans/channel-admin.md.
+        BookmarkCommand::AddFolder { .. }
+        | BookmarkCommand::Edit { .. }
+        | BookmarkCommand::Remove { .. }
+        | BookmarkCommand::Move { .. } => {}
     }
 }
 
@@ -66,12 +72,14 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, on_op
     }
 }
 
-/// [`Command::AddBookmark`]. The form's result is in [`crate::ViewState::bookmark_add`].
+/// [`BookmarkCommand::Add`]. The form's result is in [`crate::ViewState::bookmark_add`].
 fn add<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
+    folder: Option<String>,
     link: String,
     title: Option<String>,
+    emoji: Option<String>,
 ) {
     let checked = check_link(&link, title.as_deref());
     let local = {
@@ -79,10 +87,10 @@ fn add<S: SlackSource + 'static>(
         let seq = m.bookmark_add.as_ref().map_or(0, |a| a.seq) + 1;
         let error = checked.as_ref().err().cloned();
         m.bookmark_add = Some(BookmarkAdd { seq, error });
-        checked
-            .as_ref()
-            .ok()
-            .map(|(link, title)| m.bookmarks.add_local(&channel, title, link))
+        checked.as_ref().ok().map(|(link, title)| {
+            m.bookmarks
+                .add_local(&channel, title, link, emoji.clone(), folder.clone())
+        })
     };
     let (Ok((link, title)), Some(local)) = (checked, local) else {
         return ctx.publish();
@@ -92,7 +100,7 @@ fn add<S: SlackSource + 'static>(
     tokio::spawn(async move {
         match ctx
             .source
-            .bookmarks_add(&channel, &title, &link, None)
+            .bookmarks_add(&channel, &title, &link, emoji.as_deref(), folder.as_deref())
             .await
         {
             Ok(real) => {

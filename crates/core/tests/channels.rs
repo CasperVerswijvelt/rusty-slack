@@ -113,6 +113,7 @@ fn slack(code: &str) -> slack_api::Error {
 }
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
@@ -239,6 +240,7 @@ impl SlackSource for Fake {
         &self,
         cursor: Option<&str>,
         limit: u32,
+        _: slack_api::ChannelListing,
     ) -> slack_api::Result<ChannelsPage> {
         assert_eq!(limit, 200);
         let mut calls = self.s.list_calls.lock().unwrap();

@@ -8,6 +8,7 @@ pub mod autocomplete;
 mod background;
 mod bookmarks;
 mod bulk;
+mod channel_admin;
 mod channels;
 pub mod clip;
 mod compose;
@@ -106,9 +107,13 @@ pub use absent::{
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
-    BookmarkAdd, BookmarkIcon, BookmarkRow, bar_change as bookmarks_bar_change, split_visible,
+    BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkRow,
+    bar_change as bookmarks_bar_change, split_visible,
 };
 pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
+pub use channel_admin::{
+    CONVERT_PRIVATE_AVAILABLE, ChannelSwitches, POSTING_PERMISSIONS_AVAILABLE, Posting, PostingWho,
+};
 pub use channels::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
     NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
@@ -229,11 +234,11 @@ pub use settings::{
     Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
 };
 pub use slack_api::SearchSort;
-pub use slack_api::{FieldKind, Gif, Presence, ProfileChange};
+pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };
-pub use source::{AppSource, DemoWorkspace, PeopleSource, SlackSource, Source};
+pub use source::{AppSource, ChannelAdminSource, DemoWorkspace, PeopleSource, SlackSource, Source};
 pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};
@@ -243,8 +248,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, Command, Core, ForwardTarget, RailBadge, ScheduledCommand, Status, Toast,
-    ViewState,
+    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, ForwardTarget, RailBadge,
+    ScheduledCommand, Status, Toast, ViewState,
 };
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,

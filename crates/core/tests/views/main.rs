@@ -149,6 +149,7 @@ fn thread(root: &str, latest: &str, unread: bool) -> ThreadSummary {
 }
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {

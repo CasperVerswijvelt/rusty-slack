@@ -42,7 +42,7 @@ pub use blocks::{Block, BlockImage, BlockText, ContextElement};
 pub(crate) use boot::conversation_from_event;
 pub use boot::{AuthTest, Conversation, ConversationKind, Team, UserBoot};
 pub use bots::{Bot, MessageIcons};
-pub use channels::{ChannelInfo, ChannelsPage, FileEntry, FilePage, FilesPage};
+pub use channels::{ChannelInfo, ChannelListing, ChannelsPage, FileEntry, FilePage, FilesPage};
 pub use commands::{CommandKind, CommandReply, PostedMessage, SlashCommand, UserGroup};
 pub use details::{ConversationInfo, ConversationNote};
 pub use dialog::{
@@ -57,7 +57,7 @@ pub use elements::{
 };
 pub use gifs::Gif;
 pub use message::{File, HistoryPage, Message, Reaction};
-pub use pins::{Bookmark, PinnedItem, ScheduledMessage};
+pub use pins::{Bookmark, BookmarkChange, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};
 pub use profile::{PeoplePage, User};
 pub use profile_full::{

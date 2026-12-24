@@ -381,6 +381,7 @@ impl Model {
             pins,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),
+            switches: self.switches,
             forward_targets,
             quick_reactions,
             skin_tone: tone,

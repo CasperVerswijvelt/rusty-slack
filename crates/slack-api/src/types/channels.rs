@@ -49,6 +49,15 @@ impl<'de> Deserialize<'de> for ChannelInfo {
     }
 }
 
+/// Which channels `conversations.list` gives besides the public ones that are not archived.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChannelListing {
+    /// Also private channels: Slack lists only those you are in.
+    pub private: bool,
+    /// Also archived channels.
+    pub archived: bool,
+}
+
 /// One page of `conversations.list`. Channels without an id are dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(from = "Value")]

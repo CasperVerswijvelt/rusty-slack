@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{BookmarkCommand, Command};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 const GENERAL: &str = "CDEMOGEN";
@@ -139,7 +139,7 @@ fn add_bookmark_form_sends_command() {
     assert_eq!(support::focused_key(&rt).as_deref(), Some("form-input"));
     // Nothing to add without a link.
     rt.click("form-submit");
-    assert_eq!(count(&rt, |c| matches!(c, Command::AddBookmark { .. })), 0);
+    assert_eq!(count(&rt, |c| matches!(c, Command::Bookmark(_))), 0);
     type_text(&mut rt, "https://example.com/new");
     rt.click("form-input-2");
     type_text(&mut rt, "New thing");
@@ -148,13 +148,15 @@ fn add_bookmark_form_sends_command() {
         rt.state
             .sent_commands()
             .iter()
-            .filter(|c| matches!(c, Command::AddBookmark { .. }))
+            .filter(|c| matches!(c, Command::Bookmark(_)))
             .collect::<Vec<_>>(),
-        [&Command::AddBookmark {
+        [&Command::Bookmark(BookmarkCommand::Add {
             channel: GENERAL.into(),
-            link: "https://example.com/new".into(),
+            folder: None,
             title: Some("New thing".into()),
-        }]
+            link: "https://example.com/new".into(),
+            emoji: None,
+        })]
     );
     // Core accepted it: the form closes and the chip joins the bar.
     wait(&mut rt, "the bookmark", |s| {

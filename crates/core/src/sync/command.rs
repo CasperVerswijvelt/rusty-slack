@@ -7,7 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
-use crate::sync::ScheduledCommand;
+use crate::sync::{BookmarkCommand, ChannelAdminCommand, ScheduledCommand};
 use crate::window;
 use std::path::PathBuf;
 
@@ -422,12 +422,10 @@ pub enum Command {
     LoadPins {
         channel: String,
     },
-    /// Adds a link bookmark to `channel`. Rules: `sync/bookmarks.rs`.
-    AddBookmark {
-        channel: String,
-        link: String,
-        title: Option<String>,
-    },
+    /// A channel's bookmarks.
+    Bookmark(BookmarkCommand),
+    /// A channel's settings.
+    ChannelAdmin(ChannelAdminCommand),
     /// Downloads file `id` of the loaded Files view or of the open search's files, as
     /// [`Command::Download`].
     DownloadViewFile {

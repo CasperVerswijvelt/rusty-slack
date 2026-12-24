@@ -172,6 +172,11 @@ impl<S> Ctx<S> {
         shared.unsaved.set_path(store.path());
         model.uses.on = source.app_actions();
         model.full_profile.fields_editable = source.fields_editable();
+        model.switches = crate::ChannelSwitches {
+            bookmark_order: source.bookmark_order_editable(),
+            make_private: source.can_make_private(),
+            posting: source.posting_editable(),
+        };
         let ctx = Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),

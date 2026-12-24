@@ -5,7 +5,10 @@ mod ac;
 mod activity;
 mod availability;
 mod back;
+mod bookmark_command;
 mod bookmarks;
+mod channel_admin;
+mod channel_admin_command;
 mod channels;
 mod closed_dms;
 mod command;
@@ -74,7 +77,9 @@ use crate::view::{ChannelKind, MessageRow, SidebarSection, ThreadView};
 pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub use availability::Availability;
+pub use bookmark_command::BookmarkCommand;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
+pub use channel_admin_command::ChannelAdminCommand;
 pub use channels::MPIM_MAX;
 pub(crate) use channels::{load_channel_list, load_known};
 pub(crate) use closed_dms::{
@@ -347,8 +352,10 @@ pub struct ViewState {
     pub pins: Option<crate::pins::PinsView>,
     /// The open channel's bookmarks, top-level only, in rank order (D14).
     pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
-    /// The result of the last [`Command::AddBookmark`]; `None` before one.
+    /// The result of the last [`BookmarkCommand::Add`]; `None` before one.
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
+    /// The bookmark and channel settings Slack takes from this app.
+    pub switches: crate::ChannelSwitches,
     /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,

@@ -169,6 +169,7 @@ impl AppSource for Fake {
             .ok_or(slack_api::Error::Unsupported)
     }
 }
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
@@ -498,6 +499,7 @@ impl SlackSource for Fake {
         title: &str,
         link: &str,
         _: Option<&str>,
+        _: Option<&str>,
     ) -> slack_api::Result<Option<Bookmark>> {
         let n = {
             let mut writes = self.s.bookmark_writes.lock().unwrap();
@@ -646,6 +648,7 @@ impl SlackSource for Fake {
         &self,
         _: Option<&str>,
         _: u32,
+        _: slack_api::ChannelListing,
     ) -> slack_api::Result<slack_api::ChannelsPage> {
         let channels = self.s.browse.lock().unwrap().clone();
         if channels.is_empty() {

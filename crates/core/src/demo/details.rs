@@ -4,6 +4,7 @@
 
 use super::channels::{info, other_name, slack, unjoined, visit};
 use super::*;
+use crate::channel_admin::Posting;
 use slack_api::{ConversationInfo, ConversationNote};
 
 /// 2025-05-17 12:00 UTC.
@@ -15,6 +16,7 @@ struct Edits {
     topic: Option<String>,
     purpose: Option<String>,
     archived: bool,
+    posting: Option<Posting>,
     added: Vec<String>,
     removed: Vec<String>,
 }
@@ -181,6 +183,48 @@ impl DemoSource {
         }
         self.details.edit(channel, |e| e.archived = true);
         Ok(())
+    }
+
+    /// You are in the channel afterwards, as Slack does it.
+    pub(super) fn unarchive_demo(&self, channel: &str) -> slack_api::Result<()> {
+        if !self.details.edit(channel, |e| e.archived) {
+            return Err(slack("not_archived"));
+        }
+        self.channels.join(&self.store.lock().unwrap(), channel)?;
+        self.details.edit(channel, |e| e.archived = false);
+        Ok(())
+    }
+
+    pub(super) fn make_private_demo(&self, channel: &str) -> slack_api::Result<()> {
+        let mut c = self.channel_record(channel)?;
+        if c.name == "general" {
+            return Err(slack("restricted_action"));
+        }
+        c.is_private = true;
+        self.write(|s| s.put_conversations(&[c]))
+    }
+
+    pub(super) fn posting_demo(&self, channel: &str) -> Posting {
+        self.details
+            .edit(channel, |e| e.posting)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn set_posting_demo(&self, channel: &str, posting: Posting) {
+        self.details.edit(channel, |e| e.posting = Some(posting));
+    }
+
+    pub(super) fn channel_list_demo(
+        &self,
+        listing: slack_api::ChannelListing,
+    ) -> slack_api::Result<Vec<slack_api::ChannelInfo>> {
+        let private = listing.private;
+        let mut list = self.channels.list(&self.store.lock().unwrap(), private)?;
+        for c in &mut list {
+            c.is_archived = self.details.edit(&c.id, |e| e.archived);
+        }
+        list.retain(|c| listing.archived || !c.is_archived);
+        Ok(list)
     }
 
     pub(super) fn invite_demo(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {

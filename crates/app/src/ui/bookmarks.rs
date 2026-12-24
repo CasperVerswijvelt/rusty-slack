@@ -18,7 +18,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{BookmarkIcon, BookmarkRow, Command, split_visible};
+use slack_core::{BookmarkCommand, BookmarkIcon, BookmarkRow, Command, split_visible};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -86,11 +86,13 @@ impl State {
             let title = Some(s.form_second()).filter(|t| !t.is_empty());
             s.bookmark_wait = Some(s.view.bookmark_add.as_ref().map_or(0, |b| b.seq));
             s.set_form_busy(true);
-            s.command(Command::AddBookmark {
+            s.command(Command::Bookmark(BookmarkCommand::Add {
                 channel: channel.clone(),
-                link,
+                folder: None,
                 title,
-            });
+                link,
+                emoji: None,
+            }));
         });
         self.open_form(spec, submit, tx);
     }

@@ -1,4 +1,4 @@
-//! Content features: attachments, Block Kit, pins, profiles and status, bookmarks, forward,
+//! Content features: attachments, Block Kit, pins, profiles and status, forward,
 //! scheduled messages. Parsing from recorded shapes with fake ids, calls against a local
 //! `wiremock` server. No network.
 
@@ -408,65 +408,6 @@ async fn pins_list_parses_message_items() {
     assert_eq!(items[1].message.text, "older pin");
     let sent = requests(&server, "pins.list").await;
     assert_eq!(field(&sent[0], "channel").as_deref(), Some("C0GENERAL"));
-}
-
-#[tokio::test]
-async fn bookmarks_list_sends_both_channel_names() {
-    let server = MockServer::start().await;
-    mount(&server, "bookmarks.list", ok_json("bookmarks_list.json")).await;
-    let list = client(&server).bookmarks_list("C0GENERAL").await.unwrap();
-    let sent = requests(&server, "bookmarks.list").await;
-    assert_eq!(field(&sent[0], "channel").as_deref(), Some("C0GENERAL"));
-    assert_eq!(field(&sent[0], "channel_id").as_deref(), Some("C0GENERAL"));
-    assert_eq!(field(&sent[0], "include_folders").as_deref(), Some("true"));
-    // Entries without an id are skipped; the rest is in rank order.
-    let ids: Vec<_> = list.iter().map(|b| b.id.as_str()).collect();
-    assert_eq!(ids, ["Bk0FIRST", "Bk0LATER", "Bk0FOLDER"]);
-    assert_eq!(list[0].title, "Board");
-    assert_eq!(list[0].link.as_deref(), Some("https://example.com/board"));
-    assert_eq!(
-        list[0].icon_url.as_deref(),
-        Some("https://example.com/icon.png")
-    );
-    assert_eq!(list[0].emoji, None);
-    assert_eq!(list[0].kind, "link");
-    assert_eq!(list[1].emoji.as_deref(), Some(":book:"));
-    assert_eq!(list[2].link, None);
-    assert_eq!(list[2].kind, "local_folder");
-}
-
-#[tokio::test]
-async fn bookmarks_add_sends_link() {
-    let server = MockServer::start().await;
-    mount(
-        &server,
-        "bookmarks.add",
-        ok_body(
-            r#"{"ok":true,"bookmark":{"id":"Bk0NEW","title":"Spec","link":"https://example.com/spec","type":"link","rank":"z"}}"#,
-        ),
-    )
-    .await;
-    let added = client(&server)
-        .bookmarks_add(
-            "C0GENERAL",
-            "Spec",
-            "https://example.com/spec",
-            Some(":memo:"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(added.unwrap().id, "Bk0NEW");
-    let sent = requests(&server, "bookmarks.add").await;
-    for (k, v) in [
-        ("channel", "C0GENERAL"),
-        ("channel_id", "C0GENERAL"),
-        ("title", "Spec"),
-        ("type", "link"),
-        ("link", "https://example.com/spec"),
-        ("emoji", ":memo:"),
-    ] {
-        assert_eq!(field(&sent[0], k).as_deref(), Some(v), "{k}");
-    }
 }
 
 #[tokio::test]

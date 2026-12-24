@@ -280,11 +280,13 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
         channel: "CDEMOGEN".into(),
         ts,
     });
-    core.send(Command::AddBookmark {
+    core.send(Command::Bookmark(BookmarkCommand::Add {
         channel: "CDEMOGEN".into(),
-        link: "https://example.com/new".into(),
+        folder: None,
         title: None,
-    });
+        link: "https://example.com/new".into(),
+        emoji: None,
+    }));
     core.send(Command::LoadPins {
         channel: "CDEMOGEN".into(),
     });

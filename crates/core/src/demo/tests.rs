@@ -1,6 +1,6 @@
 use super::slack::api_file;
 use super::*;
-use crate::source::PeopleSource;
+use crate::source::{ChannelAdminSource, PeopleSource};
 
 /// FNV-1a: a stable digest of the generated data.
 fn digest(s: &str) -> u64 {
@@ -602,4 +602,53 @@ async fn demo_groups_have_members_and_a_mention() {
                 .contains(&format!("<!subteam^{}|@{}>", g.id, g.handle))
         })
     }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_orders_bookmarks_and_removes_a_folder_with_its_links() {
+    const GENERAL: &str = "CDEMOGEN";
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let ids = async || -> Vec<String> {
+        let list = src.bookmarks_list(GENERAL).await.unwrap();
+        list.into_iter().map(|b| b.id).collect()
+    };
+    let folder = src.bookmark_folder_add(GENERAL, "Specs", None).await;
+    let folder = folder.unwrap().unwrap().id;
+    src.bookmarks_add(GENERAL, "Spec", "https://example.com", None, Some(&folder))
+        .await
+        .unwrap();
+    assert_eq!(
+        ids().await,
+        ["BkDemo1", "BkDemo2", "BkDemo3", "BkDemo4", "BkDemo5"]
+    );
+
+    let wanted = [folder.clone(), "BkDemo2".into(), "BkDemo1".into()];
+    src.bookmark_reorder(GENERAL, &wanted).await.unwrap();
+    // The three trade places; the others stay.
+    assert_eq!(
+        ids().await,
+        ["BkDemo4", "BkDemo2", "BkDemo3", "BkDemo1", "BkDemo5"]
+    );
+
+    src.bookmark_remove(GENERAL, &folder).await.unwrap();
+    assert_eq!(ids().await, ["BkDemo2", "BkDemo3", "BkDemo1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_channel_list_follows_archive_and_private() {
+    const CHANNEL: &str = "CDEMORND";
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let listed = async |private, archived| {
+        let listing = slack_api::ChannelListing { private, archived };
+        let page = src.conversations_list(None, 200, listing).await.unwrap();
+        page.channels.into_iter().find(|c| c.id == CHANNEL)
+    };
+    src.archive(CHANNEL).await.unwrap();
+    assert!(listed(true, false).await.is_none());
+    assert!(listed(false, true).await.unwrap().is_archived);
+    src.conversation_unarchive(CHANNEL).await.unwrap();
+    assert!(!listed(false, false).await.unwrap().is_archived);
+    src.conversation_make_private(CHANNEL).await.unwrap();
+    assert!(listed(false, true).await.is_none());
+    assert!(listed(true, false).await.unwrap().is_private);
 }

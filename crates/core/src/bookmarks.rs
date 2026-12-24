@@ -9,6 +9,11 @@ use slack_api::Bookmark;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+/// Whether bookmarks can be put in another order on a real account: Slack documents no call for
+/// it, and `bookmarks.reorder` is web-only with guessed arguments. The request must be added to
+/// `slack-api` from the probe before this is turned on.
+pub const BOOKMARK_ORDER_AVAILABLE: bool = false;
+
 /// What a chip shows before its title.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BookmarkIcon {
@@ -27,7 +32,7 @@ pub struct BookmarkRow {
     pub icon: Option<BookmarkIcon>,
 }
 
-/// The result of the last [`Command::AddBookmark`](crate::Command::AddBookmark): the form closes
+/// The result of the last [`BookmarkCommand::Add`](crate::BookmarkCommand::Add): the form closes
 /// when `seq` moves and `error` is `None`, and shows `error` otherwise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookmarkAdd {
@@ -137,8 +142,15 @@ impl Bookmarks {
         e.built = None;
     }
 
-    /// Shows a link at the end at once; returns its temporary id.
-    pub fn add_local(&mut self, channel: &str, title: &str, link: &str) -> String {
+    /// Shows a link at the end, or in folder `parent`, at once; returns its temporary id.
+    pub fn add_local(
+        &mut self,
+        channel: &str,
+        title: &str,
+        link: &str,
+        emoji: Option<String>,
+        parent: Option<String>,
+    ) -> String {
         self.next_local += 1;
         let id = format!("{LOCAL}{}", self.next_local);
         let e = self.map.entry(channel.to_string()).or_default();
@@ -146,11 +158,11 @@ impl Bookmarks {
             id: id.clone(),
             title: title.into(),
             link: Some(link.into()),
-            emoji: None,
+            emoji,
             icon_url: None,
             kind: "link".into(),
             rank: LAST_RANK.into(),
-            parent_id: None,
+            parent_id: parent,
         });
         e.built = None;
         id

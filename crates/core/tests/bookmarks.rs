@@ -105,11 +105,13 @@ async fn add_bookmark_rejects_non_http_links() {
     .into_iter()
     .enumerate()
     {
-        r.send(Command::AddBookmark {
+        r.send(Command::Bookmark(BookmarkCommand::Add {
             channel: "C1".into(),
-            link: bad.into(),
+            folder: None,
             title: Some("x".into()),
-        });
+            link: bad.into(),
+            emoji: None,
+        }));
         let seq = n as u64 + 1;
         let v = r
             .until(|v| v.bookmark_add.as_ref().is_some_and(|a| a.seq == seq))
@@ -120,11 +122,13 @@ async fn add_bookmark_rejects_non_http_links() {
     assert!(r.s.bookmark_writes.lock().unwrap().is_empty());
 
     // http and https are fine; a blank title is the host.
-    r.send(Command::AddBookmark {
+    r.send(Command::Bookmark(BookmarkCommand::Add {
         channel: "C1".into(),
-        link: " https://example.com/docs ".into(),
+        folder: None,
         title: Some("  ".into()),
-    });
+        link: " https://example.com/docs ".into(),
+        emoji: None,
+    }));
     let v = r
         .until(|v| v.bookmark_add.as_ref().is_some_and(|a| a.seq == 7))
         .await;
@@ -142,11 +146,13 @@ async fn add_bookmark_rejects_non_http_links() {
         .until(|v| v.bookmarks.first().is_some_and(|b| b.id == "Bk9"))
         .await;
     assert_eq!(titles(&v), ["example.com"]);
-    r.send(Command::AddBookmark {
+    r.send(Command::Bookmark(BookmarkCommand::Add {
         channel: "C1".into(),
-        link: "http://example.org".into(),
+        folder: None,
         title: Some("Org".into()),
-    });
+        link: "http://example.org".into(),
+        emoji: None,
+    }));
     let v = r.until(|v| v.bookmarks.len() == 2).await;
     assert_eq!(titles(&v), ["example.com", "Org"]);
 }
@@ -159,11 +165,13 @@ async fn add_bookmark_is_optimistic_and_reverts() {
     let r = start(s).await;
     r.open("C1").await;
     r.settle().await;
-    r.send(Command::AddBookmark {
+    r.send(Command::Bookmark(BookmarkCommand::Add {
         channel: "C1".into(),
-        link: "https://example.com/docs".into(),
+        folder: None,
         title: Some("Docs".into()),
-    });
+        link: "https://example.com/docs".into(),
+        emoji: None,
+    }));
     // Shown before Slack answered, and the form may close.
     let v = r.until(|v| v.bookmarks.len() == 1).await;
     assert_eq!(titles(&v), ["Docs"]);

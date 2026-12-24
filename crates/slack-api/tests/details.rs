@@ -203,6 +203,24 @@ async fn archive_sends_channel() {
 }
 
 #[tokio::test]
+async fn unarchive_sends_channel_and_keeps_the_code() {
+    let server = MockServer::start().await;
+    mount(
+        &server,
+        "conversations.unarchive",
+        slack_error("not_archived"),
+    )
+    .await;
+    let refused = client(&server).unarchive("C0TEAM").await;
+    assert!(
+        matches!(&refused, Err(Error::Slack { code }) if code == "not_archived"),
+        "{refused:?}"
+    );
+    let sent = &requests(&server, "conversations.unarchive").await[0];
+    assert_eq!(field(sent, "channel").as_deref(), Some("C0TEAM"));
+}
+
+#[tokio::test]
 async fn permissions_info_sends_json_names() {
     let server = MockServer::start().await;
     mount(

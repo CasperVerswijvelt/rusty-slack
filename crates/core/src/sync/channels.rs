@@ -15,7 +15,7 @@ use crate::channels::{
 use crate::compose::Outgoing;
 use crate::nav::{NavDir, NavTarget, next_row};
 use crate::source::SlackSource;
-use slack_api::{ChannelInfo, Conversation, ConversationKind as Kind};
+use slack_api::{ChannelInfo, ChannelListing, Conversation, ConversationKind as Kind};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -116,7 +116,7 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     for _ in 0..BROWSE_PAGES {
         match ctx
             .source
-            .conversations_list(cursor.as_deref(), BROWSE_PAGE)
+            .conversations_list(cursor.as_deref(), BROWSE_PAGE, ChannelListing::default())
             .await
         {
             Ok(page) => {

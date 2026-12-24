@@ -326,13 +326,15 @@ pub(crate) struct DemoChannels {
 }
 
 impl DemoChannels {
-    /// Every public channel: the joined ones from the store, then the others not joined.
-    pub fn list(&self, store: &Store) -> slack_api::Result<Vec<ChannelInfo>> {
+    /// Every public channel, and your private ones when asked: the joined ones from the store,
+    /// then the others not joined.
+    pub fn list(&self, store: &Store, private: bool) -> slack_api::Result<Vec<ChannelInfo>> {
         let convs = store.conversations().map_err(store_err)?;
-        let public = convs
+        let mut out: Vec<ChannelInfo> = convs
             .iter()
-            .filter(|c| c.kind == ConversationKind::Channel && !c.is_private);
-        let mut out: Vec<ChannelInfo> = public.map(|c| info(&c.id, &c.name, false, true)).collect();
+            .filter(|c| c.kind == ConversationKind::Channel && (private || !c.is_private))
+            .map(|c| info(&c.id, &c.name, c.is_private, true))
+            .collect();
         for (id, name, _, _) in OTHERS {
             if !convs.iter().any(|c| c.id == id) {
                 out.push(info(id, name, false, false));
@@ -472,7 +474,7 @@ mod tests {
         let data = crate::demo::build_for(crate::DemoWorkspace::Main);
         let store = Store::open_in_memory().unwrap();
         crate::demo::fill(&store, &data).unwrap();
-        let list = DemoChannels::default().list(&store).unwrap();
+        let list = DemoChannels::default().list(&store, false).unwrap();
         assert_eq!(list.len(), 14);
         assert_eq!(list.iter().filter(|c| !c.is_member).count(), 5);
         let people = data

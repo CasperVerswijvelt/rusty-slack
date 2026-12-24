@@ -220,6 +220,7 @@ impl Fake {
 }
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {
     async fn usergroup_users(&self, _: &str) -> slack_api::Result<Vec<String>> {
         self.s.group_member_calls.fetch_add(1, Ordering::SeqCst);
@@ -404,7 +405,12 @@ impl SlackSource for Fake {
         self.write(format!("kick {channel} {user}")).await
     }
     /// The team's channel list: C2 alone.
-    async fn conversations_list(&self, _: Option<&str>, _: u32) -> slack_api::Result<ChannelsPage> {
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+        _: slack_api::ChannelListing,
+    ) -> slack_api::Result<ChannelsPage> {
         Ok(ChannelsPage {
             channels: vec![ChannelInfo {
                 id: "C2".into(),
