@@ -67,6 +67,8 @@ pub(super) struct Line {
     /// Pinned in the row's left inset, centred on the row: an Activity item's unread dot.
     pub lead: Option<El>,
     pub title: El,
+    /// Kept whole after the title, which truncates: the person's status.
+    pub mark: Option<El>,
     pub time: String,
     /// A line between the title and the preview, its parts left to right; the last truncates.
     pub middle: Vec<El>,
@@ -110,16 +112,22 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         }
         out
     });
-    let top = row()
-        .w_full()
-        .gap(z(6.0))
-        .center_y()
-        .child(l.title.w(0.0).grow(1.0).truncate())
-        .child(
-            text(l.time)
-                .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                .color(soft),
-        );
+    let title = match l.mark {
+        Some(mark) => row()
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(8.0)
+            .center_y()
+            .child(l.title.shrink().min_w(0.0).truncate())
+            .child(mark),
+        None => l.title.w(0.0).grow(1.0).truncate(),
+    };
+    let top = row().w_full().gap(z(6.0)).center_y().child(title).child(
+        text(l.time)
+            .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+            .color(soft),
+    );
     let bottom = row()
         .w_full()
         .gap(z(6.0))

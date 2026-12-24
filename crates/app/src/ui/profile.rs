@@ -10,10 +10,11 @@ use super::{
     emoji_picker, fit, icons, modal,
     switcher::appear_now,
     theme::*,
+    tooltip,
 };
 use rune::{Color, El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, EmojiRef, MessageRow, ProfileView, initial};
+use slack_core::{Command, EmojiRef, MessageRow, ProfileView, StatusChip, initial};
 
 /// Pixels at 100% (slack-ui.md "Profile popover", "Status emoji size next to names").
 const WIDTH: f32 = 300.0;
@@ -28,13 +29,31 @@ const NAME_STATUS_EMOJI: f32 = 16.0;
 /// Between a name and its status emoji.
 const NAME_STATUS_GAP: f32 = 8.0;
 
-/// A status emoji at the size next to names, keyed `key`.
-pub(super) fn status_chip(s: &State, e: &EmojiRef, key: String, t: &Theme) -> El {
-    row()
-        .size(NAME_STATUS_EMOJI, NAME_STATUS_EMOJI)
+/// A status emoji `size` square, keyed `key`. `label` is what a pointer resting on it and a
+/// screen reader tell; empty where the status is written beside it.
+pub(super) fn status_chip(
+    s: &State,
+    e: &EmojiRef,
+    label: &str,
+    size: f32,
+    key: String,
+    t: &Theme,
+) -> El {
+    let chip = row()
+        .size(size, size)
         .center()
-        .child(emoji_picker::glyph(s, e, NAME_STATUS_EMOJI, &key, t))
-        .key(key)
+        .child(emoji_picker::glyph(s, e, size, &key, t))
+        .key(key);
+    if label.is_empty() {
+        chip
+    } else {
+        tooltip::tip(chip.role("img").label(label.to_string()), label, "")
+    }
+}
+
+/// Someone's status beside their name.
+pub(super) fn name_chip(s: &State, c: &StatusChip, key: String, t: &Theme) -> El {
+    status_chip(s, &c.emoji, &c.label, NAME_STATUS_EMOJI, key, t)
 }
 
 impl State {
@@ -122,7 +141,7 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
         .children(
             m.author_status
                 .as_ref()
-                .map(|c| status_chip(s, &c.emoji, author_key("author-status", pane, &m.ts), t)),
+                .map(|c| name_chip(s, c, author_key("author-status", pane, &m.ts), t)),
         )
         .children(m.app.then(|| avatar::app_badge(t)))
 }
@@ -166,12 +185,14 @@ pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             .w_full()
             .gap(8.0)
             .center_y()
-            .child(
-                row()
-                    .size(STATUS_EMOJI, STATUS_EMOJI)
-                    .center()
-                    .child(emoji_picker::glyph(s, e, STATUS_EMOJI, "profile", t)),
-            )
+            .child(status_chip(
+                s,
+                e,
+                &p.status_label,
+                STATUS_EMOJI,
+                "profile-status-emoji".into(),
+                t,
+            ))
             .child(
                 text(status.clone())
                     .font(TextStyle::new(TEXT_FONT, 400.0))

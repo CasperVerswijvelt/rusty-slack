@@ -63,6 +63,10 @@ Images and GIFs show in the conversation, can be folded away one by one or all a
 
 System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. A reply in a thread you follow notifies you too, as far as the app knows that you follow it, and `@channel`, `@here` and `@everyone` in a thread reach only its followers. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
 
+### Status and availability
+
+The workspace menu sets you as away or active. A status has an emoji, a text and an end: one of Slack's usual times or a date and time you choose, and it can pause notifications until then. The dialog suggests the statuses you used last on this computer. Hovering the emoji beside a name says what it means and until when.
+
 ### Workspaces
 
 Sign in to Slack in a separate window and stay signed in to several workspaces at once. Switch between them on the left rail or with Cmd+1 to Cmd+9.

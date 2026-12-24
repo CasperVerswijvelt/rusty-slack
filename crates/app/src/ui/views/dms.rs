@@ -3,7 +3,7 @@
 
 use super::side::{self, Line};
 use super::{State, count_pill, not_ready};
-use crate::ui::{avatar, theme::*};
+use crate::ui::{avatar, profile, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el, text};
 use slack_core::{ChannelKind, Command, DmRow, ViewData, ViewKind, initial};
 use std::borrow::Cow;
@@ -86,6 +86,10 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
             face,
             lead: None,
             title: name,
+            mark: r
+                .status
+                .as_ref()
+                .map(|c| profile::name_chip(s, c, format!("dm-status-{}", r.id), t)),
             time: r.time_label.clone(),
             middle: Vec::new(),
             preview: r.preview.clone(),

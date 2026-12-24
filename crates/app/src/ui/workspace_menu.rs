@@ -86,7 +86,11 @@ fn status_items(
             .children(
                 st.emoji
                     .as_ref()
-                    .map(|e| profile::status_chip(s, e, "workspace-menu-status-emoji".into(), t)),
+                    // No hover text: the row says it.
+                    .map(|e| {
+                        let key = "workspace-menu-status-emoji".into();
+                        profile::status_chip(s, e, "", 16.0, key, t)
+                    }),
             )
             .child(
                 text(label)

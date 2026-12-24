@@ -181,6 +181,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             face: face(s, item, t),
             lead: unread_dot(item, t),
             title,
+            mark: None,
             time: item.time_short.clone(),
             middle,
             preview: item.preview.clone(),
