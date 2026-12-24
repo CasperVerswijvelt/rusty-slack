@@ -1,5 +1,5 @@
 //! The Files view (D17): the newest files visible to you, one row each: a coloured type tile (no
-//! thumbnails), the name, who shared it and where, and the size. A click downloads it; the row says how that goes.
+//! thumbnails), the name, who shared it and where, and the size. What a row does is `file_actions`.
 
 use super::{
     State, error_line, files_bar::clear_filters, footer_line, loading, message_line, not_ready,
@@ -7,15 +7,17 @@ use super::{
 use crate::ui::{
     clickable::clickable,
     empty,
+    file_actions::{Listed, row_with_actions},
     files::{REVEAL_LABEL, card_button},
     icons,
+    motion::Motion,
     theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
 use slack_core::{
     Command, DownloadState, FileClass, FileItem, FilesCommand, ViewData, ViewKind, ViewStatus,
 };
-use std::borrow::Cow;
+use std::{borrow::Cow, time::Duration};
 
 /// The view's content and its id: another id fades through.
 pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
@@ -74,7 +76,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     .view
                     .as_ref()
                     .and_then(|d| d.files()?.get(i).map(|f| format!("file-row-{}", f.id)));
-                Cow::Owned(key.unwrap_or_default())
+                Cow::Owned(key.map(|k| format!("{k}-item")).unwrap_or_default())
             },
             move |s: &State, i| match s.view_state().view.as_ref().and_then(|d| d.files()?.get(i)) {
                 Some(f) => file_row(s, f, &t),
@@ -132,37 +134,52 @@ fn detail(f: &FileItem) -> String {
         .join(" \u{b7} ")
 }
 
-fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
-    file_row_with(
-        s.view_state().downloads.get(&f.id),
-        s.view_state().can_download,
-        f,
-        t,
-    )
+/// The type and size, as the right edge of an idle row says them.
+fn about(f: &FileItem) -> String {
+    [&f.kind_label, &f.size_label]
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| p.as_str())
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
 }
 
-/// One file row for a given download state. The search results reuse it.
-pub(in crate::ui) fn file_row_with(
-    state: Option<&DownloadState>,
-    can: bool,
-    f: &FileItem,
-    t: &Theme,
-) -> El {
-    // What the right edge says: how the download goes, else the type and size.
-    let (status, enabled) = match state {
-        Some(DownloadState::Running) => ("Downloading".to_string(), false),
-        Some(DownloadState::Done) => (String::new(), false),
-        Some(DownloadState::Failed) => ("Failed, click to retry".to_string(), can),
-        None => (
-            [&f.kind_label, &f.size_label]
-                .iter()
-                .filter(|p| !p.is_empty())
-                .map(|p| p.as_str())
-                .collect::<Vec<_>>()
-                .join(" \u{b7} "),
-            can,
-        ),
+fn status_text(f: &FileItem, status: String, t: &Theme) -> El {
+    text(status)
+        .key(format!("file-status-{}", f.id))
+        .font(TextStyle::new(SECONDARY_FONT, 400.0))
+        .color(t.text_tertiary)
+}
+
+/// A row of the Files view: the look, with the row actions.
+fn file_row(s: &State, f: &FileItem, t: &Theme) -> El {
+    let status = match s.view_state().downloads.get(&f.id) {
+        Some(DownloadState::Running) => "Downloading".to_string(),
+        Some(DownloadState::Done) => "Downloaded".to_string(),
+        Some(DownloadState::Failed) => "Failed".to_string(),
+        None => about(f),
     };
+    let key = format!("file-row-{}", f.id);
+    // The buttons take its place, so it goes while they show.
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let rest = if s.menu_target() == Some(key.as_str()) {
+        0.0
+    } else {
+        1.0
+    };
+    let status = status_text(f, status, t)
+        .group_opacity(rest, 0.0)
+        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade);
+    let content = file_look(f, t).child(status);
+    let listed = Listed::File {
+        file: f,
+        channel: None,
+    };
+    row_with_actions(s, listed, &key, FILE_ROW_H, content, t)
+}
+
+/// The tile, name and detail line of a file row, keyed `file-row-<id>`.
+fn file_look(f: &FileItem, t: &Theme) -> El {
     // A coloured tile per type with a white glyph; other types keep the grey tile.
     let (glyph, fill, ink) = match f.class {
         FileClass::Image => (&icons::FILE_IMAGE_22, t.file_image, Color::WHITE),
@@ -196,8 +213,7 @@ pub(in crate::ui) fn file_row_with(
                 .color(t.text_tertiary)
                 .truncate(),
         );
-    let id = f.id.clone();
-    let base = row()
+    row()
         .key(format!("file-row-{}", f.id))
         .w_full()
         .h(FILE_ROW_H)
@@ -205,7 +221,25 @@ pub(in crate::ui) fn file_row_with(
         .gap(z(12.0))
         .center_y()
         .child(tile)
-        .child(lines);
+        .child(lines)
+}
+
+/// One file row for a given download state, without the row actions: the search results.
+pub(in crate::ui) fn file_row_with(
+    state: Option<&DownloadState>,
+    can: bool,
+    f: &FileItem,
+    t: &Theme,
+) -> El {
+    // What the right edge says: how the download goes, else the type and size.
+    let (status, enabled) = match state {
+        Some(DownloadState::Running) => ("Downloading".to_string(), false),
+        Some(DownloadState::Done) => (String::new(), false),
+        Some(DownloadState::Failed) => ("Failed, click to retry".to_string(), can),
+        None => (about(f), can),
+    };
+    let id = f.id.clone();
+    let base = file_look(f, t);
     // A finished download offers Open and Show in the file manager, like the card.
     if matches!(state, Some(DownloadState::Done)) {
         let open = |reveal| {
@@ -234,12 +268,9 @@ pub(in crate::ui) fn file_row_with(
             ));
     }
     clickable(
-        base.role("button").label(f.name.clone()).child(
-            text(status)
-                .key(format!("file-status-{}", f.id))
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        ),
+        base.role("button")
+            .label(f.name.clone())
+            .child(status_text(f, status, t)),
         t.row_hover,
         enabled.then_some(move |s: &mut State| {
             s.command(Command::Files(FilesCommand::DownloadViewFile {

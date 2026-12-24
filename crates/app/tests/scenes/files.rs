@@ -1,7 +1,7 @@
 //! The Files view's filters: narrowed, the person picker, nothing found.
 
 use super::shell::view_files;
-use crate::support::{click, press, type_text, wait};
+use crate::support::{click, hover, press, type_text, wait};
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 
@@ -53,4 +53,35 @@ pub fn no_match(rt: &mut Runtime<State>) {
             && (s.view_state().view.as_ref())
                 .is_some_and(|d| d.files().is_some_and(|f| f.is_empty()))
     });
+}
+
+/// The first file's row, the pointer on it.
+fn first_row(rt: &mut Runtime<State>) -> String {
+    view_files(rt);
+    let files = rt
+        .state
+        .view_state()
+        .view
+        .as_ref()
+        .unwrap()
+        .files()
+        .unwrap();
+    let row = format!("file-row-{}", files[0].id);
+    hover(rt, &row);
+    row
+}
+
+pub fn menu(rt: &mut Runtime<State>) {
+    let row = first_row(rt);
+    click(rt, &format!("{row}-more"));
+}
+
+pub fn share(rt: &mut Runtime<State>) {
+    let row = first_row(rt);
+    click(rt, &format!("{row}-share"));
+    wait(rt, "the destinations", |s| {
+        !s.view_state().forward_targets.is_empty()
+    });
+    let to = rt.state.view_state().forward_targets[1].id.clone();
+    rt.click(&format!("forward-target-{to}"));
 }

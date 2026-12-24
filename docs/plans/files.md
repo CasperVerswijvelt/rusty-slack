@@ -49,7 +49,7 @@ Files: new `core/src/channel_files.rs`, `core/src/sync/channel_files.rs`, comman
 Interfaces: `ChannelTab { Messages, Files }` in the view state, `Command::SetChannelTab`, `LoadMoreChannelFiles`, `RetryChannelFiles`; `ChannelFilesView { status, rows: Vec<ChannelFileRow::{File(FileItem), Link(LinkItem)}>, files_error, links_error, more }`; a pure `merge` with the horizon rule of D2; link extraction from a found message through the existing parser.
 Tests: merge order and horizon with uneven pages; one source ends or fails; duplicates of a URL in a message; excluded links; switch of conversation drops late answers and resets the tab; a jump returns to Messages; live `file_shared` or a new message with a file refreshes an open tab once (coalesced); deleted file leaves the list.
 
-### [ ] T3 UI of the Files view (T3a filters, search, paging and states: done; T3b row actions and share: open)
+### [x] T3 UI of the Files view
 Filter row reusing chip, picker and list parts of the search controls (decouple what is tied to `FilterEdit` rather than copy it), search field as `find_field`, row hover actions and menu, paging, states of D9, Esc order: closes picker, clears text. Share through the existing dialog. Snap scenes: files filtered, picker open, no match.
 States: empty, loading, loading more, error, error on more, long names, narrow pane. Motion: row changes as other side lists.
 Tests: filter by type then person sends the filter; clear filters; row menu disabled items; share posts the permalink; keyboard reach.

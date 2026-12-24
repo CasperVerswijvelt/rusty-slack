@@ -169,6 +169,11 @@ impl Plan {
                 file_id: file_id.to_string(),
                 reveal: false,
             })
+        } else if channel.is_empty() {
+            // Opened from a list: no message names the file.
+            Command::Files(FilesCommand::DownloadViewFile {
+                id: file_id.to_string(),
+            })
         } else {
             Command::Files(FilesCommand::Download {
                 channel: channel.to_string(),

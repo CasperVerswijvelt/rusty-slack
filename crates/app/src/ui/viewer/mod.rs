@@ -66,15 +66,28 @@ impl State {
         }
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
+        self.viewer_return = None;
         // The ring shows only when the keyboard opened it.
         tx.focus(CLOSE_KEY, tx.focus_visible());
+    }
+
+    /// Opens the viewer from a list row keyed `back`: no picture to fly from, and the focus
+    /// returns to the row.
+    pub(super) fn open_listed_viewer(&mut self, viewer: ImageViewer, back: String, tx: &mut Tx) {
+        let was_open = self.viewer.is_some();
+        self.open_viewer(viewer, Pane::Channel, tx);
+        if !was_open && self.viewer.is_some() {
+            self.viewer_return = Some(back);
+        }
     }
 
     /// Closes the viewer; the focus goes back to what it was opened from.
     fn close_viewer(&mut self, tx: &mut Tx) {
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
-            if v.video {
+            if let Some(row) = self.viewer_return.take() {
+                tx.focus(row, tx.focus_visible());
+            } else if v.video {
                 tx.focus(self.clip_return_key(&v), tx.focus_visible());
             } else {
                 tx.focus(format!("preview-open-{}", v.file_id), false);
@@ -97,7 +110,9 @@ impl State {
 
     /// Whether the viewer is open on file `id`, opened from `pane`.
     pub(super) fn viewer_shows(&self, pane: Pane, id: &str) -> bool {
-        self.viewer_pane == pane && self.viewer.as_ref().is_some_and(|v| v.file_id == id)
+        self.viewer_return.is_none()
+            && self.viewer_pane == pane
+            && self.viewer.as_ref().is_some_and(|v| v.file_id == id)
     }
 
     /// The open viewer's file (tests).
@@ -155,8 +170,6 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     let panel = panel_size(size);
     let mut image = el()
         .key("viewer-image")
-        .matched(matched_id(s.viewer_pane, &v.file_id))
-        .matched_motion(Motion::viewer_flight())
         .absolute((panel.0 - w) / 2.0 + ox, (panel.1 - h) / 2.0 + oy)
         .w(w)
         .h(h)
@@ -164,6 +177,11 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .center()
         .rotate(v.zoom.radians())
         .rotate_motion(Motion::size(Motion::MEDIUM));
+    if s.viewer_return.is_none() {
+        image = image
+            .matched(matched_id(s.viewer_pane, &v.file_id))
+            .matched_motion(Motion::viewer_flight());
+    }
     // A video does not zoom or pan: a click plays or pauses it.
     if !v.video {
         image = image.on_drag(
