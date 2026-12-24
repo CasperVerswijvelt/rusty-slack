@@ -329,8 +329,9 @@ fn field_of(id: &str, new: bool) -> Field {
     }
 }
 
-/// The strip's slot: a fold ([`switcher::fold`]) that Aa opens and shuts. The strip is in it
-/// while it shows or is on the move.
+/// The strip's slot, which Aa opens and shuts: a fold ([`switcher::fold`]) in an edit or
+/// scheduled box, a slot that eases its frame in a composer. The strip is in it while it shows or
+/// is on the move.
 pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: &TextEdit) -> El {
     let shown = !s.strip_hidden;
     let strip = (shown || s.fold_moving(format_strip::FOLD)).then(|| {
@@ -341,7 +342,19 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
         format_strip::strip(s, t, pane, field, edit, active)
     });
     let key = format!("{}strip-slot", format_strip::scope(pane, field));
-    fold(key, shown, col().w_full().children(strip))
+    if matches!(field, Field::Edit | Field::Scheduled) {
+        return fold(key, shown, col().w_full().children(strip));
+    }
+    // A composer eases the frame instead, on the box's own curve: a layout height would land
+    // every frame around it, and with them a line added on the way.
+    let slot = col()
+        .key(key)
+        .w_full()
+        .h(if shown { COMPOSER_STRIP_H } else { 0.0 })
+        .clip_soft(0.0)
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(strip);
+    if shown { slot } else { slot.inert() }
 }
 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over

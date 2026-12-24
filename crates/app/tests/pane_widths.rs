@@ -126,6 +126,56 @@ fn a_double_click_reset_saves_none() {
     assert_eq!(saved(&dir).0, None);
 }
 
+/// Rune reports a reset only when the drawn width changes, also in the window that leaves the
+/// thread exactly its default width.
+#[test]
+fn a_double_click_reset_sticks_where_the_window_leaves_the_default_width() {
+    let dir = temp_dir("narrow-reset");
+    let s = Settings {
+        thread_width: Some(500),
+        ..Settings::default()
+    };
+    s.save(&dir).unwrap();
+    let mut rt = start(&dir, 1135.0);
+    open_thread(&mut rt);
+    let narrow = width(&rt, "inspector-pane");
+    assert!((narrow - theme::THREAD_W).abs() <= 1.0, "{narrow}");
+    double_click(&mut rt, "inspector-grip");
+    assert_eq!(saved(&dir).1, None);
+    rt.set_viewport((1600.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert_eq!(width(&rt, "inspector-pane"), theme::THREAD_W);
+
+    let mut rt = start(&dir, 1600.0);
+    open_thread(&mut rt);
+    assert_eq!(width(&rt, "inspector-pane"), theme::THREAD_W);
+}
+
+/// With the sidebar closed, a card a little too narrow cuts the reset itself short of the
+/// default: it still saves the default.
+#[test]
+fn a_double_click_reset_the_window_cuts_short_saves_the_default() {
+    let dir = temp_dir("cut-reset");
+    let s = Settings {
+        thread_width: Some(500),
+        ..Settings::default()
+    };
+    s.save(&dir).unwrap();
+    let mut rt = start(&dir, 1600.0);
+    open_thread(&mut rt);
+    press(&mut rt, Key::Command('d'), Mods::CMD | Mods::SHIFT);
+    rt.set_viewport((790.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "sidebar-grip"), "the sidebar is closed");
+    let narrow = width(&rt, "inspector-pane");
+    assert!(narrow < theme::THREAD_W, "{narrow}");
+    double_click(&mut rt, "inspector-grip");
+    assert_eq!(saved(&dir).1, None);
+    rt.set_viewport((1600.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert_eq!(width(&rt, "inspector-pane"), theme::THREAD_W);
+}
+
 #[test]
 fn a_restart_gives_the_widths_limited_to_the_window() {
     let dir = temp_dir("restart");

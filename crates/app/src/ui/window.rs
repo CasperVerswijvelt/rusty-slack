@@ -110,7 +110,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.apply_edit_reveal(tx);
     let clip_moved = s.clip_poll(clock, tx);
     // A pane edge let go of: its width is saved, and the other pane fits beside it.
-    let refit = s.save_widths() && s.layout_swapped();
+    let refit = s.save_widths(false) && s.layout_swapped();
     if refit {
         tx.instant();
     }
@@ -239,13 +239,7 @@ fn main_window(
         // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
         // makes them the F6 stops for the sidebar and the thread.
         .region_labels("Channels and direct messages", "Thread")
-        // A list the rail selected (DMs, Activity, Later) is the sidebar: it gives up room to the
-        // message area last, so choosing it always shows it.
-        .main_min_width(if s.side_kind().is_some() {
-            theme::MAIN_MIN_W * 0.75
-        } else {
-            theme::MAIN_MIN_W
-        })
+        .main_min_width(s.split_main_min())
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())
         .titlebar(false)
