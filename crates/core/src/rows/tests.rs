@@ -2,7 +2,8 @@ use crate::custom_emoji::CustomEmoji;
 use crate::model::{Model, Names, Thread, insert_sorted, local_rows};
 use crate::mrkdwn::Span;
 use crate::sync::toggle;
-use crate::view::{RowContext, rows_with_local};
+use crate::view::RowContext;
+use crate::view_rows::rows_with_local;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 
 const CH: &str = "C1";

@@ -76,6 +76,7 @@ mod update;
 mod uploads;
 mod user_refresh;
 mod view;
+mod view_rows;
 mod view_sidebar;
 mod viewer;
 mod views;

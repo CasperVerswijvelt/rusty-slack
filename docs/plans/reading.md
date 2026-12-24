@@ -40,7 +40,7 @@ wrapped lines under the name, and a follow-up message shows its time on hover on
 | D12 | Skin tone | the account's own until one is chosen here; never written to Slack | - |
 | D13 | Where the animation switch sits | Messages pane, under pictures; an Accessibility pane comes with its own piece | move one row |
 
-## T0 Prune and split [ ]
+## T0 Prune and split [x]
 
 - `docs/review-later.md` under 700 lines: drop entries that are answered, superseded (by docs/decisions.md or the code) or
   outdated, move the misfiled bullets of "Phase 3 live check" to their section. An open live check is never dropped.

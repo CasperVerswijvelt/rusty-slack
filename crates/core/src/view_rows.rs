@@ -1,0 +1,265 @@
+//! Message rows: built from records, grouped by author and day, with the "New" divider.
+
+use crate::compose::{edit_doc, edit_text};
+use crate::display::HourClock;
+use crate::interact::uses::Controls;
+use crate::media::MediaKey;
+use crate::mrkdwn::{NameLookup, emoji_ref_with};
+use crate::reactors::reactors;
+use crate::rows::content::{attachment_rows, block_rows, body_spans};
+use crate::view::{MessageRow, ReactionRow, RowContext, SendState, file_row};
+use chrono::{DateTime, Datelike, TimeZone, Timelike};
+use slack_store::MessageRecord;
+use std::borrow::Borrow;
+
+const GROUP_SECS: i64 = 5 * 60;
+
+fn ts_secs(ts: &str) -> i64 {
+    ts.split('.')
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Numeric order of a Slack ts: seconds, then microseconds ("1.5" is "1.500000").
+pub(crate) fn ts_num(ts: &str) -> (i64, u32) {
+    let (secs, frac) = ts.split_once('.').unwrap_or((ts, ""));
+    let mut micros = 0u32;
+    for i in 0..6 {
+        let d = frac.as_bytes().get(i).map_or(0, |b| b.wrapping_sub(b'0'));
+        micros = micros * 10 + u32::from(d.min(9));
+    }
+    (secs.parse().unwrap_or(0), micros)
+}
+
+/// The sent message before and after `ts` in `rows`, for moving keyboard focus between
+/// messages. Rows not sent yet or failed are skipped (day lines and the "New" divider are fields
+/// of a row, not rows). `(None, None)` when `ts` is not a sent row.
+pub fn message_neighbours<'a, R: Borrow<MessageRow>>(
+    rows: &'a [R],
+    ts: &str,
+) -> (Option<&'a str>, Option<&'a str>) {
+    let sent = |r: &&'a R| (**r).borrow().send_state == SendState::Sent;
+    let Some(at) = rows
+        .iter()
+        .position(|r| r.borrow().ts == ts && r.borrow().send_state == SendState::Sent)
+    else {
+        return (None, None);
+    };
+    let ts_of = |r: &'a R| r.borrow().ts.as_str();
+    let prev = rows[..at].iter().rev().find(sent).map(ts_of);
+    let next = rows[at + 1..].iter().find(sent).map(ts_of);
+    (prev, next)
+}
+
+/// The newest sent message of `rows`.
+pub fn newest_message<R: Borrow<MessageRow>>(rows: &[R]) -> Option<&str> {
+    rows.iter()
+        .rev()
+        .map(|r| r.borrow())
+        .find(|r| r.send_state == SendState::Sent)
+        .map(|r| r.ts.as_str())
+}
+
+/// Rows for messages in chronological order.
+pub fn message_rows(
+    msgs: &[MessageRecord],
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+    ctx: RowContext,
+) -> Vec<MessageRow> {
+    rows_with_local(msgs, &[], names, tz, ctx)
+}
+
+/// Rows for `msgs` (chronological), then for `local`: messages not sent yet, each with its
+/// local id and state. Local rows never carry the "New" divider.
+pub(crate) fn rows_with_local(
+    msgs: &[MessageRecord],
+    local: &[(&MessageRecord, u64, SendState)],
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+    ctx: RowContext,
+) -> Vec<MessageRow> {
+    let mut rows = Vec::with_capacity(msgs.len() + local.len());
+    let mut prev: Option<&MessageRecord> = None;
+    // The first message after the cursor that is not your own; none once found.
+    let mut divider_after = ctx.read_cursor.map(ts_num);
+    let all = msgs
+        .iter()
+        .map(|m| (m, None))
+        .chain(local.iter().map(|&(m, id, state)| (m, Some((id, state)))));
+    for (m, pending) in all {
+        let new_divider = pending.is_none()
+            && !is_own(m, ctx)
+            && divider_after.is_some_and(|cursor| ts_num(&m.ts) > cursor);
+        if new_divider {
+            divider_after = None;
+        }
+        rows.push(build_row(m, prev, names, tz, ctx, new_divider, pending));
+        prev = Some(m);
+    }
+    rows
+}
+
+fn is_own(m: &MessageRecord, ctx: RowContext) -> bool {
+    ctx.self_id.is_some() && m.user.as_deref() == ctx.self_id
+}
+
+/// The index of the message the "New" divider sits above: the first after the cursor that is
+/// not your own. `msgs` is in ts order, as [`rows_with_local`] walks it.
+pub(crate) fn divider_index(msgs: &[MessageRecord], ctx: RowContext) -> Option<usize> {
+    let cursor = ctx.read_cursor?;
+    let first = unread_of(msgs, cursor, ctx.self_id).next()?;
+    let at = ts_num(&first.ts);
+    Some(msgs.partition_point(|m| ts_num(&m.ts) < at))
+}
+
+/// The unread messages of `msgs` (oldest first): after `cursor` and not `me`'s own. The "New"
+/// line sits above the first; the unread bar counts them.
+pub(crate) fn unread_of<'a>(
+    msgs: &'a [MessageRecord],
+    cursor: &str,
+    me: Option<&'a str>,
+) -> impl Iterator<Item = &'a MessageRecord> {
+    let cursor = ts_num(cursor);
+    let from = msgs.partition_point(|m| ts_num(&m.ts) <= cursor);
+    msgs[from..]
+        .iter()
+        .filter(move |m| me.is_none() || m.user.as_deref() != me)
+}
+
+/// The clock label of a ts, as on message rows.
+pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    let t = local_time(ts, tz);
+    clock.padded(t.hour(), t.minute())
+}
+
+/// The local time of a ts.
+fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
+    tz.timestamp_opt(ts_secs(ts), 0)
+        .single()
+        .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
+}
+
+/// The row of `m`, which follows `prev`. `pending`: its local id and state when not sent yet.
+pub(crate) fn build_row(
+    m: &MessageRecord,
+    prev: Option<&MessageRecord>,
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+    ctx: RowContext,
+    new_divider: bool,
+    pending: Option<(u64, SendState)>,
+) -> MessageRow {
+    let secs = ts_secs(&m.ts);
+    let local = local_time(&m.ts, tz);
+    let date = local.date_naive();
+    let new_day = prev.is_none_or(|p| local_time(&p.ts, tz).date_naive() != date);
+    let same_author = prev.is_some_and(|p| {
+        m.user.is_some() && p.user == m.user && secs - ts_secs(&p.ts) <= GROUP_SECS
+    });
+    let author = match &m.user {
+        Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
+        None => m
+            .author_name
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string()),
+    };
+    // A person's message sent through an app names the app too: it stays the person's.
+    let bot = m
+        .bot
+        .as_ref()
+        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)));
+    let saved_entry = ctx
+        .saved
+        .and_then(|s| s.get(&m.channel))
+        .and_then(|t| t.get(&m.ts))
+        .copied();
+    let own = is_own(m, ctx);
+    let controls = Controls::new(m, ctx.uses, tz);
+    let attachments = attachment_rows(m, own, names, tz, &controls);
+    let blocks = block_rows(&m.blocks, names, &controls, None);
+    let spans = body_spans(m, &blocks, &attachments, names);
+    let reactions: Vec<ReactionRow> = m
+        .reactions
+        .iter()
+        .map(|r| {
+            let (who, unnamed) = reactors(r, ctx.self_id, names);
+            ReactionRow {
+                emoji: emoji_ref_with(&r.name, |base| names.custom_emoji(base)),
+                count: r.count,
+                mine: ctx
+                    .self_id
+                    .is_some_and(|me| r.users.iter().any(|u| u == me)),
+                who,
+                unnamed,
+            }
+        })
+        .collect();
+    let time_label = clock_label(&m.ts, tz, names.clock());
+    let flags = crate::a11y::MessageFlags {
+        edited: m.edited,
+        files: m.files.len(),
+        saved: saved_entry.is_some(),
+        failed: pending.is_some_and(|l| l.1 == SendState::Failed),
+    };
+    let a11y_label = crate::a11y::message_label(
+        &author,
+        &time_label,
+        &spans,
+        &reactions,
+        m.reply_count,
+        &flags,
+    );
+    MessageRow {
+        theme: crate::theme::theme_in_message(&spans, &blocks),
+        a11y_label,
+        ts: m.ts.clone(),
+        author,
+        time_label,
+        date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
+        day: new_day.then_some(date),
+        show_header: new_day || !same_author,
+        spans,
+        edited: m.edited,
+        reply_count: m.reply_count,
+        reactions,
+        avatar: bot
+            .and_then(|b| b.image.as_deref())
+            .and_then(crate::rows::content::media_key)
+            .or_else(|| {
+                let user = m.user.as_deref()?;
+                names.avatar(user).map(MediaKey)
+            }),
+        avatar_emoji: bot
+            .and_then(|b| b.emoji.as_deref())
+            .map(|e| emoji_ref_with(e.trim_matches(':'), |base| names.custom_emoji(base)))
+            .filter(|e| e.unicode.is_some() || e.custom.is_some()),
+        app: bot.is_some(),
+        files: m.files.iter().map(file_row).collect(),
+        is_own: is_own(m, ctx),
+        edit_text: own.then(|| edit_text(&m.text)),
+        // Block Kit blocks beside the text (not `rich_text`) have no place in the editor, and a
+        // save would drop them: such a message is not edited.
+        edit_doc: (own && m.blocks.is_empty()).then(|| edit_doc(&m.rich_text, &m.text)),
+        broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
+        thread_ts: m.thread_ts.clone(),
+        new_divider,
+        send_state: pending.map_or(SendState::Sent, |l| l.1),
+        local_id: pending.map(|l| l.0),
+        saved: saved_entry.is_some(),
+        reminder: saved_entry == Some(true),
+        attachments,
+        blocks,
+        pinned_by: crate::pins::label(m, names),
+        author_status: m.user.as_deref().and_then(|u| names.status(u)),
+        author_id: m.user.clone(),
+        keyword_hits: Vec::new(),
+    }
+}
+
+pub(crate) fn ts_key(ts: &Option<String>) -> (i64, i64) {
+    let Some(ts) = ts else { return (-1, 0) };
+    let (a, b) = ts.split_once('.').unwrap_or((ts, "0"));
+    (a.parse().unwrap_or(0), b.parse().unwrap_or(0))
+}
