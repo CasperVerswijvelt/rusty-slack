@@ -1,4 +1,4 @@
-//! The sidebar's section emoji and arranging menus (sidebar-arrange T3).
+//! The sidebar's section emoji and arranging menus.
 
 use super::shell::{hover_key, right_click, sections_ready, wait};
 use super::type_text;

@@ -1,4 +1,4 @@
-//! "Bulk manage conversations" (sidebar-arrange T6): check conversations in the dialog and move
+//! "Bulk manage conversations": check conversations in the dialog and move
 //! them together. Headless, on the demo workspace (Starred, Projects, Channels, DMs).
 
 mod support;

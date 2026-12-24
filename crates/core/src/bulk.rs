@@ -1,4 +1,4 @@
-//! "Bulk manage conversations" (sidebar-arrange D8): which conversations the dialog lists, which
+//! "Bulk manage conversations": which conversations the dialog lists, which
 //! are checked, and what one "Move to…" sends.
 
 use crate::sync::{Command, PENDING};

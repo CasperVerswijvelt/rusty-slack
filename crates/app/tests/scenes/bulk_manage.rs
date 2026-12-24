@@ -1,4 +1,4 @@
-//! "Bulk manage conversations" (sidebar-arrange T6): two checked, then its "Move to…" menu.
+//! "Bulk manage conversations": two checked, then its "Move to…" menu.
 
 use super::shell::{sections_ready, wait};
 use rune::Runtime;

@@ -1,4 +1,4 @@
-//! "Bulk manage conversations" (sidebar-arrange D8): a find field over the sidebar's
+//! "Bulk manage conversations": a find field over the sidebar's
 //! conversations with check boxes, and "Move to…" for the checked ones. What is listed, what a
 //! filter keeps checked and what a move sends are `slack_core::BulkSelection`'s.
 

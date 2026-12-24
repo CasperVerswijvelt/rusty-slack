@@ -1,4 +1,4 @@
-//! Arranging from the menus (sidebar-arrange T3): move a section, its own sort and the sidebar's,
+//! Arranging from the menus: move a section, its own sort and the sidebar's,
 //! the emoji of a section in the dialog and the header, "Remove from section", and the menus by
 //! keyboard. Headless, on the demo workspace (Starred, Projects, Channels, DMs).
 
