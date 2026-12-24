@@ -2,7 +2,7 @@
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::*;
-use slack_core::Sending;
+use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
 const MODAL_KINDS: usize = 21;
@@ -122,6 +122,11 @@ impl State {
     /// Changes the settings (zoom, theme) and saves them. A failed save keeps the change for
     /// this run and says so; a newer toast replaces the older one, so repeats do not stack.
     pub(super) fn change_settings(&mut self, f: impl FnOnce(&mut Settings)) {
+        self.save_changed(f);
+    }
+
+    /// [`State::change_settings`]; false when the save failed.
+    fn save_changed(&mut self, f: impl FnOnce(&mut Settings)) -> bool {
         f(&mut self.settings);
         let failed = self
             .settings_dir
@@ -132,6 +137,23 @@ impl State {
                 text: "Couldn't save your settings.".to_string(),
             });
         }
+        !failed
+    }
+
+    /// The theme of the workspace on screen.
+    pub(super) fn theme_choice(&self) -> &ThemeChoice {
+        self.settings.theme_for(&self.view.team_id)
+    }
+
+    /// Changes the theme of the workspace on screen (or of all, as the settings say) and saves.
+    /// False when the save failed.
+    pub(super) fn change_theme(&mut self, f: impl FnOnce(&mut ThemeChoice)) -> bool {
+        let team = self.view.team_id.clone();
+        self.save_changed(|s| {
+            let mut choice = *s.theme_for(&team);
+            f(&mut choice);
+            s.set_theme_for(&team, choice);
+        })
     }
 
     /// The `SaveDraft` commands recorded since [`State::record_commands`].

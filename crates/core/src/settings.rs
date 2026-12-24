@@ -1,10 +1,15 @@
-//! App settings: zoom, theme, custom sidebar colour, light or dark, the clock, names, the
-//! Enter key, pictures, pane widths, the active workspace and the tray icon, in `<data dir>/settings.json`. No secrets.
+//! App settings: zoom, themes, light or dark, the clock, names, the Enter key,
+//! pictures, pane widths, the active workspace and the tray icon, in
+//! `<data dir>/settings.json`. No secrets.
 
 use crate::display::{Display, HourClock, NameForm};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
+
+mod theme_choice;
+pub use theme_choice::ThemeChoice;
 
 /// Zoom percentages the keys step through.
 pub const ZOOM_STEPS: [u16; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
@@ -69,8 +74,13 @@ pub struct Rgb(pub u8, pub u8, pub u8);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Settings {
     pub zoom_percent: u16,
-    pub theme: ThemeId,
-    pub custom_sidebar: Option<Rgb>,
+    /// The theme of every workspace without its own. Read through [`Settings::theme_for`].
+    #[serde(flatten)]
+    pub shared_theme: ThemeChoice,
+    /// Each workspace has its own theme.
+    pub theme_per_workspace: bool,
+    /// By team id; kept while `theme_per_workspace` is off and after a sign-out.
+    pub workspace_themes: BTreeMap<String, ThemeChoice>,
     /// The team id of the workspace shown last.
     pub active_team: Option<String>,
     /// The tray (menu bar) icon is shown.
@@ -87,12 +97,21 @@ pub struct Settings {
     pub thread_width: Option<u32>,
 }
 
+/// The file: the settings, and the one custom colour older versions read.
+#[derive(Serialize)]
+struct Saved<'a> {
+    #[serde(flatten)]
+    settings: &'a Settings,
+    custom_sidebar: Option<Rgb>,
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             zoom_percent: 100,
-            theme: ThemeId::default(),
-            custom_sidebar: None,
+            shared_theme: ThemeChoice::default(),
+            theme_per_workspace: false,
+            workspace_themes: BTreeMap::new(),
             active_team: None,
             tray_icon: true,
             appearance: Appearance::default(),
@@ -124,12 +143,11 @@ impl Settings {
             zoom_percent: field("zoom_percent")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.zoom_percent),
-            theme: field("theme")
-                .and_then(|v| v.as_str().map(ThemeId::from_id))
-                .unwrap_or(d.theme),
-            custom_sidebar: field("custom_sidebar")
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or(d.custom_sidebar),
+            shared_theme: ThemeChoice::read_shared(&file),
+            theme_per_workspace: field("theme_per_workspace")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.theme_per_workspace),
+            workspace_themes: ThemeChoice::read_teams(&file),
             active_team: field("active_team").and_then(|v| v.as_str().map(str::to_owned)),
             tray_icon: field("tray_icon")
                 .and_then(|v| v.as_bool())
@@ -172,9 +190,13 @@ impl Settings {
         std::fs::create_dir_all(dir)?;
         keep_unreadable(dir)?;
         let tmp = dir.join(format!("{FILE}.tmp"));
+        let file = Saved {
+            settings: self,
+            custom_sidebar: self.shared_theme.custom.map(|c| c.navigation),
+        };
         std::fs::write(
             &tmp,
-            serde_json::to_vec_pretty(self).map_err(io::Error::other)?,
+            serde_json::to_vec_pretty(&file).map_err(io::Error::other)?,
         )?;
         std::fs::rename(&tmp, dir.join(FILE))
     }
@@ -231,8 +253,9 @@ fn keep_unreadable(dir: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::CustomTheme;
 
-    fn dir(name: &str) -> std::path::PathBuf {
+    pub(super) fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("rs-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -257,8 +280,13 @@ mod tests {
         assert_eq!(Settings::load(&d), Settings::default());
         let s = Settings {
             zoom_percent: 125,
-            theme: ThemeId::MoodIndigo,
-            custom_sidebar: Some(Rgb(1, 2, 3)),
+            shared_theme: ThemeChoice {
+                theme: ThemeId::MoodIndigo,
+                custom: Some(CustomTheme::from_sidebar_color(Rgb(1, 2, 3))),
+                previous: Some(CustomTheme::from_sidebar_color(Rgb(4, 5, 6))),
+            },
+            theme_per_workspace: true,
+            workspace_themes: [("T1".to_string(), ThemeChoice::default())].into(),
             active_team: None,
             tray_icon: false,
             appearance: Appearance::Dark,
@@ -316,8 +344,9 @@ mod tests {
         )
         .unwrap();
         let s = Settings::load(&d);
-        assert_eq!((s.zoom_percent, s.theme), (100, ThemeId::Jade));
-        assert_eq!(s.custom_sidebar, Some(Rgb(1, 2, 3)));
+        assert_eq!((s.zoom_percent, s.shared_theme.theme), (100, ThemeId::Jade));
+        let custom = CustomTheme::from_sidebar_color(Rgb(1, 2, 3));
+        assert_eq!(s.shared_theme.custom, Some(custom));
         std::fs::write(
             d.join("settings.json"),
             r#"{"zoom_percent":150,"theme":"custom","custom_sidebar":[999,0,0]}"#,
@@ -325,7 +354,7 @@ mod tests {
         .unwrap();
         let s = Settings::load(&d);
         assert_eq!(
-            (s.zoom_percent, s.theme, s.custom_sidebar),
+            (s.zoom_percent, s.shared_theme.theme, s.shared_theme.custom),
             (150, ThemeId::Custom, None)
         );
     }
@@ -340,10 +369,10 @@ mod tests {
         .unwrap();
         let s = Settings::load(&d);
         assert_eq!(s.zoom_percent, 150);
-        assert_eq!(s.theme, ThemeId::Aubergine);
+        assert_eq!(s.shared_theme.theme, ThemeId::Aubergine);
         std::fs::write(d.join("settings.json"), r#"{"theme":"jade","other":true}"#).unwrap();
         let s = Settings::load(&d);
-        assert_eq!((s.theme, s.zoom_percent), (ThemeId::Jade, 100));
+        assert_eq!((s.shared_theme.theme, s.zoom_percent), (ThemeId::Jade, 100));
     }
 
     #[test]
@@ -352,7 +381,7 @@ mod tests {
         std::fs::write(d.join(FILE), r#"{"zoom_percent":150,"theme":"jade"}"#).unwrap();
         let s = Settings::load(&d);
         assert_eq!(
-            (s.appearance, s.zoom_percent, s.theme),
+            (s.appearance, s.zoom_percent, s.shared_theme.theme),
             (Appearance::System, 150, ThemeId::Jade)
         );
     }
@@ -365,7 +394,7 @@ mod tests {
             std::fs::write(d.join(FILE), file).unwrap();
             let s = Settings::load(&d);
             assert_eq!(
-                (s.appearance, s.zoom_percent, s.theme),
+                (s.appearance, s.zoom_percent, s.shared_theme.theme),
                 (Appearance::System, 150, ThemeId::Jade)
             );
         }

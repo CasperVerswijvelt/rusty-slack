@@ -6,14 +6,17 @@
 use super::edit_flow::Return;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::Rgb;
 
 mod appearance;
+mod custom_theme;
 mod general;
 mod messages;
 mod notifications;
 mod rows;
 mod sidebar;
+mod theme_picker;
+
+pub(super) use theme_picker::view as picker_view;
 
 /// The largest size; a smaller window shrinks it (`modal::layer`).
 const W: f32 = 860.0;
@@ -53,9 +56,7 @@ pub(super) struct Prefs {
     /// The Channel keywords field, and the text last sent from it.
     keywords: TextEdit,
     keywords_sent: String,
-    hex: TextEdit,
-    /// The field holds text that is not a colour.
-    error: bool,
+    custom: custom_theme::CustomState,
     /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
     show_schedule: bool,
     /// The field that had the focus when it opened: it gets the focus back.
@@ -88,19 +89,14 @@ impl State {
         let Some(from) = self.begin_stacked_modal() else {
             return;
         };
-        let hex = self
-            .settings
-            .custom_sidebar
-            .map(Rgb::to_hex)
-            .unwrap_or_default();
+        let custom = custom_theme::CustomState::new(self.theme_choice());
         let keywords = self.view_state().notify_pane.keywords_text.clone();
         self.prefs_last = Some(section);
         self.prefs = Some(Prefs {
             section,
             keywords_sent: keywords.clone(),
             keywords: TextEdit::new(keywords),
-            hex: TextEdit::new(hex),
-            error: false,
+            custom,
             show_schedule: false,
             from,
         });

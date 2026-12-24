@@ -27,6 +27,9 @@ const JOINED: [(&str, &str, &str, u32); 3] = [
     ),
 ];
 
+/// The newest message of #releases holds a theme to apply.
+const THEME_MESSAGE: &str = "A greener look for our board, try it: #14342B,#F2C744,#FF8C42,#3D5AFE";
+
 /// (id, name, topic, members) of public channels you are not in.
 const OTHERS: [(&str, &str, &str, u32); 5] = [
     (
@@ -157,6 +160,11 @@ pub(crate) fn extend(data: &mut Data) {
         // The newest messages of three channels are by people with a profile.
         if let Some(last) = top.last_mut() {
             last.user = Some(["UDEMO6", "UDEMO7", "UDEMO8"][i].into());
+        }
+        if id == "CDEMOREL"
+            && let Some(last) = top.last_mut()
+        {
+            last.text = THEME_MESSAGE.into();
         }
         place(&mut c, &top, &[], 0, MAIN.self_id());
         data.messages.extend(top);

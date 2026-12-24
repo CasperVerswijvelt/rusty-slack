@@ -529,6 +529,7 @@ fn every_layer_over_the_window_is_judged() {
         "new_message::dropdown",
         "channel_browser::view",
         "prefs::modal",
+        "prefs::picker_view",
         "app_dialog::view",
         "toast::over_dialog",
     ];

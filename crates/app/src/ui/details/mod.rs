@@ -314,6 +314,7 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
     );
     let presence = d.peer.as_ref().and_then(|p| p.presence);
     let dot = avatar::Dot {
+        place: avatar::Place::Pane,
         size: 14.0,
         ring: 2.0,
         ring_color: t.pane_bg,

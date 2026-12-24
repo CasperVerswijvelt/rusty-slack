@@ -362,12 +362,12 @@ fn count_pill(key: String, count: u32, t: &Theme) -> El {
         .min_w(VIEW_BADGE_H)
         .px(z(5.0))
         .radius(VIEW_BADGE_H / 2.0)
-        .fill(t.danger)
+        .fill(t.count_bg)
         .center()
         .child(
             text(slack_core::badge_text(count))
                 .font(TextStyle::new(z(10.0), 700.0))
-                .color(t.sidebar_selected_text),
+                .color(t.count_text),
         )
 }
 

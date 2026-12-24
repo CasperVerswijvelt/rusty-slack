@@ -67,6 +67,7 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
     };
     let (ink, _) = side::inks(r.unread, selected, t);
     let d = avatar::Dot {
+        place: avatar::Place::Nav,
         size: PRESENCE_DOT_LARGE,
         ring: 0.0,
         ring_color: behind,

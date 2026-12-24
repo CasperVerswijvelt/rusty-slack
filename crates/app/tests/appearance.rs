@@ -1,11 +1,11 @@
 //! Preferences > Appearance: light, dark or follow the system. Headless, Rune's CPU painter.
 
 mod support;
-use rune::{Color, Env, Runtime};
+use rune::{Color, Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::Theme};
 use slack_auth::{SessionStore, StoredSession};
-use slack_core::{Appearance, Settings};
-use support::{demo_state, settle};
+use slack_core::{Appearance, CustomTheme, Rgb, Settings, ThemeChoice, ThemeId, palette};
+use support::{demo_state, press, settle};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("rs-appearance-{name}-{}", std::process::id()));
@@ -104,6 +104,97 @@ fn increase_contrast_holds_with_a_forced_choice() {
         let (_, rgba) = pixels(&mut rt, "prefs");
         assert!(rgba.chunks(4).any(|p| p[..3] == grey), "{choice}");
     }
+}
+
+/// The frame's own fill, at the rail's bottom left.
+fn frame(rt: &mut Runtime<State>) -> [u8; 3] {
+    let (w, rgba) = pixels(rt, "rail");
+    let at = rgba.len() - 2 * w * 4 + 4;
+    [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+fn frame_of(id: ThemeId) -> [u8; 3] {
+    rgb8(Color::srgba(palette(id, None).frame))
+}
+
+#[test]
+fn workspace_switch_changes_theme() {
+    let dir = temp_dir("workspace");
+    let jade = ThemeChoice {
+        theme: ThemeId::Jade,
+        ..ThemeChoice::default()
+    };
+    let saved = Settings {
+        theme_per_workspace: true,
+        workspace_themes: [("TDEMO2".to_string(), jade)].into(),
+        ..Settings::default()
+    };
+    saved.save(&dir).unwrap();
+    // Two workspaces.
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.load_settings(&dir);
+    let mut rt = prefs(state, false);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(frame(&mut rt), frame_of(ThemeId::Aubergine));
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    assert_eq!(frame(&mut rt), frame_of(ThemeId::Jade));
+
+    // A pick changes the workspace on screen only.
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    rt.click("theme-lagoon");
+    settle(&mut rt);
+    let s = Settings::load(&dir);
+    assert_eq!(s.theme_for("TDEMO2").theme, ThemeId::Lagoon);
+    assert_eq!(s.shared_theme, ThemeChoice::default());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    settle(&mut rt);
+    assert_eq!(frame(&mut rt), frame_of(ThemeId::Aubergine));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A picked light selected colour: the row is filled with it and its text turns dark.
+#[test]
+fn light_selected_colour_keeps_the_row_readable() {
+    let dir = temp_dir("selected");
+    let picked = Rgb(0xf2, 0xc7, 0x44);
+    let custom = CustomTheme {
+        selected: Some(picked),
+        ..CustomTheme::from_preset(ThemeId::Aubergine)
+    };
+    let saved = Settings {
+        shared_theme: ThemeChoice {
+            theme: ThemeId::Custom,
+            custom: Some(custom),
+            previous: None,
+        },
+        ..Settings::default()
+    };
+    saved.save(&dir).unwrap();
+    for dark in [false, true] {
+        let mut state = demo_state();
+        state.load_settings(&dir);
+        let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(dark, 1.0));
+        rt.frame(0.0);
+        settle(&mut rt);
+        let row = rt.state.view_state().selected.clone().expect("a channel");
+        let (_, rgba) = pixels(&mut rt, &row);
+        let fill = rgba
+            .chunks(4)
+            .filter(|p| p[..3] == [picked.0, picked.1, picked.2]);
+        assert!(fill.count() > rgba.len() / 8, "fill, dark={dark}");
+        let ink = rgba.chunks(4).filter(|p| p[..3] == [0x1d, 0x1c, 0x1d]);
+        assert!(ink.count() > 10, "dark text, dark={dark}");
+        assert!(
+            !rgba.chunks(4).any(|p| p[..3] == [255, 255, 255]),
+            "white, dark={dark}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// No saved session: the sign-in screen, with no Keychain and no network.

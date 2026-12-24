@@ -261,7 +261,7 @@ fn create_tile(t: &Theme) -> El {
         .radius(RAIL_TILE_RADIUS)
         .fill(t.rail_selected_tile)
         .center()
-        .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.sidebar_selected_text));
+        .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.frame_text));
     row().w_full().pl(RAIL_TILE_X).pb(z(10.0)).child(clickable(
         tile,
         t.hover_rail,
@@ -280,19 +280,20 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         // A visible fallback on the rail: your initial on a light fill with a 1 px edge.
         None => face
             .fill(t.rail_selected_tile)
-            .border(1.0, t.sidebar_selected_text)
+            .border(1.0, t.frame_text)
             .center()
             .child(
                 text(me.initial.clone())
                     .font(TextStyle::new(RAIL_SELF_SIZE * 0.5, 700.0))
-                    .color(t.sidebar_selected_text),
+                    .color(t.frame_text),
             ),
     };
     let d = avatar::Dot {
+        place: avatar::Place::Nav,
         size: RAIL_SELF_DOT,
         ring: RAIL_DOT_RING / 2.0,
         ring_color: t.frame,
-        away_ink: t.sidebar_selected_text,
+        away_ink: t.frame_text,
     };
     let tile = avatar::with_presence(
         "self",
@@ -327,7 +328,7 @@ fn paused_badge(t: &Theme) -> El {
         .radius(RAIL_PAUSED_BADGE / 2.0)
         .fill(t.frame)
         .center()
-        .child(icon(&icons::ZZZ, RAIL_PAUSED_BADGE - 2.0).color(t.sidebar_selected_text))
+        .child(icon(&icons::ZZZ, RAIL_PAUSED_BADGE - 2.0).color(t.frame_text))
 }
 
 /// One workspace: its icon (or initial), the ring when active, then the dot or count (not on the
@@ -345,7 +346,7 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
         None => face.fill(t.rail_selected_tile).child(
             text(initial(&tile.name))
                 .font(TextStyle::new(RAIL_LABEL_FONT * 1.6, 700.0))
-                .color(t.sidebar_selected_text),
+                .color(t.frame_text),
         ),
     };
     if tile.signed_out {
@@ -368,7 +369,7 @@ fn workspace_tile(i: usize, tile: &TileData, active: bool, t: &Theme) -> El {
                 .w(RAIL_TILE_W + 2.0 * RAIL_RING_GAP)
                 .h(RAIL_TILE_H + 2.0 * RAIL_RING_GAP)
                 .radius(RAIL_RING_RADIUS)
-                .border(RAIL_RING_W, t.sidebar_selected_text.alpha(0.6)),
+                .border(RAIL_RING_W, t.frame_text.alpha(0.6)),
         );
     }
     if tile.mentions > 0 {
@@ -413,12 +414,12 @@ fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
         .h(RAIL_BADGE_H)
         .px(z(3.0))
         .radius(RAIL_BADGE_H / 2.0)
-        .fill(t.danger)
+        .fill(t.count_bg)
         .center()
         .child(
             text(count_label(mentions))
                 .font(TextStyle::new(RAIL_BADGE_FONT, 700.0))
-                .color(Color::WHITE),
+                .color(t.count_text),
         )
 }
 
@@ -433,7 +434,7 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
         .h(RAIL_TILE_H)
         .radius(RAIL_TILE_RADIUS)
         .center()
-        .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.sidebar_selected_text));
+        .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.frame_text));
     let action = can_add.then_some(|s: &mut State| s.add_workspace());
     clickable(tile, t.hover_rail, action)
 }
@@ -514,7 +515,7 @@ impl RailItem {
             .role("button")
             .label(label)
             .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
-            .color(t.sidebar_selected_text);
+            .color(t.frame_text);
         if !selected {
             tile = clickable(tile, t.hover_rail, action);
             name = clickable(name, Color::TRANSPARENT, action);
@@ -538,13 +539,13 @@ fn glyph_stack(g: &Glyph, selected: bool, t: &Theme) -> El {
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let layer = |ic: &'static Icon, shown: bool| {
         icon(ic, RAIL_ICON)
-            .color(t.sidebar_selected_text)
+            .color(t.frame_text)
             .opacity(if shown { 1.0 } else { 0.0 })
             .opacity_motion(fade)
     };
     let stack = el().size(RAIL_ICON, RAIL_ICON);
     if std::ptr::eq(g.outline, g.filled) {
-        return stack.child(icon(g.outline, RAIL_ICON).color(t.sidebar_selected_text));
+        return stack.child(icon(g.outline, RAIL_ICON).color(t.frame_text));
     }
     stack
         .child(layer(g.outline, !selected))

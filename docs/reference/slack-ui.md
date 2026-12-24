@@ -330,9 +330,9 @@ Slack's Preferences window was not measured. Sizes are derived, in plain points 
 | Left nav | 180 wide, `pane_bg_raised`, 12 padding, row 32 tall, radius 6, selected row `accent_blue` with white bold text | Derived |
 | Content | 24 padding, headings 15 bold, labels 13 | Derived |
 | Preset tile | 108 wide, 12 gap, 5 per row at full size, 4 at the smallest window; preview 56 tall, radius 6, frame strip 28 wide then the sidebar colour with two text bars and a selected bar (6 tall, 8 apart, inset 10), dark values in dark; name under it; selected: 2 ring `accent_blue` | Derived |
-| Section order | Colour mode, Zoom, Themes, Custom sidebar colour | Derived |
-| Custom field | 140 x 32, radius 6, 1 border `border_strong`, 2 `danger` when the text is not six hex digits, with the message "Use six hex digits, like #4a154b." under it. Beside it, in a 90 tall row that is as tall without one, the saved colour's tile, which picks it again | Derived |
-| Custom swatches | 12 of 28 with 8 gap, radius 6, selected 2 ring `accent_blue` | Derived |
+| Section order | Colour mode, Zoom, Themes (one theme switch, preset, custom and previous tiles), Custom theme | Derived |
+| Custom theme row | name (110 wide), colour well 32 x 32 (opens the picker), hex field 140 x 32: radius 6, 1 border `border_strong`, 2 `danger` with "Use six hex digits, like #4a154b." under it while the text is no colour. Then the sidebar switch (custom theme only), "Copy theme", and the import field (up to 320 wide) with "Apply" | Derived |
+| Colour picker | popover under the well: square 306 x 170, hue strip, the 12 swatches in one row | Derived |
 | Zoom | out, percentage (48 wide), in, "Reset": buttons 32 tall, radius 6, 1 border `border_strong`, 8 gap; disabled when there is no step left | Derived |
 
 ### Emoji picker popover
@@ -461,7 +461,7 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `sidebar_selected_bg` | #1164a3 | #1164a3 | Unsourced for the current client. Derived from the long-standing Aubergine "Active Item" value (C, #1164A3). The shots' green is the user's theme |
 | `sidebar_selected_text` | #ffffff | #ffffff | Same source as above (C "Active Item Text") |
 | `rail_selected_tile` | #ffffff at 25% over `frame` | #ffffff at 25% over `frame` | Derived: the shots' tile (#835389 over #5f1f66-ish, #6b4770 over #421347) is about 20 to 25% white over the frame. Not published |
-| `badge_bg` (rail count, Unread mentions pill) | #83388a | #cfa1de | Derived. Both equal the Slack ramp exactly (A `aubergine-70`; B dark `aubergine-70`), so they come from the Aubergine palette and not a custom pick. The default may be Slack red instead (`danger`) |
+| `badge_bg` (letter avatars, the Activity thread icon, loading shapes; count pills are `count_bg`, red like `danger`) | #83388a | #cfa1de | Derived. Both equal the Slack ramp exactly (A `aubergine-70`; B dark `aubergine-70`), so they come from the Aubergine palette and not a custom pick. |
 | `badge_text` | #f9edff | #200221 | Derived, same reason: A `aubergine-0`, B dark `aubergine-0` |
 | `tab_underline` | #83388a | #e3ceeb | Derived, same reason: A `aubergine-70`, B dark `aubergine-90` |
 | `scrim` | #1d1c1db3 | #10121499 | Sourced: A/B `base-overlay` |

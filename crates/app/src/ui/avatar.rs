@@ -71,9 +71,18 @@ pub(super) fn app_badge(t: &Theme) -> El {
     )
 }
 
+/// The surface a presence dot is on: the theme's colour is for the rail and sidebar only.
+#[derive(Clone, Copy)]
+pub(super) enum Place {
+    Nav,
+    /// The pane and popups.
+    Pane,
+}
+
 /// Where a presence dot sits and what it is drawn against.
 #[derive(Clone, Copy)]
 pub(super) struct Dot {
+    pub place: Place,
     /// Across, the gutter ring included.
     pub size: f32,
     /// Gutter ring width, in `ring_color` (the colour behind the avatar); 0 for none.
@@ -83,12 +92,18 @@ pub(super) struct Dot {
     pub away_ink: Color,
 }
 
-/// The dot itself, keyed `presence-<state>-<id>`: filled `presence_active`, or a hollow ring.
+/// The dot itself, keyed `presence-<state>-<id>`: filled with the presence colour of its place, or a hollow ring.
 pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
     let n = d.size - 2.0 * d.ring;
     let disc = el().size(n, n).radius(n / 2.0);
     let (name, inner) = match presence {
-        Presence::Active => ("active", disc.fill(t.presence_active)),
+        Presence::Active => {
+            let fill = match d.place {
+                Place::Nav => t.nav_presence,
+                Place::Pane => t.presence_active,
+            };
+            ("active", disc.fill(fill))
+        }
         Presence::Away => (
             "away",
             // Stroke only: the centre shows whatever is behind, so a hover tint shows through.

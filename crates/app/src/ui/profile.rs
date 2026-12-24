@@ -4,7 +4,7 @@
 
 use super::{
     Pane, State,
-    avatar::{self, Dot},
+    avatar::{self, Dot, Place},
     bounds,
     clickable::clickable,
     emoji_picker, fit, icons, modal,
@@ -205,6 +205,7 @@ pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     }
     if let Some(presence) = p.presence {
         let d = Dot {
+            place: Place::Pane,
             size: 10.0,
             ring: 0.0,
             ring_color: t.popup_bg,

@@ -243,10 +243,12 @@ fn first_weekday(locale: Option<&str>) -> Weekday {
 /// The calendar's colours from the app's theme (the kit's own are Rune's neutral ones).
 pub(super) fn kit(t: &Theme, dark: bool) -> Kit {
     let base = Kit::neutral(dark);
+    // The selected day keeps the unpicked blue: a picked light colour is lost on the popup.
+    let plain = Theme::new(dark);
     let c = rune_kit::Palette {
         bg_base: t.popup_bg,
-        bg_contrast: t.sidebar_selected_bg,
-        text_contrast: t.sidebar_selected_text,
+        bg_contrast: plain.sidebar_selected_bg,
+        text_contrast: plain.sidebar_selected_text,
         text_base: t.text_strong,
         text_muted: t.text_secondary,
         text_faint: t.text_tertiary,

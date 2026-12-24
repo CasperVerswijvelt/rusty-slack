@@ -476,6 +476,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
                 (t.badge_text, t.badge_bg),
             );
             let dot = avatar::Dot {
+                place: avatar::Place::Pane,
                 size: PRESENCE_DOT_LARGE,
                 ring: 0.0,
                 ring_color: if selected {
