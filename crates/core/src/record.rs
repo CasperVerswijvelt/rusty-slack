@@ -1,10 +1,12 @@
 //! Recording voice and video clips: the state machine. The app holds the device, feeds what
 //! happens in as [`RecordEvent`]s and carries out the [`RecordEffect`]s.
 
+mod marker;
 mod notice;
 mod store;
 mod view;
 
+pub use marker::{Marker, composer_marker};
 pub use notice::{NOT_DELETED, SENT_NOT_DELETED, SignOutNote, send_failed_toast};
 pub(crate) use store::recorded_at;
 pub use store::{Entry, RecordingStore, Restored, new_id};

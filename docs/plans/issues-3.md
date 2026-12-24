@@ -13,7 +13,7 @@ One worktree, one task at a time, in this order. Rulings under each task are set
   edit come back with the row, nothing is sent. Lost only by Save, Cancel, deletion of the message, or quitting.
 - [x] E. Join bar in place of the box for a channel not joined (also a thread's box there). Archived channels stay as they are.
   Swap follows docs/motion.md. A draft for that channel is kept.
-- [ ] F. #130: microphone in the pencil's place, size and colour, for a conversation; in the Threads list for a thread. Both: microphone.
+- [x] F. #130: microphone in the pencil's place, size and colour, for a conversation; in the Threads list for a thread. Both: microphone.
   A thread's recording does not mark the channel row (as with drafts). Shown until sent or deleted, not while still recording.
 
 ## Defaults taken and notes
@@ -57,3 +57,10 @@ E:
 - The bar's join (`Command::JoinShown`) opens nothing; the channel browser's `Join` is as before.
 - The box also takes the focus when you join in another client and nothing had it.
 - Demo: a channel not joined gets four invented messages at its first visit; `RUSTY_SLACK_DEMO_OPEN` opens it.
+
+F:
+- Unsent from the stop until sent or deleted: also while the file is written, while sending and after a failure.
+- The sidebar's filters and collapsed sections ignore drafts, so they ignore a recording too.
+- In the Threads list the microphone sits after the unread count, in the secondary text colour, labelled "Unsent recording".
+- A signed-out workspace keeps the mark: the recording is still there.
+- No demo hook: the snaps were taken by a temporary test.

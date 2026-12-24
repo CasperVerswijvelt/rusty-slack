@@ -14,7 +14,7 @@ use std::sync::mpsc::{Sender, channel};
 const SIGN_OUT: &str = "sign-out-confirm-signout";
 
 /// A recording an earlier run left in `dir`; `seconds`: it was finished.
-fn leave(dir: &Path, team: &str, composer: &str, n: u32, seconds: Option<f64>) -> String {
+pub fn leave(dir: &Path, team: &str, composer: &str, n: u32, seconds: Option<f64>) -> String {
     let store = RecordingStore::new(dir.to_path_buf());
     let id = format!("{n:013}-1-{n:06}");
     let target = RecordTarget {

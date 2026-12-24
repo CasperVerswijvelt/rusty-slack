@@ -8,7 +8,8 @@ use super::{
 use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
     ChannelKind, ChannelRow, SectionKind, Show, SidebarSection, Status, TopItem, ViewKind,
-    badge_text,
+    badge_text, composer_key,
+    record::{Marker, composer_marker},
 };
 
 const PLACEHOLDER_ROWS: usize = 10;
@@ -528,10 +529,11 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
         ChannelKind::Im | ChannelKind::Mpim => row().w(GLYPH_W).center_y().child(glyph),
     };
     let id = r.id.clone();
+    let recording = s.recording_unsent(&composer_key(&r.id, None));
     let mut line = row()
         .key(r.id.clone())
         .role("button")
-        .label(r.a11y_label.clone())
+        .label(r.spoken_label(recording))
         .a11y_selected(selected)
         .w_full()
         .h(SIDEBAR_ROW_H)
@@ -572,11 +574,15 @@ fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) -> El {
     if selected {
         line = line.landmark_entry();
     }
-    if r.mentions == 0 && r.has_draft {
-        // Slack's pencil at the right of the row; a badge takes its place.
+    // Slack's pencil at the right of the row, or the microphone.
+    let marker = composer_marker(r.mentions, r.has_draft, recording).map(|m| match m {
+        Marker::Draft => (&icons::PENCIL, "draft"),
+        Marker::Recording => (&icons::MIC, "recording"),
+    });
+    if let Some((glyph, name)) = marker {
         line = line.child(
-            icon(&icons::PENCIL, glyph_size)
-                .key(format!("draft-{}", r.id))
+            icon(glyph, glyph_size)
+                .key(format!("{name}-{}", r.id))
                 .color(color),
         );
     }
