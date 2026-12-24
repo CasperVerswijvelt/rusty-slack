@@ -203,7 +203,7 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
         ViewKind::Scheduled => "Scheduled messages",
-        ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later => return None,
+        ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
     })
 }
 

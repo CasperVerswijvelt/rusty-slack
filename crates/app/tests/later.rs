@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, DownloadState, ViewKind, ViewStatus};
+use slack_core::{Command, DownloadState, LaterTab, ViewKind, ViewStatus};
 use support::{channel, demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait};
 
 const CTRL: Mods = Mods {
@@ -29,7 +29,7 @@ fn focused(saved: bool) -> (Runtime<State>, String) {
 
 fn later_loaded(s: &State) -> bool {
     s.view_state().side.as_ref().is_some_and(|d| {
-        d.kind == ViewKind::Later
+        d.kind == ViewKind::Later(LaterTab::InProgress)
             && d.state == ViewStatus::Ready
             && d.later().is_some_and(|l| !l.is_empty())
     })
@@ -305,7 +305,7 @@ fn top_row_later_opens_side_list() {
     rt.click("top-later");
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::OpenView(ViewKind::Later)]
+        [Command::OpenView(ViewKind::Later(LaterTab::InProgress))]
     );
     wait(&mut rt, "later", later_loaded);
     assert!(has_key(&rt, "side-later"));

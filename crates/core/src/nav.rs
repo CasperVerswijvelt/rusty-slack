@@ -52,7 +52,7 @@ fn side_order(data: &ViewData) -> Vec<NavTarget> {
             let items = list.items.iter().filter(|i| !i.out_of_sight);
             items.map(|i| &i.channel).collect()
         }
-        ViewBody::Later(items) => items.iter().map(|i| &i.channel).collect(),
+        ViewBody::Later(list) => list.items.iter().map(|i| &i.channel).collect(),
         _ => Vec::new(),
     };
     let mut seen = std::collections::HashSet::new();
@@ -264,6 +264,7 @@ mod tests {
     use super::*;
     use crate::view::{ChannelKind, ChannelRow, SidebarSection};
     use crate::view_sidebar::SectionKind;
+    use crate::views::LaterTab;
 
     fn conv(id: &str) -> NavTarget {
         NavTarget::Conversation(id.into())
@@ -418,7 +419,7 @@ mod tests {
         assert_eq!(go(&mut h, false, none), None);
         assert_eq!(h.current(), Some(&conv("D")));
         // Views never go away.
-        h.push(NavTarget::View(ViewKind::Later));
+        h.push(NavTarget::View(ViewKind::Later(LaterTab::InProgress)));
         assert_eq!(go(&mut h, false, exists), Some(conv("D")));
     }
 

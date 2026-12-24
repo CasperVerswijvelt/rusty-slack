@@ -5,8 +5,8 @@
 use slack_api::{
     AuthTest, ChannelSection, Conversation, ConversationCounts, ConversationKind as ConvKind,
     Counts, Event, FileEntry, FilesPage, GatewayEvent, HistoryPage, MediaError, Message,
-    SavedItem as Api, SavedPage, SavedUpdate, SectionKind as ApiSectionKind, SectionsPage,
-    StarsPage, Team, ThreadCounts, User, UserBoot,
+    SavedFilter, SavedItem as Api, SavedPage, SavedUpdate, SectionKind as ApiSectionKind,
+    SectionsPage, StarsPage, Team, ThreadCounts, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
@@ -59,6 +59,17 @@ struct Shared {
     hold_list: AtomicBool,
     release_list: Notify,
     fail_list: AtomicBool,
+    /// The filter of each read of a list, and the pages read.
+    filters: Mutex<Vec<SavedFilter>>,
+    pages: AtomicUsize,
+    /// Reads with this filter fail.
+    fail_filter: Mutex<Option<SavedFilter>>,
+    /// Every list has every item, as if Slack did not know the filter.
+    ignore_filter: AtomicBool,
+    /// Every page has one after it.
+    endless: AtomicBool,
+    /// What lists answer in place of `saved` while set.
+    stale: Mutex<Option<Vec<Api>>>,
     /// The ids of `messages_list` calls.
     lists: Mutex<Vec<Ids>>,
     /// (page, count) of `files_list` calls.
@@ -212,7 +223,10 @@ impl Fake {
                 for i in list.iter_mut().filter(|i| i.ts == ts) {
                     match u {
                         SavedUpdate::Complete => i.date_completed = Some(now()),
-                        SavedUpdate::Uncomplete => i.date_completed = None,
+                        SavedUpdate::Uncomplete => {
+                            i.date_completed = None;
+                            i.state = None;
+                        }
                         SavedUpdate::Due(d) => i.date_due = d,
                     }
                 }
@@ -374,28 +388,46 @@ impl SlackSource for Fake {
     async fn set_star(&self, channel: &str, starred: bool) -> slack_api::Result<()> {
         self.write(Write::Star(channel.into(), starred)).await
     }
-    async fn saved_list(&self, cursor: Option<&str>) -> slack_api::Result<SavedPage> {
+    async fn saved_list(
+        &self,
+        filter: SavedFilter,
+        cursor: Option<&str>,
+    ) -> slack_api::Result<SavedPage> {
+        self.s.pages.fetch_add(1, Ordering::SeqCst);
         if cursor.is_none() {
+            self.s.filters.lock().unwrap().push(filter);
             self.s.saved_reads.fetch_add(1, Ordering::SeqCst);
         }
         if self.s.hold_list.load(Ordering::SeqCst) {
             self.s.release_list.notified().await;
         }
-        if self.s.fail_list.load(Ordering::SeqCst) {
+        let fails = *self.s.fail_filter.lock().unwrap() == Some(filter);
+        if fails || self.s.fail_list.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
             });
         }
+        let stale = self.s.stale.lock().unwrap().clone();
+        let mut all = stale.unwrap_or_else(|| self.s.saved.lock().unwrap().clone());
+        // The in progress list also has completed ones, as with `include_tombstones`.
+        if !self.s.ignore_filter.load(Ordering::SeqCst) {
+            let done = |i: &Api| i.date_completed.is_some() || i.state.is_some();
+            all.retain(|i| match filter {
+                SavedFilter::Saved => !i.is_archived,
+                SavedFilter::Completed => !i.is_archived && done(i),
+                SavedFilter::Archived => i.is_archived,
+            });
+        }
+        let endless = self.s.endless.load(Ordering::SeqCst);
         // Two pages: one item each, then the rest.
-        let all = self.s.saved.lock().unwrap().clone();
         Ok(match cursor {
             None => SavedPage {
                 items: all.iter().take(1).cloned().collect(),
-                next_cursor: (all.len() > 1).then(|| "p2".into()),
+                next_cursor: (endless || all.len() > 1).then(|| "p2".into()),
             },
             Some(_) => SavedPage {
                 items: all.into_iter().skip(1).collect(),
-                next_cursor: None,
+                next_cursor: endless.then(|| "p3".into()),
             },
         })
     }
@@ -490,7 +522,7 @@ impl Run {
 
     /// Shows Later and waits for `n` items, all with their message.
     async fn later(&self, n: usize) -> Arc<ViewState> {
-        self.send(Command::OpenView(ViewKind::Later));
+        self.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
         self.until(|v| {
             later(v).is_some_and(|l| l.len() == n && l.iter().all(|i| i.message.is_some()))
                 && v.side.as_ref().unwrap().state == ViewStatus::Ready
@@ -572,3 +604,4 @@ async fn start(items: Vec<Api>) -> Run {
 mod files;
 mod rereads;
 mod saved;
+mod tabs;

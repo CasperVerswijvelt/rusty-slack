@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ViewBody, ViewKind, ViewStatus};
+use slack_core::{Command, LaterTab, ViewBody, ViewKind, ViewStatus};
 use std::sync::Arc;
 use support::{demo_runtime_keys, has_key, has_text, press, settle, wait};
 
@@ -372,7 +372,7 @@ fn top_row_opens_view() {
     rt.click("top-later");
     assert_eq!(
         rt.state.sent_commands().last(),
-        Some(&Command::OpenView(ViewKind::Later))
+        Some(&Command::OpenView(ViewKind::Later(LaterTab::InProgress)))
     );
 }
 

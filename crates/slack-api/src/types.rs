@@ -62,7 +62,7 @@ pub use profile::{PeoplePage, User};
 pub use rich_text::{
     BroadcastRange, ListStyle, RichTextBlock, RichTextElement, RichTextInline, TextStyle,
 };
-pub use saved::{SavedItem, SavedPage, SavedUpdate};
+pub use saved::{SavedFilter, SavedItem, SavedPage, SavedUpdate};
 pub use search::{SearchMatch, SearchPage};
 pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};

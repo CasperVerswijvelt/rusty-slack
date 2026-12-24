@@ -2,8 +2,8 @@
 
 use super::state::{BuildKey, DmKey};
 use super::{
-    DmList, DmRow, Group, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS, UnreadGroup, ViewBody,
-    ViewData, ViewKind, ViewStatus,
+    DmList, DmRow, Group, LaterTab, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS, UnreadGroup,
+    ViewBody, ViewData, ViewKind, ViewStatus,
 };
 use crate::display::HourClock;
 use crate::model::{Model, Names};
@@ -144,7 +144,7 @@ impl Model {
                 plain: 0,
             },
             TopItem {
-                kind: ViewKind::Later,
+                kind: ViewKind::Later(LaterTab::InProgress),
                 title: "Later".into(),
                 bold: false,
                 count: 0,
@@ -310,9 +310,9 @@ impl Model {
                 self.activity_state(f),
                 ViewBody::Activity(self.activity_rows(f, now, tz)),
             ),
-            ViewKind::Later => (
-                self.views.saved.state.clone(),
-                ViewBody::Later(self.later_rows(now, tz)),
+            ViewKind::Later(tab) => (
+                self.views.saved.tab(tab).state.clone(),
+                ViewBody::Later(self.later_rows(tab, now, tz)),
             ),
             ViewKind::Files => (
                 self.views.files.state.clone(),

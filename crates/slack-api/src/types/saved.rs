@@ -69,6 +69,25 @@ impl From<Value> for SavedPage {
     }
 }
 
+/// Which items `saved.list` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SavedFilter {
+    /// In progress.
+    Saved,
+    Completed,
+    Archived,
+}
+
+impl SavedFilter {
+    pub(crate) fn param(self) -> &'static str {
+        match self {
+            Self::Saved => "saved",
+            Self::Completed => "completed",
+            Self::Archived => "archived",
+        }
+    }
+}
+
 /// What `saved.update` changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SavedUpdate {

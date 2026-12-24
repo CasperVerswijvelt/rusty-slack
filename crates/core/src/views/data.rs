@@ -15,13 +15,21 @@ pub enum ActivityFilter {
     Reactions,
 }
 
+/// The tabs of the Later view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LaterTab {
+    InProgress,
+    Archived,
+    Completed,
+}
+
 /// A place to show. `Home` is the channel sidebar and the selected conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewKind {
     Home,
     Dms,
     Activity(ActivityFilter),
-    Later,
+    Later(LaterTab),
     Files,
     Unreads,
     Threads,
@@ -33,7 +41,7 @@ impl ViewKind {
     /// A list shown in place of the channel sidebar, beside the conversation (D21). The others
     /// but `Home` cover the message pane.
     pub fn is_side_list(self) -> bool {
-        matches!(self, Self::Dms | Self::Activity(_) | Self::Later)
+        matches!(self, Self::Dms | Self::Activity(_) | Self::Later(_))
     }
 }
 
@@ -63,8 +71,7 @@ pub enum ViewBody {
     Threads(ThreadList),
     Dms(DmList),
     Activity(crate::activity::ActivityList),
-    /// Open saved items (D7): with a due time first, soonest first, then the newest saved.
-    Later(Vec<crate::saved::SavedItem>),
+    Later(crate::saved::LaterList),
     Files(Vec<crate::files::FileItem>),
     Scheduled(crate::scheduled::ScheduledView),
 }
@@ -109,7 +116,12 @@ impl ViewData {
         }
     }
 
+    /// The items of the shown Later tab.
     pub fn later(&self) -> Option<&[crate::saved::SavedItem]> {
+        self.later_list().map(|l| l.items.as_slice())
+    }
+
+    pub fn later_list(&self) -> Option<&crate::saved::LaterList> {
         match &self.body {
             ViewBody::Later(l) => Some(l),
             _ => None,

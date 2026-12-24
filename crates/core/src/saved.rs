@@ -6,13 +6,23 @@ use crate::mrkdwn::Span;
 use crate::rows::EntryRows;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
-use crate::views::ViewStatus;
+use crate::views::{LaterTab, ViewStatus};
 use slack_store::MessageRecord;
 use std::collections::{HashMap, HashSet};
 
 /// The open saved messages by channel, then ts; the value says whether a reminder is set.
 pub type OpenSet = HashMap<String, HashMap<String, bool>>;
 use std::sync::Arc;
+
+/// The shown tab of the Later view, ready to draw. In progress: with a due time first, soonest
+/// first, then the newest saved. Completed: the last completed first. Archived: the newest
+/// saved first.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LaterList {
+    pub items: Vec<SavedItem>,
+    /// Slack has more than the 100 items read; Completed and Archived only.
+    pub more: bool,
+}
 
 /// One saved message of the Later view, ready to draw.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +33,7 @@ pub struct SavedItem {
     pub title: String,
     /// `None` while its body is not known.
     pub message: Option<Arc<MessageRow>>,
-    /// The reminder time, unix seconds.
+    /// The reminder time, unix seconds; in progress only.
     pub due: Option<i64>,
     /// "Due in 3 hours", "Overdue by 2 hours"; `None` without a reminder.
     pub due_label: Option<String>,
@@ -72,38 +82,76 @@ pub(crate) struct Entry {
     /// When it was saved, unix seconds.
     pub created: i64,
     pub due: Option<i64>,
+    /// When it was completed; 0 when Slack does not say.
     pub completed: Option<i64>,
+    pub archived: bool,
 }
 
 impl Entry {
     pub fn from_api(i: slack_api::SavedItem) -> Option<Entry> {
-        (!i.is_archived && i.item_type == "message").then(|| Entry {
+        let completed = i.state.as_deref() == Some("completed");
+        (i.item_type == "message").then(|| Entry {
             created: i.date_created.unwrap_or_default(),
             channel: i.channel,
             ts: i.ts,
             due: i.date_due,
-            completed: i.date_completed,
+            completed: i.date_completed.or(completed.then_some(0)),
+            archived: i.is_archived,
         })
+    }
+
+    /// The tab that lists it.
+    fn tab(&self) -> LaterTab {
+        match self.completed {
+            _ if self.archived => LaterTab::Archived,
+            Some(_) => LaterTab::Completed,
+            None => LaterTab::InProgress,
+        }
+    }
+
+    fn is(&self, channel: &str, ts: &str) -> bool {
+        self.channel == channel && self.ts == ts
     }
 }
 
-/// Saved state in the model.
+/// The loads of one Later tab.
 #[derive(Default)]
-pub(crate) struct Saved {
-    entries: Vec<Entry>,
-    /// The open (not completed) items by channel, then ts: what rows show as saved.
-    open: OpenSet,
-    /// Bumped when `open` changes: rows are built again ([`crate::rows::RowKey`]).
-    pub generation: u64,
+pub(crate) struct TabLoad {
     pub state: ViewStatus,
-    /// The list load after the first sync was started.
-    pub started: bool,
-    /// A list load has ended, in success or failure (quiet loads too).
+    /// A load has ended, in success or failure (quiet loads too).
     pub loaded: bool,
     /// Slack's list was taken at least once.
     pub arrived: bool,
     /// Numbers list loads: an answer for an older one is dropped.
     pub seq: u64,
+    /// Slack has more items than were read.
+    more: bool,
+}
+
+/// Where the lists have one message, for putting it back after a failed write.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Placed {
+    entry: Option<Entry>,
+    completed: Option<Entry>,
+    archived: Option<Entry>,
+}
+
+/// Saved state in the model.
+#[derive(Default)]
+pub(crate) struct Saved {
+    /// What messages show as saved comes from here: the open items, and completed ones that
+    /// were completed here or came with them.
+    entries: Vec<Entry>,
+    /// The other tabs' items, each as last read; empty until its tab was opened.
+    completed: Vec<Entry>,
+    archived: Vec<Entry>,
+    /// The open (not completed) items by channel, then ts: what rows show as saved.
+    open: OpenSet,
+    /// Bumped when `open` changes: rows are built again ([`crate::rows::RowKey`]).
+    pub generation: u64,
+    /// The list load after the first sync was started.
+    pub started: bool,
+    loads: [TabLoad; 3],
     /// Bodies fetched for items not loaded elsewhere, by (channel, ts).
     pub bodies: HashMap<(String, String), MessageRecord>,
     /// Bodies being fetched.
@@ -117,39 +165,92 @@ impl Saved {
         &self.open
     }
 
-    pub fn entry(&self, channel: &str, ts: &str) -> Option<&Entry> {
-        self.entries
-            .iter()
-            .find(|e| e.channel == channel && e.ts == ts)
+    pub fn tab(&self, tab: LaterTab) -> &TabLoad {
+        &self.loads[tab as usize]
     }
 
-    /// Replaces the list with Slack's.
-    pub fn set_all(&mut self, entries: Vec<Entry>) {
-        self.entries.clear();
+    pub fn tab_mut(&mut self, tab: LaterTab) -> &mut TabLoad {
+        &mut self.loads[tab as usize]
+    }
+
+    /// The entry behind the message's saved mark. An item only the other tabs have is none.
+    pub fn entry(&self, channel: &str, ts: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.is(channel, ts))
+    }
+
+    /// The completed item, also when only the Completed tab has it.
+    pub fn completed_entry(&self, channel: &str, ts: &str) -> Option<&Entry> {
+        let mut all = self.entries.iter().chain(&self.completed);
+        all.find(|e| e.completed.is_some() && e.is(channel, ts))
+    }
+
+    /// Replaces the items of `tab` with Slack's; `more`: it has more than these. One that
+    /// belongs to another tab is dropped, but for completed ones among those in progress: they
+    /// are kept, not listed, so saving the message again reopens it.
+    pub fn set_all(&mut self, tab: LaterTab, entries: Vec<Entry>, more: bool) {
+        let mut list: Vec<Entry> = Vec::new();
         for e in entries {
-            self.put(e);
+            let ours = match tab {
+                LaterTab::InProgress => !e.archived,
+                _ => e.tab() == tab,
+            };
+            if ours {
+                list.retain(|o| !o.is(&e.channel, &e.ts));
+                list.push(e);
+            }
         }
+        *self.list_mut(tab) = list;
+        self.tab_mut(tab).more = more;
         self.reindex();
     }
 
-    /// Sets `channel`/`ts` to `entry` (`None` removes it); returns the entry before.
-    pub fn set(&mut self, channel: &str, ts: &str, entry: Option<Entry>) -> Option<Entry> {
-        let at = self
-            .entries
-            .iter()
-            .position(|e| e.channel == channel && e.ts == ts);
-        let before = at.map(|i| self.entries.remove(i));
-        if let Some(e) = entry {
-            self.entries.push(e);
+    fn list_mut(&mut self, tab: LaterTab) -> &mut Vec<Entry> {
+        match tab {
+            LaterTab::InProgress => &mut self.entries,
+            LaterTab::Completed => &mut self.completed,
+            LaterTab::Archived => &mut self.archived,
+        }
+    }
+
+    /// Where `channel`/`ts` is now.
+    pub fn placed(&self, channel: &str, ts: &str) -> Placed {
+        let at = |list: &[Entry]| list.iter().find(|e| e.is(channel, ts)).cloned();
+        Placed {
+            entry: at(&self.entries),
+            completed: at(&self.completed),
+            archived: at(&self.archived),
+        }
+    }
+
+    /// Moves `channel`/`ts` to where `entry` belongs (`None` removes it from every tab); returns
+    /// where it was. A Completed tab not read yet gets it from Slack.
+    pub fn place(&mut self, channel: &str, ts: &str, entry: Option<Entry>) -> Placed {
+        let listed = self.tab(LaterTab::Completed).arrived;
+        let completed = entry
+            .clone()
+            .filter(|e| listed && e.tab() == LaterTab::Completed);
+        let to = Placed {
+            entry,
+            completed,
+            archived: None,
+        };
+        self.restore(channel, ts, to)
+    }
+
+    /// Puts `channel`/`ts` exactly where `to` says; returns where it was.
+    pub fn restore(&mut self, channel: &str, ts: &str, to: Placed) -> Placed {
+        let before = self.placed(channel, ts);
+        for (tab, entry) in [
+            (LaterTab::InProgress, to.entry),
+            (LaterTab::Completed, to.completed),
+            (LaterTab::Archived, to.archived),
+        ] {
+            let list = self.list_mut(tab);
+            list.retain(|e| !e.is(channel, ts));
+            list.extend(entry);
         }
         self.reindex();
         before
-    }
-
-    fn put(&mut self, e: Entry) {
-        self.entries
-            .retain(|o| o.channel != e.channel || o.ts != e.ts);
-        self.entries.push(e);
     }
 
     /// Rebuilds the open set; bumps the generation when it changed.
@@ -166,17 +267,24 @@ impl Saved {
         }
     }
 
-    /// The open items: those with a due time first, soonest first, then the newest saved.
-    pub fn listed(&self) -> Vec<&Entry> {
-        let mut list: Vec<&Entry> = self
-            .entries
-            .iter()
-            .filter(|e| e.completed.is_none())
-            .collect();
+    /// The items of `tab`, in the order of [`LaterList`].
+    pub fn listed(&self, tab: LaterTab) -> Vec<&Entry> {
+        let list = match tab {
+            LaterTab::InProgress => &self.entries,
+            LaterTab::Completed => &self.completed,
+            LaterTab::Archived => &self.archived,
+        };
+        let mut list: Vec<&Entry> = list.iter().filter(|e| e.tab() == tab).collect();
         list.sort_by_key(|e| {
+            let (due, completed) = match tab {
+                LaterTab::InProgress => (e.due, None),
+                LaterTab::Completed => (None, e.completed),
+                LaterTab::Archived => (None, None),
+            };
             (
-                e.due.is_none(),
-                e.due.unwrap_or_default(),
+                due.is_none(),
+                due.unwrap_or_default(),
+                std::cmp::Reverse(completed),
                 std::cmp::Reverse(e.created),
                 std::cmp::Reverse(ts_num(&e.ts)),
             )
@@ -193,6 +301,7 @@ pub(crate) fn new_entry(channel: &str, ts: &str, now: i64, due: Option<i64>) -> 
         created: now,
         due,
         completed: None,
+        archived: false,
     }
 }
 
@@ -217,8 +326,8 @@ impl Model {
         })
     }
 
-    /// The Later view's items at `now`.
-    pub(crate) fn later_rows(&mut self, now: i64, tz: chrono_tz::Tz) -> Vec<SavedItem> {
+    /// The items of the Later view's `tab` at `now`.
+    pub(crate) fn later_rows(&mut self, tab: LaterTab, now: i64, tz: chrono_tz::Tz) -> LaterList {
         let key = self.row_parts(tz);
         let mut cache = std::mem::take(&mut self.views.saved.rows);
         cache.start(&key);
@@ -238,7 +347,7 @@ impl Model {
         let items = self
             .views
             .saved
-            .listed()
+            .listed(tab)
             .into_iter()
             .map(|e| {
                 let title = match self.convs.iter().find(|c| c.id == e.channel) {
@@ -252,24 +361,26 @@ impl Model {
                 let preview = message
                     .as_ref()
                     .map_or_else(String::new, |m| plain_line(&m.spans));
+                let due = e.due.filter(|_| tab == LaterTab::InProgress);
                 SavedItem {
                     channel: e.channel.clone(),
                     ts: e.ts.clone(),
                     title,
                     message,
                     preview,
-                    due: e.due,
-                    due_label: e
-                        .due
-                        .map(|d| crate::due::due_label(now, d, tz, self.display.clock)),
-                    overdue: e.due.is_some_and(|d| d <= now),
+                    due,
+                    due_label: due.map(|d| crate::due::due_label(now, d, tz, self.display.clock)),
+                    overdue: due.is_some_and(|d| d <= now),
                     completed: e.completed.is_some(),
                 }
             })
             .collect();
         cache.finish();
         self.views.saved.rows = cache;
-        items
+        LaterList {
+            items,
+            more: self.views.saved.tab(tab).more,
+        }
     }
 }
 
@@ -281,15 +392,16 @@ mod tests {
     #[test]
     fn open_set_tracks_reminders() {
         let mut s = Saved::default();
-        s.set_all(vec![
+        let entries = vec![
             new_entry("C1", "1.0", 10, Some(99)),
             new_entry("C1", "2.0", 10, None),
-        ]);
+        ];
+        s.set_all(LaterTab::InProgress, entries, false);
         assert!(s.open()["C1"]["1.0"]);
         assert!(!s.open()["C1"]["2.0"]);
         let gen_before = s.generation;
         // Clearing a reminder keeps it saved and rebuilds the rows.
-        s.set("C1", "1.0", Some(new_entry("C1", "1.0", 10, None)));
+        s.place("C1", "1.0", Some(new_entry("C1", "1.0", 10, None)));
         assert!(!s.open()["C1"]["1.0"]);
         assert!(s.generation > gen_before);
     }

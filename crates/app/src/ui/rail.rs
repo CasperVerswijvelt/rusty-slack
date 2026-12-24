@@ -14,7 +14,9 @@ use rune::{
     Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text,
 };
 use rune_kit::Placement;
-use slack_core::{ActivityFilter, Presence, ViewKind, ViewState, count_label, initial, tile_badge};
+use slack_core::{
+    ActivityFilter, LaterTab, Presence, ViewKind, ViewState, count_label, initial, tile_badge,
+};
 use std::time::Duration;
 
 // Rail items, measured against Slack's rail (docs/reference/slack-ui.md, "Rail glyphs"). Real pt,
@@ -153,8 +155,8 @@ pub(super) fn view(
             RailItem::new(
                 "Later",
                 &rail_icons::LATER,
-                pane.is_none() && side == Some(ViewKind::Later),
-                Some(|s: &mut State| s.open_view(ViewKind::Later)),
+                pane.is_none() && matches!(side, Some(ViewKind::Later(_))),
+                Some(|s: &mut State| s.open_view(ViewKind::Later(LaterTab::InProgress))),
             )
             .view(t),
         )

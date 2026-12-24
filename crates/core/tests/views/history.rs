@@ -6,7 +6,7 @@ use super::*;
 const LISTS: [ViewKind; 3] = [
     ViewKind::Dms,
     ViewKind::Activity(ActivityFilter::All),
-    ViewKind::Later,
+    ViewKind::Later(LaterTab::InProgress),
 ];
 
 /// What shows: the search page, the pane view, the side list and the conversation.

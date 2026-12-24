@@ -132,8 +132,12 @@ impl SlackSource for DemoSource {
     ) -> slack_api::Result<HashMap<String, Vec<Message>>> {
         self.read(|s| super::activity::messages(s, ids, api_message))
     }
-    async fn saved_list(&self, _: Option<&str>) -> slack_api::Result<slack_api::SavedPage> {
-        self.read(|s| self.saved.list(s, self.p.self_id(), self.tz))
+    async fn saved_list(
+        &self,
+        filter: slack_api::SavedFilter,
+        _: Option<&str>,
+    ) -> slack_api::Result<slack_api::SavedPage> {
+        self.read(|s| self.saved.list(s, self.p.self_id(), self.tz, filter))
     }
     async fn saved_add(
         &self,

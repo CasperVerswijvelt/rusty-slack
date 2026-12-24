@@ -6,15 +6,28 @@ use super::reread::{List, Outcome, trigger};
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
-use crate::saved::{Entry, new_entry, now_secs};
+use crate::saved::{Entry, Placed, Saved, new_entry, now_secs};
 use crate::source::SlackSource;
-use crate::views::{ViewKind, ViewStatus};
-use slack_api::SavedUpdate;
+use crate::views::{LaterTab, ViewKind, ViewStatus};
+use slack_api::{SavedFilter, SavedUpdate};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Most `saved.list` pages a load reads (50 items each).
-const SAVED_PAGES: usize = 10;
+/// Every tab, in the order a reread asks for them.
+const TABS: [LaterTab; 3] = [
+    LaterTab::InProgress,
+    LaterTab::Completed,
+    LaterTab::Archived,
+];
+
+/// What a read of `tab` asks `saved.list` for, and the most pages it reads (50 items each).
+fn asks(tab: LaterTab) -> (SavedFilter, usize) {
+    match tab {
+        LaterTab::InProgress => (SavedFilter::Saved, 10),
+        LaterTab::Completed => (SavedFilter::Completed, 2),
+        LaterTab::Archived => (SavedFilter::Archived, 2),
+    }
+}
 
 /// How long until the next full minute at `now` (unix seconds).
 fn until_next_minute(now: i64) -> Duration {
@@ -68,70 +81,98 @@ pub(super) fn after_sync<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         if std::mem::replace(&mut m.views.saved.started, true) {
             return;
         }
-        m.views.side == Some(ViewKind::Later)
+        m.views.side == Some(ViewKind::Later(LaterTab::InProgress))
     };
-    begin(ctx, !shown);
+    begin(ctx, LaterTab::InProgress, !shown);
 }
 
-/// The Later view opened: loads the list again; loaded items stay shown meanwhile.
-pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+/// Later opened on `tab`: loads its list again; loaded items stay shown meanwhile.
+pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, tab: LaterTab) {
     {
         let mut m = ctx.model.lock().unwrap();
-        let s = &mut m.views.saved;
-        s.started = true;
-        if matches!(s.state, ViewStatus::Error(_)) {
-            s.state = ViewStatus::Loading;
+        m.views.saved.started |= tab == LaterTab::InProgress;
+        let load = m.views.saved.tab_mut(tab);
+        if matches!(load.state, ViewStatus::Error(_)) {
+            load.state = ViewStatus::Loading;
         }
     }
-    begin(ctx, false);
+    begin(ctx, tab, false);
     fill_bodies(ctx);
 }
 
-/// Starts a list load. `quiet`: a failure changes nothing.
-fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, quiet: bool) {
+/// Starts a load of `tab`. `quiet`: a failure changes nothing.
+fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, tab: LaterTab, quiet: bool) {
     let seq = {
         let mut m = ctx.model.lock().unwrap();
-        m.views.saved.seq += 1;
-        m.views.saved.seq
+        let load = m.views.saved.tab_mut(tab);
+        load.seq += 1;
+        load.seq
     };
-    tokio::spawn(load(ctx.clone(), seq, quiet));
+    tokio::spawn(load(ctx.clone(), tab, seq, quiet));
 }
 
-/// Every page of `saved.list` (at most [`SAVED_PAGES`]).
-async fn fetch<S: SlackSource>(ctx: &Ctx<S>) -> slack_api::Result<Vec<Entry>> {
+/// The items Slack has for a tab, and whether there are more than were read.
+type Items = (Vec<Entry>, bool);
+
+/// The pages of `tab`, at most as many as [`asks`] says.
+async fn fetch<S: SlackSource>(ctx: &Ctx<S>, tab: LaterTab) -> slack_api::Result<Items> {
+    let (filter, pages) = asks(tab);
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
-    for _ in 0..SAVED_PAGES {
-        let page = ctx.source.saved_list(cursor.as_deref()).await?;
+    for _ in 0..pages {
+        let page = ctx.source.saved_list(filter, cursor.as_deref()).await?;
         items.extend(page.items.into_iter().filter_map(Entry::from_api));
         cursor = page.next_cursor;
         if cursor.is_none() {
             break;
         }
     }
-    Ok(items)
+    // Only the two new tabs say so.
+    let more = cursor.is_some() && tab != LaterTab::InProgress;
+    Ok((items, more))
 }
 
-/// Another client may have changed the list: Slack's replaces it. A failure keeps the one we
-/// have, quietly.
+/// Takes Slack's list of `tab`. A read of it still running is dropped.
+fn apply(saved: &mut Saved, tab: LaterTab, (items, more): Items) {
+    saved.set_all(tab, items, more);
+    let load = saved.tab_mut(tab);
+    load.seq += 1;
+    load.arrived = true;
+    load.loaded = true;
+    load.state = ViewStatus::Ready;
+}
+
+/// Another client may have changed the lists: Slack's replace the loaded ones, all at once, so
+/// an item that moved is in one tab. A tab that fails keeps the list we have, quietly.
 pub(super) async fn reread<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outcome {
     let started = ctx.rereads.saved.start();
-    let seq = ctx.model.lock().unwrap().views.saved.seq;
-    let Ok(items) = fetch(ctx).await else {
-        return Outcome::Failed;
+    let tabs: Vec<(LaterTab, u64)> = {
+        let m = ctx.model.lock().unwrap();
+        let saved = &m.views.saved;
+        TABS.into_iter()
+            .filter(|t| *t == LaterTab::InProgress || saved.tab(*t).arrived)
+            .map(|t| (t, saved.tab(t).seq))
+            .collect()
     };
+    let mut lists = Vec::new();
+    for (tab, _) in &tabs {
+        if let Ok(items) = fetch(ctx, *tab).await {
+            lists.push((*tab, items));
+        }
+    }
+    if lists.is_empty() {
+        return Outcome::Failed;
+    }
     {
         let mut m = ctx.model.lock().unwrap();
         let s = &mut m.views.saved;
-        if s.seq != seq || !ctx.rereads.saved.claim(started) {
+        let newer = tabs.iter().any(|(t, seq)| s.tab(*t).seq != *seq);
+        if newer || !ctx.rereads.saved.unchanged(started) {
             return Outcome::Crossed;
         }
-        // An older load still running is dropped.
-        s.seq += 1;
-        s.set_all(items);
-        s.arrived = true;
-        s.state = ViewStatus::Ready;
-        s.loaded = true;
+        for (tab, items) in lists {
+            apply(s, tab, items);
+        }
         m.views.touch();
     }
     fill_bodies(ctx);
@@ -139,64 +180,62 @@ pub(super) async fn reread<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outco
     Outcome::Applied
 }
 
-/// Loads the list, once our writes in flight reached Slack. An answer that crossed a later one
+/// Loads `tab`, once our writes in flight reached Slack. An answer that crossed a later one
 /// is stale: dropped, and asked again, at once while no list was taken yet, else by a reread.
-async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool) {
+async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, tab: LaterTab, seq: u64, quiet: bool) {
     ctx.rereads.saved.writes_settled().await;
     let started = ctx.rereads.saved.start();
-    let r = fetch(&ctx).await.map_err(SyncError::from);
+    let r = fetch(&ctx, tab).await.map_err(SyncError::from);
     let (err, again) = {
         let mut m = ctx.model.lock().unwrap();
         let s = &mut m.views.saved;
-        if s.seq != seq {
+        if s.tab(tab).seq != seq {
             return;
         }
         let mut again = false;
         let err = match r {
-            Ok(_) if !ctx.rereads.saved.claim(started) => {
-                again = s.state != ViewStatus::Ready;
+            Ok(_) if !ctx.rereads.saved.unchanged(started) => {
+                again = s.tab(tab).state != ViewStatus::Ready;
                 if !again {
                     trigger(&ctx, List::Saved);
                 }
                 None
             }
             Ok(items) => {
-                s.set_all(items);
-                s.arrived = true;
-                s.state = ViewStatus::Ready;
+                apply(s, tab, items);
                 None
             }
             Err(_) if quiet => None,
             Err(e) => {
-                s.state = ViewStatus::Error(user_message(&e));
+                s.tab_mut(tab).state = ViewStatus::Error(user_message(&e));
                 Some(e)
             }
         };
         // A stale answer that asks again is not the end of the load.
-        s.loaded |= !again;
+        s.tab_mut(tab).loaded |= !again;
         m.views.touch();
         (err, again)
     };
     if again {
-        begin(&ctx, quiet);
+        begin(&ctx, tab, quiet);
     }
     fill_bodies(&ctx);
     after(&ctx, err);
 }
 
-/// While Later shows: keeps the bodies of its items, copied from loaded messages (so they stay
+/// While Later shows: keeps the bodies of its tab's items, copied from loaded messages (so they stay
 /// when another conversation opens), else from the cache, else fetched with `messages.list`.
 /// A failure leaves the items without.
 fn fill_bodies<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let missing: Vec<(String, String)> = {
         let mut m = ctx.model.lock().unwrap();
-        if m.views.side != Some(ViewKind::Later) {
+        let Some(ViewKind::Later(tab)) = m.views.side else {
             return;
-        }
+        };
         let keys: Vec<(String, String)> = m
             .views
             .saved
-            .listed()
+            .listed(tab)
             .into_iter()
             .map(|e| (e.channel.clone(), e.ts.clone()))
             .filter(|k| !m.views.saved.bodies.contains_key(k))
@@ -284,14 +323,14 @@ async fn fetch_bodies<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<(Stri
     after(&ctx, err);
 }
 
-/// Sets `channel`/`ts` to `entry` at once (keeping a loaded body for Later); returns the
-/// entry before.
+/// Moves `channel`/`ts` to where `entry` belongs at once (keeping a loaded body for Later);
+/// returns where it was and is.
 fn put<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     ts: &str,
     entry: Option<Entry>,
-) -> Option<Entry> {
+) -> (Placed, Placed) {
     let mut m = ctx.model.lock().unwrap();
     if let Some(rec) = m.find(channel, ts).cloned() {
         m.views
@@ -299,20 +338,21 @@ fn put<S: SlackSource + 'static>(
             .bodies
             .insert((rec.channel.clone(), rec.ts.clone()), rec);
     }
-    let before = m.views.saved.set(channel, ts, entry);
+    let before = m.views.saved.place(channel, ts, entry);
+    let after = m.views.saved.placed(channel, ts);
     // The write starts only after this lock.
     ctx.rereads.saved.changed();
     m.views.touch();
-    before
+    (before, after)
 }
 
-/// Runs `call` for the write that set the item to `after`; a failure shows `text` and puts
-/// `before` back, unless a later write changed the item since.
+/// Runs `call` for the write that moved the item from `before` to `after`; a failure shows
+/// `text` and puts it back, unless a later write changed the item since.
 fn send<S, F>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
-    (before, after): (Option<Entry>, Option<Entry>),
+    (before, after): (Placed, Placed),
     text: &'static str,
     call: F,
 ) where
@@ -326,8 +366,8 @@ fn send<S, F>(
         let Err(e) = call.await else { return };
         {
             let mut m = ctx.model.lock().unwrap();
-            if m.views.saved.entry(&channel, &ts) == after.as_ref() {
-                m.views.saved.set(&channel, &ts, before);
+            if m.views.saved.placed(&channel, &ts) == after {
+                m.views.saved.restore(&channel, &ts, before);
                 m.views.touch();
             }
         }
@@ -351,36 +391,28 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String
         Some(_) => return complete(ctx, channel, ts, false),
         None => {}
     }
-    let after = Some(new_entry(&channel, &ts, now_secs(), None));
-    put(ctx, &channel, &ts, after.clone());
+    let new = new_entry(&channel, &ts, now_secs(), None);
+    let moved = put(ctx, &channel, &ts, Some(new));
     ctx.toast("Saved for later", None);
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_add(&c, &t, None).await.map(drop) };
     let text = "Could not save the message.";
-    send(ctx, channel, ts, (None, after), text, call);
+    send(ctx, channel, ts, moved, text, call);
 }
 
-/// [`Command::UnsaveMessage`].
+/// [`Command::UnsaveMessage`], of any tab.
 fn unsave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    if ctx
-        .model
-        .lock()
-        .unwrap()
-        .views
-        .saved
-        .entry(&channel, &ts)
-        .is_none()
-    {
+    if ctx.model.lock().unwrap().views.saved.placed(&channel, &ts) == Placed::default() {
         return;
     }
-    let before = put(ctx, &channel, &ts, None);
+    let moved = put(ctx, &channel, &ts, None);
     ctx.publish();
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_delete(&c, &t).await };
     let text = "Could not remove the saved item.";
-    send(ctx, channel, ts, (before, None), text, call);
+    send(ctx, channel, ts, moved, text, call);
 }
 
 /// [`Command::SetDue`]: an unsaved message is saved with it.
@@ -404,10 +436,8 @@ fn set_due<S: SlackSource + 'static>(
     match prev {
         Some(e) if e.due == due => {}
         Some(mut e) => {
-            let before = Some(e.clone());
             e.due = due;
-            let after = Some(e);
-            put(ctx, &channel, &ts, after.clone());
+            let moved = put(ctx, &channel, &ts, Some(e));
             ctx.publish();
             let call = async move {
                 source
@@ -415,35 +445,34 @@ fn set_due<S: SlackSource + 'static>(
                     .saved_update(&c, &t, SavedUpdate::Due(due))
                     .await
             };
-            send(ctx, channel, ts, (before, after), text, call);
+            send(ctx, channel, ts, moved, text, call);
         }
         None => {
-            let after = Some(new_entry(&channel, &ts, now_secs(), due));
-            put(ctx, &channel, &ts, after.clone());
+            let new = new_entry(&channel, &ts, now_secs(), due);
+            let moved = put(ctx, &channel, &ts, Some(new));
             ctx.publish();
             let call = async move { source.source.saved_add(&c, &t, due).await.map(drop) };
-            send(ctx, channel, ts, (None, after), text, call);
+            send(ctx, channel, ts, moved, text, call);
         }
     }
 }
 
 /// [`Command::CompleteSaved`] (`done`) and [`Command::UncompleteSaved`].
 fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String, done: bool) {
-    let prev = ctx
-        .model
-        .lock()
-        .unwrap()
-        .views
-        .saved
-        .entry(&channel, &ts)
-        .cloned();
+    let prev = {
+        let m = ctx.model.lock().unwrap();
+        let saved = &m.views.saved;
+        match done {
+            true => saved.entry(&channel, &ts),
+            false => saved.completed_entry(&channel, &ts),
+        }
+        .cloned()
+    };
     let Some(mut e) = prev.filter(|e| e.completed.is_some() != done) else {
         return;
     };
-    let before = Some(e.clone());
     e.completed = done.then(now_secs);
-    let after = Some(e);
-    put(ctx, &channel, &ts, after.clone());
+    let moved = put(ctx, &channel, &ts, Some(e));
     let undo = Command::UncompleteSaved {
         channel: channel.clone(),
         ts: ts.clone(),
@@ -467,7 +496,7 @@ fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: St
         false => (SavedUpdate::Uncomplete, "Could not reopen the item."),
     };
     let call = async move { source.source.saved_update(&c, &t, update).await };
-    send(ctx, channel, ts, (before, after), text, call);
+    send(ctx, channel, ts, moved, text, call);
 }
 
 /// [`Command::OpenSavedItem`]: jumps to the message, in its thread for a reply.

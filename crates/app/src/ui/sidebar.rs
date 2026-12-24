@@ -193,7 +193,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     let (slug, glyph) = match item.kind {
         ViewKind::Unreads => ("unreads", &icons::UNREADS),
         ViewKind::Threads => ("threads", &icons::THREADS),
-        ViewKind::Later => ("later", &icons::BOOKMARK),
+        ViewKind::Later(_) => ("later", &icons::BOOKMARK),
         ViewKind::Scheduled => ("scheduled", &icons::CLOCK),
         _ => ("view", &icons::HOME),
     };

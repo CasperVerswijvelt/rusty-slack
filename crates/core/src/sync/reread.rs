@@ -89,6 +89,11 @@ impl Reread {
         (s.writes == 0).then_some(s.changes)
     }
 
+    /// Whether no write of ours touched the list since a read began at `started`.
+    pub fn unchanged(&self, started: Option<u64>) -> bool {
+        started == Some(self.state.lock().unwrap().changes)
+    }
+
     /// Whether the read begun at `started` may be applied: nothing changed since.
     pub fn claim(&self, started: Option<u64>) -> bool {
         let mut s = self.state.lock().unwrap();

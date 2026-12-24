@@ -45,7 +45,7 @@ Files: `core/src/sync/side_choices.rs` (new, pattern of sidebar_filter.rs), `vie
 - Core tells whether the list is empty because of a filter (`Empty` enum with reasons: nothing at all, no unreads, kinds, query), so the copy is chosen from data.
 Tests (core): name match by display, full, handle, group member across words; a read DM is out of sight only with Unreads on; the open one stays; muted without mention is out, with mention in; choices survive a restart of Core on the same store and are per workspace; junk pref reads as default; the last kind cannot be turned off; Unreads loads older pages until a page is in sight and stops at 5; a page reply after the tab or workspace changed is not misfiled; no request carries a new parameter.
 
-### [ ] 2. API and core: Later tabs. Model: opus
+### [x] 2. API and core: Later tabs. Model: opus
 Files: `slack-api/src/methods/channels.rs` (`saved_list(filter: SavedFilter, cursor)`), `types/saved.rs`, `core/src/saved.rs`, `core/src/sync/later.rs`, `views/data.rs` (`ViewKind::Later(LaterTab)` or a tab in the view), demo/saved.rs (one completed, one archived item, and the filter honoured).
 - `enum LaterTab { InProgress, Archived, Completed }`; per tab state loading, ready, failed (retry as the other lists).
 - A complete, uncomplete, undo or remove updates all loaded tabs optimistically and rolls back on failure. A saved mark on messages stays driven by in progress as today.

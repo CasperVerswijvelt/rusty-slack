@@ -17,7 +17,7 @@ use crate::ui::{
 };
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, text};
 use rune_kit::Placement;
-use slack_core::{Command, SavedItem, ViewData, ViewKind};
+use slack_core::{Command, SavedItem, ViewData};
 use std::borrow::Cow;
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ pub(super) fn body(data: &ViewData, t: &Theme) -> (&'static str, El) {
     if items.is_empty() {
         let state = not_ready(data);
         if state.is_some() {
-            return side::not_listed(state, "", ViewKind::Later, t);
+            return side::not_listed(state, "", data.kind, t);
         }
         return ("empty", empty(t));
     }
