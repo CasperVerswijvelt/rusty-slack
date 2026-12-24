@@ -279,6 +279,8 @@ pub const MENU_ITEM_RADIUS: f32 = z(4.0);
 pub const MENU_GAP: f32 = z(4.0);
 /// The workspace menu: wide enough for "Sign out of <name>" (derived).
 pub const WORKSPACE_MENU_MIN_W: f32 = z(220.0);
+/// A rail menu's widest: longer names truncate.
+pub const RAIL_MENU_MAX_W: f32 = z(280.0);
 
 // Delete confirm ("Delete confirm modal").
 pub const MODAL_W: f32 = z(416.0);

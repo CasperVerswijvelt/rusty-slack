@@ -88,7 +88,7 @@ impl StatusModal {
 const CUSTOM_LABEL: &str = "Choose date and time";
 
 impl State {
-    /// Cmd+Shift+Y, the workspace menu and the profile's "Set a status": opens the modal with the
+    /// Cmd+Shift+Y, the profile menu and the profile's "Set a status": opens the modal with the
     /// current status in it. Nothing opens over another modal.
     pub(super) fn open_status_modal(&mut self, tx: &mut Tx) {
         if self.show_status_modal() {

@@ -1,6 +1,7 @@
 //! The UI state: types, construction and launch.
 
 use super::edit_flow::Return;
+use super::workspace_menu::WhichMenu;
 use super::*;
 
 /// One signed-in workspace: its `Core` and everything the UI keeps for it.
@@ -326,8 +327,8 @@ pub struct State {
     pub(super) image_cache: media::SharedCache,
     /// The demo: no account behind it, so nothing is added, saved or signed out for real.
     pub(super) demo: bool,
-    /// The workspace menu of the active tile is open.
-    pub(super) ws_menu: bool,
+    /// The rail menu that is open: the active tile's or your avatar's.
+    pub(super) rail_menu: Option<WhichMenu>,
     /// The title bar's Recent list is open.
     pub(super) recent_open: bool,
     /// The team the sign-out confirm asks about.
@@ -544,7 +545,7 @@ impl State {
             idle: WsUi::new(image_cache.clone()),
             image_cache,
             demo: false,
-            ws_menu: false,
+            rail_menu: None,
             recent_open: false,
             confirm_sign_out: None,
             hold: Default::default(),

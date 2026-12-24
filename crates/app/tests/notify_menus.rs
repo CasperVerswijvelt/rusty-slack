@@ -1,4 +1,4 @@
-//! The channel bell menu, the workspace menu's away and Pause notifications rows, and the zzz
+//! The channel bell menu, the profile menu's away and Pause notifications rows, and the zzz
 //! badge (phase 8 T11a).
 //! Headless, on the main demo.
 
@@ -26,11 +26,10 @@ fn open_bell(rt: &mut Runtime<State>) {
     assert!(has_key(rt, "bell-menu"));
 }
 
-/// The workspace menu's Pause notifications, then its rows.
+/// The profile menu's Pause notifications, then its rows.
 fn open_pause(rt: &mut Runtime<State>) {
-    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
-    rt.click(&tile);
-    rt.click("workspace-menu-pause");
+    rt.click("rail-self");
+    rt.click("profile-menu-pause");
     assert!(has_key(rt, "pause-menu"));
 }
 
@@ -102,16 +101,15 @@ fn away_item_follows_the_state_and_sets_the_other() {
     wait(&mut rt, "your presence", |s| {
         s.view_state().self_presence.is_some()
     });
-    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
     for (label, word, away, dot) in [
         ("Set yourself as away", "Active", true, Presence::Away),
         ("Set yourself as active", "Away", false, Presence::Active),
     ] {
-        rt.click(&tile);
+        rt.click("rail-self");
         assert!(has_text(&rt, label), "{label}");
         assert!(has_text(&rt, word), "{word}");
-        rt.click("workspace-menu-away");
-        assert!(!has_key(&rt, "workspace-menu"), "picking closes the menu");
+        rt.click("profile-menu-away");
+        assert!(!has_key(&rt, "profile-menu"), "picking closes the menu");
         assert_eq!(
             rt.state.sent_commands().last(),
             Some(&Command::Availability(Availability::SetPresence { away }))
@@ -139,13 +137,9 @@ fn pause_thirty_minutes_snoozes() {
 fn resume_ends_snooze() {
     let mut rt = ready();
     pause_thirty(&mut rt);
-    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
-    rt.click(&tile);
-    assert!(
-        !has_key(&rt, "workspace-menu-pause"),
-        "paused: Resume shows"
-    );
-    rt.click("workspace-menu-resume");
+    rt.click("rail-self");
+    assert!(!has_key(&rt, "profile-menu-pause"), "paused: Resume shows");
+    rt.click("profile-menu-resume");
     assert_eq!(count(&rt, |c| *c == Command::EndSnooze), 1);
     wait(&mut rt, "the resume", |s| !s.view_state().dnd_badge);
 }
@@ -156,9 +150,8 @@ fn badge_shows_while_paused() {
     assert!(!has_key(&rt, "rail-paused"));
     pause_thirty(&mut rt);
     assert!(has_key(&rt, "rail-paused"));
-    let tile = format!("workspace-tile-{}", rt.state.view_state().team_id);
-    rt.click(&tile);
-    rt.click("workspace-menu-resume");
+    rt.click("rail-self");
+    rt.click("profile-menu-resume");
     wait(&mut rt, "the resume", |s| !s.view_state().dnd_badge);
     assert!(!has_key(&rt, "rail-paused"));
 }

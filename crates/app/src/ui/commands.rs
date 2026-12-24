@@ -358,7 +358,7 @@ impl State {
     /// A dialog with a scrim is open: a modal that is not one of the small popovers.
     pub(super) fn dialog_open(&self) -> bool {
         self.modal_open()
-            && !(self.ws_menu
+            && !(self.rail_menu.is_some()
                 || self.recent_open
                 || self.day_calendar_open()
                 || self.search.controls.is_open())
@@ -389,7 +389,7 @@ impl State {
             self.forward.is_some(),
             self.add_people.is_some(),
             self.browser.is_some(),
-            self.ws_menu,
+            self.rail_menu.is_some(),
             self.recent_open,
             self.day_calendar_open(),
             self.view.dialog.is_some(),

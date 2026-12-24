@@ -669,3 +669,12 @@ async fn status_label_follows_text_end_and_clock() {
     }));
     shows(until("%-I:%M %p")).await;
 }
+
+/// The profile menu's header and its "Profile" item.
+#[tokio::test(start_paused = true)]
+async fn view_carries_your_id_and_name() {
+    let r = start(Shared::default()).await;
+    let v = r.until(|v| !v.self_name.is_empty()).await;
+    assert_eq!(v.self_id.as_deref(), Some(ME));
+    assert_eq!(v.self_name, user(ME).name);
+}

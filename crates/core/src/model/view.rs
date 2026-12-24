@@ -271,6 +271,10 @@ impl Model {
             (c.id.clone(), audience)
         })
         .collect();
+        let self_name = me
+            .and_then(|me| self.users.get(me))
+            .map_or("", |u| self.display.names.of(u))
+            .to_string();
         ViewState {
             audiences,
             status: self.status.clone(),
@@ -303,10 +307,9 @@ impl Model {
             searches: self.searches.clone(),
             self_presence: me.and_then(|me| self.presence.get(me)).copied(),
             self_away: self.own.away_by_hand() == Some(true),
-            self_initial: crate::view::initial(
-                me.and_then(|me| self.users.get(me))
-                    .map_or("", |u| self.display.names.of(u)),
-            ),
+            self_id: me.map(str::to_string),
+            self_initial: crate::view::initial(&self_name),
+            self_name,
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),

@@ -238,3 +238,183 @@ fn add_workspace_disabled_in_demo() {
         "the helper never starts in the demo"
     );
 }
+
+/// The rows of the open menu keyed `menu`, top to bottom.
+fn menu_rows(rt: &Runtime<State>, menu: &str) -> Vec<String> {
+    let prefix = format!("{menu}-");
+    let mut rows: Vec<(f32, String)> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| Some((e.rect[1], e.key?.strip_prefix(&prefix)?.to_string())))
+        .filter(|(_, k)| !["header", "presence", "list", "status-emoji"].contains(&k.as_str()))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, k)| k).collect()
+}
+
+fn loaded() -> Runtime<State> {
+    let mut rt = runtime();
+    wait(&mut rt, "your profile and presence", |s| {
+        let v = s.view_state();
+        v.self_presence.is_some() && !v.self_name.is_empty()
+    });
+    rt
+}
+
+#[test]
+fn avatar_opens_profile_menu() {
+    let mut rt = loaded();
+    let name = rt.state.view_state().self_name.clone();
+    let avatar = find(&rt, "rail-self").expect("avatar");
+    assert_eq!(avatar.role, "button");
+    assert!(avatar.focusable);
+    assert_eq!(avatar.label.as_deref(), Some(name.as_str()));
+    rt.click("rail-self");
+    frames(&mut rt, 30);
+    let menu = find(&rt, "profile-menu").expect("menu").rect;
+    let avatar = find(&rt, "rail-self").expect("avatar").rect;
+    assert!(
+        menu[0] >= avatar[0] + avatar[2],
+        "beside: {menu:?} {avatar:?}"
+    );
+    assert!(
+        (menu[1] + menu[3] - (avatar[1] + avatar[3])).abs() < 1.0,
+        "bottom aligned: {menu:?} {avatar:?}"
+    );
+    assert!(find(&rt, "workspace-menu").is_none());
+    // A second press closes.
+    rt.click("rail-self");
+    frames(&mut rt, 30);
+    assert!(find(&rt, "profile-menu").is_none());
+}
+
+#[test]
+fn each_menu_has_its_items() {
+    let mut rt = loaded();
+    rt.click("rail-self");
+    frames(&mut rt, 30);
+    assert_eq!(
+        menu_rows(&rt, "profile-menu"),
+        [
+            "status",
+            "away",
+            "pause",
+            "separator-1",
+            "profile",
+            "prefs",
+            "separator-2",
+            "signout"
+        ]
+    );
+    press(&mut rt, Key::Escape, Mods::NONE);
+    frames(&mut rt, 30);
+    rt.click("workspace-tile-TDEMO");
+    frames(&mut rt, 30);
+    assert!(find(&rt, "profile-menu").is_none());
+    assert_eq!(menu_rows(&rt, "workspace-menu"), ["prefs", "signout"]);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    frames(&mut rt, 30);
+    // A session Slack ended: "Sign in again" leads both.
+    rt.state
+        .edit_view(|v| v.status = Status::SignedOut { by_user: false });
+    rt.invalidate();
+    frames(&mut rt, 3);
+    rt.click("workspace-tile-TDEMO");
+    frames(&mut rt, 30);
+    assert_eq!(
+        menu_rows(&rt, "workspace-menu"),
+        ["signin", "prefs", "signout"]
+    );
+    press(&mut rt, Key::Escape, Mods::NONE);
+    frames(&mut rt, 30);
+    rt.click("rail-self");
+    frames(&mut rt, 30);
+    assert_eq!(menu_rows(&rt, "profile-menu")[0], "signin");
+}
+
+/// Tab until the focused element is `key`; fails after `most` presses.
+fn tab_to(rt: &mut Runtime<State>, key: &str, most: usize) {
+    for _ in 0..most {
+        if support::focused_key(rt).as_deref() == Some(key) {
+            return;
+        }
+        press(rt, Key::Tab, Mods::NONE);
+    }
+    panic!("Tab never reached {key}");
+}
+
+#[test]
+fn profile_menu_works_by_keyboard() {
+    let mut rt = loaded();
+    rt.on_key = Some(ui::on_key);
+    tab_to(&mut rt, "rail-self", 300);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    frames(&mut rt, 2);
+    assert!(find(&rt, "profile-menu").is_some());
+    // The first item has the focus; Tab goes through the rest, in order, and round.
+    assert_eq!(
+        support::focused_key(&rt).as_deref(),
+        Some("profile-menu-status")
+    );
+    for key in ["away", "pause", "profile", "prefs", "signout", "status"] {
+        press(&mut rt, Key::Tab, Mods::NONE);
+        assert_eq!(
+            support::focused_key(&rt),
+            Some(format!("profile-menu-{key}"))
+        );
+    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    frames(&mut rt, 30);
+    assert!(find(&rt, "profile-menu").is_none());
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("rail-self"));
+    // Enter runs the focused item.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    tab_to(&mut rt, "profile-menu-away", 10);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    frames(&mut rt, 30);
+    assert!(find(&rt, "profile-menu").is_none());
+    wait(&mut rt, "away", |s| s.view_state().self_away);
+    // The pause rows too, and Esc hands the focus back to the avatar.
+    tab_to(&mut rt, "rail-self", 300);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    tab_to(&mut rt, "profile-menu-pause", 10);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    frames(&mut rt, 2);
+    assert!(find(&rt, "pause-menu").is_some());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    frames(&mut rt, 30);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("rail-self"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    tab_to(&mut rt, "profile-menu-pause", 10);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    // The pause rows take the arrows, as every menu of this kind.
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the pause", |s| s.view_state().dnd_badge);
+}
+
+#[test]
+fn profile_menu_opens_own_profile() {
+    let mut rt = loaded();
+    rt.click("rail-self");
+    frames(&mut rt, 2);
+    rt.click("profile-menu-profile");
+    wait(&mut rt, "the profile", |s| s.view_state().profile.is_some());
+    assert!(find(&rt, "profile-menu").is_none());
+    // Your own card: it offers the status, and sits beside the avatar.
+    let card = find(&rt, "profile-set-status").expect("own card").rect;
+    let avatar = find(&rt, "rail-self").unwrap().rect;
+    assert!(card[0] >= avatar[0] + avatar[2], "{card:?} {avatar:?}");
+    assert!(card[1] + card[3] <= 800.0, "{card:?}");
+    // Not loaded yet: nothing to open.
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the card gone", |s| {
+        s.view_state().profile.is_none()
+    });
+    rt.state.edit_view(|v| v.self_id = None);
+    rt.invalidate();
+    rt.click("rail-self");
+    frames(&mut rt, 2);
+    assert!(find(&rt, "profile-menu-profile").unwrap().disabled);
+}

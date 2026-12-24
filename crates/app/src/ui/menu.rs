@@ -487,6 +487,14 @@ pub(super) fn surface(key: &str, t: &Theme) -> El {
         .border(TOOLBAR_RING, t.popup_ring)
 }
 
+/// The rule between two groups of items.
+pub(super) fn separator(t: &Theme) -> El {
+    col()
+        .w_full()
+        .py(z(4.0))
+        .child(col().w_full().h(HAIRLINE).fill(t.divider))
+}
+
 /// A heading over a group of items.
 pub(super) fn heading(label: &str, t: &Theme) -> El {
     row()
@@ -509,10 +517,7 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
         return heading(&item.label, t);
     }
     if item.separator {
-        return col()
-            .w_full()
-            .py(z(4.0))
-            .child(col().w_full().h(HAIRLINE).fill(t.divider));
+        return separator(t);
     }
     let color = match (hot, item.danger) {
         (true, _) => t.send_text,

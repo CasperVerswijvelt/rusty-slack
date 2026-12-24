@@ -164,7 +164,7 @@ impl State {
                 self.pins_open = None;
                 self.close_profile_from(false);
                 self.close_day_calendar();
-                self.ws_menu = false;
+                self.rail_menu = None;
                 self.recent_open = false;
             } else {
                 self.drop_app_popups();

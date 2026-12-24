@@ -225,6 +225,10 @@ pub struct ViewState {
     pub recents: Vec<String>,
     /// Searches typed in this workspace, newest first (private: never log them).
     pub searches: Vec<String>,
+    /// Your user id; `None` until known.
+    pub self_id: Option<String>,
+    /// Your name as the names setting shows it; empty until your profile is loaded.
+    pub self_name: String,
     /// Your presence; `None` until Slack says.
     pub self_presence: Option<Presence>,
     /// You set yourself as away by hand; false when away only for being idle, or unknown.
@@ -305,7 +309,7 @@ pub struct ViewState {
     /// (channel, ts) of the messages with an edit Slack has not answered: their rows may
     /// say what it has not taken.
     pub unconfirmed_edits: Arc<Vec<(String, String)>>,
-    /// Your status while it has an emoji or text and has not ended (workspace menu).
+    /// Your status while it has an emoji or text and has not ended (profile menu).
     pub self_status: Option<crate::status::SelfStatus>,
     /// What the Set status dialog draws besides [`ViewState::self_status`].
     pub status_dialog: crate::StatusDialog,

@@ -17,8 +17,8 @@ Checked against main: none of the items exists yet. The avatar (`rail.rs self_ti
 
 Goal: press your avatar to change your status, presence and pause, or reach your profile, as in Slack.
 
-- [ ] Profile menu, in order: header (your display name, presence line, no url); "Set a status" or the current status plus "Clear status"; "Set yourself as away/active"; "Pause notifications" or the paused line plus "Resume notifications"; separator; "Profile" (opens your own profile as pressing your name does); "Preferences..."; separator; "Sign out of <workspace>".
-- [ ] Workspace menu keeps: header (name, url), "Sign in again" when the session ended, "Preferences...", "Sign out of <workspace>". Status, away and pause move to the profile menu. "Sign in again" shows in both while the session ended.
+- [x] Profile menu, in order: header (your display name, presence line, no url); "Set a status" or the current status plus "Clear status"; "Set yourself as away/active"; "Pause notifications" or the paused line plus "Resume notifications"; separator; "Profile" (opens your own profile as pressing your name does); "Preferences..."; separator; "Sign out of <workspace>".
+- [x] Workspace menu keeps: header (name, url), "Sign in again" when the session ended, "Preferences...", "Sign out of <workspace>". Status, away and pause move to the profile menu. "Sign in again" shows in both while the session ended.
 - One surface builder and shared items for both menus in `workspace_menu.rs` (split into a second file if it helps); one state value `Option<WhichMenu>` replaces `ws_menu: bool`, so only one can be open. The pause menu opens at the avatar.
 - The avatar is a `clickable` with role button, label, tooltip with your name, `has_popup`, focus ring, hover as other rail tiles. A second press closes. Placement beside the avatar, bottom aligned, inside the window at the smallest size (488x360): it must stay fully reachable (scroll if needed).
 - States: signed out or session ended, no `self_presence` yet, status set, paused, long names (truncate), profile not loaded (no user id: "Profile" disabled).
