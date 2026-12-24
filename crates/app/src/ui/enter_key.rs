@@ -3,8 +3,9 @@
 //! Return on an open list accepts, which the box's own key handler does.
 
 use super::{State, keys};
-use rune::{El, Key, KeyEvent, Tx};
+use rune::{El, KeyEvent, Tx};
 use slack_core::EnterKey;
+use slack_core::shortcuts::{self, BoxAction, Platform};
 
 /// `field`, a message box, with Return as the setting says, sending by `send`. Call it last: an
 /// `on_key_preview` set after it would replace the one added here.
@@ -18,7 +19,7 @@ pub(super) fn field(
         // Read each frame, so an open draft follows a change.
         .return_inserts_newline(s.settings.enter == EnterKey::NewLine)
         .chain_on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            let ours = ev.key == Key::Enter && keys::primary(ev.mods) && !ev.mods.shift;
+            let ours = keys::box_action(ev) == Some(BoxAction::Send);
             if ours {
                 s.ac.clear();
                 chord(s, tx);
@@ -29,9 +30,6 @@ pub(super) fn field(
 }
 
 /// The shortcut of Send, for its tooltip.
-pub(super) fn send_keys(s: &State) -> &'static str {
-    match s.settings.enter {
-        EnterKey::Sends => "↵",
-        EnterKey::NewLine => "⌘↵",
-    }
+pub(super) fn send_keys(s: &State) -> Vec<String> {
+    shortcuts::send_keycaps(Platform::here(), s.settings.enter)
 }

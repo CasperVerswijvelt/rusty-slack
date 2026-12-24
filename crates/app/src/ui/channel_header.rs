@@ -13,10 +13,10 @@ use super::{
     pins,
     section_menus::leave_item,
     theme::*,
-    tooltip,
 };
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
+use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, ViewState};
 
 // Pixels at 100%, measured 1:1 in `docs/reference/channel-header.md` (no `z()`).
@@ -255,7 +255,10 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
                 .role("button")
                 .label("Conversation details")
                 .help("Conversation details")
-                .help_keys(tooltip::keycaps("⇧⌘I"))
+                .help_keys(shortcuts::keycaps(
+                    Platform::here(),
+                    Action::Window(WindowAction::Details),
+                ))
                 .gap(6.0)
                 .px(NAME_PAD)
                 .py(3.0)

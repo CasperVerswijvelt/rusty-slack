@@ -2,6 +2,7 @@
 //! field. The strip and the chords only drive Rune's marks and blocks; the document they make is
 //! read back by `richtext_edit`.
 
+use super::keys;
 use super::{
     Pane, State,
     clickable::clickable,
@@ -14,9 +15,10 @@ use super::{
     tooltip,
 };
 use rune::{
-    Block, CodeBlockStyle, El, Icon, Key, KeyEvent, Mark, PillStyle, RichStyle, TextEdit, Tx, el,
-    icon, row,
+    Block, CodeBlockStyle, El, Icon, KeyEvent, Mark, PillStyle, RichStyle, TextEdit, Tx, el, icon,
+    row,
 };
+use slack_core::shortcuts::{self, Action, BoxAction, FormatKey, Platform, ToolkitAction};
 use std::time::Duration;
 
 /// A mark or block the strip and the chords toggle.
@@ -73,7 +75,7 @@ impl Format {
     }
 }
 
-/// One slot of the strip: its key name, glyph, what it does and its label with the shortcut.
+/// One slot of the strip: its key name, glyph, what it does and its label.
 type Slot = (&'static str, &'static Icon, Format, &'static str);
 
 /// The strip in its groups 4|3|3 (slack-ui.md "Composer (channel)"). Slack's paragraph styles
@@ -81,44 +83,39 @@ type Slot = (&'static str, &'static Icon, Format, &'static str);
 /// (slack-web-api.md, `rich_text_headers_and_dividers`).
 static STRIP: [&[Slot]; 3] = [
     &[
-        ("bold", &icons::BOLD, Format::Bold, "Bold (⌘B)"),
-        ("italic", &icons::ITALIC, Format::Italic, "Italic (⌘I)"),
+        ("bold", &icons::BOLD, Format::Bold, "Bold"),
+        ("italic", &icons::ITALIC, Format::Italic, "Italic"),
         (
             "underline",
             &icons::UNDERLINE,
             Format::Underline,
-            "Underline (⌘U)",
+            "Underline",
         ),
-        (
-            "strike",
-            &icons::STRIKE,
-            Format::Strike,
-            "Strikethrough (⌘⇧X)",
-        ),
+        ("strike", &icons::STRIKE, Format::Strike, "Strikethrough"),
     ],
     &[
-        ("link", &icons::LINK, Format::Link, "Link (⌘⇧U)"),
+        ("link", &icons::LINK, Format::Link, "Link"),
         (
             "ordered",
             &icons::LIST_ORDERED,
             Format::Ordered,
-            "Numbered list (⌘⇧7)",
+            "Numbered list",
         ),
         (
             "bullet",
             &icons::LIST_BULLET,
             Format::Bullet,
-            "Bulleted list (⌘⇧8)",
+            "Bulleted list",
         ),
     ],
     &[
-        ("quote", &icons::QUOTE, Format::Quote, "Quote (⌘⇧9)"),
-        ("code", &icons::CODE, Format::Code, "Code (⌘⇧C)"),
+        ("quote", &icons::QUOTE, Format::Quote, "Quote"),
+        ("code", &icons::CODE, Format::Code, "Code"),
         (
             "code-block",
             &icons::CODE_BLOCK,
             Format::CodeBlock,
-            "Code block (⌘⌥⇧C)",
+            "Code block",
         ),
     ],
 ];
@@ -168,15 +165,11 @@ pub(super) fn strip(
                 .iter()
                 .enumerate()
                 .map(|(j, (name, glyph, format, label))| {
-                    // "Bold (⌘B)": the tooltip names it and shows the chord as keycaps.
-                    let (name_, keys) = label
-                        .split_once(" (")
-                        .map_or((*label, ""), |(n, k)| (n, k.trim_end_matches(')')));
-                    let label = if keys.is_empty() {
-                        name_.to_string()
-                    } else {
-                        format!("{name_} ({})", tooltip::chord_label(keys))
-                    };
+                    // The tooltip names it and shows the chord as keycaps.
+                    let action = action_of(*format);
+                    let keys = shortcuts::keycaps(Platform::here(), action);
+                    let chord = shortcuts::label(Platform::here(), action);
+                    let (name_, label) = (*label, format!("{label} ({chord})"));
                     let key = format!("{pre}format-{name}");
                     let on = format.active(edit);
                     let b = row()
@@ -252,27 +245,36 @@ pub(super) enum Shortcut {
 
 /// The chord of `ev`, if it is one of ours. Cmd+B, I and U are Rune's own.
 pub(super) fn shortcut(ev: &KeyEvent) -> Option<Shortcut> {
-    let Key::Command(c) = ev.key else {
+    let Some(BoxAction::Format(key)) = keys::box_action(ev) else {
         return None;
     };
-    let m = ev.mods;
-    if !m.cmd || !m.shift {
-        return None;
-    }
-    let c = c.to_ascii_lowercase();
-    Some(match (m.alt, c) {
-        (true, 'c') => Shortcut::Format(Format::CodeBlock),
-        (true, _) => return None,
-        (false, 'x') => Shortcut::Format(Format::Strike),
-        (false, 'c') => Shortcut::Format(Format::Code),
-        // Shifted digits arrive as the digit or as the symbol on its key.
-        (false, '7' | '&') => Shortcut::Format(Format::Ordered),
-        (false, '8' | '*') => Shortcut::Format(Format::Bullet),
-        (false, '9' | '(') => Shortcut::Format(Format::Quote),
-        (false, 'f') => Shortcut::Markdown,
-        (false, 'u') => Shortcut::Link,
-        _ => return None,
+    Some(match key {
+        FormatKey::CodeBlock => Shortcut::Format(Format::CodeBlock),
+        FormatKey::Strike => Shortcut::Format(Format::Strike),
+        FormatKey::Code => Shortcut::Format(Format::Code),
+        FormatKey::Ordered => Shortcut::Format(Format::Ordered),
+        FormatKey::Bullet => Shortcut::Format(Format::Bullet),
+        FormatKey::Quote => Shortcut::Format(Format::Quote),
+        FormatKey::Markdown => Shortcut::Markdown,
+        FormatKey::Link => Shortcut::Link,
     })
+}
+
+/// The table's action for `f`, for its tooltip.
+fn action_of(f: Format) -> Action {
+    let key = |k| Action::Box(BoxAction::Format(k));
+    match f {
+        Format::Bold => Action::Toolkit(ToolkitAction::Bold),
+        Format::Italic => Action::Toolkit(ToolkitAction::Italic),
+        Format::Underline => Action::Toolkit(ToolkitAction::Underline),
+        Format::Strike => key(FormatKey::Strike),
+        Format::Link => key(FormatKey::Link),
+        Format::Ordered => key(FormatKey::Ordered),
+        Format::Bullet => key(FormatKey::Bullet),
+        Format::Quote => key(FormatKey::Quote),
+        Format::Code => key(FormatKey::Code),
+        Format::CodeBlock => key(FormatKey::CodeBlock),
+    }
 }
 
 impl State {

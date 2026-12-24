@@ -11,13 +11,13 @@ Out: an Advanced pane (nothing belongs there), a People view, unsend, snippets, 
 A (this worktree, branch keys-and-input): A1 then A2. B (worktree keys-and-input-b, branch keys-and-input-b): B1 then B2. B merges into keys-and-input after A2.
 
 ## A1. One table for keys and list (no behaviour change)
-- [ ] Core: new `crates/core/src/shortcuts.rs` (a folder if it nears 800 lines), no Rune.
+- [x] Core: new `crates/core/src/shortcuts.rs` (a folder if it nears 800 lines), no Rune.
   - `Platform { Mac, Other }`, `Platform::here()`. `Key { Char(char), Digit, Up, Down, Left, Right, Enter, Esc, Tab, Delete, F(u8), PageUp, PageDown, .. }`. `Chord { primary, ctrl, alt, shift, key }`. `Digit` is any of 1 to 9 and shows as "1 to 9".
   - `Scope { Window, Message, MessageBox }`: where the chord is looked up. `Action`: one enum variant per thing a key does.
   - `Binding { action, scope, group, label, mac: &[Chord], other: &[Chord], by: App | Toolkit }`. The first chord is shown, all are accepted. `Toolkit` = Rune does it (bold, italic, underline, undo, redo, F6): listed, never dispatched. Option+click rows are `Toolkit`-like rows with a click in place of a key.
   - `find(platform, scope, chord) -> Option<Action>` and `sections(platform, enter: EnterKey, query: &str) -> Vec<Section { title, rows: Vec<Row { label, keys: Vec<String> }> }>`. Key names: glyphs on macOS, "Ctrl+Shift+K" elsewhere; reuse the app's `tooltip::chord_label` rules by moving them to core, not copying.
   - Send and New line rows follow `EnterKey`: Sends = Enter and Cmd+Enter / Shift+Enter; NewLine = Cmd+Enter / Enter and Shift+Enter.
-- [ ] App: one function turns a Rune key event into a `Chord`. keys.rs, read_keys.rs, nav_bar.rs, format_strip.rs, composer.rs and the message keys call `find` and match on `Action` (exhaustive, no wildcard arm that hides a new action). Conditions (modal open, typing, consumed) stay where they are. Tooltips that show a chord take it from the table.
+- [x] App: one function turns a Rune key event into a `Chord`. keys.rs, read_keys.rs, nav_bar.rs, format_strip.rs, composer.rs and the message keys call `find` and match on `Action` (exhaustive, no wildcard arm that hides a new action). Conditions (modal open, typing, consumed) stay where they are. Tooltips that show a chord take it from the table.
 - Lists, menus, pickers and dialogs keep their own arrow, Enter and Esc handling: generic, not in the list.
 - Tests, core: no chord twice in one scope per platform; every binding has a label, group and a chord on both platforms (or is marked mac only with a reason); names per platform; Enter rows in both modes; query matches label and key name, no case. App: existing key tests stay green unchanged; a rule test that app source matches primary chords only through the table (short allow list with reasons); each Toolkit chord does its thing in a box.
 

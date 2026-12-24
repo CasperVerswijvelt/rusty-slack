@@ -62,6 +62,7 @@ mod search_ui;
 mod send_check;
 mod seq_list;
 mod settings;
+pub mod shortcuts;
 mod slash;
 mod source;
 mod spelling;

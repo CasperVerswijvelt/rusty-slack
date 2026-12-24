@@ -1,8 +1,62 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
 use super::{Pane, State, emoji_picker, pane_info, saving, window};
-use rune::{Key, KeyEvent, Mods, Tx};
-use slack_core::{ActivityFilter, DetailsTab, MenuOpen, RailKey, Settings, ViewKind};
+use rune::{Key, KeyEvent, Tx};
+use slack_core::shortcuts::{
+    self, Action, BoxAction, Chord, MessageAction, Platform, Scope, WindowAction,
+};
+use slack_core::{ActivityFilter, DetailsTab, MenuOpen, NavDir, RailKey, Settings, ViewKind};
+
+/// `ev` as a chord of the shortcut table; `None` for a key no chord holds. A character comes as
+/// typed text, or as `Key::Command` with a modifier: text typed with Cmd (AltGr) is neither.
+pub(super) fn chord(ev: &KeyEvent) -> Option<Chord> {
+    use shortcuts::Key as K;
+    let m = ev.mods;
+    let one = |c: char| K::Char(c.to_lowercase().next().unwrap_or(c));
+    let key = match &ev.key {
+        Key::Command(c) if m.cmd || m.ctrl || m.alt || m.logo => one(*c),
+        Key::Text(t) if !m.cmd => {
+            let mut chars = t.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => one(c),
+                _ => return None,
+            }
+        }
+        Key::Up => K::Up,
+        Key::Down => K::Down,
+        Key::Left => K::Left,
+        Key::Right => K::Right,
+        Key::Enter => K::Enter,
+        Key::Escape => K::Esc,
+        Key::Tab => K::Tab,
+        Key::Delete => K::Delete,
+        Key::Backspace => K::Backspace,
+        Key::PageUp => K::PageUp,
+        Key::PageDown => K::PageDown,
+        Key::Function(n) => K::F(*n),
+        _ => return None,
+    };
+    Some(Chord::pressed(m.cmd, m.ctrl, m.alt, m.shift, m.logo, key))
+}
+
+fn find(ev: &KeyEvent, scope: Scope) -> Option<Action> {
+    shortcuts::find(Platform::here(), scope, chord(ev)?)
+}
+
+/// What `ev` does in a focused message box.
+pub(super) fn box_action(ev: &KeyEvent) -> Option<BoxAction> {
+    match find(ev, Scope::MessageBox)? {
+        Action::Box(a) => Some(a),
+        _ => None,
+    }
+}
+
+fn window_action(ev: &KeyEvent) -> Option<WindowAction> {
+    match find(ev, Scope::Window)? {
+        Action::Window(a) => Some(a),
+        _ => None,
+    }
+}
 
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
@@ -17,55 +71,54 @@ impl State {
         let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
         let channel = p.channel.to_string();
         let own = self.message_in(pane, &ts).is_some_and(|m| m.is_own);
-        let letter = match &ev.key {
-            Key::Text(t) if ev.mods == Mods::NONE => t.to_lowercase(),
-            _ => String::new(),
+        let Some(Action::Message(action)) = find(ev, Scope::Message) else {
+            return false;
         };
-        match (&ev.key, letter.as_str()) {
-            (Key::Up, _) if ev.mods == Mods::NONE => {
+        match action {
+            MessageAction::Previous => {
                 if let Some(prev) = prev {
                     self.focus_message(pane, &prev, tx);
                 }
             }
-            (Key::Down, _) if ev.mods == Mods::NONE => match next {
+            MessageAction::Next => match next {
                 Some(next) => self.focus_message(pane, &next, tx),
                 None => self.focus_composer(pane),
             },
-            (Key::Escape, _) if ev.mods == Mods::NONE => self.focus_composer(pane),
-            (Key::Delete | Key::Backspace, _) if ev.mods == Mods::NONE => {
+            MessageAction::Leave => self.focus_composer(pane),
+            MessageAction::Delete => {
                 if own {
                     self.ask_delete(pane, channel, ts, tx);
                 }
             }
-            (_, "e") => {
+            MessageAction::Edit => {
                 if own {
                     self.start_edit(pane, &ts, tx);
                 }
             }
-            (_, "r") => {
+            MessageAction::React => {
                 let target = emoji_picker::Target::Message {
                     pane,
                     ts: ts.clone(),
                 };
                 self.open_picker(target, format!("{}react-{ts}", pane.prefix()), tx);
             }
-            (_, "a") => {
+            MessageAction::Save => {
                 let saved = self.is_saved(pane, &ts);
                 self.toggle_save(&channel, &ts, saved);
             }
-            (_, "p") => self.toggle_pin(pane, &ts),
-            (_, "f") => self.open_forward(pane, &ts, tx),
-            (_, "u") => {
+            MessageAction::Pin => self.toggle_pin(pane, &ts),
+            MessageAction::Forward => self.open_forward(pane, &ts, tx),
+            MessageAction::MarkUnread => {
                 if pane == Pane::Channel {
                     self.mark_unread(&channel, &ts);
                 }
             }
-            (_, "m") => {
+            MessageAction::Remind => {
                 self.msg_focus = None;
                 let menu = saving::remind_menu(self, pane, &channel, &ts);
                 self.open_menu(menu);
             }
-            (_, "t") => {
+            MessageAction::OpenThread => {
                 // Replies have no thread of their own: T does nothing in the thread pane.
                 if pane == Pane::Channel {
                     // A broadcast reply opens its parent's thread.
@@ -75,47 +128,43 @@ impl State {
                     self.open_thread(&root);
                 }
             }
-            _ => return false,
         }
         true
     }
 }
 
-/// The primary shortcut modifier (Cmd on macOS, Ctrl elsewhere) held, with no Alt. Rune reports
-/// Ctrl off macOS as `cmd` and `ctrl` together, so a `cmd && !ctrl` test never passes there.
-pub(super) fn primary(m: Mods) -> bool {
-    primary_on(m, cfg!(target_os = "macos"))
+/// The primary shortcut modifier held with no Alt, as the table's chords take it.
+#[cfg(test)]
+fn primary_on(m: rune::Mods, mac: bool) -> bool {
+    let ev = KeyEvent {
+        key: Key::Command('n'),
+        mods: m,
+    };
+    let found = chord(&ev).and_then(|c| shortcuts::find(platform(mac), Scope::Window, c));
+    found == Some(Action::Window(WindowAction::NewMessage))
 }
 
-fn primary_on(m: Mods, mac: bool) -> bool {
-    m.cmd && !m.alt && if mac { !m.ctrl } else { !m.logo }
-}
-
-/// The Home (`'1'`) and More (`'0'`) keys: Ctrl+1 and Ctrl+0 on macOS, Alt+1 and Alt+0
-/// elsewhere, where Ctrl is the primary modifier (Ctrl+1 is workspace 1, Ctrl+0 resets the zoom).
-/// Off macOS Shift may be held: French and Belgian layouts need it to type a digit.
+/// The Home (`'1'`) and More (`'0'`) keys of the table.
+#[cfg(test)]
 fn home_more_key(ev: &KeyEvent, mac: bool) -> Option<char> {
-    let m = ev.mods;
-    let digit = match &ev.key {
-        Key::Text(t) => t.parse().ok()?,
-        Key::Command(c) => *c,
-        _ => return None,
-    };
-    let held = if mac {
-        m.ctrl && !m.alt && !m.shift
-    } else {
-        m.alt && !m.ctrl && !m.logo
-    };
-    (matches!(digit, '0' | '1') && held && !m.cmd).then_some(digit)
+    match shortcuts::find(platform(mac), Scope::Window, chord(ev)?)? {
+        Action::Window(WindowAction::Home) => Some('1'),
+        Action::Window(WindowAction::More) => Some('0'),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+fn platform(mac: bool) -> Platform {
+    if mac { Platform::Mac } else { Platform::Other }
 }
 
 /// Cmd+. closes the thread pane.
 pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
-    let m = ev.mods;
-    ev.is_command('.') && primary(m) && !m.shift && s.close_thread()
+    window_action(ev) == Some(WindowAction::HideRightPane) && s.close_thread()
 }
 
-/// Keys that work whatever has focus: Cmd+K opens the search menu, Cmd+, the Preferences, Cmd = / + / - / 0 zoom.
+/// Keys that work whatever has focus: the window's chords of the shortcut table.
 pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let handled = global_keys_inner(s, ev, tx);
     s.blur_if_search_closed(tx);
@@ -123,119 +172,98 @@ pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let m = ev.mods;
+    use WindowAction as W;
     if s.menu_key(ev, tx) {
         return true;
     }
-    // Ctrl+Tab and Ctrl+Shift+Tab move between workspaces, unless a modal is open.
-    if ev.key == Key::Tab && m.ctrl && !m.alt {
-        let key = if m.shift {
-            RailKey::Prev
-        } else {
-            RailKey::Next
-        };
-        return !s.modal_open() && s.rail_key(key, tx);
-    }
-    // Home and More are not primary chords: they go before the Cmd early return. Home changes
-    // something only while a view or a side list shows.
-    if let Some(digit) = home_more_key(ev, cfg!(target_os = "macos")) {
-        if s.modal_open() {
-            return false;
-        }
-        if digit == '0' {
-            s.open_more_menu();
-        } else if s.view_shown() || s.side_kind().is_some() {
-            s.open_view(ViewKind::Home);
-        }
-        return true;
-    }
-    if s.read_state_key(ev, tx) {
-        return true;
-    }
-    if !primary(m) {
+    let Some(action) = window_action(ev) else {
         return false;
-    }
-    let number = match ev.key {
-        Key::Command(c) if !m.shift => c
-            .to_digit(10)
-            .filter(|d| *d >= 1)
-            .and_then(|d| u8::try_from(d).ok()),
-        _ => None,
     };
-    if let Some(n) = number {
-        return !s.modal_open() && s.rail_key(RailKey::Number(n), tx);
+    match action {
+        W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
+        W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),
+        W::Workspace => {
+            let digit = match chord(ev).map(|c| c.key) {
+                Some(shortcuts::Key::Char(c)) => c.to_digit(10),
+                _ => None,
+            };
+            match digit.and_then(|d| u8::try_from(d).ok()) {
+                Some(n) => !s.modal_open() && s.rail_key(RailKey::Number(n), tx),
+                None => false,
+            }
+        }
+        // Home changes something only while a view or a side list shows.
+        W::Home => unless_modal(s, |s| {
+            if s.view_shown() || s.side_kind().is_some() {
+                s.open_view(ViewKind::Home);
+            }
+        }),
+        W::More => unless_modal(s, State::open_more_menu),
+        W::MarkAllRead => s.mark_all_read_key(),
+        W::PreviousConversation => s.step_sidebar(NavDir::Up, false),
+        W::NextConversation => s.step_sidebar(NavDir::Down, false),
+        W::PreviousUnread => s.step_sidebar(NavDir::Up, true),
+        W::NextUnread => s.step_sidebar(NavDir::Down, true),
+        W::Back => unless_modal(s, |s| s.nav_step(false)),
+        W::Forward => unless_modal(s, |s| s.nav_step(true)),
+        W::NewMessages => !s.modal_open() && s.scroll_to_divider(tx),
+        W::SearchHere => s.focus_search(true, MenuOpen::Click, tx),
+        W::Search => s.focus_search(false, MenuOpen::Click, tx),
+        W::SearchMenu => s.focus_search(false, MenuOpen::Shortcut, tx),
+        W::NewMessage => unless_modal(s, |s| s.open_new_message(tx)),
+        W::Upload => s.upload_key_pressed(tx),
+        W::SetStatus => unless_modal(s, |s| s.open_status_modal(tx)),
+        W::Details => {
+            s.open_details(DetailsTab::About);
+            true
+        }
+        W::BrowseChannels => unless_modal(s, |s| s.open_browser(tx)),
+        W::Unreads => unless_modal(s, |s| s.open_view(ViewKind::Unreads)),
+        W::Threads => unless_modal(s, |s| s.open_view(ViewKind::Threads)),
+        W::Dms => unless_modal(s, |s| s.open_view(ViewKind::Dms)),
+        W::Activity => unless_modal(s, |s| s.open_view(ViewKind::Activity(ActivityFilter::All))),
+        W::Preferences => {
+            s.open_prefs();
+            true
+        }
+        W::ZoomIn => zoom(s, tx, Settings::zoom_in),
+        W::ZoomOut => zoom(s, tx, Settings::zoom_out),
+        W::ZoomReset => zoom(s, tx, Settings::zoom_reset),
+        // `hide_right_sidebar` ran first and had nothing to close.
+        W::HideRightPane => false,
+        // Not over a focused field: `on_key` does it.
+        W::ToggleSidebar => false,
     }
-    if ev.is_command('f') && !m.shift {
-        return s.focus_search(true, MenuOpen::Click, tx);
-    } else if ev.is_command('g') && !m.shift {
-        return s.focus_search(false, MenuOpen::Click, tx);
-    } else if ev.is_command('k') && !m.shift {
-        return s.focus_search(false, MenuOpen::Shortcut, tx);
-    } else if ev.is_command('n') && !m.shift {
-        if s.modal_open() {
-            return false;
-        }
-        s.open_new_message(tx);
-    } else if ev.is_command('o') && !m.shift {
-        return s.upload_key_pressed(tx);
-    } else if ev.is_command('y') && m.shift {
-        if s.modal_open() {
-            return false;
-        }
-        s.open_status_modal(tx);
-    } else if ev.is_command('i') && m.shift {
-        s.open_details(DetailsTab::About);
-    } else if ev.is_command('l') && m.shift {
-        if s.modal_open() {
-            return false;
-        }
-        s.open_browser(tx);
-    } else if ev.is_command('a') && m.shift {
-        return open_view_key(s, ViewKind::Unreads);
-    } else if ev.is_command('t') && m.shift {
-        return open_view_key(s, ViewKind::Threads);
-    } else if ev.is_command('k') && m.shift {
-        return open_view_key(s, ViewKind::Dms);
-    } else if ev.is_command('m') && m.shift {
-        return open_view_key(s, ViewKind::Activity(ActivityFilter::All));
-    } else if ev.is_command(',') && !m.shift {
-        s.open_prefs();
-    } else if ev.is_command('=') || ev.is_command('+') {
-        window::zoom(s, tx, Settings::zoom_in);
-    } else if ev.is_command('-') {
-        window::zoom(s, tx, Settings::zoom_out);
-    } else if ev.is_command('0') {
-        window::zoom(s, tx, Settings::zoom_reset);
-    } else {
-        return false;
-    }
-    true
 }
 
-/// Cmd+Shift+A, T, K and M: not under a modal.
-fn open_view_key(s: &mut State, kind: ViewKind) -> bool {
+/// Runs `act` unless a modal is open; true when it ran.
+fn unless_modal(s: &mut State, act: impl FnOnce(&mut State)) -> bool {
     if s.modal_open() {
         return false;
     }
-    s.open_view(kind);
+    act(s);
+    true
+}
+
+fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) -> bool {
+    window::zoom(s, tx, step);
     true
 }
 
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
 /// right sidebar") closes the thread pane.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let m = ev.mods;
     if s.esc_stops_recording(ev, tx) || s.view_key(ev, tx) || s.message_key(ev, tx) {
         return true;
     }
-    if ev.key == Key::Escape && m == Mods::NONE {
+    if box_action(ev) == Some(BoxAction::MarkRead) {
         return s.esc_closes_results() || s.mark_read_on_esc();
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
         return true;
     }
-    if ev.is_command('d') && primary(m) && m.shift {
+    if window_action(ev) == Some(WindowAction::ToggleSidebar) {
         s.sidebar.toggle();
         return true;
     }
@@ -245,6 +273,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::Mods;
 
     const WIN_CTRL: Mods = Mods {
         cmd: true,
@@ -298,5 +327,16 @@ mod tests {
             assert_eq!(key(text(d), Mods::NONE, false), None, "plain typing");
         }
         assert_eq!(key(text("2"), Mods::ALT, false), None);
+    }
+
+    #[test]
+    fn a_character_is_typed_text_or_a_command_with_a_modifier() {
+        let of = |key, mods| chord(&KeyEvent { key, mods }).map(|c| c.key);
+        let n = Some(shortcuts::Key::Char('n'));
+        assert_eq!(of(Key::Text("N".into()), Mods::NONE), n);
+        assert_eq!(of(Key::Command('n'), Mods::CMD), n);
+        assert_eq!(of(Key::Command('n'), Mods::NONE), None);
+        assert_eq!(of(Key::Text("n".into()), Mods::CMD), None, "AltGr");
+        assert_eq!(of(Key::Text("ni".into()), Mods::NONE), None);
     }
 }

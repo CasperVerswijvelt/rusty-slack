@@ -1,0 +1,367 @@
+use super::*;
+
+const PLATFORMS: [Platform; 2] = [Platform::Mac, Platform::Other];
+
+/// Modifiers as the toolkit reports them.
+#[derive(Clone, Copy)]
+struct M {
+    cmd: bool,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    logo: bool,
+}
+
+impl M {
+    fn all() -> impl Iterator<Item = M> {
+        (0..32u8).map(|b| M {
+            cmd: b & 1 != 0,
+            ctrl: b & 2 != 0,
+            alt: b & 4 != 0,
+            shift: b & 8 != 0,
+            logo: b & 16 != 0,
+        })
+    }
+
+    fn none(self) -> bool {
+        !(self.cmd || self.ctrl || self.alt || self.shift || self.logo)
+    }
+
+    fn primary(self, p: Platform) -> bool {
+        self.cmd
+            && !self.alt
+            && match p {
+                Platform::Mac => !self.ctrl,
+                Platform::Other => !self.logo,
+            }
+    }
+}
+
+fn keys() -> Vec<Key> {
+    let mut keys: Vec<Key> = "abcdefghijklmnopqrstuvwxyz0123456789=+-,.[]&*( /`\\#"
+        .chars()
+        .map(Key::Char)
+        .collect();
+    keys.extend([
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Enter,
+        Key::Esc,
+        Key::Tab,
+        Key::Delete,
+        Key::Backspace,
+        Key::PageUp,
+        Key::PageDown,
+        Key::F(6),
+    ]);
+    keys
+}
+
+/// The window's keys as the app matched them before the table.
+fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
+    use WindowAction::*;
+    let mac = p == Platform::Mac;
+    if key == Key::Tab && m.ctrl && !m.alt {
+        return Some(if m.shift {
+            PreviousWorkspace
+        } else {
+            NextWorkspace
+        });
+    }
+    let held = if mac {
+        m.ctrl && !m.alt && !m.shift
+    } else {
+        m.alt && !m.ctrl && !m.logo
+    };
+    if held && !m.cmd {
+        match key {
+            Key::Char('1') => return Some(Home),
+            Key::Char('0') => return Some(More),
+            _ => {}
+        }
+    }
+    if key == Key::Esc && m.shift && !m.cmd && !m.alt && !m.ctrl {
+        return Some(MarkAllRead);
+    }
+    if m.alt && !m.cmd && !m.ctrl && matches!(key, Key::Up | Key::Down) {
+        return Some(match (key == Key::Up, m.shift) {
+            (true, false) => PreviousConversation,
+            (false, false) => NextConversation,
+            (true, true) => PreviousUnread,
+            (false, true) => NextUnread,
+        });
+    }
+    if m.alt && matches!(key, Key::Left | Key::Right) {
+        let arrow = !mac && !m.cmd && !m.ctrl && !m.shift;
+        return arrow.then_some(if key == Key::Left { Back } else { Forward });
+    }
+    // Keys with a character only reach these with a modifier held.
+    let Key::Char(c) = key else {
+        return None;
+    };
+    if !m.primary(p) {
+        return None;
+    }
+    Some(match (c, m.shift) {
+        ('[', false) => Back,
+        (']', false) => Forward,
+        ('j', false) => NewMessages,
+        ('1'..='9', false) => Workspace,
+        ('f', false) => SearchHere,
+        ('g', false) => Search,
+        ('k', false) => SearchMenu,
+        ('n', false) => NewMessage,
+        ('o', false) => Upload,
+        ('y', true) => SetStatus,
+        ('i', true) => Details,
+        ('l', true) => BrowseChannels,
+        ('a', true) => Unreads,
+        ('t', true) => Threads,
+        ('k', true) => Dms,
+        ('m', true) => Activity,
+        (',', false) => Preferences,
+        ('=' | '+', _) => ZoomIn,
+        ('-', _) => ZoomOut,
+        ('0', _) => ZoomReset,
+        ('.', false) => HideRightPane,
+        ('d', true) => ToggleSidebar,
+        _ => return None,
+    })
+}
+
+fn old_message(m: M, key: Key) -> Option<MessageAction> {
+    use MessageAction::*;
+    if !m.none() {
+        return None;
+    }
+    Some(match key {
+        Key::Up => Previous,
+        Key::Down => Next,
+        Key::Esc => Leave,
+        Key::Delete | Key::Backspace => MessageAction::Delete,
+        Key::Char('e') => Edit,
+        Key::Char('r') => React,
+        Key::Char('a') => Save,
+        Key::Char('p') => Pin,
+        Key::Char('f') => MessageAction::Forward,
+        Key::Char('u') => MarkUnread,
+        Key::Char('m') => Remind,
+        Key::Char('t') => OpenThread,
+        _ => return None,
+    })
+}
+
+fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
+    use BoxAction::{EditLast, FocusNewest, MarkRead, Send};
+    use FormatKey::*;
+    if key == Key::Esc {
+        return m.none().then_some(MarkRead);
+    }
+    if key == Key::Up {
+        let shift_only = m.shift && !m.cmd && !m.ctrl && !m.alt && !m.logo;
+        if shift_only {
+            return Some(FocusNewest);
+        }
+        return (m.none() || (m.primary(p) && !m.shift)).then_some(EditLast);
+    }
+    if key == Key::Enter {
+        return (m.primary(p) && !m.shift).then_some(Send);
+    }
+    let Key::Char(c) = key else {
+        return None;
+    };
+    if !m.cmd || !m.shift {
+        return None;
+    }
+    let format = match (m.alt, c) {
+        (true, 'c') => CodeBlock,
+        (false, 'x') => Strike,
+        (false, 'c') => Code,
+        (false, '7' | '&') => Ordered,
+        (false, '8' | '*') => Bullet,
+        (false, '9' | '(') => Quote,
+        (false, 'f') => Markdown,
+        (false, 'u') => Link,
+        _ => return None,
+    };
+    Some(BoxAction::Format(format))
+}
+
+/// The table accepts exactly the chords the app accepted before it, on both platforms.
+#[test]
+fn accepts_the_same_chords_as_before() {
+    for p in PLATFORMS {
+        for m in M::all() {
+            for key in keys() {
+                // A character with no modifier but Shift never matched a window key.
+                let chord = Chord::pressed(m.cmd, m.ctrl, m.alt, m.shift, m.logo, key);
+                let at = || format!("{p:?} {chord:?}");
+                assert_eq!(
+                    find(p, Scope::Window, chord),
+                    old_window(p, m, key).map(Action::Window),
+                    "{}",
+                    at()
+                );
+                assert_eq!(
+                    find(p, Scope::Message, chord),
+                    old_message(m, key).map(Action::Message),
+                    "{}",
+                    at()
+                );
+                assert_eq!(
+                    find(p, Scope::MessageBox, chord),
+                    old_box(p, m, key).map(Action::Box),
+                    "{}",
+                    at()
+                );
+            }
+        }
+    }
+}
+
+fn overlaps(a: Chord, b: Chord) -> bool {
+    let held = |a: Held, b: Held| a == Held::Any || b == Held::Any || a == b;
+    let key = match (a.key, b.key) {
+        (Key::Digit(a, b), Key::Digit(c, d)) => a <= d && c <= b,
+        (Key::Digit(a, b), Key::Char(c)) | (Key::Char(c), Key::Digit(a, b)) => c
+            .to_digit(10)
+            .is_some_and(|c| (u32::from(a)..=u32::from(b)).contains(&c)),
+        (a, b) => a == b,
+    };
+    key && held(a.primary, b.primary)
+        && held(a.ctrl, b.ctrl)
+        && held(a.alt, b.alt)
+        && held(a.shift, b.shift)
+        && held(a.logo, b.logo)
+}
+
+#[test]
+fn no_chord_twice_in_a_scope() {
+    for p in PLATFORMS {
+        // A click is told apart by what is clicked.
+        let all: Vec<(Scope, Action, Chord)> = BINDINGS
+            .iter()
+            .flat_map(|b| b.chords(p).iter().map(|c| (b.scope, b.action, *c)))
+            .filter(|(_, _, c)| c.key != Key::Click)
+            .collect();
+        for (i, (scope, action, chord)) in all.iter().enumerate() {
+            for (other_scope, other, c) in &all[i + 1..] {
+                assert!(
+                    scope != other_scope || !overlaps(*chord, *c),
+                    "{p:?}: {action:?} and {other:?} share {c:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_binding_has_a_label_and_a_chord_on_both_platforms() {
+    for b in BINDINGS {
+        assert!(!b.label.is_empty(), "{:?}", b.action);
+        assert!(!b.group.title().is_empty());
+        for p in PLATFORMS {
+            assert!(!b.chords(p).is_empty(), "{:?} on {p:?}", b.action);
+        }
+        assert_eq!(
+            b.by == By::Toolkit,
+            matches!(b.action, Action::Toolkit(_)),
+            "{:?}",
+            b.action
+        );
+    }
+}
+
+#[test]
+fn names_follow_the_platform() {
+    let on = |p, a| label(p, a);
+    let new = Action::Window(WindowAction::NewMessage);
+    let details = Action::Window(WindowAction::Details);
+    let block = Action::Box(BoxAction::Format(FormatKey::CodeBlock));
+    let ordered = Action::Box(BoxAction::Format(FormatKey::Ordered));
+    assert_eq!(on(Platform::Other, new), "Ctrl+N");
+    assert_eq!(on(Platform::Mac, new), "\u{2318}N");
+    assert_eq!(keycaps(Platform::Other, details), ["Ctrl", "Shift", "I"]);
+    assert_eq!(
+        keycaps(Platform::Mac, details),
+        ["\u{21e7}", "\u{2318}", "I"]
+    );
+    assert_eq!(on(Platform::Other, block), "Ctrl+Alt+Shift+C");
+    assert_eq!(on(Platform::Mac, block), "\u{2325}\u{21e7}\u{2318}C");
+    assert_eq!(on(Platform::Other, ordered), "Ctrl+Shift+7");
+    assert_eq!(
+        on(Platform::Other, Action::Box(BoxAction::Send)),
+        "Ctrl+Enter"
+    );
+    assert_eq!(
+        on(Platform::Mac, Action::Window(WindowAction::NextWorkspace)),
+        "\u{2303}\u{21e5}"
+    );
+    assert_eq!(
+        on(Platform::Other, Action::Window(WindowAction::NextWorkspace)),
+        "Ctrl+Tab"
+    );
+    assert_eq!(
+        on(Platform::Other, Action::Window(WindowAction::Workspace)),
+        "Ctrl+1 to 9"
+    );
+    assert_eq!(send_keycaps(Platform::Mac, EnterKey::Sends), ["\u{21b5}"]);
+    assert_eq!(
+        send_keycaps(Platform::Other, EnterKey::NewLine),
+        ["Ctrl", "Enter"]
+    );
+}
+
+fn row(p: Platform, enter: EnterKey, label: &str) -> Vec<String> {
+    sections(p, enter, "")
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .find(|r| r.label == label)
+        .unwrap_or_else(|| panic!("no row {label}"))
+        .keys
+}
+
+#[test]
+fn the_enter_rows_follow_the_setting() {
+    let p = Platform::Other;
+    assert_eq!(
+        row(p, EnterKey::Sends, "Send message"),
+        ["Enter", "Ctrl+Enter"]
+    );
+    assert_eq!(row(p, EnterKey::Sends, "New line"), ["Shift+Enter"]);
+    assert_eq!(row(p, EnterKey::NewLine, "Send message"), ["Ctrl+Enter"]);
+    assert_eq!(
+        row(p, EnterKey::NewLine, "New line"),
+        ["Enter", "Shift+Enter"]
+    );
+}
+
+#[test]
+fn every_binding_is_listed_once() {
+    for p in PLATFORMS {
+        let rows: usize = sections(p, EnterKey::Sends, "")
+            .iter()
+            .map(|s| s.rows.len())
+            .sum();
+        // The two Return bindings share the send row with Cmd+Return.
+        assert_eq!(rows, BINDINGS.len() - 1);
+    }
+}
+
+#[test]
+fn a_query_matches_label_or_key_name_in_any_case() {
+    let found = |p, q: &str| -> Vec<String> {
+        sections(p, EnterKey::Sends, q)
+            .into_iter()
+            .flat_map(|s| s.rows)
+            .map(|r| r.label)
+            .collect()
+    };
+    assert_eq!(found(Platform::Other, "STRIKE"), ["Strikethrough"]);
+    assert_eq!(found(Platform::Other, "ctrl+shift+x"), ["Strikethrough"]);
+    assert_eq!(found(Platform::Mac, "\u{21e7}\u{2318}x"), ["Strikethrough"]);
+    assert!(found(Platform::Other, "no such thing").is_empty());
+    assert!(sections(Platform::Other, EnterKey::Sends, "no such thing").is_empty());
+}

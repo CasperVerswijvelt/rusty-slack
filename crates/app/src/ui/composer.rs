@@ -24,6 +24,7 @@ use rune::{
     auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
 };
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
+use slack_core::shortcuts::BoxAction;
 use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
@@ -155,20 +156,19 @@ fn build(
                 if s.ac_key(&ac_key, ev, tx) {
                     return true;
                 }
-                if ev.key == Key::Escape && ev.mods == Mods::NONE {
-                    s.mark_read_on_esc();
-                    return true;
-                }
-                if s.formatting_key(&Field::Composer(key.clone()), ev, tx) {
-                    return true;
-                }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
-                match (ev.key == Key::Up, ev.mods) {
-                    (true, Mods::SHIFT) => empty && s.focus_newest_message(pane, tx),
-                    (true, m) if m == Mods::NONE || (super::keys::primary(m) && !m.shift) => {
-                        empty && s.edit_last_own(pane, tx)
+                match super::keys::box_action(ev) {
+                    Some(BoxAction::MarkRead) => {
+                        s.mark_read_on_esc();
+                        true
                     }
-                    _ => false,
+                    Some(BoxAction::Format(_)) => {
+                        s.formatting_key(&Field::Composer(key.clone()), ev, tx)
+                    }
+                    Some(BoxAction::FocusNewest) => empty && s.focus_newest_message(pane, tx),
+                    Some(BoxAction::EditLast) => empty && s.edit_last_own(pane, tx),
+                    // `enter_key::field` sends.
+                    Some(BoxAction::Send) | None => false,
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
