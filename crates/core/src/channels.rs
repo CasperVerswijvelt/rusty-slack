@@ -3,6 +3,7 @@
 
 use crate::display::{NameForm, second_name};
 use crate::media::MediaKey;
+use crate::profile::edit::text;
 use crate::status::StatusChip;
 use slack_api::{ChannelInfo, Presence};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
@@ -231,7 +232,7 @@ pub(crate) fn person_row(
         id: u.id.clone(),
         name: name.to_string(),
         second_name: second_name(u, name).to_string(),
-        title: u.title.clone().unwrap_or_default(),
+        title: u.title.as_deref().map(text).unwrap_or_default(),
         avatar: u.avatar_url.clone().map(MediaKey),
         presence,
         status,
@@ -392,6 +393,16 @@ impl Channels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_person_row_unescapes_the_title() {
+        let user = UserRecord {
+            title: Some("Sales &amp; Support".into()),
+            ..Default::default()
+        };
+        let row = person_row(&user, None, NameForm::default(), None);
+        assert_eq!(row.title, "Sales & Support");
+    }
 
     #[test]
     fn normalize_channel_name_cases() {

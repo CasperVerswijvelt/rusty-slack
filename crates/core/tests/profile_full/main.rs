@@ -350,6 +350,21 @@ async fn double_save_sends_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn save_after_close_is_answered_as_failed() {
+    let r = start().await;
+    let mine = r.loaded(ME).await;
+    let mut form = mine.edit_form().unwrap();
+    set(&mut form, FieldId::Title, "Captain");
+    r.send(Command::CloseFullProfile);
+    r.save(&form);
+    let v = r.until(|v| v.profile_saved.is_some()).await;
+    let answer = v.profile_saved.clone().unwrap();
+    assert!(answer.seq > mine.save_seq);
+    assert!(answer.failed.is_some());
+    assert!(r.sets().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn custom_field_change_on_a_real_account_is_never_sent() {
     let r = start().await;
     let mine = r.loaded(ME).await;

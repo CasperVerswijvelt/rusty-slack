@@ -69,7 +69,7 @@ pub(crate) fn build(
     }
     view.deactivated = u.deleted;
     view.display_name = u.display_name.clone();
-    view.title = u.title.clone().filter(|t| !t.is_empty());
+    view.title = u.title.as_deref().map(edit::text).filter(|t| !t.is_empty());
     view.avatar = u
         .image_192
         .clone()

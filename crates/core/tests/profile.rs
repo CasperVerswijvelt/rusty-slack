@@ -166,6 +166,7 @@ impl SlackSource for Fake {
             }
             // A status without an end, and one that ended.
             "U4" => {
+                u.title = Some("Sales &amp; Support".into());
                 u.tz = Some("Europe/Brussels".into());
                 (u.status_text, u.status_emoji, u.status_expiration) =
                     (Some("Focus".into()), Some(":bus:".into()), Some(0));
@@ -337,6 +338,13 @@ async fn profile_local_time_uses_user_zone() {
         labels("Pacific/Auckland", at + 7200).contains(&label),
         "{label}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn profile_title_is_unescaped() {
+    let r = start().await;
+    let p = r.profile("U4").await;
+    assert_eq!(p.title.as_deref(), Some("Sales & Support"));
 }
 
 #[tokio::test(start_paused = true)]

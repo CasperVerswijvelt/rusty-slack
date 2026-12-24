@@ -6,7 +6,7 @@
 
 use super::Command;
 use super::serve::Ctx;
-use crate::profile::edit::{NOT_TAKEN, SaveState, UNSURE, save_error};
+use crate::profile::edit::{NOT_SAVED, NOT_TAKEN, SaveState, UNSURE, save_error};
 use crate::profile::full::{Known, Open, ids};
 use crate::source::SlackSource;
 use slack_api::{Error, FieldKind, FullProfile, ProfileChange};
@@ -227,10 +227,16 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, mut form: crate::ProfileEdi
         let mut m = ctx.model.lock().unwrap();
         let mine = m.self_id.as_deref() == Some(form.user_id.as_str());
         let state = &mut m.full_profile;
-        if !mine || !state.is_open(&form.user_id) || state.save == SaveState::Saving {
+        if !mine || state.save == SaveState::Saving {
             return;
         }
         state.save_seq += 1;
+        // Closed just before: the form still waits for an answer.
+        if !state.is_open(&form.user_id) {
+            state.answer_save(SaveState::Failed(NOT_SAVED.into()));
+            drop(m);
+            return ctx.publish();
+        }
         let change = form.diff();
         let (next, send) = match form.check().into_iter().next() {
             Some((_, words)) => (SaveState::Failed(words), None),
