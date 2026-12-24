@@ -13,6 +13,17 @@ const RECENT_APPS: &str = "recent_apps";
 /// Id prefix of a section being created, until Slack gives its id. Slack's ids start with `L`.
 pub(crate) const PENDING: &str = "pending:";
 
+/// A conversation's move Slack has not answered yet, in the order they were made.
+#[derive(Debug)]
+pub(crate) struct Flight {
+    pub seq: u64,
+    pub channel: String,
+    /// The sections that listed it: where it goes when Slack refuses.
+    pub before: Vec<String>,
+    /// Where the move lists it.
+    pub after: Vec<String>,
+}
+
 /// Slack's own section for what is in no other, `None` when the list lacks it: the sidebar then
 /// adds one. `bot` is a direct message with a bot or app.
 pub(super) fn home(list: &[SectionRecord], c: &ConversationRecord, bot: bool) -> Option<String> {

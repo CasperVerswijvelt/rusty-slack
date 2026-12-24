@@ -27,51 +27,128 @@ async fn several_move_in_one_write_and_a_failure_puts_all_back() {
     let gate = Arc::new(Semaphore::new(0));
     f.gate = Some(gate.clone());
     let r = start(f, gw).await;
-    let all = ["C1", "C2", "C3"];
+    let all = ["C2", "C3"];
     // Twice the same one and an unknown one change nothing.
-    r.send(move_to(&["C1", "C2", "C3", "C1", "CGONE"], "LLA"));
-    r.until(|v| places(v, &all) == ["LLA", "LLA", "LLA"]).await;
+    r.send(move_to(&["C2", "C3", "C2", "CGONE"], "LLA"));
+    r.until(|v| places(v, &all) == ["LLA", "LLA"]).await;
     gate.add_permits(1);
     let v = r.until(|v| v.toast.is_some()).await;
-    assert_eq!(places(&v, &all), ["LST", "LPR", "LCH"]);
+    assert_eq!(places(&v, &all), ["LPR", "LCH"]);
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't move 3 conversations. Try again."
+        "Couldn't move 2 conversations. Try again."
     );
     assert_eq!(
         r.calls(),
         [Call::Move {
             insert: pairs(&[("LLA", &all)]),
-            remove: pairs(&[
-                ("LST", &["C1"]),
-                ("LPR", &["C2"]),
-                ("LTM", &["C2"]),
-                ("LCH", &["C3"]),
-            ]),
+            remove: pairs(&[("LPR", &["C2"]), ("LTM", &["C2"]), ("LCH", &["C3"]),]),
         }]
     );
 }
 
+fn unstar(c: &str) -> Call {
+    Call::Star(c.into(), false)
+}
+
+/// Slack is not known to take a star off with `bulkUpdate`.
 #[tokio::test(start_paused = true)]
-async fn a_failed_move_leaves_what_moved_on_meanwhile() {
+async fn leaving_starred_takes_the_star_off_first() {
+    let (f, gw) = fake();
+    let r = start(f, gw).await;
+    r.send(move_home(&["D1"]));
+    r.settle().await;
+    assert_eq!(places(&r.core.view(), &["D1"]), ["LDM"]);
+    assert_eq!(r.calls(), [unstar("D1")], "home needs no more");
+    r.send(move_to(&["C1"], "LPR"));
+    r.settle().await;
+    assert_eq!(places(&r.core.view(), &["C1"]), ["LPR"]);
+    let into = Call::Move {
+        insert: pairs(&[("LPR", &["C1"])]),
+        remove: pairs(&[("LCH", &["C1"])]),
+    };
+    assert_eq!(r.calls(), [unstar("D1"), unstar("C1"), into]);
+    assert_eq!(r.core.view().toast, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_unstar_puts_that_one_back_and_moves_the_rest() {
+    let (mut f, gw) = fake();
+    f.fail_star = Some("C1".into());
+    let r = start(f, gw).await;
+    r.send(move_to(&["C1", "C3"], "LPR"));
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(places(&v, &["C1", "C3"]), ["LST", "LPR"]);
+    let toast = v.toast.clone().unwrap();
+    assert_eq!(toast.text, "Couldn't move #general. Try again.");
+    r.settle().await;
+    assert_eq!(r.core.view().toast.as_ref().unwrap().seq, toast.seq);
+}
+
+/// The star came off, then the section refused it: the star goes back on.
+#[tokio::test(start_paused = true)]
+async fn a_refused_move_out_of_starred_gives_the_star_back() {
     let (mut f, gw) = fake();
     let fail = f.fail.clone();
     let gate = Arc::new(Semaphore::new(0));
     f.gate = Some(gate.clone());
     let r = start(f, gw).await;
-    r.send(move_to(&["C1", "C3"], "LPR"));
-    r.send(move_home(&["C1"]));
+    r.send(move_to(&["C1"], "LPR"));
     r.settle().await;
-    assert_eq!(places(&r.core.view(), &["C1", "C3"]), ["LCH", "LPR"]);
+    gate.add_permits(1);
+    r.settle().await;
+    // The move waits: it fails, what follows does not.
+    fail.store(true, Ordering::SeqCst);
+    gate.add_permits(1);
+    r.settle().await;
+    fail.store(false, Ordering::SeqCst);
+    gate.add_permits(1);
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(places(&v, &["C1"]), ["LST"]);
+    assert_eq!(r.calls().last(), Some(&Call::Star("C1".into(), true)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_failed_moves_of_one_go_back_to_where_it_was_first() {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    f.fail.store(true, Ordering::SeqCst);
+    let gate = Arc::new(Semaphore::new(0));
+    f.gate = Some(gate.clone());
+    let r = start(f, gw).await;
+    r.send(move_to(&["C3"], "LPR"));
+    r.settle().await;
+    r.send(move_to(&["C3"], "LLA"));
+    r.settle().await;
+    gate.add_permits(1);
+    r.settle().await;
+    assert_eq!(places(&r.core.view(), &["C3"]), ["LLA"], "moved on");
+    gate.add_permits(1);
+    r.settle().await;
+    assert_eq!(places(&r.core.view(), &["C3"]), ["LCH"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_move_leaves_what_moved_on_meanwhile() {
+    let (mut f, gw) = fake();
+    two_listings(&mut f);
+    let fail = f.fail.clone();
+    let gate = Arc::new(Semaphore::new(0));
+    f.gate = Some(gate.clone());
+    let r = start(f, gw).await;
+    r.send(move_to(&["C2", "C3"], "LLA"));
+    r.send(move_home(&["C2"]));
+    r.settle().await;
+    assert_eq!(places(&r.core.view(), &["C2", "C3"]), ["LCH", "LLA"]);
     // The first write fails, the second does not.
     fail.store(true, Ordering::SeqCst);
     gate.add_permits(1);
     let v = r.until(|v| v.toast.is_some()).await;
-    assert_eq!(places(&v, &["C1", "C3"]), ["LCH", "LCH"]);
+    assert_eq!(places(&v, &["C2", "C3"]), ["LCH", "LCH"]);
     fail.store(false, Ordering::SeqCst);
     gate.add_permits(1);
     r.settle().await;
-    assert_eq!(places(&r.core.view(), &["C1", "C3"]), ["LCH", "LCH"]);
+    assert_eq!(places(&r.core.view(), &["C2", "C3"]), ["LCH", "LCH"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -106,15 +183,16 @@ async fn home_is_found_per_conversation() {
     // Slack's list has no Apps section: that one is only taken out of the others.
     let home = ["LCH", "LDM", "LCH", "recent_apps"];
     assert_eq!(places(&r.core.view(), &all), home);
-    let sent = Call::Move {
-        insert: pairs(&[("LCH", &["C1", "C2"]), ("LDM", &["D1"])]),
-        remove: pairs(&[("LST", &["C1", "D1"]), ("LPR", &["C2", "D9"])]),
+    let moved = Call::Move {
+        insert: pairs(&[("LCH", &["C2"])]),
+        remove: pairs(&[("LPR", &["C2", "D9"])]),
     };
-    assert_eq!(r.calls(), std::slice::from_ref(&sent));
+    let sent = [unstar("C1"), unstar("D1"), moved];
+    assert_eq!(r.calls(), sent);
     // Home already: nothing to send.
     r.send(move_home(&all));
     r.settle().await;
-    assert_eq!(r.calls(), [sent]);
+    assert_eq!(r.calls(), sent);
 }
 
 #[tokio::test(start_paused = true)]
@@ -159,7 +237,7 @@ async fn a_new_section_takes_only_the_conversations_still_in_it() {
     r.until(|v| titles(v).contains(&"Later")).await;
     r.send(move_to(&["C3"], "LPR"));
     r.settle().await;
-    gate.add_permits(3);
+    gate.add_permits(4);
     r.settle().await;
     let v = r.core.view();
     assert_eq!(places(&v, &["C1", "C2", "C3"]), ["LNEW", "LNEW", "LPR"]);
@@ -167,7 +245,7 @@ async fn a_new_section_takes_only_the_conversations_still_in_it() {
         r.calls().last(),
         Some(&Call::Move {
             insert: pairs(&[("LNEW", &["C1", "C2"])]),
-            remove: pairs(&[("LST", &["C1"]), ("LPR", &["C2"])]),
+            remove: pairs(&[("LCH", &["C1"]), ("LPR", &["C2"])]),
         })
     );
 }

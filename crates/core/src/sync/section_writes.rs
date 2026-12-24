@@ -3,8 +3,8 @@
 //! since, and toasts.
 
 use super::section_list::{
-    CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, put_back,
-    remove_section, restore, settle_pending, shown_in, take_section,
+    CHANNELS, CUSTOM, Flight, PENDING, STARS, builtin, custom, home, insert_section, listing,
+    put_back, remove_section, restore, settle_pending, shown_in, take_section,
 };
 use super::sections::persist;
 use super::{Command, Ctx, section_layout, sidebar_filter};
@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_PENDING: AtomicU64 = AtomicU64::new(1);
+static NEXT_MOVE: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
@@ -42,11 +43,9 @@ fn failed<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     e: slack_api::Error,
     text: &str,
-    revert: impl FnOnce(&mut Vec<SectionRecord>),
+    revert: impl FnOnce(&mut Model),
 ) {
-    if let Some(list) = ctx.model.lock().unwrap().layout.sections.as_mut() {
-        revert(list);
-    }
+    revert(&mut ctx.model.lock().unwrap());
     persist(ctx);
     ctx.write_failed(e, Some(text));
 }
@@ -59,27 +58,32 @@ enum To {
 
 /// A conversation moved in the model, on its way to Slack.
 struct Moved {
+    /// Its [`Flight`].
+    seq: u64,
     channel: String,
     /// "#name" for a channel, the names for a DM.
     label: String,
     /// The section it went to; `None` is a built-in one Slack's list lacks.
     to: Option<String>,
-    /// The section it showed in.
-    from: Option<String>,
-    /// The sections that listed it.
+    /// The built-in section it is in while no other lists it.
+    home: Option<String>,
+    /// The sections that listed it, but Starred when it leaves that.
     before: Vec<String>,
+    /// It leaves Starred: `stars.remove` does that, `bulkUpdate` is not known to.
+    unstar: bool,
 }
 
 impl Moved {
-    /// Where a move that nothing changed since lists it.
-    fn after(&self) -> Vec<String> {
-        self.to.iter().cloned().collect()
+    /// Whether `bulkUpdate` has work: out of Starred to its built-in section needs no more
+    /// than the star taken off.
+    fn bulk(&self) -> bool {
+        !self.unstar || !self.before.is_empty() || self.to != self.home
     }
 
     /// The sections Slack takes it out of: every one that listed it, else the built-in one.
     fn sources(&self) -> Vec<&String> {
         if self.before.is_empty() {
-            return self.from.iter().collect();
+            return self.home.iter().collect();
         }
         let known = |s: &&String| Some(*s) != self.to.as_ref() && !s.starts_with(PENDING);
         self.before.iter().filter(known).collect()
@@ -94,11 +98,28 @@ fn labels(moved: &[Moved]) -> String {
     }
 }
 
-/// Puts back those of `moved` still where the refused move left them.
-fn undo(list: &mut [SectionRecord], moved: &[Moved]) {
-    for m in moved {
-        if listing(list, &m.channel) == m.after() {
-            restore(list, &m.channel, &m.before);
+/// Forgets the flights of `moved`: Slack took them.
+fn landed(m: &mut Model, moved: &[Moved]) {
+    m.flights.retain(|f| !moved.iter().any(|x| x.seq == f.seq));
+}
+
+/// Puts back those of `moved` still where the refused move left them. One that moved on since
+/// goes back past the refused place, should that move fail too.
+fn undo(m: &mut Model, moved: &[Moved]) {
+    for x in moved {
+        let Some(at) = m.flights.iter().position(|f| f.seq == x.seq) else {
+            continue;
+        };
+        let f = m.flights.remove(at);
+        let mut later = m.flights[at..].iter_mut();
+        if let Some(next) = later.find(|n| n.channel == f.channel) {
+            if next.before == f.after {
+                next.before = f.before;
+            }
+        } else if let Some(list) = m.layout.sections.as_mut()
+            && listing(list, &f.channel) == f.after
+        {
+            restore(list, &f.channel, &f.before);
         }
     }
 }
@@ -123,27 +144,42 @@ fn place_all(m: &mut Model, channels: &[String], to: &To) -> Vec<Moved> {
     {
         return Vec::new();
     }
+    let stars = builtin(list, STARS).map(str::to_owned);
     let mut moved = Vec::new();
     for (c, label, bot) in convs {
+        let home = home(list, &c, bot);
         let to = match to {
             To::Section(id) => Some(id.clone()),
-            To::Home => home(list, &c, bot),
+            To::Home => home.clone(),
         };
         let from = shown_in(list, &c, bot);
-        let before = listing(list, &c.id);
+        let mut before = listing(list, &c.id);
         // Shown there already and listed nowhere else: nothing to do.
         if from == to && before.iter().all(|s| Some(s) == to.as_ref()) {
             continue;
         }
-        let item = Moved {
+        let seq = NEXT_MOVE.fetch_add(1, Ordering::Relaxed);
+        let after: Vec<String> = to.iter().cloned().collect();
+        restore(list, &c.id, &after);
+        m.flights.push(Flight {
+            seq,
+            channel: c.id.clone(),
+            before: before.clone(),
+            after,
+        });
+        let unstar = to != stars && stars.as_ref().is_some_and(|s| before.contains(s));
+        if unstar {
+            before.retain(|s| Some(s) != stars.as_ref());
+        }
+        moved.push(Moved {
+            seq,
             channel: c.id,
             label,
             to,
-            from,
+            home,
             before,
-        };
-        restore(list, &item.channel, &item.after());
-        moved.push(item);
+            unstar,
+        });
     }
     moved
 }
@@ -164,7 +200,7 @@ fn move_with<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channels: &[String], t
     let write = ctx.rereads.stars.write();
     tokio::spawn(async move {
         let _write = write;
-        send_moves(&ctx, &moved).await;
+        send_moves(&ctx, moved).await;
     });
 }
 
@@ -199,28 +235,102 @@ fn set_starred<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channels: &[String],
     let write = ctx.rereads.stars.write();
     tokio::spawn(async move {
         let _write = write;
-        let mut refused = Vec::new();
         let mut error = None;
-        for m in moved {
-            // Signed out: the rest would fail the same way.
-            if !matches!(error, Some(slack_api::Error::InvalidAuth)) {
-                match ctx.source.set_star(&m.channel, starred).await {
-                    Ok(()) => continue,
-                    Err(e) => error = Some(e),
-                }
-            }
-            refused.push(m);
-        }
+        let (done, refused) = send_stars(&ctx, moved, starred, &mut error).await;
+        landed(&mut ctx.model.lock().unwrap(), &done);
         if let Some(e) = error {
             let verb = if starred { "star" } else { "unstar" };
             let text = format!("Couldn't {verb} {}. Try again.", labels(&refused));
-            failed(&ctx, e, &text, |list| undo(list, &refused));
+            failed(&ctx, e, &text, |m| undo(m, &refused));
         }
     });
 }
 
-/// Sends moves made in the model as one `bulkUpdate`; rolls them back and toasts on failure.
-async fn send_moves<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, moved: &[Moved]) {
+fn signed_out(e: &Option<slack_api::Error>) -> bool {
+    matches!(e, Some(slack_api::Error::InvalidAuth))
+}
+
+/// Stars or unstars each; returns those Slack took and those it refused, with its last `error`.
+async fn send_stars<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    moved: Vec<Moved>,
+    starred: bool,
+    error: &mut Option<slack_api::Error>,
+) -> (Vec<Moved>, Vec<Moved>) {
+    let (mut done, mut refused) = (Vec::new(), Vec::new());
+    for m in moved {
+        // Signed out: the rest would fail the same way.
+        if !signed_out(error) {
+            match ctx.source.set_star(&m.channel, starred).await {
+                Ok(()) => {
+                    done.push(m);
+                    continue;
+                }
+                Err(e) => *error = Some(e),
+            }
+        }
+        refused.push(m);
+    }
+    (done, refused)
+}
+
+/// Sends moves made in the model: the stars that come off, one call each, then one `bulkUpdate`
+/// for what goes into or out of another section. What Slack refuses goes back, in one toast.
+async fn send_moves<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, moved: Vec<Moved>) {
+    let mut error = None;
+    let (leaving, mut going): (Vec<_>, Vec<_>) = moved.into_iter().partition(|m| m.unstar);
+    let (unstarred, mut refused) = send_stars(ctx, leaving, false, &mut error).await;
+    going.extend(unstarred);
+    // In the order they were moved.
+    going.sort_by_key(|m| m.seq);
+    let (bulk, done): (Vec<_>, Vec<_>) = going.into_iter().partition(Moved::bulk);
+    landed(&mut ctx.model.lock().unwrap(), &done);
+    let sent = if signed_out(&error) {
+        false
+    } else {
+        match send_bulk(ctx, &bulk).await {
+            Ok(()) => true,
+            Err(e) => {
+                error = Some(e);
+                false
+            }
+        }
+    };
+    if sent {
+        landed(&mut ctx.model.lock().unwrap(), &bulk);
+    } else {
+        for m in bulk.iter().filter(|m| m.unstar) {
+            star_again(ctx, m, signed_out(&error)).await;
+        }
+        refused.extend(bulk);
+    }
+    if let Some(e) = error {
+        let text = format!("Couldn't move {}. Try again.", labels(&refused));
+        failed(ctx, e, &text, |m| undo(m, &refused));
+    }
+}
+
+/// `x` lost its star, then its move was refused: the star goes back on. One that moved on since
+/// stays without, and one that cannot get it back is not shown as starred.
+async fn star_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, x: &Moved, signed_out: bool) {
+    let moved_on = {
+        let m = ctx.model.lock().unwrap();
+        let mut later = m.flights.iter().filter(|f| f.channel == x.channel);
+        later.any(|f| f.seq > x.seq)
+    };
+    if !moved_on && !signed_out && ctx.source.set_star(&x.channel, true).await.is_ok() {
+        return;
+    }
+    let mut m = ctx.model.lock().unwrap();
+    if let Some(f) = m.flights.iter_mut().find(|f| f.seq == x.seq) {
+        f.before = x.before.clone();
+    }
+}
+
+async fn send_bulk<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    moved: &[Moved],
+) -> slack_api::Result<()> {
     let mut insert: Vec<(String, Vec<String>)> = Vec::new();
     let mut remove = insert.clone();
     let add = |side: &mut Vec<(String, Vec<String>)>, section: &String, channel: &String| match side
@@ -239,12 +349,9 @@ async fn send_moves<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, moved: &[Moved]
         }
     }
     if insert.is_empty() && remove.is_empty() {
-        return;
+        return Ok(());
     }
-    if let Err(e) = ctx.source.move_channels(&insert, &remove).await {
-        let text = format!("Couldn't move {}. Try again.", labels(moved));
-        failed(ctx, e, &text, |list| undo(list, moved));
-    }
+    ctx.source.move_channels(&insert, &remove).await
 }
 
 /// A bare emoji name, as Slack keeps it.
@@ -293,9 +400,11 @@ fn create<S: SlackSource + 'static>(
             Err(e) => {
                 let text = "Couldn't create the section. Try again.";
                 section_layout::forget(&ctx, &pending);
-                return failed(&ctx, e, text, |list| {
-                    undo(list, &moved);
-                    remove_section(list, &pending);
+                return failed(&ctx, e, text, |m| {
+                    undo(m, &moved);
+                    if let Some(list) = m.layout.sections.as_mut() {
+                        remove_section(list, &pending);
+                    }
                 });
             }
         };
@@ -304,7 +413,15 @@ fn create<S: SlackSource + 'static>(
             if let Some(list) = m.layout.sections.as_mut() {
                 settle_pending(list, &pending, &id);
                 // What moved on meanwhile is not taken back.
-                moved.retain(|c| listing(list, &c.channel) == [id.clone()]);
+                let here = |c: &Moved| listing(list, &c.channel) == [id.clone()];
+                let (stay, gone): (Vec<_>, Vec<_>) = moved.into_iter().partition(here);
+                moved = stay;
+                undo(&mut m, &gone);
+            }
+            for f in &mut m.flights {
+                let ids = f.before.iter_mut().chain(&mut f.after);
+                ids.filter(|s| **s == pending)
+                    .for_each(|s| s.clone_from(&id));
             }
             section_layout::follow(&mut m, &pending, &id);
             sidebar_filter::follow(&mut m, &pending, &id)
@@ -318,7 +435,7 @@ fn create<S: SlackSource + 'static>(
         for c in &mut moved {
             c.to = Some(id.clone());
         }
-        send_moves(&ctx, &moved).await;
+        send_moves(&ctx, moved).await;
     });
 }
 
@@ -345,8 +462,9 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
         let Err(e) = ctx.source.rename_section(&id, &new.0, &new.1).await else {
             return;
         };
-        failed(&ctx, e, "Couldn't rename the section. Try again.", |list| {
-            let mut ours = list.iter_mut().filter(|s| s.id == id);
+        failed(&ctx, e, "Couldn't rename the section. Try again.", |m| {
+            let list = m.layout.sections.iter_mut().flatten();
+            let mut ours = list.filter(|s| s.id == id);
             if let Some(s) = ours.find(|s| s.name == new.0 && s.emoji == new.1) {
                 (s.name, s.emoji) = old;
             }
@@ -371,8 +489,10 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         let Err(e) = ctx.source.delete_section(&id).await else {
             return section_layout::forget(&ctx, &id);
         };
-        failed(&ctx, e, "Couldn't delete the section. Try again.", |list| {
-            if !list.iter().any(|s| s.id == id) {
+        failed(&ctx, e, "Couldn't delete the section. Try again.", |m| {
+            if let Some(list) = m.layout.sections.as_mut()
+                && !list.iter().any(|s| s.id == id)
+            {
                 put_back(list, removed);
             }
         });

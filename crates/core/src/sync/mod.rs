@@ -99,7 +99,7 @@ pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use section_layout::{forget as forget_section, seen as sections_seen};
-pub(crate) use section_list::{PENDING, insert_section, place, remove_section, starred};
+pub(crate) use section_list::{Flight, PENDING, insert_section, place, remove_section, starred};
 pub(crate) use sections::{SORT_PREF, record as section_record};
 pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
