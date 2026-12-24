@@ -134,7 +134,7 @@ impl State {
         let day = value(day.min(self.today));
         self.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
         self.day_jump.calendar_at = Some(anchor);
-        tx.focus(cell_key(day), true);
+        tx.focus(cell_key("day-calendar", day), true);
     }
 
     pub(super) fn close_day_calendar(&mut self) {
@@ -201,21 +201,43 @@ pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
     {
         picker = picker.min(value(day_in(created, s.tz)));
     }
-    let surface = bounds::surface(col().key("day-calendar-surface"))
+    let surface = calendar_surface(
+        "day-calendar-surface",
+        "Jump to a date",
+        picker.build(&kit(t, dark)),
+        t,
+        |s: &mut State| s.close_day_calendar(),
+    );
+    Some(under(surface, at))
+}
+
+/// A calendar's popover, to be placed by [`under`] or by the caller.
+pub(super) fn calendar_surface(
+    key: &'static str,
+    label: &'static str,
+    picker: El,
+    t: &Theme,
+    close: fn(&mut State),
+) -> El {
+    bounds::surface(col().key(key))
         .role("dialog")
-        .label("Jump to a date")
+        .label(label)
         .padding(CAL_PAD)
         .radius(CAL_RADIUS)
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
-        .child(picker.build(&kit(t, dark)))
-        .modal(true, |s: &mut State| s.close_day_calendar());
-    Some(appear_now(
+        .child(bounds::scrolling(col().child(picker)))
+        .modal(true, close)
+}
+
+/// The popover under the element keyed `anchor`.
+pub(super) fn under(surface: El, anchor: &str) -> El {
+    appear_now(
         FloatingPlacement::new(Placement::BottomStart)
             .gap(CAL_GAP)
-            .apply(surface, at),
-    ))
+            .apply(surface, anchor),
+    )
 }
 
 /// The calendar's first column here.
@@ -270,9 +292,10 @@ pub(super) fn date(d: DateValue) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(d.year(), u32::from(d.month()), u32::from(d.day()))
 }
 
-fn cell_key(d: DateValue) -> String {
+/// The key of `d`'s cell in the calendar keyed `calendar`.
+pub(super) fn cell_key(calendar: &str, d: DateValue) -> String {
     format!(
-        "day-calendar-day-{:04}-{:02}-{:02}",
+        "{calendar}-day-{:04}-{:02}-{:02}",
         d.year(),
         d.month(),
         d.day()

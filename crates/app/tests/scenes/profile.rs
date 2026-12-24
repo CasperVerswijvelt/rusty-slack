@@ -34,9 +34,14 @@ pub fn profile(rt: &mut Runtime<State>) {
     }
 }
 
-/// The set-status modal with its presets.
+/// The set-status modal with its recents and presets.
 pub fn status(rt: &mut Runtime<State>) {
     names(rt);
+    open_status(rt);
+}
+
+/// The modal over whatever shows: a narrow window has no channel to open.
+pub fn open_status(rt: &mut Runtime<State>) {
     rt.on_key = Some(ui::on_key);
     rt.key(KeyEvent {
         key: Key::Command('y'),
@@ -46,4 +51,64 @@ pub fn status(rt: &mut Runtime<State>) {
         },
     });
     rt.frame(1.0 / 60.0);
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.update(|_, tx| tx.scroll_into_view(key.to_string()));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    rt.click(key);
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+}
+
+/// A typed status, a chosen date and time, and "Pause notifications" ticked.
+pub fn status_custom(rt: &mut Runtime<State>) {
+    status(rt);
+    fill_custom(rt);
+}
+
+pub fn fill_custom(rt: &mut Runtime<State>) {
+    rt.key(KeyEvent {
+        key: Key::Text("Heads down on the quarterly planning document until the review".into()),
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    click(rt, "status-clear-after");
+    click(rt, "status-clear-menu-custom");
+    click(rt, "status-pause");
+}
+
+pub fn status_low_custom(rt: &mut Runtime<State>) {
+    open_status(rt);
+    fill_custom(rt);
+}
+
+pub fn status_low_calendar(rt: &mut Runtime<State>) {
+    status_low_custom(rt);
+    click(rt, "status-date");
+}
+
+pub fn status_calendar(rt: &mut Runtime<State>) {
+    status_custom(rt);
+    click(rt, "status-date");
+}
+
+/// A chosen time that has passed, and no pause.
+pub fn status_past(rt: &mut Runtime<State>) {
+    status(rt);
+    click(rt, "status-clear-after");
+    click(rt, "status-clear-menu-custom");
+    click(rt, "status-date");
+    for key in [Key::Left, Key::Enter] {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::NONE,
+        });
+        rt.frame(1.0 / 60.0);
+    }
+    click(rt, "status-time");
+    click(rt, "status-time-menu-0");
 }

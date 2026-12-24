@@ -395,6 +395,11 @@ impl Core {
         if let Some((key, text)) = profile.draft {
             store.save_draft(key, text, 0).expect("demo cache");
         }
+        if workspace == DemoWorkspace::Main {
+            store
+                .replace_status_recents(&demo::recent_statuses())
+                .expect("demo cache");
+        }
         let source = DemoSource::new(&data, live, tz);
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);

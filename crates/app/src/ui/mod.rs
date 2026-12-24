@@ -86,6 +86,7 @@ mod tabs;
 pub mod theme;
 mod theme_offer;
 mod thread;
+mod time_field;
 mod toast;
 mod tooltip;
 mod unread_bar;
