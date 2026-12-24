@@ -1,28 +1,24 @@
-//! The profile popover (slack-ui.md "Profile popover"), the clickable author name and avatar that
-//! open it, and the status emoji next to names (D11). The popover draws `ViewState::profile`;
-//! it shows at once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
+//! Profiles: the clickable author name and avatar that open the card, the status emoji next to
+//! names (D11), and what the card (`card`) and the full profile dialog (`full`) both draw.
+
+mod card;
+mod full;
+
+pub(super) use card::popover;
+pub(super) use full::view as full_view;
 
 use super::{
     Pane, State,
     avatar::{self, Dot, Place},
-    bounds,
     clickable::clickable,
-    emoji_picker, fit, icons, modal,
-    switcher::appear_now,
+    emoji_picker, fit, icons,
     theme::*,
     tooltip,
 };
-use rune::{Color, El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{FloatingPlacement, Placement};
-use slack_core::{Command, EmojiRef, MessageRow, ProfileView, StatusChip, initial};
+use rune::{Color, El, TextStyle, col, icon, row, text};
+use slack_core::{Command, EmojiRef, MediaKey, MessageRow, Presence, StatusChip};
 
 /// Pixels at 100% (slack-ui.md "Profile popover", "Status emoji size next to names").
-const WIDTH: f32 = 300.0;
-const PAD: f32 = 12.0;
-/// Room kept between the card and the window's edges, top and bottom together.
-const WINDOW_GAP: f32 = 16.0;
-const RADIUS: f32 = 8.0;
-const NAME_FONT: f32 = 18.0;
 const TEXT_FONT: f32 = 15.0;
 const STATUS_EMOJI: f32 = 20.0;
 const NAME_STATUS_EMOJI: f32 = 16.0;
@@ -146,41 +142,43 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
         .children(m.app.then(|| avatar::app_badge(t)))
 }
 
-/// The popover beside the element that opened it, while a profile is open.
-pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
-    let p = s.view.profile.as_ref()?;
-    s.profile_anchor.as_ref()?;
-    let opener = s.profile_anchor_rect?;
-    let tile = avatar::tile(
+/// A person's picture.
+fn photo(
+    s: &State,
+    key: Option<&MediaKey>,
+    label: String,
+    size: f32,
+    radius: f32,
+    font: f32,
+    t: &Theme,
+) -> El {
+    avatar::tile(
         s,
-        p.avatar.as_ref(),
-        initial(&p.name),
-        WIDTH - 2.0 * PAD,
-        RADIUS,
-        96.0,
+        key,
+        label,
+        size,
+        radius,
+        font,
         (t.badge_text, t.badge_bg),
-    );
-    let mut body = col()
-        .w_full()
-        .gap(6.0)
-        .child(
-            text(p.name.clone())
-                .key("profile-name")
-                .font(TextStyle::new(NAME_FONT, 900.0))
-                .color(t.text_strong)
-                // One line: the name gives way to the card's width, never its height.
-                .truncate()
-                .w_full(),
-        )
-        .children(p.title.as_ref().map(|title| {
-            text(title.clone())
-                .key("profile-title")
-                .font(TextStyle::new(TEXT_FONT, 400.0))
-                .color(t.text_secondary)
-                .wrap_anywhere()
-                .w_full()
-        }));
-    if let Some((e, status, until)) = &p.status {
+    )
+}
+
+/// The status, local time and presence lines of the card and the full profile, keyed
+/// `<prefix>-...`.
+#[allow(clippy::too_many_arguments)]
+fn facts(
+    s: &State,
+    prefix: &str,
+    user_id: &str,
+    status: Option<(&EmojiRef, &str, &str)>,
+    status_label: &str,
+    local_time_label: &str,
+    presence: Option<Presence>,
+    ring: Color,
+    t: &Theme,
+) -> Vec<El> {
+    let mut out = Vec::new();
+    if let Some((e, status, until)) = status {
         let line = row()
             .w_full()
             .gap(8.0)
@@ -188,27 +186,27 @@ pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             .child(status_chip(
                 s,
                 e,
-                &p.status_label,
+                status_label,
                 STATUS_EMOJI,
-                "profile-status-emoji".into(),
+                format!("{prefix}-status-emoji"),
                 t,
             ))
             .child(
-                text(status.clone())
+                text(status.to_string())
                     .font(TextStyle::new(TEXT_FONT, 400.0))
                     .color(t.text_strong)
                     .wrap_anywhere()
                     .shrink(),
             );
-        body = body.child(
+        out.push(
             col()
-                .key("profile-status")
+                .key(format!("{prefix}-status"))
                 .w_full()
                 .gap(2.0)
                 .child(line)
                 .children((!until.is_empty()).then(|| {
-                    text(until.clone())
-                        .key("profile-status-until")
+                    text(until.to_string())
+                        .key(format!("{prefix}-status-until"))
                         .font(TextStyle::new(TEXT_FONT, 400.0))
                         .color(t.text_secondary)
                         .wrap_anywhere()
@@ -216,57 +214,30 @@ pub(super) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                 })),
         );
     }
-    if !p.local_time_label.is_empty() {
-        body = body.child(info_row(
-            "profile-local-time",
+    if !local_time_label.is_empty() {
+        out.push(info_row(
+            &format!("{prefix}-local-time"),
             icon(&icons::CLOCK, 16.0).color(t.text_secondary),
-            &p.local_time_label,
+            local_time_label,
             t,
         ));
     }
-    if let Some(presence) = p.presence {
+    if let Some(presence) = presence {
         let d = Dot {
             place: Place::Pane,
             size: 10.0,
             ring: 0.0,
-            ring_color: t.popup_bg,
+            ring_color: ring,
             away_ink: t.text_secondary,
         };
-        body = body.child(info_row(
-            "profile-presence",
-            avatar::dot(&p.user_id, presence, d, t),
+        out.push(info_row(
+            &format!("{prefix}-presence"),
+            avatar::dot(user_id, presence, d, t),
             avatar::presence_word(presence),
             t,
         ));
     }
-    let surface = col()
-        .key("profile-popover")
-        .role("dialog")
-        .label(p.name.clone())
-        .w(WIDTH)
-        .padding(PAD)
-        .gap(PAD)
-        .radius(RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        .shadow(8.0, 24.0, t.modal_shadow)
-        // Never taller than the window: the photo and text scroll, the button stays.
-        .max_h(window_h - WINDOW_GAP)
-        .child(bounds::scrolling(
-            col().w_full().gap(PAD).child(tile).child(body),
-        ))
-        .child(button(p, t))
-        // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.command(Command::CloseProfile));
-    // Beside the opener, top aligned, so the clicked name stays visible: to its right, or to its
-    // left where there is no room. The vertical clamp shifts the card to keep it whole inside the
-    // window. No fit: shrinking would cut its padding, border and shadow.
-    let placed = FloatingPlacement::new(Placement::RightStart)
-        .gap(8.0)
-        .flip(true)
-        .fit(false)
-        .apply_rect(surface, opener);
-    Some(appear_now(placed))
+    out
 }
 
 /// A line with a small leading mark.
@@ -284,36 +255,4 @@ fn info_row(key: &str, lead: El, label: &str, t: &Theme) -> El {
                 .wrap_anywhere()
                 .shrink(),
         )
-}
-
-/// Message (opens the direct message) or, on yourself, Set a status.
-fn button(p: &ProfileView, t: &Theme) -> El {
-    if p.is_self {
-        return modal::button(
-            "profile-set-status",
-            "Set a status",
-            modal::Kind::Outline,
-            modal::MEDIUM,
-            t,
-            |s: &mut State, tx: &mut Tx| {
-                s.command(Command::CloseProfile);
-                s.open_status_modal(tx);
-            },
-        )
-        .w_full();
-    }
-    let user = p.user_id.clone();
-    modal::button(
-        "profile-message",
-        "Message",
-        modal::Kind::Outline,
-        modal::MEDIUM,
-        t,
-        move |s: &mut State, _: &mut Tx| {
-            s.command(Command::OpenDm {
-                users: vec![user.clone()],
-            })
-        },
-    )
-    .w_full()
 }

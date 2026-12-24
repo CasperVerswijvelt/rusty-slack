@@ -81,6 +81,11 @@ impl State {
             }
         }
         self.stop_clip();
+        // The old workspace's full profile does not wait for the way back.
+        if self.view.full_profile.is_some() {
+            self.full_profile_back = None;
+            self.command(Command::CloseFullProfile);
+        }
         // Menus and pickers are the old workspace's: they do not wait for the way back.
         self.drop_app_popups();
         self.menu = None;

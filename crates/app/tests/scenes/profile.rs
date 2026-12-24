@@ -35,6 +35,29 @@ pub fn profile(rt: &mut Runtime<State>) {
     }
 }
 
+/// Barbara's full profile, from the card.
+pub fn full_profile(rt: &mut Runtime<State>) {
+    profile(rt);
+    click(rt, "profile-full");
+    wait(rt, "the full profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
+    });
+}
+
+/// As [`full_profile`], scrolled to the end.
+pub fn full_profile_end(rt: &mut Runtime<State>) {
+    full_profile(rt);
+    let p = rt
+        .state
+        .view_state()
+        .full_profile
+        .clone()
+        .expect("a profile");
+    let last = p.fields.last().expect("a field").id.clone();
+    rt.update(|_, tx| tx.scroll_into_view(format!("full-profile-field-{last}")));
+}
+
 /// The dialog of @design over #announcements, opened from a mention in the newest message.
 pub fn group(rt: &mut Runtime<State>) {
     names(rt);

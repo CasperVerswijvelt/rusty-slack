@@ -21,8 +21,9 @@ impl State {
     }
 
     /// A click on a person in a dialog.
-    pub(super) fn open_person(&mut self, _user_id: &str) {
+    pub(super) fn open_person(&mut self, user_id: &str, tx: &mut Tx) {
         self.close_group();
+        self.open_full_profile(user_id, tx);
     }
 
     /// What the dialog's body shows: another id fades through.
@@ -118,7 +119,7 @@ fn body(s: &State, g: &GroupView, t: &Theme) -> El {
             clickable(
                 member_row(s, m, t).role("button").label(m.name.clone()),
                 t.hover_pane,
-                Some(move |s: &mut State| s.open_person(&user)),
+                Some(move |s: &mut State, tx: &mut Tx| s.open_person(&user, tx)),
             )
         }));
     if let Some(error) = &g.error {

@@ -241,6 +241,8 @@ pub struct ViewState {
     pub self_initial: String,
     /// The open direct message's person is active or away (the header dot).
     pub selected_presence: Option<Presence>,
+    /// The person of the open direct message.
+    pub selected_peer: Option<String>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
     pub typing: Vec<TypingEntry>,
     /// The open search; `None` when closed.

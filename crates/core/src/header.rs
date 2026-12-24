@@ -45,7 +45,8 @@ pub struct ChannelHeader {
     /// People button: channels and group DMs with a known count; 0 hides it.
     pub member_count: u32,
     pub faces: Vec<HeaderFace>,
-    /// A direct message's person: avatar tile, presence and status.
+    /// A direct message's person: their id, avatar tile, presence and status.
+    pub peer: Option<String>,
     pub avatar: Option<MediaKey>,
     pub tile: String,
     pub presence: Option<Presence>,
@@ -169,6 +170,7 @@ impl ViewState {
             } else {
                 Vec::new()
             },
+            peer: self.selected_peer.clone().filter(|_| dm),
             avatar: found.filter(|_| dm).and_then(|r| r.avatar.clone()),
             tile: found.map(|r| r.tile_label()).unwrap_or_default(),
             presence: self.selected_presence.filter(|_| dm),
@@ -322,6 +324,17 @@ mod tests {
         assert_eq!((h.topic.as_str(), h.member_count), ("", 0));
         assert_eq!(h.presence, Some(Presence::Active));
         assert_eq!(h.tile, "A");
+    }
+
+    #[test]
+    fn only_a_dm_header_names_its_person() {
+        let peer = |kind| {
+            let mut v = view(vec![row("C1", "x", kind)], "C1");
+            v.selected_peer = Some("U1".into());
+            v.header().unwrap().peer
+        };
+        assert_eq!(peer(ChannelKind::Im).as_deref(), Some("U1"));
+        assert_eq!(peer(ChannelKind::Channel), None);
     }
 
     #[test]

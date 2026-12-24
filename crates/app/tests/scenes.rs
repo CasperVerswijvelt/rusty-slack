@@ -163,6 +163,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message-files", new_message::new_message_files),
     ("profile", profile::profile),
     ("group-dialog", profile::group),
+    ("full-profile", profile::full_profile),
+    ("full-profile-end", profile::full_profile_end),
+    ("full-profile-narrow", profile::full_profile),
     ("status-modal", profile::status),
     ("status-custom", profile::status_custom),
     ("status-calendar", profile::status_calendar),
@@ -344,6 +347,9 @@ const WHOLE_WINDOW: &[&str] = &[
     "new-message-chips",
     "profile",
     "group-dialog",
+    "full-profile",
+    "full-profile-end",
+    "full-profile-narrow",
     "status-modal",
     "status-custom",
     "status-calendar",
@@ -389,7 +395,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     // The smallest window: 732x540 at 150%.
     let size = if name.starts_with("status-low") {
         (488.0, 360.0)
-    } else if name == "status-narrow-sidebar" {
+    } else if name == "status-narrow-sidebar" || name == "full-profile-narrow" {
         (732.0, 540.0)
     } else if NARROW.contains(&name) {
         (700.0, 800.0)

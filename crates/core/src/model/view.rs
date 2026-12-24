@@ -312,6 +312,11 @@ impl Model {
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),
+            selected_peer: self
+                .selected
+                .as_deref()
+                .and_then(|id| peers.get(id))
+                .map(|p| p.to_string()),
             selected_presence: self
                 .selected
                 .as_deref()

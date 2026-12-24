@@ -322,8 +322,9 @@ fn main_window(
         );
     root(
         window,
-        status_modal::view(s, t)
+        profile::full_view(s, t)
             .into_iter()
+            .chain(status_modal::view(s, t))
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))
             .chain(details::view(s, t, window_h))

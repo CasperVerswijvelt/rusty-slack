@@ -98,7 +98,7 @@ pub(super) fn body(s: &State, d: &DetailsView, t: &Theme) -> El {
             &format!("No one matches \u{201c}{}\u{201d}.", d.member_query),
             t,
         )),
-        Loadable::Ready(rows) => out.children(rows.iter().map(|r| member(s, r, t))),
+        Loadable::Ready(rows) => out.children(rows.iter().map(|r| person(s, r, t))),
     }
 }
 
@@ -160,6 +160,16 @@ fn add_row(t: &Theme) -> El {
             ),
         t.hover_pane,
         Some(|s: &mut State, tx: &mut Tx| s.open_add_people(tx)),
+    )
+}
+
+/// A member of the list: a press opens their full profile, which closes the details.
+fn person(s: &State, m: &MemberRow, t: &Theme) -> El {
+    let user = m.user.clone();
+    clickable(
+        member(s, m, t).role("button").label(m.name.clone()),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx)),
     )
 }
 

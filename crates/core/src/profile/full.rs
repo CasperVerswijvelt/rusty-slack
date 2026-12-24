@@ -78,7 +78,53 @@ pub struct FullProfileView {
     form: Option<EditForm>,
 }
 
+/// A part of "About me": your section's custom fields, and the start date.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AboutGroup<'a> {
+    pub heading: &'a str,
+    /// Empty outside the group that shows it.
+    pub start_date: &'a str,
+    pub fields: Vec<&'a FieldView>,
+}
+
+/// The heading of the start date and of the fields without a section.
+const ABOUT: &str = "About me";
+
 impl FullProfileView {
+    /// The start date and custom fields by section, in the team's order. The start date
+    /// leads the "About me" section, or one of its own before the others.
+    pub fn about(&self) -> Vec<AboutGroup<'_>> {
+        let mut groups: Vec<AboutGroup<'_>> = Vec::new();
+        for field in &self.fields {
+            let heading = match field.section.as_str() {
+                "" => ABOUT,
+                label => label,
+            };
+            match groups.iter_mut().find(|g| g.heading == heading) {
+                Some(g) => g.fields.push(field),
+                None => groups.push(AboutGroup {
+                    heading,
+                    start_date: "",
+                    fields: vec![field],
+                }),
+            }
+        }
+        if !self.start_date.is_empty() {
+            match groups.iter_mut().find(|g| g.heading == ABOUT) {
+                Some(g) => g.start_date = &self.start_date,
+                None => groups.insert(
+                    0,
+                    AboutGroup {
+                        heading: ABOUT,
+                        start_date: &self.start_date,
+                        fields: Vec::new(),
+                    },
+                ),
+            }
+        }
+        groups
+    }
+
     /// What the edit dialog starts from; `None` for another person and until your profile is
     /// loaded. Keep it while the dialog is open: later views do not change it.
     pub fn edit_form(&self) -> Option<EditForm> {
@@ -310,4 +356,64 @@ fn date_text(value: &str) -> String {
     NaiveDate::parse_from_str(value, "%Y-%m-%d")
         .map(|d| d.format("%B %-d, %Y").to_string())
         .unwrap_or_else(|_| value.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(start_date: &str, sections: &[&str]) -> FullProfileView {
+        let fields = sections
+            .iter()
+            .map(|s| FieldView {
+                id: (*s).into(),
+                section: (*s).into(),
+                label: String::new(),
+                kind: FieldKind::Text,
+                text: "x".into(),
+                link: None,
+                people: Vec::new(),
+            })
+            .collect();
+        FullProfileView {
+            user_id: "U1".into(),
+            name: String::new(),
+            real_name: String::new(),
+            display_name: String::new(),
+            title: None,
+            pronouns: String::new(),
+            start_date: start_date.into(),
+            avatar: None,
+            status: None,
+            status_label: String::new(),
+            presence: None,
+            local_time_label: String::new(),
+            is_self: false,
+            is_bot: false,
+            deleted: false,
+            dm_available: true,
+            contact: Contact::default(),
+            fields,
+            load: Loadable::Ready(()),
+            save: SaveState::Idle,
+            save_seq: 0,
+            form: None,
+        }
+    }
+
+    fn shown(v: &FullProfileView) -> Vec<(&str, &str, usize)> {
+        v.about()
+            .iter()
+            .map(|g| (g.heading, g.start_date, g.fields.len()))
+            .collect()
+    }
+
+    #[test]
+    fn about_groups_by_section_and_places_the_start_date() {
+        let v = view("May 1", &["Work", "Work", ""]);
+        assert_eq!(shown(&v), [("Work", "", 2), ("About me", "May 1", 1)]);
+        let v = view("May 1", &["Work"]);
+        assert_eq!(shown(&v), [("About me", "May 1", 0), ("Work", "", 1)]);
+        assert!(view("", &[]).about().is_empty());
+    }
 }

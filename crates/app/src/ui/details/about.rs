@@ -3,7 +3,7 @@
 //! (`form_modal`); what each person may edit is core's `can_*`.
 
 use super::{CARD_RADIUS, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
-use crate::ui::{State, clickable::clickable, form_modal, icons, theme::*};
+use crate::ui::{State, clickable::clickable, form_modal, icons, modal, theme::*};
 use rune::{El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{Command, DetailsView, normalize_rename_name};
 use std::sync::Arc;
@@ -82,7 +82,18 @@ fn dm(d: &DetailsView, t: &Theme) -> El {
         .as_ref()
         .map(|p| p.local_time_label.clone())
         .filter(|l| !l.is_empty());
-    match label {
+    let full = d.peer.as_ref().map(|p| {
+        let user = p.user.clone();
+        row().w_full().child(modal::button(
+            "details-full-profile",
+            "View full profile",
+            modal::Kind::Outline,
+            modal::MEDIUM,
+            t,
+            move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx),
+        ))
+    });
+    let time = match label {
         Some(label) => card(
             vec![
                 row()
@@ -102,7 +113,8 @@ fn dm(d: &DetailsView, t: &Theme) -> El {
             t,
         ),
         None => col(),
-    }
+    };
+    col().w_full().gap(16.0).child(time).children(full)
 }
 
 /// A bordered card of rows with a hairline between them.

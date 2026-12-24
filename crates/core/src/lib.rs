@@ -166,7 +166,7 @@ pub use profile::edit::{
     EditField, EditForm, FieldId, InputKind, PROFILE_FIELDS_AVAILABLE, ProfileEdit, SaveState,
     profile_fields_available,
 };
-pub use profile::full::{Contact, FieldView, FullProfileView};
+pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;

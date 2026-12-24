@@ -55,7 +55,7 @@ Files: `core/src/profile/full.rs`, `profile/edit.rs`, `sync/profile_full.rs`; co
 - `profile_fields_available(demo: bool) -> bool`.
 - Tests: stale answer for a person no longer open is ignored; workspace switch drops everything; failed refresh keeps the old data; nothing private in the store after open and save (read the SQLite file bytes); diff sends only changes and an empty string to clear; no change sends nothing; refused save keeps the form; an answer without the change says so; double Save sends once; custom field change on a real account is never sent.
 
-### T3 (A) App: full profile, edit dialog, entry points
+### T3 (A) App: full profile, edit dialog, entry points (viewing done, edit dialog open)
 Files: `ui/profile/` (card, `full.rs`, `edit.rs`), `ui/details/members.rs`, `ui/channel_header.rs`, `ui/details/` About.
 - User goal: click a person anywhere, see how to reach them, copy it, message them. Actions: Message (or Edit profile on yourself, plus Set a status), Copy email, Copy phone, Copy name, Copy member ID, link fields open in the browser, email opens nothing by itself. Copy gives the app's usual toast.
 - States: loading (skeleton or the app's loading line; known name, photo and title at once), ready, partly failed, long values wrap, scrolled, saving, refused. Motion: dialog and `fade_through` as docs/motion.md; swap between view and edit in the same panel fades through while it resizes. Esc in edit returns to view, a changed form is not lost by an outside click.

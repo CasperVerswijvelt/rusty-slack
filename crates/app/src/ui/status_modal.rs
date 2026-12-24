@@ -101,6 +101,17 @@ impl State {
         let Some(from) = self.begin_modal() else {
             return false;
         };
+        self.fill_status_modal(from);
+        true
+    }
+
+    /// Opens the modal over a dialog that is closing, giving the focus back to `from` after.
+    pub(super) fn show_status_modal_from(&mut self, from: Return, tx: &mut Tx) {
+        self.fill_status_modal(from);
+        tx.focus(INPUT_KEY, true);
+    }
+
+    fn fill_status_modal(&mut self, from: Return) {
         let current = self.view.self_status.clone();
         let text = current.as_ref().map(|c| c.text.clone()).unwrap_or_default();
         let mut field = TextEdit::new(text);
@@ -117,7 +128,6 @@ impl State {
             pause: self.view.status_dialog.paused_by_status,
             from,
         });
-        true
     }
 
     /// Esc in the field: the open menu or calendar goes first.
