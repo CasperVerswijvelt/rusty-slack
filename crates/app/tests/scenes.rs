@@ -15,6 +15,8 @@ use support::step;
 mod arrange;
 #[path = "scenes/autocomplete.rs"]
 mod autocomplete;
+#[path = "scenes/bulk_manage.rs"]
+mod bulk_manage;
 #[path = "scenes/channels.rs"]
 mod channels;
 #[path = "scenes/compact.rs"]
@@ -59,6 +61,8 @@ type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
     ("arrange-emoji", arrange::emoji),
+    ("bulk-checked", bulk_manage::checked),
+    ("bulk-menu", bulk_manage::menu),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),
@@ -400,6 +404,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-sections",
     "sidebar-collapsed",
     "sidebar-manage-menu",
+    "bulk-checked",
+    "bulk-menu",
     "sidebar-unreads",
     "sidebar-mentions",
     "sidebar-section-filter",

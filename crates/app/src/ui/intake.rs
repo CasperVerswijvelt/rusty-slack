@@ -44,6 +44,7 @@ impl State {
             self.form = None;
             self.creating = None;
             self.browser = None;
+            self.bulk = None;
             self.search_closed_by_sign_in();
             self.new_msg_stash = None;
         }
