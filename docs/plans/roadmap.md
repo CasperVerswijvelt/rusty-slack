@@ -44,6 +44,11 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 - Merge policy, gates and reviews as in CLAUDE.md: A- or better, full gate once per branch, fast-forward, never forced, never `--no-verify`.
 - PRs from others: read the diff before building it. Keep their commits. Comments signed "Written by Claude for Casper."
 - At most about 3 builds at a time. Agents stop under 40 GB free disk. Clean caches of landed work from 80 GB down.
+- A worktree's build folder grows to almost 100 GB in a few hours. Above about 60 GB the agent working there runs, with no build going,
+  `cargo clean --manifest-path <worktree>/Cargo.toml -p rusty-slack -p slack-core -p slack-api -p slack-store -p slack-auth`
+  (keeps the dependencies). Put this in every build agent's prompt, and check the disk whenever an agent reports.
+- heavy-slot takes the git state from the caller's folder, not from the worktree in the command. So an agent must collect every result (rerun after exit 75 until it ends) before it changes code and runs the same command again, or it can get an old result.
+- Agents share one scratchpad: every log file name carries the worktree name, so two builds never write to the same log (seen 12-23).
 
 ## Decisions by Casper still being carried out
 
@@ -59,12 +64,24 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 
 | Work | Branch | State |
 |---|---|---|
-| Emoji names | emoji-names (37c7cbd) | last check, then lands, then beta 4 |
-| PR #118 folding pictures | land-pr-118 | reviewed A, landing |
-| Windows CI | ci-windows | two timing races in tests |
-| App buttons and dialogs (#103) | app-actions | messages part landing, dialogs next |
-| Voice recording (#106) | record-voice | recording core done, UI in progress; video later on record-video |
-| Search bar | search-bar-mockup | round 2 |
+| Emoji names | on main (abc3690) | done |
+| Beta 4 | tag v0.2.0-beta.4 (64cc10d) | published, signed and notarized |
+| PR #118 folding pictures | on main (ba81f51) | done |
+| CI | on main (f5de038) | line endings and two app dialog tests fixed; confirm run 51471137841 is green |
+| App buttons and dialogs (#103) | on main (718bfe5) | done, works in the demo (#app-controls, "Book a room"), off on real accounts. #103 stays open for the live check (docs/live-testing.md A11, A12), which needs a test app of ours that does not exist yet. Defaults in docs/review-later.md |
+| Voice recording (#106) | voice on main (c39ae52), video plan on branch record-video | voice done, grade A, real microphone untested (steps in docs/live-testing.md). Default kept: minimizing or covering the window stops and keeps a recording. Video next, after sidebar-filters |
+| Search bar | on main (7179477) | done; docs/images/picture-*.png still show the old bar, retake before beta 5 |
+| Links in messages (piece 3) | on main (aeabbd6) | done |
+| Settings page and themes | on main (61a1671, ae7b1fd) | done, CI green. Defaults in docs/plans/settings.md on this branch. Left: double-click reset of the thread width does nothing in a too narrow window; a recent search stores a name as text. Covers piece 1 and parts of 5, 11, 12 |
+| Issue batch 1 | on main (158f690) | done |
+| Issue batch 2 | on main (cefd7be) | done, #100 and #126 closed. Known: Shift+Enter while the Aa bar folds jumps a line |
+| Followed threads and new-messages bar (piece 6, part 1) | on main (0db4e51) | done, grade A. Defaults: threads list read once at connect; bar and New line restart for messages that arrive while the window is not focused; in DMs only a live unfollow silences thread replies; Slack's `threads_everything` off silences followed threads (meaning assumed, check live). Left of piece 6: follow button (needs a probe: record method, parameters and events when turning reply notifications on and off in the web client), Mark as read pane |
+| Sidebar filters and row menu (piece 4) | on main (bdd71ce) | done, grade A, but landed with one load dependent test red (jump.rs). Test fixed and the hover hold covers the header (b030683). Leftover: a built-in section vanishes without a fold only when its last conversation leaves the list. Not built: "Active only". Live checks in docs/live-testing.md |
+| Issue batch 3 | issues-3 | started 01:20 on 12-24: #132, #130, right-click, missed messages after sleep, Join channel bar, open edit on a jump |
+| Video recording (#106) | record-video | started 02:05 on 12-24. No camera spike without Casper, so the video buttons stay off on real accounts (a constant) until he ran the live check; demo works |
+| Themes (piece 5) | themes | started 02:05 on 12-24: custom four colours, share string, per workspace, all saved locally |
+| Next to start | - | search-controls (7), then side-lists (8) |
+| Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
 
@@ -178,7 +195,8 @@ rebases there. Issue batches (see below for contents) go between.
 
 5. **themes.** After 1. Custom four colour theme, share string, per workspace. Files: C/theme.rs, C/settings.rs, A/prefs
    appearance pane, A/theme.rs. Live: account sync pref names are not in our references; local first.
-6. **thread-and-read.** Follow toggle, unread banner, Mark as read pane. Files: A/thread.rs, A/messages.rs, C/read_state.rs,
+6. **thread-and-read.** First: new replies in a thread you follow (started, replied, named in) notify, as in Slack, and @channel in a thread
+   reply alone does not (docs/review-later.md:40, docs/reference/slack-behaviour.md:141). Follow toggle, unread banner, Mark as read pane. Files: A/thread.rs, A/messages.rs, C/read_state.rs,
    new prefs pane. Live: `subscriptions.thread.add`/`remove` are not in our references (probe). After 3.
 
 - **Issue batch 2** (text)
@@ -237,17 +255,37 @@ Parallel now: 1, 2, 3, 4 (no shared app files). Then 5, 6, 7, 9 together, then 8
 | Date | Question | Default | How to change it |
 |---|---|---|---|
 | 12-23 | Open search panel: lower always, or only in a narrow window | Always, 40 pt from the top | git history has `narrow` (c6114ef) |
+| 12-23 | Settings: built without a mockup round, still the in-window dialog, larger | Yes, he judges snaps afterwards | plan docs/plans/settings.md |
+| 12-23 | New settings synced with Slack or on this computer | This computer only | add sync later |
 
 ## Issue batches (sorted 2026-12-23)
 
 1. List jumps: #124, #125, #122 (branch issues-1, running).
 2. Text: #100, #126 (closed on GitHub, both cases still to fix), #115 (after emoji-names and app-actions).
-3. Live tool: #110, #72 (before the sitting; installing needs him). #61 changes agent settings: ask him first.
+3. #132 (a recording may have been sent already), #130 (marker for an unsent recording, like the draft pencil), right-click selects a word only on macOS, missed messages after sleep with the window focused, no Join channel bar, an open edit lost on a jump; then the live tool: #110, #72 (installing needs him). #61 changes agent settings: ask him first.
 Done 12-23: 32 open cut to 15. #69 = sitting with his account, #127 = waiting on Rune, #128 = Linux/Windows desktop checks.
 Stale links to fix with the beta 4 docs: README line 73 (#70, #104 -> #69), docs/live-testing.md line 807 (#12, #29, #70, #104 -> #69), docs/platforms.md (#79, #85, #86 -> #128).
 The smart-section write in #69 is outside his self-DM: needs his OK first.
+
+Small things seen, for a later batch: an open edit is lost when a jump leaves the channel; scrolled up 5 to 30 pt, a save with the late
+bookmarks bar moves the last message 20 pt; a channel you have not joined opens with a message box and no "Join channel" bar;
+dragging does not select text in the resting search bar.
+
+Left out of piece 2: "X is not in this channel" needs the full member list (`conversations.members`, a read), fits with piece 13;
+paragraph styles and the divider have no known send format (the dead buttons are gone).
+
+## Signing
+
+The notary profile `rusty-slack` is also stored in the login keychain file (12-23): run releases with
+`MACOS_NOTARY_KEYCHAIN=/Users/casper/Library/Keychains/login.keychain-db` too. Proven with the screen locked (beta 4).
 
 ## To judge live
 
 - Section folding, picture zoom, reaction popup, clips (controls, ring, large view, sound), folding pictures, search bar.
 - On the real account: GIF button appears and a search gives results.
+- Preferences and themes (pictures: https://claude.ai/artifact/5gWmq7Vjaz6yWwjAnJ6H4n): dark sidebar tints, the page itself; in the
+  real Mac app Cmd+, opens it once and reopens a closed window, and menus, file panels and window buttons follow a forced light or dark.
+- Followed threads on the real account: a reply notifies, an unfollowed one does not, and Slack's own thread reply setting is respected.
+- Voice recording with the real microphone, and whether minimizing should stop it (it does now): steps in docs/live-testing.md, "Voice recording".
+- Sidebar filters and row menu (pictures: https://claude.ai/artifact/CMsXQtFAjEvo6FhCNVoDAU): place and look of the filter button, and how a read row stays under the pointer and then folds away.
+- Settings, second part (same page as Preferences and themes): dragging the sidebar and thread edges, both widths back after a restart, full names on the real workspace.
