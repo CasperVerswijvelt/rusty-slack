@@ -30,6 +30,7 @@ pub(super) fn navigates(cmd: &Command) -> bool {
             | Command::JumpToMessage { .. }
             | Command::JumpToDate { .. }
             | Command::Search { .. }
+            | Command::RefineSearch { .. }
             | Command::CloseSearch
             | Command::OpenDm { .. }
             | Command::OpenDmAndSend { .. }

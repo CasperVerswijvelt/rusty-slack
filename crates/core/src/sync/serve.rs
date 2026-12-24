@@ -288,6 +288,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 return recording::refuse_queued(&mut rx, &ctx.shared);
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
+            Command::RefineSearch { query, sort } => search_state::refine(&ctx, query, sort),
             Command::CloseSearch => {
                 let mut m = ctx.model.lock().unwrap();
                 if m.search.is_some() {

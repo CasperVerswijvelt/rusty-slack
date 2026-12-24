@@ -127,6 +127,7 @@ impl SearchState {
         SearchView {
             query: self.query.clone(),
             tab: self.tab,
+            sort: self.sort,
             tabs: SearchTabs {
                 messages: TabView {
                     state: self.messages.state.clone(),

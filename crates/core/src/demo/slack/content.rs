@@ -29,10 +29,11 @@ impl DemoSource {
         &self,
         api_query: &str,
         page: u32,
+        sort: slack_api::SearchSort,
     ) -> slack_api::Result<slack_api::SearchPage> {
         let index = self.index()?;
         Ok(super::search::search(
-            &index, &self.pins, api_query, page, self.tz,
+            &index, &self.pins, api_query, page, self.tz, sort,
         ))
     }
 

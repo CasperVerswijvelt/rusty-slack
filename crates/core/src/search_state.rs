@@ -14,17 +14,19 @@ use crate::model::Model;
 use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, user_record};
-use slack_api::SearchMatch;
+use slack_api::{SearchMatch, SearchSort};
 use slack_store::{FileRecord, UserRecord};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+mod refine;
 mod rows;
 
 #[cfg(test)]
 use crate::mrkdwn::{NameLookup, Span};
 #[cfg(test)]
 use chrono::TimeZone;
+pub(crate) use refine::refine;
 #[cfg(test)]
 use rows::spans;
 pub(crate) use rows::{Parts, day_label, mpdm_handles, stamp};
@@ -130,6 +132,8 @@ pub(crate) struct SearchState {
     /// The query without its modifiers, for channels and people.
     words: String,
     tab: SearchTab,
+    /// The order of Messages and Files.
+    sort: SearchSort,
     messages: Tab<SearchMatch, SearchRow>,
     files: Tab<Entry, FileItem>,
     /// Rows come from the channel list and the sidebar's channels, so this holds no results;
@@ -150,6 +154,7 @@ enum Load {
         page: u32,
         /// As sent to Slack.
         query: String,
+        sort: SearchSort,
     },
 }
 
@@ -158,8 +163,11 @@ enum Load {
 /// tab, which loads when it never did. A failed page keeps the last loaded one, so asking for
 /// the page after it retries.
 fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> {
-    if query.trim().is_empty() || page == 0 {
+    if page == 0 {
         return None;
+    }
+    if query.trim().is_empty() {
+        return refine::blank_tab(m, tab, page);
     }
     let fresh = m.search.is_none();
     let open = m.search.as_mut().filter(|s| s.query == query);
@@ -177,7 +185,11 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
         }
         Some(s) if s.state(tab, &m.channels).first_failed() => {}
         _ => {
-            m.search = Some(SearchState::new(query, tab));
+            let sort = m.search.as_ref().map(|s| s.sort).unwrap_or_default();
+            m.search = Some(SearchState {
+                sort,
+                ..SearchState::new(query, tab)
+            });
             m.search_closed = None;
             // A new page is a place in history; a new query in the open one is not.
             if fresh {
@@ -191,6 +203,11 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
 /// Marks page `page` of `tab` as loading.
 fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
     let s = m.search.as_mut()?;
+    // All cleared: nothing is asked.
+    if s.query.is_empty() {
+        return Some(Load::Show);
+    }
+    let sort = s.sort;
     let by_words = matches!(tab, SearchTab::Channels | SearchTab::People);
     let query = if by_words {
         s.words.clone()
@@ -223,6 +240,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
         } else {
             api_query(m, &query)
         },
+        sort,
     })
 }
 
@@ -267,7 +285,7 @@ pub(crate) fn search<S: SlackSource + 'static>(
     page: u32,
 ) {
     let load = begin(&mut ctx.model.lock().unwrap(), &query, tab, page);
-    if page == 1 && load.is_some() {
+    if page == 1 && load.is_some() && !query.trim().is_empty() {
         remember(ctx, &query);
     }
     run(ctx, load);
@@ -283,9 +301,10 @@ fn run<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, load: Option<Load>) {
             seq,
             page,
             query,
+            sort,
         }) => {
             ctx.publish();
-            tokio::spawn(fetch(ctx.clone(), tab, seq, page, query));
+            tokio::spawn(fetch(ctx.clone(), tab, seq, page, query, sort));
         }
     }
 }
@@ -296,10 +315,12 @@ async fn fetch<S: SlackSource + 'static>(
     seq: u64,
     page: u32,
     query: String,
+    sort: SearchSort,
 ) {
     match tab {
         SearchTab::Messages => {
-            let r = ctx.source.search(&query, page).await.map(|p| Answer {
+            let r = ctx.source.search_sorted(&query, page, sort).await;
+            let r = r.map(|p| Answer {
                 people: people(&p.matches),
                 total: Some(p.total),
                 has_more: page < p.pages,
@@ -308,7 +329,11 @@ async fn fetch<S: SlackSource + 'static>(
             finish(&ctx, |s| &mut s.messages, seq, page, r).await;
         }
         SearchTab::Files => {
-            let r = ctx.source.search_files(&query, page).await.map(|p| Answer {
+            let r = match sort {
+                SearchSort::Relevant => ctx.source.search_files(&query, page).await,
+                _ => ctx.source.search_files_sorted(&query, page, sort).await,
+            };
+            let r = r.map(|p| Answer {
                 people: p.files.iter().filter_map(|f| f.user.clone()).collect(),
                 total: p.total,
                 has_more: p.has_more,
@@ -456,6 +481,7 @@ impl SearchState {
             query: query.into(),
             words: crate::search::plain_words(&crate::search::parse(query)),
             tab,
+            sort: SearchSort::default(),
             messages: Tab::default(),
             files: Tab::default(),
             channels: Tab::default(),

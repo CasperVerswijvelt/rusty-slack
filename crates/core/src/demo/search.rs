@@ -7,7 +7,7 @@ use crate::search::{Filter, LocalMsg, SearchQuery, Term, matches_local, parse};
 use crate::search_state::SEARCH_PAGE;
 use crate::view::ts_num;
 use chrono_tz::Tz;
-use slack_api::{FileEntry, FilePage, SearchMatch, SearchPage};
+use slack_api::{FileEntry, FilePage, SearchMatch, SearchPage, SearchSort};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store};
 use std::collections::HashSet;
 
@@ -66,16 +66,26 @@ impl Index {
     }
 }
 
-/// Page `page` of every message in `index` matching `api_query`, newest first, matched terms
-/// between Slack's highlight markers. Days are read in `tz`.
+/// Page `page` of every message in `index` matching `api_query` in order `sort` (relevance is
+/// the number of highlighted hits, then newest), matched terms between Slack's highlight
+/// markers. Days are read in `tz`.
 pub(crate) fn search(
     index: &Index,
     pins: &HashSet<(String, String)>,
     api_query: &str,
     page: u32,
     tz: Tz,
+    sort: SearchSort,
 ) -> SearchPage {
-    let found = matching(index, pins, api_query, tz);
+    let mut found = matching(index, pins, api_query, tz);
+    match sort {
+        SearchSort::Newest => {}
+        SearchSort::Oldest => found.reverse(),
+        // Stable: equal hits stay newest first.
+        SearchSort::Relevant => {
+            found.sort_by_key(|m| std::cmp::Reverse(m.text.matches('\u{E000}').count()))
+        }
+    }
     let total = found.len() as u32;
     let pages = total.div_ceil(SEARCH_PAGE);
     let from = (page.max(1) - 1) as usize * SEARCH_PAGE as usize;
@@ -93,13 +103,15 @@ pub(crate) fn search(
 }
 
 /// Page `page` of the files in `index` whose name matches the words of `query`, and whose
-/// message its modifiers, newest first. Days are read in `tz`.
+/// message its modifiers, oldest first for [`SearchSort::Oldest`], else newest first. Days are
+/// read in `tz`.
 pub(crate) fn files(
     index: &Index,
     pins: &HashSet<(String, String)>,
     query: &str,
     page: u32,
     tz: Tz,
+    sort: SearchSort,
 ) -> FilePage {
     let q = by_id(parse(query), &index.users);
     let mut found = Vec::new();
@@ -116,6 +128,9 @@ pub(crate) fn files(
     found.sort_by_key(|(m, _)| std::cmp::Reverse(ts_num(&m.ts)));
     let mut seen = HashSet::new();
     found.retain(|(_, f)| seen.insert(&f.id));
+    if sort == SearchSort::Oldest {
+        found.reverse();
+    }
     let size = SEARCH_PAGE as usize;
     let from = (page.max(1) - 1) as usize * size;
     FilePage {
@@ -318,6 +333,10 @@ fn marked(text: &str, words: &[&str]) -> String {
 }
 
 #[cfg(test)]
+#[path = "search_sort_tests.rs"]
+mod sort_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::demo::{MAIN, build, fill};
@@ -446,11 +465,25 @@ mod tests {
     #[test]
     fn pages_hold_twenty_and_count_all() {
         let (_, index, pins) = demo();
-        let p1 = search(&index, &pins, "in:#general", 1, chrono_tz::UTC);
+        let p1 = search(
+            &index,
+            &pins,
+            "in:#general",
+            1,
+            chrono_tz::UTC,
+            SearchSort::Relevant,
+        );
         assert_eq!(p1.matches.len(), 20);
         assert!(p1.total > 260, "replies count too: {}", p1.total);
         assert_eq!(p1.pages, p1.total.div_ceil(20));
-        let p2 = search(&index, &pins, "in:#general", 2, chrono_tz::UTC);
+        let p2 = search(
+            &index,
+            &pins,
+            "in:#general",
+            2,
+            chrono_tz::UTC,
+            SearchSort::Relevant,
+        );
         assert!(ts_num(&p1.matches[19].ts) > ts_num(&p2.matches[0].ts));
     }
 

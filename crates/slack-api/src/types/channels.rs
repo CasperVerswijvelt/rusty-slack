@@ -122,7 +122,7 @@ fn file_entry(v: &Value) -> Option<FileEntry> {
     })
 }
 
-/// One page of `search.modules` files. Files without an id are dropped.
+/// One page of `search.modules` or `search.files` files. Files without an id are dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilePage {
     pub files: Vec<FileEntry>,
@@ -150,6 +150,38 @@ impl FilePage {
         Self {
             files: items.iter().filter_map(file_entry).collect(),
             total: num("total_count"),
+            page,
+            has_more: more && !items.is_empty(),
+        }
+    }
+
+    /// Reads a `search.files` reply (`files.matches`, `files.paging`) for page `page` of
+    /// `count` files. Where a file was shared is left out, so rows look as `search.modules`'.
+    pub(crate) fn read_files(v: &Value, page: u32, count: u32) -> Self {
+        let found = v.get("files").unwrap_or(&Value::Null);
+        let items = found
+            .get("matches")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let paging = found.get("paging").unwrap_or(&Value::Null);
+        let num = |key: &str| int_at(paging, key).and_then(|n| u32::try_from(n).ok());
+        let more = match num("pages") {
+            Some(pages) => page < pages,
+            None => items.len() >= count as usize,
+        };
+        let shared_nowhere = |f: FileEntry| FileEntry {
+            channels: Vec::new(),
+            groups: Vec::new(),
+            ims: Vec::new(),
+            ..f
+        };
+        Self {
+            files: items
+                .iter()
+                .filter_map(file_entry)
+                .map(shared_nowhere)
+                .collect(),
+            total: num("total"),
             page,
             has_more: more && !items.is_empty(),
         }

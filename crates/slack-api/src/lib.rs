@@ -38,8 +38,8 @@ pub use types::{
     LegacyIds, ListStyle, Message, MessageIcons, NOTIFY_PREFS, NotifyTarget, OptionGroup,
     OverflowElement, PeoplePage, PickerElement, PickerKind, Picks, PinnedItem, PostedMessage,
     Reaction, RichTextBlock, RichTextElement, RichTextInline, SavedItem, SavedPage, SavedUpdate,
-    ScheduledMessage, SearchMatch, SearchPage, SectionKind, SectionsPage, SelectElement,
-    SelectSource, SlashCommand, StarsPage, SubmitReply, Team, TextInput, TextInputKind, TextStyle,
-    ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, View,
-    ViewBlock, ViewClose, ViewOpened, ViewSubmit, ViewUpdated, muted_in_pref,
+    ScheduledMessage, SearchMatch, SearchPage, SearchSort, SectionKind, SectionsPage,
+    SelectElement, SelectSource, SlashCommand, StarsPage, SubmitReply, Team, TextInput,
+    TextInputKind, TextStyle, ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot,
+    UserGroup, View, ViewBlock, ViewClose, ViewOpened, ViewSubmit, ViewUpdated, muted_in_pref,
 };

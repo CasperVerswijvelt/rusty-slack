@@ -3,6 +3,7 @@
 use crate::channels::{BrowserRow, PersonRow};
 use crate::files::FileItem;
 use crate::search_state::SearchRow;
+use slack_api::SearchSort;
 use std::sync::Arc;
 
 /// A tab of the results, in the order shown.
@@ -121,6 +122,8 @@ pub struct SearchView {
     pub query: String,
     /// The tab shown.
     pub tab: SearchTab,
+    /// The order of Messages and Files.
+    pub sort: SearchSort,
     pub tabs: SearchTabs,
 }
 

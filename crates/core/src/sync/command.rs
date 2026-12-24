@@ -178,6 +178,12 @@ pub enum Command {
         tab: crate::SearchTab,
         page: u32,
     },
+    /// Changes the open search from its page: the query or the order. Not kept among the
+    /// recent searches. A blank query keeps a blank search open that asks nothing.
+    RefineSearch {
+        query: String,
+        sort: crate::SearchSort,
+    },
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
     /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25
