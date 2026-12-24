@@ -1,8 +1,12 @@
 //! Records the camera and microphone to a `.mov`. Knows nothing of Rune or `slack-core`.
 
+#[cfg(target_os = "macos")]
+mod macos;
 mod open;
 mod session;
 
+#[cfg(target_os = "macos")]
+pub use macos::PixelHandle;
 pub use open::OpenCaptures;
 pub use session::{Camera, Events};
 
@@ -81,6 +85,9 @@ pub enum FinishReason {
 pub enum Frame {
     /// Tightly packed rows, 4 bytes a pixel.
     Bgra { w: u32, h: u32, data: Vec<u8> },
+    /// A camera frame, not copied. Holding many of them makes the camera drop frames.
+    #[cfg(target_os = "macos")]
+    Pixels(PixelHandle),
 }
 
 pub type FrameSink = Box<dyn FnMut(Frame) + Send>;
@@ -123,7 +130,14 @@ pub fn wait_idle(limit: Duration) -> bool {
     OpenCaptures::process().wait_idle(limit)
 }
 
-/// This system's camera.
+/// This system's camera. `start` turns it on: never call that in a test.
+#[cfg(target_os = "macos")]
+pub fn system() -> Box<dyn CameraCapture> {
+    Box::new(Camera::new(Box::<macos::MacBackend>::default()))
+}
+
+/// This system's camera: none yet.
+#[cfg(not(target_os = "macos"))]
 pub fn system() -> Box<dyn CameraCapture> {
     unsupported()
 }

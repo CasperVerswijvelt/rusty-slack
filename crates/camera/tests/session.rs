@@ -573,9 +573,14 @@ fn a_file_already_there_is_never_touched() {
 }
 
 #[test]
-fn this_system_has_no_camera_yet() {
+fn an_unsupported_system_says_so() {
     let dir = std::env::temp_dir();
-    for camera in [system(), unsupported()] {
+    // The Mac's `system` is the real camera.
+    #[cfg(target_os = "macos")]
+    let cameras = [unsupported()];
+    #[cfg(not(target_os = "macos"))]
+    let cameras = [system(), unsupported()];
+    for camera in cameras {
         assert!(camera.wait_finished(Duration::ZERO));
         camera.start(
             &dir.join(format!("slack-camera-none-{}.mov", std::process::id())),

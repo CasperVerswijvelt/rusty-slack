@@ -463,3 +463,21 @@ impl Drop for Camera {
         self.stop();
     }
 }
+
+/// Events of a capture that waits to start, and a wait for its end.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn test_events() -> (Events, impl Fn() -> bool) {
+    struct Silent;
+    impl Backend for Silent {
+        fn open(&mut self, _: &Path, _: Limits, _: FrameSink, _: Events) {}
+        fn finish(&mut self) {}
+        fn shutdown(&mut self) {}
+    }
+    let camera = Camera::new(Box::new(Silent)).counted_in(&OpenCaptures::default());
+    let path = std::env::temp_dir().join(format!("slack-camera-queue-{}.mov", std::process::id()));
+    camera.start(&path, Limits::default(), Box::new(|_| {}));
+    let events = Events(camera.shared.clone());
+    (events, move || {
+        camera.wait_finished(Duration::from_secs(30))
+    })
+}

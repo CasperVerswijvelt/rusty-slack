@@ -181,7 +181,7 @@ Rules:
 - A discarded file is deleted at the end, again after `shutdown` and again on a late `finished`.
 - A frame already being delivered when `stop` is called may still arrive.
 
-### [ ] B2b. AVFoundation backend. Model: opus
+### [x] B2b. AVFoundation backend. Model: opus
 Files: `crates/camera/{Cargo.toml, src/macos.rs, src/macos/*.rs as needed, src/lib.rs}`; optional `examples/spike.rs` and `scripts/camera-spike`.
 Dependencies under `[target.'cfg(target_os = "macos")'.dependencies]`, `default-features = false`, pinned `=`: `objc2` 0.6.5, `objc2-foundation` 0.3.2, `objc2-av-foundation` 0.3.2 (`std`, `AVCaptureDevice`, `AVCaptureInput`, `AVCaptureSession`, `AVCaptureSessionPreset`, `AVCaptureOutputBase`, `AVCaptureFileOutput`, `AVCaptureVideoDataOutput`, `AVMediaFormat`, `AVVideoSettings`, `AVError`, `objc2-core-media`, `objc2-core-video`, `block2`, `dispatch2`), `objc2-core-media` 0.3.2 (`CMTime`, `CMSampleBuffer`), `objc2-core-video` 0.3.2 (`CVBuffer`, `CVImageBuffer`, `CVPixelBuffer`, `CVPixelBufferIOSurface`), `block2` 0.6.2, `dispatch2` 0.3.1. Add features the compiler asks for.
 Add `Frame::Pixels(PixelHandle)` on macOS: a retained CVPixelBuffer, Send, `as_ptr() -> *mut c_void`. `finish` before recording started must also answer (`finished` with an error), and backend calls may come on the delegate's queue, so they only dispatch.
@@ -189,6 +189,13 @@ Behaviour: `system()` returns `Camera::new(MacBackend)`. Before touching AVFound
 Tests (pure parts only, no AVFoundation call): `no_microphone_fails_before_capture` (the device check, given lists of devices); `missing_usage_strings_fail_before_capture`; `a_finish_error_is_read_from_its_successfully_finished_key`.
 Spike, only if it stays under about 100 lines and compiles as an empty `main` elsewhere: record 60 s through this crate inside the built bundle and print `phys_footprint` before, peak, after, CPU %, frames per second, file size. The script adds both usage strings to the built copy. Agents never run it.
 Acceptance: fast gate green on macOS; non macOS code has no unused items (CI runs clippy with `-D warnings`); nothing was run that opens a device.
+As built, checked against the SDK headers only:
+- `open` also refuses, with `Start`, when camera or microphone permission is not granted yet: it never prompts, so ask first.
+- `AVCaptureMovieFileOutput.availableVideoCodecTypes` does not exist on macOS. H.264 is looked up in the preview output's list for QuickTime files, which the header calls the same list.
+- The session stopping by itself and an unplugged camera or microphone also interrupt.
+- An Objective-C exception on the session queue is caught (`objc2`'s `exception` feature, already used by `wry`) and ends the capture.
+- When BGRA is not offered the preview keeps its default format, and the app drops frames it cannot draw.
+- No spike: with the bundle, the prompts and the measuring it does not fit in 100 lines.
 
 ### [ ] B3a. Video flow, gate and fake camera. Model: opus
 Files: core `record.rs`, `record/view.rs`, `record/tests.rs`, `lib.rs`, `demo/clips.rs`; app `Cargo.toml`, `microphone.rs`, `ui/recorder.rs`, new `ui/recorder/capture.rs`, `recorder/devices.rs`, new `recorder/camera_fake.rs`, `recorder/kept.rs`, `ui/record.rs` (settings kind only), `ui/background.rs`, `tests/record/{main.rs, video.rs}`, `tests/ui_boundary.rs`.
