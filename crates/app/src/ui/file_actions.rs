@@ -1,0 +1,293 @@
+//! A row of a list of files and links (the Files view, the channel tab): what a press does (D4),
+//! the Download, Share and More buttons on hover or keyboard focus, and the same menu on a
+//! right-click. The caller draws the row; this makes it act. What cannot be done is disabled.
+
+use super::{
+    State,
+    clickable::{clickable, hover_action},
+    files::REVEAL_LABEL,
+    icons,
+    menu::{Anchor, Item, Menu},
+    motion::Motion,
+    theme::*,
+};
+use rune::{El, PointerPress, Tx, col, row};
+use rune_kit::Placement;
+use slack_core::{Command, DownloadState, FileItem, FilesCommand, ImageViewer, LinkItem};
+use std::{rc::Rc, time::Duration};
+
+/// The surface key of the menu.
+const MENU_KEY: &str = "row-actions-menu";
+
+/// What a row lists.
+pub(in crate::ui) enum Listed<'a> {
+    /// `channel` is the conversation the list is of, for Jump to message; `None` in the Files
+    /// view.
+    File {
+        file: &'a FileItem,
+        channel: Option<&'a str>,
+    },
+    /// The channel tab builds these.
+    #[allow(dead_code)]
+    Link(&'a LinkItem),
+}
+
+type Run = Rc<dyn Fn(&mut State, &mut Tx)>;
+
+/// What can be done with a row; `None` is impossible now.
+struct Actions {
+    name: String,
+    press: Option<Run>,
+    open: Option<Run>,
+    /// The download button's label and glyph.
+    download_look: (&'static str, &'static rune::Icon),
+    download: Option<Run>,
+    /// The download button once there is a file: opens it.
+    button_open: Option<Run>,
+    /// `None` for a link, which has no such item.
+    reveal: Option<Option<Run>>,
+    share: Option<Run>,
+    copy: Option<Run>,
+    jump: Option<Run>,
+}
+
+fn run(f: impl Fn(&mut State, &mut Tx) + 'static) -> Run {
+    Rc::new(f)
+}
+
+fn send(command: Command) -> Run {
+    run(move |s, _| s.command(command.clone()))
+}
+
+fn share(title: &'static str, url: &str, name: &str) -> Run {
+    let (url, name) = (url.to_string(), name.to_string());
+    run(move |s, tx| s.open_share(title, url.clone(), name.clone(), tx))
+}
+
+fn copy(url: &str) -> Run {
+    let url = url.to_string();
+    run(move |s, tx| s.copy_confirmed(url.clone(), "Link copied", tx))
+}
+
+fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -> Actions {
+    let vs = s.view_state();
+    let state = vs.downloads.get(&f.id);
+    let done = matches!(state, Some(DownloadState::Done));
+    let can = vs.can_download;
+    let open_saved = |reveal| {
+        (done && can).then(|| {
+            send(Command::Files(FilesCommand::OpenDownload {
+                file_id: f.id.clone(),
+                reveal,
+            }))
+        })
+    };
+    let download = (!done && !f.external && can && !matches!(state, Some(DownloadState::Running)))
+        .then(|| {
+            send(Command::Files(FilesCommand::DownloadViewFile {
+                id: f.id.clone(),
+            }))
+        });
+    let viewer = ImageViewer::for_item(f).map(|v| {
+        let back = row_key.to_string();
+        run(move |s, tx| s.open_listed_viewer(v.clone(), back.clone(), tx))
+    });
+    let browser = f.permalink.clone().filter(|_| f.external).map(|url| {
+        run(move |_, tx| {
+            let _ = tx.open_url(&url);
+        })
+    });
+    let here = viewer.or(browser);
+    let press = here.clone().or_else(|| match done {
+        true => open_saved(false),
+        false => download.clone(),
+    });
+    let download_look = match state {
+        Some(DownloadState::Done) => ("Open downloaded file", &icons::OPEN),
+        Some(DownloadState::Running) => ("Downloading", &icons::DOWNLOAD),
+        Some(DownloadState::Failed) => ("Retry download", &icons::DOWNLOAD),
+        None => ("Download", &icons::DOWNLOAD),
+    };
+    let jump = f.can_jump.then(|| {
+        send(Command::Files(FilesCommand::Jump {
+            id: f.id.clone(),
+            channel: channel.map(str::to_string),
+        }))
+    });
+    Actions {
+        name: f.name.clone(),
+        press,
+        open: open_saved(false).or(here),
+        download_look,
+        download,
+        button_open: open_saved(false),
+        reveal: Some(open_saved(true)),
+        share: (f.permalink.as_deref()).map(|url| share("Share this file", url, &f.name)),
+        copy: f.permalink.as_deref().map(copy),
+        jump,
+    }
+}
+
+fn link_actions(l: &LinkItem) -> Actions {
+    let url = l.url.clone();
+    let follow = run(move |s, tx| s.follow_link(&url, tx));
+    Actions {
+        name: l.title.clone(),
+        press: Some(follow.clone()),
+        open: Some(follow),
+        download_look: ("Download", &icons::DOWNLOAD),
+        download: None,
+        button_open: None,
+        reveal: None,
+        share: Some(share("Share this link", &l.url, &l.title)),
+        copy: Some(copy(&l.url)),
+        jump: Some(send(Command::JumpToMessage {
+            channel: l.channel.clone(),
+            ts: l.ts.clone(),
+            thread_ts: l.thread_ts.clone(),
+        })),
+    }
+}
+
+fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
+    let item = |key: &str, label: &str, run: &Option<Run>| {
+        let item = Item::new(format!("row-action-{key}"), label);
+        match run.clone() {
+            Some(run) => item.on(move |s: &mut State, tx: &mut Tx| run(s, tx)),
+            None => item,
+        }
+    };
+    let mut items = vec![
+        item("open", "Open", &a.open),
+        item("download", "Download", &a.download),
+    ];
+    if let Some(reveal) = &a.reveal {
+        items.push(item("reveal", REVEAL_LABEL, reveal));
+    }
+    items.extend([
+        Item::separator(),
+        item("share", "Share", &a.share),
+        item("copy", "Copy link", &a.copy),
+        item("jump", "Jump to message", &a.jump),
+    ]);
+    Menu::new(MENU_KEY, anchor, items).target(row_key)
+}
+
+/// `content` (the row's look, keyed `row_key`, `height` tall) with its press, its hover
+/// buttons and its menu. The buttons lie over the row's right edge: what the row says there
+/// fades out while its group is hovered, and while `State::menu_target` is `row_key`.
+pub(in crate::ui) fn row_with_actions(
+    s: &State,
+    listed: Listed,
+    row_key: &str,
+    height: f32,
+    content: El,
+    t: &Theme,
+) -> El {
+    // What the menu shows is read when it opens, so it is current.
+    let build = {
+        let listed = match listed {
+            Listed::File { file, channel } => {
+                Owned::File(file.clone(), channel.map(str::to_string))
+            }
+            Listed::Link(l) => Owned::Link(l.clone()),
+        };
+        let key = row_key.to_string();
+        Rc::new(move |s: &State| match &listed {
+            Owned::File(f, channel) => file_actions(s, f, channel.as_deref(), &key),
+            Owned::Link(l) => link_actions(l),
+        })
+    };
+    let a = build(s);
+    let press = a.press.clone();
+    let main = clickable(
+        content.role("button").label(a.name.clone()),
+        t.row_hover,
+        press.map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
+    )
+    .w_full();
+    let button = |slug: &str, label: &'static str, glyph, run: &Option<Run>| {
+        hover_action(
+            format!("{row_key}-{slug}"),
+            label,
+            glyph,
+            t,
+            run.clone()
+                .map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
+        )
+    };
+    let actions_key = format!("{row_key}-actions");
+    let more = {
+        let (build, key, anchor) = (build.clone(), row_key.to_string(), actions_key.clone());
+        move |s: &mut State, _: &mut Tx| {
+            let anchor = Anchor::Element {
+                key: anchor.clone(),
+                placement: Placement::BottomEnd,
+                gap: MENU_GAP,
+            };
+            let menu = menu(&build(s), anchor, &key);
+            s.open_menu(menu);
+        }
+    };
+    let (label, glyph) = a.download_look;
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let mut bar = row()
+        .key(actions_key)
+        .padding(TOOLBAR_PAD)
+        .radius(TOOLBAR_RADIUS)
+        .fill(t.popup_bg)
+        .border(TOOLBAR_RING, t.popup_ring)
+        // A press on a disabled button must not press the row under it.
+        .on_press(|_: &mut State| {})
+        .group_opacity(0.0, 1.0)
+        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
+        .child(button(
+            "download",
+            label,
+            glyph,
+            if a.button_open.is_some() {
+                &a.button_open
+            } else {
+                &a.download
+            },
+        ))
+        .child(button("share", "Share", &icons::FORWARD, &a.share))
+        .child(
+            hover_action(
+                format!("{row_key}-more"),
+                "More actions",
+                &icons::MORE,
+                t,
+                Some(more),
+            )
+            .has_popup(rune::HasPopup::Menu),
+        );
+    // Kept while its menu is open.
+    if s.menu_target() == Some(row_key) {
+        bar = bar.group_opacity(1.0, 1.0);
+    }
+    let key = row_key.to_string();
+    col()
+        .key(format!("{row_key}-item"))
+        .w_full()
+        .h(height)
+        .hover_group()
+        .on_secondary_press(move |s: &mut State, p: PointerPress, _: &mut Tx| {
+            let menu = menu(&build(s), Anchor::Point(p.x, p.y), &key);
+            s.open_menu(menu);
+        })
+        .child(main)
+        .child(
+            col()
+                .pin(None, Some(0.0), Some(GUTTER), None)
+                .h(height)
+                .justify_center()
+                .child(bar),
+        )
+}
+
+/// [`Listed`] kept for the menu.
+enum Owned {
+    File(FileItem, Option<String>),
+    Link(LinkItem),
+}

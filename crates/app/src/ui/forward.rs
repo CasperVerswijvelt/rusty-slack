@@ -1,7 +1,8 @@
 //! The forward modal (F, the toolbar's Forward, More > Forward message; slack-ui.md "Forward
 //! modal"): one destination picked from the conversations core lists (`Command::ForwardQuery`
 //! answers in `ViewState::forward_targets`), an optional note and a preview card of the message.
-//! Forward sends `Command::ForwardMessage` and closes. It shows at once and fades out over
+//! Forward sends `Command::ForwardMessage` and closes. The same dialog shares a listed file or
+//! link ([`Subject::Link`], `Command::ShareLink`). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
 use super::edit_flow::Return;
@@ -28,13 +29,42 @@ const FIELD_INSET: f32 = 12.0;
 const NOTE_MIN_H: f32 = 72.0;
 const ROWS_SHOWN: usize = 5;
 
+/// What the modal sends.
+enum Subject {
+    Message {
+        channel: String,
+        ts: String,
+        message: Box<MessageRow>,
+        /// "#general": the preview's "Posted in" line.
+        place: String,
+    },
+    /// A file's page or a link, from a list.
+    Link {
+        title: String,
+        url: String,
+        name: String,
+    },
+}
+
+impl Subject {
+    fn title(&self) -> &str {
+        match self {
+            Subject::Message { .. } => "Forward this message",
+            Subject::Link { title, .. } => title,
+        }
+    }
+
+    fn verb(&self) -> &'static str {
+        match self {
+            Subject::Message { .. } => "Forward",
+            Subject::Link { .. } => "Share",
+        }
+    }
+}
+
 /// The open modal.
 pub(super) struct Forward {
-    channel: String,
-    ts: String,
-    message: MessageRow,
-    /// "#general": the preview's "Posted in" line.
-    place: String,
+    subject: Subject,
     dest: TextEdit,
     chosen: Option<ForwardTarget>,
     /// The highlighted row of the dropdown.
@@ -54,14 +84,31 @@ impl State {
         let Some(channel) = self.pane_channel(pane).map(str::to_string) else {
             return;
         };
+        let subject = Subject::Message {
+            channel,
+            ts: ts.to_string(),
+            message: Box::new(message),
+            place: self.view.channel_title.clone(),
+        };
+        self.open_share_dialog(subject, tx);
+    }
+
+    /// Share on a listed file or link: the same modal, sending `url`.
+    pub(super) fn open_share(&mut self, title: &str, url: String, name: String, tx: &mut Tx) {
+        let subject = Subject::Link {
+            title: title.to_string(),
+            url,
+            name,
+        };
+        self.open_share_dialog(subject, tx);
+    }
+
+    fn open_share_dialog(&mut self, subject: Subject, tx: &mut Tx) {
         let Some(from) = self.begin_modal() else {
             return;
         };
         self.forward = Some(Forward {
-            channel,
-            ts: ts.to_string(),
-            message,
-            place: self.view.channel_title.clone(),
+            subject,
             dest: TextEdit::default(),
             chosen: None,
             selected: 0,
@@ -152,11 +199,19 @@ impl State {
         let Some(to) = f.chosen.as_ref().map(|t| t.id.clone()) else {
             return;
         };
-        let cmd = Command::ForwardMessage {
-            channel: f.channel.clone(),
-            ts: f.ts.clone(),
-            to,
-            note: super::emoticons::note(self.settings.emoticons, f.note.text.trim()),
+        let note = super::emoticons::note(self.settings.emoticons, f.note.text.trim());
+        let cmd = match &f.subject {
+            Subject::Message { channel, ts, .. } => Command::ForwardMessage {
+                channel: channel.clone(),
+                ts: ts.clone(),
+                to,
+                note,
+            },
+            Subject::Link { url, .. } => Command::ShareLink {
+                to,
+                url: url.clone(),
+                note,
+            },
         };
         self.command(cmd);
         self.close_forward();
@@ -170,7 +225,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .w_full()
         .center_y()
         .child(
-            text("Forward this message")
+            text(f.subject.title().to_string())
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -233,10 +288,12 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .border(z(0.8), t.composer_border)
         .focus_within_ring(z(0.8), 0.0, t.accent_blue)
         .child(auto_grow(note, 3, 8));
-    let preview = col()
-        .w_full()
-        .py(12.0)
-        .child(attachments::forward_preview(s, &f.message, &f.place, t));
+    let preview = col().w_full().py(12.0).child(match &f.subject {
+        Subject::Message { message, place, .. } => {
+            attachments::forward_preview(s, message, place, t)
+        }
+        Subject::Link { url, name, .. } => link_preview(name, url, t),
+    });
     let send = f
         .chosen
         .is_some()
@@ -255,7 +312,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         ))
         .child(modal::button_opt(
             SEND_KEY,
-            "Forward",
+            f.subject.verb(),
             modal::Kind::Primary,
             modal::MEDIUM,
             t,
@@ -266,7 +323,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             key: "forward-modal".into(),
             scrim_key: "forward-scrim".into(),
             role: "dialog",
-            label: "Forward this message".into(),
+            label: f.subject.title().to_string(),
             w: MODAL_WIDTH,
             gap: z(12.0),
             shadow: true,
@@ -284,6 +341,30 @@ fn esc_closes(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
         return true;
     }
     false
+}
+
+/// What a shared file or link is called, over its address.
+fn link_preview(name: &str, url: &str, t: &Theme) -> El {
+    col()
+        .key("share-preview")
+        .w_full()
+        .px(FIELD_INSET)
+        .py(z(8.0))
+        .gap(z(2.0))
+        .radius(FIELD_RADIUS)
+        .border(HAIRLINE, t.divider)
+        .child(
+            text(name.to_string())
+                .font(TextStyle::new(BODY_FONT, 700.0))
+                .color(t.text_strong)
+                .truncate(),
+        )
+        .child(
+            text(url.to_string())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_tertiary)
+                .truncate(),
+        )
 }
 
 fn dest_input(f: &Forward, t: &Theme) -> El {
