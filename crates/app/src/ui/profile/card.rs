@@ -104,6 +104,7 @@ fn buttons(p: &ProfileView, t: &Theme) -> El {
             t,
             |s: &mut State, tx: &mut Tx| {
                 s.command(Command::CloseProfile);
+                s.pins_open = None;
                 s.open_status_modal(tx);
             },
         )

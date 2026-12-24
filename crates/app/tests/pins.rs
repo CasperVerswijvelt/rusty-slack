@@ -93,6 +93,35 @@ fn header_pin_button_opens_list_and_row_jumps() {
     assert!(!has_key(&rt, "pins-popover"));
 }
 
+#[test]
+fn a_name_in_the_pinned_list_opens_the_card_over_it() {
+    let mut rt = open_general();
+    rt.click("header-pins");
+    wait(&mut rt, "the pinned list", |s| {
+        s.view_state()
+            .pins
+            .as_ref()
+            .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+    });
+    settle(&mut rt);
+    let first = rt.state.view_state().pins.as_ref().unwrap().rows[0]
+        .ts
+        .clone();
+    rt.click(&format!("pin-author-{first}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    assert!(has_key(&rt, "profile-popover") && has_key(&rt, "pins-popover"));
+    let jumps = |c: &Command| matches!(c, Command::JumpToMessage { .. });
+    assert_eq!(count(&rt, jumps), 0);
+    // The card is on top: its button takes the press.
+    rt.click("profile-full");
+    wait(&mut rt, "the full profile", |s| {
+        s.view_state().full_profile.is_some()
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, "pins-popover"));
+}
+
 /// The divider takes a whole point at 1x, not its 0.5: the popover's height has room for it, so
 /// its list does not scroll.
 #[test]

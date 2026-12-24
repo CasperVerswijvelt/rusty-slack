@@ -37,6 +37,7 @@ impl State {
             self.details_closing |= self.view.details.is_some();
             self.list_opened = tx.clock();
         }
+        self.pins_open = None;
         self.command(Command::OpenFullProfile {
             user_id: user_id.to_string(),
         });

@@ -92,6 +92,16 @@ pub(super) fn track(e: El, s: &State, key: &str) -> El {
     }
 }
 
+/// `e` as a button that opens `user_id`'s card beside it, keyed `key`.
+pub(super) fn opener(e: El, s: &State, user_id: String, key: String) -> El {
+    let anchor = key.clone();
+    clickable(
+        track(row().key(key.clone()).role("button").child(e), s, &key),
+        Color::TRANSPARENT,
+        Some(move |s: &mut State| s.open_profile(&user_id, anchor.clone())),
+    )
+}
+
 /// The avatar of a message row; a press opens the author's profile.
 pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &Theme) -> El {
     let tile = avatar::of_message(s, m, size, AVATAR_RADIUS, BODY_FONT, t);
@@ -99,20 +109,7 @@ pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &
         return tile;
     };
     let key = author_key("author-avatar", pane, &m.ts);
-    let anchor = key.clone();
-    clickable(
-        track(
-            row()
-                .key(key.clone())
-                .role("button")
-                .label(m.author.clone())
-                .child(tile),
-            s,
-            &key,
-        ),
-        Color::TRANSPARENT,
-        Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
-    )
+    opener(tile, s, id, key).label(m.author.clone())
 }
 
 /// `name` with the status emoji after it, if any. A long name truncates, the emoji does not.
@@ -136,15 +133,7 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> E
         t.text_strong,
     );
     let name = match m.author_id.clone() {
-        Some(id) => {
-            let key = author_key("author", pane, &m.ts);
-            let anchor = key.clone();
-            fit::fit(clickable(
-                track(row().key(key.clone()).role("button").child(name), s, &key),
-                Color::TRANSPARENT,
-                Some(move |s: &mut State| s.open_profile(&id, anchor.clone())),
-            ))
-        }
+        Some(id) => fit::fit(opener(name, s, id, author_key("author", pane, &m.ts))),
         None => name,
     };
     let key = author_key("author-status", pane, &m.ts);
