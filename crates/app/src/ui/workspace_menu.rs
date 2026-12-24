@@ -263,6 +263,41 @@ fn header(key: &str, name: &str, under: Option<El>, t: &Theme) -> El {
         .children(under)
 }
 
+fn move_up(s: &mut State, _: &mut Tx) {
+    move_by(s, true);
+}
+
+fn move_down(s: &mut State, _: &mut Tx) {
+    move_by(s, false);
+}
+
+fn move_by(s: &mut State, up: bool) {
+    close(s);
+    if let Some((team, anchor, side)) = s.workspace_step(up) {
+        s.move_workspace(&team, &anchor, side);
+    }
+}
+
+/// "Move workspace up" and "down", with more than one; disabled at that end.
+fn move_items(s: &State, t: &Theme) -> Vec<El> {
+    if s.workspace_count() < 2 {
+        return Vec::new();
+    }
+    let step = |key, words: &str, up, press: Press| {
+        let action = s.workspace_step(up).map(|_| press);
+        item(key, words.into(), t.text_strong, action, t)
+    };
+    vec![
+        step("workspace-menu-move-up", "Move workspace up", true, move_up),
+        step(
+            "workspace-menu-move-down",
+            "Move workspace down",
+            false,
+            move_down,
+        ),
+    ]
+}
+
 fn workspace_rows(s: &State, t: &Theme) -> Vec<El> {
     let v = s.view_state();
     let small = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);
@@ -272,6 +307,7 @@ fn workspace_rows(s: &State, t: &Theme) -> Vec<El> {
     rows.extend(sign_in_item(s, "workspace-menu-signin", t));
     rows.push(prefs_item("workspace-menu-prefs", t));
     rows.push(super::shortcuts::menu_item(t));
+    rows.extend(move_items(s, t));
     rows.push(sign_out_item(s, "workspace-menu-signout", t));
     rows
 }

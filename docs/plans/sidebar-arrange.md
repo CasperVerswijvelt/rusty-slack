@@ -123,4 +123,4 @@ Menus (T3):
 - P21 Files near 800: `sync/sections.rs`, `state.rs`, `command.rs`, `intake.rs`: split by subject when touched.
 
 ## Progress
-- [x] T0 [x] T1 [ ] T2 [ ] T3 [ ] T4 [ ] T5 [ ] T6 [ ] T7
+- [x] T0 [x] T1 [x] T2 [ ] T3 [ ] T4 [ ] T5 [ ] T6 [ ] T7

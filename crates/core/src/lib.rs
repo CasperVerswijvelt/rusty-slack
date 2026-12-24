@@ -38,6 +38,7 @@ mod min_window;
 mod model;
 mod mrkdwn;
 mod nav;
+mod nav_prefs;
 mod notify;
 mod notify_prefs;
 mod on_view;
@@ -160,6 +161,10 @@ pub use mrkdwn::{
 };
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
+};
+pub use nav_prefs::{
+    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
+    shown_tabs, step_tab,
 };
 pub use notify::Notification;
 pub use notify_prefs::{

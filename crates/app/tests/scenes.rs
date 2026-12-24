@@ -25,6 +25,8 @@ mod emoji;
 mod forward;
 #[path = "scenes/messaging.rs"]
 mod messaging;
+#[path = "scenes/navigation.rs"]
+mod navigation;
 #[path = "scenes/new_message.rs"]
 mod new_message;
 #[path = "scenes/notify.rs"]
@@ -52,6 +54,9 @@ mod support;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("navigation-pane", navigation::pane),
+    ("navigation-rail", navigation::rail),
+    ("navigation-more", navigation::more),
     ("people", people::everyone),
     ("people-search", people::search),
     ("people-groups", people::groups),
@@ -277,6 +282,9 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "navigation-pane",
+    "navigation-rail",
+    "navigation-more",
     "people",
     "people-search",
     "people-groups",
