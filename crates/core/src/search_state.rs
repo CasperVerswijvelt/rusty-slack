@@ -79,6 +79,8 @@ struct Tab<D, T> {
     gone: u32,
     /// How many of those the page being asked again makes up for; 0 for a new page.
     covering: u32,
+    /// Keys of the results deleted in this search: a lagging index may list them again.
+    deleted: HashSet<(String, String)>,
     /// Rows and what they were built from; `None` once `data` changed.
     rows: Option<(RowsKey, Arc<Vec<T>>)>,
 }
@@ -91,6 +93,7 @@ impl<D, T> Default for Tab<D, T> {
             data: Vec::new(),
             gone: 0,
             covering: 0,
+            deleted: HashSet::new(),
             rows: None,
         }
     }
@@ -119,8 +122,12 @@ impl<D: Hit, T> Tab<D, T> {
         }
         self.gone -= std::mem::take(&mut self.covering).min(self.gone);
         let mut seen: HashSet<_> = self.data.iter().map(Hit::key).collect();
-        self.data
-            .extend(a.data.into_iter().filter(|d| seen.insert(d.key())));
+        let deleted = &self.deleted;
+        self.data.extend(
+            a.data
+                .into_iter()
+                .filter(|d| !deleted.contains(&d.key()) && seen.insert(d.key())),
+        );
         self.rows = None;
         self.state = TabState {
             status: SearchStatus::Done,
@@ -653,6 +660,7 @@ impl SearchState {
     /// moved up.
     pub fn file_gone(&mut self, id: &str) {
         let t = &mut self.files;
+        t.deleted.insert((id.into(), String::new()));
         let before = t.data.len();
         t.data.retain(|e| e.file.id != id);
         if t.data.len() == before {

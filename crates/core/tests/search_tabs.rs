@@ -499,3 +499,29 @@ async fn more_than_a_page_of_deletes_skips_no_file() {
     let s = r.found(|_| true).await;
     all_listed_once(&r, s).await;
 }
+
+/// Slack's index may lag behind a delete.
+#[tokio::test(start_paused = true)]
+async fn a_page_asked_again_brings_back_no_deleted_file() {
+    let (r, tx) = paged_files(50).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    let s = r.search("plan", SearchTab::Files, 2).await;
+    // One listed, one on a page not asked yet.
+    let lagging = r.s.files.lock().unwrap().clone().unwrap();
+    // Events come in order: once F3 is gone, F45 was heard too.
+    let file_id = "F45".to_string();
+    tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+        .unwrap();
+    delete(&r, &tx, &["F3"]).await;
+    *r.s.files.lock().unwrap() = Some(lagging);
+    let mut s = r
+        .search("plan", SearchTab::Files, s.tabs.files.state.page + 1)
+        .await;
+    while s.tabs.files.state.has_more {
+        let page = s.tabs.files.state.page + 1;
+        s = r.search("plan", SearchTab::Files, page).await;
+    }
+    let ids = file_ids(&s);
+    assert!(!ids.contains(&"F3") && !ids.contains(&"F45"), "{ids:?}");
+    assert_eq!(ids.len(), 48);
+}

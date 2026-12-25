@@ -56,6 +56,10 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::RemovePending { key, local_id } => remove(ctx, &key, local_id),
         Command::DiscardPending { key } => discard(ctx, &key),
         Command::RetryPending { key, local_id } => {
+            // No bytes go up: the upload stays failed, to retry later.
+            if ctx.refused_send(drafts::split_composer_key(&key).0) {
+                return;
+            }
             let retry = ctx
                 .model
                 .lock()

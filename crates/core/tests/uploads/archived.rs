@@ -177,3 +177,41 @@ async fn the_new_message_pane_keeps_what_it_holds() {
     assert!(uploaded_all(&run.strip(NEW_MESSAGE_KEY), 1));
     assert!(completed.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_failed_upload_is_not_retried() {
+    let a = write(&temp_dir("archived-retry"), "a.txt", b"aaa");
+    let (f, tx) = live(Fake {
+        fail_once: Mutex::new(HashSet::from(["a.txt".to_string()])),
+        ..Fake::default()
+    });
+    let slots = f.slots.clone();
+    let run = Run::start(f).await;
+    run.attach("C1", vec![a]);
+    let failed = |v: &ViewState| {
+        let strip = v.pending_files.get("C1");
+        strip.is_some_and(|s| s.files[0].failed.is_some())
+    };
+    run.until(failed).await;
+    let local_id = run.strip("C1").unwrap().files[0].local_id;
+    archive(&run, &tx, "C1").await;
+    let asked = slots.lock().unwrap().len();
+    let retry = || Command::RetryPending {
+        key: "C1".into(),
+        local_id,
+    };
+    run.core.send(retry());
+    run.until(refused).await;
+    assert!(failed(&run.core.view()));
+    assert_eq!(slots.lock().unwrap().len(), asked);
+    // Still retryable once the channel is back.
+    let event = Event::ChannelArchived {
+        channel: "C1".into(),
+        archived: false,
+    };
+    tx.send(GatewayEvent::Event(event)).unwrap();
+    run.until(|v| !v.is_archived("C1")).await;
+    run.core.send(retry());
+    run.until(|v| uploaded_all(&v.pending_files.get("C1").cloned(), 1))
+        .await;
+}
