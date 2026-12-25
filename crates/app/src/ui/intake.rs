@@ -379,11 +379,20 @@ impl State {
             .map(|w| w.view.status.clone())
             .collect();
         let count = signed_in_count(&statuses);
+        let mut notes = Vec::new();
         for w in &self.workspaces {
-            for n in w.core.take_notifications() {
-                self.notifier
-                    .post(&n.named_for(&w.view.workspace_name, count));
-            }
+            let name = &w.view.workspace_name;
+            let new = w.core.take_notifications().into_iter();
+            notes.extend(new.map(|n| n.named_for(name, count)));
+        }
+        self.deliver_notifications(&notes);
+    }
+
+    /// Posts `notes`, taken together: one sound of ours plays for all of them.
+    pub fn deliver_notifications(&self, notes: &[slack_core::Notification]) {
+        notes.iter().for_each(|n| self.notifier.post(n));
+        if let Some(sound) = slack_core::batch_sound(notes) {
+            self.sound_player.play(sound);
         }
     }
 

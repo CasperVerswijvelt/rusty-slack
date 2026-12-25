@@ -482,6 +482,7 @@ pub struct State {
     pub(super) strip_hidden: bool,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
+    pub(super) sound_player: Arc<dyn crate::sound::SoundPlayer>,
     /// The window title last set.
     pub(super) window_title: String,
     /// The time zone Remind me times are made in.
@@ -672,6 +673,7 @@ impl State {
             sent_drafts: Vec::new(),
             strip_hidden: false,
             notifier: Arc::new(NoopNotifier),
+            sound_player: Arc::new(crate::sound::SilentPlayer),
             window_title: String::new(),
             tz,
             today: slack_core::today_in(tz),

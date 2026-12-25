@@ -51,6 +51,7 @@ mod nav;
 mod nav_prefs;
 mod notify;
 mod notify_prefs;
+mod notify_sound;
 mod on_view;
 mod pane_width;
 mod pdf;
@@ -204,13 +205,14 @@ pub use nav_prefs::{
     NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
     shown_tabs, step_tab,
 };
-pub use notify::Notification;
+pub use notify::{Notification, NotifyKind, batch_sound};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
     DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use notify_sound::{NotifyChoices, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
