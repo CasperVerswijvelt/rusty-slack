@@ -5,7 +5,7 @@ use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::display::{Display, HourClock, NameForm};
 use crate::mrkdwn::{ANY_USER, NameLookup, UserMark, user_mark};
 use crate::pins::Pins;
-use slack_store::{ConversationKind, ConversationRecord, UserRecord};
+use slack_store::{ConversationRecord, UserRecord};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -120,13 +120,8 @@ impl NameLookup for Names<'_> {
         self.channels.get(id).map(|s| s.to_string())
     }
     fn conversation(&self, id: &str) -> Option<String> {
-        let c = self.convs.iter().find(|c| c.id == id);
-        let peers = |c: &ConversationRecord| c.dm_peer.is_some() || !c.mpim_members.is_empty();
-        if c.is_none_or(|c| c.kind != ConversationKind::Channel && !peers(c)) {
-            // Whose it is can come later, with a user not known by now.
-            self.note(ANY_USER);
-        }
-        Some(crate::view::conversation_name(c?, self)).filter(|n| !n.is_empty())
+        let c = self.convs.iter().find(|c| c.id == id)?;
+        Some(crate::view::conversation_name(c, self)).filter(|n| !n.is_empty())
     }
     fn second_name(&self, id: &str) -> Option<String> {
         let u = self.get(id)?;

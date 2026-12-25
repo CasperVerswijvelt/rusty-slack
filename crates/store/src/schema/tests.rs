@@ -98,6 +98,11 @@ fn a_cache_in_use_by_another_process_opens_without_the_thread_index() {
 
 #[test]
 fn a_version_change_keeps_every_kept_table_and_drops_the_rest() {
+    // Downloads are user state, and the server does not say which thread a scheduled message
+    // replies in.
+    for table in ["downloads", "scheduled_threads"] {
+        assert!(KEPT.iter().any(|(kept, _)| *kept == table), "{table}");
+    }
     for version in [VERSION - 1, VERSION + 1] {
         let tmp = tempfile::tempdir().unwrap();
         let (path, before) = filled(tmp.path());

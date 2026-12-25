@@ -91,50 +91,6 @@ fn muted_replace_and_read() {
     assert!(s.muted().unwrap().is_empty());
 }
 
-/// Downloads are user state, not cache: a schema version change keeps them.
-#[test]
-fn downloads_survive_schema_bump() {
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("cache.sqlite");
-    {
-        let s = Store::open(&path).unwrap();
-        s.put_download("F1", "/tmp/a.txt").unwrap();
-        s.put_download("F2", "/tmp/b.txt").unwrap();
-        s.delete_download("F2").unwrap();
-    }
-    {
-        let c = rusqlite::Connection::open(&path).unwrap();
-        c.pragma_update(None, "user_version", 9999).unwrap();
-    }
-    let s = Store::open(&path).unwrap();
-    assert_eq!(
-        s.downloads().unwrap(),
-        vec![("F1".to_string(), "/tmp/a.txt".to_string())]
-    );
-    drop(s);
-}
-
-/// The server's list does not say which thread a scheduled message replies in: a reset keeps it.
-#[test]
-fn scheduled_threads_survive_schema_bump() {
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("cache.sqlite");
-    {
-        let s = Store::open(&path).unwrap();
-        s.put_scheduled_thread("Q1", "C1", "1.000001").unwrap();
-    }
-    {
-        let c = rusqlite::Connection::open(&path).unwrap();
-        c.pragma_update(None, "user_version", 9999).unwrap();
-    }
-    let s = Store::open(&path).unwrap();
-    assert_eq!(
-        s.scheduled_thread("Q1").unwrap().as_deref(),
-        Some("1.000001")
-    );
-    drop(s);
-}
-
 fn recent(text: &str) -> StatusRecentRecord {
     StatusRecentRecord {
         emoji: ":bus:".into(),

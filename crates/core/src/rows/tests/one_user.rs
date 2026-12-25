@@ -277,6 +277,17 @@ fn what_does_not_show_the_user_is_kept() {
     }
 }
 
+/// Its conversation arriving rebuilds every row, so no user's change has to.
+#[test]
+fn a_row_naming_an_unknown_conversation_is_kept_when_a_user_changes() {
+    let mut m = everywhere(None, None);
+    m.open(CH.into(), vec![chosen("D9")], false);
+    let before = m.view(TZ);
+    m.users.insert("U9".into(), user("U9", "Zelda"));
+    let after = m.view(TZ);
+    assert!(Arc::ptr_eq(&before.messages[0], &after.messages[0]));
+}
+
 /// A row naming a DM that is not known yet, or not whose it is, tells it once that arrives.
 #[test]
 fn a_conversation_known_later_gets_its_name() {
