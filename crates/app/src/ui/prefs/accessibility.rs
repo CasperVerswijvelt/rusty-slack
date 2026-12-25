@@ -1,4 +1,4 @@
-//! Preferences > Accessibility: underlined links and reduce motion.
+//! Preferences > Accessibility: underlined links, reduce motion and announced messages.
 
 use super::{Prefs, Section, heading, page, rows::switch_row};
 use crate::ui::{State, motion::Motion, theme::*};
@@ -16,6 +16,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
     let lined = s.settings.underline_links;
     let system = Motion::system_reduced();
     let own = s.settings.reduce_motion;
+    let said = s.settings.announce_messages;
     page(12.0)
         .child(heading(t, "Accessibility"))
         .child(switch_row(
@@ -36,6 +37,16 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
                 s.change_settings(|s: &mut Settings| s.reduce_motion = !own)
             }),
             system.then_some("Your system asks for reduced motion."),
+            t,
+        ))
+        .child(switch_row(
+            "prefs-announce",
+            "Announce incoming messages",
+            said,
+            Some(move |s: &mut State| {
+                s.change_settings(|s: &mut Settings| s.announce_messages = !said)
+            }),
+            None,
             t,
         ))
 }

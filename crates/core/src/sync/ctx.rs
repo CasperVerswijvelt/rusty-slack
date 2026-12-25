@@ -275,6 +275,11 @@ impl<S> Ctx<S> {
         self.wake();
     }
 
+    /// Queues `text` for the app to say: the next wake takes it.
+    pub fn announce(&self, text: String) {
+        self.shared.announcements.lock().unwrap().push(text);
+    }
+
     /// Wakes the UI without a new view.
     pub fn wake(&self) {
         (self.shared.on_change)();

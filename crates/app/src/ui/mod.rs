@@ -3,6 +3,7 @@
 mod absent_confirm;
 mod add_people;
 mod animations;
+mod announce;
 mod app_dialog;
 #[cfg(target_os = "macos")]
 mod app_menu;

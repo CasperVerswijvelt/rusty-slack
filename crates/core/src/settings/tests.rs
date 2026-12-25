@@ -87,6 +87,7 @@ fn settings_roundtrip() {
         play_animations: false,
         underline_links: true,
         reduce_motion: true,
+        announce_messages: false,
         layout: MessageLayout::Compact,
         on_view: OnView::NewestUnread,
         confirm_mark_all: true,
@@ -409,4 +410,12 @@ fn the_accessibility_switches_roundtrip_and_start_off() {
     .unwrap();
     let s = Settings::load(&d);
     assert_eq!((s.underline_links, s.reduce_motion), (false, true));
+}
+
+#[test]
+fn messages_are_announced_unless_saved_off() {
+    let d = dir("announce");
+    assert!(Settings::load(&d).announce_messages);
+    std::fs::write(d.join(FILE), r#"{"announce_messages":false}"#).unwrap();
+    assert!(!Settings::load(&d).announce_messages);
 }

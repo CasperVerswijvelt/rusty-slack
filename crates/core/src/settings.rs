@@ -116,6 +116,8 @@ pub struct Settings {
     pub underline_links: bool,
     /// Reduce motion, on top of the system's setting.
     pub reduce_motion: bool,
+    /// A message arriving on screen is said to a screen reader.
+    pub announce_messages: bool,
     pub layout: MessageLayout,
     /// Where a viewed conversation starts, and what viewing it marks read.
     pub on_view: OnView,
@@ -166,6 +168,7 @@ impl Default for Settings {
             play_animations: true,
             underline_links: false,
             reduce_motion: false,
+            announce_messages: true,
             layout: MessageLayout::default(),
             on_view: OnView::default(),
             confirm_mark_all: false,
@@ -238,6 +241,9 @@ impl Settings {
             reduce_motion: field("reduce_motion")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.reduce_motion),
+            announce_messages: field("announce_messages")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.announce_messages),
             layout: field("layout")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.layout),

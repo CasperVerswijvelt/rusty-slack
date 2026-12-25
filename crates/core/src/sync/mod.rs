@@ -534,6 +534,8 @@ struct Shared {
     flushed: (Mutex<u64>, Condvar),
     /// Notifications waiting for [`Core::take_notifications`].
     notifications: Mutex<Vec<Notification>>,
+    /// Behind [`Core::take_announcement`]. A leaf lock.
+    announcements: Mutex<crate::announce::Announcements>,
     /// Drafts sent and not on disk yet, for [`Core::flush_drafts`].
     unsaved: Unsaved,
     /// [`Command::SignOut`] ran: every later publish keeps that status, and no draft is
@@ -626,6 +628,7 @@ impl Core {
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
             notifications: Mutex::default(),
+            announcements: Mutex::default(),
             unsaved: Unsaved::default(),
             signed_out: AtomicBool::new(false),
             pending_loads: AtomicU32::new(0),
@@ -686,6 +689,12 @@ impl Core {
     /// The notifications raised since the last call, oldest first. Call it on every wake.
     pub fn take_notifications(&self) -> Vec<Notification> {
         std::mem::take(&mut *self.shared.notifications.lock().unwrap())
+    }
+
+    /// What arrived on screen since the last call, to say aloud: the message, or how many.
+    /// Call it on every wake.
+    pub fn take_announcement(&self) -> Option<String> {
+        self.shared.announcements.lock().unwrap().take()
     }
 
     pub fn send(&self, cmd: Command) {
