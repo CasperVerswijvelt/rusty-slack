@@ -33,9 +33,9 @@ mod views;
 pub(crate) use channels::unjoined;
 pub(crate) use clips::remove_dead_media;
 pub use clips::{media_dir, remove_media, video};
-pub(crate) use decorate::{BROADCAST, decorate, fill, reaction};
+pub(crate) use decorate::{BROADCAST, decorate, drafts, fill, reaction};
 use decorate::{
-    DESIGN, DESIGN_COUNT, DRAFT, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
+    DESIGN, DESIGN_COUNT, DRAFTS, DemoDraft, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
 };
 pub(crate) use dialogs::open as open_dialog;
 #[cfg(feature = "test-support")]
@@ -125,8 +125,8 @@ pub(crate) struct Profile {
     pub open: &'static str,
     /// Where thread replies go when the open conversation has no thread.
     pub threads: &'static str,
-    /// The one draft at start: (composer key, text).
-    pub draft: Option<(&'static str, &'static str)>,
+    /// The drafts at start.
+    pub drafts: &'static [DemoDraft],
     /// Muted conversations, as userBoot lists them. Kept outside the generated data, so the
     /// pinned main demo stays as it is.
     pub muted: &'static [&'static str],
@@ -153,7 +153,7 @@ pub(crate) const MAIN: Profile = Profile {
     sim_seed: 0xD3_5EED,
     open: FIREHOSE,
     threads: GENERAL,
-    draft: Some(DRAFT),
+    drafts: &DRAFTS,
     // Unread with mentions: the row is not bold and keeps its badge.
     muted: &["CDEMORND"],
     pins: &[(GENERAL, 3), ("CDEMOENG", 1)],

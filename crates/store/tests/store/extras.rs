@@ -510,3 +510,18 @@ fn searches_are_per_cache_file_and_survive_reopening() {
     assert_eq!(Store::open(&b).unwrap().searches().unwrap(), ["other"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn drafts_come_with_the_time_of_their_last_save() {
+    let s = Store::open_in_memory().unwrap();
+    s.save_draft("C2", "b", 7).unwrap();
+    s.save_draft("C1", "a", 5).unwrap();
+    s.save_draft("C2", "b again", 9).unwrap();
+    assert_eq!(
+        s.drafts_timed().unwrap(),
+        [
+            ("C1".into(), "a".into(), 5),
+            ("C2".into(), "b again".into(), 9)
+        ]
+    );
+}

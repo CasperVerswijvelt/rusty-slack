@@ -219,7 +219,7 @@ fn channel_rows(
     browser_rows(all, words, &joined_names(convs), BrowseChoices::default())
 }
 
-fn row(
+pub(crate) fn row(
     m: &SearchMatch,
     names: &impl NameLookup,
     convs: &[ConversationRecord],

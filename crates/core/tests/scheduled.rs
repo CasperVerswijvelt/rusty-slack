@@ -550,31 +550,6 @@ async fn scheduled_list_pages_and_counts_per_channel() {
 
 #[tokio::test(start_paused = true)]
 #[ignore = "scheduling is off (#70)"]
-async fn scheduled_top_item_only_with_count() {
-    let r = start(Shared::plain()).await;
-    let v = r.core.view();
-    assert!(v.top_items.iter().all(|t| t.kind != ViewKind::Scheduled));
-    assert!(
-        !v.sidebar_order()
-            .contains(&NavTarget::View(ViewKind::Scheduled))
-    );
-    drop(r);
-    let s = Shared::plain();
-    *s.scheduled.lock().unwrap() = vec![scheduled("Qa", "C1", 7200, "hi")];
-    let r = start(s).await;
-    let v = r.until(|v| v.scheduled_count == 1).await;
-    let item = v.top_items.last().unwrap();
-    assert_eq!(
-        (item.kind, item.plain, item.bold),
-        (ViewKind::Scheduled, 1, false)
-    );
-    // A normal top row: keyboard navigation walks onto it, after Later.
-    let order = v.sidebar_order();
-    assert_eq!(order[3], NavTarget::View(ViewKind::Scheduled));
-}
-
-#[tokio::test(start_paused = true)]
-#[ignore = "scheduling is off (#70)"]
 async fn scheduled_reply_keeps_thread_after_reload() {
     let path = std::env::temp_dir().join(format!("slack-core-sched-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&path);

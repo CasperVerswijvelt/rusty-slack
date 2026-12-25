@@ -16,6 +16,7 @@ pub use view::{
     enough_space, recorder_shown, video_available,
 };
 
+use crate::drafts_view::UnsentRecording;
 use serde::{Deserialize, Serialize};
 
 /// A recording stops at this length.
@@ -351,6 +352,27 @@ impl Records {
             self.list.remove(i);
         }
         effects
+    }
+
+    /// The recordings of `team` that were made and not sent, oldest first: not one still
+    /// being made.
+    pub fn unsent_of(&self, team: &str) -> Vec<UnsentRecording> {
+        use RecordPhase as P;
+        let of_team = self.list.iter().filter(|r| r.target.team == team);
+        of_team
+            .filter(|r| {
+                matches!(
+                    r.phase,
+                    P::Finishing | P::Preview | P::Sending | P::Failed(_)
+                )
+            })
+            .map(|r| UnsentRecording {
+                key: r.target.composer.clone(),
+                id: r.id.clone(),
+                seconds: r.elapsed as u32,
+                busy: matches!(r.phase, P::Finishing | P::Sending),
+            })
+            .collect()
     }
 
     /// The user signs out of `team`: each of its recordings goes, with what to do for it.

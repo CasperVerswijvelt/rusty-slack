@@ -250,6 +250,7 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
         ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::Drafts(_) => "Drafts & sent",
         ViewKind::People => "People",
         ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
     })
@@ -269,6 +270,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", None, files::body(s, data, t)),
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
+        // A placeholder until the view is built.
+        ViewKind::Drafts(_) => ("drafts", None, ("placeholder", col())),
         ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
         _ => return None,
     };

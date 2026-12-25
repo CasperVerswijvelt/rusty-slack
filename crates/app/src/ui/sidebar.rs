@@ -218,6 +218,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         ViewKind::Threads => ("threads", &icons::THREADS_16),
         ViewKind::Later(_) => ("later", &icons::BOOKMARK_16),
         ViewKind::Scheduled => ("scheduled", &icons::CLOCK_16),
+        ViewKind::Drafts(_) => ("drafts", &icons::PENCIL_16),
         ViewKind::People => ("people", &icons::PEOPLE_16),
         _ => ("view", &icons::HOME_16),
     };

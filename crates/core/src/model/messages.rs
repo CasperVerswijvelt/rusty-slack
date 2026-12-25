@@ -84,6 +84,8 @@ impl Model {
         self.recent_posts
             .push_back((rec.channel.clone(), rec.ts.clone()));
         self.arrived(&rec);
+        self.views.sent.posted(&rec);
+        self.views.touch();
         let channel = rec.channel.clone();
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");

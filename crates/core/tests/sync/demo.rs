@@ -91,8 +91,12 @@ fn demo_start_is_complete_and_selects_firehose() {
     let firehose = rows.iter().find(|r| r.name == "firehose").unwrap();
     assert_eq!(v.selected.as_deref(), Some(firehose.id.as_str()));
     let drafted: Vec<_> = rows.iter().filter(|r| r.has_draft).collect();
-    assert_eq!(drafted.len(), 1, "one demo channel starts with a draft");
-    assert_eq!(drafted[0].name, "general");
+    let names: Vec<&str> = drafted.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["general", "Dennis Ritchie"],
+        "the demo's drafts outside threads"
+    );
 
     let mut k = Kinds::default();
     for row in &v.messages {

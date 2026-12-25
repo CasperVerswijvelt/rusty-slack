@@ -2,6 +2,7 @@
 
 use super::FlushTicket;
 use crate::dialogs::view_data::Typed;
+use crate::drafts_view::DraftsCommand;
 use crate::interact::menu::{MenuKey, MenuQuery};
 use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
@@ -620,6 +621,8 @@ pub enum Command {
     OpenForward,
     /// Scheduling and the Scheduled list.
     Scheduled(ScheduledCommand),
+    /// The "Drafts & sent" view.
+    Drafts(DraftsCommand),
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,

@@ -64,7 +64,7 @@ pub(crate) const SECOND: Profile = Profile {
     sim_seed: 0x0E07_11D5,
     open: GENERAL,
     threads: GENERAL,
-    draft: None,
+    drafts: &[],
     muted: &[LAB],
     pins: &[(GENERAL, 12)],
 };

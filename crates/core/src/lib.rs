@@ -22,6 +22,8 @@ mod details;
 pub mod dialogs;
 mod display;
 mod drafts;
+mod drafts_view;
+pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
 mod due;
 mod emoji_names;
 pub mod emoticons;
@@ -306,9 +308,9 @@ pub use view::{
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};
 pub use views::{
-    ActivityFilter, ActivityKinds, DmList, DmRow, LaterTab, SideChoice, SideEmpty, ThreadItem,
-    ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
-    name_matches,
+    ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
+    ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus,
+    Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use words::word_at;

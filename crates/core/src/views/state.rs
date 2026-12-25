@@ -38,6 +38,9 @@ pub(crate) struct Views {
     pub saved: crate::saved::Saved,
     pub files: crate::files::Files,
     pub people: crate::people_view::PeopleState,
+    pub sent: crate::sync::Sent,
+    /// The "Drafts & sent" tab shown last: the sidebar row opens it.
+    pub drafts_tab: Option<ViewKind>,
 }
 
 pub(crate) struct Group {
@@ -131,7 +134,9 @@ pub(super) struct BuildKey {
     pub(super) open: Option<String>,
     /// The DMs and Activity lists' filters.
     pub(super) choices: SideChoices,
-    /// Side lists only: the minute, for their time and due labels.
+    /// The Drafts tab only: [`crate::model::Model::drafts_key`].
+    pub(super) drafts: (u64, Vec<(bool, bool)>),
+    /// Side lists, Scheduled and "Drafts & sent": the minute, for their time and due labels.
     pub(super) minute: i64,
     /// Rows show the saved state.
     pub(super) saved: u64,

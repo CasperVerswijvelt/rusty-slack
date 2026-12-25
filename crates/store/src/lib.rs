@@ -343,6 +343,15 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// [`Store::drafts`] with the `updated_at` of each.
+    pub fn drafts_timed(&self) -> Result<Vec<(String, String, i64)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT key, text, updated_at FROM drafts ORDER BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Remembers that file `file_id` was saved at `path` (replaces an earlier copy).
     pub fn put_download(&self, file_id: &str, path: &str) -> Result<()> {
         self.conn.execute(

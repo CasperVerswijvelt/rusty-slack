@@ -10,8 +10,8 @@ use super::{
     absent, ac, activity, availability, back, bookmarks, channel_admin, channel_files, channels,
     closed_dms, details, dialogs, dnd, files, gifs, groups, interact, later, link_open, notify,
     options, outgoing, pdf, people, pins, profile, profile_full, read_marks, recording, scheduled,
-    section_layout, section_writes, sections, share, side_choices, sidebar_filter, slash, snippet,
-    status, text_files, unfurl, uploads, views,
+    section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter, slash,
+    snippet, status, text_files, unfurl, uploads, views,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -138,6 +138,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 dnd::handle(&ctx, cmd)
             }
             Command::Scheduled(cmd) => scheduled::handle(&ctx, cmd),
+            Command::Drafts(cmd) => sent::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
             Command::ShowOpenToast { text, target } => {

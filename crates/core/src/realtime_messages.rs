@@ -72,6 +72,8 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         let own = m.self_id.is_some() && rec.user == m.self_id;
         if own {
             m.echoed(&rec, client_msg_id.as_deref());
+            m.views.sent.posted(&rec);
+            m.views.touch();
         }
         m.arrived(&rec);
         m.preview_arrived(&rec);

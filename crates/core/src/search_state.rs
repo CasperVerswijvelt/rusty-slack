@@ -22,7 +22,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 mod refine;
-mod rows;
+pub(crate) mod rows;
 
 #[cfg(test)]
 use crate::mrkdwn::{NameLookup, Span};

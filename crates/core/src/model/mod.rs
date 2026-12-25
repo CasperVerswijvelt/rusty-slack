@@ -129,6 +129,8 @@ pub(crate) struct Model {
     /// Composer drafts by [`crate::composer_key`], as last edited (written later, `drafts.rs`).
     /// Shared with the views until the next edit (copy on write).
     pub drafts: Arc<HashMap<String, String>>,
+    /// When each draft changed, and the recordings not sent.
+    pub draft_meta: crate::drafts_view::DraftMeta,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
     /// Searches typed, newest first, at most [`slack_store::MAX_SEARCHES`].
@@ -432,18 +434,6 @@ impl Model {
             .clone()
             .or_else(|| self.team_id.clone())
             .unwrap_or_default()
-    }
-
-    /// Shows `text` as the draft of composer `key`; blank text removes it. Returns whether
-    /// the key gained or lost its draft.
-    pub fn set_draft(&mut self, key: &str, text: &str) -> bool {
-        if text.trim().is_empty() {
-            self.drafts.contains_key(key) && Arc::make_mut(&mut self.drafts).remove(key).is_some()
-        } else {
-            Arc::make_mut(&mut self.drafts)
-                .insert(key.to_string(), text.to_string())
-                .is_none()
-        }
     }
 
     /// Replaces the custom emoji; rows rebuild only when the list differs.
