@@ -1,44 +1,44 @@
 //! The commands this client runs itself with documented calls (decision D6).
 
+use super::open::Arg;
+use super::table::{self, Run};
 use super::{DndArg, PlanCtx, PresenceChange, SlashAction, SlashInput, dnd_minutes, errors};
-use crate::autocomplete::builtin_commands;
 use crate::richtext::{Doc, DocBlock, Inline};
 
 /// The shrug Slack appends.
 const SHRUG: &str = "\u{af}\\_(\u{30c4})_/\u{af}";
 
-/// The action for a built-in command, or `None` when it is not one (or, for `/dnd`, when its
-/// arguments are a form Slack's server reads).
+/// The action for a command of the table, or `None` when it is not one or Slack runs this form
+/// of it (`/remind`, a `/dnd` its server reads).
 pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
-    if let Some(doc) = posted(input) {
-        return Some(SlashAction::PostDoc(doc));
-    }
+    let row = table::lookup(&input.command)?;
     let args = &input.args_doc;
     let text = plain(args);
-    let usage = || SlashAction::Error(usage_line(input));
-    Some(match input.command.as_str() {
-        "me" if text.is_empty() => usage(),
-        "me" => SlashAction::Me(text),
-        "status" => status(&text),
-        "collapse" => SlashAction::FoldAll(true),
-        "expand" => SlashAction::FoldAll(false),
-        "gif" if ctx.runs_gif => SlashAction::OpenGifs(text),
-        "away" => SlashAction::Presence(if ctx.self_away {
+    let usage = || SlashAction::Error(errors::usage(&input.disp, row.hint));
+    Some(match row.run {
+        Run::Shrug => SlashAction::PostDoc(shrug(args)),
+        Run::Me if text.is_empty() => usage(),
+        Run::Me => SlashAction::Me(text),
+        Run::Status => status(&text),
+        Run::Fold(folded) => SlashAction::FoldAll(folded),
+        Run::Gif if ctx.runs_gif => SlashAction::OpenGifs(text),
+        Run::Gif | Run::Server => return None,
+        Run::Away => SlashAction::Presence(if ctx.self_away {
             PresenceChange::Auto
         } else {
             PresenceChange::Away
         }),
-        "dnd" => match dnd_minutes(&text)? {
+        Run::Dnd => match dnd_minutes(&text)? {
             DndArg::Minutes(n) => SlashAction::DndSnooze(n),
             DndArg::Off => SlashAction::DndOff,
         },
-        "mute" => {
+        Run::Mute => {
             let channel = pills(args).1.unwrap_or_else(|| ctx.conversation.into());
             let muted = !ctx.muted.contains(&channel);
             SlashAction::Mute { channel, muted }
         }
-        "leave" => SlashAction::Leave(ctx.conversation.into()),
-        "invite" => {
+        Run::Leave => SlashAction::Leave(ctx.conversation.into()),
+        Run::Invite => {
             let (users, channel, stray) = pills(args);
             if users.is_empty() || stray {
                 return Some(usage());
@@ -48,27 +48,27 @@ pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
                 users,
             }
         }
-        "topic" if text.is_empty() => usage(),
-        "topic" => SlashAction::Topic {
+        Run::Topic if text.is_empty() => usage(),
+        Run::Topic => SlashAction::Topic {
             channel: ctx.conversation.into(),
             text,
         },
-        _ => return None,
+        Run::Open(open) => match open(&line(args)) {
+            Arg::Open(open) => SlashAction::Open(open),
+            Arg::Unusable => usage(),
+            Arg::Server => return None,
+        },
     })
+}
+
+/// The arguments on one line, single spaces between words.
+pub(super) fn line(doc: &Doc) -> String {
+    plain(doc).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The message a command posts as an ordinary one.
 pub(super) fn posted(input: &SlashInput) -> Option<Doc> {
     (input.command == "shrug").then(|| shrug(&input.args_doc))
-}
-
-fn usage_line(input: &SlashInput) -> String {
-    let hint = builtin_commands()
-        .into_iter()
-        .find(|c| c.name == input.command)
-        .map(|c| c.usage)
-        .unwrap_or_default();
-    errors::usage(&input.disp, &hint)
 }
 
 /// `/status`: nothing opens the modal, `clear` clears, `:emoji: text` or `text` sets.

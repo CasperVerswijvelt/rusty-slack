@@ -281,7 +281,8 @@ pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
 pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
-    DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
+    DndArg, EphemeralRow, FEEDBACK_URL, PaneCommand, SlashInput, SlashOpen, SlashOpened,
+    dnd_minutes, is_open_command, is_slash_command, pane_command, parse as parse_slash,
 };
 pub use snippet::{
     SNIPPET_MAX_BYTES, SNIPPET_TYPES, SnippetDraft, SnippetPhase, SnippetProblem, SnippetSend,

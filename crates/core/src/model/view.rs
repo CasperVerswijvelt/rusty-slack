@@ -437,6 +437,7 @@ impl Model {
             control_menu,
             dialog,
             open_status_seq: self.slash.open_status_seq,
+            slash_open: self.slash.opened.clone(),
             channel_topic: self.channel_topic(),
             selected_kind: self.selected_kind(),
             header_people: self.header_people(),

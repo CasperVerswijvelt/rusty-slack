@@ -16,8 +16,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PersonRow, Status, ViewState, initial,
-    merge_restore_doc, new_message_can_send,
+    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow, Status, ViewState,
+    initial, merge_restore_doc, new_message_can_send,
 };
 
 /// Key of the To field's text input: focused on open.
@@ -397,7 +397,10 @@ impl State {
     /// Send, or Enter on the chips alone: core opens the DM (a group DM for several people)
     /// and sends the text and files there. The field empties at once, as any composer's; the
     /// pane stays until core has the conversation.
-    pub(super) fn new_message_send(&mut self, _tx: &mut Tx) {
+    pub(super) fn new_message_send(&mut self, tx: &mut Tx) {
+        if self.new_message_command(tx) {
+            return;
+        }
         let files = self.files_gate(NEW_MESSAGE_KEY);
         let emoticons = self.settings.emoticons;
         let Some(n) = &mut self.new_msg else {
@@ -421,6 +424,25 @@ impl State {
         n.text = richtext_edit::empty_edit();
         n.text.focused = focused;
         self.command(Command::OpenDmAndSendDoc { users, doc });
+    }
+
+    /// A command that opens something is never a message to the people: it runs, or says why
+    /// not. False when the text is none.
+    fn new_message_command(&mut self, tx: &mut Tx) -> bool {
+        let Some(n) = &mut self.new_msg else {
+            return false;
+        };
+        match slack_core::pane_command(&richtext_edit::doc_from_edit(&n.text)) {
+            None => return false,
+            Some(PaneCommand::Refuse(why)) => self.command(Command::ShowToast { text: why }),
+            Some(PaneCommand::Open(open)) => {
+                let focused = n.text.focused;
+                n.text = richtext_edit::empty_edit();
+                n.text.focused = focused;
+                self.open_from_slash(open, Pane::Channel, tx);
+            }
+        }
+        true
     }
 
     /// The text in the New message composer, `None` while the pane is closed.

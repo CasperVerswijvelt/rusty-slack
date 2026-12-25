@@ -496,3 +496,14 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
 - The text sent with a recording is still only the box's draft until it is posted: text typed since replaces it at a quit · alt: keep it as with files · cost: small.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.
+
+## Slash commands
+
+- `/downloads` opens the downloads folder · alt: Slack's list of downloaded files · cost: a view of its own.
+- `/feedback` opens our GitHub issues, not Slack's support · alt: Slack's help page · cost: one line.
+- `/browse`, `/create` and `/dm` take only Slack's listed words; anything else gives the text back with the usage. `/dm` to a person does so until it sends · alt: open the thing and drop the rest.
+- `/darkmode` from "follow system" picks the opposite of what shows and stays there · alt: back to "follow system" on the second use.
+- A command that opens something also runs with files waiting, which stay · alt: send the text as their comment, as other commands do.
+- In the New message pane these run (`/snippet` and `/notifications` say they need a conversation) instead of going out as a message. Other commands typed there still go out as text · alt: run none there · cost: small.
+- `/notifications` with a thread covering the conversation opens the menu at the thread's box.
+

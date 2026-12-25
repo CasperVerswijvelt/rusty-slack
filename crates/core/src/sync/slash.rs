@@ -5,7 +5,8 @@
 //! conversation or its thread: built-ins locally, the rest through Slack. The reply or
 //! error shows as [`ViewState::ephemerals`]; the conversation's earlier command feedback
 //! goes. A document that is no command is ignored. `/status` without text bumps
-//! [`ViewState::open_status_seq`].
+//! [`ViewState::open_status_seq`]; a command that only opens something sets
+//! [`ViewState::slash_open`].
 
 use super::interact::{ANSWER_WAIT, Call, report, send};
 use super::outgoing::{give_back, send_outgoing, unknown};
@@ -15,7 +16,10 @@ use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::gifs::GifOpen;
 use crate::image_fold::FoldAll;
-use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
+use crate::slash::{
+    PlanCtx, PresenceChange, SLACKBOT, SlashAction, SlashOpen, SlashOpened, command_error, parse,
+    plan,
+};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
 use slack_api::{AppRef, Bot, Container, ElementValue};
@@ -214,7 +218,14 @@ fn run<S: SlackSource + 'static>(
             muted: &m.muted_ids(),
             recent_unknown: &m.slash.recent_unknown(&conversation),
         };
-        plan(&input, &pctx)
+        match plan(&input, &pctx) {
+            // The search takes names, not the ids a pill stands for.
+            SlashAction::Open(SlashOpen::Search(_)) => {
+                let terms = crate::slash::search_terms(&input.args_doc, &m.names());
+                SlashAction::Open(SlashOpen::Search(terms))
+            }
+            action => action,
+        }
     };
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
@@ -250,6 +261,19 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
         }
         SlashAction::PostDoc(doc) => {
             send_outgoing(ctx, at.conversation, at.thread, Outgoing::Doc(doc), false);
+        }
+        SlashAction::Open(open) => {
+            {
+                let mut m = ctx.model.lock().unwrap();
+                let seq = m.slash.opened.as_ref().map_or(0, |o| o.seq) + 1;
+                m.slash.opened = Some(SlashOpened {
+                    seq,
+                    open,
+                    conversation: at.conversation.clone(),
+                    thread: at.thread.clone(),
+                });
+            }
+            at.succeeded(ctx);
         }
         SlashAction::OpenStatus => {
             ctx.model.lock().unwrap().slash.open_status_seq += 1;

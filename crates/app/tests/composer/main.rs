@@ -19,6 +19,7 @@ mod list_focus;
 mod schedule;
 mod scheduled;
 mod slash;
+mod slash_open;
 mod snippet_dialog;
 mod spellcheck;
 #[path = "../support/mod.rs"]

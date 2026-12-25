@@ -108,6 +108,7 @@ mod side_pane;
 mod sidebar;
 mod sidebar_hold;
 mod signin;
+mod slash_open;
 mod status_modal;
 mod switch;
 mod switcher;

@@ -294,6 +294,8 @@ pub struct ViewState {
     pub dialog: Option<Arc<crate::dialogs::view_data::DialogView>>,
     /// Counts `/status` without text: the app opens the Set status modal once per new value.
     pub open_status_seq: u64,
+    /// The last command that opens something ([`crate::SlashOpen`]).
+    pub slash_open: Option<crate::slash::SlashOpened>,
     /// The open conversation's topic for the header; empty until its facts were read.
     pub channel_topic: String,
     /// The open conversation's kind, from the conversation itself (a closed DM opened from

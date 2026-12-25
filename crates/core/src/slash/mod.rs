@@ -6,6 +6,8 @@
 mod builtins;
 mod dnd_args;
 mod errors;
+mod open;
+mod table;
 
 use crate::autocomplete::{AcCommand, CommandSource};
 use crate::mrkdwn::NameLookup;
@@ -19,6 +21,9 @@ use tokio::time::{Duration, Instant};
 
 pub use dnd_args::{DndArg, dnd_minutes};
 pub(crate) use errors::command_error;
+pub(crate) use open::search_terms;
+pub use open::{FEEDBACK_URL, PaneCommand, SlashOpen, SlashOpened, is_open_command, pane_command};
+pub(crate) use table::TABLE;
 
 /// How long a command Slack called unknown fails locally in the same channel.
 const UNKNOWN_FOR: Duration = Duration::from_secs(30);
@@ -107,6 +112,8 @@ pub(crate) enum SlashAction {
     /// `/shrug`: the document to send.
     PostDoc(Doc),
     OpenStatus,
+    /// Something the app opens.
+    Open(SlashOpen),
     /// `/collapse` (true) and `/expand`: every picture of the conversation.
     FoldAll(bool),
     /// `/gif`: the GIF picker on this query, the featured GIFs when empty.
@@ -148,6 +155,7 @@ impl SlashAction {
     pub(crate) fn writes_to<'a>(&'a self, here: &'a str) -> Option<&'a str> {
         match self {
             SlashAction::Me(_)
+            | SlashAction::Open(SlashOpen::Snippet)
             | SlashAction::PostDoc(_)
             | SlashAction::OpenGifs(_)
             | SlashAction::Remote { .. } => Some(here),
@@ -156,6 +164,7 @@ impl SlashAction {
             | SlashAction::Topic { channel, .. } => Some(channel),
             // Muting stays offered for an archived channel.
             SlashAction::Mute { .. }
+            | SlashAction::Open(_)
             | SlashAction::OpenStatus
             | SlashAction::FoldAll(_)
             | SlashAction::ClearStatus
@@ -383,6 +392,8 @@ pub(crate) struct State {
     unknown: Vec<(String, String, Instant)>,
     /// Bumped by each `/status` without arguments: the app opens the Set status modal.
     pub open_status_seq: u64,
+    /// The last command that opens something.
+    pub opened: Option<SlashOpened>,
     /// The last `/collapse` or `/expand`.
     pub fold_all: Option<crate::image_fold::FoldAll>,
     /// The last `/gif`.
@@ -489,6 +500,7 @@ impl CommandSource for LoadedCommands<'_> {
             .filter(|c| seen.insert(c.name.to_lowercase()))
             .map(|c| AcCommand {
                 name: c.name.trim_start_matches('/').to_string(),
+                aliases: Vec::new(),
                 description: c.desc.clone(),
                 usage: c.usage.clone(),
                 app: c.app_name.clone().filter(|a| !a.is_empty()),
