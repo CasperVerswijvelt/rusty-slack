@@ -3,7 +3,7 @@
 //! Down focus a row, Enter or Space open the same actions as a menu. Edit replaces the row's text
 //! with the inline edit box. What the rows hold is `slack-core` view data.
 
-use super::{State, error_line, loading};
+use super::{State, action_strip, error_line, loading};
 use crate::ui::Pane;
 use crate::ui::empty;
 use crate::ui::{
@@ -60,15 +60,23 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             _ => ("loading", loading(t)),
         };
     }
+    let focused = (s.view_ui.keyed)
+        .then(|| s.focused_row(&scheduled_ids(rows)))
+        .flatten();
     let list = col()
         .key("scheduled-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
-        .children(rows.iter().enumerate().map(|(n, r)| {
-            let focused = s.view_ui.keyed && s.focused_scheduled(rows) == Some(n);
-            item(s, r, n > 0, focused, t)
-        }));
+        .children(
+            rows.iter()
+                .enumerate()
+                .map(|(n, r)| item(s, r, n > 0, focused == Some(n), t)),
+        );
     ("list", super::list_scroll().child(list))
+}
+
+fn scheduled_ids(rows: &[ScheduledRow]) -> Vec<String> {
+    rows.iter().map(|r| r.id.clone()).collect()
 }
 
 /// Nothing scheduled: one centred line.
@@ -137,20 +145,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
     let (c, i) = (r.channel.clone(), r.id.clone());
     // Where it goes is unknown: only Delete works (D9).
     let on = r.editable;
-    let actions = row()
-        .key(format!("scheduled-actions-{id}"))
-        .pin(
-            None,
-            Some(SCHEDULED_ROW_PAD_Y),
-            Some(SCHEDULED_ROW_PAD_X),
-            None,
-        )
-        .padding(TOOLBAR_PAD)
-        .radius(TOOLBAR_RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        .group_opacity(0.0, 1.0)
-        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
+    let actions = action_strip(format!("scheduled-actions-{id}"), t)
         .child(in_slack(
             hover_action(
                 format!("scheduled-send-{id}"),
@@ -237,11 +232,6 @@ fn in_slack(e: El, on: bool) -> El {
     if on { e } else { e.help(THREAD_UNKNOWN) }
 }
 
-/// Gives `item` its action only when `on`; else it stays disabled.
-fn on_if(item: Item, on: bool, f: impl Fn(&mut State, &mut Tx) + 'static) -> Item {
-    if on { item.on(f) } else { item }
-}
-
 /// The edit box in place of the row's text. Save waits while the doc is blank or saving.
 fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
     let spec = EditSpec {
@@ -273,7 +263,7 @@ impl State {
     /// The Scheduled view's row with the key focus, once a key showed it.
     pub fn scheduled_focus(&self) -> Option<String> {
         let rows = self.scheduled_rows();
-        self.focused_scheduled(rows)
+        self.focused_row(&scheduled_ids(rows))
             .filter(|_| self.view_ui.keyed)
             .map(|at| rows[at].id.clone())
     }
@@ -371,34 +361,10 @@ impl State {
             .map_or(&[], |v| v.rows.as_slice())
     }
 
-    /// The focused row: its id while it is there, else the one now at its index.
-    fn focused_scheduled(&self, rows: &[ScheduledRow]) -> Option<usize> {
-        let at = self
-            .view_ui
-            .focus_id
-            .as_ref()
-            .and_then(|id| rows.iter().position(|r| r.id == *id))
-            .unwrap_or(self.view_ui.focus_idx);
-        (!rows.is_empty()).then(|| at.min(rows.len() - 1))
-    }
-
-    /// Up or Down: the first key shows the focus where it is, the next ones move it. False with
-    /// no row.
+    /// Up or Down. False with no row.
     pub(super) fn move_scheduled_focus(&mut self, down: bool, tx: &mut Tx) -> bool {
-        let rows = self.scheduled_rows();
-        let Some(at) = self.focused_scheduled(rows) else {
-            return false;
-        };
-        let to = match (self.view_ui.keyed, down) {
-            (false, _) => at,
-            (true, true) => (at + 1).min(rows.len() - 1),
-            (true, false) => at.saturating_sub(1),
-        };
-        let id = rows[to].id.clone();
-        tx.scroll_into_view(format!("scheduled-row-{id}"));
-        self.view_ui.focus_id = Some(id);
-        self.view_ui.focus_idx = to;
-        true
+        let ids = scheduled_ids(self.scheduled_rows());
+        self.move_focus("scheduled-row-", &ids, down, tx)
     }
 
     /// Enter or Space on the focused row: its actions as a menu, the first one highlighted.
@@ -406,7 +372,7 @@ impl State {
     pub(super) fn open_scheduled_menu(&mut self) -> bool {
         let rows = self.scheduled_rows();
         let Some(r) = self
-            .focused_scheduled(rows)
+            .focused_row(&scheduled_ids(rows))
             .filter(|_| self.view_ui.keyed)
             .map(|at| &rows[at])
         else {
@@ -414,10 +380,9 @@ impl State {
         };
         let (c, id, on) = (r.channel.clone(), r.id.clone(), r.editable);
         let items = vec![
-            on_if(
-                Item::new("scheduled-menu-send", "Send now").icon(&icons::SEND),
-                on,
-                {
+            Item::new("scheduled-menu-send", "Send now")
+                .icon(&icons::SEND)
+                .on_if(on, {
                     let (c, id) = (c.clone(), id.clone());
                     move |s, _| {
                         s.command(Command::Scheduled(ScheduledCommand::SendScheduledNow {
@@ -425,24 +390,19 @@ impl State {
                             id: id.clone(),
                         }))
                     }
-                },
-            ),
-            on_if(
-                Item::new("scheduled-menu-edit", "Edit").icon(&icons::PENCIL),
-                on,
-                {
+                }),
+            Item::new("scheduled-menu-edit", "Edit")
+                .icon(&icons::PENCIL)
+                .on_if(on, {
                     let id = id.clone();
                     move |s, tx| s.start_scheduled_edit(&id, tx)
-                },
-            ),
-            on_if(
-                Item::new("scheduled-menu-reschedule", "Reschedule").icon(&icons::CLOCK),
-                on,
-                {
+                }),
+            Item::new("scheduled-menu-reschedule", "Reschedule")
+                .icon(&icons::CLOCK)
+                .on_if(on, {
                     let (c, id) = (c.clone(), id.clone());
                     move |s, tx| s.open_reschedule_modal(c.clone(), id.clone(), tx)
-                },
-            ),
+                }),
             Item::new("scheduled-menu-delete", "Delete")
                 .icon(&icons::TRASH)
                 .danger()

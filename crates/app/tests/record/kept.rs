@@ -453,3 +453,46 @@ fn after_a_restart_a_started_send_is_named_on_its_card() {
         assert!(!disabled(&rt, "composer-send"));
     }
 }
+
+/// The "Drafts & sent" count in the sidebar.
+fn drafts_count(rt: &Runtime<State>) -> usize {
+    let items = &rt.state.view_state().top_items;
+    let item = items.iter().find(|t| t.title == "Drafts & sent");
+    item.expect("always listed").plain
+}
+
+#[test]
+fn an_unsent_recording_is_listed_in_its_workspace_and_delete_discards_it() {
+    let dir = temp_dir();
+    let old = leave(&dir, "TDEMO", "CDEMORND", 1, Some(4.0));
+    let other = leave(&dir, "TDEMO2", "CNWLGEN", 2, Some(4.0));
+    let mut rt = start(two_workspaces(), &dir);
+    click(&mut rt, "top-drafts");
+    // The recordings the drafts list shows.
+    let listed = |s: &State| -> Vec<String> {
+        let view = s.view_state().view.as_ref();
+        let rows = view.map_or(&[][..], |d| d.drafts()).iter();
+        rows.filter_map(|r| r.recording.as_ref().map(|x| x.id.clone()))
+            .collect()
+    };
+    let mine = old.clone();
+    wait(&mut rt, "the recording's row", move |s| {
+        listed(s) == [mine.clone()]
+    });
+    assert!(has_text(&rt, "Voice clip, 0:04"));
+    let view = rt.state.view_state().view.as_ref().unwrap();
+    assert_eq!(drafts_count(&rt), view.drafts().len());
+    let before = drafts_count(&rt);
+    support::hover(&mut rt, "draft-open-CDEMORND");
+    settle(&mut rt);
+    click(&mut rt, "draft-delete-CDEMORND");
+    assert!(has_text(
+        &rt,
+        "Its recording is deleted too. This cannot be undone."
+    ));
+    assert!(holds(&dir, &old), "asked first");
+    click(&mut rt, "draft-delete-confirm-delete");
+    wait(&mut rt, "the row to go", move |s| listed(s).is_empty());
+    assert_eq!(drafts_count(&rt), before - 1);
+    assert!(!holds(&dir, &old) && holds(&dir, &other));
+}

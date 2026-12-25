@@ -305,7 +305,7 @@ fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
         .px(SIDE_ROW_PAD_X)
         .gap(SEARCH_HEADER_GAP)
         .child(copy(msg, t))
-        .child(retry_button("side-retry".into(), kind, t).press_on_return())
+        .child(retry_button("side-retry", t, move |s| s.open_view(kind)).press_on_return())
 }
 
 fn copy(line: &str, t: &Theme) -> El {

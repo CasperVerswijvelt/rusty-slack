@@ -83,7 +83,7 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
     let pane = &s.view_state().notify_pane;
     page(22.0)
         .child(note(
-            "These settings are saved to Slack, for the active workspace only.",
+            "Saved to Slack for the active workspace only, except under \"On this computer\".",
             t,
         ))
         .child(level_section(pane.global, t))

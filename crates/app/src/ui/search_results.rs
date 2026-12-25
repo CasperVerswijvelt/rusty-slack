@@ -3,6 +3,7 @@
 //! its error are `slack_core::SearchView`; this draws them and sends `Command::Search` or `SearchTab`. The title
 //! field is `search.rs`.
 
+use super::views::retry_button;
 use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
@@ -255,7 +256,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                         TextStyle::new(BODY_FONT, 400.0),
                         t.text_tertiary,
                     ))
-                    .child(retry_button(t)),
+                    .child(retry_button("search-retry", t, |s| s.search_next())),
             ),
         };
     }
@@ -420,28 +421,9 @@ fn footer(v: &TabState, t: &Theme) -> El {
                     .font(TextStyle::new(SECONDARY_FONT, 400.0))
                     .color(t.text_tertiary),
             )
-            .child(retry_button(t)),
+            .child(retry_button("search-retry", t, |s| s.search_next())),
         SearchStatus::Idle | SearchStatus::Done => line,
     }
-}
-
-fn retry_button(t: &Theme) -> El {
-    clickable(
-        row()
-            .key("search-retry")
-            .role("button")
-            .px(SEARCH_RETRY_PAD_X)
-            .py(SEARCH_RETRY_PAD_Y)
-            .radius(SEARCH_RETRY_RADIUS)
-            .border(SEARCH_RETRY_BORDER, t.border_strong)
-            .child(
-                text("Try again")
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        Some(|s: &mut State| s.search_next()),
-    )
 }
 
 /// One message result (keyed `<channel>-<ts>` by its list): where it was said, then who said it

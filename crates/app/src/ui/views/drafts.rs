@@ -3,7 +3,7 @@
 //! sent or deleted. Up and Down focus a row, Enter opens it, Space opens its actions as a menu.
 //! What the rows hold is `slack-core` view data.
 
-use super::{State, conversation_name, empty_state};
+use super::{State, action_strip, conversation_name, empty_state};
 use crate::ui::{
     clickable::{clickable, hover_action},
     folds::row_fold,
@@ -99,17 +99,6 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     )
 }
 
-/// "Voice message, 0:12".
-fn recording_line(s: &State, r: &DraftRow) -> Option<String> {
-    let rec = r.recording.as_ref()?;
-    let what = match s.recording_clip_kind(&rec.id) {
-        slack_core::ClipKind::Video => "Video",
-        _ => "Voice",
-    };
-    let (min, sec) = (rec.seconds / 60, rec.seconds % 60);
-    Some(format!("{what} message, {min}:{sec:02}"))
-}
-
 fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
     let key = r.key.clone();
     let line_font = TextStyle::new(SECONDARY_FONT, 400.0);
@@ -130,8 +119,8 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
                 .max_lines(PREVIEW_LINES),
         );
     }
-    lines = lines.children(recording_line(s, r).map(|line| {
-        text(line)
+    lines = lines.children(r.recording.as_ref().map(|rec| {
+        text(rec.label.clone())
             .key(format!("draft-recording-{key}"))
             .font(line_font)
             .color(t.text_secondary)
@@ -175,22 +164,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         let key = key.clone();
         move |s: &mut State, tx: &mut Tx| s.ask_delete_draft(&key, tx)
     });
-    let actions = row()
-        .key(format!("draft-actions-{key}"))
-        .pin(
-            None,
-            Some(SCHEDULED_ROW_PAD_Y),
-            Some(SCHEDULED_ROW_PAD_X),
-            None,
-        )
-        .padding(TOOLBAR_PAD)
-        .radius(TOOLBAR_RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        // A press on a disabled action must not open the draft under it.
-        .on_press(|_: &mut State| {})
-        .group_opacity(0.0, 1.0)
-        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
+    let actions = action_strip(format!("draft-actions-{key}"), t)
         .child(hover_action(
             format!("draft-edit-{key}"),
             "Edit",
@@ -235,20 +209,7 @@ fn row_ids(data: &ViewData) -> Vec<String> {
     }
 }
 
-/// Gives `item` its action only when `on`; else it stays disabled.
-fn on_if(item: Item, on: bool, f: impl Fn(&mut State, &mut Tx) + 'static) -> Item {
-    if on { item.on(f) } else { item }
-}
-
 impl State {
-    /// The focused row: its id while it is there, else the one now at its index.
-    pub(super) fn focused_row(&self, ids: &[String]) -> Option<usize> {
-        let at = (self.view_ui.focus_id.as_ref())
-            .and_then(|id| ids.iter().position(|x| x == id))
-            .unwrap_or(self.view_ui.focus_idx);
-        (!ids.is_empty()).then(|| at.min(ids.len() - 1))
-    }
-
     /// The keys of the Drafts and Sent lists. False: not ours.
     pub(super) fn drafts_view_key(&mut self, key: &Key, data: &ViewData, tx: &mut Tx) -> bool {
         let space = matches!(key, Key::Text(t) if t == " ");
@@ -262,22 +223,14 @@ impl State {
         };
         match key {
             Key::Up | Key::Down => {
-                let to = match (self.view_ui.keyed, *key == Key::Down) {
-                    (false, _) => at,
-                    (true, true) => (at + 1).min(ids.len() - 1),
-                    (true, false) => at.saturating_sub(1),
-                };
                 let prefix = if data.sent().is_some() {
                     "sent-row-"
                 } else {
                     "draft-row-"
                 };
-                tx.scroll_into_view(format!("{prefix}{}", ids[to]));
                 // A click leaves its control focused, and that one would take the next Enter.
                 tx.blur();
-                self.view_ui.focus_id = Some(ids[to].clone());
-                self.view_ui.focus_idx = to;
-                true
+                self.move_focus(prefix, &ids, *key == Key::Down, tx)
             }
             _ if !self.view_ui.keyed => false,
             Key::Enter => {
@@ -303,15 +256,13 @@ impl State {
             (Item::new(id, label).icon(icon), key)
         };
         let (edit, key) = act("drafts-menu-edit", "Edit", &icons::PENCIL);
-        let edit = on_if(edit, known, move |s, _| s.open_draft(&key, false));
+        let edit = edit.on_if(known, move |s, _| s.open_draft(&key, false));
         let (send, key) = act("drafts-menu-send", "Send", &icons::SEND);
-        let send = on_if(send, r.can_send && !busy, move |s, _| {
-            s.open_draft(&key, true)
-        });
+        let send = send.on_if(r.can_send && !busy, move |s, _| s.open_draft(&key, true));
         let (delete, key) = act("drafts-menu-delete", "Delete", &icons::TRASH);
-        let delete = on_if(delete.danger(), !busy, move |s, tx| {
-            s.ask_delete_draft(&key, tx)
-        });
+        let delete = delete
+            .danger()
+            .on_if(!busy, move |s, tx| s.ask_delete_draft(&key, tx));
         let anchor = Anchor::Element {
             key: format!("draft-actions-{}", r.key),
             placement: Placement::BottomEnd,

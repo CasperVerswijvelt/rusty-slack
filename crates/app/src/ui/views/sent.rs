@@ -1,8 +1,8 @@
 //! The Sent tab of "Drafts & sent": your messages, newest first, drawn as search results. A
 //! click opens the message where it was sent. The next page loads as the end shows.
 
-use super::{State, empty_state, error_line, footer_line, loading};
-use crate::ui::{clickable::clickable, search_results, theme::*};
+use super::{State, empty_state, error_line, footer_line, loading, retry_button};
+use crate::ui::{search_results, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, text};
 use slack_core::{Command, DraftsCommand, SearchRow, SentList, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
@@ -108,22 +108,9 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
 
 /// Why the rows end here, and a Retry that keeps them.
 fn failed_line(msg: String, t: &Theme) -> El {
-    let retry = clickable(
-        row()
-            .key("sent-retry")
-            .role("button")
-            .px(SEARCH_RETRY_PAD_X)
-            .py(SEARCH_RETRY_PAD_Y)
-            .radius(SEARCH_RETRY_RADIUS)
-            .border(SEARCH_RETRY_BORDER, t.border_strong)
-            .child(
-                text("Try again")
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        Some(|s: &mut State| s.command(Command::Drafts(DraftsCommand::RetrySent))),
-    );
+    let retry = retry_button("sent-retry", t, |s| {
+        s.command(Command::Drafts(DraftsCommand::RetrySent))
+    });
     row()
         .key("sent-failed")
         .w_full()
