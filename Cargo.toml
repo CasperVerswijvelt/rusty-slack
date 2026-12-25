@@ -32,6 +32,8 @@ emojis = "0.7"
 wry = "0.53"
 tao = "0.34"
 wiremock = "0.6"
+# Test folders that remove themselves, also when a test panics. Dev-dependency only.
+tempfile = "3"
 # Realtime gateway. rustls on the ring provider with webpki roots, as reqwest: no aws-lc-rs, no native TLS.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

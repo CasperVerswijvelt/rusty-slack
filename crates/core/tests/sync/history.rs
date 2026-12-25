@@ -161,7 +161,7 @@ fn new_divider_gone_after_reopen_when_caught_up() {
 
 #[test]
 fn last_read_kept_when_counts_lack_it() {
-    let (store, path) = file_store("last-read-kept");
+    let (_tmp, store, path) = file_store();
     let c1 = ConversationRecord {
         id: "C1".into(),
         name: "general".into(),
@@ -195,7 +195,6 @@ fn last_read_kept_when_counts_lack_it() {
     assert_eq!(last_read("C1"), c1.last_read);
     assert_eq!(last_read("C2").as_deref(), Some("1700000050.000100"));
     drop(core);
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]

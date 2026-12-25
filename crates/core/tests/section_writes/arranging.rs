@@ -2,41 +2,36 @@
 
 use super::*;
 use slack_core::arrange::Side;
-use std::path::PathBuf;
 
-/// A cache file removed at the end.
-pub(super) struct File(PathBuf);
+/// A cache file in a temp folder of its own.
+pub(super) struct File(tempfile::TempDir);
 
 impl File {
-    pub(super) fn new(name: &str) -> File {
-        let file = format!("slack-core-{name}-{}.sqlite", std::process::id());
-        let path = std::env::temp_dir().join(file);
-        let _ = std::fs::remove_file(&path);
-        File(path)
+    pub(super) fn new() -> File {
+        let tmp = tempfile::tempdir().unwrap();
+        File(tmp)
+    }
+
+    fn path(&self) -> std::path::PathBuf {
+        self.0.path().join("cache.sqlite")
     }
 
     pub(super) fn open(&self) -> Store {
-        seeded(Store::open(&self.0).unwrap())
+        seeded(Store::open(&self.path()).unwrap())
     }
 
     /// The next open resets the cache.
     fn outdate(&self) {
-        let c = rusqlite::Connection::open(&self.0).unwrap();
+        let c = rusqlite::Connection::open(self.path()).unwrap();
         c.pragma_update(None, "user_version", 9999).unwrap();
     }
 
     /// Everything kept about the arrangement.
     fn kept(&self) -> String {
-        let c = rusqlite::Connection::open(&self.0).unwrap();
+        let c = rusqlite::Connection::open(self.path()).unwrap();
         let mut st = c.prepare("SELECT value FROM sidebar_local").unwrap();
         let rows = st.query_map([], |r| r.get::<_, String>(0)).unwrap();
         rows.map(Result::unwrap).collect()
-    }
-}
-
-impl Drop for File {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -76,7 +71,7 @@ fn upsert(id: &str, name: &str, next: Option<&str>) -> Event {
 
 #[tokio::test(start_paused = true)]
 async fn order_and_sort_survive_a_sync_an_event_a_restart_and_a_reset() {
-    let file = File::new("arrange-survives");
+    let file = File::new();
     let want = ["LCH", "LST", "LPR"];
     let sorts = |v: &ViewState| (section(v, "LCH").sort, section(v, "LPR").sort);
     {
@@ -111,7 +106,7 @@ async fn order_and_sort_survive_a_sync_an_event_a_restart_and_a_reset() {
 
 #[tokio::test(start_paused = true)]
 async fn an_order_made_in_fallback_mode_holds_when_the_list_comes() {
-    let file = File::new("arrange-fallback");
+    let file = File::new();
     {
         let (mut f, gw) = fake();
         f.no_sections = true;
@@ -177,7 +172,7 @@ async fn a_hidden_empty_section_keeps_its_place() {
 #[tokio::test(start_paused = true)]
 async fn a_pending_section_moves_and_its_place_goes_to_the_real_id() {
     for event_first in [false, true] {
-        let file = File::new(&format!("arrange-pending-{event_first}"));
+        let file = File::new();
         let (mut f, gw) = fake();
         let gate = Arc::new(Semaphore::new(0));
         f.gate = Some(gate.clone());
@@ -210,7 +205,7 @@ async fn a_pending_section_moves_and_its_place_goes_to_the_real_id() {
 
 #[tokio::test(start_paused = true)]
 async fn a_failed_create_leaves_no_key() {
-    let file = File::new("arrange-failed-create");
+    let file = File::new();
     let (mut f, gw) = fake();
     f.fail.store(true, Ordering::SeqCst);
     let gate = Arc::new(Semaphore::new(0));
@@ -233,7 +228,7 @@ async fn a_failed_create_leaves_no_key() {
 /// A start after a crash during a create: nothing will answer for that section.
 #[tokio::test(start_paused = true)]
 async fn pending_leftovers_are_dropped_at_load() {
-    let file = File::new("arrange-leftovers");
+    let file = File::new();
     {
         let (mut f, gw) = fake();
         // The create never gets its answer.

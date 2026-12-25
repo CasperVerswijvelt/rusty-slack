@@ -16,6 +16,8 @@ fn wait_until(what: &str, ready: impl Fn() -> bool) {
 
 #[test]
 fn a_failed_write_frees_the_store_before_it_reports() {
+    // Before the core: dropped after it.
+    let tmp = tempfile::tempdir().unwrap();
     let (_core, ctx, _rx) = Core::demo(
         false,
         DemoWorkspace::Main,
@@ -24,9 +26,7 @@ fn a_failed_write_frees_the_store_before_it_reports() {
         Prefs::default(),
         || {},
     );
-    let dir = std::env::temp_dir().join(format!("slack-lock-order-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("cache.db");
+    let path = tmp.path().join("cache.db");
     *ctx.store.lock().unwrap() = Store::open(&path).unwrap();
     // Another writer: the write below waits for it, then fails.
     let other = rusqlite::Connection::open(&path).unwrap();
@@ -41,5 +41,4 @@ fn a_failed_write_frees_the_store_before_it_reports() {
         drop(model);
     });
     assert!(matches!(ctx.model.lock().unwrap().status, Status::Error(_)));
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -89,16 +89,10 @@ mod tests {
     use super::*;
     use RailTab::{Activity, Dms, Files, Home, Later};
 
-    fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("rs-nav-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    fn load(name: &str, file: &str) -> Settings {
-        let d = dir(name);
-        std::fs::write(d.join("settings.json"), file).unwrap();
-        Settings::load(&d)
+    fn load(file: &str) -> Settings {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("settings.json"), file).unwrap();
+        Settings::load(tmp.path())
     }
 
     fn teams(ids: &[&str]) -> Vec<String> {
@@ -113,7 +107,6 @@ mod tests {
     #[test]
     fn tab_lists_load_entry_by_entry() {
         let s = load(
-            "lists",
             r#"{"rail_order":["files","inbox",7,"home","files","dms"],
                 "rail_hidden":["home","later","later","nope"],
                 "workspace_order":["T2","",3,"T1","T2"]}"#,
@@ -122,10 +115,7 @@ mod tests {
         assert_eq!(s.rail_order, [Files, Home, Dms, Activity, Later]);
         assert_eq!(s.rail_hidden, [Later]);
         assert_eq!(s.workspace_order, ["T2", "T1"]);
-        let s = load(
-            "bad-lists",
-            r#"{"rail_order":"home","rail_hidden":{},"zoom_percent":150}"#,
-        );
+        let s = load(r#"{"rail_order":"home","rail_hidden":{},"zoom_percent":150}"#);
         assert_eq!(s.rail_order, [Home, Dms, Activity, Later, Files]);
         assert!(s.rail_hidden.is_empty() && s.zoom_percent == 150);
     }

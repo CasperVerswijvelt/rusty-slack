@@ -6,7 +6,7 @@ use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::ui::{self, State};
 use slack_auth::{SessionStore, StoredSession};
 use slack_core::{Command, MediaKey};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -74,19 +74,13 @@ impl SessionStore for FakeSessions {
     }
 }
 
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rusty-slack-ws-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 fn launch(dir: &Path, sessions: FakeSessions) -> State {
     State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC)
 }
 
 #[test]
 fn no_session_workspace_dropped_keeps_active() {
-    let dir = temp_dir("dropped");
+    let (_tmp, dir) = support::scratch();
     let sessions = FakeSessions {
         teams: vec!["TA", "TB"],
         with_secret: vec!["TB"],
@@ -107,12 +101,11 @@ fn no_session_workspace_dropped_keeps_active() {
     support::wait_state(&mut s, "TA dropped", |s| s.workspace_teams().0 == ["TB"]);
     assert_eq!(s.workspace_teams().1, 0);
     assert_eq!(s.view_state().team_id, "TB");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn active_team_setting_picks_that_workspace() {
-    let dir = temp_dir("active-team");
+    let (_tmp, dir) = support::scratch();
     let sessions = FakeSessions {
         teams: vec!["TA", "TB", "TC"],
         with_secret: vec!["TA", "TB", "TC"],
@@ -128,7 +121,6 @@ fn active_team_setting_picks_that_workspace() {
     std::fs::write(dir.join("settings.json"), r#"{"active_team":"TZ"}"#).unwrap();
     let s = launch(&dir, sessions);
     assert_eq!(s.workspace_teams().1, 0, "unknown team: the first");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -216,7 +208,7 @@ fn hidden_workspace_never_marks_read() {
 
 #[test]
 fn add_session_appends_activates_and_replaces_the_same_team() {
-    let dir = temp_dir("add-session");
+    let (_tmp, dir) = support::scratch();
     let sessions = FakeSessions {
         teams: vec!["TA"],
         with_secret: vec!["TA", "TB"],
@@ -227,12 +219,11 @@ fn add_session_appends_activates_and_replaces_the_same_team() {
     // The same team again replaces its workspace in place and takes over.
     s.add_session("TA", dir.clone(), sessions, chrono_tz::Tz::UTC);
     assert_eq!(s.workspace_teams(), (vec!["TA".into(), "TB".into()], 0));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_workspace_added_under_the_search_menu_closes_it() {
-    let dir = temp_dir("add-under-menu");
+    let (_tmp, dir) = support::scratch();
     let sessions = FakeSessions {
         teams: vec!["TA"],
         with_secret: vec!["TA", "TB"],
@@ -256,7 +247,6 @@ fn a_workspace_added_under_the_search_menu_closes_it() {
         let focused = support::focused_key(&rt);
         assert_ne!(focused.as_deref(), Some("search-field"), "{team}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The secret store is locked, as a keyring can be at login.
@@ -283,9 +273,8 @@ impl SessionStore for Locked {
 
 #[test]
 fn a_background_start_opens_when_the_session_cannot_be_read() {
-    let dir = temp_dir("locked");
+    let (_tmp, dir) = support::scratch();
     let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC);
     s.start_in_background();
     support::wait_state(&mut s, "the window", |s| !s.is_window_closed());
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -10,7 +10,7 @@ use std::sync::{Arc, Barrier, Mutex};
 /// it ends on, and after that.
 #[test]
 fn a_recording_sent_without_a_session_reports_failed() {
-    let dir = temp_dir("no-session-recording");
+    let (_tmp, dir) = scratch();
     let sessions = || ScriptedSessions {
         teams: vec![],
         loads: Mutex::new(vec![Ok(vec![])]),
@@ -63,14 +63,13 @@ fn a_recording_sent_without_a_session_reports_failed() {
         }
     }
     drop((waits, ended));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Answers given on several threads at once, as at a quit: the last view holds every one.
 #[test]
 fn answers_published_at_once_are_all_in_the_last_view() {
+    let (_tmp, dir) = scratch();
     const SENDERS: usize = 4;
-    let dir = temp_dir("racing-recordings");
     let (core, rx) = launch(
         &dir,
         ScriptedSessions {
@@ -109,5 +108,4 @@ fn answers_published_at_once_are_all_in_the_last_view() {
         });
         assert_eq!(core.view().recordings_sent.len(), SENDERS, "round {round}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

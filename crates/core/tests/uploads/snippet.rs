@@ -46,7 +46,8 @@ impl Run {
 
 #[tokio::test]
 async fn a_snippet_posts_as_one_file_and_leaves_the_box_alone() {
-    let a = write(&temp_dir("snippet-send"), "a.txt", b"aaa");
+    let (_tmp, at) = scratch();
+    let a = write(&at, "a.txt", b"aaa");
     let f = Fake::default();
     let (slots, types) = (f.slots.clone(), f.snippet_types.clone());
     let (uploaded, completed) = (f.uploaded.clone(), f.completed.clone());

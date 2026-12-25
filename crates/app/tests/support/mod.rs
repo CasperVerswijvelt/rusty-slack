@@ -8,8 +8,15 @@ use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, MessageRow, Source, Style};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// A temp folder of this test's own, removed when the guard drops: keep it bound.
+pub fn scratch() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    (tmp, dir)
+}
 
 /// How long a wait for the core lasts before the test fails.
 const WAIT: Duration = Duration::from_secs(20);
@@ -34,15 +41,11 @@ pub fn emoji_doc(text: &str, name: &str) -> Doc {
 /// `state` in the Compact layout when `LAYOUT=compact` is set, for the benchmarks.
 pub fn in_layout(mut state: State) -> State {
     if std::env::var("LAYOUT").is_ok_and(|v| v == "compact") {
-        // Written once: the benchmarks of one binary run side by side.
-        static DIR: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
-            let dir =
-                std::env::temp_dir().join(format!("rusty-slack-bench-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("settings.json"), r#"{"layout":"compact"}"#).unwrap();
-            dir
-        });
-        state.load_settings(&DIR);
+        // The benchmarks only read it, so it goes once loaded. One that changes a setting
+        // would have to keep the folder.
+        let (_tmp, dir) = scratch();
+        std::fs::write(dir.join("settings.json"), r#"{"layout":"compact"}"#).unwrap();
+        state.load_settings(&dir);
     }
     state
 }
@@ -139,8 +142,26 @@ pub fn wait_sent(
     rows(&rt.state).last().unwrap().ts.clone()
 }
 
+/// Removes the clips the demo played, when the test's thread ends. Each test has a process of
+/// its own under nextest, and with it a clip folder of its own.
+struct DemoMedia;
+
+impl Drop for DemoMedia {
+    fn drop(&mut self) {
+        slack_core::remove_demo_media();
+    }
+}
+
+thread_local!(static DEMO_MEDIA: DemoMedia = const { DemoMedia });
+
+/// Arms that removal, for a demo state not made by [`demo_state`].
+pub fn clean_demo_media() {
+    DEMO_MEDIA.with(|_| ());
+}
+
 /// A demo state (Main workspace, UTC) that records the commands it sends.
 pub fn demo_state() -> State {
+    clean_demo_media();
     let mut state = State::new(
         None,
         Some(Source::Demo {
@@ -156,6 +177,7 @@ pub fn demo_state() -> State {
 /// A 1200x800 runtime on `state`, past its first frames. `on_key` wires the app's key handler,
 /// as Rune's host does for every key nothing focused handled.
 pub fn launch(state: State, on_key: bool) -> Runtime<State> {
+    clean_demo_media();
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     if on_key {
         rt.on_key = Some(ui::on_key);

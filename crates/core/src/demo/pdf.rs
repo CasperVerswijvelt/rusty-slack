@@ -145,7 +145,8 @@ mod tests {
 
     #[test]
     fn the_demo_pdfs_draw() {
-        let path = std::env::temp_dir().join(format!("slack-core-demo-{}.pdf", std::process::id()));
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("spec.pdf");
         std::fs::write(&path, bytes("Design spec v2.pdf")).unwrap();
         let pdf = slack_pdf::Pdf::open(&path).unwrap();
         assert_eq!(pdf.page_count(), PAGES);
@@ -155,6 +156,5 @@ mod tests {
         assert_ne!(&page.pixels[..3], [255, 255, 255]);
         let dark = page.pixels.chunks(4).filter(|p| p[0] < 80).count();
         assert!(dark > 500, "the text shows: {dark}");
-        std::fs::remove_file(path).unwrap();
     }
 }

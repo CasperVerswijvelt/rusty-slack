@@ -119,7 +119,8 @@ async fn unreads_mark_all_read_empties_view_and_undo_restores() {
 
 #[tokio::test(start_paused = true)]
 async fn unreads_messages_not_cached() {
-    let path = std::env::temp_dir().join(format!("views-test-{}.sqlite", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let r = start_with(Shared::default(), store_at(Some(&path))).await;
     r.show(ViewKind::Unreads).await;
     r.until(loaded).await;
@@ -128,10 +129,5 @@ async fn unreads_messages_not_cached() {
     for id in ["C1", "C2", "D1"] {
         let cached: Vec<MessageRecord> = other.latest_messages(id, 100).unwrap();
         assert!(cached.is_empty(), "{id} cached {cached:?}");
-    }
-    drop(other);
-    drop(r);
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
 }

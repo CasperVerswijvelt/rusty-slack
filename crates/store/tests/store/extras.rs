@@ -94,11 +94,8 @@ fn muted_replace_and_read() {
 /// Downloads are user state, not cache: a schema version change keeps them.
 #[test]
 fn downloads_survive_schema_bump() {
-    let path = std::env::temp_dir().join(format!(
-        "slack-store-downloads-{}.sqlite",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         s.put_download("F1", "/tmp/a.txt").unwrap();
@@ -115,17 +112,13 @@ fn downloads_survive_schema_bump() {
         vec![("F1".to_string(), "/tmp/a.txt".to_string())]
     );
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// The server's list does not say which thread a scheduled message replies in: a reset keeps it.
 #[test]
 fn scheduled_threads_survive_schema_bump() {
-    let path = std::env::temp_dir().join(format!(
-        "slack-store-scheduled-{}.sqlite",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         s.put_scheduled_thread("Q1", "C1", "1.000001").unwrap();
@@ -140,7 +133,6 @@ fn scheduled_threads_survive_schema_bump() {
         Some("1.000001")
     );
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 fn recent(text: &str) -> StatusRecentRecord {
@@ -154,9 +146,8 @@ fn recent(text: &str) -> StatusRecentRecord {
 /// A cache from before these tables opens with its rows.
 #[test]
 fn kept_tables_are_added_without_losing_the_cache() {
-    let path =
-        std::env::temp_dir().join(format!("slack-store-status-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let s = Store::open(&path).unwrap();
     s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
     drop(s);
@@ -172,15 +163,13 @@ fn kept_tables_are_added_without_losing_the_cache() {
     assert_eq!(s.status_pause().unwrap(), None);
     assert_eq!(s.sidebar_local("order").unwrap(), None);
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Drafts are user-authored: a schema version change drops the cache but keeps them.
 #[test]
 fn drafts_survive_schema_bump() {
-    let path =
-        std::env::temp_dir().join(format!("slack-store-drafts-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
@@ -233,7 +222,6 @@ fn drafts_survive_schema_bump() {
     s.save_draft("C1", "edited", 13).unwrap();
     assert_eq!(texts(&s)[0], pair("C1", "edited"));
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -270,11 +258,8 @@ fn prefs_set_and_overwrite() {
 
 #[test]
 fn collapse_survives_restart() {
-    let path = std::env::temp_dir().join(format!(
-        "slack-store-collapse-{}.sqlite",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         s.set_collapsed("L1", true).unwrap();
@@ -285,7 +270,6 @@ fn collapse_survives_restart() {
     let s = Store::open(&path).unwrap();
     assert_eq!(s.collapsed().unwrap(), ["L1", "L3"]);
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -459,9 +443,8 @@ fn actions_block_round_trips_through_the_store() {
 
 #[test]
 fn scheduled_threads_persist_and_prune() {
-    let path =
-        std::env::temp_dir().join(format!("slack-store-sched-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         s.put_scheduled_thread("Q1", "C1", "1.000001").unwrap();
@@ -477,7 +460,6 @@ fn scheduled_threads_persist_and_prune() {
     s.delete_scheduled_thread("Q2").unwrap();
     assert_eq!(s.scheduled_thread("Q2").unwrap(), None);
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -502,9 +484,8 @@ fn searches_newest_first_repeat_moves_up_blank_skipped_cap_ten() {
 
 #[test]
 fn searches_are_per_cache_file_and_survive_reopening() {
-    let dir = std::env::temp_dir().join(format!("slack-store-searches-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let (a, b) = (dir.join("cache-T1.sqlite"), dir.join("cache-T2.sqlite"));
     let s = Store::open(&a).unwrap();
     s.touch_search("launch", 1).unwrap();
@@ -512,7 +493,6 @@ fn searches_are_per_cache_file_and_survive_reopening() {
     Store::open(&b).unwrap().touch_search("other", 2).unwrap();
     assert_eq!(Store::open(&a).unwrap().searches().unwrap(), ["launch"]);
     assert_eq!(Store::open(&b).unwrap().searches().unwrap(), ["other"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

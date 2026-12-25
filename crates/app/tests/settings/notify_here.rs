@@ -6,17 +6,9 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::sound::RecordingPlayer;
 use rusty_slack::ui::State;
 use slack_core::{NotifyChoices, Settings, Sound};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use support::{demo_state, info, launch, press, settle, wait, wait_synced};
-
-/// An empty settings folder of this test's own.
-fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rs-notify-here-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn pane(dir: &Path, sounds: &RecordingPlayer) -> Runtime<State> {
     let mut state = demo_state();
@@ -50,7 +42,8 @@ fn saved(dir: &Path) -> NotifyChoices {
 
 #[test]
 fn picking_one_of_ours_saves_it_and_plays_it_once() {
-    let (dir, sounds) = (dir("sounds"), RecordingPlayer::default());
+    let (_tmp, dir) = support::scratch();
+    let sounds = RecordingPlayer::default();
     let mut rt = pane(&dir, &sounds);
     pick(&mut rt, "here-sound-direct", "ping");
     assert_eq!(saved(&dir).sounds.direct, Sound::Ping);
@@ -64,7 +57,7 @@ fn picking_one_of_ours_saves_it_and_plays_it_once() {
 
 #[test]
 fn the_switches_are_saved() {
-    let dir = dir("switches");
+    let (_tmp, dir) = support::scratch();
     let mut rt = pane(&dir, &RecordingPlayer::default());
     rt.click("here-thread-replies");
     settle(&mut rt);
@@ -76,7 +69,8 @@ fn the_switches_are_saved() {
 
 #[test]
 fn what_slack_turned_off_is_drawn_disabled() {
-    let mut rt = pane(&dir("disabled"), &RecordingPlayer::default());
+    let (_tmp, dir) = support::scratch();
+    let mut rt = pane(&dir, &RecordingPlayer::default());
     let off = |rt: &Runtime<State>, k: &str| info(rt, k).expect(k).disabled;
     let menus = [
         "here-sound-direct",

@@ -26,7 +26,8 @@ async fn archive(run: &Run, tx: &UnboundedSender<GatewayEvent>, channel: &str) {
 
 #[tokio::test]
 async fn files_stay_attached() {
-    let a = write(&temp_dir("archived-files"), "a.txt", b"aaa");
+    let (_tmp, at) = scratch();
+    let a = write(&at, "a.txt", b"aaa");
     let (f, tx) = live(Fake::default());
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
     let run = Run::start(f).await;
@@ -53,7 +54,8 @@ async fn files_stay_attached() {
 
 #[tokio::test]
 async fn an_archive_during_the_upload_stops_the_post() {
-    let a = write(&temp_dir("archived-midway"), "a.txt", b"aaa");
+    let (_tmp, at) = scratch();
+    let a = write(&at, "a.txt", b"aaa");
     let gate = Arc::new(Semaphore::new(0));
     let (f, tx) = live(Fake {
         gate: Some(gate.clone()),
@@ -77,7 +79,8 @@ async fn an_archive_during_the_upload_stops_the_post() {
 
 #[tokio::test]
 async fn a_recording_is_kept() {
-    let path = recording(&temp_dir("archived-recording"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let (f, tx) = live(Fake::default());
     let (slots, completed) = (f.slots.clone(), f.completed.clone());
     let run = Run::start(f).await;
@@ -92,7 +95,8 @@ async fn a_recording_is_kept() {
 
 #[tokio::test]
 async fn a_recording_archived_during_its_upload_is_not_posted() {
-    let path = recording(&temp_dir("archived-recording-midway"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let gate = Arc::new(Semaphore::new(0));
     let (f, tx) = live(Fake {
         gate: Some(gate.clone()),
@@ -148,7 +152,8 @@ async fn a_snippet_is_not_posted() {
 
 #[tokio::test]
 async fn the_new_message_pane_keeps_what_it_holds() {
-    let a = write(&temp_dir("archived-pane"), "a.txt", b"aaa");
+    let (_tmp, at) = scratch();
+    let a = write(&at, "a.txt", b"aaa");
     let (f, tx) = live(Fake::default());
     let completed = f.completed.clone();
     let run = Run::start(f).await;
@@ -186,7 +191,8 @@ async fn the_new_message_pane_keeps_what_it_holds() {
 
 #[tokio::test]
 async fn a_failed_upload_is_not_retried() {
-    let a = write(&temp_dir("archived-retry"), "a.txt", b"aaa");
+    let (_tmp, at) = scratch();
+    let a = write(&at, "a.txt", b"aaa");
     let (f, tx) = live(Fake {
         fail_once: Mutex::new(HashSet::from(["a.txt".to_string()])),
         ..Fake::default()

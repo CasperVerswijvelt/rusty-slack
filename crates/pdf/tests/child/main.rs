@@ -239,7 +239,8 @@ fn a_protected_file_says_so() {
 /// The app's bundle makes whatever runs from it an app, unless it says otherwise.
 #[test]
 fn a_child_is_no_app_with_a_dock_icon() {
-    let bundle = std::env::temp_dir().join(format!("slack-pdf-{}.app", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let bundle = tmp.path().join("child.app");
     let program = bundle.join("Contents/MacOS/child");
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();
     std::fs::copy(CHILD, &program).unwrap();
@@ -256,7 +257,6 @@ fn a_child_is_no_app_with_a_dock_icon() {
     let line = format!("pid = {} ", drawer.process_id().unwrap());
     assert!(!listed.contains(&line), "{listed}");
     drop(drawer);
-    std::fs::remove_dir_all(&bundle).unwrap();
 }
 
 /// `cargo test --release -p slack-pdf --test child -- --ignored --nocapture`. `PDF_CHILD` names

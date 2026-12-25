@@ -76,15 +76,13 @@ struct Rig {
     script: Arc<Mutex<Script>>,
     open: OpenCaptures,
     frames: Arc<AtomicUsize>,
-    dir: PathBuf,
+    /// Last, so it drops after the camera.
+    dir: tempfile::TempDir,
 }
 
 impl Rig {
     fn new(deadline: Duration, hooks: Hooks) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("slack-camera-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let script = Arc::new(Mutex::new(Script::default()));
         let open = OpenCaptures::default();
         let backend = Scripted {
@@ -135,7 +133,7 @@ impl Rig {
         self.camera().state()
     }
     fn path(&self) -> PathBuf {
-        self.dir.join("clip.mov")
+        self.dir.path().join("clip.mov")
     }
     fn write(&self) {
         std::fs::write(self.path(), b"video").unwrap();
@@ -161,12 +159,6 @@ impl Rig {
     fn interrupted(&self, duration: f64) -> CameraState {
         let path = self.path();
         CameraState::Interrupted { path, duration }
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -578,7 +570,7 @@ fn a_file_already_there_is_never_touched() {
 
 #[test]
 fn an_unsupported_system_says_so() {
-    let dir = std::env::temp_dir();
+    let tmp = tempfile::tempdir().unwrap();
     // The Mac's `system` is the real camera.
     #[cfg(target_os = "macos")]
     let cameras = [unsupported()];
@@ -587,7 +579,7 @@ fn an_unsupported_system_says_so() {
     for camera in cameras {
         assert!(camera.wait_finished(Duration::ZERO));
         camera.start(
-            &dir.join(format!("slack-camera-none-{}.mov", std::process::id())),
+            &tmp.path().join("none.mov"),
             Limits::new(300.0),
             Box::new(|_| {}),
         );

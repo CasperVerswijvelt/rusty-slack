@@ -9,19 +9,21 @@ use objc2_core_graphics::{
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const WHOLE_RED: &str = "1 0 0 rg -1000000 -1000000 2000000 2000000 re f";
 
 /// Removed on drop.
-pub struct TestFile(PathBuf);
+pub struct TestFile(
+    PathBuf,
+    /// Removes the folder of the file when the test file drops.
+    #[allow(dead_code)]
+    tempfile::TempDir,
+);
 
 impl TestFile {
     fn unwritten() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("slack-pdf-{}-{n}.pdf", std::process::id());
-        Self(std::env::temp_dir().join(name))
+        let tmp = tempfile::tempdir().unwrap();
+        Self(tmp.path().join("file.pdf"), tmp)
     }
 
     pub fn new(bytes: &[u8]) -> Self {
@@ -32,12 +34,6 @@ impl TestFile {
 
     pub fn path(&self) -> &Path {
         &self.0
-    }
-}
-
-impl Drop for TestFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
     }
 }
 

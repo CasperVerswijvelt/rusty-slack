@@ -5,7 +5,7 @@ use super::*;
 #[tokio::test]
 async fn call_refuses_methods_off_the_read_allowlist_without_a_request() {
     let s = server().await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     for m in [
         "chat.postMessage",
         "users.list",
@@ -31,7 +31,7 @@ async fn call_returns_a_redacted_reply() {
         ]})))
         .mount(&s)
         .await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let out = r
         .step(&step(
             Mode::Read,
@@ -64,7 +64,7 @@ async fn self_resolves_the_dm_from_the_users_own_id_and_prefixes_text() {
         ))
         .mount(&s)
         .await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let out = r
         .step(&step(
             Mode::SelfDm,
@@ -101,7 +101,7 @@ async fn self_resolves_the_dm_from_the_users_own_id_and_prefixes_text() {
 #[tokio::test]
 async fn self_refuses_any_other_conversation_or_file() {
     let s = server().await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let cases = [
         (
             "chat.postMessage",
@@ -177,7 +177,7 @@ async fn self_writes_touch_only_prefixed_test_messages() {
             .mount(&s)
             .await;
     }
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     for (m, p) in &cases {
         let with = |ts: &str| {
             let mut p = p.clone();
@@ -241,7 +241,7 @@ async fn self_deletes_only_prefixed_scheduled_messages() {
         .respond_with(ok(json!({"ok": true})))
         .mount(&s)
         .await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let delete = |id: &str| {
         step(
             Mode::SelfDm,
@@ -274,7 +274,7 @@ async fn self_reads_show_only_prefixed_text() {
         ]})))
         .mount(&s)
         .await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let out = r
         .step(&step(
             Mode::SelfDm,
@@ -302,7 +302,7 @@ async fn run_fills_references_from_raw_replies_but_never_self_text() {
             {"text": "leak me", "ts": "1700000001.000100"}]})))
         .mount(&s)
         .await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let steps: Vec<Step> = [
         json!({"call": "client.userBoot"}),
         json!({"call": "conversations.history", "params": {"channel": "$0/channels/0/id"}}),
@@ -322,7 +322,7 @@ async fn run_fills_references_from_raw_replies_but_never_self_text() {
     assert!(!json!(out).to_string().contains("C0FIRST123"));
 
     // A self step never takes even a timestamp from a read reply.
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let steps: Vec<Step> = [
         json!({"call": "conversations.history", "params": {"channel": "C0FIRST123"}}),
         json!({"self": "chat.delete", "params": {"channel": "self", "ts": "$0/messages/0/ts"}}),

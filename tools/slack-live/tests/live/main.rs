@@ -9,7 +9,6 @@ use slack_live::policy::{Mode, PREFIX, Step};
 use slack_live::redact::Redactor;
 use slack_live::runner::{Failure, Runner, api_failure};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message as Frame;
@@ -41,16 +40,11 @@ fn ok(v: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(v)
 }
 
-/// A fresh pace state directory per test.
-fn pace_dir() -> PathBuf {
-    static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "slack-live-test-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+/// A fresh pace state directory per test, not made yet: keep the guard bound.
+fn pace_dir() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("pace");
+    (tmp, dir)
 }
 
 /// Plants one field of `pace.json` directly, as another process (or a clock step) left it.
@@ -151,8 +145,12 @@ fn runner_with(s: &MockServer, pacer: Pacer) -> Runner {
     Runner::new(client(s), Redactor::new(b"test-salt"), pacer)
 }
 
-fn runner(s: &MockServer) -> Runner {
-    runner_with(s, Pacer::new(pace_dir()).with_gap(Duration::ZERO))
+fn runner(s: &MockServer) -> (tempfile::TempDir, Runner) {
+    let (tmp, dir) = pace_dir();
+    (
+        tmp,
+        runner_with(s, Pacer::new(dir).with_gap(Duration::ZERO)),
+    )
 }
 
 fn step(mode: Mode, method: &str, params: Value) -> Step {

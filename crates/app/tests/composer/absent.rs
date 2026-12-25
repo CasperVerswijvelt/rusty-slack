@@ -244,6 +244,7 @@ fn switching_workspace_while_inviting_sends_nothing() {
 
 #[test]
 fn files_and_the_channel_tick_stay_for_the_send_after_the_question() {
+    let tmp = tempfile::tempdir().unwrap();
     let mut rt = runtime();
     open(&mut rt, "CDEMOGEN");
     let root = (rt.state.view_state().messages.iter()).find(|m| m.reply_count > 0);
@@ -251,7 +252,7 @@ fn files_and_the_channel_tick_stay_for_the_send_after_the_question() {
     rt.click(&format!("replies-{ts}"));
     wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
     mention(&mut rt);
-    let file = std::env::temp_dir().join(format!("people-absent-{}.txt", std::process::id()));
+    let file = tmp.path().join("people-absent.txt");
     std::fs::write(&file, b"x").unwrap();
     let r = support::info(&rt, "thread-header")
         .expect("the thread")

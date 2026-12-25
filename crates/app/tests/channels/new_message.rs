@@ -174,12 +174,12 @@ fn esc_closes_new_message() {
 }
 
 /// A real file in a temp dir: the demo core reads it.
-fn file(dir: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("new-message-{dir}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+/// The guard removes it when it drops: keep it bound.
+fn file() -> (tempfile::TempDir, PathBuf) {
+    let (tmp, dir) = support::scratch();
     let p = dir.join("notes.txt");
     std::fs::write(&p, b"abc").unwrap();
-    p
+    (tmp, p)
 }
 
 fn pending(s: &State) -> usize {
@@ -211,7 +211,8 @@ fn plus_menu_and_drop_attach_to_the_pane() {
     settle(&mut rt);
     let header = support::info(&rt, "new-message-header").unwrap().rect;
     let at = (header[0] + header[2] / 2.0, header[1] + header[3] / 2.0);
-    rt.drop_files(vec![file("drop")], Some(at));
+    let (_tmp, notes) = file();
+    rt.drop_files(vec![notes], Some(at));
     rt.frame(1.0 / 60.0);
     wait(&mut rt, "the file", |s| pending(s) == 1);
 }
@@ -221,7 +222,8 @@ fn files_alone_are_sent_to_the_picked_person() {
     let mut rt = ready();
     let before = rt.state.view_state().selected.clone();
     open(&mut rt);
-    attach(&mut rt, file("alone"));
+    let (_tmp, notes) = file();
+    attach(&mut rt, notes);
     // No one to send to yet.
     rt.click("composer-send");
     let sends = |c: &Command| matches!(c, Command::OpenDmAndSendDoc { .. });
@@ -246,7 +248,8 @@ fn files_alone_are_sent_to_the_picked_person() {
 fn closing_drops_the_files_as_it_drops_the_text() {
     let mut rt = ready();
     open(&mut rt);
-    attach(&mut rt, file("close"));
+    let (_tmp, notes) = file();
+    attach(&mut rt, notes);
     // Changing who it goes to keeps them.
     rt.click("new-message-to");
     pick(&mut rt, "gr");
@@ -266,7 +269,8 @@ fn switching_workspace_keeps_each_panes_files() {
     let mut rt = support::launch(state, true);
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
     open(&mut rt);
-    attach(&mut rt, file("switch"));
+    let (_tmp, notes) = file();
+    attach(&mut rt, notes);
     let team = rt.state.view_state().team_id.clone();
     press(&mut rt, Key::Command('2'), Mods::CMD);
     wait(&mut rt, "the other team", |s| {
@@ -429,8 +433,8 @@ fn a_pane_brought_back_takes_cmd_o_from_a_thread_reply() {
     open(&mut rt);
     assert_eq!(rt.state.new_message_people().map(|p| p.len()), Some(1));
     press(&mut rt, Key::Command('o'), Mods::CMD);
-    rt.resolve_file_dialog_files(Some(vec![file("thread")]))
-        .unwrap();
+    let (_tmp, notes) = file();
+    rt.resolve_file_dialog_files(Some(vec![notes])).unwrap();
     rt.frame(1.0 / 60.0);
     let keys: Vec<&str> = rt
         .state
@@ -446,13 +450,13 @@ fn a_pane_brought_back_takes_cmd_o_from_a_thread_reply() {
 
 /// A New message with a file and text, refused since its DM has 10 files waiting. Returns the
 /// person and the DM, with another channel open and the refused pane on screen.
-fn refused(rt: &mut Runtime<State>) -> (String, String) {
+fn refused(rt: &mut Runtime<State>) -> (Vec<tempfile::TempDir>, String, String) {
     let before = rt.state.view_state().selected.clone();
     let person = send(rt, "hi");
     wait(rt, "the DM", |s| s.view_state().selected != before);
     settle(rt);
     let dm = rt.state.view_state().selected.clone().unwrap();
-    let paths = (0..10).map(|i| file(&format!("full-{i}"))).collect();
+    let (mut files, paths): (Vec<_>, Vec<_>) = (0..10).map(|_| file()).unzip();
     press(rt, Key::Command('o'), Mods::CMD);
     rt.resolve_file_dialog_files(Some(paths)).unwrap();
     rt.frame(1.0 / 60.0);
@@ -466,7 +470,9 @@ fn refused(rt: &mut Runtime<State>) -> (String, String) {
     });
     open(rt);
     pick(rt, "gr");
-    attach(rt, file("refused"));
+    let (tmp, notes) = file();
+    files.push(tmp);
+    attach(rt, notes);
     rt.click("composer-input");
     type_text(rt, "keep me");
     let seq = |s: &State| s.view_state().new_message.as_ref().map(|o| o.seq);
@@ -475,13 +481,13 @@ fn refused(rt: &mut Runtime<State>) -> (String, String) {
     wait(rt, "the refusal", |s| seq(s) != last);
     settle(rt);
     assert!(has_key(rt, "new-message-header"));
-    (person, dm)
+    (files, person, dm)
 }
 
 #[test]
 fn a_refused_new_message_survives_leaving_the_pane() {
     let mut rt = ready();
-    let (person, dm) = refused(&mut rt);
+    let (_files, person, dm) = refused(&mut rt);
     rt.click(&dm);
     wait(&mut rt, "the DM", |s| {
         s.view_state().selected.as_deref() == Some(dm.as_str())
@@ -512,7 +518,7 @@ fn a_refused_new_message_survives_leaving_the_pane() {
 #[test]
 fn esc_discards_a_refused_new_message() {
     let mut rt = ready();
-    refused(&mut rt);
+    let (_files, ..) = refused(&mut rt);
     press(&mut rt, Key::Escape, Mods::NONE);
     wait(&mut rt, "the files gone", |s| pending(s) == 0);
     open(&mut rt);

@@ -36,8 +36,8 @@ fn assert_on_top(rt: &Runtime<State>, key: &str) {
 fn a_failed_save_in_preferences_shows_over_the_dialog() {
     for size in SIZES {
         // A file where the settings folder should be: every save fails.
-        let dir =
-            std::env::temp_dir().join(format!("rs-toast-nosave-{}-{}", std::process::id(), size.0));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("settings");
         std::fs::write(&dir, "").unwrap();
         let mut state = demo_state();
         state.set_settings_dir(dir.clone());
@@ -49,7 +49,6 @@ fn a_failed_save_in_preferences_shows_over_the_dialog() {
         assert!(has_key(&rt, "prefs"));
         let seq = rt.state.view_state().toast.as_ref().unwrap().seq;
         assert_on_top(&rt, &format!("toast-{seq}"));
-        std::fs::remove_file(&dir).unwrap();
     }
 }
 

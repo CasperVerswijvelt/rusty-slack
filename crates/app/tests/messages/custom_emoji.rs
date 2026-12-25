@@ -463,9 +463,10 @@ fn an_added_picture_is_in_the_picker_and_the_draft_stays() {
 
 #[test]
 fn a_taken_name_and_a_picture_too_large_keep_save_off() {
+    let tmp = tempfile::tempdir().unwrap();
     let mut rt = demo();
     open_from_composer(&mut rt);
-    let large = std::env::temp_dir().join(format!("emoji-large-{}.png", std::process::id()));
+    let large = tmp.path().join("large.png");
     std::fs::write(&large, vec![0; 129 * 1024]).unwrap();
     choose_file(&mut rt, large);
     assert!(support::has_text(&rt, "The picture is over 128 KB."));

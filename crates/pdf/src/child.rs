@@ -170,11 +170,15 @@ mod tests {
     use std::process::Command;
 
     const HERE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+    const PROBE_DIR: &str = "SLACK_PDF_PROBE_DIR";
 
     #[test]
     fn the_child_gives_up_what_it_does_not_need() {
+        // The probe gives up the right to delete, so its folder is made and removed here.
+        let tmp = tempfile::tempdir().unwrap();
         let out = Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "child::tests::probe"])
+            .env(PROBE_DIR, tmp.path())
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&out.stdout);
@@ -187,7 +191,8 @@ mod tests {
     fn probe() {
         // As awkward as a path gets.
         let name = format!("slack-pdf \"{}\\.pdf", std::process::id());
-        let file = std::env::temp_dir().join(name);
+        let dir = std::env::var_os(PROBE_DIR).expect("run by the test above");
+        let file = Path::new(&dir).join(name);
         std::fs::write(&file, "x").unwrap();
         let file = file.canonicalize().unwrap();
         let server = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -4057,6 +4057,7 @@ dependencies = [
  "slack-camera",
  "slack-core",
  "slack-store",
+ "tempfile",
  "tokio",
  "url",
 ]
@@ -4348,6 +4349,7 @@ dependencies = [
  "serde",
  "serde_json",
  "slack-api",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
@@ -4366,6 +4368,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tao",
+ "tempfile",
  "thiserror 2.0.21",
  "url",
  "wry",
@@ -4382,6 +4385,7 @@ dependencies = [
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -4406,6 +4410,7 @@ dependencies = [
  "slack-core",
  "slack-pdf",
  "slack-store",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "url",
@@ -4428,6 +4433,7 @@ dependencies = [
  "sha2",
  "slack-api",
  "slack-auth",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
  "url",
@@ -4444,6 +4450,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-pdf-kit",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -4454,6 +4461,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

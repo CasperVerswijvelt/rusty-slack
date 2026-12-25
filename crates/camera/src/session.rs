@@ -476,10 +476,12 @@ pub(crate) fn test_events() -> (Events, impl Fn() -> bool) {
         fn shutdown(&mut self) {}
     }
     let camera = Camera::new(Box::new(Silent)).counted_in(&OpenCaptures::default());
-    let path = std::env::temp_dir().join(format!("slack-camera-queue-{}.mov", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("queue.mov");
     camera.start(&path, Limits::new(300.0), Box::new(|_| {}));
     let events = Events(camera.shared.clone());
     (events, move || {
+        let _tmp = &tmp;
         camera.wait_finished(Duration::from_secs(30))
     })
 }

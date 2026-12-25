@@ -42,3 +42,6 @@ objc2-pdf-kit = { version = "=0.3.2", default-features = false, features = [
 # Writes the password protected files of the tests.
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["CFURL"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGPDFContext"] }
+
+[dev-dependencies]
+tempfile.workspace = true

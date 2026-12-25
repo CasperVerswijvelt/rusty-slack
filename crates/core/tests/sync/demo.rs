@@ -66,7 +66,7 @@ fn demo_start_is_complete_and_selects_firehose() {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let core = Core::start(
-        std::env::temp_dir(),
+        std::path::PathBuf::new(),
         Source::Demo {
             live: false,
             workspace: DemoWorkspace::Main,
@@ -375,13 +375,13 @@ fn add(name: &str, what: NewEmoji) -> Command {
 
 #[test]
 fn demo_adds_a_picked_picture_that_the_picker_autocomplete_and_messages_show() {
+    let (_tmp, dir) = scratch();
     let (core, rx) = demo_core(DemoWorkspace::Main);
     let choose = |path: std::path::PathBuf| {
         let file = PickedFile(path);
         core.send(Command::EmojiAdd(EmojiAddCommand::Choose(file)));
     };
     core.send(Command::EmojiAdd(EmojiAddCommand::Open));
-    let dir = temp_dir("emoji-add");
     choose(dir.join("missing.png"));
     wait_for(&core, &rx, |v| {
         v.emoji_add.picture_problem == Some(PictureProblem::Unreadable)

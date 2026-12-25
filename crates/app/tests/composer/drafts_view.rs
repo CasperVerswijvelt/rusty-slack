@@ -251,10 +251,10 @@ fn send_of_a_thread_draft_sends_once_into_the_thread() {
 
 #[test]
 fn waiting_files_show_on_the_row_and_delete_takes_them() {
+    let tmp = tempfile::tempdir().unwrap();
     let mut rt = runtime();
     go(&mut rt, DM);
-    // Per process: tests run side by side.
-    let file = std::env::temp_dir().join(format!("draft-file-{}.txt", std::process::id()));
+    let file = tmp.path().join("draft-file.txt");
     std::fs::write(&file, "x").unwrap();
     rt.drop_files(vec![file.clone()], Some((700.0, 400.0)));
     rt.frame(1.0 / 60.0);
@@ -277,7 +277,6 @@ fn waiting_files_show_on_the_row_and_delete_takes_them() {
     wait(&mut rt, "the file to go", |s| {
         !s.view_state().pending_files.contains_key(DM)
     });
-    std::fs::remove_file(file).unwrap();
 }
 
 /// Puts `typed`, with its mention taken from the list, after #general's draft.

@@ -14,13 +14,6 @@ use support::{
     wait_synced,
 };
 
-fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rs-prefs-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 #[test]
 fn cmd_comma_opens_prefs() {
     let mut rt = demo_runtime_keys();
@@ -54,7 +47,7 @@ fn cmd_comma_opens_appearance_first_then_the_last_section() {
 
 #[test]
 fn zoom_control_changes_saves_and_stops_at_both_ends() {
-    let dir = temp_dir("zoom");
+    let (_tmp, dir) = support::scratch();
     let mut rt = demo_runtime_keys();
     rt.state.set_settings_dir(dir.clone());
     press(&mut rt, Key::Command(','), Mods::CMD);
@@ -94,7 +87,6 @@ fn zoom_control_changes_saves_and_stops_at_both_ends() {
     assert_eq!(Settings::load(&dir).zoom_percent, 50);
     assert!(off(&rt, "prefs-zoom-out"));
     assert!(!off(&rt, "prefs-zoom-in"));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -111,7 +103,7 @@ fn cmd_comma_ignored_on_sign_in() {
 
 #[test]
 fn picking_theme_saves_settings() {
-    let dir = temp_dir("pick");
+    let (_tmp, dir) = support::scratch();
     let mut rt = demo_runtime_keys();
     rt.state.set_settings_dir(dir.clone());
     press(&mut rt, Key::Command(','), Mods::CMD);
@@ -119,8 +111,6 @@ fn picking_theme_saves_settings() {
     rt.click("theme-jade");
     rt.frame(1.0 / 60.0);
     assert_eq!(Settings::load(&dir).shared_theme.theme, ThemeId::Jade);
-
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Preferences open on Notifications, on the demo (no settings dir writes).
@@ -524,7 +514,7 @@ fn shown(path: &std::path::Path) -> String {
 
 #[test]
 fn picking_a_download_folder_shows_and_saves_it() {
-    let dir = temp_dir("folder-pick");
+    let (_tmp, dir) = support::scratch();
     let mut rt = download_prefs(&dir);
     assert!(!has_key(&rt, "prefs-download-reset"), "the default");
     let chosen = dir.join("Work");
@@ -534,23 +524,21 @@ fn picking_a_download_folder_shows_and_saves_it() {
     assert!(has_text(&rt, &shown(&chosen)));
     assert!(has_key(&rt, "prefs-download-reset"));
     assert!(!has_key(&rt, "prefs-download-note"));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn cancelling_the_folder_dialog_changes_nothing() {
-    let dir = temp_dir("folder-cancel");
+    let (_tmp, dir) = support::scratch();
     let mut rt = download_prefs(&dir);
     pick_folder(&mut rt, None);
     assert_eq!(Settings::load(&dir).download_dir, None);
     assert!(has_text(&rt, &shown(&dir.join("Downloads"))));
     assert!(!has_key(&rt, "prefs-download-reset"));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn the_download_folder_goes_back_to_the_default() {
-    let dir = temp_dir("folder-reset");
+    let (_tmp, dir) = support::scratch();
     let mut rt = download_prefs(&dir);
     pick_folder(&mut rt, Some(dir.join("Work")));
     rt.click("prefs-download-reset");
@@ -558,12 +546,11 @@ fn the_download_folder_goes_back_to_the_default() {
     assert_eq!(Settings::load(&dir).download_dir, None);
     assert!(has_text(&rt, &shown(&dir.join("Downloads"))));
     assert!(!has_key(&rt, "prefs-download-reset"));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_bad_folder_is_noted_after_a_pick_and_when_the_pane_shows() {
-    let dir = temp_dir("folder-bad");
+    let (_tmp, dir) = support::scratch();
     let mut rt = download_prefs(&dir);
     let chosen = dir.join("Work");
     pick_folder(&mut rt, Some(chosen.clone()));
@@ -591,7 +578,6 @@ fn a_bad_folder_is_noted_after_a_pick_and_when_the_pane_shows() {
     settle(&mut rt);
     press(&mut rt, Key::Command(','), Mods::CMD);
     wait_key(&mut rt, "prefs-download-note");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The system's login item, kept in memory.

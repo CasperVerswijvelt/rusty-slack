@@ -306,16 +306,15 @@ struct World {
     /// The next message number: every new one is the latest.
     next: AtomicUsize,
     s: Size,
-    dir: std::path::PathBuf,
+    /// Last, so it drops after everything that has files in it.
+    _dir: tempfile::TempDir,
 }
 
 const TZ: chrono_tz::Tz = chrono_tz::Europe::Brussels;
 
 fn world(s: Size) -> World {
-    let dir = std::env::temp_dir().join(format!("core-bench-{}-{}", std::process::id(), s.name));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("cache.sqlite");
-    drop(std::fs::remove_file(&path));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cache.sqlite");
     let store = fill(&path, s);
 
     bench(s.name, "start: load_cache", |_, t| {
@@ -360,7 +359,7 @@ fn world(s: Size) -> World {
         core,
         next: AtomicUsize::new(s.rows.max(200)),
         s,
-        dir,
+        _dir: dir,
     }
 }
 
@@ -741,8 +740,5 @@ fn core_costs_by_size() {
         parts(&w);
         events(&w);
         sync_work(&w);
-        let dir = w.dir.clone();
-        drop(w);
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

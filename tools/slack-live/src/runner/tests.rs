@@ -1,7 +1,6 @@
 use super::*;
 use crate::press::tests::{TS, app_message, says, target};
 use slack_api::Session;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
@@ -23,22 +22,19 @@ async fn server() -> MockServer {
     s
 }
 
-fn runner(s: &MockServer) -> Runner {
-    static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "slack-live-unit-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+/// A runner whose pace state is in a temp folder: keep the guard bound.
+fn runner(s: &MockServer) -> (tempfile::TempDir, Runner) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("pace");
     let base = format!("{}/api/", s.uri()).parse().unwrap();
     // The default retry wait: a press must not use it.
     let client = Client::new(Session::new("xoxc-test", "xoxd-test"), base, "test/1.0");
-    Runner::new(
+    let runner = Runner::new(
         client,
         Redactor::new(b"salt"),
         Pacer::new(dir).with_gap(Duration::ZERO),
-    )
+    );
+    (tmp, runner)
 }
 
 async fn sent(s: &MockServer, method: &str) -> Vec<Request> {
@@ -71,7 +67,7 @@ async fn press_server(status: u16, reply: Value) -> MockServer {
 #[tokio::test]
 async fn a_press_without_the_approval_sends_nothing() {
     let s = press_server(200, json!({"ok": true})).await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     refused(r.press_with(&target(2), &mut says(false)).await);
     // The refused try was this process's one press.
     let mut yes = says(true);
@@ -87,7 +83,8 @@ async fn a_press_without_the_approval_sends_nothing() {
             Ok(())
         }
     }
-    let mut late = runner(&s).with_run_deadline(Duration::from_secs(1));
+    let (_tmp, late) = runner(&s);
+    let mut late = late.with_run_deadline(Duration::from_secs(1));
     let mut slow = Slow(Duration::MAX);
     assert!(late.press_with(&target(2), &mut slow).await.is_err());
     assert!(slow.0 <= Duration::from_secs(1), "{:?}", slow.0);
@@ -98,7 +95,8 @@ async fn a_press_without_the_approval_sends_nothing() {
 #[tokio::test]
 async fn the_public_press_asks_the_system_dialog() {
     let s = press_server(200, json!({"ok": true})).await;
-    let r = refused(runner(&s).press(&target(2)).await);
+    let (_tmp, mut r) = runner(&s);
+    let r = refused(r.press(&target(2)).await);
     assert!(r.starts_with("system dialog, 60s: press a button"), "{r}");
     assert!(sent(&s, "blocks.actions").await.is_empty());
 }
@@ -107,7 +105,7 @@ async fn the_public_press_asks_the_system_dialog() {
 async fn a_confirmed_press_is_sent_once_with_redacted_output() {
     let reply = json!({"ok": true, "note": "secret-value", "id": "C0PUBLIC12"});
     let s = press_server(200, reply).await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let mut yes = says(true);
     let out = r
         .press_with(&target(2), &mut yes)
@@ -134,7 +132,8 @@ async fn a_failed_press_is_never_retried() {
     limited.mount(&s).await;
     let broken = press_server(500, json!({})).await;
     for s in [s, broken] {
-        let out = runner(&s).press_with(&target(2), &mut says(true)).await;
+        let (_tmp, mut r) = runner(&s);
+        let out = r.press_with(&target(2), &mut says(true)).await;
         assert!(matches!(out, Err(Failure::Api { .. })), "{out:?}");
         assert_eq!(sent(&s, "blocks.actions").await.len(), 1);
     }
@@ -172,7 +171,7 @@ fn step(method: &str, params: Value) -> Step {
 #[tokio::test]
 async fn only_the_tools_own_drafts_are_changed_or_listed() {
     let s = draft_server().await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     let update = |id: &str| {
         step(
             "drafts.update",
@@ -218,7 +217,8 @@ async fn a_scheduled_draft_is_addressed_to_the_self_dm() {
     let s = draft_server().await;
     let p = json!({"destinations": [{"channel_id": "self"}], "text": "later",
             "date_scheduled": 1900000000});
-    runner(&s).step(&step("drafts.create", p)).await.unwrap();
+    let (_tmp, mut r) = runner(&s);
+    r.step(&step("drafts.create", p)).await.unwrap();
     let c = &sent(&s, "drafts.create").await[0];
     assert_eq!(
         field(c, "destinations").unwrap(),

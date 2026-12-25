@@ -150,8 +150,9 @@ fn files_that_are_no_pdf_are_broken() {
         assert_eq!(open(bytes).err(), Some(PdfError::Broken));
     }
     assert_eq!(open(&pdf(&[])).err(), Some(PdfError::Broken));
-    let folder = std::env::temp_dir();
-    assert_eq!(Pdf::open(&folder).err(), Some(PdfError::Broken));
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path();
+    assert_eq!(Pdf::open(folder).err(), Some(PdfError::Broken));
     let missing = folder.join("slack-pdf-no-such-file.pdf");
     assert_eq!(Pdf::open(&missing).err(), Some(PdfError::Broken));
 }

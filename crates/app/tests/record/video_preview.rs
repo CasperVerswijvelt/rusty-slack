@@ -8,12 +8,12 @@ use rune::PlayerState;
 const CANT: &str = "Can't play this here";
 
 /// The demo's #help-desk, filming on a fake camera with fake players.
-fn watching() -> (Runtime<State>, Players, PathBuf) {
+fn watching() -> (tempfile::TempDir, Runtime<State>, Players, PathBuf) {
+    let (tmp, dir) = scratch();
     let (mut rt, players) = clip_rig::rig();
-    let dir = temp_dir();
     set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     ready(&mut rt);
-    (rt, players, dir)
+    (tmp, rt, players, dir)
 }
 
 /// A video, stopped: its preview shows.
@@ -29,7 +29,7 @@ fn name(rt: &Runtime<State>, key: &str) -> String {
 
 #[test]
 fn the_video_preview_plays_and_pauses() {
-    let (mut rt, players, dir) = watching();
+    let (_tmp, mut rt, players, dir) = watching();
     shoot(&mut rt);
     // The poster: one player that never plays.
     assert_eq!(players.borrow().len(), 1);
@@ -64,7 +64,7 @@ fn the_video_preview_plays_and_pauses() {
 
 #[test]
 fn removing_it_frees_the_player_and_deletes_both_files() {
-    let (mut rt, players, dir) = watching();
+    let (_tmp, mut rt, players, dir) = watching();
     shoot(&mut rt);
     click(&mut rt, BIG);
     click(&mut rt, BIN);
@@ -74,7 +74,7 @@ fn removing_it_frees_the_player_and_deletes_both_files() {
     }
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     // Signing out takes the poster too.
-    let (mut rt, players, dir) = watching();
+    let (_tmp, mut rt, players, dir) = watching();
     shoot(&mut rt);
     sign_out(&mut rt);
     assert!(player(&players, 0).borrow().file_at_drop);
@@ -83,7 +83,7 @@ fn removing_it_frees_the_player_and_deletes_both_files() {
 
 #[test]
 fn a_video_that_cannot_play_can_still_be_removed() {
-    let (mut rt, players, dir) = watching();
+    let (_tmp, mut rt, players, dir) = watching();
     shoot(&mut rt);
     tab_to(&mut rt, BIG);
     enter(&mut rt);
@@ -100,7 +100,7 @@ fn a_video_that_cannot_play_can_still_be_removed() {
 
 #[test]
 fn a_video_that_cannot_play_can_still_be_sent() {
-    let (mut rt, players, dir) = watching();
+    let (_tmp, mut rt, players, dir) = watching();
     shoot(&mut rt);
     player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
     clip_rig::redraw(&mut rt);
@@ -116,7 +116,7 @@ fn a_video_that_cannot_play_can_still_be_sent() {
 
 #[test]
 fn an_unplayable_video_makes_a_bounded_number_of_players() {
-    let (mut rt, players, _) = watching();
+    let (_tmp, mut rt, players, _) = watching();
     shoot(&mut rt);
     player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
     clip_rig::redraw(&mut rt);
@@ -135,7 +135,7 @@ fn an_unplayable_video_makes_a_bounded_number_of_players() {
 
 #[test]
 fn the_poster_goes_with_the_card() {
-    let (mut rt, players, _) = watching();
+    let (_tmp, mut rt, players, _) = watching();
     shoot(&mut rt);
     let other = clip_rig::other_channel(&rt);
     clip_rig::open(&mut rt, &other);
@@ -149,7 +149,7 @@ fn the_poster_goes_with_the_card() {
 
 #[test]
 fn focus_follows_the_preview_play_button() {
-    let (mut rt, players, _) = watching();
+    let (_tmp, mut rt, players, _) = watching();
     click(&mut rt, VIDEO);
     run(&mut rt, 1.0, 0.05);
     tab_to(&mut rt, STOP);
@@ -166,7 +166,7 @@ fn focus_follows_the_preview_play_button() {
 /// keyboard's focus either way.
 #[test]
 fn the_focused_bin_stays_focused_when_playback_starts_and_ends() {
-    let (mut rt, players, _) = watching();
+    let (_tmp, mut rt, players, _) = watching();
     shoot(&mut rt);
     // Still loading: the bin has the focus by the time it starts.
     clip_rig::UNDRAWN.set(true);
@@ -184,7 +184,7 @@ fn the_focused_bin_stays_focused_when_playback_starts_and_ends() {
 
 #[test]
 fn the_frame_stays_while_sending() {
-    let (mut rt, players, _) = watching();
+    let (_tmp, mut rt, players, _) = watching();
     shoot(&mut rt);
     click(&mut rt, BIG);
     // Nothing takes the outcome.
@@ -202,7 +202,7 @@ fn the_frame_stays_while_sending() {
 
 #[test]
 fn a_sent_video_leaves_no_files() {
-    let (mut rt, players, dir) = watching();
+    let (_tmp, mut rt, players, dir) = watching();
     shoot(&mut rt);
     click(&mut rt, BIG);
     click(&mut rt, "composer-send");

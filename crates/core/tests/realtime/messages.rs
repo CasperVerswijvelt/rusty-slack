@@ -358,12 +358,9 @@ async fn edit_replaces_or_removes_controls() {
 }
 
 /// A store-backed core with message `A` in C1 holding one file `F1`.
-async fn with_file(tag: &str) -> (Run, std::path::PathBuf) {
-    let path = std::env::temp_dir().join(format!(
-        "rusty-slack-rt-{tag}-{}.sqlite",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_file(&path);
+async fn with_file() -> (tempfile::TempDir, Run, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = Store::open(&path).unwrap();
     store
         .put_workspace(&WorkspaceRecord {
@@ -393,13 +390,13 @@ async fn with_file(tag: &str) -> (Run, std::path::PathBuf) {
     let r = start_on(store, f, gw).await;
     let v = r.open("C1", 2).await;
     assert_eq!(v.messages[0].files.len(), 1);
-    (r, path)
+    (tmp, r, path)
 }
 
 /// `message_replied` carries a partial parent without its files.
 #[tokio::test(start_paused = true)]
 async fn message_replied_keeps_files() {
-    let (r, path) = with_file("files").await;
+    let (_tmp, r, path) = with_file().await;
     let mut replied = msg(A, "U1", "one");
     replied.thread_ts = Some(A.into());
     replied.reply_count = 2;
@@ -414,14 +411,13 @@ async fn message_replied_keeps_files() {
     let check = Store::open(&path).unwrap();
     assert_eq!(check.latest_messages("C1", 10).unwrap()[0].files.len(), 1);
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// An edit names the bot's team and workflow step, which a press sends; one without them keeps
 /// the known ones.
 #[tokio::test(start_paused = true)]
 async fn an_edit_updates_and_keeps_the_bots_team() {
-    let (r, path) = with_file("bot-team").await;
+    let (_tmp, r, path) = with_file().await;
     for (text, team, step, want) in [
         ("two", Some("T1"), Some("Fx1"), ("T1", "Fx1")),
         ("three", None, None, ("T1", "Fx1")),
@@ -446,13 +442,12 @@ async fn an_edit_updates_and_keeps_the_bots_team() {
         );
     }
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Deleting the only file sends `files: [tombstone]`, which parses as an empty list.
 #[tokio::test(start_paused = true)]
 async fn deleted_only_file_clears_files() {
-    let (r, path) = with_file("files-del").await;
+    let (_tmp, r, path) = with_file().await;
     let mut changed = msg(A, "U1", "one");
     changed.edited = true;
     changed.files = Some(Vec::new());
@@ -466,7 +461,6 @@ async fn deleted_only_file_clears_files() {
     let check = Store::open(&path).unwrap();
     assert!(check.latest_messages("C1", 10).unwrap()[0].files.is_empty());
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test(start_paused = true)]

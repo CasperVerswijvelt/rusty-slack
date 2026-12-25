@@ -46,10 +46,10 @@ const SAVE_FAILED: &str = "Couldn't save the recording properly. It is kept.";
 const LOST: &str = "Couldn't save the recording.";
 
 /// The demo's open channel with recording on `devices`, and its folder of recordings.
-fn rig(devices: Box<dyn Devices>) -> (Runtime<State>, PathBuf) {
-    let dir = temp_dir();
+fn rig(devices: Box<dyn Devices>) -> (tempfile::TempDir, Runtime<State>, PathBuf) {
+    let (tmp, dir) = scratch();
     let rt = rig_on(demo_state(), devices, &dir);
-    (rt, dir)
+    (tmp, rt, dir)
 }
 
 /// Recording on `devices` into `dir`, on a system without it too: the demo has none there.
@@ -89,17 +89,14 @@ fn see_toast(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
-/// A folder that is not there yet.
-fn temp_dir() -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = format!("rusty-slack-record-test-{}-{n}", std::process::id());
-    let dir = std::env::temp_dir().join(name);
-    let _ = fs::remove_dir_all(&dir);
-    dir
+/// A folder that is not there yet, inside a temp folder the guard removes: keep it bound.
+fn scratch() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("recordings");
+    (tmp, dir)
 }
 
-fn fake(mic: FakeMicrophone) -> (Runtime<State>, PathBuf) {
+fn fake(mic: FakeMicrophone) -> (tempfile::TempDir, Runtime<State>, PathBuf) {
     rig(Box::new(FakeDevices::new(mic)))
 }
 
@@ -137,7 +134,7 @@ fn said(rt: &mut Runtime<State>) -> Vec<String> {
 
 #[test]
 fn record_then_stop_shows_a_preview_with_its_length() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     said(&mut rt);
     click(&mut rt, MIC);
     // Headless, only the newest batch of announcements is kept.
@@ -161,7 +158,7 @@ fn record_then_stop_shows_a_preview_with_its_length() {
 
 #[test]
 fn discard_deletes_the_file() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     // While recording.
     click(&mut rt, MIC);
     assert_eq!(files(&dir, "json").len(), 1);
@@ -181,7 +178,7 @@ fn discard_deletes_the_file() {
 
 #[test]
 fn record_again_after_discard() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);
     let first = files(&dir, "json");
     click(&mut rt, BIN);
@@ -196,7 +193,7 @@ fn record_again_after_discard() {
 
 #[test]
 fn a_start_that_cannot_write_says_so() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     // A file where the folder should be: the sidecar cannot be written.
     fs::write(&dir, b"x").unwrap();
     click(&mut rt, MIC);
@@ -216,7 +213,7 @@ fn a_start_that_cannot_write_says_so() {
 
 #[test]
 fn a_save_that_fails_keeps_the_recording_and_says_so() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);
     // A folder where the sidecar's temp file goes: finishing cannot write it.
     let sidecar = files(&dir, "json").remove(0);
@@ -233,7 +230,7 @@ fn a_save_that_fails_keeps_the_recording_and_says_so() {
 #[test]
 fn the_cap_stops_on_the_virtual_clock() {
     // A low rate keeps the file of five minutes small.
-    let (mut rt, dir) = fake(FakeMicrophone::samples(8000, vec![0.3; 8000]));
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::samples(8000, vec![0.3; 8000]));
     click(&mut rt, MIC);
     said(&mut rt);
     run(&mut rt, 298.0, 0.5);
@@ -249,7 +246,7 @@ fn the_cap_stops_on_the_virtual_clock() {
 
 #[test]
 fn an_unplugged_microphone_keeps_the_recording() {
-    let (mut rt, dir) = fake(FakeMicrophone::default().unplug_after(2.0));
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default().unplug_after(2.0));
     click(&mut rt, MIC);
     run(&mut rt, 3.0, 0.05);
     assert!(!has_key(&rt, STOP) && has_key(&rt, PLAY));
@@ -270,7 +267,7 @@ fn ticking(rt: &Runtime<State>) -> bool {
 
 #[test]
 fn no_wake_is_armed_when_not_recording() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     assert!(!ticking(&rt), "idle");
     click(&mut rt, MIC);
     assert!(ticking(&rt), "recording");
@@ -314,7 +311,7 @@ fn open_thread(rt: &mut Runtime<State>) {
 
 #[test]
 fn enter_does_not_send_while_recording() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     write(&mut rt, INPUT, "hello");
     click(&mut rt, MIC);
@@ -340,7 +337,7 @@ fn enter_does_not_send_while_recording() {
 
 #[test]
 fn scheduling_is_off_while_a_recording_is_open() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     write(&mut rt, INPUT, "later");
     assert!(rt.state.channel_schedulable());
     click(&mut rt, MIC);
@@ -367,7 +364,7 @@ fn narrow_thread(rt: &mut Runtime<State>) {
 
 #[test]
 fn the_plus_menu_records_in_a_narrow_thread() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     narrow_thread(&mut rt);
     assert!(!has_key(&rt, "thread-composer-mic"));
     assert!(!has_key(&rt, "thread-composer-video"));
@@ -392,7 +389,7 @@ fn reads(rt: &Runtime<State>) -> usize {
 
 #[test]
 fn esc_stops_and_never_discards() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     // From an empty composer, whose Esc marks the conversation read.
     click(&mut rt, INPUT);
     click(&mut rt, MIC);
@@ -442,7 +439,7 @@ fn repeat(rt: &mut Runtime<State>, key: Key, code: PhysicalKeyCode) {
 
 #[test]
 fn a_held_esc_does_nothing_more_after_it_stopped() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     // An empty composer's Esc marks the conversation read.
     click(&mut rt, INPUT);
     click(&mut rt, MIC);
@@ -495,7 +492,7 @@ fn tab_to(rt: &mut Runtime<State>, key: &str) {
 
 #[test]
 fn every_record_control_has_a_name() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);
     named(&rt, &[(BIN, "Discard recording"), (STOP, "Stop recording")]);
     // Tab reaches them, and Space and Enter press them.
@@ -515,7 +512,7 @@ fn every_record_control_has_a_name() {
     assert_eq!(record_controls(&rt), [], "discarded");
 
     let opened = Rc::new(RefCell::new(0));
-    let (mut rt, _) = rig(Box::new(Denied(opened.clone())));
+    let (_tmp, mut rt, _) = rig(Box::new(Denied(opened.clone())));
     click(&mut rt, MIC);
     named(
         &rt,
@@ -528,7 +525,7 @@ fn every_record_control_has_a_name() {
     enter(&mut rt);
     assert!(record_controls(&rt).is_empty());
 
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     fs::write(&dir, b"x").unwrap();
     click(&mut rt, MIC);
     named(&rt, &[(RETRY, "Try again"), (DISMISS, "Dismiss")]);
@@ -550,7 +547,7 @@ fn heard(rt: &mut Runtime<State>, seconds: f64) -> Vec<String> {
 
 #[test]
 fn state_changes_are_announced_once() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     said(&mut rt);
     rt.click(MIC);
     assert_eq!(heard(&mut rt, 1.0), ["Recording started"]);
@@ -559,7 +556,7 @@ fn state_changes_are_announced_once() {
     rt.click(BIN);
     assert!(heard(&mut rt, 1.0).is_empty());
 
-    let (mut rt, _) = rig(Box::new(Denied(Rc::default())));
+    let (_tmp, mut rt, _) = rig(Box::new(Denied(Rc::default())));
     said(&mut rt);
     rt.click(MIC);
     assert_eq!(heard(&mut rt, 1.0), [DENIED]);
@@ -567,7 +564,7 @@ fn state_changes_are_announced_once() {
 
 #[test]
 fn focus_moves_from_record_to_stop() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     tab_to(&mut rt, MIC);
     enter(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some(STOP));
@@ -581,13 +578,13 @@ fn focus_moves_from_record_to_stop() {
     enter(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some(STOP));
     // A recording that stops by itself keeps the focus on its card.
-    let (mut rt, _) = fake(FakeMicrophone::default().unplug_after(2.0));
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default().unplug_after(2.0));
     tab_to(&mut rt, MIC);
     enter(&mut rt);
     run(&mut rt, 3.0, 0.05);
     assert_eq!(focused_key(&rt).as_deref(), Some(PLAY));
     // Typing is left alone.
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);
     click(&mut rt, INPUT);
     esc(&mut rt);
@@ -597,7 +594,7 @@ fn focus_moves_from_record_to_stop() {
 /// A real account until [`slack_core::record::VIDEO_CLIPS_AVAILABLE`] is on.
 #[test]
 fn the_video_controls_are_off_on_a_real_account_and_say_why() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     rt.state.set_video_available(false);
     rt.invalidate();
     settle(&mut rt);
@@ -613,7 +610,8 @@ fn the_video_controls_are_off_on_a_real_account_and_say_why() {
 #[test]
 fn without_recording_support_the_controls_are_disabled() {
     let mut state = demo_state();
-    let dir = std::env::temp_dir().join("rusty-slack-record-unsupported");
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     state.set_recording(Box::new(FakeDevices::default()), dir);
     state.set_recording_supported(false);
     let mut rt = launch(state, true);
@@ -631,7 +629,7 @@ fn without_recording_support_the_controls_are_disabled() {
 
 #[test]
 fn the_plus_menu_has_gifs_and_recording() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
     click(&mut rt, "composer-plus");
     assert!(has_key(&rt, "attach-gif") && has_key(&rt, "upload-computer"));

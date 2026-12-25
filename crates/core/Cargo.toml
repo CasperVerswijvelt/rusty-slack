@@ -31,6 +31,7 @@ serde_json.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 rusqlite.workspace = true
 secrecy.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

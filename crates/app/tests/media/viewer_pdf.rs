@@ -304,8 +304,8 @@ fn the_demo_pdf_draws_and_turns() {
 #[test]
 fn a_drawing_child_starts_no_part_of_the_app() {
     use std::process::{Command, Stdio};
-    let home = std::env::temp_dir().join(format!("rusty-slack-child-{}", std::process::id()));
-    std::fs::create_dir(&home).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().to_path_buf();
     let out = Command::new(env!("CARGO_BIN_EXE_rusty-slack"))
         .args(["--rusty-slack-pdf-child", "/no.pdf", "--snap", "x.png"])
         .env("HOME", &home)

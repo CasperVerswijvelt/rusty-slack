@@ -14,7 +14,7 @@ async fn retry_after_is_honoured_and_persisted_for_every_process() {
         .respond_with(ok(json!({"ok": true})))
         .mount(&s)
         .await;
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let pacer = || Pacer::new(&dir).with_gap(Duration::ZERO);
     let mut r = runner_with(&s, pacer());
     let start = Instant::now();
@@ -66,7 +66,7 @@ async fn a_longer_limit_from_another_process_ends_the_call() {
         )
         .mount(&s)
         .await;
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let mut r = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
     // The runner holds the pace lock through the request, so the other process's record
     // lands in the file directly.
@@ -91,7 +91,8 @@ async fn a_retry_never_waits_past_the_deadline() {
         .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
         .mount(&s)
         .await;
-    let mut r = runner(&s).with_run_deadline(Duration::from_millis(500));
+    let (_tmp, r) = runner(&s);
+    let mut r = r.with_run_deadline(Duration::from_millis(500));
     let start = Instant::now();
     let error = api_error(r.step(&step(Mode::Read, "team.info", json!({}))).await);
     assert_eq!(error, "ratelimited");
@@ -107,7 +108,8 @@ async fn run_stops_at_its_deadline() {
         .respond_with(ok(json!({"ok": true})).set_delay(Duration::from_millis(200)))
         .mount(&s)
         .await;
-    let mut r = runner(&s).with_run_deadline(Duration::from_millis(100));
+    let (_tmp, r) = runner(&s);
+    let mut r = r.with_run_deadline(Duration::from_millis(100));
     let steps = vec![step(Mode::Read, "team.info", json!({})); 3];
     let (out, ok) = r.run(&steps).await;
     assert!(!ok);
@@ -130,7 +132,7 @@ async fn calls_are_paced_across_processes() {
         .respond_with(ok(json!({"ok": true})))
         .mount(&s)
         .await;
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let gap = Duration::from_millis(150);
     let mut a = runner_with(&s, Pacer::new(&dir).with_gap(gap));
     let mut b = runner_with(&s, Pacer::new(&dir).with_gap(gap));
@@ -153,7 +155,7 @@ async fn calls_are_paced_across_processes() {
 /// A stamp in the future (the wall clock stepped back) waits one gap, not until the stamp.
 #[tokio::test]
 async fn future_stamp_is_clamped_to_one_gap() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     plant(&dir, "last_call_ms", wall_ms() + 3_600_000);
     let gap = Duration::from_millis(200);
     let pacer = Pacer::new(&dir).with_gap(gap);
@@ -167,7 +169,7 @@ async fn future_stamp_is_clamped_to_one_gap() {
 /// admit meanwhile, and the two sends are at least one gap apart.
 #[tokio::test]
 async fn lock_is_held_until_send() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let gap = Duration::from_millis(100);
     let a = Pacer::new(&dir).with_gap(gap);
     let b = Pacer::new(&dir).with_gap(gap);
@@ -201,7 +203,7 @@ async fn runner_holds_the_lock_until_the_reply() {
         .respond_with(ok(json!({"ok": true})).set_delay(delay))
         .mount(&s)
         .await;
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let mut a = runner_with(&s, Pacer::new(&dir).with_gap(Duration::ZERO));
     let b = Pacer::new(&dir).with_gap(Duration::ZERO);
     let start = Instant::now();
@@ -230,7 +232,7 @@ async fn the_lock_wait_ends_at_the_run_deadline() {
         .respond_with(ok(json!({"ok": true})))
         .mount(&s)
         .await;
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let held = Pacer::new(&dir)
         .with_gap(Duration::ZERO)
         .admit(later())
@@ -255,7 +257,7 @@ async fn the_lock_wait_ends_at_the_run_deadline() {
 /// for at most `MAX_LIMIT`.
 #[tokio::test]
 async fn a_limit_far_ahead_is_capped() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     plant(&dir, "limited_until_ms", wall_ms() + 3_600_000);
     let pacer = Pacer::new(&dir);
     match pacer.check() {
@@ -273,7 +275,7 @@ async fn a_limit_far_ahead_is_capped() {
 /// holds the gap.
 #[tokio::test]
 async fn own_gap_holds_after_a_forward_clock_step() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let gap = Duration::from_millis(200);
     let pacer = Pacer::new(&dir).with_gap(gap);
     drop(pacer.admit(later()).await.unwrap());
@@ -291,7 +293,7 @@ async fn own_gap_holds_after_a_forward_clock_step() {
 /// lets the next process start up to 1 ms early, so two calls land under the gap.
 #[tokio::test]
 async fn the_stamped_call_time_is_not_before_the_call() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let pacer = Pacer::new(&dir).with_gap(Duration::ZERO);
     let micros = || {
         std::time::SystemTime::now()
@@ -316,7 +318,7 @@ async fn the_daily_budget_is_shared_and_enforced() {
         .respond_with(ok(json!({"ok": true})))
         .mount(&s)
         .await;
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let pacer = || Pacer::new(&dir).with_gap(Duration::ZERO).with_budget(3);
     let mut a = runner_with(&s, pacer());
     let mut b = runner_with(&s, pacer());

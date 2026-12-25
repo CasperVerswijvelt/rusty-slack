@@ -5,8 +5,8 @@ use crate::realtime_support::*;
 /// `boot` is read before the leave and answers after it.
 #[tokio::test(start_paused = true)]
 async fn a_sync_from_before_a_leave_does_not_bring_the_channel_back() {
-    let path = std::env::temp_dir().join(format!("slack-core-left-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = || Store::open(&path).unwrap();
     let (f, gw) = fake();
     let boot_gate = f.boot_gate.clone();
@@ -27,7 +27,6 @@ async fn a_sync_from_before_a_leave_does_not_bring_the_channel_back() {
     r.send(Command::Refresh);
     r.until(|v| has_row(v, "C2")).await;
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// `boot` read while our own leave is unanswered, or before its answer.
@@ -92,11 +91,8 @@ async fn a_refused_leave_brings_back_what_a_sync_read_meanwhile() {
 #[tokio::test(start_paused = true)]
 async fn a_sync_from_before_a_join_keeps_the_channel() {
     for (id, leave_first) in [("C9", false), ("C2", true)] {
-        let path = std::env::temp_dir().join(format!(
-            "slack-core-joined-{id}-{}.sqlite",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&path);
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("cache.sqlite");
         let store = || Store::open(&path).unwrap();
         let (f, gw) = fake();
         let boot_gate = f.boot_gate.clone();
@@ -118,6 +114,5 @@ async fn a_sync_from_before_a_join_keeps_the_channel() {
         let cached = store().conversations().unwrap();
         assert!(cached.iter().any(|c| c.id == id), "{id} in the cache");
         drop(r);
-        let _ = std::fs::remove_file(&path);
     }
 }

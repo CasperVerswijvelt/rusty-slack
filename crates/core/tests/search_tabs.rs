@@ -161,9 +161,8 @@ async fn a_failed_page_keeps_loaded_rows() {
 
 #[tokio::test(start_paused = true)]
 async fn a_search_result_file_downloads() {
-    let dir = std::env::temp_dir().join(format!("slack-core-search-tabs-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let r = start_with(MediaOptions {
         downloads: Some(dir.clone()).into(),
         ..MediaOptions::default()
@@ -180,7 +179,6 @@ async fn a_search_result_file_downloads() {
     assert_eq!(file_ids(v.search.as_ref().unwrap()), ["F1"]);
     assert_eq!(*r.s.downloads.lock().unwrap(), [URL]);
     assert_eq!(std::fs::read(dir.join("plan.pdf")).unwrap(), b"%PDF");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[tokio::test(start_paused = true)]
