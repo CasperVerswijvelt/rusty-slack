@@ -167,6 +167,10 @@ impl Model {
     /// first unread of the open conversation, it was read on another device: the bar leaves.
     /// Call before the cursor moves, on every path that takes Slack's.
     pub(crate) fn read_elsewhere(&mut self, channel: &str, ts: Option<&str>) {
+        // Only the open conversation has a bar: a full sync calls this for every one.
+        if self.selected.as_deref() != Some(channel) {
+            return;
+        }
         let Some(ts) = ts.map(ts_num) else {
             return;
         };
@@ -180,7 +184,7 @@ impl Model {
         if ours.is_none_or(|r| ts <= ts_num(r)) {
             return;
         }
-        if missed_read && self.selected.as_deref() == Some(channel) {
+        if missed_read {
             self.missed = None;
         }
         let first = self.unread_bar().and_then(|b| b.first);
@@ -468,6 +472,32 @@ mod tests {
             got.text(day(18), tz, HourClock::Twelve),
             "50+ new messages since 9:41 AM"
         );
+    }
+
+    #[test]
+    fn only_the_open_conversations_cursor_takes_its_bar() {
+        let conv = |id: &str| slack_store::ConversationRecord {
+            id: id.into(),
+            name: id.into(),
+            kind: slack_store::ConversationKind::Channel,
+            is_private: false,
+            unread: true,
+            mentions: 0,
+            latest_ts: Some(ts(AT)),
+            dm_peer: None,
+            mpim_members: Vec::new(),
+            last_read: Some(ts(AT - 60)),
+        };
+        let mut m = Model {
+            convs: vec![conv("C1"), conv("C2")],
+            ..Model::default()
+        };
+        m.open("C1".into(), vec![rec(AT, "U1")], false);
+        assert!(m.unread_bar().is_some());
+        m.read_elsewhere("C2", Some(&ts(AT)));
+        assert!(m.unread_bar().is_some());
+        m.read_elsewhere("C1", Some(&ts(AT)));
+        assert!(m.unread_bar().is_none());
     }
 
     #[test]
