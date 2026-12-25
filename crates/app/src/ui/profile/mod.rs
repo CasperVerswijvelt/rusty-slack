@@ -305,7 +305,9 @@ fn vip_control(key: &str, user: &str, vip: bool, can_change: bool, t: &Theme) ->
         );
     // Pressed: filled. The border stays so the two are one size.
     button = if vip {
-        button.fill(t.accent_blue).border(z(0.8), t.accent_blue)
+        t.off_fill(button)
+            .fill(t.accent_blue)
+            .border(z(0.8), t.accent_blue)
     } else {
         button.fill(t.pane_bg).border(z(0.8), t.composer_border)
     };

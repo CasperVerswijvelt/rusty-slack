@@ -219,7 +219,7 @@ fn build(
         .radius(COMPOSER_RADIUS)
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
             s.composer_within_changed(pane, within)
         })
@@ -663,8 +663,13 @@ fn bottom_row(
     let tile = half(format!("{pre}composer-send"), COMPOSER_BUTTON)
         .label("Send now")
         .child(icon(&icons::SEND_14, COMPOSER_GLYPH).color(glyph_color));
+    // On the green block the rings lie inside, in the glyph's colour.
+    let on_green = |e: El| match can_send {
+        true => e.focus_ring(RING_W, -RING_W, t.send_text),
+        false => e,
+    };
     let send = clickable(
-        tooltip::tip(tile, "Send now", enter_key::send_keys(s)),
+        on_green(tooltip::tip(tile, "Send now", enter_key::send_keys(s))),
         t.hover_send,
         can_send.then_some(move |s: &mut State, tx: &mut Tx| {
             if new {
@@ -675,17 +680,19 @@ fn bottom_row(
         }),
     );
     let options = clickable(
-        half(format!("{pre}composer-send-options"), COMPOSER_CHEVRON_W)
-            .label("Schedule message")
-            .has_popup(HasPopup::Menu)
-            .help(if !slack_core::SCHEDULING_AVAILABLE {
-                "Scheduling isn't available yet"
-            } else if files {
-                "Scheduling isn't available for messages with files or GIFs"
-            } else {
-                "Schedule message"
-            })
-            .child(icon(&icons::CHEVRON_DOWN_11, z(8.0)).color(glyph_color)),
+        on_green(
+            half(format!("{pre}composer-send-options"), COMPOSER_CHEVRON_W)
+                .label("Schedule message")
+                .has_popup(HasPopup::Menu)
+                .help(if !slack_core::SCHEDULING_AVAILABLE {
+                    "Scheduling isn't available yet"
+                } else if files {
+                    "Scheduling isn't available for messages with files or GIFs"
+                } else {
+                    "Schedule message"
+                })
+                .child(icon(&icons::CHEVRON_DOWN_11, z(8.0)).color(glyph_color)),
+        ),
         t.hover_send,
         (can_schedule && slack_core::SCHEDULING_AVAILABLE)
             .then_some(move |s: &mut State| s.open_schedule_menu(pane)),

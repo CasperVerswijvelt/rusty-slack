@@ -286,7 +286,7 @@ fn build<'a>(
                 );
             }
             Span::Link { url, text, style } => {
-                let c = t.link;
+                let c = if flash { t.link_flash } else { t.link };
                 let start = cur.text.len();
                 let lined = s.settings.underline_links;
                 push_hits(&mut cur, text, hits, in_search, t, |r| {
@@ -409,5 +409,7 @@ fn press(cur: &mut Inline, start: usize, id: String, t: &Theme) {
 }
 
 fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {
-    cur.push(&label, |r| styled(r.color(t.link).bg(bg, 2.0), style, t));
+    cur.push(&label, |r| {
+        styled(r.color(t.mention_text).bg(bg, 2.0), style, t)
+    });
 }

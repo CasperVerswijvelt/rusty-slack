@@ -4,7 +4,7 @@
 //! out over `Motion::SHORT`, like every modal.
 
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, ROW_H, TEXT_SIZE};
-use super::{State, avatar, modal, switcher::appear_now, theme::*};
+use super::{State, avatar, list_counts, modal, switcher::appear_now, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
     text_input,
@@ -82,6 +82,14 @@ impl State {
             Some(a) if !a.query.text.trim().is_empty() => &self.view.add_people,
             _ => &[],
         }
+    }
+
+    pub(super) fn add_people_listed(&self) -> Option<(usize, bool)> {
+        let a = self.add_people.as_ref()?;
+        (a.query.focused && !a.query.text.trim().is_empty()).then(|| {
+            let pending = self.view.add_people_for != a.query.text;
+            (self.add_people_rows().len(), pending)
+        })
     }
 
     /// Asks core for the matches of the typed text.
@@ -200,7 +208,6 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.add_people.as_mut().map(|a| &mut a.query)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.add_people_search())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -231,6 +238,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             }
         })
         .on_submit(|s: &mut State, _: &mut Tx| s.add_people_enter());
+    let input = list_counts::counted(input, |s, _| s.add_people_search());
     let field_box = row()
         .key("add-people-box")
         .w_full()
@@ -242,7 +250,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .border(z(0.8), t.composer_border)
         .items_center()
         .flex_wrap()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .children(a.chips.iter().map(|c| chip(s, c, t)))
         .child(input);
     // The dropdown hangs under the box, over what follows.
@@ -322,10 +330,8 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
     if rows.is_empty() {
         return None;
     }
-    let selected = s
-        .add_people
-        .as_ref()
-        .map_or(0, |a| a.selected.min(rows.len() - 1));
+    let a = s.add_people.as_ref()?;
+    let selected = a.selected.min(rows.len() - 1);
     let mut surface = col()
         .key("add-people-dropdown")
         .role("listbox")
@@ -376,7 +382,7 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
             let person = p.clone();
             move |s: &mut State| s.add_people_pick(&person)
         });
-        surface = surface.child(pick_list::option(line, current, action, t));
+        surface = surface.child(pick_list::option(line, current, a.query.focused, action, t));
     }
     Some(appear_now(surface))
 }

@@ -94,6 +94,8 @@ pub(super) fn bar(s: &State, t: &Theme) -> Option<El> {
                 .h_full()
                 .px(GUTTER)
                 .center_y()
+                // Inside the blue bar, which fills the pane's width.
+                .focus_ring(RING_W, -RING_W, ink)
                 .child(
                     text(label)
                         .font(TextStyle::new(SECONDARY_FONT, 600.0))

@@ -1,4 +1,4 @@
-//! Saying a message that arrived on screen to a screen reader.
+//! What is said to a screen reader unasked: a message that arrived on screen, a list's count.
 
 use super::State;
 use rune::{LiveRegion, Tx};
@@ -14,5 +14,12 @@ impl State {
                 tx.announce(text, LiveRegion::Polite);
             }
         }
+    }
+}
+
+/// Says what [`slack_core::ListCount::say`] answered, after what is being read.
+pub(super) fn say_count(said: Option<String>, tx: &mut Tx) {
+    if let Some(text) = said {
+        tx.announce(text, LiveRegion::Polite);
     }
 }

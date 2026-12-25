@@ -87,7 +87,7 @@ pub(super) fn button_opt(
         ),
         Kind::Outline => (t.pane_bg, t.text_strong, t.hover_pane),
         Kind::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
-        Kind::Danger => (t.danger, Color::WHITE, t.hover_send),
+        Kind::Danger => (t.danger_fill, Color::WHITE, t.hover_send),
     };
     let mut b = row()
         .key(key.to_string())
@@ -105,6 +105,9 @@ pub(super) fn button_opt(
         );
     if matches!(kind, Kind::Outline) {
         b = b.border(z(0.8), t.composer_border);
+    }
+    if matches!(kind, Kind::Primary | Kind::Danger) {
+        b = t.off_fill(b);
     }
     let b = clickable(b, hover, action);
     if enabled { b.press_on_return() } else { b }

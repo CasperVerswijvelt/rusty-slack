@@ -415,7 +415,7 @@ pub(super) fn field_box(error: bool, t: &Theme) -> El {
             if error { 1.0 } else { z(0.8) },
             if error { t.danger } else { t.composer_border },
         )
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
 }
 
 /// [`field_box`] of one line.

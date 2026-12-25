@@ -365,8 +365,24 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Zoom steps 50 to 200% are Chromium's · alt: Slack's.
 - Our Reduce motion adds to the system setting, never overrides it · alt: a three way choice.
 - Underline links covers websites only · alt: mentions and buttons.
-- Increase Contrast raises borders, secondary text and focus rings only · alt: a high contrast theme.
+- Increase Contrast raises borders, secondary and coloured text and marks, muted rows and focus rings only · alt: a high contrast theme.
 - Sidebar and thread are VoiceOver "regions" (Rune fixes the role) · alt: patch Rune.
+
+## Screen reader, keyboard and contrast
+
+- The focused message is marked by a 3 pt bar and the hover fill · alt: a full ring · cost: the list clips it, so an inset.
+- Suggestion counts are always announced, the emoji picker's only while searching · alt: a setting, or no counts · cost: one condition.
+- In the emoji picker the arrows now move an active cell; Left and Right move the text caret until a cell is active · alt: Left and Right always move cells.
+- The first Up or Down there starts at the first cell on screen · alt: the first cell of the grid.
+- Focus rings: blue on the pane and popups, white or dark on the rail, sidebar and selected rows, inside the row in the sidebar, 2 pt off filled buttons · alt: the system ring · cost: it is under 3:1 on several of these.
+- Colours changed to read: muted rows (per theme), the star, the composer border, light inline code, danger text, mention text and the dark selected row · alt: Slack's values · cost: the contrast table test fails.
+- A message being sent is drawn at 0.9 opacity, not 0.5; a mention chip on one is still 4.18 in light · alt: no dimming; Slack's 0.5.
+- Tinted rows: saved and pinned rows have a weaker hover (darker in dark), the dark jump tint is amber, and a hovered row under the tint gets darker in dark and paler in light · alt: Slack's shades · cost: the contrast table test fails.
+- A picked row of a multi-select list is read with ", chosen" after its name · alt: the selected state, which here means the row Enter takes.
+- A list's count is not said while its search is still out · alt: say the old rows' count too.
+- A green presence dot under 3:1 on a preset's rail is drawn lighter or darker · alt: one green everywhere.
+- A custom theme's dot is corrected when drawn and the typed value stays · alt: draw it as typed.
+- Message row actions are on every drawn row only while a screen reader is active, else on the focused row · alt: always on every row · cost: closures per drawn row.
 
 ## Sign-in and workspaces
 

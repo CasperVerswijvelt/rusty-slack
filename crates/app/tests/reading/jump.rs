@@ -222,6 +222,27 @@ fn highlight_holds_then_fades_then_clears() {
 }
 
 #[test]
+fn a_flashing_row_still_shows_hover() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    let r = oldest_top(&mut rt);
+    click_result(&mut rt, &r);
+    wait(&mut rt, "the jumped window", jumped(&r));
+    // The alpha of what the hover draws over the tint.
+    let lit = |rt: &Runtime<State>| {
+        let layer = support::info(rt, "flash-hover").expect("a hover layer over the tint");
+        layer.effective_fill.map_or(0.0, |c| c.a)
+    };
+    rt.pointer_move(1.0, 1.0);
+    frames(&mut rt, 0.3);
+    assert_eq!(lit(&rt), 0.0, "not hovered");
+    support::hover(&mut rt, &r.ts);
+    frames(&mut rt, 0.3);
+    assert!(lit(&rt) > 0.0, "hovered");
+    assert!(rect(&rt, "flash").is_some(), "still tinted");
+}
+
+#[test]
 fn reply_result_opens_thread() {
     let mut rt = runtime();
     search_for(&mut rt, "is:thread");

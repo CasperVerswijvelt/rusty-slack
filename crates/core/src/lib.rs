@@ -34,6 +34,7 @@ mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
+mod grid;
 mod groups;
 mod header;
 mod image_fold;
@@ -116,7 +117,9 @@ mod window;
 mod words;
 mod workspaces;
 
-pub use a11y::rail_tile_label;
+pub use a11y::{
+    ListCount, ListNoun, option_label, rail_tile_label, row_actions, spans_text, spoken_emoji,
+};
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
 };
@@ -153,6 +156,8 @@ pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
+pub use demo::set_hold as set_demo_hold;
+#[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
 #[cfg(feature = "test-support")]
 pub use demo::set_older_activity as set_demo_older_activity;
@@ -175,6 +180,7 @@ pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
+pub use grid::{GridAt, GridKey, grid_first, grid_step};
 pub use groups::GroupView;
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
@@ -292,9 +298,9 @@ pub use sync::{
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
-    APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
-    ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,
-    theme_in_text, theme_string,
+    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
+    Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
+    palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
 };
 pub use toolbar_place::{VSpan, toolbar_rise};
 pub use tray::{

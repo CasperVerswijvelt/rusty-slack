@@ -192,6 +192,13 @@ pub fn demo_runtime_keys() -> Runtime<State> {
     launch(demo_state(), true)
 }
 
+/// The node a screen reader is on.
+pub fn reader(rt: &Runtime<State>) -> rune::a11y::Node {
+    let tree = rt.accessibility_tree();
+    let found = tree.nodes.into_iter().find(|(id, _)| *id == tree.focus);
+    found.expect("the reader focus").1
+}
+
 /// The on-screen (not leaving) element with key `k`.
 pub fn info(rt: &Runtime<State>, k: &str) -> Option<rune::ElementInfo> {
     rt.elements()

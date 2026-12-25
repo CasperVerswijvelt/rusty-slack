@@ -79,6 +79,8 @@ pub(super) fn app_badge(t: &Theme) -> El {
 #[derive(Clone, Copy)]
 pub(super) enum Place {
     Nav,
+    /// The rail, another ground than the sidebar.
+    Rail,
     /// The pane and popups.
     Pane,
 }
@@ -96,6 +98,22 @@ pub(super) struct Dot {
     pub away_ink: Color,
 }
 
+/// Width of a dot's cut-out on a blue row.
+const CUT_OUT: f32 = 1.5;
+
+impl Dot {
+    /// On a blue selected row the green does not read: an active dot gets a cut-out of its own.
+    /// The hollow "away" ring is drawn in the row's text colour and needs none.
+    pub fn on_blue(mut self, selected: bool, presence: Option<Presence>, cut: Color) -> Dot {
+        if selected && presence == Some(Presence::Active) {
+            self.size += 2.0 * CUT_OUT;
+            self.ring = CUT_OUT;
+            self.ring_color = cut;
+        }
+        self
+    }
+}
+
 /// The dot itself, keyed `presence-<state>-<id>`: filled with the presence colour of its place, or a hollow ring.
 pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
     let n = d.size - 2.0 * d.ring;
@@ -104,6 +122,7 @@ pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
         Presence::Active => {
             let fill = match d.place {
                 Place::Nav => t.nav_presence,
+                Place::Rail => t.rail_presence,
                 Place::Pane => t.presence_active,
             };
             ("active", disc.fill(fill))

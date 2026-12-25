@@ -97,6 +97,7 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
         ring_color: behind,
         away_ink: ink,
     };
+    let d = d.on_blue(selected, r.presence, t.selected_cut);
     let face = avatar::with_presence(&r.id, tile, SIDE_AVATAR, r.presence, d, t);
     let name = text(r.name.clone())
         .font(side::title_font(r.unread && !selected))

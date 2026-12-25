@@ -268,7 +268,7 @@ Wording and sizes from the client chunk `gantry-v2-async-client-boot-shared.188a
 | Item | Doc | 100% | Status |
 |---|---|---|---|
 | Label text | "New" | | Sourced: G `UnreadDivider` (`t("New")`). The shots have no divider |
-| Line | 0.8 thick (1 at 100%), full width, colour #e01e5a light, #de4e2b dark | 1 | Derived from the thread variant, which Slack styles in public CSS: F `.p-threads_flexpane__separator_line__unread { border-top-color: #e01e5a }`, dark `.p-thread_separator_row_generic--dark` #de4e2b. The channel divider's own CSS is not public. This replaces the derived `new_messages_marker` guess |
+| Line | 0.8 thick (1 at 100%), full width, colour #e01e5a light, #de4e2b dark (ours #e05837 in dark, to read at 4.5:1) | 1 | Derived from the thread variant, which Slack styles in public CSS: F `.p-threads_flexpane__separator_line__unread { border-top-color: #e01e5a }`, dark `.p-thread_separator_row_generic--dark` #de4e2b. The channel divider's own CSS is not public. This replaces the derived `new_messages_marker` guess |
 | Label | font 9.6 (12 at 100%) bold, colour as the line, fill pane background (#fff light), radius 3.2, padding 1.6 3.2 3.2, line height 6.4 | 12 px, padding 2 4 4, radius 4, line height 8 | Derived from the same thread rules (`.p-threads_flexpane__unread_divider__label`) |
 | Position | line runs from the left gutter to the label; label at the right end, 6.4 (8) from the pane's right edge; row sits between the previous message and the first unread one | | Derived: the component renders `<hr>` then the label span in a flex row (G), and the thread variant gives the rule `flex: 1` |
 | Row height | 19.2 (24), margin 6.4 above and below | 24, 8 | Derived: F `.p-threads_flexpane__separator--panel` (height 24px, margin 8px 0), used as the same row |
@@ -449,16 +449,18 @@ Source A = `https://a.slack-edge.com/bv1-13/rollup-style-slack-kit-legacy-adapte
 | `hover_rail` (rail item hover overlay) | #ffffff26 | #ffffff26 | Derived: white at 15%, between nothing and the 25% selected tile. Not published |
 | Link hover | underline in the link colour | same | Slack's links have no underline at rest and underline on hover. Not measured on a current client |
 | `link` | #1264a3 | #2ba5ce | Sourced: A/B `content-hgl-1` |
-| `accent_blue` (focus ring, primary button) | #1264a3 | #0a77a7 | Sourced: A/B `base-inv-hgl-1` |
+| `accent_blue` (primary button and other blue fills) | #1264a3 | #0a77a7 | Sourced: A/B `base-inv-hgl-1` |
+| `focus_ring` (keyboard ring in the pane, popups and modals) | #1264a3 | #66c1df | Ours: 3:1 on every ground it lies on |
 | `presence_active` | #007a5a | #177e56 | Sourced: A/B `base-inv-hgl-2`. The 2019 default theme string uses #2bac76 (C) |
-| `danger` (error, unread mention red) | #e01e5a | #d3305d | Sourced: A/B `base-inv-imp` |
+| `danger` (error text and marks) | #d51c55 | #e17190 | Ours, to read at 4.5:1. Slack: #e01e5a and #d3305d, A/B `base-inv-imp` |
+| `danger_fill` (red fills under white text, count pills) | #e01e5a | #d3305d | Sourced: A/B `base-inv-imp` |
 | `highlight_yellow` (mention highlight in message) | #fffae0 | #2f1e00 | Sourced: A/B `base-hgl-3` (the dark value is also the channel-icon tile fill in the shot) |
 | `new_messages_marker` | #cd2553 | #de4e2a | Superseded: sourced #e01e5a (light) and #de4e2b (dark) from the thread "New" separator in F, see Phase 1 reference numbers. Earlier guess: C mention badge colour (light), D `newMessageSeparator` (dark) |
 | `frame` (rail, title bar) | #611f69 | #431349 | Derived: A `aubergine-80` (light) and B dark `aubergine-10`. The shots' frame top (#5f1f66, #421347) matches within 1 per channel. Solid, no gradient (the gradient is a theme preference, E) |
 | `sidebar_bg` | #efe9f0 | #211325 | Derived. Light: white 90% over `frame` (shots: #efe9ef). Dark: measured on the shots at the frame top, since the darkening overlay is not published |
 | `sidebar_text` | #5e345e | #bda9c3 | Measured on the shots. Not published. Light is about `aubergine-100` (#39063a) at 80%; dark is about B `aubergine-80` (#d8bae1) dimmed |
 | `sidebar_text_unread` | #39063a | #f8f8f8 | Light sourced: A `aubergine-100`. Dark: B `content-pry` |
-| `sidebar_selected_bg` | #1164a3 | #1164a3 | Unsourced for the current client. Derived from the long-standing Aubergine "Active Item" value (C, #1164A3). The shots' green is the user's theme |
+| `sidebar_selected_bg` | #1164a3 | #1268a9 | Unsourced for the current client (dark is ours, for 3:1 on the sidebar). Derived from the long-standing Aubergine "Active Item" value (C, #1164A3). The shots' green is the user's theme |
 | `sidebar_selected_text` | #ffffff | #ffffff | Same source as above (C "Active Item Text") |
 | `rail_selected_tile` | #ffffff at 25% over `frame` | #ffffff at 25% over `frame` | Derived: the shots' tile (#835389 over #5f1f66-ish, #6b4770 over #421347) is about 20 to 25% white over the frame. Not published |
 | `badge_bg` (letter avatars, the Activity thread icon, loading shapes; count pills are `count_bg`, red like `danger`) | #83388a | #cfa1de | Derived. Both equal the Slack ramp exactly (A `aubergine-70`; B dark `aubergine-70`), so they come from the Aubergine palette and not a custom pick. |
@@ -499,7 +501,7 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 
 | Item | 100% | Status |
 |---|---|---|
-| Pending thumbnail | radius 4 (8 in the flex gallery), cover fit, 50% opacity while pending | Measured: F `.c-pending_files__thumbnail`, `--pending` |
+| Pending thumbnail | radius 4 (8 in the flex gallery), cover fit, 50% opacity while pending (ours 74%, so text stays readable) | Measured: F `.c-pending_files__thumbnail`, `--pending` |
 | Gallery cell | max width 354 in the mixed v3 grid | Measured: F `.c-file_gallery__mixed_file_format--v3` |
 | Strip tile | 72 x 72 thumb, 8 gap, 12 padding in the composer, remove button 20 at top right | Derived (Slack's tile size is in lazy chunks) |
 | Progress | 3 tall bar under the tile, `accent_blue`, width = bytes sent / length, no animation | Derived; Slack gives no server progress |
@@ -653,7 +655,7 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 | "Aa" toggle | hides or shows the formatting strip; the field grows or shrinks by the strip's 31 | Measured: CL; the height delta is from the strip row above |
 | Bold, italic, underline, strike | applied as the weights of the message row; markdown typed (`*b*`, `_i_`, `~s~`, `` `c` ``) converts at the closing marker when the opening marker sits at a line start or after whitespace or punctuation | Measured: CL COMPOSER-AUDIT |
 | Typed quote | `>` at a line start makes the line a quote at once and goes away | Measured: Slack desktop on Linux |
-| Inline code | message row's code: monospace 12 (85% of the 15 body), colour #e01e5a light and #e8912d dark, fill #1d1c1d0a, 1 border #1d1c1d21, radius 3, padding 2 3 1 | Measured for dark colour: F `.sk-client-theme--dark .c-mrkdwn__code`; the rest Derived (the base rule is in the unreachable boot sheet) |
+| Inline code | message row's code: monospace 12 (85% of the 15 body), colour #e01e5a light (ours #cc1b52, to read at 4.5:1) and #e8912d dark, fill #1d1c1d0a, 1 border #1d1c1d21, radius 3, padding 2 3 1 | Measured for dark colour: F `.sk-client-theme--dark .c-mrkdwn__code`; the rest Derived (the base rule is in the unreachable boot sheet) |
 | Code block | field rule: fill #f8f8f8, 1 side and top borders #ddd, radius 4 on the first line, padding 0 8 (8 top on the first line), font 12 / 1.5, margin 4 above, 14 below, tab size 4 | Measured: F `.c-texty_input .ql-editor .ql-code-block` |
 | Quote | padding-left 16, margin 4 0, a 4 wide bar at left 0 (radius 8) in `content-sec` dark, #ddd light; a list in a quote keeps the bar (padding-left 11) | Measured: F `blockquote`, `ql-border-*`; bar width and light colour Derived |
 | Lists | padding-left 1.5em; marker box 24 wide, centred, `•` in the 15 Slack icon font for bullets, "1." counters for ordered; nested items add one indent step; Tab indents and Shift+Tab outdents, Enter on an empty item leaves the list | Measured: F `.c-texty_input .ql-editor ul>li:before`; indent step Derived |

@@ -1,0 +1,57 @@
+//! The focused message and the real keyboard focus: which one a screen reader is on, the Tab
+//! into the row and when the message is let go.
+
+use super::{Pane, State, keys, message_actions, right_click};
+use rune::{KeyEvent, Tx};
+use slack_core::shortcuts::{Chord, Key};
+
+impl State {
+    /// The real focus entered or left the window's elements.
+    pub(super) fn window_focus_within(&mut self, within: bool, tx: &mut Tx) {
+        let changed = self.real_focus != within;
+        self.real_focus = within;
+        if self.msg_focus.is_none() {
+            return tx.live_only();
+        }
+        // Landed outside the message's row (F6 too): the message is let go.
+        if within && !self.focus_in_row && !self.overlay_open() {
+            self.msg_focus = None;
+        } else if !changed {
+            tx.live_only();
+        }
+    }
+
+    /// The real focus entered or left the focused message's row. Not let go for what the row
+    /// opened over the window.
+    pub(super) fn row_focus_within(&mut self, within: bool, tx: &mut Tx) {
+        self.focus_in_row = within;
+        if !within && tx.focused().is_some() && !self.overlay_open() {
+            self.msg_focus = None;
+        } else {
+            tx.live_only();
+        }
+    }
+
+    /// Tab and Shift+Tab from a focused message, while no element has the real focus: into the
+    /// row (its toolbar first) and back to the message box. True when the key was one of them.
+    pub(super) fn message_tab(&mut self, pane: Pane, ts: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let shift = ev.mods.shift;
+        let tab = Chord::pressed(false, false, false, shift, false, Key::Tab);
+        if keys::chord(ev) != Some(tab) || tx.focused().is_some() {
+            return false;
+        }
+        if shift {
+            self.focus_composer(pane);
+            return true;
+        }
+        let toolbar = self
+            .message_in(pane, ts)
+            .and_then(|m| message_actions::toolbar_top(self, m, pane));
+        let scope = match toolbar {
+            Some(_) => format!("{}actions-{ts}", pane.prefix()),
+            None => right_click::line_key(pane, ts),
+        };
+        tx.focus_next_in(scope, true);
+        true
+    }
+}

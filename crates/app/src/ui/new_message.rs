@@ -8,7 +8,7 @@
 
 use super::{
     Pane, State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
-    pending_files, richtext_edit, switcher::appear_now, theme::*,
+    list_counts, pending_files, pick_list, richtext_edit, switcher::appear_now, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
@@ -253,6 +253,14 @@ impl State {
             .collect()
     }
 
+    pub(super) fn new_message_listed(&self) -> Option<(usize, bool)> {
+        let to = &self.new_msg.as_ref()?.to;
+        (to.focused && !to.text.trim().is_empty()).then(|| {
+            let pending = self.view.people_for != to.text;
+            (self.person_rows().len(), pending)
+        })
+    }
+
     /// The To text changed: asks core for the matches, the first one highlighted.
     fn field_changed(&mut self) {
         let Some(n) = &mut self.new_msg else {
@@ -401,7 +409,6 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 s.search.from = Return::To;
             }
         })
-        .on_input_change(|s: &mut State, _: &mut Tx| s.field_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -422,6 +429,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.field_enter(tx));
+    let field = list_counts::counted(field, |s, _| s.field_changed());
     let to = row().w_full().px(INSET).py(ROW_PAD_Y).child(
         row()
             .key(BOX_KEY)
@@ -434,7 +442,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .min_h(CHIP_H)
             .gap(z(8.0))
             .items_start()
-            .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
+            .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
             .child(
                 row().h(CHIP_H).center_y().child(
                     text("To:")
@@ -543,10 +551,8 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     if rows.is_empty() {
         return None;
     }
-    let selected = s
-        .new_msg
-        .as_ref()
-        .map_or(0, |n| n.selected.min(rows.len() - 1));
+    let n = s.new_msg.as_ref()?;
+    let selected = n.selected.min(rows.len() - 1);
     // As wide as the field, which is laid out in window points; the overlay is in zoomed ones.
     let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w)
         / (f32::from(s.settings.zoom_percent) / 100.0);
@@ -561,7 +567,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(6.0, 18.0, t.modal_shadow);
     for (i, p) in rows.into_iter().enumerate() {
-        surface = surface.child(person_row(s, p, i == selected, t));
+        surface = surface.child(person_row(s, p, (i == selected, n.to.focused), t));
     }
     let placed = FloatingPlacement::new(Placement::BottomStart)
         .gap(4.0)
@@ -569,7 +575,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     Some(appear_now(placed))
 }
 
-fn person_row(s: &State, p: &PersonRow, selected: bool, t: &Theme) -> El {
+fn person_row(s: &State, p: &PersonRow, (selected, field_focused): (bool, bool), t: &Theme) -> El {
     let tile = avatar::tile(
         s,
         p.avatar.as_ref(),
@@ -617,6 +623,7 @@ fn person_row(s: &State, p: &PersonRow, selected: bool, t: &Theme) -> El {
                 .truncate(),
         );
     }
+    let mut line = pick_list::active_option(line, selected, field_focused);
     if selected {
         line = line.fill(t.hover_pane);
     }

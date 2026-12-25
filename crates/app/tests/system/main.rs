@@ -3,6 +3,7 @@
 mod a11y;
 mod background;
 mod demo_snaps;
+mod list_focus;
 mod new_keys;
 mod notifications;
 mod notify_menus;

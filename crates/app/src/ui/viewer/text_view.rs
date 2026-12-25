@@ -4,7 +4,7 @@
 
 use super::super::{State, clickable::clickable, switcher, theme::*};
 use super::{
-    controls::{action_buttons, bar_hover, close_button, header},
+    controls::{action_buttons, bar_hover, close_button, dark_ring, header},
     failure_buttons, white,
 };
 use rune::{
@@ -129,18 +129,18 @@ pub(super) fn panel(s: &State, v: &ImageViewer, t: &Theme) -> [El; 4] {
         .pin(None, Some(9.75), Some(10.5 + 32.0 + 8.0), None)
         .gap(8.0)
         .center_y()
-        .child(copy_all(doc))
-        .children(action_buttons(s, v));
+        .child(copy_all(doc, t))
+        .children(action_buttons(s, v, t));
     [
         header(s, v, t).pin(Some(INSET), Some(INSET), Some(ACTIONS_W), None),
         actions,
-        close_button(),
+        close_button(t),
         body,
     ]
 }
 
 /// "Copy all", disabled until there is text.
-fn copy_all(doc: Option<&Arc<TextDoc>>) -> El {
+fn copy_all(doc: Option<&Arc<TextDoc>>, t: &Theme) -> El {
     let action = doc.filter(|d| !d.is_empty()).cloned().map(|doc| {
         move |s: &mut State, tx: &mut Tx| s.copy_confirmed(doc.text().to_string(), "Copied", tx)
     });
@@ -158,7 +158,7 @@ fn copy_all(doc: Option<&Arc<TextDoc>>) -> El {
                 .font(TextStyle::new(12.0, 600.0))
                 .color(Color::WHITE),
         );
-    clickable(button, bar_hover(), action)
+    clickable(dark_ring(button, t), bar_hover(), action)
 }
 
 fn note(words: &'static str, t: &Theme) -> El {

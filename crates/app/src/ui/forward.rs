@@ -8,7 +8,8 @@
 use super::edit_flow::Return;
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, TEXT_SIZE};
 use super::{
-    Pane, State, attachments, clickable::clickable, icons, modal, switcher::appear_now, theme::*,
+    Pane, State, attachments, clickable::clickable, icons, list_counts, modal,
+    switcher::appear_now, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, icon,
@@ -150,6 +151,11 @@ impl State {
         &all[..all.len().min(ROWS_SHOWN)]
     }
 
+    pub(super) fn forward_listed(&self) -> Option<(usize, bool)> {
+        let f = self.forward.as_ref()?;
+        (f.dest.focused && f.chosen.is_none()).then(|| (self.forward_rows().len(), false))
+    }
+
     /// The destination text changed: asks core for the matches, the first one highlighted.
     fn forward_query_changed(&mut self) {
         let Some(f) = &mut self.forward else {
@@ -272,7 +278,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .radius(FIELD_RADIUS)
         .border(z(0.8), t.composer_border)
         .center_y()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(dest);
     // The dropdown hangs under the box, over what follows.
     let field = col()
@@ -300,7 +306,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .py(10.0)
         .radius(FIELD_RADIUS)
         .border(z(0.8), t.composer_border)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(auto_grow(note, 3, 8));
     let preview = col().w_full().py(12.0).child(match &f.subject {
         Subject::Message { message, place, .. } => {
@@ -382,7 +388,7 @@ fn link_preview(name: &str, url: &str, t: &Theme) -> El {
 }
 
 fn dest_input(f: &Forward, t: &Theme) -> El {
-    text_input(&f.dest, TextStyle::new(TEXT_SIZE, 400.0))
+    let input = text_input(&f.dest, TextStyle::new(TEXT_SIZE, 400.0))
         .key(DEST_KEY)
         .grow(1.0)
         .color(t.text_body)
@@ -392,7 +398,6 @@ fn dest_input(f: &Forward, t: &Theme) -> El {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.forward.as_mut().map(|f| &mut f.dest)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.forward_query_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods == Mods::NONE {
                 match ev.key {
@@ -403,7 +408,8 @@ fn dest_input(f: &Forward, t: &Theme) -> El {
             }
             esc_closes(s, ev, tx)
         })
-        .on_submit(|s: &mut State, tx: &mut Tx| s.forward_enter(tx))
+        .on_submit(|s: &mut State, tx: &mut Tx| s.forward_enter(tx));
+    list_counts::counted(input, |s, _| s.forward_query_changed())
 }
 
 impl State {
@@ -437,10 +443,8 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
     if rows.is_empty() {
         return None;
     }
-    let selected = s
-        .forward
-        .as_ref()
-        .map_or(0, |f| f.selected.min(rows.len() - 1));
+    let f = s.forward.as_ref()?;
+    let selected = f.selected.min(rows.len() - 1);
     let mut surface = col()
         .key("forward-dropdown")
         .role("listbox")
@@ -465,7 +469,13 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
         let current = i == selected;
         let target = target.clone();
         let action = move |s: &mut State, tx: &mut Tx| s.forward_pick(target.clone(), tx);
-        surface = surface.child(pick_list::option(line, current, Some(action), t));
+        surface = surface.child(pick_list::option(
+            line,
+            current,
+            f.dest.focused,
+            Some(action),
+            t,
+        ));
     }
     Some(appear_now(surface))
 }

@@ -13,7 +13,7 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 "banner-signin",
                 "alert",
                 s.signin_failed_text,
-                t.danger,
+                t.danger_fill,
                 t.on_danger,
                 Some(("Dismiss", |s: &mut State| s.signin_failed = false)),
                 t,
@@ -37,7 +37,7 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 "banner-error",
                 "alert",
                 msg,
-                t.danger,
+                t.danger_fill,
                 t.on_danger,
                 RETRY,
                 t,
@@ -106,10 +106,18 @@ fn banner(
     let Some((label, action)) = button else {
         return bar;
     };
+    // On the red bar the theme's blue ring would not show.
+    // There the white ring stands off the button, which is white too.
+    let (ring, offset) = if fill == t.danger_fill {
+        (t.on_danger, RING_GAP)
+    } else {
+        (t.focus_ring, t.ring_offset)
+    };
     bar.child(clickable(
         row()
             .key(format!("{key}-retry"))
             .role("button")
+            .focus_ring(RING_W, offset, ring)
             .px(z(8.0))
             .py(z(2.0))
             .radius(z(4.0))
@@ -133,6 +141,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
         row()
             .key("banner-update-link")
             .role("link")
+            .focus_ring(RING_W, t.ring_offset, ink)
             .px(z(4.0))
             .radius(z(4.0))
             .child(
@@ -149,6 +158,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
         row()
             .key("banner-update-dismiss")
             .role("button")
+            .focus_ring(RING_W, t.ring_offset, ink)
             .label("Dismiss update notice")
             .help("Dismiss update notice")
             .size(z(20.0), z(20.0))

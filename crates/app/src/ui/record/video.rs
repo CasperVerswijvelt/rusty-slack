@@ -8,6 +8,7 @@ use super::super::{
     clips,
     files::{overlay_button_fill, overlay_dark},
     theme::*,
+    viewer::dark_ring,
 };
 use super::{bin, mark, red_dot, stop, time};
 use rune::{Color, El, SurfaceFit, TextStyle, el, row, text};
@@ -47,11 +48,14 @@ pub(super) fn camera(s: &State, t: &Theme, (pre, composer): (&str, &str), view: 
         .child(red_dot(t))
         .child(time(&view.time, Color::WHITE))
         .child(el().grow(1.0))
-        .child(bin(
-            (pre, composer),
-            view,
-            Color::WHITE,
-            Color::srgba(0xffffff1f),
+        .child(dark_ring(
+            bin(
+                (pre, composer),
+                view,
+                Color::WHITE,
+                Color::srgba(0xffffff1f),
+            ),
+            t,
         ))
         .child(stop(t, (pre, composer), view));
     shell(format!("{pre}record-camera"), view)
@@ -139,6 +143,7 @@ pub(super) fn preview(
         Color::WHITE,
         Color::srgba(0xffffff1f),
     );
+    let bin = dark_ring(bin, t);
     let strip = row()
         .key(format!("{pre}record-controls"))
         .pin(Some(BAR_INSET), None, Some(BAR_INSET), Some(BAR_INSET))
