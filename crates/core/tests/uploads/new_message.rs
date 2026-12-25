@@ -368,3 +368,110 @@ fn can_send_needs_someone_and_something() {
     // A failed or busy file blocks Send, text or not.
     assert!(!new_message_can_send(true, true, Some(&strip(1, false))));
 }
+
+struct File(PathBuf);
+
+impl File {
+    fn new(name: &str) -> File {
+        File(temp_dir(name).join("cache.sqlite"))
+    }
+
+    fn open(&self) -> Store {
+        Store::open(&self.0).unwrap()
+    }
+
+    async fn run(&self, f: Fake) -> Run {
+        Run::start_on(with_workspace(self.open()), f, MediaOptions::default()).await
+    }
+
+    fn draft(&self, key: &str) -> Option<String> {
+        let mut drafts = self.open().drafts_timed().unwrap().into_iter();
+        drafts.find(|d| d.0 == key).map(|d| d.1)
+    }
+}
+
+fn kept(run: &Run) -> Option<(Vec<String>, Doc)> {
+    let v = run.core.view();
+    let k = v.new_message_kept.as_ref()?;
+    let people = k.people.iter().map(|p| p.id.clone()).collect();
+    Some((people, k.doc.clone()))
+}
+
+fn opening() -> Fake {
+    Fake {
+        open_gate: Some(Arc::new(Semaphore::new(0))),
+        ..Fake::default()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_while_the_conversation_opens_keeps_people_and_text() {
+    let file = File::new("new-quit");
+    file.open().save_draft("D9", "their own draft", 1).unwrap();
+    let run = file.run(opening()).await;
+    send_new(&run, &["U1", "U2"], "hello");
+    run.settle().await;
+    run.core.flush_drafts();
+    drop(run);
+
+    let f = Fake::default();
+    let (completed, posts) = (f.completed.clone(), f.posts.clone());
+    let run = file.run(f).await;
+    let want = (
+        vec!["U1".to_string(), "U2".into()],
+        Doc::from_mrkdwn("hello"),
+    );
+    assert_eq!(kept(&run), Some(want));
+    assert_eq!(file.draft("D9").as_deref(), Some("their own draft"));
+    assert!(completed.lock().unwrap().is_empty() && posts.lock().unwrap().is_empty());
+    // Closing the pane gives it up.
+    run.core.send(Command::DiscardPending { key: NEW.into() });
+    run.settle().await;
+    assert_eq!(kept(&run), None);
+    drop(run);
+    assert_eq!(kept(&file.run(Fake::default()).await), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_message_queued_for_a_busy_core_at_quit_is_kept() {
+    let file = File::new("new-queued");
+    let run = file.run(opening()).await;
+    send_new(&run, &["U1"], "hello");
+    run.core.flush_drafts_within(Duration::ZERO);
+    drop(run);
+    let run = file.run(Fake::default()).await;
+    assert_eq!(kept(&run).unwrap().1, Doc::from_mrkdwn("hello"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_kept_new_message_goes_once_opened_or_back_in_the_pane() {
+    for (name, fail) in [("opened", 0), ("failed", 1)] {
+        let file = File::new(&format!("new-{name}"));
+        let f = Fake {
+            fail_open: AtomicUsize::new(fail),
+            ..Fake::default()
+        };
+        let run = file.run(f).await;
+        send_new(&run, &["U1"], "hello");
+        run.until(|v| v.new_message.is_some()).await;
+        run.settle().await;
+        run.core.flush_drafts();
+        drop(run);
+        assert_eq!(kept(&file.run(Fake::default()).await), None, "{name}");
+    }
+}
+
+/// The text joins the files waiting there: it is in that draft before the kept copy goes.
+#[tokio::test(start_paused = true)]
+async fn a_text_handed_to_waiting_files_is_in_their_draft() {
+    let file = File::new("new-handed");
+    file.open().save_draft("D9", "their own draft", 1).unwrap();
+    let run = file.run(Fake::default()).await;
+    attached(&run, "D9", "new-handed-there", &["old.txt"]).await;
+    attached(&run, NEW, "new-handed-here", &["new.txt"]).await;
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| v.new_message.is_some()).await;
+    run.settle().await;
+    let both = Doc::from_draft("their own draft\n\nhello").to_draft();
+    assert_eq!(file.draft("D9"), Some(both));
+}

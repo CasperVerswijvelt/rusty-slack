@@ -5,7 +5,7 @@ Branch `keys-commands` from main 5e73fc79. Deleted before landing. One commit pe
 Slack's lists as plain text (scratchpad): `keys-commands-help-202395258.txt` (unsend), `-201374536.txt` (shortcuts), `-201259356.txt` (commands).
 
 ## Tasks
-- [ ] 1A Text loss, each reproduced in a test first:
+- [x] 1A Text loss, each reproduced in a test first:
   a) text typed on while a recording is sending survives a quit; b) text in a New message box whose conversation is still opening survives a quit; c) a GIF chosen in a box survives a restart.
 - [ ] 1B d) a search hit in a public channel not joined shows the Join bar from the first frame, never the box; e) closing a DM while Back still loads a preview keeps every history entry but the closed one.
 - [ ] 2 Take back a message (Model: opus, can lose text or delete a wrong message).

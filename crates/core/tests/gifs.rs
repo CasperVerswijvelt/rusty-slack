@@ -310,3 +310,61 @@ async fn closing_the_picker_drops_a_waiting_search() {
     r.settle().await;
     assert!(r.core.view().gifs.is_none());
 }
+
+async fn reopened(path: &std::path::Path) -> Run {
+    let s = Shared::plain();
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start_with(s, slack_store::Store::open(path).unwrap()).await;
+    r.open("C1").await;
+    r
+}
+
+fn kept(r: &Run, key: &str) -> Vec<String> {
+    let v = r.core.view();
+    let gifs = v.pending_files.get(key).map(|s| s.gifs.clone());
+    gifs.into_iter().flatten().map(|g| g.tile.gif.alt).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn chosen_gifs_are_kept_over_a_restart() {
+    let dir = std::env::temp_dir().join(format!("gifs-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cache.sqlite");
+    let _ = std::fs::remove_file(&path);
+    let thread = composer_key("C1", Some(T2));
+    let r = reopened(&path).await;
+    r.send(attach(1));
+    r.send(attach(2));
+    r.send(Command::AttachGif {
+        key: thread.clone(),
+        tile: tile(3),
+    });
+    r.settle().await;
+    let chosen = strip(&r.core.view()).unwrap().gifs[0].tile.clone();
+    drop(r);
+
+    let r = reopened(&path).await;
+    assert_eq!(kept(&r, "C1"), ["gif 1", "gif 2"]);
+    assert_eq!(kept(&r, &thread), ["gif 3"]);
+    let v = r.core.view();
+    assert_eq!(strip(&v).unwrap().gifs[0].tile.gif, chosen.gif);
+    r.send(Command::RemovePending {
+        key: "C1".into(),
+        local_id: strip(&v).unwrap().gifs[0].local_id,
+    });
+    r.send(Command::DiscardPending {
+        key: thread.clone(),
+    });
+    r.settle().await;
+    drop(r);
+
+    let r = reopened(&path).await;
+    assert_eq!(kept(&r, "C1"), ["gif 2"]);
+    assert!(kept(&r, &thread).is_empty());
+    r.send(send_text(""));
+    r.until(|_| r.s.gif_posts.lock().unwrap().len() == 1).await;
+    r.settle().await;
+    drop(r);
+    assert!(kept(&reopened(&path).await, "C1").is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

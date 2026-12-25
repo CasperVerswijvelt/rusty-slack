@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) const ID: &str = "1766239402000-7-000001";
 /// [`ID`] was made at 2025-12-20 14:03:22 UTC.
-const NAME: &str = "Audio clip 2025-12-20 at 14.03.22.m4a";
+pub(super) const NAME: &str = "Audio clip 2025-12-20 at 14.03.22.m4a";
 
 pub(super) fn recording(dir: &Path) -> PathBuf {
     write(dir, &format!("{ID}.m4a"), b"voice")

@@ -18,6 +18,7 @@ use super::uploads::{Post, advance, message, post_files, start, too_many_files};
 use super::{Command, Shared, THREAD_PAGE};
 use crate::compose::Outgoing;
 use crate::drafts;
+use crate::outbox;
 use crate::record::{RecordingStore, recorded_at};
 use crate::richtext::Doc;
 use crate::source::SlackSource;
@@ -89,6 +90,7 @@ fn send<S: SlackSource + 'static>(
     let (channel, root) = drafts::split_composer_key(&key);
     let (channel, thread_ts) = (channel.to_string(), root.map(String::from));
     let known = ctx.has_conversation(&channel);
+    ctx.unsaved().taken(&key, &doc.to_draft());
     // Lock order: drafts before the model.
     let draft = ctx.drafts.lock().unwrap().generation(&key);
     let made = recorded_at(&id).unwrap_or_else(chrono::Utc::now);
@@ -100,7 +102,10 @@ fn send<S: SlackSource + 'static>(
         // Its own send runs, or did and the app has not looked yet: a second one would post
         // twice. Only this text goes back.
         if up.sends_recording(&id) || ctx.shared.recording_sent(&id) {
-            up.restore(&key, Outgoing::Doc(doc));
+            drop(m);
+            keep_text(ctx, &key, &doc);
+            let mut m = ctx.model.lock().unwrap();
+            m.uploads.restore(&key, Outgoing::Doc(doc));
             drop(m);
             return ctx.publish();
         }
@@ -131,8 +136,9 @@ fn send<S: SlackSource + 'static>(
         let size = match size {
             Ok(size) => size,
             Err(why) => {
-                ctx.shared.report(id, &key, Err(why), Some(doc));
                 drop(m);
+                keep_text(ctx, &key, &doc);
+                ctx.shared.report(id, &key, Err(why), Some(doc));
                 return ctx.publish();
             }
         };
@@ -163,11 +169,21 @@ fn send<S: SlackSource + 'static>(
         });
         local_id
     };
+    // What is typed from now on overwrites the draft.
+    outbox::keep_files(ctx, &key);
     if let Some(local_id) = upload {
         start(ctx, local_id);
     }
     ctx.publish();
     advance(ctx, &key);
+}
+
+/// A refused Send's text is in the draft before anything says it came back. A failed write
+/// leaves it to the box.
+fn keep_text<S>(ctx: &Ctx<S>, key: &str, doc: &Doc) {
+    if !doc.is_empty() {
+        let _ = drafts::restored(ctx, key, &doc.to_draft());
+    }
 }
 
 /// Writes into the sidecar beside `file` whether a send of recording `id` may have arrived.
@@ -252,12 +268,19 @@ impl Shared {
 }
 
 /// Ends `job`, a send with a recording that was taken out of composer `key`; its text goes
-/// back unless it was sent.
+/// back unless it was sent, into the stored draft first. The caller does not hold the model.
 pub(super) fn report<S>(ctx: &Ctx<S>, key: &str, job: SendJob, result: Result<(), String>) {
     let text = match &result {
         Ok(()) => None,
         Err(_) => job.out.doc().cloned(),
     };
+    if let Some(row) = job.stored {
+        let gone = match &text {
+            Some(_) => outbox::in_draft(ctx, key, &job.out, Some(row)),
+            None => Some(row),
+        };
+        ctx.model.lock().unwrap().outbox_gone.extend(gone);
+    }
     if let Some(id) = job.recording {
         ctx.shared.report(id, key, result, text);
     }
@@ -265,11 +288,18 @@ pub(super) fn report<S>(ctx: &Ctx<S>, key: &str, job: SendJob, result: Result<()
 
 /// [`Command::SignOut`]: every running send of a recording ends here.
 pub(super) fn end_all<S>(ctx: &Ctx<S>) {
-    let mut m = ctx.model.lock().unwrap();
-    for (key, c) in &mut m.uploads.composers {
-        if let Some(job) = c.send.take_if(|j| j.recording.is_some()) {
-            report(ctx, key, job, Err(SIGNED_OUT.into()));
-        }
+    let jobs: Vec<(String, SendJob)> = {
+        let mut m = ctx.model.lock().unwrap();
+        let composers = m.uploads.composers.iter_mut();
+        composers
+            .filter_map(|(key, c)| {
+                let job = c.send.take_if(|j| j.recording.is_some())?;
+                Some((key.clone(), job))
+            })
+            .collect()
+    };
+    for (key, job) in jobs {
+        report(ctx, &key, job, Err(SIGNED_OUT.into()));
     }
 }
 
@@ -326,33 +356,45 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
     {
         remember_send(&id, &file, false);
     }
-    {
-        let mut m = ctx.model.lock().unwrap();
-        let up = &mut m.uploads;
-        let Some(c) = up.composers.get_mut(&post.key) else {
-            return;
-        };
-        // A sign-out ended it already.
-        let own = |j: &mut SendJob| j.recording.as_deref() == Some(&id);
-        let Some(job) = c.send.take_if(own) else {
-            return;
-        };
-        match &r {
-            Ok(sent) => {
-                let holds = |id: &str| holds(&sent.msg, |f| f == id);
-                c.files.retain(|f| {
-                    let posted = post.files.iter().find(|p| p.local_id == f.local_id);
-                    !posted.is_some_and(|p| !sent.earlier || holds(&p.file_id))
-                });
-                up.recordings.remove(&id);
-                let unsent = job.out.doc().filter(|_| !sent.text).cloned();
-                ctx.shared.report(id, &post.key, Ok(()), unsent);
-            }
-            Err(failure) => {
-                report(&ctx, &post.key, job, Err(failure.why.clone()));
-            }
+    // Text that did not go is in the draft before anything says so.
+    if matches!(&r, Ok(sent) if !sent.text) {
+        outbox::keep_sent_text(&ctx, &post.key);
+    }
+    // A sign-out may have ended it already.
+    let own = |j: &mut SendJob| j.recording.as_deref() == Some(&id);
+    match &r {
+        Ok(sent) => {
+            let mut m = ctx.model.lock().unwrap();
+            let up = &mut m.uploads;
+            let Some(c) = up.composers.get_mut(&post.key) else {
+                return;
+            };
+            let Some(job) = c.send.take_if(own) else {
+                return;
+            };
+            let holds = |id: &str| holds(&sent.msg, |f| f == id);
+            c.files.retain(|f| {
+                let posted = post.files.iter().find(|p| p.local_id == f.local_id);
+                !posted.is_some_and(|p| !sent.earlier || holds(&p.file_id))
+            });
+            up.recordings.remove(&id);
+            let unsent = job.out.doc().filter(|_| !sent.text).cloned();
+            ctx.shared.report(id, &post.key, Ok(()), unsent);
+            up.tidy(&post.key);
+            m.outbox_gone.extend(job.stored);
         }
-        up.tidy(&post.key);
+        Err(failure) => {
+            let job = {
+                let mut m = ctx.model.lock().unwrap();
+                let composer = m.uploads.composers.get_mut(&post.key);
+                composer.and_then(|c| c.send.take_if(own))
+            };
+            let Some(job) = job else {
+                return;
+            };
+            report(&ctx, &post.key, job, Err(failure.why.clone()));
+            ctx.model.lock().unwrap().uploads.tidy(&post.key);
+        }
     }
     let sent = match r {
         Ok(sent) => sent,

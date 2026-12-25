@@ -7,8 +7,9 @@ use super::recording::NO_CONVERSATION;
 use super::serve::open_recorded;
 use super::uploads::{advance, too_many_files};
 use crate::compose::Outgoing;
-use crate::drafts::composer_key;
+use crate::drafts::{self, composer_key};
 use crate::source::SlackSource;
+use crate::unsent;
 use crate::uploads::{Composer, MAX_FILES, NEW_MESSAGE_KEY, SendJob, Uploads};
 use std::sync::Arc;
 
@@ -19,7 +20,11 @@ pub(super) fn start_opening<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> bool
 }
 
 /// The New message pane's Send did not open a conversation: it all stays in the pane.
-pub(super) fn open_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+/// `keep`: its stored copy stays too.
+pub(super) fn open_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, keep: bool) {
+    if !keep {
+        unsent::drop_new_message(ctx);
+    }
     ctx.model.lock().unwrap().uploads.end_opening(None, false);
     ctx.publish();
 }
@@ -54,18 +59,38 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
         delivery
     };
     if let Delivery::Refused(why) = delivery {
+        unsent::drop_new_message(ctx);
         return ctx.toast(why, None);
     }
+    // The text handed over is in that draft before any view carries it.
+    if matches!(delivery, Delivery::HandedOver) {
+        let text = out.typed();
+        if !text.trim().is_empty()
+            && let Err(e) = drafts::restored(ctx, &key, &text)
+        {
+            return ctx.fail(e.into());
+        }
+    }
+    unsent::keep_gifs(ctx, NEW_MESSAGE_KEY);
+    unsent::keep_gifs(ctx, &key);
     open_recorded(ctx, id.clone());
     ctx.publish();
+    // The stored copy goes once the outbox or the draft holds the text.
     match delivery {
         Delivery::Files => {
             crate::outbox::keep_files(ctx, &key);
+            unsent::drop_new_message(ctx);
             advance(ctx, &key)
         }
-        Delivery::HandedOver => ctx.toast("Check the files waiting here, then send.", None),
+        Delivery::HandedOver => {
+            unsent::drop_new_message(ctx);
+            ctx.toast("Check the files waiting here, then send.", None)
+        }
         // The conversation's own draft was not typed in the pane: it stays.
-        Delivery::Text => send_local(ctx, id, None, out, false, None, Vec::new()),
+        Delivery::Text => {
+            send_local(ctx, id, None, out, false, None, Vec::new());
+            unsent::drop_new_message(ctx);
+        }
         Delivery::Refused(_) => {}
     }
 }

@@ -81,6 +81,8 @@ impl Edit {
 #[derive(Default)]
 pub(crate) struct Unsaved {
     edits: Mutex<HashMap<String, Edit>>,
+    /// A New message Send on its way to the core ([`crate::unsent::message_value`]).
+    new_message: Mutex<Option<String>>,
     /// The cache file, when there is one.
     disk: Mutex<Option<PathBuf>>,
 }
@@ -104,6 +106,25 @@ impl Unsaved {
             ..Edit::default()
         });
         e.messages.push((text, e.sent));
+    }
+
+    /// A New message Send, stored as `value`, is on its way to the core.
+    pub fn sending_new_message(&self, value: String) {
+        *self.new_message.lock().unwrap() = Some(value);
+    }
+
+    pub fn forget_new_message(&self) {
+        *self.new_message.lock().unwrap() = None;
+    }
+
+    /// Writes the New message Send on its way, if any; the caller holds [`Unsaved::lock_disk`].
+    pub fn write_new_message(&self, store: &Store) {
+        let mut waiting = self.new_message.lock().unwrap();
+        if let Some(value) = &*waiting
+            && crate::unsent::write_message(store, value).is_ok()
+        {
+            *waiting = None;
+        }
     }
 
     /// The core took that message off its queue.
@@ -207,6 +228,7 @@ impl Unsaved {
     /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
     /// Each is tried; a failed one stays.
     pub fn write_into(&self, store: &Store) {
+        self.write_new_message(store);
         for (key, text, left) in self.unwritten() {
             if put(store, &key, &left).is_ok() {
                 self.written(&key, &text);
@@ -218,7 +240,7 @@ impl Unsaved {
     /// any. The caller holds `disk` (`path` is its value) and checked the team is not signed
     /// out.
     pub fn write_direct(&self, path: &Option<PathBuf>) {
-        if self.unwritten().is_empty() {
+        if self.unwritten().is_empty() && self.new_message.lock().unwrap().is_none() {
             return;
         }
         // Waits out a write of the core thread (the store's busy timeout).

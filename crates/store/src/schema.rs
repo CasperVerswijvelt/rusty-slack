@@ -4,7 +4,7 @@
 pub const VERSION: i32 = 22;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 7] = [
+pub const KEPT: [(&str, &str); 8] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
     (OUTBOX_TABLE, OUTBOX_SQL),
     (DOWNLOADS_TABLE, DOWNLOADS_SQL),
@@ -12,7 +12,17 @@ pub const KEPT: [(&str, &str); 7] = [
     (STATUS_RECENTS_TABLE, STATUS_RECENTS_SQL),
     (STATUS_PAUSE_TABLE, STATUS_PAUSE_SQL),
     (SIDEBAR_LOCAL_TABLE, SIDEBAR_LOCAL_SQL),
+    (UNSENT_TABLE, UNSENT_SQL),
 ];
+
+/// What a composer holds that no draft does: user-authored like drafts, and kept the same way.
+const UNSENT_TABLE: &str = "unsent";
+const UNSENT_SQL: &str = "
+CREATE TABLE IF NOT EXISTS unsent (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+";
 
 /// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
 /// open. Any change to this table needs a real migration, never a drop.

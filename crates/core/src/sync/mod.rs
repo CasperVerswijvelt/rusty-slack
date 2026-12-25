@@ -33,6 +33,7 @@ mod launch;
 mod link_open;
 mod mute;
 mod new_message;
+mod no_session;
 mod notify;
 mod options;
 mod outgoing;

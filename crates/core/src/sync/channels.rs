@@ -83,6 +83,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             open_dm(ctx, users, Then::Send(Outgoing::Text(text)))
         }
         Command::OpenDmAndSendDoc { users, doc } if new_message::start_opening(ctx) => {
+            crate::unsent::keep_new_message(ctx);
             open_dm(ctx, users, Then::Pane(Outgoing::Doc(doc)))
         }
         _ => {}
@@ -562,7 +563,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
     let pane = matches!(then, Then::Pane(_));
     if users.is_empty() || users.len() > MPIM_MAX {
         if pane {
-            new_message::open_failed(ctx);
+            new_message::open_failed(ctx, false);
         }
         if users.is_empty() {
             return;
@@ -613,7 +614,8 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
             Ok(id) => id,
             Err(e) => {
                 if pane {
-                    new_message::open_failed(&ctx);
+                    // Signed out, the pane is gone: the next start brings it back.
+                    new_message::open_failed(&ctx, matches!(e, slack_api::Error::InvalidAuth));
                 }
                 return ctx.write_failed(e, Some("Couldn't open the conversation. Try again."));
             }

@@ -207,6 +207,14 @@ impl Core {
                 &composer_key(conversation, thread.as_deref()),
                 doc.to_draft(),
             ),
+            Command::SendRecording { key, doc, .. } if !doc.is_empty() => {
+                unsaved.sending(key, doc.to_draft())
+            }
+            Command::OpenDmAndSendDoc { users, doc } => {
+                if let Some(value) = crate::unsent::message_value(users, doc) {
+                    unsaved.sending_new_message(value)
+                }
+            }
             _ => {}
         }
         // The ask is recorded here, not when the sync thread reaches it, so the UI never sees

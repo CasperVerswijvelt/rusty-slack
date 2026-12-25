@@ -67,3 +67,43 @@ fn send_does_not_send_empty_draft() {
         "{drafts:?}"
     );
 }
+
+/// A New message whose conversation had not opened at quit: the pane opens with both.
+#[test]
+fn a_kept_new_message_opens_in_the_pane_and_is_not_sent() {
+    let mut rt = demo_runtime();
+    let mut v = rt.state.view_state().clone();
+    v.new_message_kept = Some(Arc::new(slack_core::KeptNewMessage {
+        people: vec![person("U1", "Ada")],
+        doc: Doc::from_mrkdwn("half a hello"),
+    }));
+    rt.state.publish_view(Arc::new(v.clone()));
+    assert_eq!(rt.state.new_message_text(), Some("half a hello"));
+    assert_eq!(rt.state.new_message_people(), Some(vec!["U1".into()]));
+    assert!(
+        !rt.state
+            .sent_commands()
+            .iter()
+            .any(|c| matches!(c, Command::OpenDmAndSendDoc { .. }))
+    );
+    // Taken once: a closed pane does not come back with the next view.
+    rt.click("CDEMOENG");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    assert_eq!(rt.state.new_message_text(), None);
+    rt.state.publish_view(Arc::new(v));
+    assert_eq!(rt.state.new_message_text(), None);
+}
+
+fn person(id: &str, name: &str) -> slack_core::PersonRow {
+    slack_core::PersonRow {
+        id: id.into(),
+        name: name.into(),
+        second_name: String::new(),
+        title: String::new(),
+        avatar: None,
+        presence: None,
+        status: None,
+    }
+}

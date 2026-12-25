@@ -103,6 +103,7 @@ mod tray;
 mod typing;
 mod tz;
 mod unread_bar;
+mod unsent;
 mod update;
 mod uploads;
 mod user_refresh;
@@ -313,6 +314,7 @@ pub use tray::{
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 pub use unread_bar::{BarSight, UnreadBar};
+pub use unsent::KeptNewMessage;
 #[cfg(feature = "test-support")]
 pub use update::{Clock, Fetch, Timing};
 pub use update::{UpdateChecker, UpdateNotice, newer};

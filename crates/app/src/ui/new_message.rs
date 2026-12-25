@@ -16,7 +16,7 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PersonRow, ViewState, initial,
+    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PersonRow, Status, ViewState, initial,
     merge_restore_doc, new_message_can_send,
 };
 
@@ -63,6 +63,18 @@ pub(super) struct NewMessage {
 }
 
 impl NewMessage {
+    fn empty() -> NewMessage {
+        NewMessage {
+            to: TextEdit::default(),
+            chips: Vec::new(),
+            selected: 0,
+            text: richtext_edit::empty_edit(),
+            sent: None,
+            held: false,
+            field_w: 0.0,
+        }
+    }
+
     /// One of the pane's fields is marked focused.
     pub(super) fn focused(&self) -> bool {
         self.to.focused || self.text.focused
@@ -136,15 +148,7 @@ impl State {
             }
             // A pane closed while its Send waited comes back as it was.
             let stashed = self.new_msg_stash.take();
-            self.new_msg = Some(stashed.unwrap_or_else(|| NewMessage {
-                to: TextEdit::default(),
-                chips: Vec::new(),
-                selected: 0,
-                text: richtext_edit::empty_edit(),
-                sent: None,
-                held: false,
-                field_w: 0.0,
-            }));
+            self.new_msg = Some(stashed.unwrap_or_else(NewMessage::empty));
             self.report_seen();
         }
         tx.focus(TO_KEY, true);
@@ -194,6 +198,37 @@ impl State {
             });
         }
         true
+    }
+
+    /// An earlier run's Send never reached its conversation: the pane opens with its people
+    /// and text, once. Nothing is sent.
+    pub(super) fn restore_new_message(&mut self, view: &ViewState) {
+        let Some(kept) = &view.new_message_kept else {
+            return;
+        };
+        let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+        if signed_out || self.new_msg_restored {
+            return;
+        }
+        self.new_msg_restored = true;
+        if self.new_msg.is_some() || self.new_msg_stash.is_some() {
+            return;
+        }
+        let chips = kept.people.iter().map(|p| Chip {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            avatar: p.avatar.clone(),
+        });
+        let mut text = richtext_edit::edit_from_doc(&kept.doc, &view.pill_names);
+        text.focused = true;
+        self.new_msg = Some(NewMessage {
+            chips: chips.collect(),
+            text,
+            ..NewMessage::empty()
+        });
+        for c in self.composers.values_mut() {
+            c.focused = false;
+        }
     }
 
     /// Core ended the pane's Send. Sent: the pane goes; returns the conversation and what was

@@ -98,6 +98,21 @@ pub(crate) fn give_back<S>(ctx: &Ctx<S>, key: &str, out: Outgoing, stored: Optio
     m.outbox_gone.extend(gone);
 }
 
+/// The text of composer `key`'s running send joins the draft, and its row goes: for a send
+/// that ends without that text.
+pub(crate) fn keep_sent_text<S>(ctx: &Ctx<S>, key: &str) {
+    let found = {
+        let mut m = ctx.model.lock().unwrap();
+        let composer = m.uploads.composers.get_mut(key);
+        let job = composer.and_then(|c| c.send.as_mut());
+        job.and_then(|j| j.stored.take().map(|row| (j.out.clone(), row)))
+    };
+    if let Some((out, row)) = found {
+        let gone = in_draft(ctx, key, &out, Some(row));
+        ctx.model.lock().unwrap().outbox_gone.extend(gone);
+    }
+}
+
 /// [`Model::hand_back`] of local message `id`.
 pub(crate) fn hand_back<S>(ctx: &Ctx<S>, id: u64) {
     let found = ctx.model.lock().unwrap().local_mut(id).map(|l| {
@@ -116,11 +131,18 @@ pub(crate) fn hand_back<S>(ctx: &Ctx<S>, id: u64) {
         l.stored = gone;
     }
     m.hand_back(id);
+    drop(m);
+    crate::unsent::keep_gifs(ctx, &key);
 }
 
 /// The text a box gets back is in memory until the app saves the box, so it joins the stored
 /// draft first. The row that may go then: none when that write failed.
-fn in_draft<S>(ctx: &Ctx<S>, key: &str, out: &Outgoing, stored: Option<i64>) -> Option<i64> {
+pub(crate) fn in_draft<S>(
+    ctx: &Ctx<S>,
+    key: &str,
+    out: &Outgoing,
+    stored: Option<i64>,
+) -> Option<i64> {
     let text = out.typed();
     stored.filter(|_| text.trim().is_empty() || drafts::restored(ctx, key, &text).is_ok())
 }

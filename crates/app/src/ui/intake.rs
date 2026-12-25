@@ -54,7 +54,10 @@ impl State {
         let typed = self.new_message_taken(&view);
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id);
-            self.drop_new_message();
+            // The first conversation a start shows leaves a restored pane alone.
+            if self.view.selected.is_some() {
+                self.drop_new_message();
+            }
             self.saved_glide.clear();
             // An edit, menu or confirm belongs to the conversation it was opened in. The
             // edit waits there.
@@ -82,7 +85,7 @@ impl State {
                 c.focused = false;
             }
             if let Some(id) = &view.selected {
-                self.composer_with(id, &view).focused = true;
+                self.composer_with(id, &view).focused = self.new_msg.is_none();
             }
         }
         // Older rows arrived above: the list keeps the same message in place, so it is no longer
@@ -92,6 +95,7 @@ impl State {
         {
             self.near_top = false;
         }
+        self.restore_new_message(&view);
         self.apply_restore(&view);
         if let Some((id, typed)) = typed {
             self.append_typed(&id, &typed, &view);

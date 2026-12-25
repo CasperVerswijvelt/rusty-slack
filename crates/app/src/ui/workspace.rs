@@ -174,6 +174,8 @@ pub struct WsUi {
     pub(super) new_msg_stash: Option<new_message::NewMessage>,
     /// The `seq` of the last Send of that pane core ended (`ViewState::new_message`).
     pub(super) new_msg_seq: u64,
+    /// The pane an earlier run's Send left was opened (`ViewState::new_message_kept`).
+    pub(super) new_msg_restored: bool,
     /// The title bar search field and the paging of its results.
     pub(super) search: search::SearchUi,
     /// The jump to a message: its flash and the newer page asked.
@@ -335,6 +337,7 @@ impl WsUi {
             new_msg: None,
             new_msg_stash: None,
             new_msg_seq: 0,
+            new_msg_restored: false,
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
             day_jump: day_jump::DayJump::default(),

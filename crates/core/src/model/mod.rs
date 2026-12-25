@@ -234,6 +234,8 @@ pub(crate) struct Model {
     pub channels: crate::channels::Channels,
     /// Files waiting in composers.
     pub uploads: crate::uploads::Uploads,
+    /// [`crate::ViewState::new_message_kept`].
+    pub kept_new_message: Option<Arc<crate::unsent::KeptNewMessage>>,
     pub snippets: crate::snippet::Snippets,
     /// Expanded text files and the one in the large view.
     pub texts: crate::text_files::TextFiles,

@@ -219,6 +219,9 @@ pub struct ViewState {
     pub recordings_sent: Arc<Vec<crate::uploads::RecordingOutcome>>,
     /// How the New message pane's last Send ended ([`Command::OpenDmAndSendDoc`]).
     pub new_message: Option<crate::uploads::NewMessageOutcome>,
+    /// A New message Send an earlier run left before its conversation opened: the pane opens
+    /// with it, once.
+    pub new_message_kept: Option<Arc<crate::unsent::KeptNewMessage>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
     /// (channel, ts) of the messages with an edit Slack has not answered: their rows may
