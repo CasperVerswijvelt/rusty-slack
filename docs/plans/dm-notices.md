@@ -54,3 +54,13 @@ search row previews, joined row opens as before.
 
 ## Shared
 Demo shows each case with invented names. Snaps light and dark. docs/live-testing.md lines, README feature list, docs/review-later.md defaults.
+
+## Rulings after the plan review
+- [x] Task 1, commit 84d9728d.
+- [x] Task 2: snooze fields of someone else may be missing (docs/reference/slack-web-api.md:366): read them when present, else the window only; a line in
+  docs/live-testing.md. Announce with `tx.announce(.., Polite)` from the app keyed by (team, channel, notice), not `ctx.announce`.
+  First `Connected` at startup causes no second read. Away status without text: "Vacationing", "Out sick" or "Out of office" by emoji. Pause on another day: the day
+  logic of `paused_label`. Slackbot counts as an app. Order above the box: scheduled note, then notice.
+- Task 3: links and Cmd+K do not join today, so nothing changes there. The preview goes through `Command::OpenLinked`, which knows membership before its first
+  publish. `BrowserRow::spoken` says what the press does. Pressing Join never also previews. A search message hit in a channel you are not in shows
+  the box until membership is known: fix when small, else note it.

@@ -611,6 +611,10 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     fn dnd_info(&self) -> impl Future<Output = Result<DndInfo>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `dnd.info` of someone else.
+    fn dnd_info_of(&self, _user: &str) -> impl Future<Output = Result<DndInfo>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// `dnd.setSnooze` for a number of minutes.
     fn dnd_set_snooze(&self, _minutes: u32) -> impl Future<Output = Result<DndInfo>> + Send {
         async { Err(slack_api::Error::Unsupported) }

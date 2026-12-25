@@ -91,7 +91,7 @@ System notifications follow your global and per-channel levels, keywords, pause 
 
 ### Status and availability
 
-Your avatar at the bottom of the rail opens your profile menu: set or clear your status, set yourself as away or active, pause notifications, open your profile, Preferences and sign out. A status has an emoji, a text and an end: one of Slack's usual times or a date and time you choose, and it can pause notifications until then. The dialog suggests the statuses you used last on this computer. The emoji also shows beside names in search results, pinned messages and the @ list. Hovering it says what it means and until when.
+Your avatar at the bottom of the rail opens your profile menu: set or clear your status, set yourself as away or active, pause notifications, open your profile, Preferences and sign out. A status has an emoji, a text and an end: one of Slack's usual times or a date and time you choose, and it can pause notifications until then. The dialog suggests the statuses you used last on this computer. The emoji also shows beside names in search results, pinned messages and the @ list. Hovering it says what it means and until when. In a direct message, a line above the message box says when the other person is away, has paused notifications or has a status that ends, and until when.
 
 ### Workspaces
 

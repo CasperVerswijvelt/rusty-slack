@@ -58,6 +58,23 @@ const OTHERS: [(&str, &str, &str, u32); 5] = [
     ("CDEMORUN", "running", "Weekly runs, Thursdays 18:00", 9),
 ];
 
+/// People who paused their notifications: (id, hours until the pause ends, 0 without an end).
+const PAUSED: [(&str, i64); 2] = [("UDEMO13", 3), ("UDEMO14", 0)];
+
+/// `dnd.info` of `user`: the end is on a whole hour, two to three hours from now.
+pub(super) fn pause_of(user: &str) -> slack_api::DndInfo {
+    let hour = crate::saved::now_secs() / 3600;
+    PAUSED
+        .iter()
+        .find(|p| p.0 == user)
+        .map(|&(_, hours)| slack_api::DndInfo {
+            snooze_enabled: true,
+            snooze_end: (hours > 0).then_some((hour + hours) * 3600),
+            ..Default::default()
+        })
+        .unwrap_or_default()
+}
+
 /// Topics and member counts of the main demo's own public channels.
 const TOPICS: [(&str, &str, u32); 4] = [
     ("CDEMOGEN", "Everyone, everything", 64),
@@ -113,7 +130,7 @@ type Profile = (
     &'static str,
     Option<(&'static str, &'static str, i64)>,
 );
-const PROFILES: [Profile; 5] = [
+const PROFILES: [Profile; 6] = [
     // Ends five minutes into the live demo.
     (
         "UDEMO6",
@@ -136,13 +153,22 @@ const PROFILES: [Profile; 5] = [
     ),
     ("UDEMO9", "Engineering Manager", "America/Chicago", None),
     ("UDEMO10", "Product Designer", "Asia/Tokyo", None),
+    (
+        "UDEMO11",
+        "Compiler Engineer",
+        "America/Los_Angeles",
+        Some((":face_with_thermometer:", "Out sick", 2 * 24 * 3600)),
+    ),
 ];
 
 /// (id, peer, seed, minutes before the newest message) of the direct messages with people of
-/// [`PROFILES`]: the oldest, so their sidebar rows come last.
-const DMS: [(&str, &str, u64, i64); 2] = [
+/// [`PROFILES`] and [`PAUSED`]: the oldest, so their sidebar rows come last.
+const DMS: [(&str, &str, u64, i64); 5] = [
     ("DDEMO3", "UDEMO6", 50, 3 * 24 * 60),
     ("DDEMO4", "UDEMO7", 51, 4 * 24 * 60),
+    ("DDEMO5", "UDEMO11", 52, 5 * 24 * 60),
+    ("DDEMO6", "UDEMO13", 53, 6 * 24 * 60),
+    ("DDEMO7", "UDEMO14", 54, 7 * 24 * 60),
 ];
 
 /// Adds the joined channels (with a few read messages each) and the people to the main demo.
@@ -226,13 +252,13 @@ pub(crate) fn extend(data: &mut Data) {
     }
 }
 
-/// The presence of the people of [`DMS`] at the start (the first and the second of them), as
-/// the demo's own users have theirs.
-pub(super) fn dm_peers_presence() -> [(&'static str, slack_api::Presence); 2] {
-    [
-        (DMS[0].1, slack_api::Presence::Active),
-        (DMS[1].1, slack_api::Presence::Away),
-    ]
+/// The presence of the people of [`DMS`] at the start, as the demo's own users have theirs: only
+/// the first is active.
+pub(super) fn dm_peers_presence() -> impl Iterator<Item = (&'static str, slack_api::Presence)> {
+    DMS.iter().enumerate().map(|(i, dm)| match i {
+        0 => (dm.1, slack_api::Presence::Active),
+        _ => (dm.1, slack_api::Presence::Away),
+    })
 }
 
 /// One of the conversations [`extend`] adds.

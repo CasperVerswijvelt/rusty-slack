@@ -67,6 +67,7 @@ pub(super) async fn refresh_channel<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, 
     super::pins::on_open(&ctx, &id);
     super::bookmarks::on_open(&ctx, &id);
     super::details::on_open(&ctx, &id);
+    super::dm_notice::on_open(&ctx);
     if fetch_history(&ctx, id).await {
         sync(ctx, false).await;
     }

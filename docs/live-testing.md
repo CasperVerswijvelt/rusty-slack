@@ -979,6 +979,11 @@ presence. It changes what others see of him. Keep the official client open besid
 5. Pause notifications by hand for longer than a status, then set a status with the pause ticked
    and clear it: the longer pause stays.
 6. Hover another person's status emoji in both clients and compare the words.
+7. Open a DM with someone who paused their notifications by hand, in both clients: does the line
+   above the message box say so here too (does `dnd.info` with a `user` carry their
+   `snooze_enabled` and `snooze_endtime`)? The same for someone outside their schedule's hours.
+8. Keep that DM open while they pause and resume: does the line follow without reopening (does
+   `dnd_updated_user` arrive, and with which fields in `dnd_status`)?
 
 **Probe.** What the web client sends is still unknown: the list is "What a probe must record" in
 docs/reference/slack-web-api.md under "Away, status and pause".

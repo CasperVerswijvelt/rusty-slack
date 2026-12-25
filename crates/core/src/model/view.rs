@@ -289,6 +289,7 @@ impl Model {
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
             .to_string();
+        let dm_notice = self.dm_notice(&names, now, self_tz);
         ViewState {
             audiences,
             files_bar: self.files_bar(),
@@ -434,6 +435,7 @@ impl Model {
             vip: self.vip_view(),
             dnd_menu: self.dnd.menu(now, self_tz, self.display.clock),
             dnd_badge,
+            dm_notice,
         }
     }
 

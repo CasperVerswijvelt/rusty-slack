@@ -333,6 +333,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A name in the pinned list opens the card over the list.
 - The profile card has a "VIP" button, or a "VIP" tag where it cannot change · alt: a star by the name.
 - Presence is followed for yourself and open DMs (500 at most), shown on DM rows, header, search and rail avatar only; away is a ring · alt: on message avatars.
+- The notice above a DM's box shows one line: away, else paused, else a status with an end · alt: all that apply.
+- Away is the palm tree, thermometer or no entry emoji; without a text it says "Vacationing", "Out sick" or "Out of office" · alt: only what the person wrote.
+- Of a pause and a schedule that both hold, the notice names the later end; a read that fails shows no pause.
+- The notice has no "Notify anyway", no close button, and none in threads or group DMs · alt: Slack's button · cost: an undocumented write.
+- A notice is read out once per opening of the DM, also with "Announce new messages" off · alt: follow that switch.
 - Typing lines expire after 6 s; unknown people are "Someone".
 
 ## Notifications
@@ -449,6 +454,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - Never checked live: `chat.command`, edge `users/search` and `users/list`, `users.prefs.setNotifications`, `permissions.info`. A wrong shape shows an error line or empty list.
 - Never checked live: `files.getUploadURLExternal`, `files.share` (file reply also sent to the channel), `chat.deleteAttachment`, `users.profile.set`, `chat.shareMessage`, `pins.list` and `bookmarks.list` items; scheduling calls are refused (#69).
+- Never checked live: `dnd.info` with a `user` and `dnd_updated_user`. Without its snooze fields a pause by hand of someone else shows no notice, only their schedule does.
 - Unprobed or unclear: `users.channelSections.*` writes, `users.prefs.set`, `messages.list`.
 - On a non-Retina display check the 0.5 pt menu separators: 1x snaps drop some.
 

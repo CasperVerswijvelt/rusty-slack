@@ -618,6 +618,9 @@ impl SlackSource for Client {
     fn dnd_info(&self) -> impl Future<Output = Result<DndInfo>> + Send {
         Client::dnd_info(self)
     }
+    fn dnd_info_of(&self, user: &str) -> impl Future<Output = Result<DndInfo>> + Send {
+        Client::dnd_info_of(self, user)
+    }
     fn dnd_set_snooze(&self, minutes: u32) -> impl Future<Output = Result<DndInfo>> + Send {
         Client::dnd_set_snooze(self, minutes)
     }

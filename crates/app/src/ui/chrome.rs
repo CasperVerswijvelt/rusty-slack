@@ -28,10 +28,13 @@ pub const TOOLTIP_GAP: f32 = 6.0;
 /// (`docs/reference/chrome.md`, "Composer over the list").
 pub const COMPOSER_MARGIN: f32 = GUTTER;
 /// How far the message list runs under the top of the composer block (above the box, the
-/// scheduled note and the box itself). Nothing is drawn there under the box: the list is clipped
-/// at the box's top edge (`composer::under_box`). The overlap is slack while the composer
+/// notes and the box itself). Nothing is drawn there: the list is clipped at the block's top edge
+/// (`composer::under_box`), so no row shows behind a note. The overlap is slack while the composer
 /// animates. Less than the shortest box (input row plus bottom row).
 pub const COMPOSER_OVERLAP: f32 = 40.0;
+/// The notice above the box of a DM: its emoji or icon, and the gap to the words.
+pub const DM_NOTICE_GLYPH: f32 = 14.0;
+pub const DM_NOTICE_GAP: f32 = 6.0;
 
 /// The format strip's opacity while the composer is not focused (official: the icons draw
 /// (83, 87, 90) against (190, 194, 197) focused, on a (33, 37, 40) box: about a third).

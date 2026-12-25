@@ -55,10 +55,11 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // Moves with the banner above it: same start, curve and duration.
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
-    // The toast sits above the box, or above the bar in its place.
-    let boxed = match s.composer_bar(Pane::Channel) {
-        Some(bar) => super::join_bar::card_key(bar),
-        None => "composer",
+    // The toast sits above the box and its notice, or above the bar in its place.
+    let boxed = match (s.composer_bar(Pane::Channel), &v.dm_notice) {
+        (Some(bar), _) => super::join_bar::card_key(bar).into(),
+        (None, Some(notice)) => super::dm_notice::key(notice),
+        (None, None) => "composer".to_string(),
     };
     let anchor = (composer.is_some() && !files).then_some(boxed);
     let c = super::pending_files::drop_target(s, t, Pane::Channel, c);
@@ -83,7 +84,8 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .min_h(0.0)
         .child(covered(conversation.children(composer), files))
         .children(tab);
-    c.child(area).child(super::toast::slot(s, t, anchor))
+    c.child(area)
+        .child(super::toast::slot(s, t, anchor.as_deref()))
 }
 
 fn body(s: &State, v: &ViewState, t: &Theme) -> El {
@@ -96,7 +98,7 @@ fn body(s: &State, v: &ViewState, t: &Theme) -> El {
         .min_h(0.0)
         .child(slot)
         .children(unread_bar::bar(s, t));
-    composer::under_box(slot, composer::note_height(v.scheduled_in_channel))
+    composer::under_box(slot, 0.0)
 }
 
 fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {

@@ -245,7 +245,7 @@ fn build(
     framed(s, pane, new, "box", around(s, t, pane, new, boxed))
 }
 
-/// `boxed` in its place: the margins, the scheduled note above and the typing line under it.
+/// `boxed` in its place: the margins, the notes above and the typing line under it.
 fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
     let v = s.view_state();
     let pre = pane.prefix();
@@ -265,6 +265,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
                 if new { 0 } else { v.scheduled_in_channel },
                 t,
             ))
+            .children((!new).then(|| super::dm_notice::slot(s, t)))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
         Pane::Thread => col()
@@ -303,10 +304,10 @@ fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
     .mt(-under)
 }
 
-/// Ends the message list's clip at the composer box's top edge, `above` points into the composer
-/// block, not at the list's own bottom under the box. Nothing moves: the list keeps its size. A
-/// picture flying to the viewer and back takes this clip (Rune blends it over the flight), so the
-/// part under the box comes in with the flight instead of jumping over the box.
+/// Ends the message list's clip where the composer block starts drawing, `above` points into it
+/// (0 with the notes on top), not at the list's own bottom under the box. Nothing moves: the list
+/// keeps its size. A picture flying to the viewer and back takes this clip (Rune blends it over the
+/// flight), so the part under the box comes in with the flight instead of jumping over the box.
 pub(super) fn under_box(list: El, above: f32) -> El {
     let cut = hidden_under_box(above);
     col()
@@ -320,19 +321,9 @@ pub(super) fn under_box(list: El, above: f32) -> El {
         .child(list.mb(-cut))
 }
 
-/// How much of the end of a list the composer block hides, its box starting `above` points into
-/// the block.
+/// How much of the end of a list the composer block hides, drawing from `above` points into it.
 pub(super) fn hidden_under_box(above: f32) -> f32 {
     (COMPOSER_OVERLAP - above).max(0.0)
-}
-
-/// The height of the scheduled note above the box.
-pub(super) fn note_height(count: usize) -> f32 {
-    if count > 0 && slack_core::SCHEDULING_AVAILABLE {
-        COMPOSER_NOTE_H
-    } else {
-        0.0
-    }
 }
 
 /// The field of composer `id`.
@@ -375,7 +366,7 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
 /// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
 /// `Motion::MEDIUM`. "See all" opens the Scheduled view.
 fn scheduled_note(count: usize, t: &Theme) -> El {
-    let note = (note_height(count) > 0.0).then(|| {
+    let note = (count > 0 && slack_core::SCHEDULING_AVAILABLE).then(|| {
         let plural = if count == 1 { "message" } else { "messages" };
         row()
             .key("scheduled-note")

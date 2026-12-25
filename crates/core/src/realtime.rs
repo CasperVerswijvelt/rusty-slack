@@ -125,6 +125,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             presence::subscribe(ctx);
             crate::sync::read_presence(ctx);
             tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
+            crate::sync::dm_notice_on_connect(ctx);
             crate::sync::reread_on_connect(ctx);
             ctx.model.lock().unwrap().details.stale_members();
             // Images that failed while the link was down are asked for again now.
@@ -435,6 +436,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             m.dnd_events += 1;
             Ok(m.dnd != before)
         }
+        Event::DndUpdatedUser { user, info } => Ok(crate::sync::on_dnd_of(ctx, &user, info)),
         Event::ChannelRenamed { channel, name } => crate::sync::on_renamed(ctx, &channel, &name),
         Event::ChannelArchived { channel, archived } => {
             crate::sync::on_archived(ctx, &channel, archived);

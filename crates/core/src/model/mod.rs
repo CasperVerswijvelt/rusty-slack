@@ -289,6 +289,8 @@ pub(crate) struct Model {
     pub dnd_events: u64,
     /// Do Not Disturb: the snooze and the schedule (T10b).
     pub dnd: crate::notify_prefs::DndState,
+    /// The pause of the open DM's other person.
+    pub dm_pause: crate::dm_notice::DmPause,
     pub vip: crate::vip::Vips,
     pub emoji_add: crate::emoji_add::EmojiAdd,
     /// The DND badge as last published, so the minute tick publishes when it turns.
