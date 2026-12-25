@@ -380,6 +380,8 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         last_message: String::new(),
         aliases: Vec::new(),
         home: home(c, names),
+        vip: false,
+        vip_can_change: false,
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {

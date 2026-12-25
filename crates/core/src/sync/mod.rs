@@ -61,6 +61,8 @@ mod uploads;
 mod user_store;
 mod users;
 mod views;
+mod vip;
+pub(crate) use vip::name_people as name_vips;
 mod writes;
 
 use crate::custom_emoji::CustomEmoji;
@@ -415,6 +417,8 @@ pub struct ViewState {
     pub bell: Option<crate::ChannelBell>,
     /// Preferences > Notifications.
     pub notify_pane: crate::NotifyPane,
+    /// Preferences > VIP.
+    pub vip: crate::VipView,
     /// The profile menu's Pause notifications rows, and Resume while snoozed.
     pub dnd_menu: crate::DndMenu,
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on

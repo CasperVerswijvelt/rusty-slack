@@ -47,13 +47,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.publish();
         }
         Command::PeopleSearch { query } => {
-            people(ctx, &query, |m, found| m.channels.people = found)
+            people(ctx, &query, false, |m, found| m.channels.people = found)
         }
         Command::AddPeopleSearch {
             conversation,
             query,
             picked,
-        } => people(ctx, &query, move |m, found| {
+        } => people(ctx, &query, false, move |m, found| {
             let members = m
                 .details
                 .facts
@@ -439,9 +439,10 @@ pub(crate) fn load_known<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// The people matching `query` among the cached and loaded users (D13).
-fn people<S: SlackSource + 'static>(
+pub(super) fn people<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     query: &str,
+    without_vips: bool,
     keep: impl FnOnce(&mut crate::model::Model, Vec<UserRecord>),
 ) {
     if !query.trim().is_empty() {
@@ -454,6 +455,9 @@ fn people<S: SlackSource + 'static>(
             known.iter().map(|u| (u.id.as_str(), u)).collect();
         // Loaded users are the newest.
         all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
+        if without_vips {
+            all.retain(|id, _| !m.vip.has(id));
+        }
         let found = match_people(
             all.into_values(),
             query,

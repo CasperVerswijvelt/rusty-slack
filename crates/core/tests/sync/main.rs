@@ -18,4 +18,5 @@ mod links;
 mod search;
 mod start;
 mod thread_open;
+mod vip;
 mod writes;

@@ -360,6 +360,8 @@ mod tests {
             last_message: String::new(),
             aliases: Vec::new(),
             home: crate::SectionKind::Channels,
+            vip: false,
+            vip_can_change: false,
         }
     }
 

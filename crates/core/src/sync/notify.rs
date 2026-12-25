@@ -154,10 +154,15 @@ pub(super) fn write<S: SlackSource + 'static>(
 /// Takes the notification prefs of a `users.prefs.get` asked for at `since`
 /// ([`LocalChanges::now`](crate::model::LocalChanges::now)). Returns whether anything shown
 /// changed.
-pub(super) fn take<S>(ctx: &Ctx<S>, prefs: &Map<String, Value>, since: u64) -> bool {
+pub(super) fn take<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    prefs: &Map<String, Value>,
+    since: u64,
+) -> bool {
     let changed = ctx.model.lock().unwrap().take_prefs(prefs, since);
     if changed {
         let _ = pref_writes::store_shown(ctx);
+        super::vip::name_people(ctx);
     }
     changed
 }

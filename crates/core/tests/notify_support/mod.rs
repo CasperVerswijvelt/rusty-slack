@@ -56,6 +56,8 @@ pub struct Shared {
     pub release_boot: Notify,
     pub hold_prefs: AtomicBool,
     pub release_prefs: Notify,
+    /// The source is the demo, which may write VIPs.
+    pub demo: bool,
 }
 
 pub fn prefs(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -174,6 +176,9 @@ impl AppSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
+    fn demo_dialogs(&self) -> bool {
+        self.s.demo
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: ME.into(),

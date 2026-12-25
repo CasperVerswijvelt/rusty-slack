@@ -11,7 +11,7 @@ use super::{
     details, dialogs, dnd, files, gifs, groups, interact, later, link_open, notify, options,
     outgoing, people, pins, profile, profile_full, read_marks, recording, scheduled,
     section_layout, section_writes, sections, share, side_choices, sidebar_filter, slash, status,
-    unfurl, uploads, views,
+    unfurl, uploads, views, vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -345,6 +345,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::SetSectionShow { .. }
             | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
             Command::SetSideChoice(choice) => side_choices::set(&ctx, choice),
+            Command::SetVip { .. } | Command::SetVipAlwaysNotify(_) | Command::VipSearch { .. } => {
+                vip::handle(&ctx, cmd)
+            }
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

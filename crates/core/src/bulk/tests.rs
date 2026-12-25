@@ -24,6 +24,8 @@ fn row(id: &str, name: &str, starred: bool) -> ChannelRow {
         last_message: String::new(),
         aliases: Vec::new(),
         home: SectionKind::Channels,
+        vip: false,
+        vip_can_change: false,
     }
 }
 

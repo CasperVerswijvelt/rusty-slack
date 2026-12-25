@@ -533,7 +533,11 @@ fn merge_user(known: slack_store::UserRecord, event: slack_api::User) -> slack_s
 /// `channel_sort` sets the sort (P2). A mute pref's list replaces that pref's muted set, the
 /// other pref's stays (#14). A notification pref replaces what it holds (D9). A change of ours
 /// on its way stays over it.
-fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
+fn on_pref<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    name: &str,
+    value: &serde_json::Value,
+) -> Result<bool, SyncError> {
     let one = serde_json::Map::from_iter([(name.to_owned(), value.clone())]);
     let changed = {
         let mut m = ctx.model.lock().unwrap();
@@ -542,6 +546,7 @@ fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<boo
     };
     if changed {
         crate::sync::store_shown(ctx)?;
+        crate::sync::name_vips(ctx);
     }
     Ok(changed)
 }

@@ -16,6 +16,7 @@ use super::Model;
 use crate::notify_prefs::{DndSchedule, Level, NotifyPrefs, snooze_of};
 use crate::sync::SORT_PREF;
 use crate::view_sidebar::Sort;
+use crate::vip::{VIP_PREF, parse, put};
 use serde_json::{Map, Value};
 use slack_api::{DndInfo, UserBoot};
 use slack_store::ConversationRecord;
@@ -47,6 +48,8 @@ pub(crate) enum Change {
     /// The end of the pause; `None` resumes.
     Snooze(Option<i64>),
     Sort(Sort),
+    /// A VIP added (true) or removed.
+    Vip(String, bool),
 }
 
 /// The values the changes are about.
@@ -59,6 +62,7 @@ pub(crate) struct Held {
     /// Its end, and whether it has none.
     snooze: (Option<i64>, bool),
     sort: Sort,
+    pub vip: Vec<String>,
 }
 
 impl Held {
@@ -78,6 +82,12 @@ impl Held {
             && let Some(sort) = value.as_str()
         {
             self.sort = Sort::from_pref(sort);
+            read = true;
+        }
+        if name == VIP_PREF
+            && let Some(csv) = value.as_str()
+        {
+            self.vip = parse(csv);
             read = true;
         }
         read
@@ -112,6 +122,7 @@ impl Held {
             }
             Change::Snooze(until) if over(SNOOZE) => self.snooze = (*until, false),
             Change::Sort(sort) if over(SORT_PREF) => self.sort = *sort,
+            Change::Vip(user, vip) if over(VIP_PREF) => put(&mut self.vip, user, *vip),
             _ => {}
         }
     }
@@ -215,8 +226,9 @@ impl LocalChanges {
 
 impl Model {
     /// Shows what the cache has, until Slack is read.
-    pub(crate) fn start_changes(&mut self, muted: Vec<String>, sort: Sort) {
+    pub(crate) fn start_changes(&mut self, muted: Vec<String>, sort: Sort, vips: &str) {
         let slack = &mut self.changes.slack;
+        slack.vip = parse(vips);
         slack.muted = BTreeMap::from([(CACHED_MUTES.into(), muted.into_iter().collect())]);
         slack.sort = sort;
         self.show_held();
@@ -278,12 +290,14 @@ impl Model {
             || held.muted != self.muted
             || held.schedule != self.dnd.schedule
             || held.snooze != snooze
-            || held.sort != self.layout.sort;
+            || held.sort != self.layout.sort
+            || held.vip != self.vip.users;
         self.notify = held.notify;
         self.muted = held.muted;
         self.dnd.schedule = held.schedule;
         (self.dnd.snooze_until, self.dnd.snooze_indefinite) = held.snooze;
         self.layout.sort = held.sort;
+        self.vip.users = held.vip;
         changed
     }
 

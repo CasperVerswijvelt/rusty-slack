@@ -5,6 +5,7 @@ use super::SORT_PREF;
 use super::serve::Ctx;
 use crate::model::Change;
 use crate::source::SlackSource;
+use crate::vip::VIP_PREF;
 use std::sync::Arc;
 
 /// Sends the change shown as `id` with `call`, once the writes before it are answered. Every
@@ -47,11 +48,12 @@ pub(super) fn write<S: SlackSource + 'static>(
     }
 }
 
-/// Keeps the shown mutes and sort for the next start. A cache that cannot be written only
+/// Keeps the shown mutes, sort and VIPs for the next start. A cache that cannot be written only
 /// loses them until the next sync.
 pub(crate) fn store_shown<S>(ctx: &Ctx<S>) -> slack_store::Result<()> {
     let m = ctx.model.lock().unwrap();
     let store = ctx.store.lock().unwrap();
     store.replace_muted(&m.muted_ids())?;
-    store.set_pref(SORT_PREF, m.layout.sort.pref())
+    store.set_pref(SORT_PREF, m.layout.sort.pref())?;
+    store.set_pref(VIP_PREF, &m.vip.users.join(","))
 }

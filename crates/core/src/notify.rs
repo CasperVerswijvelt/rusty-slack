@@ -64,6 +64,8 @@ pub(crate) struct NotifyCtx<'a> {
     pub now: i64,
     /// Do Not Disturb holds notifications.
     pub dnd: bool,
+    /// The author is a VIP who comes through it.
+    pub vip: bool,
     /// Whether you follow the message's thread; `None`: not known, or no reply.
     pub followed: Option<bool>,
 }
@@ -92,9 +94,10 @@ fn mentions_you(text: &str, everyone: bool, ctx: &NotifyCtx) -> bool {
 /// (https://slack.com/help/articles/202009646). With `threads_everything` off, following is
 /// no reason. An explicit unfollow also silences replies in direct and group messages, except a
 /// direct mention. Never your own, never the open conversation while the window has
-/// focus, never a muted or temporarily muted conversation, never during Do Not Disturb.
+/// focus, never a muted or temporarily muted conversation. Do Not Disturb holds all but a
+/// VIP's direct or group message or mention of you, and at the global Nothing those too.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
-    if ctx.muted || ctx.dnd || msg.user.as_deref() == Some(ctx.me) {
+    if ctx.muted || msg.user.as_deref() == Some(ctx.me) {
         return None;
     }
     if ctx.prefs.temp_muted(&msg.channel, ctx.now) {
@@ -136,6 +139,13 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         Level::Mentions => kind == ConversationKind::Im || follows || named(),
     };
     if !wanted {
+        return None;
+    }
+    // A VIP lifts the pause only, and only for what is addressed to you.
+    let breaks_through = ctx.vip
+        && ctx.prefs.global != Level::Nothing
+        && (kind != ConversationKind::Channel || mentions_you(&msg.text, !reply || follows, ctx));
+    if ctx.dnd && !breaks_through {
         return None;
     }
     let author = msg
@@ -272,6 +282,18 @@ mod tests {
         open: Option<&str>,
         prefs: &NotifyPrefs,
     ) -> Option<Notification> {
+        run_held(conv, msg, focused, open, prefs, (false, false))
+    }
+
+    /// As [`run_with`] with Do Not Disturb and whether the author is a VIP to break it.
+    fn run_held(
+        conv: &ConversationRecord,
+        msg: &MessageRecord,
+        focused: bool,
+        open: Option<&str>,
+        prefs: &NotifyPrefs,
+        (dnd, vip): (bool, bool),
+    ) -> Option<Notification> {
         let mut users = Users::default();
         users.insert("U1".into(), user("U1", "Ann"));
         users.insert("U2".into(), user("U2", "Bob"));
@@ -291,7 +313,8 @@ mod tests {
                 prefs,
                 groups: &[],
                 now: 0,
-                dnd: false,
+                dnd,
+                vip,
                 followed: None,
             },
         )
@@ -346,6 +369,7 @@ mod tests {
                     groups: &[],
                     now: 0,
                     dnd: false,
+                    vip: false,
                     followed: None,
                 },
             )
@@ -414,6 +438,34 @@ mod tests {
         assert!(run(&dm, &m, true, Some("D1")).is_none());
         assert!(run(&dm, &m, false, Some("D1")).is_some());
         assert!(run(&dm, &m, true, Some("C1")).is_some());
+    }
+
+    #[test]
+    fn a_vip_lifts_only_the_pause() {
+        let dm = conv("D1", "", ConversationKind::Im);
+        let mut group = conv("G1", "x", ConversationKind::Mpim);
+        group.mpim_members = vec!["U1".into(), "U2".into()];
+        let c = conv("C1", "general", ConversationKind::Channel);
+        let mut prefs = NotifyPrefs::default();
+        prefs.set_keywords(vec!["release".into()]);
+        let held = |conv: &ConversationRecord, text: &str, vip, prefs: &NotifyPrefs| {
+            let m = msg(&conv.id, "U1", text);
+            run_held(conv, &m, false, None, prefs, (true, vip)).is_some()
+        };
+        for (conv, text) in [(&dm, "hi"), (&group, "hi"), (&c, "<@U0>"), (&c, "<!here>")] {
+            assert!(held(conv, text, true, &prefs), "{text}");
+            assert!(!held(conv, text, false, &prefs), "{text}");
+        }
+        // A keyword or the Everything level alone does not break through.
+        assert!(!held(&c, "the release", true, &prefs));
+        let mut all = NotifyPrefs::default();
+        all.global = Level::Everything;
+        assert!(!held(&c, "plain", true, &all));
+        assert!(held(&c, "<@U0>", true, &all));
+        let mut silent = NotifyPrefs::default();
+        silent.global = Level::Nothing;
+        assert!(!held(&dm, "hi", true, &silent));
+        assert!(!held(&group, "hi", true, &silent));
     }
 
     #[test]

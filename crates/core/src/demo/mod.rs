@@ -128,6 +128,8 @@ pub(crate) struct Profile {
     /// Muted conversations, as userBoot lists them. Kept outside the generated data, so the
     /// pinned main demo stays as it is.
     pub muted: &'static [&'static str],
+    /// The `vip_users` pref at start.
+    pub vips: &'static [&'static str],
     /// Pinned messages, for `has:pin`: (conversation, top-level messages back from its newest,
     /// 1 being the newest). Kept outside the generated data, so the pinned main demo stays as
     /// it is.
@@ -154,6 +156,7 @@ pub(crate) const MAIN: Profile = Profile {
     draft: Some(DRAFT),
     // Unread with mentions: the row is not bold and keeps its badge.
     muted: &["CDEMORND"],
+    vips: &["UDEMO1", "UDEMO4"],
     pins: &[(GENERAL, 3), ("CDEMOENG", 1)],
 };
 

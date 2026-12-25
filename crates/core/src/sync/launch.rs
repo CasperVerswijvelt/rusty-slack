@@ -18,6 +18,7 @@ use crate::model::Model;
 use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
+use crate::vip::VIP_PREF;
 use chrono_tz::Tz;
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{Store, UserRecord};
@@ -402,6 +403,9 @@ impl Core {
         };
         let store = Store::open_in_memory().expect("in-memory SQLite");
         demo::fill(&store, &data).expect("demo cache");
+        store
+            .set_pref(VIP_PREF, &profile.vips.join(","))
+            .expect("demo cache");
         // In memory like the rest: the demo writes no file.
         if let Some((key, text)) = profile.draft {
             store.save_draft(key, text, 0).expect("demo cache");
@@ -415,6 +419,8 @@ impl Core {
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
         model.set_prefs(prefs);
+        // The first view is built before the context.
+        model.vip.writable = crate::vip::vip_writable(true);
         model.status = Status::Ready;
         let msgs = store
             .latest_messages(profile.open, usize::MAX)
@@ -647,7 +653,12 @@ fn load_cache(store: &Store) -> Model {
     crate::media::restore_downloads(&mut m, store);
     let sort = store.pref(SORT_PREF).unwrap_or_default();
     let sort = sort.map_or(Sort::default(), |s| Sort::from_pref(&s));
-    m.start_changes(store.muted().unwrap_or_default(), sort);
+    let vips = store.pref(VIP_PREF).ok().flatten().unwrap_or_default();
+    m.start_changes(store.muted().unwrap_or_default(), sort, &vips);
+    for u in store.users(&m.vip.users).unwrap_or_default() {
+        m.users.insert(u.id.clone(), u);
+    }
+    super::vip::load(store, &mut m);
     let sections = store.sections().unwrap_or_default();
     m.layout.sections = (!sections.is_empty()).then_some(sections);
     m.closed = ClosedDms::load(store);

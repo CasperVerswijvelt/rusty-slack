@@ -222,6 +222,7 @@ fn notification(
         groups: &m.groups,
         now,
         dnd: crate::notify_prefs::dnd_active(m, now, tz),
+        vip: m.vip.breaks_through(rec.user.as_deref()),
         followed,
     };
     let note = should_notify(rec, &ctx)?;

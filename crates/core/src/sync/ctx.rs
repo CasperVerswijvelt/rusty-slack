@@ -174,6 +174,7 @@ impl<S> Ctx<S> {
         shared.unsaved.set_path(store.path());
         model.uses.on = source.app_actions();
         model.full_profile.fields_editable = source.fields_editable();
+        model.vip.writable = crate::vip::vip_writable(source.demo_dialogs());
         let ctx = Arc::new(Ctx {
             source: Arc::new(source),
             store: Mutex::new(store),

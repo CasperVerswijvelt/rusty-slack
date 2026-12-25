@@ -207,7 +207,9 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         .get(&me_id)
         .is_none_or(|u| !has_picture(u))
         .then_some(me_id);
-    let mut missing = ctx.known_users(peers)?;
+    let mut wanted: std::collections::BTreeSet<String> = peers;
+    wanted.extend(ctx.model.lock().unwrap().vip.users.iter().cloned());
+    let mut missing = ctx.known_users(wanted)?;
     missing.extend(me_id);
     // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.
     ctx.publish();

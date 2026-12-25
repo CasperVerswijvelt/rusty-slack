@@ -95,6 +95,8 @@ mod user_refresh;
 mod view;
 mod view_rows;
 mod view_sidebar;
+mod vip;
+pub use vip::{VIP_MAX, VIP_WRITES_AVAILABLE, VipRow, VipView, vip_writable};
 mod viewer;
 mod views;
 mod window;

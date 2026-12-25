@@ -340,3 +340,23 @@ fn demo_scheduled_seed_can_be_edited() {
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
     assert_eq!(v.toast.as_ref().unwrap().text, "Scheduled message updated");
 }
+
+#[test]
+fn the_demo_has_vips_it_can_change() {
+    let (core, published) = demo_core(DemoWorkspace::Main);
+    let vips = |v: &ViewState| -> Vec<String> { v.vip.rows.iter().map(|r| r.id.clone()).collect() };
+    let v = core.view();
+    assert!(v.vip.writable);
+    assert_eq!(vips(&v), ["UDEMO1", "UDEMO4"]);
+    let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+    assert!(rows.any(|r| r.id == "DDEMO1" && r.vip));
+    core.send(Command::SetVip {
+        user: "UDEMO4".into(),
+        vip: false,
+    });
+    while vips(&core.view()) != ["UDEMO1"] {
+        published
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the list changes");
+    }
+}

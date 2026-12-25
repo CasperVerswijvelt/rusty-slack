@@ -296,6 +296,18 @@ pub enum Command {
     SetHideMuted {
         hide: bool,
     },
+    /// Makes `user` a VIP or not: shown at once, written to Slack, put back with a toast when
+    /// refused. Ignored while the list is not writable ([`crate::vip_writable`]).
+    SetVip {
+        user: String,
+        vip: bool,
+    },
+    /// "Always allow notifications from VIPs"; kept on this computer.
+    SetVipAlwaysNotify(bool),
+    /// The people the VIP add field offers for `query`, in [`crate::VipView::matches`].
+    VipSearch {
+        query: String,
+    },
     /// Changes a filter of the DMs or Activity list; kept on this computer.
     SetSideChoice(crate::SideChoice),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to

@@ -32,6 +32,9 @@ pub struct ProfileView {
     pub deactivated: bool,
     /// The direct message with this user, when the sidebar has one.
     pub dm_channel: Option<String>,
+    pub vip: bool,
+    /// Offer to add or remove them as a VIP: the list is writable and this is not you.
+    pub vip_can_change: bool,
 }
 
 /// The view of `id` at `now` (unix seconds) for a reader in `reader`. `u` is `None` for a user
@@ -57,6 +60,8 @@ pub(crate) fn build(
         is_self: false,
         deactivated: false,
         dm_channel: None,
+        vip: false,
+        vip_can_change: false,
     };
     let Some(u) = u else {
         return view;

@@ -36,6 +36,8 @@ fn group_dm_tile_label() {
         last_message: String::new(),
         aliases: Vec::new(),
         home: crate::SectionKind::Channels,
+        vip: false,
+        vip_can_change: false,
     };
     assert_eq!(r.tile_label(), "3");
     r.kind = ChannelKind::Im;
@@ -65,6 +67,8 @@ fn can_leave_channels_but_not_general_or_dms() {
         last_message: String::new(),
         aliases: Vec::new(),
         home: crate::SectionKind::Channels,
+        vip: false,
+        vip_can_change: false,
     };
     assert!(r.can_leave());
     r.kind = ChannelKind::PrivateChannel;
