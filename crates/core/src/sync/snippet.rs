@@ -73,7 +73,7 @@ fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, draft: Snippet
     };
     let refused = if !m.status.signed_in() {
         Some(SIGNED_OUT)
-    } else if !known || m.join_bar(&channel).is_some() {
+    } else if !known || m.composer_bar(&channel).is_some() {
         Some(NO_CONVERSATION)
     } else {
         snippet_problem(&draft.text).map(SnippetProblem::text)
