@@ -102,6 +102,29 @@ fn closing_the_thread_stops_and_keeps() {
     kept(&rt, &dir, "the thread closed");
 }
 
+/// Suggestions left open in a reply box go with its thread: Esc still stops the channel's
+/// recording.
+#[test]
+fn suggestions_of_a_closed_thread_do_not_take_esc() {
+    let (mut rt, dir) = fake(FakeMicrophone::default());
+    open_thread(&mut rt);
+    settle(&mut rt);
+    rt.click("thread-composer-input");
+    type_text(&mut rt, "@");
+    wait(&mut rt, "the suggestions", |s| {
+        s.autocomplete_list().is_some()
+    });
+    record(&mut rt, MIC);
+    cmd(&mut rt, '.', Mods::CMD);
+    wait(&mut rt, "the thread closed", |s| {
+        s.view_state().thread.is_none()
+    });
+    assert!(goes_on(&rt, &dir, STOP));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    kept(&rt, &dir, "Esc");
+}
+
 #[test]
 fn a_thread_that_covers_the_channel_stops_the_channels_only() {
     let (mut rt, dir) = fake(FakeMicrophone::default());
@@ -525,7 +548,7 @@ fn every_layer_over_the_window_is_judged() {
         "schedule_modal::view",
         "forward::view",
         "snippet_modal::view",
-        "profile::full_view",
+        "profile::edit_dialog",
         "details::view",
         "group::view",
         "add_people::view",

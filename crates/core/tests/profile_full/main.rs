@@ -628,3 +628,28 @@ async fn a_read_older_than_a_save_does_not_undo_it() {
     assert_eq!(cached_title(&r).await.as_deref(), Some("Captain"));
     assert_eq!(r.gets(), 3);
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_profile_and_the_thread_take_each_others_place() {
+    let r = start().await;
+    r.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.selected.is_some()).await;
+    let thread = Command::OpenThread {
+        channel: "C1".into(),
+        ts: T1.into(),
+    };
+    r.send(thread.clone());
+    r.until(|v| v.thread.is_some()).await;
+    r.loaded("U2").await;
+    assert!(r.core.view().thread.is_none());
+    r.send(thread.clone());
+    let v = r.until(|v| v.thread.is_some()).await;
+    assert!(v.full_profile.is_none());
+    // Asked right after a thread that is still opening: the profile keeps the pane.
+    r.send(Command::CloseThread);
+    r.send(thread);
+    r.open("U2");
+    r.settle().await;
+    let v = r.core.view();
+    assert!(v.thread.is_none() && v.full_profile.is_some());
+}

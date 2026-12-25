@@ -67,6 +67,34 @@ fn up_down_and_enter_work_from_the_field() {
     assert_eq!(opened_profiles(&rt, &people[1].person.user), 1);
 }
 
+/// The find field keeps the focus beside the profile it opened: Esc clears its text first, and
+/// on an empty field closes the profile.
+#[test]
+fn escape_from_the_find_field_closes_the_profile() {
+    let mut rt = open();
+    let name = view(&rt).people[2].person.name.clone();
+    type_text(&mut rt, &name);
+    wait(&mut rt, "the match", |s| {
+        shown(s).is_some_and(|p| p.query == name && p.people[0].person.name == name)
+    });
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the profile", |s| {
+        s.view_state().full_profile.is_some()
+    });
+    assert_eq!(focused_key(&rt).as_deref(), Some(FIND));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "everyone again", |s| {
+        shown(s).is_some_and(|p| p.query.is_empty())
+    });
+    assert!(rt.state.view_state().full_profile.is_some());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "the profile to close", |s| {
+        s.view_state().full_profile.is_none()
+    });
+    assert!(shown(&rt.state).is_some());
+}
+
 #[test]
 fn typing_finds_and_escape_clears() {
     let mut rt = open();

@@ -274,8 +274,7 @@ pub(super) fn end_all<S>(ctx: &Ctx<S>) {
 pub(super) fn refuse_signed_out(shared: &Shared, cmd: Command) {
     if let Command::SendRecording { id, key, doc, .. } = cmd {
         shared.report(id, &key, Err(SIGNED_OUT.into()), Some(doc));
-        let view = super::ViewState::clone(&shared.view.lock().unwrap());
-        shared.publish(view);
+        shared.republish(|_| {});
     }
 }
 

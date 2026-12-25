@@ -1,6 +1,7 @@
 //! Commands to `Core` and the UI state around them: composers, drafts, settings, threads.
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
+use super::side_pane::right_pane_open;
 use super::*;
 use slack_core::{Sending, ThemeChoice};
 
@@ -246,16 +247,21 @@ impl State {
         self.view.thread.as_ref().or(self.thread_closing.as_ref())
     }
 
-    /// The open thread does not fit beside the channel at its minimum width: it takes the whole
-    /// message area (the sidebar stays) until it closes. Same sums as the split's own, so the
-    /// split never hides a thread this does not show.
+    /// [`State::pane_full`] with a thread in the pane.
     pub(super) fn thread_full(&self) -> bool {
+        self.view.thread.is_some() && self.pane_full()
+    }
+
+    /// The right pane (a thread or a profile) does not fit beside the channel at its minimum
+    /// width: it takes the whole message area (the sidebar stays) until it closes. Same sums as
+    /// the split's own, so the split never hides a pane this does not show.
+    pub(super) fn pane_full(&self) -> bool {
         let sidebar = if self.sidebar.is_open() {
             self.sidebar.width()
         } else {
             0.0
         };
-        self.view.thread.is_some()
+        right_pane_open(&self.view)
             && !self.thread_dismissed
             && self.card_w > 0.0
             // Dragged past what fits, it stays beside until the release: its grip would go with
@@ -268,15 +274,15 @@ impl State {
     /// thread or "Files and links" tab hides it. What is not seen is not read, and the keys of the conversation (Esc,
     /// Cmd+J) leave it alone.
     pub(super) fn conversation_visible(&self) -> bool {
-        !self.view_shown() && !self.thread_full() && !self.files_tab()
+        !self.view_shown() && !self.pane_full() && !self.files_tab()
     }
 
-    /// A pane (New message, a view, the search results) opens: a thread that covers the message
-    /// area closes, so the pane shows. Beside the pane the thread has no room, as before.
+    /// A pane (New message, a view, the search results) opens: a thread or profile that covers
+    /// the message area closes, so the pane shows.
     pub(super) fn uncover_thread(&mut self) {
-        if self.thread_full() {
+        if self.pane_full() {
             self.thread_dismissed = true;
-            self.command(Command::CloseThread);
+            self.close_right_pane();
         }
     }
 
@@ -312,7 +318,7 @@ impl State {
     /// what is really visible. True when either changed.
     pub(super) fn layout_swapped(&mut self) -> bool {
         let fitted = self.fit_panes();
-        let full = self.thread_full();
+        let full = self.pane_full();
         if full == self.layout_full {
             return fitted;
         }
@@ -413,7 +419,7 @@ impl State {
             self.shortcut_list.is_some(),
             self.snippet.is_open(),
             self.view.group.is_some(),
-            self.view.full_profile.is_some(),
+            self.profile_edit_shown().is_some(),
             self.bulk.is_some(),
             self.details_confirm.is_some(),
         ];

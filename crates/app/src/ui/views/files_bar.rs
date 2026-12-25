@@ -68,6 +68,12 @@ impl State {
             && self.view.search.is_none()
     }
 
+    /// The Files search field has the keys and text for Esc to clear.
+    pub(in crate::ui) fn files_text_to_clear(&self) -> bool {
+        let field = &self.files_ui.field;
+        field.focused && !field.text.is_empty() && self.view_kind() == Some(ViewKind::Files)
+    }
+
     /// Sends the chosen filters; the list starts at its top again.
     fn files_send(&mut self, now: bool, tx: &mut Tx) {
         tx.scroll_to_y("view-list", 0.0);

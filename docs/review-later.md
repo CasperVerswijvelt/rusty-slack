@@ -616,6 +616,9 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - Files · D7 Filters are one type and one person, not saved; with search text the type is matched locally, up to 5 pages a step · alt: more filters · cost: more pickers, thin pages.
 - Files · D8 50 per page, the next when the last 10 rows come near; a reload keeps the rows · alt: a "Load more" button · cost: one control.
 - Files · D9 Empty states: "No files yet", "No files or links in this conversation yet", "No files match" with "Clear filters" · alt: one line for all · cost: copy only.
+- D10 to D12, text files · Up to 1 MB show and open as text, HTML as its source; a message shows 5 lines cut at 400 characters, "Show more" up to 100; the large view is monospace, splits lines over 2000 characters, no zoom or syntax colours · alt: a higher limit, HTML rendered, Slack's own heights (not public), colours · cost: constants; a web view; a large crate.
+- D13, PDF · macOS only, files up to 50 MB; each new page is fitted again; a file that did not arrive offers Retry, every other failure says "Can't show this PDF"; one child process draws for each open PDF, ended after 15 s without an answer or over 1 GB and not started again until reopened; without the system's sandbox nothing is drawn · alt: Windows and Linux too, a kept zoom, other limits, draw without the sandbox · cost: a PDF library to ship; a few lines; constants.
+- D14 to D17, snippets · The dialog keeps its text per message box in memory only; Tab in the content types a tab, Shift+Tab leaves the field; an unknown type is sent once more without it; after no answer nothing is resent by itself and Create looks for the message first; none in the New message pane · alt: keep it over a restart, Tab moves on, an error, retry by itself, open the conversation and post · cost: a store table; a few lines; risks a double post; the pane's send flow for files.
 
 ## Issue batch 4 defaults
 
@@ -664,17 +667,6 @@ What Slack documents and what is a guess: `docs/reference/preferences.md`.
 - Rows of Preferences > Navigation land at once, as swapped rows would cross · alt: glide them · cost: drawing the moved one above.
 - "New section…" from bulk manage closes the dialog first · alt: name it inside the dialog · cost: a field in the dialog.
 - A moved row folds out and in, a moved section and rail tiles glide over 250 ms; to be judged live · alt: everything at once, or a slide · cost: motion code and its tests.
-
-## Text files and snippets defaults
-
-- D10 · Text files up to 1 MB show and open as text, HTML as its source · alt: a higher limit, HTML rendered · cost: one constant; rendering needs a web view.
-- D11 · A message shows 5 lines cut at 400 characters, "Show more" up to 100 · alt: Slack's own heights (not public) · cost: constants.
-- D12 · The large view is monospace, splits lines over 2000 characters and has no zoom or syntax colours · alt: colours · cost: a large crate.
-- D13 · PDF pages show in the large view on macOS only, files up to 50 MB; each new page is fitted again; a file that did not arrive offers Retry, every other failure says "Can't show this PDF"; pages are drawn by a child process, one for each open PDF, ended after 15 s without an answer or over 1 GB, and not started again until the PDF is opened again; without the system's sandbox nothing is drawn · alt: Windows and Linux too, a kept zoom, other limits, draw without the sandbox · cost: a PDF library to ship; a few lines; constants.
-- D14 · The snippet dialog keeps its text per message box in memory only; Tab in the content types a tab, Shift+Tab leaves the field · alt: keep it over a restart; Tab moves on · cost: a store table; a few lines.
-- D15 · A type Slack does not know is sent once more without the type · alt: an error · cost: small.
-- D16 · After no answer nothing is sent again by itself; Create looks for the message first · alt: retry by itself · cost: small, risks a double post.
-- D17 · No snippet in the New message pane · alt: open the conversation, then post · cost: the pane's send flow for files.
 
 ## Issue batch 4 live check
 
@@ -797,3 +789,11 @@ Agents never touched your workspace, so everything live below is unverified agai
 - Compact hover toolbar with no room above its row (top of the message area) goes below the row, over the next message, so the hovered text stays readable. Slack keeps it above, cut off by the top · alt: Slack's cut-off toolbar · cost: one branch in `slack_core::toolbar_rise`.
 - A message taller than the whole message area has the toolbar at the area's top, over its text · alt: no toolbar there · cost: the same function.
 - Scrolling past pictures still rebuilds the view on each new row in the thread pane and in a channel list under 700 pt: those boxes use `aspect_fit` to shrink (`attachments::sized`).
+
+## Issues batch 6
+
+- The full profile is in the right pane. Esc closes it from the message box too (before marking read), Set a status leaves it open, and a workspace switch keeps it as it keeps a thread · alt: close it on a status or a switch · cost: a few lines.
+- Opening another conversation closes the profile, as it closes a thread · alt: keep the profile across conversations · cost: one call.
+- A changed edit form whose profile went (a notification took you elsewhere) is kept, and Edit profile brings it back · alt: keep the dialog up · cost: core would have to know the form is open.
+- A name or picture in the pinned list opens the card over the list, which stays · alt: close the list first · cost: one line.
+- Search: a retry that finds a filtered person renamed starts Messages and Files over, so no tab keeps the old person · alt: keep the loaded tab and its person · cost: a few lines.

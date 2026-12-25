@@ -21,7 +21,7 @@ pub fn composer_key(channel: &str, root_ts: Option<&str>) -> String {
 }
 
 /// The channel id and the root ts [`composer_key`] made `key` of.
-pub(crate) fn split_composer_key(key: &str) -> (&str, Option<&str>) {
+pub fn split_composer_key(key: &str) -> (&str, Option<&str>) {
     match key.split_once(':') {
         Some((channel, root)) => (channel, Some(root)),
         None => (key, None),

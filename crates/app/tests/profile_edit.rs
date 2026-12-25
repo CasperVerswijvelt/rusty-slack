@@ -1,4 +1,4 @@
-//! Editing your own profile in the full profile dialog. Headless, on demo data, where you are
+//! Editing your own profile, in a dialog over your profile pane. Headless, on demo data, where you are
 //! UDEMO0 and custom fields can be edited.
 
 mod support;
@@ -158,17 +158,16 @@ fn escape_drops_the_changes_and_a_click_outside_keeps_a_changed_form() {
     assert_eq!(typed(&rt, NAME), "Dropped");
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
-    assert!(has_key(&rt, "full-profile-dialog"));
-    assert!(!has_key(&rt, NAME));
+    assert!(!has_key(&rt, "full-profile-dialog"));
+    assert!(has_key(&rt, "profile-pane"));
     assert_eq!(saves(&rt), 0);
     rt.click("full-profile-edit");
     settle(&mut rt);
     assert_eq!(typed(&rt, NAME), before);
-    // Unchanged: a click outside closes.
+    // Unchanged: a click outside closes the dialog, and the pane stays.
     outside(&mut rt);
-    wait(&mut rt, "it to close", |s| {
-        s.view_state().full_profile.is_none()
-    });
+    assert!(!has_key(&rt, "full-profile-dialog"));
+    assert!(has_key(&rt, "profile-pane"));
 }
 
 #[test]
@@ -232,7 +231,7 @@ fn the_demo_saves_custom_fields() {
 fn save_and_close(rt: &mut Runtime<State>, name: &str) {
     retype(rt, "profile-edit-display-name", name);
     rt.click("profile-edit-save");
-    rt.click("full-profile-close");
+    rt.click("full-profile-edit-close");
 }
 
 fn told(rt: &mut Runtime<State>, words: &str) {

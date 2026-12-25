@@ -272,7 +272,7 @@ impl State {
 
 /// Cmd+. closes the thread pane.
 pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
-    window_action(ev) == Some(WindowAction::HideRightPane) && s.close_thread()
+    window_action(ev) == Some(WindowAction::HideRightPane) && s.close_right_pane()
 }
 
 /// Keys that work whatever has focus: the window's chords of the shortcut table.
@@ -371,9 +371,14 @@ fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) -> bool {
 }
 
 /// Cmd+Shift+D (Slack's "Hide sidebar") shows or hides the sidebar; Cmd+. (Slack's "Hide the
-/// right sidebar") closes the thread pane.
+/// right sidebar") closes the thread or
+/// profile pane, as Esc does a profile.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.esc_stops_recording(ev, tx) || s.view_key(ev, tx) || s.message_key(ev, tx) {
+    if s.esc_stops_recording(ev, tx)
+        || s.esc_closes_profile(ev)
+        || s.view_key(ev, tx)
+        || s.message_key(ev, tx)
+    {
         return true;
     }
     if box_action(ev, tx.physical_key()) == Some(BoxAction::MarkRead) {

@@ -143,7 +143,7 @@ pub use details::{
     validate_rename_name,
 };
 pub use display::{Display, HourClock, NameForm};
-pub use drafts::composer_key;
+pub use drafts::{composer_key, split_composer_key};
 pub use due::{due_label, remind_options, remind_options_now};
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
