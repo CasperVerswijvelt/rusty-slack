@@ -467,15 +467,7 @@ fn picked_colors_are_drawn_exactly() {
 fn nothing_picked_resolves_to_what_is_drawn() {
     let preset = CustomTheme::from_preset(ThemeId::Jade);
     let custom = palette(ThemeId::Custom, Some(&preset));
-    // But the dot: a custom theme's is corrected on a ground it does not show on.
-    let without_dot = Palette {
-        presence: None,
-        presence_dark: None,
-        rail_presence: None,
-        rail_presence_dark: None,
-        ..custom
-    };
-    assert_eq!(without_dot, palette(ThemeId::Jade, None));
+    assert_eq!(custom, palette(ThemeId::Jade, None));
     assert_eq!(
         preset.colors(),
         [

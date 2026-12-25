@@ -26,7 +26,7 @@ Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sR
 | `count_bg`, `count_text` | `count_bg`, `count_text` (count pills in the sidebar, rail and side views) | yes | yes |
 | `presence` | `nav_presence` (active dot in the rail and sidebar) | yes | yes |
 
-`count_bg`, `count_text` and `presence` are unset unless picked: the app then draws its red pill with white text and its green dot. The counts are not `badge_bg`.
+`count_bg`, `count_text` and `presence` are unset unless picked: the app then draws its red pill with white text and its green dot. Where that green is under 3:1 on a preset's rail or sidebar, the preset sets a lighter or darker one for that ground. The counts are not `badge_bg`.
 
 Dark mode (the system's, or the choice in Preferences) also takes the theme's hue on the frame, the sidebar and the rail. Unread text and the rail overlays are the same for every theme. Selected text is white, but on a picked selected colour it follows the colour, as in light. The pane, links and buttons never change.
 

@@ -336,8 +336,8 @@ pub fn effective_theme(id: ThemeId, custom: Option<&CustomTheme>) -> ThemeId {
 /// The palette of `id`. `Custom` with no colours saved is Aubergine.
 pub fn palette(id: ThemeId, custom: Option<&CustomTheme>) -> Palette {
     match (effective_theme(id, custom), custom) {
-        (ThemeId::Aubergine, _) => AUBERGINE,
+        (ThemeId::Aubergine, _) => custom::correct_dots(AUBERGINE, None),
         (ThemeId::Custom, Some(c)) => custom::derive(c),
-        (id, _) => from_frame(seed(id)),
+        (id, _) => custom::correct_dots(from_frame(seed(id)), None),
     }
 }
