@@ -409,5 +409,7 @@ fn press(cur: &mut Inline, start: usize, id: String, t: &Theme) {
 }
 
 fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {
-    cur.push(&label, |r| styled(r.color(t.link).bg(bg, 2.0), style, t));
+    cur.push(&label, |r| {
+        styled(r.color(t.mention_text).bg(bg, 2.0), style, t)
+    });
 }

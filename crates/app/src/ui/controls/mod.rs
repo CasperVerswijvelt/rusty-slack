@@ -149,7 +149,7 @@ fn look(c: &Control, drawn: Drawn, key: String, t: &Theme) -> (El, Color) {
     let (fill, color, hover) = match style {
         ControlStyle::Default => (t.pane_bg, t.text_strong, t.hover_pane),
         ControlStyle::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
-        ControlStyle::Danger => (t.danger, Color::WHITE, t.hover_send),
+        ControlStyle::Danger => (t.danger_fill, Color::WHITE, t.hover_send),
     };
     let base = row()
         .key(key)

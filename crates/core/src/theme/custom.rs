@@ -3,7 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BLACK, MIN_CONTRAST, Palette, SharedTheme, WHITE, from_frame, from_sidebar, opaque, palette,
+    BLACK, MIN_CONTRAST, Palette, SHAPE_CONTRAST, SharedTheme, WHITE, closest_lightness,
+    from_frame, from_sidebar, opaque, palette,
 };
 use crate::settings::{Rgb, ThemeId};
 
@@ -15,7 +16,8 @@ const PURE_BLACK: Rgb = Rgb(0, 0, 0);
 /// The letter tile on a selected row when a picked colour carries white text.
 const DARK_TILE: u32 = 0x00000040;
 
-/// Four colours. `None` is drawn as without a custom theme; a picked colour is drawn exactly.
+/// Four colours. `None` is drawn as without a custom theme; a picked colour is drawn exactly,
+/// except a presence dot that would not show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomTheme {
     pub navigation: Rgb,
@@ -98,6 +100,7 @@ pub(super) fn derive(c: &CustomTheme) -> Palette {
     if let Some(selected) = c.selected {
         let text = text_on(selected);
         p.selected_bg = selected.rgba(255);
+        p.selected_bg_dark = p.selected_bg;
         p.selected_text = text.rgba(255);
         if text == WHITE {
             p.selected_tile = DARK_TILE;
@@ -107,6 +110,13 @@ pub(super) fn derive(c: &CustomTheme) -> Palette {
         p.count_bg = Some(badge.rgba(255));
         p.count_text = Some(text_on(badge).rgba(255));
     }
-    p.presence = c.presence.map(|c| c.rgba(255));
+    // A picked dot that would not show on the sidebar is drawn lighter or darker.
+    let on = |bg: u32| {
+        let shows = |dot: Rgb| dot.contrast(opaque(bg)) >= SHAPE_CONTRAST;
+        c.presence
+            .map(|dot| closest_lightness(dot, shows).rgba(255))
+    };
+    p.presence = on(p.sidebar_bg);
+    p.presence_dark = on(p.sidebar_bg_dark);
     p
 }

@@ -56,8 +56,11 @@ pub struct Palette {
     pub sidebar_text_strong: u32,
     /// Overlay on a hovered sidebar row.
     pub hover: u32,
-    /// Selected row fill, both modes.
+    /// Selected row fill, light mode.
     pub selected_bg: u32,
+    /// Selected row fill, dark mode: lightened where it would not show on the dark sidebar,
+    /// unless picked.
+    pub selected_bg_dark: u32,
     /// Text on a selected row, both modes.
     pub selected_text: u32,
     /// The letter tile on a selected row: an overlay on `selected_bg`.
@@ -79,8 +82,26 @@ pub struct Palette {
     /// Count pills, both modes. `None`: the app's red with white text.
     pub count_bg: Option<u32>,
     pub count_text: Option<u32>,
-    /// Active presence dot in the rail and sidebar. `None`: the app's green.
+    /// Active presence dot in the rail and sidebar, light mode. `None`: the app's green.
     pub presence: Option<u32>,
+    pub presence_dark: Option<u32>,
+}
+
+impl Palette {
+    /// How strongly a muted row's `#` and name are drawn over the sidebar: the faintest that
+    /// still reads. Increase Contrast asks for more.
+    pub fn muted_opacity(&self, dark: bool, contrast: bool) -> f32 {
+        let (bg, text) = if dark {
+            (self.sidebar_bg_dark, self.sidebar_text_dark)
+        } else {
+            (self.sidebar_bg, self.sidebar_text)
+        };
+        let (bg, text) = (opaque(bg), opaque(text));
+        let min = if contrast { MUTED_RAISED } else { MIN_CONTRAST };
+        (50..100u8)
+            .find(|&a| bg.mix(text, f64::from(a) / 100.0).contrast(bg) >= min)
+            .map_or(1.0, |a| f32::from(a) / 100.0)
+    }
 }
 
 impl ThemeId {
@@ -104,6 +125,10 @@ const WHITE: Rgb = Rgb(255, 255, 255);
 const BLACK: Rgb = Rgb(0x1d, 0x1c, 0x1d);
 /// WCAG AA for body text.
 const MIN_CONTRAST: f64 = 4.5;
+/// A muted row under Increase Contrast.
+const MUTED_RAISED: f64 = 5.2;
+/// A shape that carries meaning (the selected row, a presence dot) against its ground.
+const SHAPE_CONTRAST: f64 = 3.0;
 /// A badge (and a loading shape or letter tile) against the sidebar, and against the white pane.
 /// The pane's is lower: no colour has 3:1 against both white and some dark greys.
 const BADGE_ON_SIDEBAR: f64 = 3.0;
@@ -124,6 +149,7 @@ const AUBERGINE: Palette = Palette {
     sidebar_text_strong: 0x39063aff,
     hover: 0x39063a21,
     selected_bg: 0x1164a3ff,
+    selected_bg_dark: 0x1268a9ff,
     selected_text: 0xffffffff,
     selected_tile: 0xffffff40,
     rail_selected_tile: 0xffffff40,
@@ -140,6 +166,7 @@ const AUBERGINE: Palette = Palette {
     count_bg: None,
     count_text: None,
     presence: None,
+    presence_dark: None,
 };
 
 /// `p` with the colours Aubergine takes from its own ramp turned to the hue of `source`. The
@@ -165,6 +192,23 @@ fn opaque(v: u32) -> Rgb {
     Rgb((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8)
 }
 
+/// `c` in its hue at the lightness closest to its own that `fits`, itself if none does.
+fn closest_lightness(c: Rgb, fits: impl Fn(Rgb) -> bool) -> Rgb {
+    if fits(c) {
+        return c;
+    }
+    let (h, s, l) = c.hsl();
+    (1..=200)
+        .flat_map(|i| {
+            let d = f64::from(i) * 0.005;
+            [l - d, l + d]
+        })
+        .filter(|l| (0.0..=1.0).contains(l))
+        .map(|l| Rgb::from_hsl(h, s, l))
+        .find(|&c| fits(c))
+        .unwrap_or(c)
+}
+
 /// `p` with a light badge that stands out from the sidebar `bg`: where it would not, the closest
 /// lightness of its hue that does, and text that reads on that.
 fn apart_from(p: Palette, bg: Rgb) -> Palette {
@@ -172,16 +216,9 @@ fn apart_from(p: Palette, bg: Rgb) -> Palette {
     if badge.contrast(bg) >= BADGE_ON_SIDEBAR {
         return p;
     }
-    let (h, s, l) = badge.hsl();
-    let badge = (1..=200)
-        .flat_map(|i| {
-            let d = f64::from(i) * 0.005;
-            [l - d, l + d]
-        })
-        .filter(|l| (0.0..=1.0).contains(l))
-        .map(|l| Rgb::from_hsl(h, s, l))
-        .find(|c| c.contrast(bg) >= BADGE_ON_SIDEBAR && c.contrast(WHITE) >= BADGE_ON_PANE)
-        .unwrap_or(badge);
+    let badge = closest_lightness(badge, |c| {
+        c.contrast(bg) >= BADGE_ON_SIDEBAR && c.contrast(WHITE) >= BADGE_ON_PANE
+    });
     let mut text = opaque(p.badge_text);
     if text.contrast(badge) < MIN_CONTRAST {
         let black = Rgb(0, 0, 0);
@@ -262,6 +299,11 @@ fn from_sidebar(bg: Rgb) -> Palette {
         sidebar_text_strong: strong.rgba(255),
         hover: strong.rgba(0x21),
         selected_bg: selected.rgba(255),
+        selected_bg_dark: closest_lightness(selected, |c| {
+            let dark = opaque(AUBERGINE.sidebar_bg_dark).in_hue_of(bg);
+            c.contrast(dark) >= SHAPE_CONTRAST && WHITE.contrast(c) >= MIN_CONTRAST
+        })
+        .rgba(255),
         selected_text: WHITE.rgba(255),
         rail_selected_tile: 0xffffff40,
         rail_hover: 0xffffff26,

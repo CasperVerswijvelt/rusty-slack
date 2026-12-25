@@ -45,9 +45,6 @@ const REMOVE_FILL: u32 = 0x1d1c1dff;
 const REMOVE: f32 = 20.0;
 const REMOVE_GLYPH: f32 = 10.0;
 const BAR_H: f32 = 3.0;
-/// A thumbnail while its upload runs (slack-ui.md: 50% opacity while pending).
-const PENDING_OPACITY: f32 = 0.5;
-
 impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
     /// channel's otherwise.
@@ -468,7 +465,7 @@ fn error_mark(t: &Theme) -> El {
         .size(14.0, 14.0)
         .radius(7.0)
         .center()
-        .fill(t.danger)
+        .fill(t.danger_fill)
         .border(1.0, t.pane_bg)
         .child(
             text("!")
@@ -526,7 +523,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
             .h(20.0)
             .radius(10.0)
             .center()
-            .fill(t.danger)
+            .fill(t.danger_fill)
             .child(
                 text("Retry")
                     .font(TextStyle::new(11.0, 700.0))

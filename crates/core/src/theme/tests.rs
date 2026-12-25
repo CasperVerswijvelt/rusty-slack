@@ -321,6 +321,73 @@ fn old_sidebar_color_draws_the_same() {
     }
 }
 
+#[test]
+fn a_muted_row_is_dimmer_and_still_reads() {
+    for id in PRESETS {
+        let p = palette(id, None);
+        for dark in [false, true] {
+            let (bg, text) = if dark {
+                (p.sidebar_bg_dark, p.sidebar_text_dark)
+            } else {
+                (p.sidebar_bg, p.sidebar_text)
+            };
+            let (bg, text) = (rgb(bg), rgb(text));
+            let mut last = 0.0;
+            for contrast in [false, true] {
+                let alpha = p.muted_opacity(dark, contrast);
+                let name = format!("{} dark={dark} contrast={contrast}", id.name());
+                assert!(alpha < 1.0 && alpha > last, "{name}: {alpha}");
+                let r = bg.mix(text, f64::from(alpha)).contrast(bg);
+                assert!(r >= 4.5, "{name}: {r:.2}");
+                last = alpha;
+            }
+        }
+    }
+}
+
+#[test]
+fn an_unreadable_custom_presence_is_corrected_when_drawn_only() {
+    for (navigation, picked) in [
+        (Rgb(255, 255, 255), Rgb(255, 255, 0)),
+        (Rgb(0, 0, 0), Rgb(0, 0, 0)),
+        (Rgb(0x61, 0x1f, 0x69), Rgb(0x61, 0x1f, 0x69)),
+    ] {
+        for sidebar_filled in [false, true] {
+            let custom = CustomTheme {
+                presence: Some(picked),
+                sidebar_filled,
+                ..CustomTheme::from_sidebar_color(navigation)
+            };
+            let p = palette(ThemeId::Custom, Some(&custom));
+            for (dot, bg) in [
+                (p.presence, p.sidebar_bg),
+                (p.presence_dark, p.sidebar_bg_dark),
+            ] {
+                assert!(rgb(dot.unwrap()).contrast(rgb(bg)) >= 3.0, "{custom:?}");
+            }
+            assert_eq!(custom.presence, Some(picked));
+            assert_eq!(custom.colors()[2], picked);
+        }
+    }
+    // A readable one is drawn as picked.
+    let green = Rgb(0x00, 0x7a, 0x5a);
+    let custom = CustomTheme {
+        presence: Some(green),
+        ..CustomTheme::from_preset(ThemeId::Aubergine)
+    };
+    let p = palette(ThemeId::Custom, Some(&custom));
+    assert_eq!(p.presence, Some(green.rgba(255)));
+}
+
+#[test]
+fn the_selected_row_stands_out_from_the_dark_sidebar() {
+    for (name, p) in every_palette() {
+        let fill = rgb(p.selected_bg_dark);
+        assert!(fill.contrast(rgb(p.sidebar_bg_dark)) >= 3.0, "{name}");
+        assert!(rgb(p.selected_text).contrast(fill) >= 4.5, "{name}");
+    }
+}
+
 /// Every channel at 0, 51, ... 255, and the greys where neither black nor white reads well.
 fn grid() -> Vec<Rgb> {
     let mut all = vec![Rgb(0x75, 0x75, 0x75), Rgb(0x77, 0x77, 0x77)];
@@ -390,7 +457,6 @@ fn picked_colors_are_drawn_exactly() {
             };
             let p = palette(ThemeId::Custom, Some(&custom));
             assert_eq!(p.selected_bg, c.rgba(255));
-            assert_eq!(p.presence, Some(c.rgba(255)));
             assert_eq!(p.count_bg, Some(c.rgba(255)));
             assert_eq!(custom.colors(), [c; 4]);
         }

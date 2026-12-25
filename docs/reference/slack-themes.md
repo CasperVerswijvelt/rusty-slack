@@ -70,7 +70,7 @@ The rest follows how Aubergine's own values relate (`slack-ui.md`):
 | Presence | `presence` | the app's green |
 | Badge | `count_bg`; its text follows | the app's red |
 
-A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. Only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black at 25%) so its letter still reads.
+A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. A presence dot under 3:1 on the sidebar is the exception: it is drawn lighter or darker in its hue, and the saved colour stays. Otherwise only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black at 25%) so its letter still reads.
 
 The switch ("Use the navigation colour for the sidebar") is our form of Slack's darker sidebars. In dark the sidebar stays near black with the hue either way.
 
