@@ -1388,8 +1388,10 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
 6. Open the emoji picker. Arrows read each emoji as words ("sweat smile") and Enter picks it.
    Type a search: its count is heard. Before an arrow, Left and Right move the caret.
 7. In each of these, type, press Down twice and listen for the active row and the count: search
-   (Cmd+K), "Browse channels" under "Add channels", "Forward message", a new message (Cmd+N),
-   "Add people" in a channel's members, and Preferences (Cmd+,) > VIP.
+   (Cmd+K, counted as "suggestions"), then, counted as "results": "Browse channels" under "Add
+   channels", "Forward message", a new message (Cmd+N), "Add people" in a channel's members, and
+   Preferences (Cmd+,) > VIP. Text that matches nothing says "No matches" once a list that had
+   rows empties.
 8. Note whether the counts are too chatty, and whether the reader keeps up while you hold an
    arrow key.
 9. VoiceOver off. With Tab and F6, check that the ring is clear on the rail, the sidebar, the
