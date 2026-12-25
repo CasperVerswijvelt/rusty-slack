@@ -8,13 +8,15 @@ use super::{
     State, channel_browser::ADD_CHANNELS_KEY, folds::row_fold, row_hold, sidebar::MANAGE_MENU,
 };
 use rune::Tx;
-use slack_core::{ChannelRow, SectionKind, SidebarSection, Status, ViewState};
+use slack_core::{ChannelRow, Command, SectionKind, SidebarSection, Status, ViewState};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Hold {
     /// The pointer is over the sidebar.
     pointer: bool,
+    /// What core was last told ([`Command::SetSidebarHeld`]).
+    told: bool,
     /// The sections that got their id since they were made: that id to the one they are still
     /// drawn and folded as ([`State::drawn_as`]).
     named: HashMap<String, String>,
@@ -244,8 +246,22 @@ impl State {
         self.release_hold(tx);
     }
 
+    /// Tells core when the sidebar starts or stops being held: it keeps a read row in "VIP
+    /// unreads" until then.
+    pub(super) fn tell_held(&mut self) {
+        self.set_held(self.holds_rows());
+    }
+
+    /// The same, saying `held`: false before the workspace goes out of sight.
+    pub(super) fn set_held(&mut self, held: bool) {
+        if held != std::mem::replace(&mut self.hold.told, held) {
+            self.command(Command::SetSidebarHeld(held));
+        }
+    }
+
     /// Folds the held rows away once nothing holds them.
     pub(super) fn release_hold(&mut self, tx: &mut Tx) {
+        self.tell_held();
         if self.hold.rows.is_empty() || self.holds_rows() {
             return;
         }

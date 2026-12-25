@@ -38,6 +38,8 @@ impl State {
                 self.sent_drafts.push(cmd);
             } else if reads {
                 self.sent_reads.push(cmd);
+            } else if let Command::SetSidebarHeld(held) = cmd {
+                self.sent_held.push(held);
             } else {
                 sent.push(cmd);
             }
@@ -622,6 +624,12 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn focus_sent(&self) -> Vec<(String, bool)> {
         self.focus_sent.borrow().clone().unwrap_or_default()
+    }
+
+    /// The sidebar holds told to core since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_held(&self) -> &[bool] {
+        &self.sent_held
     }
 
     /// The read-position reports recorded since [`State::record_commands`].

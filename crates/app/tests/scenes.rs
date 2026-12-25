@@ -58,6 +58,8 @@ mod sidebar_drag;
 #[path = "scenes/slash.rs"]
 mod slash;
 mod support;
+#[path = "scenes/vip.rs"]
+mod vip;
 
 type Scene = fn(&mut Runtime<State>);
 
@@ -323,6 +325,19 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-controls-filters-set", search_controls::filters_set),
     ("search-controls-narrow", search_controls::narrow),
     ("search-controls-no-results", search_controls::no_results),
+    ("vip-prefs", vip::prefs),
+    ("vip-prefs-search", vip::prefs_search),
+    ("vip-prefs-no-match", vip::prefs_no_match),
+    ("vip-prefs-locked", vip::prefs_locked),
+    ("vip-prefs-small", vip::prefs_small),
+    ("vip-card", vip::card),
+    ("vip-card-small", vip::card_small),
+    ("vip-full", vip::full),
+    ("vip-full-small", vip::full_small),
+    ("vip-row-menu", vip::row_menu),
+    ("vip-sidebar", vip::sidebar),
+    ("vip-sidebar-small", vip::sidebar_small),
+    ("vip-activity-menu", vip::activity_menu),
 ];
 
 /// Scenes shot in a 700 px wide window.
@@ -339,6 +354,19 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "vip-prefs",
+    "vip-prefs-search",
+    "vip-prefs-no-match",
+    "vip-prefs-locked",
+    "vip-prefs-small",
+    "vip-card",
+    "vip-card-small",
+    "vip-full",
+    "vip-full-small",
+    "vip-row-menu",
+    "vip-sidebar",
+    "vip-sidebar-small",
+    "vip-activity-menu",
     "navigation-pane",
     "navigation-rail",
     "navigation-more",

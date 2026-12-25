@@ -308,6 +308,12 @@ pub enum Command {
     /// any more. While held a read row stays in "VIP unreads". Send it on change only, and to
     /// the workspace whose sidebar it is.
     SetSidebarHeld(bool),
+    /// As [`Command::SetVip`], for the person of direct message `channel`: a sidebar row
+    /// knows no user.
+    SetDmVip {
+        channel: String,
+        vip: bool,
+    },
     /// The people the VIP add field offers for `query`, in [`crate::VipView::matches`].
     VipSearch {
         query: String,

@@ -24,6 +24,7 @@ use slack_core::{Command, EmojiRef, MediaKey, MessageRow, Presence, StatusChip};
 const TEXT_FONT: f32 = 15.0;
 const STATUS_EMOJI: f32 = 20.0;
 const NAME_STATUS_EMOJI: f32 = 16.0;
+const VIP_FONT: f32 = 12.0;
 /// Between a name and its status emoji.
 const NAME_STATUS_GAP: f32 = 8.0;
 
@@ -254,4 +255,68 @@ fn info_row(key: &str, lead: El, label: &str, t: &Theme) -> El {
                 .wrap_anywhere()
                 .shrink(),
         )
+}
+
+/// The "VIP" toggle of a profile; without writes a quiet tag on a VIP, else nothing. `key` is
+/// the toggle's, `{key}-tag` the tag's.
+fn vip_control(key: &str, user: &str, vip: bool, can_change: bool, t: &Theme) -> Option<El> {
+    if !can_change {
+        return vip.then(|| {
+            row().h(MODAL_BUTTON_H).center_y().child(
+                row()
+                    .key(format!("{key}-tag"))
+                    .px(6.0)
+                    .py(2.0)
+                    .radius(4.0)
+                    .fill(t.tile_bg)
+                    .child(
+                        text("VIP")
+                            .font(TextStyle::new(VIP_FONT, 700.0))
+                            .color(t.text_secondary),
+                    ),
+            )
+        });
+    }
+    let label = if vip {
+        "Remove from VIPs"
+    } else {
+        "Add to VIPs"
+    };
+    let (ink, glyph) = if vip {
+        (Color::WHITE, &icons::STAR_FILLED_14)
+    } else {
+        (t.text_strong, &icons::STAR_14)
+    };
+    let mut button = row()
+        .key(key.to_string())
+        .role("button")
+        .label(label)
+        .help(label)
+        .checked(vip)
+        .h(MODAL_BUTTON_H)
+        .px(MODAL_BUTTON_PAD_X)
+        .gap(z(4.0))
+        .radius(MODAL_BUTTON_RADIUS)
+        .center()
+        .child(icon(glyph, z(12.0)).color(ink))
+        .child(
+            text("VIP")
+                .font(TextStyle::new(MODAL_BUTTON_FONT, 700.0))
+                .color(ink),
+        );
+    // Pressed: filled. The border stays so the two are one size.
+    button = if vip {
+        button.fill(t.accent_blue).border(z(0.8), t.accent_blue)
+    } else {
+        button.fill(t.pane_bg).border(z(0.8), t.composer_border)
+    };
+    let user = user.to_string();
+    let toggle = move |s: &mut State| {
+        s.command(Command::SetVip {
+            user: user.clone(),
+            vip: !vip,
+        })
+    };
+    let hover = if vip { t.hover_send } else { t.hover_pane };
+    Some(clickable(button, hover, Some(toggle)).press_on_return())
 }

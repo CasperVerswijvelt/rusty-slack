@@ -20,6 +20,17 @@ pub(super) fn load(store: &Store, m: &mut Model) {
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
         Command::SetVip { user, vip } => set(ctx, user, vip),
+        Command::SetDmVip { channel, vip } => {
+            let peer = {
+                let m = ctx.model.lock().unwrap();
+                let mut convs = m.convs.iter();
+                let dm = convs.find(|c| c.id == channel);
+                dm.and_then(|c| c.dm_peer.clone())
+            };
+            if let Some(user) = peer {
+                set(ctx, user, vip);
+            }
+        }
         Command::SetVipAlwaysNotify(on) => {
             ctx.model.lock().unwrap().vip.always_notify_off = !on;
             // A cache that cannot be written only loses the choice across a restart.
@@ -35,9 +46,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 ctx.publish();
             }
         }
-        Command::VipSearch { query } => channels::people(ctx, &query, true, |m, found| {
-            m.vip.matches = found;
-        }),
+        Command::VipSearch { query } => {
+            let asked = query.clone();
+            channels::people(ctx, &query, true, |m, found| {
+                m.vip.matches = found;
+                m.vip.matches_for = asked;
+            })
+        }
         _ => {}
     }
 }

@@ -4,7 +4,9 @@ mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, Days, Level, Settings, ThemeId, TrayCommand};
-use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
+use support::{
+    count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait, wait_synced,
+};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("rs-prefs-{name}-{}", std::process::id()));
@@ -346,4 +348,114 @@ fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
     pick(&mut rt);
     assert!(has_key(&rt, "prefs-general"), "still open, same section");
     assert!(!ui::settings_menu_item(false).is_enabled(), "signed out");
+}
+
+fn open_vips() -> rune::Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    wait_synced(&mut rt);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-vip");
+    settle(&mut rt);
+    rt
+}
+
+fn vips(s: &State) -> Vec<&str> {
+    (s.view_state().vip.rows.iter())
+        .map(|r| r.id.as_str())
+        .collect()
+}
+
+fn search_vip(rt: &mut rune::Runtime<State>, text: &str) {
+    rt.click("vip-search");
+    type_text(rt, text);
+    let text = text.to_string();
+    wait(rt, "the matches", move |s| {
+        s.view_state().vip.matches_for == text
+    });
+}
+
+#[test]
+fn the_vip_page_adds_by_keyboard_and_pointer_and_removes() {
+    let mut rt = open_vips();
+    assert_eq!(vips(&rt.state), ["UDEMO2", "UDEMO4"]);
+    assert!(has_key(&rt, "vip-row-UDEMO2"));
+
+    search_vip(&mut rt, "ada");
+    assert!(has_key(&rt, "vip-match-UDEMO1"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "added", |s| vips(s).contains(&"UDEMO1"));
+    assert!(!has_key(&rt, "vip-matches"), "the field is emptied");
+
+    search_vip(&mut rt, "ken");
+    rt.click("vip-match-UDEMO5");
+    wait(&mut rt, "added by pointer", |s| vips(s).contains(&"UDEMO5"));
+
+    for id in ["UDEMO1", "UDEMO5", "UDEMO2", "UDEMO4"] {
+        rt.click(&format!("vip-remove-{id}"));
+        wait(&mut rt, "removed", |s| !vips(s).contains(&id));
+    }
+    assert!(has_text(&rt, "No VIPs yet"));
+}
+
+#[test]
+fn the_vip_search_says_no_match_and_escape_empties_it_first() {
+    let mut rt = open_vips();
+    search_vip(&mut rt, "zzzz");
+    assert!(has_key(&rt, "vip-no-match"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    wait(&mut rt, "emptied", |s| {
+        s.view_state().vip.matches_for.is_empty()
+    });
+    assert!(has_key(&rt, "prefs"), "still open");
+    assert!(!has_key(&rt, "vip-no-match"));
+
+    // Leaving the page or closing empties it too.
+    search_vip(&mut rt, "ada");
+    rt.click("prefs-nav-general");
+    wait(&mut rt, "left", |s| s.view_state().vip.matches.is_empty());
+    rt.click("prefs-nav-vip");
+    settle(&mut rt);
+    search_vip(&mut rt, "ada");
+    rt.click("prefs-close");
+    wait(&mut rt, "closed", |s| s.view_state().vip.matches.is_empty());
+}
+
+#[test]
+fn the_vip_switch_turns_off_and_on() {
+    let mut rt = open_vips();
+    for on in [false, true] {
+        rt.click("vip-always-notify");
+        wait(&mut rt, "the switch", move |s| {
+            s.view_state().vip.always_notify == on
+        });
+    }
+}
+
+#[test]
+fn without_writes_the_vip_list_is_read_only() {
+    let mut rt = open_vips();
+    rt.state.lock_vips();
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(has_key(&rt, "vip-row-UDEMO2"));
+    assert!(!has_key(&rt, "vip-remove-UDEMO2"));
+    assert!(!has_key(&rt, "vip-search"));
+    assert!(has_text(
+        &rt,
+        "Add or remove VIPs in Slack. Changes show up here."
+    ));
+}
+
+#[test]
+fn a_full_vip_list_takes_no_more() {
+    let mut rt = open_vips();
+    for i in 0..slack_core::VIP_MAX {
+        rt.state.send(Command::SetVip {
+            user: format!("UFULL{i}"),
+            vip: true,
+        });
+    }
+    wait(&mut rt, "a full list", |s| s.view_state().vip.full);
+    assert!(has_key(&rt, "vip-full"));
+    assert!(!has_key(&rt, "vip-search"));
 }

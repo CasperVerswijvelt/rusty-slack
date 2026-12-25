@@ -271,3 +271,43 @@ fn closing_modal_under_pane_view_keeps_focus() {
     settle(&mut rt);
     assert!(!rt.state.composer_focused());
 }
+
+fn card_vip(s: &State) -> Option<bool> {
+    s.view_state().profile.as_ref().map(|p| p.vip)
+}
+
+#[test]
+fn the_cards_vip_button_adds_and_removes() {
+    let mut rt = open_announcements();
+    open_profile(&mut rt);
+    let label = |rt: &Runtime<State>| info(rt, "profile-vip").expect("the toggle").label;
+    assert_eq!(label(&rt).as_deref(), Some("Add to VIPs"));
+    rt.click("profile-vip");
+    wait(&mut rt, "added", |s| card_vip(s) == Some(true));
+    assert_eq!(label(&rt).as_deref(), Some("Remove from VIPs"));
+    rt.click("profile-vip");
+    wait(&mut rt, "removed", |s| card_vip(s) == Some(false));
+    assert_eq!(label(&rt).as_deref(), Some("Add to VIPs"));
+}
+
+#[test]
+fn without_writes_the_card_only_tags_a_vip() {
+    let mut rt = open_announcements();
+    open_profile(&mut rt);
+    let lock = |rt: &mut Runtime<State>| {
+        rt.state.lock_vips();
+        rt.invalidate();
+        settle(rt);
+    };
+    lock(&mut rt);
+    assert!(!has_key(&rt, "profile-vip"));
+    assert!(!has_key(&rt, "profile-vip-tag"));
+    rt.state.send(Command::SetVip {
+        user: BARBARA.into(),
+        vip: true,
+    });
+    wait(&mut rt, "added", |s| card_vip(s) == Some(true));
+    lock(&mut rt);
+    assert!(!has_key(&rt, "profile-vip"));
+    assert!(has_key(&rt, "profile-vip-tag"));
+}

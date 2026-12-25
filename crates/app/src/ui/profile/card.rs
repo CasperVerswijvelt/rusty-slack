@@ -1,7 +1,7 @@
 //! The profile popover (slack-ui.md "Profile popover"). It draws `ViewState::profile`; it shows
 //! at once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
-use super::{facts, photo};
+use super::{facts, photo, vip_control};
 use crate::ui::{State, bounds, modal, switcher::appear_now, theme::*};
 use rune::{El, TextStyle, Tx, col, row, text};
 use rune_kit::{FloatingPlacement, Placement};
@@ -133,9 +133,14 @@ fn buttons(p: &ProfileView, t: &Theme) -> El {
         t,
         move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx),
     );
-    row()
-        .w_full()
-        .gap(8.0)
-        .child(main.grow(1.0))
-        .child(full.grow(1.0))
+    let top = row().w_full().gap(8.0).child(main.grow(1.0));
+    match vip_control("profile-vip", &p.user_id, p.vip, p.vip_can_change, t) {
+        // Three do not fit the card in one line.
+        Some(vip) => col()
+            .w_full()
+            .gap(8.0)
+            .child(top.child(vip))
+            .child(full.w_full()),
+        None => top.child(full.grow(1.0)),
+    }
 }

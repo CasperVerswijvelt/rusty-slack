@@ -426,6 +426,8 @@ pub struct State {
     /// The `Typing` frames, kept apart for the same reason: every edit sends one.
     pub(super) sent_typing: Vec<Command>,
     pub(super) sent_seen: Vec<Command>,
+    /// The sidebar's holds as told, kept apart: the pointer alone sends them.
+    pub(super) sent_held: Vec<bool>,
     /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
@@ -626,6 +628,7 @@ impl State {
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
             sent_seen: Vec::new(),
+            sent_held: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
             closed: false,

@@ -338,3 +338,35 @@ fn shift_f10_and_the_menu_key_open_the_menus() {
     settle(&mut rt);
     assert!(has_key(&rt, "row-menu-home"));
 }
+
+fn dm_vip(rt: &Runtime<State>, id: &str) -> bool {
+    let mut rows = rt.state.view_state().sections.iter().flat_map(|s| &s.rows);
+    rows.any(|r| r.id == id && r.vip)
+}
+
+#[test]
+fn a_dm_rows_menu_adds_and_removes_a_vip() {
+    let mut rt = ready();
+    // Barbara: nothing unread, so the row stays where it is.
+    let dm = "DDEMO3";
+    right_click(&mut rt, DESIGN);
+    assert!(!has_key(&rt, "row-menu-vip"), "not on a channel");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    for (label, vip) in [("Add to VIPs", true), ("Remove from VIPs", false)] {
+        right_click(&mut rt, dm);
+        let item = info(&rt, "row-menu-vip").expect("the item");
+        assert_eq!(item.accessible_name.as_deref(), Some(label));
+        click(&mut rt, "row-menu-vip");
+        wait(&mut rt, label, move |s| {
+            let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
+            rows.any(|r| r.id == dm && r.vip == vip)
+        });
+        assert_eq!(dm_vip(&rt, dm), vip);
+    }
+    rt.state.lock_vips();
+    rt.invalidate();
+    right_click(&mut rt, dm);
+    assert!(has_key(&rt, "row-menu-mute"));
+    assert!(!has_key(&rt, "row-menu-vip"));
+}

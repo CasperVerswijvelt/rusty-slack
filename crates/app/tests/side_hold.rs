@@ -4,10 +4,11 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ActivityKind, Command, SideChoice, ViewStatus};
+use slack_core::{ActivityKind, Command, SectionKind, SideChoice, ViewStatus};
 use support::folds::{FRAME, answered};
 use support::{
-    click, demo_runtime_keys, has_key, info, pointer_away, press, settle, step, type_text, wait,
+    click, demo_runtime_keys, has_key, hover, info, pointer_away, press, settle, step, type_text,
+    wait,
 };
 
 const CMD_SHIFT: Mods = Mods {
@@ -132,6 +133,62 @@ fn assert_folds_away(rt: &mut Runtime<State>, key: &str, row: &str) {
     );
     settle(rt);
     assert!(!has_key(rt, row), "{row} is gone");
+}
+
+/// The conversations in "VIP unreads".
+fn vip_rows(s: &State) -> Vec<String> {
+    (s.view_state().sections.iter())
+        .filter(|x| x.kind == SectionKind::Vip)
+        .flat_map(|x| x.rows.iter().map(|r| r.id.clone()))
+        .collect()
+}
+
+#[test]
+fn a_vip_row_read_under_the_pointer_stays_until_it_leaves() {
+    let mut rt = demo_runtime_keys();
+    support::wait_synced(&mut rt);
+    let held = |rt: &Runtime<State>| rt.state.sent_held().last().copied();
+    rt.state.send(Command::SetVip {
+        user: "UDEMO1".into(),
+        vip: true,
+    });
+    wait(&mut rt, "the section", |s| vip_rows(s) == [DM]);
+    let header = "section-header-vip_unreads";
+    let title = info(&rt, header).expect("its header");
+    assert!(!title.focusable, "no control");
+    click(&mut rt, header);
+    rt.secondary_down(title.rect[0] + 20.0, title.rect[1] + 10.0);
+    rt.secondary_up(title.rect[0] + 20.0, title.rect[1] + 10.0);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "section-menu"), "no menu");
+    assert!(has_key(&rt, DM), "no fold");
+
+    hover(&mut rt, DM);
+    assert_eq!(held(&rt), Some(true));
+    rt.state.send(Command::MarkRead { channel: DM.into() });
+    wait(&mut rt, "read", |s| {
+        let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
+        rows.any(|r| r.id == DM && !r.unread && r.mentions == 0)
+    });
+    assert_eq!(vip_rows(&rt.state), [DM], "held under the pointer");
+    pointer_away(&mut rt);
+    assert_eq!(held(&rt), Some(false));
+    wait(&mut rt, "released", |s| vip_rows(s).is_empty());
+    assert!(!has_key(&rt, header), "the empty section is gone");
+    assert!(has_key(&rt, DM), "the row is back in its section");
+}
+
+#[test]
+fn a_workspace_switch_releases_the_sidebar() {
+    let demo = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = support::launch(demo, true);
+    rt.state.record_commands();
+    support::wait_synced(&mut rt);
+    hover(&mut rt, DM);
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    settle(&mut rt);
+    // The old one is released, then the new one is told of the pointer.
+    assert_eq!(rt.state.sent_held(), [true, false, true]);
 }
 
 #[test]

@@ -520,3 +520,27 @@ fn a_list_under_a_covering_profile_does_not_take_escape() {
     escape_closes_it(&mut rt);
     assert_eq!(rt.state.composer_text(), "@");
 }
+
+#[test]
+fn the_full_profiles_vip_button_adds_and_removes_and_is_not_on_yourself() {
+    let mut rt = open_from_dm();
+    let vip = |s: &State| s.view_state().full_profile.as_ref().map(|p| p.vip);
+    rt.click("full-profile-vip");
+    wait(&mut rt, "added", |s| vip(s) == Some(true));
+    rt.click("full-profile-vip");
+    wait(&mut rt, "removed", |s| vip(s) == Some(false));
+    rt.state.lock_vips();
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(!has_key(&rt, "full-profile-vip"));
+    assert!(!has_key(&rt, "full-profile-vip-tag"));
+
+    rt.click("rail-self");
+    settle(&mut rt);
+    rt.click("profile-menu-profile");
+    wait(&mut rt, "your profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.is_self)
+    });
+    assert!(!has_key(&rt, "full-profile-vip"));
+}

@@ -50,6 +50,7 @@ pub(crate) struct Vips {
     pub writable: bool,
     /// The people the last [`crate::Command::VipSearch`] found, best first.
     pub matches: Vec<UserRecord>,
+    pub matches_for: String,
     /// The sidebar's "VIP unreads".
     pub section: crate::vip_section::VipSection,
 }
@@ -87,6 +88,8 @@ pub struct VipView {
     pub always_notify: bool,
     /// For the last [`crate::Command::VipSearch`]: neither yourself nor a VIP.
     pub matches: Vec<VipRow>,
+    /// The query `matches` answers: until it is the one typed, "no match" is not known.
+    pub matches_for: String,
 }
 
 impl Model {
@@ -106,6 +109,7 @@ impl Model {
             writable: vips.writable,
             full: vips.users.len() >= VIP_MAX,
             always_notify: !vips.always_notify_off,
+            matches_for: vips.matches_for.clone(),
             matches: (vips.matches.iter())
                 .filter(|u| !vips.has(&u.id))
                 .map(|u| row(&u.id, Some(u)))

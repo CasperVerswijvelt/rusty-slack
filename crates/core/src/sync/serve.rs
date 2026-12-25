@@ -352,6 +352,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetVip { .. }
             | Command::SetVipAlwaysNotify(_)
             | Command::SetSidebarHeld(_)
+            | Command::SetDmVip { .. }
             | Command::VipSearch { .. } => vip::handle(&ctx, cmd),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {

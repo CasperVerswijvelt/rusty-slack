@@ -97,7 +97,7 @@ write; add, remove, 301st refused; refused write restores; two quick changes end
 list; section holds unread VIP DMs, a seen mention, gives them back when read, each row once, real section
 known to its menu; Activity filter; a real account's `SetVip` sends nothing.
 
-### [ ] 3. VIP in the app
+### [x] 3. VIP in the app
 
 Files: `ui/prefs.rs`, new `ui/prefs/vip.rs`, `ui/profile/{card,full}.rs`, `ui/section_menus.rs`, `ui/sidebar.rs`, `ui/views/activity.rs`, README, docs.
 

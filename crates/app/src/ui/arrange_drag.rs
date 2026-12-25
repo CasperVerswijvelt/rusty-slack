@@ -412,7 +412,9 @@ pub(super) fn section_item(s: &State, id: &str, there: bool, content: El, t: &Th
         .w_full()
         .child(content);
     // What is not for the list (a row) goes on to the element around it.
-    let item = if there {
+    let mut list = s.view_state().sections.iter();
+    let fixed = list.any(|sec| sec.id == id && sec.kind == SectionKind::Vip);
+    let item = if there && !fixed {
         sections(s).target(s, item, id, t)
     } else {
         item

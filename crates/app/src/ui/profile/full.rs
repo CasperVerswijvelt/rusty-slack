@@ -2,7 +2,7 @@
 //! right pane, and the dialog that edits your own. Core owns what is open
 //! (`ViewState.full_profile`); this draws it.
 
-use super::{edit, facts, photo};
+use super::{edit, facts, photo, vip_control};
 use crate::ui::{
     State, avatar,
     clickable::clickable,
@@ -237,6 +237,13 @@ fn buttons(s: &State, p: &FullProfileView, t: &Theme) -> El {
         .w_full()
         .gap(8.0)
         .child(main.grow(1.0))
+        .children(vip_control(
+            "full-profile-vip",
+            &p.user_id,
+            p.vip,
+            p.vip_can_change,
+            t,
+        ))
         .children(self_actions(s, p, t))
         .child(more_button(p, t))
 }

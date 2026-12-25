@@ -341,3 +341,21 @@ fn activity_enter_opens_the_focused_item_after_items_shift() {
         [Command::OpenActivityItem { key: second }]
     );
 }
+
+#[test]
+fn the_filter_menu_keeps_only_vips() {
+    let mut rt = open_activity();
+    let vip_only = |s: &State| {
+        let side = s.view_state().side.as_ref();
+        side.and_then(|d| d.activity()).map(|a| a.vip_only)
+    };
+    for on in [true, false] {
+        rt.click("side-kinds");
+        settle(&mut rt);
+        rt.click("kind-vip");
+        wait(&mut rt, "the choice", move |s| vip_only(s) == Some(on));
+        let name = info(&rt, "side-kinds").expect("the button").label;
+        let marked = name.is_some_and(|n| n.ends_with("only your VIPs"));
+        assert_eq!(marked, on);
+    }
+}

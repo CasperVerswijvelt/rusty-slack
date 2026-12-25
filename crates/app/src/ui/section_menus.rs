@@ -239,7 +239,7 @@ impl State {
         items.push(star);
         items.push(mv);
         // Starred has Unstar for this.
-        if editable && current.kind == SectionKind::Custom {
+        if editable && row.real_section(current).1 == SectionKind::Custom {
             let cmd = SectionDrop::Home.command(vec![channel.clone()]);
             items.push(
                 Item::new("row-menu-home", "Remove from section")
@@ -247,6 +247,20 @@ impl State {
             );
         }
         items.push(Item::separator());
+        if row.vip_can_change {
+            let (channel, vip) = (row.id.clone(), !row.vip);
+            let label = if vip {
+                "Add to VIPs"
+            } else {
+                "Remove from VIPs"
+            };
+            items.push(Item::new("row-menu-vip", label).on(move |s, _| {
+                s.command(Command::SetDmVip {
+                    channel: channel.clone(),
+                    vip,
+                })
+            }));
+        }
         items.extend(self.notify_items(&row.id, noun));
         items.push(copy_menu(row, &view.workspace_url));
         items.push(Item::separator());
@@ -307,6 +321,10 @@ impl State {
         let Some(sec) = view.sections.iter().find(|s| s.id == id) else {
             return;
         };
+        // "VIP unreads" is not arranged.
+        if sec.kind == SectionKind::Vip {
+            return;
+        }
         let mut items = Vec::new();
         if sec.can_rename {
             let (id, name) = (sec.id.clone(), sec.title.clone());
