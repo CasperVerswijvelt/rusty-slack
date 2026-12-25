@@ -34,6 +34,7 @@ mod files_filter;
 mod folds;
 mod follows;
 mod gifs;
+mod grid;
 mod groups;
 mod header;
 mod image_fold;
@@ -116,7 +117,7 @@ mod window;
 mod words;
 mod workspaces;
 
-pub use a11y::{rail_tile_label, row_actions};
+pub use a11y::{ListCount, count_sentence, rail_tile_label, row_actions, spoken_emoji};
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
 };
@@ -175,6 +176,7 @@ pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
+pub use grid::{GridAt, GridKey, grid_first, grid_step};
 pub use groups::GroupView;
 pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};

@@ -13,10 +13,12 @@ pub use commands::{AcCommand, CommandSource, NoCommands, all_commands, builtin_c
 pub use emoji::parse_skin_tone;
 pub use people::{AcGroup, AcPerson};
 
+use crate::a11y::{ListCount, spoken_emoji};
 use crate::custom_emoji::CustomEmoji;
 use crate::media::MediaKey;
 use crate::status::StatusChip;
 use slack_api::Presence;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -231,6 +233,14 @@ pub(crate) struct Entry {
 }
 
 impl AcRow {
+    /// The row's name for a screen reader: an emoji's without colons and underscores.
+    pub fn spoken(&self) -> Cow<'_, str> {
+        match self.kind {
+            AcKind::Emoji => spoken_emoji(&self.primary).into(),
+            _ => self.primary.as_str().into(),
+        }
+    }
+
     pub(crate) fn new(key: String, kind: AcKind, primary: String, icon: AcIcon) -> Self {
         AcRow {
             key,
@@ -307,6 +317,7 @@ pub struct Autocomplete {
     seq: u64,
     in_flight: Option<u64>,
     searched: Option<String>,
+    count: ListCount,
 }
 
 impl Autocomplete {
@@ -324,6 +335,7 @@ impl Autocomplete {
             seq: 0,
             in_flight: None,
             searched: None,
+            count: ListCount::default(),
         }
     }
 
@@ -484,6 +496,14 @@ impl Autocomplete {
         self.remote_query = None;
         self.in_flight = None;
         self.searched = None;
+        self.count = ListCount::default();
+    }
+
+    /// The row count to tell a screen reader, when it has settled on a new one. Ask after
+    /// every change, once any search is sent.
+    pub fn announcement(&mut self) -> Option<String> {
+        let rows = self.trigger.is_some().then_some(self.rows.len());
+        self.count.say(rows, self.in_flight.is_some())
     }
 
     /// The people search to send now, if one is wanted: an `@` query not yet asked and none

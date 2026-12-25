@@ -768,3 +768,29 @@ async fn people_search_error_answers_failed() {
     ac.update(trig("@ann"), &v.autocomplete);
     assert!(ac.rows().iter().any(|row| row.primary == "Ann"));
 }
+
+#[test]
+fn an_open_list_says_its_count_once_it_settles() {
+    let d = data(vec![
+        person("U1", "Ana", "Ana A", "ana", true),
+        person("U2", "Andy", "Andy B", "andy", true),
+    ]);
+    let mut ac = opened("#zz", &d);
+    assert_eq!(ac.announcement(), None, "a list that never opened");
+    let mut ac = opened("@an", &d);
+    assert_eq!(ac.announcement().as_deref(), Some("2 suggestions"));
+    ac.move_down();
+    assert_eq!(ac.announcement(), None, "not on an arrow");
+    ac.update(trig("@and"), &d);
+    assert_eq!(ac.announcement().as_deref(), Some("1 suggestion"));
+    // Emptied, with a search out: its answer may bring rows.
+    ac.search_request().unwrap();
+    ac.update(trig("@andx"), &d);
+    assert_eq!(ac.announcement(), None);
+    ac.close();
+    ac.update(None, &d);
+    ac.update(trig("@an"), &d);
+    assert_eq!(ac.announcement().as_deref(), Some("2 suggestions"));
+    ac.update(trig("@anq"), &d);
+    assert_eq!(ac.announcement().as_deref(), Some("No matches"));
+}

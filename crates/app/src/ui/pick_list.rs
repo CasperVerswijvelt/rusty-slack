@@ -29,6 +29,17 @@ pub(super) fn row_line(key: String) -> El {
         .center_y()
 }
 
+/// Marks `el`, a row or cell of a list under a text field: `active` is the one Enter takes. A
+/// screen reader is on it while the field keeps the real focus (`field_focused`).
+pub(super) fn active_option(el: El, active: bool, field_focused: bool) -> El {
+    let el = el.a11y_selected(active);
+    if active && field_focused {
+        el.a11y_focused()
+    } else {
+        el
+    }
+}
+
 /// A row under the list's field: `current` is the highlighted one, `None` disables it.
 pub(super) fn option<M>(
     mut line: El,

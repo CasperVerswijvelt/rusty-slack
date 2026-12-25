@@ -152,6 +152,42 @@ fn spans_text(spans: &[Span]) -> String {
     out
 }
 
+/// "5 suggestions", "1 suggestion", "No matches".
+pub fn count_sentence(n: usize) -> String {
+    match n {
+        0 => "No matches".into(),
+        1 => "1 suggestion".into(),
+        _ => format!("{n} suggestions"),
+    }
+}
+
+/// What a list under a field last said, so each settled count is said once.
+#[derive(Debug, Clone, Default)]
+pub struct ListCount {
+    said: Option<usize>,
+}
+
+impl ListCount {
+    /// What to say for the list now, if anything. `rows`: how many it has, `None` while there is
+    /// no list (the next one is said again). `pending`: a search may still bring rows. An empty
+    /// list is only said when it had rows and none are on the way.
+    pub fn say(&mut self, rows: Option<usize>, pending: bool) -> Option<String> {
+        let Some(n) = rows else {
+            self.said = None;
+            return None;
+        };
+        if n == 0 && (pending || self.said.is_none()) {
+            return None;
+        }
+        (self.said.replace(n) != Some(n)).then(|| count_sentence(n))
+    }
+}
+
+/// An emoji's name as a screen reader says it: ":sweat_smile:" is "sweat smile".
+pub fn spoken_emoji(name: &str) -> String {
+    name.trim_matches(':').replace('_', " ")
+}
+
 /// The named actions of a sent message row, under the names the menus use: what the message
 /// keys do, and only those that apply. `live`: its conversation takes changes; `pin`: the menu's
 /// name for pinning or unpinning it.
@@ -187,6 +223,39 @@ pub fn row_actions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_is_a_sentence() {
+        assert_eq!(count_sentence(0), "No matches");
+        assert_eq!(count_sentence(1), "1 suggestion");
+        assert_eq!(count_sentence(5), "5 suggestions");
+    }
+
+    #[test]
+    fn a_list_says_each_settled_count_once() {
+        let mut c = ListCount::default();
+        let five = Some("5 suggestions".to_string());
+        // Empty before it ever had a row: nothing.
+        assert_eq!(c.say(Some(0), false), None);
+        assert_eq!(c.say(Some(5), false), five);
+        assert_eq!(c.say(Some(5), false), None);
+        assert_eq!(c.say(Some(5), true), None);
+        // Emptied while a search is out: wait for its answer.
+        assert_eq!(c.say(Some(0), true), None);
+        assert_eq!(c.say(Some(5), false), None);
+        assert_eq!(c.say(Some(0), false).as_deref(), Some("No matches"));
+        assert_eq!(c.say(Some(0), false), None);
+        // Closed and opened again: said again.
+        assert_eq!(c.say(Some(5), false), five);
+        assert_eq!(c.say(None, false), None);
+        assert_eq!(c.say(Some(5), false), five);
+    }
+
+    #[test]
+    fn an_emoji_is_spoken_with_spaces() {
+        assert_eq!(spoken_emoji(":sweat_smile:"), "sweat smile");
+        assert_eq!(spoken_emoji("+1"), "+1");
+    }
 
     #[test]
     fn message_label_reads_saved_and_failed_send() {

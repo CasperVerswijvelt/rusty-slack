@@ -333,12 +333,12 @@ fn picker_footer_shows_hovered_name() {
     assert_eq!(footer(&rt).as_deref(), Some(":demo-dance:"));
 }
 
-/// Picker cells built (mounted): the cell buttons, not the tabs.
+/// Picker cells built (mounted): the cells, not the tabs.
 fn cells_built(rt: &Runtime<State>) -> usize {
     rt.elements()
         .into_iter()
         .filter(|e| {
-            e.role == "button"
+            e.role == "option"
                 && e.key
                     .as_deref()
                     .is_some_and(|k| k.starts_with("emoji-") && !k.starts_with("emoji-tab"))
