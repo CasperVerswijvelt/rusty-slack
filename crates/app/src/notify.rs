@@ -96,7 +96,7 @@ impl Notifier for RealNotifier {
             .body(&body)
             .info("channel", &n.channel)
             .info("team_id", &n.team_id)
-            .sound(n.sound);
+            .sound(n.system_sound());
         if let Some(ts) = &n.thread_ts {
             note = note.info("thread_ts", ts);
         }

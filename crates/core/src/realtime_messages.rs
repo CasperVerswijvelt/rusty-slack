@@ -231,6 +231,8 @@ fn notification(
         team_id: &team_id,
         focused: !m.unfocused,
         open: m.shown_conversation(),
+        open_thread: m.thread.as_ref().map(|t| (&*t.channel, &*t.root_ts)),
+        local: &m.choices.notifications,
         conv,
         muted: m.is_muted(&rec.channel),
         names: &names,

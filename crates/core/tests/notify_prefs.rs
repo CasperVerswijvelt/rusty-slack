@@ -251,12 +251,12 @@ async fn notify_sound_follows_mute_sounds() {
     let r = start(s).await;
     r.say("D1", "U1", "one");
     r.settle().await;
-    assert!(r.core.take_notifications()[0].sound);
+    assert!(r.core.take_notifications()[0].system_sound());
     r.pref("mute_sounds", json!("true"));
     r.until(|v| v.notify_pane.mute_sounds).await;
     r.say("D1", "U1", "two");
     r.settle().await;
-    assert!(!r.core.take_notifications()[0].sound);
+    assert!(!r.core.take_notifications()[0].system_sound());
     // The toggle writes the user pref.
     r.send(Command::SetMuteSounds(false));
     r.until(|v| !v.notify_pane.mute_sounds).await;
