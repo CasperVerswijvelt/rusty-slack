@@ -28,6 +28,13 @@ pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool
     s
 }
 
+/// A picture: its alt text, else its file name or title.
+pub fn picture_name(alt: Option<&str>, name: Option<&str>) -> String {
+    let said = |s: &&str| !s.trim().is_empty();
+    let found = alt.filter(said).or_else(|| name.filter(said));
+    found.unwrap_or("Image").to_owned()
+}
+
 /// A rail item with its red count: "Activity", "Activity, 3 unread".
 pub fn rail_item_label(label: &str, count: u32) -> String {
     match count {
@@ -288,6 +295,16 @@ pub fn row_actions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_its_alt_text_else_its_name() {
+        assert_eq!(
+            picture_name(Some("A red kite"), Some("a.png")),
+            "A red kite"
+        );
+        assert_eq!(picture_name(Some(" "), Some("a.png")), "a.png");
+        assert_eq!(picture_name(None, None), "Image");
+    }
 
     #[test]
     fn a_rail_item_says_its_count_and_you_your_state() {

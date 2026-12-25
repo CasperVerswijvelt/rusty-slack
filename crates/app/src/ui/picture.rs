@@ -4,13 +4,21 @@
 //! the viewer; folded, it leaves the tree, so a GIF stops animating.
 
 use super::{
-    Pane, State, attachments::IMAGE_RADIUS, blocks::Owner, clickable::clickable, icons,
-    inline::linked_title, motion::Motion, theme::*,
+    Pane, State,
+    attachments::IMAGE_RADIUS,
+    blocks::Owner,
+    clickable::{clickable, roomy},
+    icons,
+    inline::linked_title,
+    motion::Motion,
+    theme::*,
 };
 use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
-use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span};
+use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span, picture_name};
 
 const CARET_BOX: f32 = z(16.0);
+/// Grows the caret's press area to 24 px.
+const CARET_GROW: f32 = (24.0 - CARET_BOX) / 2.0;
 /// The triangle is 5.0 x 2.9 units (`slack-ui.md`, "Picture preview"): its path fills 2/3 of this.
 const CARET_GLYPH: f32 = z(7.0);
 /// Puts the triangle's left edge 10.5 units after the title's end.
@@ -100,13 +108,16 @@ pub(super) fn with_caret(
     let folded = s.is_folded(fold, pane);
     let label = format!("{} {plain}", if folded { "Expand" } else { "Collapse" });
     let fold = fold.to_string();
-    let caret = clickable(
+    let target = row()
+        .key(format!("fold-{key}"))
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .expanded(!folded)
+        .radius(z(3.0));
+    let caret = roomy(
+        target,
         row()
-            .key(format!("fold-{key}"))
-            .role("button")
-            .label(label.clone())
-            .help(label)
-            .expanded(!folded)
             .size(CARET_BOX, CARET_BOX)
             .radius(z(3.0))
             .center()
@@ -120,6 +131,7 @@ pub(super) fn with_caret(
                     })
                     .rotate_motion(Motion::size(Motion::SHORT)),
             ),
+        CARET_GROW,
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_fold(&fold, pane, tx)),
     );
@@ -196,8 +208,7 @@ fn image(
     let sent = m.send_state == SendState::Sent;
     let viewer = ImageViewer::for_picture(channel, &m.ts, &m.author, sent, key, p)
         .map(|v| v.from_message(m));
-    let name = p.title_text().or_else(|| p.alt.clone());
-    let name = name.as_deref().unwrap_or("image");
+    let name = picture_name(p.alt.as_deref(), p.title_text().as_deref());
     let b = el()
         .key(format!("preview-open-{key}"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

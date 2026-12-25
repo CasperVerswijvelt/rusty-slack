@@ -19,8 +19,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, Drag, El, Image, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent,
-    el, row, text,
+    Color, Drag, El, Image, Key, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx,
+    WheelEvent, el, row, text,
 };
 use slack_core::{ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
 use std::time::Duration;
@@ -157,6 +157,25 @@ impl State {
         }
     }
 
+    /// The arrows pan a zoomed picture or page. At fit they are not taken.
+    fn pan_key(&mut self, ev: &KeyEvent, room: (f32, f32), tx: &mut Tx) -> bool {
+        let toward = match ev.key {
+            Key::Left => (-1.0, 0.0),
+            Key::Right => (1.0, 0.0),
+            Key::Up => (0.0, -1.0),
+            Key::Down => (0.0, 1.0),
+            _ => return false,
+        };
+        let zoomed = self.viewer.as_ref().is_some_and(|v| !v.zoom.is_fit(room));
+        if ev.mods != rune::Mods::NONE || !zoomed {
+            return false;
+        }
+        self.edit_viewer(tx, true, |v| {
+            v.zoom.pan_step(toward, room);
+        });
+        true
+    }
+
     /// Whether the viewer is open on file `id`, opened from `pane`.
     pub(super) fn viewer_shows(&self, pane: Pane, id: &str) -> bool {
         self.viewer_return.is_none()
@@ -249,7 +268,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     }
     // A video does not zoom or pan: a click plays or pauses it.
     if !video {
-        image = image.on_drag(
+        image = image.role("img").label(v.spoken_name()).on_drag(
             move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
                 Phase::Down => s.edit_viewer(tx, false, |v| v.zoom.begin_pan(room)),
                 Phase::Move => s.edit_viewer(tx, false, |v| v.zoom.pan_to((d.dx, d.dy), room)),
@@ -297,7 +316,10 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .key("viewer-stage")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .clip_soft(0.0)
-        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx));
+        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
+        // A catcher of clicks beside the picture, not a control. Set after the press, which
+        // would make it a button.
+        .role("group");
     if !video {
         stage = stage
             .on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
@@ -353,9 +375,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         _ => "Image",
     };
     let layer = backdrop(v, kind, panel_el);
-    let layer = if pdf {
-        layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.pdf_key(ev))
-    } else if video {
+    let layer = if video {
         // Space, unless a focused button took it.
         layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let space = clips::is_space(ev);
@@ -365,7 +385,9 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             space
         })
     } else {
-        layer
+        layer.key_layer(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            s.pan_key(ev, room, tx) || (pdf && s.pdf_key(ev))
+        })
     };
     Some(modal_layer(layer))
 }
@@ -412,6 +434,7 @@ fn modal_layer(layer: El) -> El {
 fn text_layer(s: &State, v: &ImageViewer, t: &Theme) -> El {
     let panel = panel_box()
         .on_press(|_: &mut State| {})
+        .role("group")
         .children(text_view::panel(s, v, t))
         .child(hairline());
     let layer = backdrop(v, "Text file", panel)

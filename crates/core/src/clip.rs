@@ -298,6 +298,11 @@ pub fn speed_label(speed: f64) -> String {
     format!("{speed}x")
 }
 
+/// The speed button. It starts with what the button shows, so saying that presses it.
+pub fn speed_name(speed: f64, file: &str) -> String {
+    control_name(&format!("{} speed", speed_label(speed)), file)
+}
+
 /// The speed after `speed`: 1, 1.5, 2, then 1 again.
 pub fn next_speed(speed: f64) -> f64 {
     if speed < 1.25 {

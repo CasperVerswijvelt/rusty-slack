@@ -34,6 +34,32 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
     }
 }
 
+/// [`clickable`] with a press area that reaches `grow` px around what is drawn. `target` carries
+/// the key, role and label; it takes no room of its own, so the layout stays that of `drawn`,
+/// which shows the hover.
+pub fn roomy<M>(
+    target: El,
+    drawn: El,
+    grow: f32,
+    hover: Color,
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let drawn = if action.is_some() {
+        let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+        drawn.group_fill(hover).group_motion(fade, fade)
+    } else {
+        drawn
+    };
+    let target = target
+        .px(grow)
+        .py(grow)
+        .mx(-grow)
+        .my(-grow)
+        .hover_group()
+        .child(drawn);
+    clickable(target, Color::TRANSPARENT, action)
+}
+
 /// A control that waits for its app: it keeps its place in the Tab order and the focus, is read
 /// as unavailable and takes no press. The caller dims it.
 pub fn waiting(e: El) -> El {
