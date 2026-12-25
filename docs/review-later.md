@@ -268,7 +268,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Bookmark events are fetched once, 500 ms after the first.
 - Bookmarks "More" shows file or link marks, not favicons · alt: fetch icons.
 - Bookmark folders get no emoji change; their links say "Move up" and "Move down".
-- A refused forward or shared link to an archived channel shows only the toast; the note is not kept · alt: keep it.
 
 ## Channels: browse, create, details
 
@@ -430,6 +429,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Small fixes: a 120 s grace window in memory (#47); list borders matched by order (#57).
 - Rune's element pool growth is bounded in headless runs; a real window at rest is not measured.
 - Rune warns once in debug builds about a growth stack with an element after it (the room for the composer); only Rune can solve it (#127).
+- Rune fe9b5cfd (dev, 2026-12-23) was read and the bump not taken: debug builds panic when a thread opens (`clean span own mismatch`, rune-runtime-paint `keep_scan.rs`, virtual list), and six app tests fail beyond that (older-page loading, image keep, clip preview, three fold motion tests) · alt: retry with a newer rev (#127).
 
 ## App messages and dialogs
 
