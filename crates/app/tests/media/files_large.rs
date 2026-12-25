@@ -8,7 +8,9 @@ use slack_core::{ChannelTab, Command, PdfCommand, TextFilesCommand, TextLoad, Vi
 use std::sync::Arc;
 
 use crate::support;
-use support::{click, demo_runtime_keys, focused_key, has_key, hover, info, press, settle, wait};
+use support::{
+    click, demo_runtime_keys, focused_key, has_key, hover, info, press, primary, settle, wait,
+};
 
 /// The demo's snippet and 50 page handbook, in the DM with Grace.
 const SNIPPET: &str = "FDEMOTEXT1";
@@ -143,13 +145,8 @@ fn a_compact_message_has_the_text_card() {
 #[test]
 fn the_snippet_shortcut_does_nothing_while_the_tab_hides_the_box() {
     let mut rt = dm();
-    let primary = if cfg!(target_os = "macos") {
-        Mods::CMD
-    } else {
-        Mods::CTRL
-    };
     let shortcut = |rt: &mut Runtime<State>| {
-        press(rt, Key::Enter, primary.union(Mods::SHIFT));
+        press(rt, Key::Enter, primary().union(Mods::SHIFT));
         settle(rt);
     };
     click(&mut rt, "composer-input");

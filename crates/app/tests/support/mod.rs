@@ -47,6 +47,15 @@ pub fn in_layout(mut state: State) -> State {
     state
 }
 
+/// The primary modifier as the host reports it: Cmd on macOS, elsewhere Ctrl, which sets `cmd`
+/// and `ctrl`.
+pub fn primary() -> Mods {
+    Mods {
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    }
+}
+
 /// One frame of `dt` seconds, then what the host does once it presented: runs the
 /// `after_presented` callbacks (the jump tint's fade waits for them).
 pub fn step(rt: &mut Runtime<State>, dt: f64) {

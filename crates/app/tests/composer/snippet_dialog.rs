@@ -10,7 +10,7 @@ use slack_core::{
 };
 use std::sync::Arc;
 use support::{
-    click, count, demo_runtime_keys, focused_key, has_key, has_text, info, press, settle,
+    click, count, demo_runtime_keys, focused_key, has_key, has_text, info, press, primary, settle,
     type_text, wait,
 };
 
@@ -47,14 +47,6 @@ fn in_thread() -> (Runtime<State>, String) {
 fn shortcut(rt: &mut Runtime<State>) {
     press(rt, Key::Enter, with_shift(primary()));
     settle(rt);
-}
-
-fn primary() -> Mods {
-    if cfg!(target_os = "macos") {
-        Mods::CMD
-    } else {
-        Mods::CTRL
-    }
 }
 
 fn with_shift(m: Mods) -> Mods {
