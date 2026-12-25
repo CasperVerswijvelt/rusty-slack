@@ -323,24 +323,27 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
     // A text file or a PDF opens in the large view; the card's button stays its own.
     let viewer = text_viewer(s, m, f, pane).or_else(|| pdf_viewer(s, m, f, pane));
     let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
+    let name = text(f.name.clone())
+        .font(TextStyle::new(BODY_FONT, 700.0))
+        .color(t.text_strong)
+        .truncate();
+    let info = text(f.info.clone())
+        .font(TextStyle::new(SECONDARY_FONT, 400.0))
+        .color(t.text_tertiary)
+        .truncate();
+    // On a button the words are its name and description, not text of their own.
+    let (name, info) = match viewer {
+        Some(_) => (name.a11y_hidden(), info.a11y_hidden()),
+        None => (name, info),
+    };
     let body = col()
         .h(CARD_TILE)
         .grow(1.0)
         .flex_basis(CARD_WORDS)
         .min_w(0.0)
         .justify_center()
-        .child(
-            text(f.name.clone())
-                .font(TextStyle::new(BODY_FONT, 700.0))
-                .color(t.text_strong)
-                .truncate(),
-        )
-        .child(
-            text(f.info.clone())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary)
-                .truncate(),
-        );
+        .child(name)
+        .child(info);
     row()
         .px(CARD_INSET)
         .py(CARD_INSET)
@@ -354,6 +357,7 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
                         .key(key)
                         .role("button")
                         .label(format!("Open {}", f.name))
+                        .append_control_description(f.info.clone())
                         .radius(CARD_TILE_RADIUS),
                     t.row_hover,
                     Some(move |s: &mut State, tx: &mut Tx| {

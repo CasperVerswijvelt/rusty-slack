@@ -293,6 +293,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("picture-collapsed", pictures::collapsed),
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
+    ("clips", pictures::clips),
     ("text-cards", viewer_text::cards),
     ("snippet-expanded", snippets::expanded),
     ("snippet-failed", snippets::failed),

@@ -5,7 +5,7 @@
 use super::{
     Pane, State,
     attachments::CARD_MAX_W,
-    clickable::{clickable, waiting},
+    clickable::{clickable, roomy, waiting},
     files::{CARD_GAP, CARD_RADIUS, head, text_viewer},
     theme::*,
     thread,
@@ -18,6 +18,9 @@ const FONT: f32 = z(12.0);
 const LINE_H: f32 = z(18.0);
 const PAD_X: f32 = z(12.0);
 const PAD_Y: f32 = z(8.0);
+
+/// Grows the press area of the words under a preview to 24 px high.
+const GROW: f32 = 3.0;
 
 /// The text of `f` when its message shows lines: without them the file is a plain card.
 pub(super) fn preview(f: &FileRow) -> Option<&TextPreview> {
@@ -103,20 +106,25 @@ fn controls(
             .font(TextStyle::new(SECONDARY_FONT, 600.0))
             .color(color)
     };
+    // The words with their press area, a little taller than they are drawn.
     let button = |key: String, label: String| {
-        row()
+        let target = row()
             .key(key)
             .role("button")
             .label(label.clone())
+            .radius(z(3.0));
+        let drawn = row()
             .px(z(4.0))
             .py(z(2.0))
             .radius(z(3.0))
-            .child(words(label, t.link))
+            .child(words(label, t.link));
+        (target, drawn)
     };
     let more = p.more_label.clone().map(|label| {
         let key = format!("{prefix}text-more-{}", f.id);
         if p.loading {
-            return waiting(button(key, "Loading…".into()));
+            let (target, drawn) = button(key, "Loading…".into());
+            return waiting(target.px(GROW).py(GROW).mx(-GROW).my(-GROW).child(drawn));
         }
         let label = if p.error.is_some() {
             "Retry".into()
@@ -139,8 +147,11 @@ fn controls(
                 file_id: f.id.clone(),
             }
         });
-        clickable(
-            button(key, label),
+        let (target, drawn) = button(key, label);
+        roomy(
+            target,
+            drawn,
+            GROW,
             t.hover_pane,
             Some(move |s: &mut State| s.command(command.clone())),
         )
@@ -151,7 +162,8 @@ fn controls(
             let back = key.clone();
             move |s: &mut State, tx: &mut Tx| s.open_listed_viewer(v.clone(), back.clone(), tx)
         });
-        clickable(button(key, label), t.hover_pane, open)
+        let (target, drawn) = button(key, label);
+        roomy(target, drawn, GROW, t.hover_pane, open)
     });
     let error = p.error.clone().map(|why| words(why, t.danger));
     Some(

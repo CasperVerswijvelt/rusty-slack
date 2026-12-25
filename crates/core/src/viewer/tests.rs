@@ -551,3 +551,23 @@ fn only_a_video_opens_as_a_clip() {
     let row = crate::view::file_row(&f);
     assert!(ImageViewer::for_clip(Some("C1"), "1.1", "Ada", true, &row).is_none());
 }
+
+#[test]
+fn arrow_steps_pan_a_zoomed_picture_and_stop_at_its_edges() {
+    let mut z = Zoom::new(NAT, MAX_SCALE);
+    assert!(!z.pan_step((1.0, 0.0), AVAIL), "nothing to pan at fit");
+    // 2000x1000 in 1000x800: 500 to spare each way across, 100 up and down.
+    z.zoom_at(1.0, (0.0, 0.0), AVAIL);
+    assert!(z.pan_step((1.0, 0.0), AVAIL));
+    assert_eq!(z.offset(AVAIL), (-PAN_STEP, 0.0));
+    for _ in 0..100 {
+        assert!(z.pan_step((1.0, 1.0), AVAIL));
+    }
+    assert_eq!(z.offset(AVAIL), (-500.0, -100.0));
+}
+
+#[test]
+fn the_zoom_range_runs_from_fit_to_the_limit() {
+    let z = Zoom::new(NAT, MAX_SCALE);
+    assert_eq!(z.percent_range(AVAIL), (50, 400));
+}

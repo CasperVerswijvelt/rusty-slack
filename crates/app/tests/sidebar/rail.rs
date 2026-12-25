@@ -282,7 +282,8 @@ fn avatar_opens_profile_menu() {
     let avatar = find(&rt, "rail-self").expect("avatar");
     assert_eq!(avatar.role, "button");
     assert!(avatar.focusable);
-    assert_eq!(avatar.label.as_deref(), Some(name.as_str()));
+    let said = avatar.label.expect("a name");
+    assert!(said.starts_with(&name), "{said}");
     rt.click("rail-self");
     frames(&mut rt, 30);
     let menu = find(&rt, "profile-menu").expect("menu").rect;
@@ -649,4 +650,111 @@ fn a_moved_workspace_keeps_its_place_through_a_sign_out() {
     menu_move(&mut rt, "TDEMO2", "down");
     assert_eq!(teams(&rt), ["TDEMO", "TDEMO2"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// [`loaded`] with the commands run, so a press opens its view.
+fn live() -> Runtime<State> {
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    wait(&mut rt, "your profile and presence", |s| {
+        let v = s.view_state();
+        v.self_presence.is_some() && !v.self_name.is_empty()
+    });
+    rt
+}
+
+/// The reader's node of element `key`.
+fn node(rt: &Runtime<State>, key: &str) -> rune::a11y::Node {
+    let nodes = rt.accessibility_tree().nodes.into_iter();
+    let found = nodes.map(|(_, n)| n).find(|n| n.author_id() == Some(key));
+    found.unwrap_or_else(|| panic!("{key} not in the tree"))
+}
+
+#[test]
+fn a_rail_item_is_one_tab_stop_and_the_open_one_is_selected() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = live();
+    let mut stops: Vec<String> = Vec::new();
+    for _ in 0..300 {
+        press(&mut rt, Key::Tab, Mods::NONE);
+        let focused = rt.elements().into_iter().find(|e| e.focused);
+        let Some(e) = focused.filter(|e| e.path.contains("/rail/")) else {
+            continue;
+        };
+        let key = e.key.unwrap_or(e.path);
+        if stops.contains(&key) {
+            break;
+        }
+        stops.push(key);
+    }
+    // Top to bottom, whatever Tab started at.
+    let first = stops.iter().position(|k| k == "workspace-tile-TDEMO");
+    stops.rotate_left(first.expect("the first tile"));
+    assert_eq!(
+        stops,
+        [
+            "workspace-tile-TDEMO",
+            "workspace-tile-TDEMO2",
+            "rail-tile-Home",
+            "rail-tile-DMs",
+            "rail-tile-Activity",
+            "rail-tile-Later",
+            "rail-tile-Files",
+            "rail-tile-More",
+            "rail-create",
+            "rail-self",
+        ]
+    );
+    assert_eq!(node(&rt, "rail-tile-Home").is_selected(), Some(true));
+    assert_eq!(node(&rt, "rail-tile-DMs").is_selected(), Some(false));
+    // Opening a tab by keyboard leaves the focus on it, and it says it is the open one.
+    tab_to(&mut rt, "rail-tile-DMs", 300);
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    on(&mut rt, Some(ViewKind::Dms), "DMs");
+    frames(&mut rt, 3);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("rail-tile-DMs"));
+    assert_eq!(node(&rt, "rail-tile-DMs").is_selected(), Some(true));
+}
+
+#[test]
+fn a_press_on_the_caption_opens_the_tab_as_the_tile_does() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = live();
+    let caption = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("DMs") && e.path.contains("/rail/"))
+        .expect("the caption")
+        .rect;
+    let (x, y) = (caption[0] + caption[2] / 2.0, caption[1] + caption[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    frames(&mut rt, 1);
+    on(&mut rt, Some(ViewKind::Dms), "DMs");
+}
+
+#[test]
+fn activity_says_its_count_and_you_your_state() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = loaded();
+    wait(&mut rt, "activity to count", |s| {
+        s.view_state().activity_unread > 0
+    });
+    frames(&mut rt, 2);
+    let n = rt.state.view_state().activity_unread;
+    let name = |rt: &Runtime<State>, key: &str| node(rt, key).label().map(str::to_string);
+    assert_eq!(
+        name(&rt, "rail-tile-Activity"),
+        Some(format!("Activity, {n} unread"))
+    );
+    let you = rt.state.view_state().self_name.clone();
+    rt.state.edit_view(|v| v.dnd_badge = true);
+    rt.invalidate();
+    frames(&mut rt, 2);
+    let said = name(&rt, "rail-self").expect("your name");
+    assert!(said.starts_with(&format!("{you}, ")), "{said}");
+    assert!(said.ends_with(", notifications paused"), "{said}");
 }

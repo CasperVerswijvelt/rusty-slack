@@ -99,9 +99,17 @@ pub(super) fn sized(e: El, w: f32, h: f32) -> El {
 }
 
 /// A preview image in the box core reserved for it.
-pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El {
+pub(super) fn preview(
+    s: &State,
+    key: String,
+    p: &ImagePreview,
+    alt: Option<&str>,
+    t: &Theme,
+) -> El {
     fitted(image_fill(s, el(), &p.key, IMAGE_RADIUS, t), p)
         .key(key)
+        .role("img")
+        .label(slack_core::picture_name(alt, None))
         .mt(z(3.2))
         // Over the image, so the edge shows on a dark one too.
         .child(
@@ -504,7 +512,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
                 ));
             }
             if !s.is_folded(&fold, pane) {
-                body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
+                body = body.child(preview(s, format!("attachment-image-{id}"), p, None, t));
             }
         }
         body = body.children(footer(s, a, t));

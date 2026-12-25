@@ -50,7 +50,7 @@ pub fn tall_clickable<M>(
     tall_button(outer, inner, hover, radius, action)
 }
 
-/// [] for a button that keeps its own width: in a centred column an `inner` that
+/// [`tall_clickable`] for a button that keeps its own width: in a centred column an `inner` that
 /// may shrink is squeezed to its padding.
 pub fn tall_button<M>(
     outer: El,
@@ -64,6 +64,32 @@ pub fn tall_button<M>(
     let inner = inner.radius(radius).hover(hover).hover_motion(fade, fade);
     let outer = outer.py(pad).my(-pad).radius(radius).child(inner);
     clickable(outer, Color::TRANSPARENT, action)
+}
+
+/// [`clickable`] with a press area that reaches `grow` px around what is drawn. `target` carries
+/// the key, role and label; it takes no room of its own, so the layout stays that of `drawn`,
+/// which shows the hover.
+pub fn roomy<M>(
+    target: El,
+    drawn: El,
+    grow: f32,
+    hover: Color,
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let drawn = if action.is_some() {
+        let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+        drawn.group_fill(hover).group_motion(fade, fade)
+    } else {
+        drawn
+    };
+    let target = target
+        .px(grow)
+        .py(grow)
+        .mx(-grow)
+        .my(-grow)
+        .hover_group()
+        .child(drawn);
+    clickable(target, Color::TRANSPARENT, action)
 }
 
 /// A control that waits for its app: it keeps its place in the Tab order and the focus, is read

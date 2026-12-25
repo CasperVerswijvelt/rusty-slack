@@ -28,29 +28,10 @@ const Q1: &[Known] = &[];
 const Q2: &[Known] = &[];
 
 #[rustfmt::skip]
-const Q3: &[Known] = &[
-    known(FocusRoleMismatch, "button: interactive button is not focusable", "arrange-custom-emoji"),
-    known(FocusRoleMismatch, "rail-tile-*", "arrange-custom-emoji"),
-    known(SmallTarget, "button: hit target *x13.0 pt *", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "rail-self", "rail_paused"),
-    known(LabelInNameMismatch, "rail-tile-*", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "workspace-tile-*", "rail-drag-tile"),
-];
+const Q3: &[Known] = &[];
 
 #[rustfmt::skip]
-const Q4: &[Known] = &[
-    known(UnnamedControl, "viewer-panel", "text-viewer"),
-    known(UnnamedControl, "viewer-stage", "image-viewer"),
-    known(UnnamedImage, "viewer-image", "image-viewer"),
-    known(UnnamedImage, "attachment-image-*", "picture-gif-folded"),
-    known(FocusRoleMismatch, "viewer-zoom-slider", "image-viewer"),
-    known(SmallTarget, "fold-card-*", "compact-links"),
-    known(SmallTarget, "fold-file-*", "compact-file-card"),
-    known(SmallTarget, "fold-pic-*", "compact-links"),
-    known(SmallTarget, "*text-more-*", "side-dms-picked"),
-    known(SmallTarget, "text-open-*", "snippet-expanded"),
-    known(LabelInNameMismatch, "*file-open-*", "side-dms-picked"),
-];
+const Q4: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q5: &[Known] = &[

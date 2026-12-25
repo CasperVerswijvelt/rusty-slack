@@ -37,6 +37,13 @@ fn gif_ts(rt: &Runtime<State>) -> String {
     rt.state.view_state().messages.last().unwrap().ts.clone()
 }
 
+/// The demo's clips: videos and sounds of #help-desk.
+pub fn clips(rt: &mut Runtime<State>) {
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    open_channel(rt, "CDEMOHLP");
+    settle(rt);
+}
+
 /// The GIF of #links, the last message.
 pub fn gif(rt: &mut Runtime<State>) {
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
