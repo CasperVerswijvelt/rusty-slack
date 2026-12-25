@@ -326,8 +326,8 @@ pub use uploads::{
 };
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
-    SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,
-    newest_message, reply_label, size_label,
+    SidebarSection, ThreadView, badge_text, day_neighbour, initial, message_neighbours,
+    message_rows, newest_message, oldest_message, page_neighbour, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};

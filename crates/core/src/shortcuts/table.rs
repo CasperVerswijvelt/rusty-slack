@@ -34,9 +34,10 @@ macro_rules! window {
     };
 }
 
-/// Ctrl and a digit on macOS, Alt and it elsewhere, for a view of the rail.
+/// Ctrl and a digit on macOS; Alt and it, or Ctrl+Shift and its key, elsewhere. For a view of
+/// the rail.
 macro_rules! rail {
-    ($tab:ident, $digit:literal, $label:literal) => {
+    ($tab:ident, $digit:literal, $row:literal, $label:literal) => {
         binding!(
             Action::Window(WindowAction::Tab(RailTab::$tab)),
             Window,
@@ -44,13 +45,24 @@ macro_rules! rail {
             Conversations,
             $label,
             &[mac_ctrl(Ch($digit))],
-            &[alt_digit(Ch($digit))]
+            &[alt_digit(Ch($digit)), row_key($row)]
         )
     };
 }
 
-/// A plain key on a focused message.
+/// A plain key, or Shift and one, on a focused message.
 macro_rules! message {
+    ($action:ident, $label:literal, shift $key:expr) => {
+        binding!(
+            Action::Message(MessageAction::$action),
+            Message,
+            App,
+            Focused,
+            $label,
+            &[Chord::bare($key).shift()],
+            &[Chord::bare($key).shift()]
+        )
+    };
     ($action:ident, $label:literal, $($key:expr),+) => {
         binding!(
             Action::Message(MessageAction::$action),
@@ -130,6 +142,11 @@ const fn alt_digit(key: Key) -> Chord {
     Chord::bare(key).alt().any_shift()
 }
 
+/// Ctrl+Shift and the number row key of `digit`, off macOS.
+const fn row_key(digit: u8) -> Chord {
+    Chord::win(Key::Row(digit)).shift()
+}
+
 /// Option (Alt) and a key.
 const fn option(key: Key) -> Chord {
     let mut c = Chord::bare(key).alt();
@@ -150,7 +167,7 @@ pub static BINDINGS: &[Binding] = &[
         Basics,
         "Jump to a conversation or search",
         &[C::cmd(Ch('k'))],
-        &[C::win(Ch('k'))]
+        &[C::win(Ch('k')), C::win(Ch('t'))]
     ),
     window!(
         Search,
@@ -173,11 +190,13 @@ pub static BINDINGS: &[Binding] = &[
         // Some layouts need Shift for the slash.
         &[
             C::cmd(Ch('/')).any_shift(),
-            C::cmd(Ch('?')).any_shift().layout()
+            C::cmd(Ch('?')).any_shift().layout(),
+            C::bare(Key::F(1))
         ],
         &[
             C::win(Ch('/')).any_shift(),
-            C::win(Ch('?')).any_shift().layout()
+            C::win(Ch('?')).any_shift().layout(),
+            C::bare(Key::F(1))
         ]
     ),
     window!(
@@ -235,6 +254,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Ch('0')).any_shift()],
         &[C::win(Ch('0')).any_shift()]
     ),
+    window!(
+        Downloads,
+        Basics,
+        "Open the downloads folder",
+        &[C::cmd(Ch('j')).shift()],
+        &[C::win(Ch('j')).shift()]
+    ),
     toolkit!(
         NextRegion,
         Window,
@@ -243,6 +269,39 @@ pub static BINDINGS: &[Binding] = &[
         &[C::bare(Key::F(6))],
         &[C::bare(Key::F(6))]
     ),
+    toolkit!(
+        PreviousRegion,
+        Window,
+        Basics,
+        "Move to the previous part of the window",
+        &[C::bare(Key::F(6)).shift()],
+        &[C::bare(Key::F(6)).shift()]
+    ),
+    window!(
+        FullScreen,
+        Basics,
+        "Full screen",
+        &[C::cmd(Ch('f')).ctrl()],
+        &[C::bare(Key::F(11))]
+    ),
+    // The app's key off macOS, the system menu's on it: one row of the list.
+    window!(
+        CloseWindow,
+        Basics,
+        "Close the window",
+        &[],
+        &[C::win(Ch('w'))]
+    ),
+    toolkit!(
+        CloseWindow,
+        Window,
+        Basics,
+        "Close the window",
+        &[C::cmd(Ch('w'))],
+        &[]
+    ),
+    window!(Quit, Basics, "Quit", &[], &[C::win(Ch('q'))]),
+    toolkit!(Quit, Window, Basics, "Quit", &[C::cmd(Ch('q'))], &[]),
     window!(
         Workspace,
         Basics,
@@ -270,7 +329,7 @@ pub static BINDINGS: &[Binding] = &[
         Conversations,
         "Open Home",
         &[mac_ctrl(Ch('1'))],
-        &[alt_digit(Ch('1'))]
+        &[alt_digit(Ch('1')), row_key(1)]
     ),
     window!(
         Dms,
@@ -279,7 +338,7 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Ch('k')).shift()],
         &[C::win(Ch('k')).shift()]
     ),
-    rail!(Dms, '2', "Direct messages"),
+    rail!(Dms, '2', 2, "Direct messages"),
     window!(
         Activity,
         Conversations,
@@ -287,9 +346,9 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Ch('m')).shift()],
         &[C::win(Ch('m')).shift()]
     ),
-    rail!(Activity, '3', "Activity"),
-    rail!(Later, '4', "Later in the rail"),
-    rail!(Files, '5', "Files in the rail"),
+    rail!(Activity, '3', 3, "Activity"),
+    rail!(Later, '4', 4, "Later in the rail"),
+    rail!(Files, '5', 5, "Files in the rail"),
     window!(
         PreviousTab,
         Conversations,
@@ -309,7 +368,7 @@ pub static BINDINGS: &[Binding] = &[
         Conversations,
         "Open the More menu",
         &[mac_ctrl(Ch('0'))],
-        &[alt_digit(Ch('0'))]
+        &[alt_digit(Ch('0')), row_key(0)]
     ),
     window!(
         Unreads,
@@ -503,7 +562,14 @@ pub static BINDINGS: &[Binding] = &[
     ),
     message!(Previous, "Previous message", Key::Up),
     message!(Next, "Next message", Key::Down),
+    message!(First, "First loaded message", Key::Home),
+    message!(Last, "Newest message", Key::End),
+    message!(PageUp, "A page up", Key::PageUp),
+    message!(PageDown, "A page down", Key::PageDown),
+    message!(PreviousDay, "Previous day", shift Key::PageUp),
+    message!(NextDay, "Next day", shift Key::PageDown),
     message!(Leave, "Back to the message box", Key::Esc),
+    message!(LeaveThread, "From a thread back to the channel", Key::Left),
     message!(Edit, "Edit your message", Ch('e')),
     message!(Delete, "Delete your message", Key::Backspace, Key::Delete),
     message!(React, "Add a reaction", Ch('r')),

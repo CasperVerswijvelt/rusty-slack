@@ -13,6 +13,7 @@ pub(crate) use disk::{DiskCache, Pinned};
 pub use download::DownloadState;
 pub(crate) use download::PartGuard;
 pub(crate) use download::find_file;
+pub(crate) use download::open_folder as open_downloads_folder;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;
 pub(crate) use download::{open as open_download, restore as restore_downloads};

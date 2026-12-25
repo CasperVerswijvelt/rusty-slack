@@ -281,7 +281,7 @@ impl State {
         self.side_ui.focus_idx = at;
     }
 
-    /// Keys of the Activity list: Up and Down, R, C and Enter. None acts while a field has the
+    /// Keys of the Activity list: Up and Down, R, C (or X) and Enter. None acts while a field has the
     /// focus (`view_key` checks the search field and the composer, this the thread pane's).
     pub(super) fn activity_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if self.typing_in_thread() {
@@ -322,7 +322,7 @@ impl State {
                 self.move_cursor(&key);
                 self.command(Command::ActivityMarkRead { key, read: unread });
             }
-            (_, "c") => {
+            (_, "c" | "x") => {
                 // The next item takes the focus.
                 self.side_hold.by_keys = true;
                 self.side_ui.focus_id = None;

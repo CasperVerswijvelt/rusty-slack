@@ -140,6 +140,17 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The Dismiss gap is 8 px, unmeasured.
 - Sending in an archived channel is refused with "This conversation is not available." and keeps the text, files or recording · alt: only hide the composer, as Slack. Slash commands that write to it too; `/mute` still works.
 
+## Shortcuts
+
+- Cmd+Shift+J opens the downloads folder in the system's file manager · alt: a list of downloads as Slack's · cost: a new view and stored history.
+- F1 opens the shortcut list, as there are no help pages · alt: open Slack's or a GitHub page.
+- Shift+Page Up goes to the first loaded message of the day before, Shift+Page Down of the day after; with no such day, to the first or newest loaded one · alt: first stop at the top of the own day · cost: one condition.
+- Page Up and Down move the focus by one less than the messages in sight · alt: scroll a page and focus what shows.
+- Left in a thread that covers the channel (a narrow window) closes it, so the focused message shows · alt: do nothing there.
+- Ctrl+W, Ctrl+Q and full screen do nothing behind an open dialog, as the other window keys · alt: act anyway, as macOS's Cmd+W and Cmd+Q do.
+- Ctrl+Shift and the number keys 1 to 5 and 0 (by place) show rail views on Windows and Linux; a key with no known place keeps zoom reset for 0.
+- Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
+
 ## Sending files and GIFs
 
 - One upload flow (`files.getUploadURLExternal`), one send at a time per composer · alt: the web client's flow; a send queue · cost: a second flow or a queue.

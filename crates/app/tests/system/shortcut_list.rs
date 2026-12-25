@@ -201,3 +201,16 @@ fn a_filtered_list_still_says_the_keys_need_a_focused_message() {
         &format!("To focus one, press {key} in an empty message box")
     ));
 }
+
+#[test]
+fn f1_toggles_the_list_too() {
+    let mut rt = demo_runtime_keys();
+    type_text(&mut rt, "draft");
+    press(&mut rt, Key::Function(1), Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, LIST));
+    press(&mut rt, Key::Function(1), Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, LIST));
+    assert!(rt.state.composer_focused());
+}

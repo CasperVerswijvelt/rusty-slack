@@ -186,6 +186,9 @@ fn apply_restored(m: &mut Model, found: Vec<(String, PathBuf)>) -> bool {
     added
 }
 
+/// What [`open_folder`] says when it cannot.
+const NO_FOLDER: &str = "Couldn't open the downloads folder";
+
 /// Forgets download `id` if it is still the one saved as `path` (compared as the same `Arc`, so
 /// a newer copy under the same name stays). Whether it did.
 fn forget(m: &mut Model, id: &str, path: &Arc<Path>) -> bool {
@@ -235,6 +238,22 @@ pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reve
             }
         }
         ctx.publish();
+    });
+}
+
+/// [`crate::FilesCommand::OpenDownloadsFolder`]: the folder a download would go to now, in the
+/// system's file manager. A toast when there is none to show.
+pub(crate) fn open_folder<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let ctx = ctx.clone();
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let media = ctx.media();
+        let dir = media.downloads.resolve().dir.filter(|d| d.is_dir());
+        if !dir.is_some_and(|d| media.opener.run(OpenAction::Open, &d)) {
+            // The toast starts its timer on the runtime.
+            let _entered = runtime.enter();
+            ctx.toast(NO_FOLDER, None);
+        }
     });
 }
 

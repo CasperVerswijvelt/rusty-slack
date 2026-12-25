@@ -144,6 +144,9 @@ fn each_toolkit_chord_does_its_thing_in_a_box() {
                 let sent = count(&rt, |c| matches!(c, Command::SendDoc { .. }));
                 assert_eq!(sent, 1, "Return sends");
             }
+            // Shift+F6 is F6 backwards, and Close and Quit are the system menu's: no headless
+            // run has one.
+            T::PreviousRegion | T::CloseWindow | T::Quit => {}
             T::NextRegion => {
                 let mut rt = typed();
                 let before = focused_key(&rt);

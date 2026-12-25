@@ -10,7 +10,10 @@ fn recorder() -> (Opener, Log) {
     let log = Log::default();
     let l = log.clone();
     (
-        Opener::new(move |a, p| l.lock().unwrap().push((a, p.to_path_buf()))),
+        Opener::new(move |a, p| {
+            l.lock().unwrap().push((a, p.to_path_buf()));
+            true
+        }),
         log,
     )
 }
@@ -136,7 +139,7 @@ async fn downloaded_state_survives_restart_while_the_file_exists() {
             icon_url: None,
         })
         .unwrap();
-        Run::start_on(s, fake(), opts(&dl, Opener::new(|_, _| {}))).await
+        Run::start_on(s, fake(), opts(&dl, Opener::new(|_, _| true))).await
     };
     let run = start().await;
     open_channel(&run).await;
@@ -244,4 +247,49 @@ async fn a_file_whose_folder_is_gone_keeps_its_row() {
     std::fs::write(&file, b"x").unwrap();
     let kept = not_opened(&dir, &file, || std::fs::remove_dir_all(&drive).unwrap()).await;
     assert!(kept, "the drive may come back");
+}
+
+const NO_FOLDER: &str = "Couldn't open the downloads folder";
+
+#[tokio::test]
+async fn the_downloads_folder_is_the_one_downloads_go_to() {
+    let (_tmp, dir) = scratch();
+    let (opener, log) = recorder();
+    let opts = opts(&dir, opener);
+    let folder = opts.downloads.clone();
+    let chosen = dir.join("chosen");
+    std::fs::create_dir(&chosen).unwrap();
+    folder.set_chosen(Some(chosen.clone()));
+    let run = Run::start(fake(), opts).await;
+    run.core
+        .send(Command::Files(FilesCommand::OpenDownloadsFolder));
+    wait_len(&log, 1).await;
+    // A chosen folder that cannot be used: the files go to the default one.
+    folder.set_chosen(Some(dir.join("gone")));
+    run.core
+        .send(Command::Files(FilesCommand::OpenDownloadsFolder));
+    wait_len(&log, 2).await;
+    assert_eq!(
+        *log.lock().unwrap(),
+        [(OpenAction::Open, chosen), (OpenAction::Open, dir.clone())]
+    );
+}
+
+#[tokio::test]
+async fn a_downloads_folder_that_cannot_open_says_so() {
+    let (_tmp, dir) = scratch();
+    let (opener, log) = recorder();
+    let run = Run::start(fake(), opts(&dir.join("never-made"), opener)).await;
+    run.core
+        .send(Command::Files(FilesCommand::OpenDownloadsFolder));
+    run.until(|_, v| v.toast.as_ref().is_some_and(|t| t.text == NO_FOLDER))
+        .await;
+    assert!(log.lock().unwrap().is_empty());
+    // The system's tool did not start.
+    let refused = Opener::new(|_, _| false);
+    let run = Run::start(fake(), opts(&dir, refused)).await;
+    run.core
+        .send(Command::Files(FilesCommand::OpenDownloadsFolder));
+    run.until(|_, v| v.toast.as_ref().is_some_and(|t| t.text == NO_FOLDER))
+        .await;
 }

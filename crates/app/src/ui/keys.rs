@@ -37,6 +37,8 @@ pub(super) fn chord(ev: &KeyEvent) -> Option<Chord> {
         Key::Backspace => K::Backspace,
         Key::PageUp => K::PageUp,
         Key::PageDown => K::PageDown,
+        Key::Home => K::Home,
+        Key::End => K::End,
         Key::Function(n) => K::F(*n),
         _ => return None,
     };
@@ -150,6 +152,17 @@ impl State {
                 None => self.focus_composer(pane),
             },
             MessageAction::Leave => self.focus_composer(pane),
+            MessageAction::First
+            | MessageAction::Last
+            | MessageAction::PageUp
+            | MessageAction::PageDown
+            | MessageAction::PreviousDay
+            | MessageAction::NextDay => self.focus_far(action, pane, &ts, tx),
+            MessageAction::LeaveThread => {
+                if pane == Pane::Thread {
+                    self.leave_thread(tx);
+                }
+            }
             MessageAction::Delete => {
                 if own {
                     self.ask_delete(pane, channel, ts, tx);
@@ -199,6 +212,51 @@ impl State {
 }
 
 impl State {
+    /// Home, End and the page and day keys: the focus goes further than a neighbour.
+    fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
+        let in_sight = match pane {
+            Pane::Channel => self.shown_rows.len(),
+            Pane::Thread => self.shown_replies.len(),
+        };
+        let Some(rows) = pane_info(&self.view, pane).map(|p| p.rows) else {
+            return;
+        };
+        let to = match action {
+            MessageAction::First => slack_core::oldest_message(rows),
+            MessageAction::Last => slack_core::newest_message(rows),
+            MessageAction::PageUp => slack_core::page_neighbour(rows, ts, in_sight, false),
+            MessageAction::PageDown => slack_core::page_neighbour(rows, ts, in_sight, true),
+            MessageAction::PreviousDay => slack_core::day_neighbour(rows, ts, false),
+            MessageAction::NextDay => slack_core::day_neighbour(rows, ts, true),
+            _ => None,
+        };
+        if let Some(to) = to.map(str::to_string) {
+            self.focus_message(pane, &to, tx);
+        }
+    }
+
+    /// Left on a message of the thread pane: the thread's message in the channel takes the
+    /// focus, or the channel's box while it is not loaded. A pane that covers the channel
+    /// closes; nothing happens while the thread's channel is not the one behind it.
+    fn leave_thread(&mut self, tx: &mut Tx) {
+        let Some(thread) = &self.view.thread else {
+            return;
+        };
+        let (channel, root) = (thread.channel.clone(), thread.root_ts.clone());
+        let behind = self.view.selected.as_deref() == Some(channel.as_str());
+        if !behind || self.view_shown() || self.files_tab() {
+            return;
+        }
+        if self.thread_full() {
+            self.close_thread();
+        }
+        if self.message_in(Pane::Channel, &root).is_some() {
+            self.focus_message(Pane::Channel, &root, tx);
+        } else {
+            self.focus_composer(Pane::Channel);
+        }
+    }
+
     /// The message box (or the New message To field) with the focus.
     fn focused_box(&self) -> Option<Return> {
         let focused = |pane| {
@@ -389,6 +447,16 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // `hide_right_sidebar` ran first and had nothing to close.
         W::HideRightPane => false,
         W::Shortcuts => s.toggle_shortcuts(tx),
+        W::Downloads => unless_modal(s, State::open_downloads_folder),
+        W::CloseWindow => {
+            unless_modal(s, |s| {
+                // What the close button does: keep running, or quit.
+                super::background::on_close_request(s, tx);
+                tx.close_window();
+            })
+        }
+        W::Quit => unless_modal(s, |_| tx.quit()),
+        W::FullScreen => unless_modal(s, |_| tx.toggle_full_screen()),
         W::WorkspaceMenu => s.toggle_workspace_menu(tx),
         W::React => s.react_key(tx),
         W::Tab(tab) => unless_modal(s, |s| s.open_view(tab.view())),

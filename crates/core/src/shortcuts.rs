@@ -47,6 +47,10 @@ pub enum Key {
     F(u8),
     PageUp,
     PageDown,
+    Home,
+    End,
+    /// The number row key of this digit, told apart by its place ([`by_digit_key`]).
+    Row(u8),
     /// A mouse click, for the rows that are a modifier and a click.
     Click,
 }
@@ -137,6 +141,11 @@ impl Chord {
         chord
     }
 
+    const fn ctrl(mut self) -> Self {
+        self.ctrl = Held::Yes;
+        self
+    }
+
     const fn shift(mut self) -> Self {
         self.shift = Held::Yes;
         self
@@ -206,6 +215,9 @@ impl Chord {
             Key::F(n) => format!("F{n}"),
             Key::PageUp => "Page Up".to_string(),
             Key::PageDown => "Page Down".to_string(),
+            Key::Home => "Home".to_string(),
+            Key::End => "End".to_string(),
+            Key::Row(n) => n.to_string(),
             Key::Click => "Click".to_string(),
         });
         caps
@@ -279,6 +291,13 @@ pub enum WindowAction {
     NextWorkspace,
     /// The list of shortcuts.
     Shortcuts,
+    /// The downloads folder, in the system's file manager.
+    Downloads,
+    /// As the window's close button; macOS has it in the Window menu.
+    CloseWindow,
+    /// macOS has it in the app menu.
+    Quit,
+    FullScreen,
     WorkspaceMenu,
     /// The emoji picker for the focused or the newest message.
     React,
@@ -294,6 +313,15 @@ pub enum MessageAction {
     Next,
     /// Back to the message box.
     Leave,
+    /// The first and the newest loaded message.
+    First,
+    Last,
+    PageUp,
+    PageDown,
+    PreviousDay,
+    NextDay,
+    /// From the thread pane to the thread's message in the channel.
+    LeaveThread,
     Delete,
     Edit,
     React,
@@ -343,6 +371,9 @@ pub enum ToolkitAction {
     Undo,
     Redo,
     NextRegion,
+    PreviousRegion,
+    CloseWindow,
+    Quit,
     /// A click on a message.
     MarkUnreadClick,
     /// A click on a sidebar section's heading.
@@ -420,11 +451,23 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
 /// `pressed` as it came from the key of `digit` in the number row, which some layouts (French
 /// and Belgian AZERTY) type only with Shift; `base` is what the key types with no modifiers. The
 /// chord is the digit's, unless the typed character is a chord of its own (French "-" on the 6
-/// key zooms out). The digit so taken still works with Shift.
+/// key zooms out). The digit so taken still works with Shift. Off macOS, Shift on the keys of 1
+/// to 5 and 0 is a view of the rail instead ([`Key::Row`]).
 pub fn by_digit_key(platform: Platform, pressed: Chord, digit: u8, base: Option<char>) -> Chord {
     // A character alone, or with Shift only, is text.
     if [pressed.primary, pressed.ctrl, pressed.alt] == [Held::No; 3] {
         return pressed;
+    }
+    let tab = platform == Platform::Other
+        && digit <= 5
+        && pressed.primary == Held::Yes
+        && pressed.shift == Held::Yes
+        && pressed.alt == Held::No;
+    if tab {
+        return Chord {
+            key: Key::Row(digit),
+            ..pressed
+        };
     }
     let taken = |chord| {
         find(platform, Scope::Window, chord)

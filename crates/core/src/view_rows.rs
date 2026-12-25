@@ -52,6 +52,71 @@ pub fn message_neighbours<'a, R: Borrow<MessageRow>>(
     (prev, next)
 }
 
+/// The sent messages of `rows` with their places, and where `ts` is among them.
+fn sent_at<'a, R: Borrow<MessageRow>>(
+    rows: &'a [R],
+    ts: &str,
+) -> Option<(Vec<(usize, &'a str)>, usize)> {
+    let sent: Vec<(usize, &str)> = rows
+        .iter()
+        .map(Borrow::borrow)
+        .enumerate()
+        .filter(|(_, r)| r.send_state == SendState::Sent)
+        .map(|(i, r)| (i, r.ts.as_str()))
+        .collect();
+    let at = sent.iter().position(|(_, t)| *t == ts)?;
+    Some((sent, at))
+}
+
+/// Where Page Up and Page Down go from the focused message `ts`: one less than the `in_sight`
+/// messages away, at least one, and no further than the first or last sent one.
+pub fn page_neighbour<'a, R: Borrow<MessageRow>>(
+    rows: &'a [R],
+    ts: &str,
+    in_sight: usize,
+    forward: bool,
+) -> Option<&'a str> {
+    let (sent, at) = sent_at(rows, ts)?;
+    let step = in_sight.saturating_sub(1).max(1);
+    let to = if forward {
+        (at + step).min(sent.len() - 1)
+    } else {
+        at.saturating_sub(step)
+    };
+    Some(sent[to].1)
+}
+
+/// Where Shift+Page Up and Page Down go from the focused message `ts`: the first sent message of
+/// the day before or after its own, by the day lines of `rows`. With no such day loaded, the
+/// first or the last sent message.
+pub fn day_neighbour<'a, R: Borrow<MessageRow>>(
+    rows: &'a [R],
+    ts: &str,
+    forward: bool,
+) -> Option<&'a str> {
+    let (sent, at) = sent_at(rows, ts)?;
+    let day_of = |row: usize| rows[..=row].iter().rev().find_map(|r| r.borrow().day);
+    let own = day_of(sent[at].0);
+    let to = if forward {
+        let next = sent[at..].iter().find(|(row, _)| day_of(*row) != own);
+        next.or(sent.last())
+    } else {
+        let before = sent[..at].iter().rev().find(|(row, _)| day_of(*row) != own);
+        let day = before.map(|(row, _)| day_of(*row));
+        day.and_then(|day| sent.iter().find(|(row, _)| day_of(*row) == day))
+            .or(sent.first())
+    };
+    to.map(|(_, ts)| *ts)
+}
+
+/// The oldest sent message of `rows`.
+pub fn oldest_message<R: Borrow<MessageRow>>(rows: &[R]) -> Option<&str> {
+    rows.iter()
+        .map(|r| r.borrow())
+        .find(|r| r.send_state == SendState::Sent)
+        .map(|r| r.ts.as_str())
+}
+
 /// The newest sent message of `rows`.
 pub fn newest_message<R: Borrow<MessageRow>>(rows: &[R]) -> Option<&str> {
     rows.iter()

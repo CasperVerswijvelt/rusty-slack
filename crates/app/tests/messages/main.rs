@@ -13,6 +13,7 @@ mod forward;
 mod group;
 mod lost_text;
 mod message_focus;
+mod message_keys;
 mod message_links;
 mod reactions;
 mod reply_in_thread;
