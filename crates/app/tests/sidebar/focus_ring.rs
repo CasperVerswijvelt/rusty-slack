@@ -43,8 +43,10 @@ fn every_tab_stop_of_rail_and_sidebar_has_the_ring_of_its_surface() {
                 let colour = if on { t.selected_ring } else { t.sidebar_ring };
                 chosen += usize::from(on);
                 rows += 1;
-                // Inside the row: the list would clip it outside.
-                assert_eq!(got(), Some((colour, -3.0)), "{}", e.path);
+                // Inside the row: the list would clip it outside. A selected row keeps some
+                // fill around its white ring.
+                let inset = if on { -5.0 } else { -3.0 };
+                assert_eq!(got(), Some((colour, inset)), "{}", e.path);
             }
         }
         assert!(rail > 3 && rows > 5 && chosen > 0, "{rail} {rows} {chosen}");

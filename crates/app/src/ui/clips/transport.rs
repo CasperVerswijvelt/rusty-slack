@@ -248,7 +248,11 @@ impl<'a> Transport<'a> {
             icon(glyph, z(14.0)).color(Color::WHITE),
         );
         self.tracked(
-            clickable(dark_ring(b.help(tip.to_string())), bar_hover(), action),
+            clickable(
+                dark_ring(b.help(tip.to_string()), self.t),
+                bar_hover(),
+                action,
+            ),
             self.id(part),
         )
     }
@@ -294,7 +298,7 @@ impl<'a> Transport<'a> {
         };
         let play = glyph_box(&self.id("play"), &label, self.glyph(glyph, z(14.0)));
         let mut play = self.tracked(
-            self.playing_button(dark_ring(play), label, bar_hover()),
+            self.playing_button(dark_ring(play, self.t), label, bar_hover()),
             self.id("play"),
         );
         // Enter in the message box sends: here it presses.
@@ -315,7 +319,10 @@ impl<'a> Transport<'a> {
             .child(play)
             .child(time_text(time, Color::WHITE))
             .child(el().w(z(2.0)))
-            .child(self.track(Color::srgba(0xffffff59), Color::WHITE))
+            .child(dark_ring(
+                self.track(Color::srgba(0xffffff59), Color::WHITE),
+                self.t,
+            ))
             .child(el().w(z(2.0)))
             .child(self.glyph_control("sound", sound, sound_glyph, Some(mute)))
             .children(end)
@@ -330,7 +337,7 @@ impl<'a> Transport<'a> {
             Color::srgba(0xffffff1f),
             self.id("big"),
         );
-        self.tracked(play, self.id("big"))
+        self.tracked(dark_ring(play, self.t), self.id("big"))
     }
 }
 

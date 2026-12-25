@@ -1,7 +1,9 @@
 //! A message's attachments: image previews and file cards. Sizes in `slack-ui.md`
 //! ("Attachment / image", "File card"): design units, which `z` scales (288 is 360 px at 100%).
 
-use super::{Pane, State, clickable::clickable, icons, motion::Motion, theme::*};
+use super::{
+    Pane, State, clickable::clickable, icons, motion::Motion, theme::*, viewer::dark_ring,
+};
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use slack_core::{
     Command, DownloadState, FILES_FOLD_ID, FileRow, FilesCommand, ImagePreview, ImageViewer,
@@ -138,6 +140,7 @@ fn preview(
                     channel.unwrap_or_default(),
                     &m.ts,
                     &f.id,
+                    t,
                 )),
         )
 }
@@ -209,9 +212,10 @@ pub(super) fn overlay_download(
     channel: &str,
     ts: &str,
     file_id: &str,
+    t: &Theme,
 ) -> El {
     let (label, glyph, action) = download_parts(s, channel, ts, file_id);
-    overlay_button(key, label, glyph, action)
+    overlay_button(key, label, glyph, action, t)
 }
 
 /// A download button's label, glyph and press action (`None` is disabled).
@@ -263,8 +267,9 @@ pub(super) fn overlay_button<M>(
     label: &'static str,
     glyph: &'static rune::Icon,
     action: Option<impl rune::IntoPressHandler<M>>,
+    t: &Theme,
 ) -> El {
-    clickable(
+    let button = clickable(
         row()
             .key(key)
             .role("button")
@@ -277,7 +282,8 @@ pub(super) fn overlay_button<M>(
             .child(icon(glyph, z(18.0)).color(rune::Color::WHITE)),
         overlay_dark(),
         action,
-    )
+    );
+    dark_ring(button, t)
 }
 
 fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {

@@ -47,6 +47,7 @@ pub(in crate::ui) fn bar_hover() -> Color {
 /// A plain glyph button over the image: no fill, a light wash on hover. No action renders it
 /// disabled.
 pub(super) fn glyph_button<M>(
+    t: &Theme,
     key: &str,
     label: &str,
     glyph: &'static Icon,
@@ -54,12 +55,12 @@ pub(super) fn glyph_button<M>(
     action: Option<impl rune::IntoPressHandler<M>>,
 ) -> El {
     let b = glyph_box(key, label, icon(glyph, size).color(Color::WHITE));
-    clickable(dark_ring(b.help(label.to_string())), bar_hover(), action)
+    clickable(dark_ring(b.help(label.to_string()), t), bar_hover(), action)
 }
 
 /// The ring on the viewer's dark surfaces and over a picture.
-pub(in crate::ui) fn dark_ring(e: El) -> El {
-    e.focus_ring(RING_W, 0.0, Color::WHITE)
+pub(in crate::ui) fn dark_ring(e: El, t: &Theme) -> El {
+    e.focus_ring(RING_W, t.ring_offset, Color::WHITE)
 }
 
 /// The box of a glyph button around `glyph`.
@@ -145,8 +146,9 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
         )
 }
 
-pub(super) fn close_button() -> El {
+pub(super) fn close_button(t: &Theme) -> El {
     glyph_button(
+        t,
         CLOSE_KEY,
         "Close",
         &icons::CLOSE_14,
@@ -158,7 +160,7 @@ pub(super) fn close_button() -> El {
 
 /// Rotate (not for a PDF), and zoom out, the slider and zoom in, bottom left. Zoom out and in
 /// are disabled where they would change nothing.
-pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
+pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
     let out = (!v.zoom.is_fit(room)).then_some(move |s: &mut State, tx: &mut Tx| {
         s.edit_viewer(tx, true, |v| v.zoom.step(-1, room));
     });
@@ -200,6 +202,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
             boxed("viewer-rotate-box", ROTATE_W)
                 .center()
                 .child(glyph_button(
+                    t,
                     "viewer-rotate",
                     "Rotate",
                     &icons::ROTATE,
@@ -212,6 +215,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
         .child(
             boxed("viewer-zoom-box", ZOOM_W)
                 .child(glyph_button(
+                    t,
                     "viewer-zoom-out",
                     "Zoom out",
                     &icons::MINUS,
@@ -220,6 +224,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
                 ))
                 .child(slider)
                 .child(glyph_button(
+                    t,
                     "viewer-zoom-in",
                     "Zoom in",
                     &icons::PLUS,
@@ -244,15 +249,15 @@ pub(super) fn clip_slot(bar: El) -> El {
 }
 
 /// Download and the menu, bottom right.
-pub(super) fn actions(s: &State, v: &ImageViewer) -> El {
+pub(super) fn actions(s: &State, v: &ImageViewer, t: &Theme) -> El {
     row()
         .key("viewer-actions")
         .pin(None, None, Some(14.5), Some(10.25))
-        .children(action_buttons(s, v))
+        .children(action_buttons(s, v, t))
 }
 
 /// The Download and More buttons. A text's sit at the top, so its menu opens downwards.
-pub(super) fn action_buttons(s: &State, v: &ImageViewer) -> [El; 2] {
+pub(super) fn action_buttons(s: &State, v: &ImageViewer, t: &Theme) -> [El; 2] {
     let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
     // A picture from a link or a block has no file: Download would only fail.
     let action = action.filter(|_| v.downloadable && s.can_still_download(v));
@@ -263,8 +268,9 @@ pub(super) fn action_buttons(s: &State, v: &ImageViewer) -> [El; 2] {
         Placement::TopEnd
     };
     [
-        glyph_button("viewer-download", label, glyph, GLYPH, action),
+        glyph_button(t, "viewer-download", label, glyph, GLYPH, action),
         glyph_button(
+            t,
             "viewer-more",
             "More actions",
             &icons::MORE,

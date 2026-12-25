@@ -131,11 +131,21 @@ fn table(t: &Theme) -> Vec<Line> {
         all.push((fg, opacity));
         (blend(base, &all), blend(base, layers))
     };
-    let rows: [Ground; 4] = [
+    let rows: [Ground; 6] = [
         ("pane", t.pane_bg, vec![]),
         ("hovered row", t.pane_bg, vec![(t.row_hover, 1.0)]),
         ("saved row", t.saved_row, vec![]),
         ("pinned row", t.pinned_row, vec![]),
+        (
+            "hovered saved row",
+            t.saved_row,
+            vec![(t.row_hover_tinted, 1.0)],
+        ),
+        (
+            "hovered pinned row",
+            t.pinned_row,
+            vec![(t.row_hover_tinted, 1.0)],
+        ),
     ];
     for (row, base, under) in &rows {
         let with = |top: Color| {
@@ -152,12 +162,22 @@ fn table(t: &Theme) -> Vec<Line> {
             let (fg, bg) = on(*base, &layers, fg, 1.0);
             add(format!("{name} on {row}"), fg, bg, 4.5);
         }
-        // The jump's tint over the row, and the chip over that.
-        if *row != "hovered row" {
-            let mut l = with(t.row_editing);
-            l.push((t.mention_flash, 1.0));
-            let (fg, bg) = on(*base, &l, t.mention_text, 1.0);
-            add(format!("mention flashing on {row}"), fg, bg, 4.5);
+        // The jump's tint, under which a row draws no hover.
+        if !row.starts_with("hovered") {
+            let tint = (t.row_flash, 1.0);
+            for (name, layers, fg) in [
+                ("link", vec![tint], t.link_flash),
+                ("code", vec![tint, (t.code_fill, 1.0)], t.code_text),
+                ("danger text", vec![tint], t.danger),
+                (
+                    "mention",
+                    vec![tint, (t.mention_flash, 1.0)],
+                    t.mention_text,
+                ),
+            ] {
+                let (fg, bg) = on(*base, &layers, fg, 1.0);
+                add(format!("{name} flashing on {row}"), fg, bg, 4.5);
+            }
         }
     }
     let (fg, bg) = on(t.highlight_yellow, &[], t.mention_text, 1.0);
@@ -168,8 +188,16 @@ fn table(t: &Theme) -> Vec<Line> {
     }
     let (fg, bg) = on(t.pane_bg, &[], t.new_marker, 1.0);
     add("new marker".into(), fg, bg, 4.5);
-    for (name, c) in [("body", t.text_body), ("secondary", t.text_secondary)] {
-        let (fg, bg) = on(t.pane_bg, &[], c, PENDING_OPACITY);
+    // A message being sent is one layer over the pane: its fills fade with its text.
+    for (name, c, fill) in [
+        ("body", t.text_body, None),
+        ("secondary", t.text_secondary, None),
+        ("timestamp", t.text_tertiary, None),
+        ("link", t.link, None),
+        ("code", t.code_text, Some(t.code_fill)),
+    ] {
+        let fill: Vec<_> = fill.map(|f| (f, PENDING_OPACITY)).into_iter().collect();
+        let (fg, bg) = on(t.pane_bg, &fill, c, PENDING_OPACITY);
         add(format!("sending, {name} text"), fg, bg, 4.5);
     }
     for (name, base) in [
@@ -199,6 +227,29 @@ fn table(t: &Theme) -> Vec<Line> {
     let text = encoded(t.sidebar_selected_text);
     add("selected row text".into(), text, selected, 4.5);
     add("presence dot".into(), encoded(t.nav_presence), side, 3.0);
+    for (name, under) in [("", vec![]), ("hovered ", vec![(t.hover_sidebar, 1.0)])] {
+        let (fg, bg) = on(t.sidebar_bg, &under, t.sidebar_danger, 1.0);
+        add(format!("overdue label on {name}sidebar"), fg, bg, 4.5);
+    }
+    // On a blue row the dot is cut out: it touches the cut-out, and that the row.
+    for (name, dot, cut, row) in [
+        (
+            "selected row",
+            t.nav_presence,
+            t.selected_cut,
+            t.sidebar_selected_bg,
+        ),
+        ("suggestion", t.presence_active, t.on_accent, t.accent_blue),
+    ] {
+        let (dot, cut, row) = (encoded(dot), encoded(cut), encoded(row));
+        add(
+            format!("presence dot in its cut-out, {name}"),
+            dot,
+            cut,
+            3.0,
+        );
+        add(format!("presence cut-out on {name}"), cut, row, 3.0);
+    }
     // The rail's dot is cut out with a gutter in the frame colour, so that is what it touches.
     let (fg, bg) = (encoded(t.rail_presence), encoded(t.frame));
     add("presence dot on rail".into(), fg, bg, 3.0);
@@ -213,27 +264,20 @@ fn table(t: &Theme) -> Vec<Line> {
         ("hovered row", t.pane_bg, vec![(t.row_hover, 1.0)]),
         ("saved row", t.saved_row, vec![]),
         ("pinned row", t.pinned_row, vec![]),
+        (
+            "hovered saved row",
+            t.saved_row,
+            vec![(t.row_hover_tinted, 1.0)],
+        ),
         ("mention", t.highlight_yellow, vec![]),
     ] {
         let (fg, bg) = on(base, &under, t.focus_ring, 1.0);
         add(format!("ring on {name}"), fg, bg, 3.0);
-        // The same, flashing from a jump: the ring's bar and a plain link.
+        // The same, flashing from a jump.
         let mut flash = under.clone();
-        flash.push((t.row_editing, 1.0));
+        flash.push((t.row_flash, 1.0));
         let (fg, bg) = on(base, &flash, t.focus_ring, 1.0);
         add(format!("ring on flashing {name}"), fg, bg, 3.0);
-    }
-    for (name, base) in [
-        ("pane", t.pane_bg),
-        ("saved row", t.saved_row),
-        ("pinned row", t.pinned_row),
-    ] {
-        for (hover, under) in [("", vec![]), ("hovered ", vec![(t.row_hover, 1.0)])] {
-            let mut flash = under;
-            flash.push((t.row_editing, 1.0));
-            let (fg, bg) = on(base, &flash, t.link_flash, 1.0);
-            add(format!("link on flashing {hover}{name}"), fg, bg, 4.5);
-        }
     }
     for (name, ring, base, under) in [
         ("rail", t.frame_ring, t.frame, vec![]),
@@ -281,6 +325,7 @@ fn a_custom_theme_dot_reads_on_rail_and_sidebar() {
                 for dark in [false, true] {
                     let t = Theme::themed(dark, false, &p);
                     for (name, dot, bg) in [
+                        ("selected cut-out", t.nav_presence, t.selected_cut),
                         ("rail", t.rail_presence, t.frame),
                         ("sidebar", t.nav_presence, t.sidebar_bg),
                     ] {

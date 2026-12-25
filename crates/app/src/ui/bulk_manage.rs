@@ -184,7 +184,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .radius(MODAL_BUTTON_RADIUS)
         .border(z(0.8), t.composer_border)
         .center_y()
-        .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
         .child(field);
 

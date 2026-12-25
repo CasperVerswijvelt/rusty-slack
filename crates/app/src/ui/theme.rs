@@ -3,7 +3,9 @@
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
 use rune::{Color, El, el};
-use slack_core::{APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ring_on};
+use slack_core::{
+    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ring_on, text_on_ground,
+};
 
 pub use super::chrome::*;
 pub use super::geometry::*;
@@ -44,6 +46,19 @@ pub fn opaque(c: Rgb) -> Color {
 
 const fn hex(c: Rgb) -> u32 {
     u32::from_be_bytes([0, c.0, c.1, c.2])
+}
+
+/// An opaque colour as `slack-core` takes it.
+fn rgb_of(c: Color) -> Rgb {
+    let byte = |v: f32| {
+        let v = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (v * 255.0).round() as u8
+    };
+    Rgb(byte(c.r), byte(c.g), byte(c.b))
 }
 
 /// Width of the keyboard's focus ring.
@@ -91,6 +106,10 @@ macro_rules! tokens {
             pub frame_ring: Color,
             pub sidebar_ring: Color,
             pub selected_ring: Color,
+            /// Error text on the sidebar, hovered or not.
+            pub sidebar_danger: Color,
+            /// The cut-out around the presence dot of a selected row.
+            pub selected_cut: Color,
             /// The gap between a control and the ring around it.
             pub ring_offset: f32,
         }
@@ -104,9 +123,11 @@ macro_rules! tokens {
                     frame_ring: Color::WHITE,
                     sidebar_ring: Color::WHITE,
                     selected_ring: Color::WHITE,
+                    sidebar_danger: Color::WHITE,
+                    selected_cut: Color::WHITE,
                     ring_offset: 0.0,
                 };
-                t.set_rings(dark, &p);
+                t.set_grounded(dark, &p);
                 t
             }
         }
@@ -146,6 +167,9 @@ tokens! {
     focus_ring: Tok::solid(0x1264a3, 0x66c1df),
     /// A plain link on a row under the jump tint.
     link_flash: Tok::solid(0x1264a3, 0x9bdaf0),
+    /// The tint of a message jumped to: yellow in light, in dark a deep amber no lighter than a
+    /// tinted row, so code and error text still read on it.
+    row_flash: Tok { light: 0xf2c74428, dark: 0x362a00ff },
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
     /// `.p-thread_separator_row_generic--dark`.
     new_marker: Tok::solid(0xe01e5a, 0xe05837),
@@ -207,6 +231,8 @@ tokens! {
     tile_bg: Tok::solid(0xf2f2f2, 0x2e3034),
     /// Message row under the pointer: F `surf-pry` over the pane.
     row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
+    /// The same over a saved or pinned row: weaker in light, darkening in dark.
+    row_hover_tinted: Tok { light: 0x1d1c1d08, dark: 0x00000033 },
     /// The 4 px halo around a focused edit field: `accent_blue` at 30%.
     accent_halo: Tok { light: 0x1264a34d, dark: 0x0a77a74d },
     /// The pale band behind a saved message and its "Saved for later" line. Memory only, not
@@ -220,7 +246,7 @@ tokens! {
     file_pdf: Tok::solid(0xe01e5a, 0xd3305d),
     file_archive: Tok::solid(0xc98a10, 0xb07d12),
     file_code: Tok::solid(0x1264a3, 0x0a77a7),
-    /// Message row being edited: F yellow at 20%. The tint of a message jumped to from a search.
+    /// Message row being edited: F yellow at 20%.
     row_editing: Tok { light: 0xf2c74433, dark: 0xf2c74433 },
     /// Left bar of an attachment card without a colour: `base-ter`.
     card_bar: Tok::solid(0xdddddd, 0x4a4d52),
@@ -348,12 +374,28 @@ impl Theme {
         }
     }
 
-    fn set_rings(&mut self, dark: bool, p: &Palette) {
-        let (frame, side, selected) = if dark {
-            (p.frame_dark, p.sidebar_bg_dark, p.selected_bg_dark)
+    /// The colours picked by what a theme puts under them.
+    fn set_grounded(&mut self, dark: bool, p: &Palette) {
+        let (frame, side, selected, hover, dot) = if dark {
+            (
+                p.frame_dark,
+                p.sidebar_bg_dark,
+                p.selected_bg_dark,
+                p.hover_dark,
+                p.presence_dark
+                    .unwrap_or(hex(APP_PRESENCE_DARK) << 8 | 0xff),
+            )
         } else {
-            (p.frame, p.sidebar_bg, p.selected_bg)
+            (
+                p.frame,
+                p.sidebar_bg,
+                p.selected_bg,
+                p.hover,
+                p.presence.unwrap_or(hex(APP_PRESENCE) << 8 | 0xff),
+            )
         };
+        self.sidebar_danger = opaque(text_on_ground(rgb_of(self.danger), side, hover));
+        self.selected_cut = ring_of(dot);
         self.frame_ring = ring_of(frame);
         self.sidebar_ring = ring_of(side);
         self.selected_ring = ring_of(selected);
@@ -371,12 +413,14 @@ impl Theme {
 
     /// `e`, a row of a sidebar list: the ring lies inside it, so the list does not clip it.
     pub fn sidebar_row(&self, e: El, selected: bool) -> El {
-        let ring = if selected {
-            self.selected_ring
+        // A selected row's white ring at its edge would only shrink the fill: the blue shows on
+        // both sides of it.
+        let (inset, ring) = if selected {
+            (RING_W + RING_GAP, self.selected_ring)
         } else {
-            self.sidebar_ring
+            (RING_W, self.sidebar_ring)
         };
-        e.focus_ring(RING_W, -RING_W, ring)
+        e.focus_ring(RING_W, -inset, ring)
     }
 
     /// `e`, a filled button in the pane: the ring stands off it, so both sides read.
@@ -395,7 +439,7 @@ impl Theme {
             t.raise_contrast(dark);
         }
         t.muted_opacity = p.muted_opacity(dark, contrast);
-        t.set_rings(dark, p);
+        t.set_grounded(dark, p);
         t.ring_offset = if contrast { RING_GAP } else { 0.0 };
         t.sidebar_selected_bg = c(if dark {
             p.selected_bg_dark

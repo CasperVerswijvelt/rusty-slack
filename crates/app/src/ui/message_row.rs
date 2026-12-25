@@ -172,8 +172,16 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let backdrop = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(Color::TRANSPARENT);
+    let row_hover = if m.saved || m.pinned_by.is_some() {
+        t.row_hover_tinted
+    } else {
+        t.row_hover
+    };
     let backdrop = if editing.is_some() {
         backdrop.fill(t.row_editing)
+    } else if tint.is_some() {
+        // The jump's tint alone: a hover under it would cost its text the contrast.
+        backdrop
     } else if list.is_some()
         && (s.menu_is_for(pane, &m.ts)
             || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
@@ -181,9 +189,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     {
         // The pointer is on the open menu, or the row has the keyboard focus: the row keeps
         // its hover fill itself.
-        backdrop.fill(t.row_hover)
+        backdrop.fill(row_hover)
     } else if list.is_some() {
-        backdrop.group_fill(t.row_hover)
+        backdrop.group_fill(row_hover)
     } else {
         // A view row sits in a press target that draws the hover.
         backdrop
