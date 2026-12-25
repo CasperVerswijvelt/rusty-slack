@@ -786,3 +786,10 @@ Agents never touched your workspace, so everything live below is unverified agai
 - Compact hover toolbar with no room above its row (top of the message area) goes below the row, over the next message, so the hovered text stays readable. Slack keeps it above, cut off by the top · alt: Slack's cut-off toolbar · cost: one branch in `slack_core::toolbar_rise`.
 - A message taller than the whole message area has the toolbar at the area's top, over its text · alt: no toolbar there · cost: the same function.
 - Scrolling past pictures still rebuilds the view on each new row in the thread pane and in a channel list under 700 pt: those boxes use `aspect_fit` to shrink (`attachments::sized`).
+
+## Channel admin
+
+- Browser: no "Recommended" sort (Slack's ranking is unknown), opens on A to Z; archived channels show only under Archived; your private channels now appear.
+- Posting permissions: everyone or workspace admins, no named people. Change to private is offered to admins only.
+- Bookmarks: a folder gets no emoji change; links in a folder say "Move up" and "Move down"; a pending chip has no mark.
+- The archived bar's "Unarchive" acts at once; the settings row asks first.

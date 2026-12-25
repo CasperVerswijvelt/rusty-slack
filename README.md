@@ -41,6 +41,10 @@ Right-click a conversation to mark it read, star or move it, mute it, set its no
 
 Drag a conversation onto a section to move it there, onto Starred to star it, or back onto Channels or Direct messages to take it out. With nothing starred there is no Starred section: use Star in the menu. Drag a section's header to move the section. The menus do the same: "Move to" and "Remove from section" on a conversation, "Move section up" and "down" on a header. A section can have an emoji, set when you create or rename it, and its own sort: alphabetical or by recent activity. "Manage my sidebar" sorts the whole sidebar, and "Bulk manage conversations" there moves several at once. Section order and each section's own sort are kept on this computer, per workspace: other Slack clients keep theirs.
 
+### Channels
+
+The channel browser (Cmd+Shift+L) sorts by name, age or number of members, shows public, private or archived channels, and can hide yours. Above a channel's messages, its bookmarks: add links and folders, then open, edit or remove them. A channel's settings rename it, set its notifications, leave it, and archive or unarchive it, as far as Slack allows you. An archived channel leaves the sidebar and can still be read, with Unarchive in place of the message box.
+
 ### Direct messages, Activity and Later
 
 The DMs list has "Find a DM", which matches people by any of their names, and an "Unreads" switch. Activity lists mentions, thread replies and reactions, with tabs per kind, the same "Unreads" switch and, on the All tab, a menu that chooses which kinds show. Later has In progress, Archived and Completed tabs. In progress items can be completed, given a reminder or removed, and completed items moved back. Archiving an item and moving it out of the archive are not built yet. The "Unreads" switches and the kinds menu are kept on this computer.
@@ -94,6 +98,7 @@ The main actions have shortcuts, listed with a find field under Cmd+/ (also in t
 - Buttons and menus on app messages in channels, and app dialogs ([#103](https://github.com/CasperVerswijvelt/rusty-slack/issues/103))
 - Scheduled messages and drafts synced with other Slack clients ([#69](https://github.com/CasperVerswijvelt/rusty-slack/issues/69))
 - Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106)): works in the demo, off on real accounts until checked on a real camera
+- Changing the order of bookmarks, changing a public channel to private and setting who may post: they work in the demo, off on real accounts until Slack's requests are known
 - Recording voice messages on Windows and Linux ([#128](https://github.com/CasperVerswijvelt/rusty-slack/issues/128))
 - Previews of text, snippet and PDF files, and creating a snippet
 - Filtering search results by file type, limiting message results to your channels or excluding automations, and picking more than one person or place in a filter

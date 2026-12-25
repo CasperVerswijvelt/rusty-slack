@@ -110,3 +110,6 @@
 - 2026-12-24 · Section order and each section's sort are kept on this computer per workspace, never written to Slack; Slack's list only adds and removes sections once you reordered; a drop chooses the section, its sort the place · no reorder call is known
 - 2026-12-24 · A section's sort is in its header menu, the whole sidebar's in "Manage my sidebar" (and Preferences) · as Slack
 - 2026-12-24 · Rail tabs and workspace order are kept in `settings.json` for this computer, and Home is always shown · as Slack's Navigation preferences; the order is this app's own
+- 2026-12-25 · Bookmark order, change to private and posting permissions are off on real accounts, behind `BOOKMARK_ORDER_AVAILABLE`, `CONVERT_PRIVATE_AVAILABLE` and `POSTING_PERMISSIONS_AVAILABLE`; the demo has them · no documented call takes our session, and a guessed request is worse than none
+- 2026-12-25 · The channel browser's sort, type filter and "Hide my channels" last until quit, per workspace · a filter left on would hide channels at the next start
+- 2026-12-25 · An archived channel leaves the sidebar and stays readable, with a bar in place of the message box · as Slack

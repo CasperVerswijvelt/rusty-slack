@@ -1225,3 +1225,34 @@ Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes. Nothing h
 Suggestion for `slack-live`, not made: `files.info` and `files.list` are on its allowlist;
 `search.files` is not. Adding it as a read would let an agent check the shapes the search filters
 read.
+
+## Channel admin
+
+Casper records these from the official web client with the browser's developer tools. `slack-live`
+takes no part. Only in a private test channel of his own. The change to private needs a public one:
+a new channel he makes for it, that nobody else joins. Note no token or cookie.
+
+For each step record the request (method, parameters, values), the answer and the events on the
+socket:
+
+1. Change the public channel to private.
+2. Change posting permissions: each choice of who may post, then of who may reply in threads, then
+   the @here and @channel switch. Note also where `conversations.info` shows each.
+3. Drag a bookmark (`bookmarks.reorder`): to the first place, to the last and between two, then the
+   same inside a folder. Note what `left`, `center` and `right` hold each time.
+4. Which `permissions.info` name covers changing to private.
+5. Edit and remove a bookmark: does the client send `channel` and `bookmark` or `channel_id` and
+   `bookmark_id`? rusty-slack sends both with the session token: check there that edit and remove
+   work.
+6. Unarchive as someone who may not, if such an account is at hand: what `restricted_action` or the
+   other refusal looks like.
+
+Then write the request in `crates/slack-api`, with mock server tests, and implement it in the
+source (`crates/core/src/source/channel_admin.rs`). No request exists yet for the three, so
+flipping a constant alone does nothing useful. Only then set it to `true`:
+
+- `BOOKMARK_ORDER_AVAILABLE` (`crates/core/src/bookmarks.rs`)
+- `CONVERT_PRIVATE_AVAILABLE` (`crates/core/src/channel_admin.rs`)
+- `POSTING_PERMISSIONS_AVAILABLE` (`crates/core/src/channel_admin.rs`)
+
+Record the answers in docs/reference/slack-web-api.md with the date.

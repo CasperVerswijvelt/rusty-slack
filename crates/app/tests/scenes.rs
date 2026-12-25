@@ -281,6 +281,21 @@ const SCENES: &[(&str, Scene)] = &[
     ("autocomplete_channels", autocomplete::channels),
     ("autocomplete_commands", autocomplete::commands),
     ("ephemeral", slash::ephemeral),
+    ("channel-admin-settings", details::settings_tab),
+    ("channel-admin-settings-off", details::settings_off),
+    (
+        "channel-admin-settings-archived",
+        details::settings_archived,
+    ),
+    ("channel-admin-posting", details::posting),
+    ("channel-admin-convert", details::convert_confirm),
+    ("channel-admin-unarchive", details::unarchive_confirm),
+    ("channel-admin-archived", details::archived_bar),
+    (
+        "channel-admin-archived-narrow",
+        details::archived_bar_long_name,
+    ),
+    ("channel-admin-archived-thread", details::archived_thread),
     ("details_about", details::about),
     ("details_settings", details::settings_tab),
     ("details_dm", details::dm),
@@ -311,7 +326,12 @@ const SCENES: &[(&str, Scene)] = &[
 ];
 
 /// Scenes shot in a 700 px wide window.
-const NARROW: &[&str] = &["search-controls-narrow", "files-narrow", "tab-files-narrow"];
+const NARROW: &[&str] = &[
+    "channel-admin-archived-narrow",
+    "search-controls-narrow",
+    "files-narrow",
+    "tab-files-narrow",
+];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
@@ -557,6 +577,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     let root = if WHOLE_WINDOW.contains(&name)
         || name.starts_with("search-controls-")
         || name.starts_with("arrange-")
+        || name.starts_with("channel-admin-")
     {
         "kit-root"
     } else {
