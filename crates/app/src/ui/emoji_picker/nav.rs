@@ -23,6 +23,12 @@ impl Active {
     pub(super) fn cell(&self) -> (usize, usize) {
         (self.at.row, self.col)
     }
+
+    /// Its cell among search results, which change with the custom emoji; `None` once gone.
+    pub(super) fn found_at(&self, found: &[EmojiRef]) -> Option<(usize, usize)> {
+        let i = found.iter().position(|e| e.name == self.emoji.name)?;
+        Some((i / PICKER_COLUMNS, i % PICKER_COLUMNS))
+    }
 }
 
 impl State {
@@ -34,14 +40,8 @@ impl State {
         let Some(p) = self.picker.as_mut() else {
             return false;
         };
-        let key = match ev.key {
-            Key::Up => GridKey::Up,
-            Key::Down => GridKey::Down,
-            Key::Left if p.active.is_some() => GridKey::Left,
-            Key::Right if p.active.is_some() => GridKey::Right,
-            _ => return false,
-        };
-        if ev.mods != Mods::NONE {
+        let arrow = matches!(ev.key, Key::Up | Key::Down | Key::Left | Key::Right);
+        if !arrow || ev.mods != Mods::NONE {
             return false;
         }
         let q = query(&p.search.text);
@@ -65,8 +65,26 @@ impl State {
                 .collect(),
         };
         let len = |i: usize| cells.get(i).map_or(0, |c| c.len());
-        let at = match &p.active {
-            Some(a) => Some(grid_step(cells.len(), len, a.at, key)),
+        let here = p.active.as_ref().and_then(|a| {
+            if !searching {
+                return Some(a.at);
+            }
+            let (row, col) = a.found_at(&found)?;
+            // Where it was: the column asked for is kept.
+            Some(match (row, col) == a.cell() {
+                true => a.at,
+                false => GridAt { row, col },
+            })
+        });
+        let key = match ev.key {
+            Key::Up => GridKey::Up,
+            Key::Down => GridKey::Down,
+            Key::Left if here.is_some() => GridKey::Left,
+            Key::Right if here.is_some() => GridKey::Right,
+            _ => return false,
+        };
+        let at = match here {
+            Some(at) => grid_step(cells.len(), len, at, key),
             // The first one on show.
             None => {
                 let from = match searching {
@@ -117,8 +135,16 @@ impl State {
 
     /// Enter in the search field: the active cell, else the first match.
     pub(super) fn picker_submit(&mut self) {
-        let active = self.picker.as_ref().and_then(|p| p.active.as_ref());
-        match active.map(|a| a.emoji.clone()) {
+        let custom = self.view.custom_emoji.clone();
+        let active = self.picker.as_ref().and_then(|p| {
+            let a = p.active.as_ref()?;
+            let q = query(&p.search.text);
+            let there = q.is_empty()
+                || a.found_at(&search_emoji(q, PICKER_LIMIT, &custom))
+                    .is_some();
+            there.then(|| a.emoji.clone())
+        });
+        match active {
             Some(e) => self.pick_emoji(&e),
             None => self.pick_first(),
         }

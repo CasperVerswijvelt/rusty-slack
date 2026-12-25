@@ -8,7 +8,7 @@
 
 use super::{
     Pane, State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
-    pending_files, pick_list, richtext_edit, switcher::appear_now, theme::*,
+    list_counts, pending_files, pick_list, richtext_edit, switcher::appear_now, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
@@ -255,7 +255,10 @@ impl State {
 
     pub(super) fn new_message_listed(&self) -> Option<(usize, bool)> {
         let to = &self.new_msg.as_ref()?.to;
-        (to.focused && !to.text.trim().is_empty()).then(|| (self.person_rows().len(), false))
+        (to.focused && !to.text.trim().is_empty()).then(|| {
+            let pending = self.view.people_for != to.text;
+            (self.person_rows().len(), pending)
+        })
     }
 
     /// The To text changed: asks core for the matches, the first one highlighted.
@@ -401,15 +404,10 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.new_msg.as_mut().map(|n| &mut n.to)
         }))
-        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| {
+        .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
             if focused {
                 s.search.from = Return::To;
             }
-            s.list_focused(focused, tx);
-        })
-        .on_input_change(|s: &mut State, tx: &mut Tx| {
-            s.field_changed();
-            s.say_list_count(tx);
         })
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.mods != Mods::NONE {
@@ -431,6 +429,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.field_enter(tx));
+    let field = list_counts::counted(field, |s, _| s.field_changed());
     let to = row().w_full().px(INSET).py(ROW_PAD_Y).child(
         row()
             .key(BOX_KEY)

@@ -86,8 +86,10 @@ impl State {
 
     pub(super) fn add_people_listed(&self) -> Option<(usize, bool)> {
         let a = self.add_people.as_ref()?;
-        (a.query.focused && !a.query.text.trim().is_empty())
-            .then(|| (self.add_people_rows().len(), false))
+        (a.query.focused && !a.query.text.trim().is_empty()).then(|| {
+            let pending = self.view.add_people_for != a.query.text;
+            (self.add_people_rows().len(), pending)
+        })
     }
 
     /// Asks core for the matches of the typed text.

@@ -160,7 +160,7 @@ pub enum ListNoun {
 }
 
 /// "5 suggestions", "1 result", "No matches".
-pub fn count_sentence(n: usize, noun: ListNoun) -> String {
+fn count_sentence(n: usize, noun: ListNoun) -> String {
     let (one, many) = match noun {
         ListNoun::Suggestions => ("suggestion", "suggestions"),
         ListNoun::Results => ("result", "results"),
@@ -179,14 +179,14 @@ pub struct ListCount {
 
 impl ListCount {
     /// What to say for the list now, if anything. `rows`: how many it has, `None` while there is
-    /// no list (the next one is said again). `pending`: a search may still bring rows. An empty
-    /// list is only said when it had rows and none are on the way.
+    /// no list (the next one is said again). `pending`: a search is out, so the rows may be an
+    /// older query's and nothing is said. An empty list is only said when it had rows.
     pub fn say(&mut self, rows: Option<usize>, pending: bool, noun: ListNoun) -> Option<String> {
         let Some(n) = rows else {
             self.said = None;
             return None;
         };
-        if n == 0 && (pending || self.said.is_none()) {
+        if pending || (n == 0 && self.said.is_none()) {
             return None;
         }
         (self.said.replace(n) != Some(n)).then(|| count_sentence(n, noun))
@@ -263,6 +263,8 @@ mod tests {
         assert_eq!(say(Some(5), false), five);
         assert_eq!(say(Some(5), false), None);
         assert_eq!(say(Some(5), true), None);
+        // Another query's rows, still shown.
+        assert_eq!(say(Some(7), true), None);
         // Emptied while a search is out: wait for its answer.
         assert_eq!(say(Some(0), true), None);
         assert_eq!(say(Some(5), false), None);

@@ -4,8 +4,8 @@
 
 use super::{State, error_line, loading, message_line};
 use crate::ui::{
-    avatar, clickable::clickable, fit, icons, pick_list, profile, search::single_line, tabs,
-    theme::*,
+    avatar, clickable::clickable, fit, icons, list_counts, pick_list, profile, search::single_line,
+    tabs, theme::*,
 };
 use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
@@ -203,11 +203,6 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
         .label(hint)
         .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(INPUT_KEY, true))
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.people.field)))
-        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| s.list_focused(focused, tx))
-        .on_input_change(|s: &mut State, tx: &mut Tx| {
-            s.people_find_changed(tx);
-            s.say_list_count(tx);
-        })
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -224,6 +219,7 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.people_enter(tx));
+    let field = list_counts::counted(field, |s, tx| s.people_find_changed(tx));
     // The note brings its own gap under the field.
     let under = if p.note.is_empty() { z(8.0) } else { 0.0 };
     let search = row().w_full().px(GUTTER).pt(z(12.0)).pb(under).child(

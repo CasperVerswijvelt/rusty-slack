@@ -259,3 +259,20 @@ fn down_in_each_list_reads_the_active_row_and_its_count_is_said() {
         }
     }
 }
+
+#[test]
+fn the_search_menu_says_its_count_at_each_opening() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    rt.state.take_list_said();
+    let open = |rt: &mut Runtime<State>| {
+        press(rt, Key::Command('k'), Mods::CMD);
+        settle(rt);
+        rt.state.take_list_said().unwrap_or_default()
+    };
+    let first = open(&mut rt);
+    assert!(first.ends_with("suggestions"), "said {first:?}");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(open(&mut rt), first);
+}

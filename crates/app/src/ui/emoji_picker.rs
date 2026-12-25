@@ -422,7 +422,16 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
     let searching = !query(&p.search.text).is_empty();
     let tabs = tab_row(p, searching, t);
     let t = *t;
-    let active = p.active.as_ref().map(|a| a.cell());
+    let found = searching.then(|| {
+        let q = query(&p.search.text);
+        search_emoji(q, PICKER_LIMIT, &s.view.custom_emoji)
+    });
+    // Among search results it is wherever its name is now.
+    let active = p.active.as_ref().and_then(|a| match &found {
+        Some(found) => a.found_at(found),
+        None => Some(a.cell()),
+    });
+    let shown_active = p.active.as_ref().filter(|_| active.is_some());
     let focused = p.search.focused;
     // `at`: the cell's row in the grid and its column.
     let cell = move |s: &State, e: &EmojiRef, at: (usize, usize)| {
@@ -447,8 +456,7 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         )
         .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| s.hover_emoji(&hovered, on))
     };
-    let grid = if searching {
-        let found = search_emoji(query(&p.search.text), PICKER_LIMIT, &s.view.custom_emoji);
+    let grid = if let Some(found) = found {
         if found.is_empty() {
             col().w_full().grow(1.0).center().child(
                 text("No emoji found")
@@ -514,7 +522,7 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
                     ),
             )
     };
-    let footer = footer(s, p, &t);
+    let footer = footer(s, p, shown_active.map(|a| &a.emoji), &t);
     let search = col()
         .w_full()
         .px(PICKER_PAD_X)
@@ -635,7 +643,7 @@ fn tab_row(p: &Picker, searching: bool, t: &Theme) -> El {
 
 /// The hovered or active emoji, whichever changed last, with its `:name:` (nothing until there
 /// is one), and "Add emoji".
-fn footer(s: &State, p: &Picker, t: &Theme) -> El {
+fn footer(s: &State, p: &Picker, active: Option<&EmojiRef>, t: &Theme) -> El {
     let bar = row()
         .key("emoji-footer")
         .w_full()
@@ -644,7 +652,7 @@ fn footer(s: &State, p: &Picker, t: &Theme) -> El {
         .gap(PICKER_SEARCH_PAD_X)
         .center_y()
         .border_sides([z(0.8), 0.0, 0.0, 0.0], t.divider);
-    let (hovered, active) = (p.hovered.as_ref(), p.active.as_ref().map(|a| &a.emoji));
+    let hovered = p.hovered.as_ref();
     let hovered = match p.active_last {
         true => active.or(hovered),
         false => hovered.or(active),

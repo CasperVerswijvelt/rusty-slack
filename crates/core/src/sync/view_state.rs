@@ -189,8 +189,12 @@ pub struct ViewState {
     pub create_channel: Option<crate::channels::CreateChannelState>,
     /// The new message picker's matches, best first.
     pub people: Vec<crate::channels::PersonRow>,
+    /// The query `people` answers.
+    pub people_for: String,
     /// The add people picker's matches, best first.
     pub add_people: Vec<crate::channels::AddPersonRow>,
+    /// The query `add_people` answers.
+    pub add_people_for: String,
     /// Pending files by [`composer_key`]; a composer without any has no entry. The same `Arc`
     /// until a strip changes.
     pub pending_files: Arc<HashMap<String, crate::uploads::PendingStrip>>,

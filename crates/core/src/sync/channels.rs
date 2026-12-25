@@ -52,14 +52,16 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.model.lock().unwrap().channels.create = None;
             ctx.publish();
         }
-        Command::PeopleSearch { query } => {
-            people(ctx, &query, false, |m, found| m.channels.people = found)
-        }
+        Command::PeopleSearch { query } => people(ctx, &query, false, |m, found| {
+            m.channels.people = found;
+            m.channels.people_for.clone_from(&query);
+        }),
         Command::AddPeopleSearch {
             conversation,
             query,
             picked,
-        } => people(ctx, &query, false, move |m, found| {
+        } => people(ctx, &query, false, |m, found| {
+            m.channels.add_people_for.clone_from(&query);
             let members = m
                 .details
                 .facts
@@ -573,6 +575,7 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
     let shown = {
         let mut m = ctx.model.lock().unwrap();
         m.channels.people.clear();
+        m.channels.people_for.clear();
         m.channels.known = None;
         // Message in a profile popover: it closes with the open.
         m.profile = None;

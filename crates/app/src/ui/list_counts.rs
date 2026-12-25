@@ -50,13 +50,21 @@ impl State {
     pub fn list_said(&self) -> Option<&str> {
         self.list_said.as_deref()
     }
+
+    /// The last count said, forgotten: the next one seen is new. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn take_list_said(&mut self) -> Option<String> {
+        self.list_said.take()
+    }
 }
 
 /// Wires the field of a list: `changed` runs at each change of its text, and the list's count is
-/// said then and as the field takes the keys.
+/// said then and as the field takes the keys. A focus handler the field has already runs first.
 pub(super) fn counted(field: El, changed: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     field
-        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| s.list_focused(focused, tx))
+        .chain_on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| {
+            s.list_focused(focused, tx)
+        })
         .on_input_change(move |s: &mut State, tx: &mut Tx| {
             changed(s, tx);
             s.say_list_count(tx);
