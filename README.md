@@ -37,7 +37,7 @@ The emoji picker's "Add emoji" turns a picture into a custom emoji, or gives an 
 
 Preferences chooses the layout: Clean, or Compact without profile photos and with less space. It also chooses whether a channel opens at the newest message or where you left off, and whether viewing it marks it as read; marking everything as read can ask first. Messages of only emoji show them larger. The one-click reactions on a message are your most used, three of your own or none, and you can set a default skin tone. These choices are kept on this computer.
 
-"Drafts & sent" in the sidebar lists the text you have not sent in channels, direct messages and threads, with the files waiting beside it and unsent voice clips. A row opens where it belongs, Send opens it there and sends it as the message box would, and Delete removes the draft with its files and recording. Its Sent tab lists your own messages, newest first, and opens each in its context. The drafts are those of this computer.
+"Drafts & sent" in the sidebar lists the text you have not sent in channels, direct messages and threads, with the files waiting beside it and unsent voice clips. A message that did not go is kept over a restart: it shows in its conversation with Retry and Delete, and here as "Not sent". A row opens where it belongs, Send opens it there and sends it as the message box would, and Delete removes the draft with its files and recording. Its Sent tab lists your own messages, newest first, and opens each in its context. The drafts are those of this computer.
 
 ### Sidebar
 
