@@ -6,6 +6,7 @@ use super::*;
 use crate::AppSource;
 use slack_api::SearchSort;
 
+mod channel_admin;
 mod content;
 mod convert;
 pub(crate) mod files;
@@ -233,10 +234,10 @@ impl SlackSource for DemoSource {
         &self,
         _: Option<&str>,
         _: u32,
+        listing: slack_api::ChannelListing,
     ) -> slack_api::Result<slack_api::ChannelsPage> {
-        let channels = self.channels.list(&self.store.lock().unwrap())?;
         Ok(slack_api::ChannelsPage {
-            channels,
+            channels: self.channel_list_demo(listing)?,
             next_cursor: None,
         })
     }
@@ -297,9 +298,12 @@ impl SlackSource for DemoSource {
         title: &str,
         link: &str,
         emoji: Option<&str>,
+        parent: Option<&str>,
     ) -> slack_api::Result<Option<slack_api::Bookmark>> {
+        let link = Some(link);
+        let state = &self.pin_state;
         Ok(Some(
-            self.pin_state.add_bookmark(channel, title, link, emoji),
+            state.add_bookmark(channel, title, link, emoji, parent),
         ))
     }
     async fn users_prefs_get(

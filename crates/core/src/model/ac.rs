@@ -209,7 +209,10 @@ impl Model {
             })
             .collect();
         let have: HashSet<String> = out.iter().map(|c| c.id.clone()).collect();
-        for c in self.channels.list().unwrap_or_default() {
+        // Of those only public, live ones: the browser's list also holds your private ones,
+        // and one you left since it loaded is not offered.
+        let listed = self.channels.list().unwrap_or_default().iter();
+        for c in listed.filter(|c| !c.is_private && !c.is_archived) {
             if !have.contains(&c.id) && !c.name.is_empty() {
                 out.push(AcChannel {
                     id: c.id.clone(),

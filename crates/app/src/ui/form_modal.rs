@@ -54,23 +54,23 @@ pub(super) struct Spec {
     pub initial: String,
     /// Rewrites the text as it is typed (a channel name shows as Slack will take it).
     pub live: Option<fn(&str) -> String>,
-    /// An emoji button before the text, holding this name ("" is none). Submit reads it with
-    /// [`State::form_emoji`].
+    /// An emoji button before the text (of the second field, when there is one), holding this
+    /// name ("" is none). Submit reads it with [`State::form_emoji`].
     pub emoji: Option<String>,
     /// A grey "#" before the text (a channel name).
     pub hash: bool,
     /// A characters-left counter at the field's right end, counting down from this many.
     pub max_chars: Option<usize>,
-    /// An optional second field under the first: its label and placeholder. It may stay blank;
-    /// submit reads it with [`State::form_second`].
-    pub second: Option<(String, String)>,
+    /// An optional second field under the first: its label, placeholder and text on open. It
+    /// may stay blank; submit reads it with [`State::form_second`].
+    pub second: Option<(String, String, String)>,
     /// A line of help under the field.
     pub hint: Option<String>,
     /// A byte range of the hint drawn bold.
     pub hint_bold: Option<std::ops::Range<usize>>,
     /// A blank field may be submitted (clearing a topic).
     pub allow_empty: bool,
-    /// The primary button waits for the text to differ from `initial`.
+    /// The primary button waits for a field or the emoji to differ from what it opened with.
     pub require_change: bool,
 }
 
@@ -97,7 +97,15 @@ impl Form {
         let text = self.field.text.trim();
         !self.busy
             && (self.spec.allow_empty || !text.is_empty())
-            && (!self.spec.require_change || text != self.spec.initial.trim())
+            && (!self.spec.require_change || self.changed())
+    }
+
+    fn changed(&self) -> bool {
+        let second = self.field2.as_ref().map_or("", |e| e.text.trim());
+        let was = self.spec.second.as_ref().map_or("", |s| s.2.trim());
+        self.field.text.trim() != self.spec.initial.trim()
+            || second != was
+            || self.emoji != self.spec.emoji.as_deref().unwrap_or_default()
     }
 }
 
@@ -110,7 +118,11 @@ impl State {
         let mut field = TextEdit::new(spec.initial.clone());
         field.set_caret(field.text.len());
         self.form = Some(Form {
-            field2: spec.second.as_ref().map(|_| TextEdit::new(String::new())),
+            field2: spec.second.as_ref().map(|(_, _, initial)| {
+                let mut e = TextEdit::new(initial.clone());
+                e.set_caret(e.text.len());
+                e
+            }),
             emoji: spec.emoji.clone().unwrap_or_default(),
             spec,
             field,
@@ -254,8 +266,15 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .spec
         .max_chars
         .map(|max| max as i64 - f.field.text.chars().count() as i64);
+    // With a second field (a name) the emoji goes with that one.
+    let button = f.spec.emoji.is_some().then(|| emoji_button(s, &f.emoji, t));
+    let remove = (!f.emoji.is_empty()).then(|| super::switcher::fade_in_out(remove_emoji(t)));
+    let (button, remove, with_second) = match f.field2 {
+        Some(_) => (None, None, (button, remove)),
+        None => (button, remove, (None, None)),
+    };
     let boxed = field_frame(f.error.is_some(), t)
-        .children(f.spec.emoji.is_some().then(|| emoji_button(s, &f.emoji, t)))
+        .children(button)
         .children(f.spec.hash.then(|| {
             text("#")
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
@@ -268,10 +287,10 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
                 .color(if n < 0 { t.danger } else { t.text_tertiary })
         }))
-        .children((!f.emoji.is_empty()).then(|| super::switcher::fade_in_out(remove_emoji(t))));
+        .children(remove);
     let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
-    if let (Some((label, placeholder)), Some(e)) = (&f.spec.second, &f.field2) {
-        body = body.child(second_field(label, placeholder, e, t));
+    if let (Some((label, placeholder, _)), Some(e)) = (&f.spec.second, &f.field2) {
+        body = body.child(second_field(label, placeholder, e, with_second, t));
     }
     if let Some(hint) = &f.spec.hint {
         body = body.child(
@@ -417,7 +436,13 @@ pub(super) fn error_line(key: impl Into<String>, words: &str, t: &Theme) -> El {
 }
 
 /// The second field with its label. Enter submits, Esc cancels, as in the first.
-fn second_field(label: &str, placeholder: &str, edit: &TextEdit, t: &Theme) -> El {
+fn second_field(
+    label: &str,
+    placeholder: &str,
+    edit: &TextEdit,
+    (before, after): (Option<El>, Option<El>),
+    t: &Theme,
+) -> El {
     let input = text_input(edit, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
         .key(SECOND_KEY)
         .grow(1.0)
@@ -445,7 +470,12 @@ fn second_field(label: &str, placeholder: &str, edit: &TextEdit, t: &Theme) -> E
                 .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
                 .color(t.text_strong),
         )
-        .child(field_frame(false, t).child(input))
+        .child(
+            field_frame(false, t)
+                .children(before)
+                .child(input)
+                .children(after),
+        )
 }
 
 /// A checkbox and its label; a press flips it.

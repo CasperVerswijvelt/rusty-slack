@@ -1,5 +1,5 @@
 //! Conversation details and management: info, members, invite, kick, rename, topic,
-//! purpose, archive, permissions and presence. Documented methods except
+//! purpose, archive, unarchive, permissions and presence. Documented methods except
 //! `permissions.info` (web-only); the docs reference ("Phase 8", "Conversation details")
 //! has the shapes and errors. A Slack error keeps its code.
 
@@ -69,6 +69,12 @@ impl Client {
     /// `conversations.archive`.
     pub async fn archive(&self, channel: &str) -> Result<()> {
         self.call_ok("conversations.archive", &[("channel", channel)])
+            .await
+    }
+
+    /// `conversations.unarchive`: the caller becomes a member.
+    pub async fn unarchive(&self, channel: &str) -> Result<()> {
+        self.call_ok("conversations.unarchive", &[("channel", channel)])
             .await
     }
 

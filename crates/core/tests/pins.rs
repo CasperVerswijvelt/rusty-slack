@@ -260,7 +260,7 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
     settle().await;
     let v = core.view();
     assert_eq!(pinned(&v), 2);
-    assert_eq!(v.bookmarks.len(), 3);
+    assert_eq!(v.bookmarks.len(), 4);
     let by: Vec<_> = v
         .messages
         .iter()
@@ -280,11 +280,13 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
         channel: "CDEMOGEN".into(),
         ts,
     });
-    core.send(Command::AddBookmark {
+    core.send(Command::Bookmark(BookmarkCommand::Add {
         channel: "CDEMOGEN".into(),
-        link: "https://example.com/new".into(),
+        folder: None,
         title: None,
-    });
+        link: "https://example.com/new".into(),
+        emoji: None,
+    }));
     core.send(Command::LoadPins {
         channel: "CDEMOGEN".into(),
     });
@@ -292,6 +294,6 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
     let v = core.view();
     assert_eq!(pinned(&v), 1);
     assert_eq!(v.pins.as_ref().unwrap().rows.len(), 1);
-    assert_eq!(v.bookmarks.len(), 4);
-    assert_eq!(v.bookmarks[3].title, "example.com");
+    assert_eq!(v.bookmarks.len(), 5);
+    assert_eq!(v.bookmarks[4].title, "example.com");
 }

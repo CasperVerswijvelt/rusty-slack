@@ -4,6 +4,7 @@ mod support;
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
+use slack_core::BrowseSort;
 use std::sync::Once;
 use std::time::Instant;
 use support::*;
@@ -111,6 +112,29 @@ fn browser_query_scrolls_back_to_the_top() {
     });
     let first = ids(&rt)[0].clone();
     assert!(in_view(&rt, &first), "the first row shows again");
+}
+
+/// Choosing a sort in its menu reorders the list and scrolls it back to the top.
+#[test]
+fn browser_sort_choice_reorders_and_scrolls_to_the_top() {
+    let mut rt = big_runtime();
+    open_browser(&mut rt);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    let was = ids(&rt);
+    rt.click("browser-sort");
+    rt.frame(DT);
+    // "Z to A".
+    rt.click("browser-sort-1");
+    wait(&mut rt, "the new order", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.choices.sort == BrowseSort::NameDesc)
+    });
+    let now = ids(&rt);
+    assert_eq!(now.first(), was.last());
+    assert!(in_view(&rt, &now[0]), "the first row shows");
 }
 
 /// The channels `RUSTY_SLACK_DEMO_CHANNELS` adds can be joined like the others.

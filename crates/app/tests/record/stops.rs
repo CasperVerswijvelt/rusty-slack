@@ -570,6 +570,7 @@ fn every_layer_over_the_window_is_judged() {
         "modal::delete_section_confirm",
         "modal::delete_scheduled_confirm",
         "modal::sign_out_confirm",
+        "bookmarks::confirm",
         "form_modal::view",
         "details::confirm",
         "link_dialog::view",

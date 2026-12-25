@@ -191,6 +191,14 @@ impl LocalChanges {
         self.made.iter().filter(newer).map(|m| &m.change)
     }
 
+    /// Whether `channel` was joined (true) or left after a read asked for at `since`.
+    pub fn member_since(&self, channel: &str, since: u64) -> Option<bool> {
+        self.newer(since).find_map(|c| match c {
+            Change::Member(id, joined) if id == channel => Some(*joined),
+            _ => None,
+        })
+    }
+
     /// Whether a pause or resume is newer than a read asked for at `since`.
     pub fn newer_snooze(&self, since: u64) -> bool {
         self.newer(since).any(|c| matches!(c, Change::Snooze(_)))
@@ -301,7 +309,8 @@ impl Model {
         changed
     }
 
-    /// `listed`, as a sync begun at `since` read it, with the joins and leaves made after.
+    /// `listed`, as a sync begun at `since` read it, with the joins, leaves and changes to
+    /// private made after.
     pub(crate) fn keep_membership(&self, listed: &mut Vec<ConversationRecord>, since: u64) {
         let newer: HashMap<&str, bool> = (self.changes.newer(since))
             .filter_map(|c| match c {
@@ -314,5 +323,8 @@ impl Model {
             .filter(|c| !known.contains(&c.id) && newer.get(c.id.as_str()) == Some(&true));
         listed.extend(joined.cloned());
         listed.retain(|c| newer.get(c.id.as_str()) != Some(&false));
+        for c in listed {
+            c.is_private = self.private_since(&c.id, since).unwrap_or(c.is_private);
+        }
     }
 }

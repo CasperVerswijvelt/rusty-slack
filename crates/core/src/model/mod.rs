@@ -1,6 +1,7 @@
 //! In-memory state behind the view, and name lookup from it.
 
 mod ac;
+mod channel_admin;
 mod dialog;
 mod fetch;
 mod local_changes;
@@ -12,6 +13,7 @@ mod owners;
 mod unread;
 mod view;
 
+pub(crate) use channel_admin::Settled;
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
 
@@ -227,6 +229,8 @@ pub(crate) struct Model {
     /// Bookmarks per channel, and the last add's result for the form.
     pub bookmarks: Bookmarks,
     pub bookmark_add: Option<BookmarkAdd>,
+    /// What the source takes, set once at the start.
+    pub switches: crate::ChannelSwitches,
     /// The forward modal's query; `None` until [`crate::Command::ForwardQuery`].
     pub forward_query: Option<String>,
     /// The quick reaction names the last sync read; empty until then (the defaults show).

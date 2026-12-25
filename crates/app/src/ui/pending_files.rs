@@ -76,7 +76,7 @@ impl State {
         }
         // The join bar stands where the box would be, and the "Files and links" tab hides
         // both: nothing goes into it.
-        if self.join_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab()) {
+        if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab()) {
             return None;
         }
         super::pane_info(&self.view, pane).map(|p| p.id)

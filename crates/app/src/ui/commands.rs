@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 28;
+const MODAL_KINDS: usize = 29;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -386,7 +386,7 @@ impl State {
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
     pub(super) fn modal_open(&self) -> bool {
-        self.view.details.is_some() || self.stacked_modal_open()
+        self.view.details.is_some() || self.details_confirm.is_some() || self.stacked_modal_open()
     }
 
     /// Which modals are open, one bit each (the details included): a change means a modal
@@ -403,6 +403,7 @@ impl State {
             self.confirm_absent.is_some(),
             self.confirm_mark_all.is_some(),
             self.confirm_sign_out.is_some(),
+            self.bookmark_bar.confirm.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
             self.viewer.is_some(),

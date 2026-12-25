@@ -20,7 +20,7 @@ use super::{
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Command, MessageLayout, MessageRow, VSpan, emoji_base};
+use slack_core::{Command, ComposerBar, MessageLayout, MessageRow, VSpan, emoji_base};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -192,6 +192,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         return None;
     }
     let pre = pane.prefix();
+    let live = s.messages_change(pane);
     let base = |key: String, label: String| {
         row()
             .key(key)
@@ -239,7 +240,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         group = group.child(clickable(
             if mine { b.fill(t.reaction_own_fill) } else { b },
             t.hover_pane,
-            Some(move |s: &mut State| s.toggle_reaction(&ts, &name)),
+            live.then_some(move |s: &mut State| s.toggle_reaction(&ts, &name)),
         ));
     }
     group = group.child(clickable(
@@ -250,7 +251,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             t.toolbar_glyph,
         ),
         t.hover_pane,
-        Some({
+        live.then_some({
             let ts = ts.clone();
             move |s: &mut State, tx: &mut Tx| {
                 let target = Target::Message {
@@ -361,6 +362,7 @@ fn copy_item(text: String) -> Item {
 fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<String>) -> Menu {
     let channel = s.pane_channel(pane).unwrap_or_default().to_string();
     let reminder = s.message_in(pane, ts).is_some_and(|m| m.reminder);
+    let live = s.messages_change(pane);
     let mut items: Vec<Item> = copy.map(copy_item).into_iter().collect();
     items.extend([
         Item::new("menu-remind", "Remind me about this")
@@ -379,7 +381,7 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
         {
             let ts = ts.to_string();
             Item::new("menu-pin", s.pin_item_label(pane, &ts))
-                .on(move |s: &mut State, _: &mut Tx| s.toggle_pin(pane, &ts))
+                .on_if(live, move |s, _| s.toggle_pin(pane, &ts))
         },
     ]);
     if pane == Pane::Channel {
@@ -405,22 +407,29 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
             }
         };
         items.push(Item::separator());
-        let edit_item = Item::new("menu-edit", "Edit message");
-        items.push(if can_edit {
-            edit_item.on(edit)
-        } else {
-            edit_item
-        });
+        items.push(Item::new("menu-edit", "Edit message").on_if(live && can_edit, edit));
         items.push(
             Item::new("menu-delete", "Delete message")
                 .danger()
-                .on(delete),
+                .on_if(live, delete),
         );
     }
     Menu::new("message-menu", anchor, items).owned_by(pane, ts)
 }
 
 impl State {
+    /// Slack takes reactions, pins, edits and deletes in the conversation of `pane`. A thread
+    /// pane that is closing still goes by its own.
+    pub(super) fn messages_change(&self, pane: Pane) -> bool {
+        match pane {
+            Pane::Channel => (self.pane_channel(pane)).is_some_and(|c| !self.view.is_archived(c)),
+            Pane::Thread => self.thread_shown().is_some_and(|t| {
+                let bar = t.composer_bar.as_ref();
+                bar.and_then(ComposerBar::archived).is_none()
+            }),
+        }
+    }
+
     /// Opens the More menu of message `ts` of `pane`; `copy` is the selected text it offers to
     /// copy.
     pub(super) fn open_message_menu(

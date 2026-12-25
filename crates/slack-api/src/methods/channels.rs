@@ -5,8 +5,8 @@ use serde::Deserialize;
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
-    ChannelInfo, ChannelsPage, FileEntry, FileInfo, FileTypes, FilesPage, FilesQuery, SavedFilter,
-    SavedItem, SavedPage, SavedUpdate,
+    ChannelInfo, ChannelListing, ChannelsPage, FileEntry, FileInfo, FileTypes, FilesPage,
+    FilesQuery, SavedFilter, SavedItem, SavedPage, SavedUpdate,
 };
 
 impl Client {
@@ -52,16 +52,23 @@ impl Client {
         self.call_ok("saved.delete", &params).await
     }
 
-    /// One page of the team's public, not archived channels (`conversations.list`).
+    /// One page of the team's channels (`conversations.list`): `listing` says which.
     pub async fn conversations_list(
         &self,
         cursor: Option<&str>,
         limit: u32,
+        listing: ChannelListing,
     ) -> Result<ChannelsPage> {
         let limit = limit.to_string();
+        let types = if listing.private {
+            "public_channel,private_channel"
+        } else {
+            "public_channel"
+        };
+        let exclude_archived = if listing.archived { "false" } else { "true" };
         let mut params = vec![
-            ("types", "public_channel"),
-            ("exclude_archived", "true"),
+            ("types", types),
+            ("exclude_archived", exclude_archived),
             ("limit", limit.as_str()),
         ];
         if let Some(cursor) = cursor {

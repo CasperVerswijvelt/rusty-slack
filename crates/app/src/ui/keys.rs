@@ -115,6 +115,7 @@ impl State {
                     self.start_edit(pane, &ts, tx);
                 }
             }
+            MessageAction::React if !self.messages_change(pane) => {}
             MessageAction::React => {
                 let target = emoji_picker::Target::Message {
                     pane,
@@ -231,7 +232,7 @@ impl State {
             };
             self.newest_in_sight(pane).map(|ts| (pane, ts))
         });
-        let Some((pane, ts)) = found else {
+        let Some((pane, ts)) = found.filter(|(pane, _)| self.messages_change(*pane)) else {
             return false;
         };
         let anchor = format!("{}react-{ts}", pane.prefix());

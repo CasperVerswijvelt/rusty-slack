@@ -36,7 +36,8 @@ pub(super) const BUTTON_KEY: &str = "header-pins";
 impl State {
     /// P and the More menu: pins message `ts`, or unpins it when it is pinned.
     pub(super) fn toggle_pin(&mut self, pane: Pane, ts: &str) {
-        let Some(channel) = self.pane_channel(pane).map(str::to_string) else {
+        let channel = self.pane_channel(pane).map(str::to_string);
+        let Some(channel) = channel.filter(|_| self.messages_change(pane)) else {
             return;
         };
         self.command(Command::TogglePin {

@@ -63,9 +63,15 @@ fn build(
     new: bool,
 ) -> El {
     let v = s.view_state();
-    if let Some(bar) = s.join_bar(pane).filter(|_| !new) {
+    if let Some(bar) = s.composer_bar(pane).filter(|_| !new) {
         let card = join_bar::card(bar, pane, t);
-        return framed(s, pane, new, "join", around(s, t, pane, new, card));
+        return framed(
+            s,
+            pane,
+            new,
+            join_bar::card_key(bar),
+            around(s, t, pane, new, card),
+        );
     }
     let fallback;
     let own = if new {

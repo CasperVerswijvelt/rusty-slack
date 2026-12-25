@@ -3,7 +3,7 @@
 use super::{FONT, Prefs, Section, heading, notifications::note, page};
 use crate::ui::{
     State,
-    arrange_drag::ListDrag,
+    arrange_drag::{Axis, ListDrag},
     checkbox::checkbox,
     clickable::{DISABLED, clickable},
     icons,
@@ -43,6 +43,7 @@ impl State {
 
 fn tabs() -> ListDrag {
     ListDrag {
+        axis: Axis::Vertical,
         name: "rail-tabs".to_string(),
         order: |s| {
             let rows = nav_rows(&s.settings).into_iter();

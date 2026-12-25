@@ -124,11 +124,13 @@ impl Model {
 
     /// Adds a conversation the user joined; an existing one is replaced.
     pub fn joined(&mut self, conv: ConversationRecord) {
-        self.changes.heard_member(&conv.id, true);
-        match self.convs.iter_mut().find(|c| c.id == conv.id) {
+        let id = conv.id.clone();
+        self.changes.heard_member(&id, true);
+        match self.convs.iter_mut().find(|c| c.id == id) {
             Some(c) => *c = conv,
             None => self.convs.push(conv),
         }
+        self.opened_by_join(&id);
     }
 
     /// No conversation is shown any more.

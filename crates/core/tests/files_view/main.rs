@@ -132,6 +132,7 @@ fn page_of(pages: &Mutex<Vec<Vec<FileEntry>>>, page: u32) -> (Vec<FileEntry>, u3
 }
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 
 impl PeopleSource for Fake {}
 

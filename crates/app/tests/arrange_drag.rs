@@ -4,8 +4,8 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::Command;
 use slack_core::arrange::Side;
+use slack_core::{BookmarkCommand, Command};
 use std::sync::{PoisonError, RwLock};
 use support::folds::{
     FRAME, HEADER, HIDDEN, NEXT, PROJECTS, answered, answered_with, biggest, collapsed, press,
@@ -546,4 +546,106 @@ fn the_line_stays_in_sight_in_a_tall_section() {
         last(&rt),
         Some(section_move(CHANNELS, PROJECTS, Side::Before))
     );
+}
+
+/// #general with its bookmarks bar.
+fn bookmarks() -> Runtime<State> {
+    let mut rt = ready();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the bookmarks", |s| {
+        !s.view_state().bookmarks.is_empty()
+    });
+    rt
+}
+
+fn chips(s: &State) -> Vec<String> {
+    let rows = s.view_state().bookmarks.iter();
+    rows.map(|b| b.id.clone()).collect()
+}
+
+/// In the left or right half of chip `id`.
+fn chip_half(rt: &Runtime<State>, id: &str, side: Side) -> (f32, f32) {
+    let r = rect(rt, &format!("bookmark-{id}"));
+    let x = match side {
+        Side::Before => r[0] + r[2] * 0.25,
+        Side::After => r[0] + r[2] * 0.75,
+    };
+    (x, r[1] + r[3] / 2.0)
+}
+
+fn drag_chip(rt: &mut Runtime<State>, id: &str, to: (f32, f32)) {
+    let r = rect(rt, &format!("bookmark-{id}"));
+    let from = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(from.0, from.1);
+    rt.pointer_down(from.0, from.1);
+    rt.pointer_move(from.0 + 6.0, from.1 + 6.0);
+    rt.frame(FRAME);
+    rt.pointer_move(to.0, to.1);
+    rt.frame(FRAME);
+}
+
+#[test]
+fn a_chip_lands_on_the_side_it_is_dropped_on_and_does_not_open() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = bookmarks();
+    // Its own place: no line, and a drop sends nothing.
+    let to = chip_half(&rt, "BkDemo1", Side::After);
+    drag_chip(&mut rt, "BkDemo2", to);
+    assert!(!has_key(&rt, LINE));
+    drop_at(&mut rt, to);
+    // Before the first chip, then back after it: the line stands on that side.
+    for (side, anchor) in [(Side::Before, "BkDemo1"), (Side::After, "BkDemo1")] {
+        let to = chip_half(&rt, anchor, side);
+        drag_chip(&mut rt, "BkDemo2", to);
+        let (line, chip) = (rect(&rt, LINE), rect(&rt, &format!("bookmark-{anchor}")));
+        match side {
+            Side::Before => assert!(line[0] + line[2] <= chip[0], "{line:?} {chip:?}"),
+            Side::After => assert!(line[0] >= chip[0] + chip[2], "{line:?} {chip:?}"),
+        }
+        assert!(line[3] > line[2], "a vertical line: {line:?}");
+        drop_at(&mut rt, to);
+        let first = match side {
+            Side::Before => "BkDemo2",
+            Side::After => "BkDemo1",
+        };
+        wait(&mut rt, "the new order", |s| chips(s)[0] == first);
+    }
+    let sent: Vec<_> = (rt.state.sent_commands().iter())
+        .filter(|c| matches!(c, Command::Bookmark(_)))
+        .cloned()
+        .collect();
+    let to = |side| {
+        Command::Bookmark(BookmarkCommand::Move {
+            channel: "CDEMOGEN".into(),
+            id: "BkDemo2".into(),
+            anchor: "BkDemo1".into(),
+            side,
+        })
+    };
+    assert_eq!(sent, [to(Side::Before), to(Side::After)]);
+    assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
+fn without_an_order_no_chip_drags_and_the_move_items_do_nothing() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = bookmarks();
+    rt.state.edit_view(|v| v.switches.bookmark_order = false);
+    rt.invalidate();
+    settle(&mut rt);
+    let to = chip_half(&rt, "BkDemo1", Side::Before);
+    drag_chip(&mut rt, "BkDemo2", to);
+    assert!(!has_key(&rt, LINE));
+    drop_at(&mut rt, to);
+    pointer_away(&mut rt);
+    let (x, y) = chip_half(&rt, "BkDemo2", Side::Before);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt);
+    for item in ["bookmark-left", "bookmark-right"] {
+        assert!(has_key(&rt, item), "{item} shows");
+        rt.click(item);
+    }
+    let writes = |c: &Command| matches!(c, Command::Bookmark(_));
+    assert_eq!(support::count(&rt, writes), 0);
 }

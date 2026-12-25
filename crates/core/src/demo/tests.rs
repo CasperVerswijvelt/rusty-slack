@@ -1,6 +1,6 @@
 use super::slack::api_file;
 use super::*;
-use crate::source::PeopleSource;
+use crate::source::{ChannelAdminSource, PeopleSource};
 
 /// FNV-1a: a stable digest of the generated data.
 fn digest(s: &str) -> u64 {
@@ -601,4 +601,118 @@ async fn demo_groups_have_members_and_a_mention() {
                 .contains(&format!("<!subteam^{}|@{}>", g.id, g.handle))
         })
     }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_orders_bookmarks_and_removes_a_folder_with_its_links() {
+    const GENERAL: &str = "CDEMOGEN";
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let ids = async || -> Vec<String> {
+        let list = src.bookmarks_list(GENERAL).await.unwrap();
+        list.into_iter().map(|b| b.id).collect()
+    };
+    let folder = src.bookmark_folder_add(GENERAL, "Specs", None).await;
+    let folder = folder.unwrap().unwrap().id;
+    src.bookmarks_add(GENERAL, "Spec", "https://example.com", None, Some(&folder))
+        .await
+        .unwrap();
+    assert_eq!(
+        ids().await,
+        [
+            "BkDemo1",
+            "BkDemo2",
+            "BkDemo3",
+            "BkDemoDir",
+            "BkDemoDir1",
+            "BkDemoDir2",
+            "BkDemo4",
+            "BkDemo5"
+        ]
+    );
+
+    let wanted = [folder.clone(), "BkDemo2".into(), "BkDemo1".into()];
+    src.bookmark_reorder(GENERAL, &wanted).await.unwrap();
+    // The three trade places; the others stay.
+    assert_eq!(
+        ids().await,
+        [
+            "BkDemo4",
+            "BkDemo2",
+            "BkDemo3",
+            "BkDemoDir",
+            "BkDemoDir1",
+            "BkDemoDir2",
+            "BkDemo1",
+            "BkDemo5"
+        ]
+    );
+
+    src.bookmark_remove(GENERAL, &folder).await.unwrap();
+    src.bookmark_remove(GENERAL, "BkDemoDir").await.unwrap();
+    assert_eq!(ids().await, ["BkDemo2", "BkDemo3", "BkDemo1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn demo_channel_list_follows_archive_and_private() {
+    const CHANNEL: &str = "CDEMORND";
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let listed = async |private, archived| {
+        let listing = slack_api::ChannelListing { private, archived };
+        let page = src.conversations_list(None, 200, listing).await.unwrap();
+        page.channels.into_iter().find(|c| c.id == CHANNEL)
+    };
+    src.archive(CHANNEL).await.unwrap();
+    assert!(listed(true, false).await.is_none());
+    assert!(listed(false, true).await.unwrap().is_archived);
+    src.conversation_unarchive(CHANNEL).await.unwrap();
+    assert!(!listed(false, false).await.unwrap().is_archived);
+    src.conversation_make_private(CHANNEL).await.unwrap();
+    assert!(listed(false, true).await.is_none());
+    assert!(listed(true, false).await.unwrap().is_private);
+}
+
+/// Archive a channel, see it under Archived, open it again: each time a sync agrees.
+#[tokio::test(start_paused = true)]
+async fn demo_archives_a_channel_and_brings_it_back() {
+    const CHANNEL: &str = "CDEMORND";
+    let core =
+        crate::Core::start_demo_in_runtime(false, DemoWorkspace::Main, chrono_tz::UTC, || {});
+    let settle = async || tokio::time::sleep(Duration::from_secs(1)).await;
+    let listed = |v: &crate::ViewState| {
+        let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+        rows.any(|r| r.id == CHANNEL)
+    };
+    let browsed = |v: &crate::ViewState| {
+        let browser = v.browser.as_ref().expect("the browser");
+        browser.rows.iter().any(|r| r.id == CHANNEL)
+    };
+    settle().await;
+    core.send(crate::Command::OpenChannel(CHANNEL.into()));
+    core.send(crate::Command::Archive {
+        conversation: CHANNEL.into(),
+    });
+    core.send(crate::Command::BrowseKindOf(crate::BrowseKind::Archived));
+    core.send(crate::Command::BrowseChannels {
+        query: String::new(),
+    });
+    settle().await;
+    core.send(crate::Command::Refresh);
+    settle().await;
+    let v = core.view();
+    assert!(!listed(&v) && browsed(&v));
+    let bar = v.composer_bar.as_ref().and_then(|b| b.archived());
+    assert!(bar.is_some_and(|b| b.can_unarchive), "{bar:?}");
+
+    core.send(crate::Command::ChannelAdmin(
+        crate::ChannelAdminCommand::Unarchive {
+            channel: CHANNEL.into(),
+        },
+    ));
+    settle().await;
+    core.send(crate::Command::Refresh);
+    settle().await;
+    let v = core.view();
+    assert!(listed(&v) && !browsed(&v));
+    assert_eq!(v.composer_bar, None);
+    assert_eq!(v.selected.as_deref(), Some(CHANNEL));
 }

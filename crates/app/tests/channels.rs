@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ChannelKind, Command};
+use slack_core::{BrowseKind, ChannelKind, Command};
 use support::{
     count, demo_runtime_keys, focused_key, has_key, info, press, settle, type_text, wait,
     wait_state,
@@ -316,6 +316,46 @@ fn row_menu_leave_private_confirms_the_row_not_the_open_channel() {
     );
 }
 
+/// Nobody finds a private channel again: the browser asks before leaving one, and a public one
+/// goes at once.
+#[test]
+fn the_browser_asks_before_leaving_a_private_channel() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    rt.state.edit_view(|v| {
+        let b = std::sync::Arc::make_mut(v.browser.as_mut().unwrap());
+        let row = b.rows.iter_mut().find(|r| r.id == ANNOUNCEMENTS).unwrap();
+        row.private = true;
+    });
+    rt.invalidate();
+    let leaves =
+        |rt: &Runtime<State>, id: &str| count(rt, |c| *c == Command::Leave { channel: id.into() });
+    let ask = |rt: &mut Runtime<State>| {
+        rt.click(&format!("browse-leave-{ANNOUNCEMENTS}"));
+        settle(rt);
+        assert!(has_key(rt, "details-confirm"));
+        assert_eq!(focused_key(rt).as_deref(), Some("details-confirm-ok"));
+    };
+    ask(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    // Only the question closed.
+    assert!(!has_key(&rt, "details-confirm") && has_key(&rt, "channel-browser"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+    assert_eq!(leaves(&rt, ANNOUNCEMENTS), 0);
+    ask(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(leaves(&rt, ANNOUNCEMENTS), 1);
+    assert!(!has_key(&rt, "details-confirm") && has_key(&rt, "channel-browser"));
+    let public = rt.state.view_state().browser.as_ref().unwrap().rows.iter();
+    let public = public.filter(|r| r.joined && !r.private && r.id != ANNOUNCEMENTS);
+    let public = public.map(|r| r.id.clone()).next().expect("another one");
+    support::hover(&mut rt, &format!("browse-{public}"));
+    rt.click(&format!("browse-leave-{public}"));
+    assert_eq!(leaves(&rt, &public), 1);
+}
+
 #[test]
 fn private_leave_confirm_ends_when_details_switch_to_the_open_channel() {
     let mut rt = ready();
@@ -453,4 +493,41 @@ fn add_channels_row_menu() {
     rt.click("add-channels-browse");
     rt.frame(1.0 / 60.0);
     assert!(has_key(&rt, "channel-browser"));
+}
+
+/// Esc closes a filter menu before the browser. An archived row opens to be read: no join,
+/// by click or by Enter.
+#[test]
+fn an_archived_row_opens_and_never_joins() {
+    const MOVE: &str = "CDEMOMOV";
+    let mut rt = ready();
+    open_browser(&mut rt);
+    rt.click("browser-type");
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(has_key(&rt, "channel-browser") && !rt.state.menu_open());
+    rt.click("browser-type");
+    rt.frame(1.0 / 60.0);
+    // "Archived".
+    rt.click("browser-type-3");
+    wait(&mut rt, "the archived channels", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.choices.kind == BrowseKind::Archived && !b.rows.is_empty())
+    });
+    assert!(!has_key(&rt, &format!("browse-join-{MOVE}")));
+    type_text(&mut rt, "office-move");
+    wait(&mut rt, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(MOVE)
+    });
+    assert!(!has_key(&rt, "channel-browser"));
+    assert_eq!(count(&rt, |c| matches!(c, Command::Join { .. })), 0);
 }

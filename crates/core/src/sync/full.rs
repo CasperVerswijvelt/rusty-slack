@@ -151,7 +151,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         }
     };
     let peers = peers(&convs).into_iter().collect();
-    let rewrite = {
+    let (rewrite, lost_row) = {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
         m.workspace_url = team_url;
@@ -167,6 +167,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             m.read_elsewhere(&c.id, c.last_read.as_deref());
         }
         m.apply_raises(&convs);
+        let lost_row = m.take_archived(&convs, &boot.channels, began);
         // A DM reopened since this sync began is newer than boot's list.
         let reopened = closed_dms::reopened(&m, &convs, closed_gen);
         let rewrite: Vec<_> = convs
@@ -184,9 +185,13 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             .map(|c| c.id.clone());
         m.views.set_thread_counts(counts.threads);
         m.take_boot_prefs(&boot, began);
-        rewrite
+        (rewrite, lost_row)
     };
     closed_dms::synced(ctx, &boot, &counts, closed_gen);
+    // Whether you are still in it, and may unarchive it.
+    if let Some(open) = lost_row {
+        super::details::on_open(ctx, &open);
+    }
     if !rewrite.is_empty() {
         ctx.store.lock().unwrap().put_conversations(&rewrite)?;
     }

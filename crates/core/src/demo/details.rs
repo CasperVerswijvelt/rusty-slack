@@ -2,11 +2,12 @@
 //! permissions you have, and the edits (topic, description, rename, archive, invite, kick).
 //! Edits live in memory; a rename also changes the demo store so a sync keeps the name.
 
-use super::channels::{info, other_name, slack, unjoined, visit};
+use super::channels::{info, outside, slack, starts_archived, unjoined, visit};
 use super::*;
+use crate::channel_admin::Posting;
 use slack_api::{ConversationInfo, ConversationNote};
 
-/// 2025-05-17 12:00 UTC.
+/// When a channel without a date of its own was made: 2025-05-17 12:00 UTC.
 const CREATED: i64 = 1_747_483_200;
 
 /// What a channel's details changed from the generated data.
@@ -14,7 +15,9 @@ const CREATED: i64 = 1_747_483_200;
 struct Edits {
     topic: Option<String>,
     purpose: Option<String>,
-    archived: bool,
+    /// `None` while it is as the demo started.
+    archived: Option<bool>,
+    posting: Option<Posting>,
     added: Vec<String>,
     removed: Vec<String>,
 }
@@ -69,6 +72,11 @@ impl DemoSource {
             .ok_or_else(|| slack("channel_not_found"))
     }
 
+    pub(super) fn archived_demo(&self, channel: &str) -> bool {
+        let edited = self.details.edit(channel, |e| e.archived);
+        edited.unwrap_or_else(|| starts_archived(channel))
+    }
+
     pub(super) fn info_demo(&self, channel: &str) -> slack_api::Result<ConversationInfo> {
         let joined = self.channel_record(channel);
         let member = joined.is_ok();
@@ -77,20 +85,23 @@ impl DemoSource {
             Err(_) if unjoined(channel) => {
                 let store = self.store.lock().unwrap();
                 visit(&store, channel)?;
-                let mut c = conv(channel, other_name(channel), ConversationKind::Channel);
-                c.is_private = false;
+                let (name, private) = outside(channel);
+                let mut c = conv(channel, name, ConversationKind::Channel);
+                c.is_private = private;
                 c
             }
             Err(e) => return Err(e),
         };
         let known = info(&c.id, &c.name, c.is_private, member);
-        let (topic, purpose, archived) = self.details.edit(channel, |e| {
-            (e.topic.clone(), e.purpose.clone(), e.archived)
-        });
+        let created = known.created.unwrap_or(CREATED);
+        let archived = self.archived_demo(channel);
+        let (topic, purpose) = self
+            .details
+            .edit(channel, |e| (e.topic.clone(), e.purpose.clone()));
         let note = |value: String| ConversationNote {
             value,
             creator: Some(self.p.users[1].0.into()),
-            last_set: Some(CREATED + 60),
+            last_set: Some(created + 60),
         };
         Ok(ConversationInfo {
             id: c.id.clone(),
@@ -105,7 +116,7 @@ impl DemoSource {
             is_starred: false,
             creator: Some(self.p.users[1].0.into()),
             user: c.dm_peer.clone(),
-            created: Some(CREATED),
+            created: Some(created),
             topic: note(topic.or(known.topic).unwrap_or_default()),
             purpose: note(purpose.unwrap_or_else(|| format!("A place to talk about {}", c.name))),
             num_members: Some(self.member_ids(channel).len() as u32),
@@ -179,8 +190,57 @@ impl DemoSource {
         if c.name == "general" {
             return Err(slack("cant_archive_general"));
         }
-        self.details.edit(channel, |e| e.archived = true);
+        self.details.edit(channel, |e| e.archived = Some(true));
         Ok(())
+    }
+
+    /// You are in the channel afterwards, as Slack does it.
+    pub(super) fn unarchive_demo(&self, channel: &str) -> slack_api::Result<()> {
+        if !self.archived_demo(channel) {
+            return Err(slack("not_archived"));
+        }
+        self.channels.join(&self.store.lock().unwrap(), channel)?;
+        self.details.edit(channel, |e| e.archived = Some(false));
+        Ok(())
+    }
+
+    pub(super) fn make_private_demo(&self, channel: &str) -> slack_api::Result<()> {
+        let mut c = self.channel_record(channel)?;
+        if c.name == "general" {
+            return Err(slack("restricted_action"));
+        }
+        c.is_private = true;
+        self.write(|s| s.put_conversations(&[c]))
+    }
+
+    pub(super) fn posting_demo(&self, channel: &str) -> Posting {
+        self.details
+            .edit(channel, |e| e.posting)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn set_posting_demo(&self, channel: &str, posting: Posting) {
+        self.details.edit(channel, |e| e.posting = Some(posting));
+    }
+
+    pub(super) fn channel_list_demo(
+        &self,
+        listing: slack_api::ChannelListing,
+    ) -> slack_api::Result<Vec<slack_api::ChannelInfo>> {
+        let private = listing.private;
+        let mut list = {
+            let store = self.store.lock().unwrap();
+            let mut list = self.channels.list(&store, private)?;
+            if listing.archived {
+                list.extend(self.channels.archived(&store, private)?);
+            }
+            list
+        };
+        for c in &mut list {
+            c.is_archived = self.archived_demo(&c.id);
+        }
+        list.retain(|c| listing.archived || !c.is_archived);
+        Ok(list)
     }
 
     pub(super) fn invite_demo(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {

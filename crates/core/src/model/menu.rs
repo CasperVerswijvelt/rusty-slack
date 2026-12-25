@@ -144,8 +144,8 @@ impl Model {
                 display: self.display_gen,
                 channels: (
                     self.channels.generation(),
-                    self.channels.loading,
-                    self.channels.error.is_some(),
+                    self.channels.open.loading,
+                    self.channels.open.error.is_some(),
                 ),
             };
             if let Some((k, v)) = &menu.view
@@ -251,9 +251,9 @@ impl Model {
                 (row, 0)
             });
         rows.extend(ranked(others, query, both));
-        let fetch = if self.channels.loading {
+        let fetch = if self.channels.open.loading {
             Fetch::Waiting
-        } else if self.channels.error.is_some() {
+        } else if self.channels.open.error.is_some() {
             Fetch::Failed
         } else {
             Fetch::Done

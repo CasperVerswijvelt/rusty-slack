@@ -131,13 +131,16 @@ impl Model {
             .unwrap_or_default();
         let messages = self.messages.rows(&channel_local, &names, key(), ctx);
         let thread_key = key();
-        let thread_bar = self.thread.as_ref().and_then(|t| self.join_bar(&t.channel));
+        let thread_bar = self
+            .thread
+            .as_ref()
+            .and_then(|t| self.composer_bar(&t.channel));
         let thread = self.thread.as_mut().map(|t| {
             let conv = row(&t.channel);
             let local = local_rows(&self.local, &t.channel, Some(&t.root_ts));
             let label = conv.map(broadcast_label).unwrap_or_default();
             ThreadView {
-                join_bar: thread_bar,
+                composer_bar: thread_bar,
                 channel: t.channel.clone(),
                 root_ts: t.root_ts.clone(),
                 title: conv.map(title).unwrap_or_default(),
@@ -355,7 +358,7 @@ impl Model {
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),
-            join_bar: self.selected.as_deref().and_then(|c| self.join_bar(c)),
+            composer_bar: self.selected.as_deref().and_then(|c| self.composer_bar(c)),
             conversations: Arc::new(known.into_ids()),
             view,
             side,
@@ -389,6 +392,7 @@ impl Model {
             pins,
             bookmarks,
             bookmark_add: self.bookmark_add.clone(),
+            switches: self.switches,
             forward_targets,
             quick_reactions,
             skin_tone: tone,

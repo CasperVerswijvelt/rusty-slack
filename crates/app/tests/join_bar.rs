@@ -4,7 +4,7 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::Command;
+use slack_core::{ChannelAdminCommand, Command, ComposerBar};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use support::{
@@ -31,7 +31,9 @@ fn visit(mut rt: Runtime<State>) -> Runtime<State> {
     rt.state.open_channel(BOOK_CLUB);
     woken(&mut rt, "the visited channel", |s| {
         let v = s.view_state();
-        v.selected.as_deref() == Some(BOOK_CLUB) && !v.messages.is_empty() && v.join_bar.is_some()
+        v.selected.as_deref() == Some(BOOK_CLUB)
+            && !v.messages.is_empty()
+            && v.composer_bar.is_some()
     });
     rt
 }
@@ -92,7 +94,9 @@ fn joining_brings_the_box_back_with_the_focus() {
     let top = info(&rt, &first).expect("the first message").rect;
     assert!(!listed(&rt.state));
     click(&mut rt, "join-button");
-    woken(&mut rt, "the join", |s| s.view_state().join_bar.is_none());
+    woken(&mut rt, "the join", |s| {
+        s.view_state().composer_bar.is_none()
+    });
     assert_eq!(joins(&rt), 1);
     assert!(!has_key(&rt, "join-bar"));
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
@@ -115,14 +119,14 @@ fn a_thread_there_shows_the_bar_too() {
         s.view_state()
             .thread
             .as_ref()
-            .is_some_and(|t| t.join_bar.is_some())
+            .is_some_and(|t| t.composer_bar.is_some())
     });
     assert!(has_key(&rt, "thread-join-bar"));
     assert!(!has_key(&rt, "thread-composer-input"));
     click(&mut rt, "thread-join-button");
     woken(&mut rt, "the join", |s| {
         let v = s.view_state();
-        v.join_bar.is_none() && v.thread.as_ref().is_some_and(|t| t.join_bar.is_none())
+        v.composer_bar.is_none() && v.thread.as_ref().is_some_and(|t| t.composer_bar.is_none())
     });
     assert!(has_key(&rt, "composer-input"));
     assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
@@ -136,7 +140,7 @@ fn a_narrow_window_keeps_the_button_whole() {
     let mut rt = visit(rt);
     let short = info(&rt, "join-button").expect("the button").rect;
     rt.state.edit_view(|v| {
-        if let Some(bar) = &mut v.join_bar {
+        if let Some(ComposerBar::Join(bar)) = &mut v.composer_bar {
             bar.name = "a-very-long-channel-name-".repeat(6);
         }
     });
@@ -190,13 +194,13 @@ fn a_bar_that_goes_leaves_a_focused_message_alone() {
     assert!(held.is_some());
     // The bar as if you had left the channel, then you join in another client.
     rt.state.edit_view(|v| {
-        v.join_bar = Some(slack_core::JoinBar {
+        v.composer_bar = Some(ComposerBar::Join(slack_core::JoinBar {
             channel: v.selected.clone().unwrap_or_default(),
             name: "here".into(),
             private: false,
             joining: false,
             button_label: "Join #here".into(),
-        })
+        }))
     });
     rt.invalidate();
     settle(&mut rt);
@@ -205,4 +209,167 @@ fn a_bar_that_goes_leaves_a_focused_message_alone() {
     assert!(!has_key(&rt, "join-bar"));
     assert_eq!(rt.state.focused_message(), held.as_deref());
     assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+/// The open conversation and the open thread as archived ones.
+fn archive(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| {
+        let bar = ComposerBar::Archived(slack_core::ArchivedBar {
+            channel: v.selected.clone().unwrap_or_default(),
+            name: "here".into(),
+            private: false,
+            can_unarchive: true,
+            unarchiving: false,
+        });
+        if let Some(thread) = &mut v.thread {
+            thread.composer_bar = Some(bar.clone());
+        }
+        v.composer_bar = Some(bar);
+    });
+    rt.invalidate();
+    settle(rt);
+}
+
+/// "Unarchive" asks first, from the channel and from its thread.
+#[test]
+fn an_archived_channel_has_its_own_bar_in_place_of_the_box() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let channel = rt.state.view_state().selected.clone().unwrap();
+    let root = rt.state.view_state().messages[0].ts.clone();
+    rt.state.notification_clicked(&channel, Some(&root));
+    woken(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    archive(&mut rt);
+    assert!(has_key(&rt, "archived-bar") && has_key(&rt, "archived-close"));
+    assert!(!has_key(&rt, "composer-input"));
+    let sent = |rt: &Runtime<State>| {
+        let unarchive = ChannelAdminCommand::Unarchive {
+            channel: channel.clone(),
+        };
+        count(rt, |c| *c == Command::ChannelAdmin(unarchive.clone()))
+    };
+    for (n, key) in ["join-button", "thread-join-button"]
+        .into_iter()
+        .enumerate()
+    {
+        click(&mut rt, key);
+        settle(&mut rt);
+        assert!(has_key(&rt, "details-confirm"), "{key}");
+        assert_eq!(focused_key(&rt).as_deref(), Some("details-confirm-ok"));
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        assert!(!has_key(&rt, "details-confirm"));
+        assert_eq!(sent(&rt), n);
+        click(&mut rt, key);
+        settle(&mut rt);
+        press(&mut rt, Key::Enter, Mods::NONE);
+        settle(&mut rt);
+        assert!(!has_key(&rt, "details-confirm"));
+        assert_eq!(sent(&rt), n + 1);
+    }
+}
+
+/// What Slack refuses in an archived channel is not offered; the rest still is.
+#[test]
+fn messages_of_an_archived_channel_take_no_change() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let own = rt.state.view_state().messages.iter().rev();
+    let own = own.filter(|m| m.is_own && m.edit_doc.is_some());
+    let ts = own.map(|m| m.ts.clone()).next().expect("one of yours");
+    rt.state.edit_view(|v| {
+        let m = v.messages.iter_mut().find(|m| m.ts == ts).unwrap();
+        std::sync::Arc::make_mut(m).reactions = vec![slack_core::ReactionRow {
+            emoji: slack_core::EmojiRef {
+                name: "+1".into(),
+                unicode: Some("\u{1f44d}".into()),
+                custom: None,
+            },
+            count: 1,
+            mine: true,
+            who: "you".into(),
+            unnamed: false,
+        }];
+    });
+    rt.invalidate();
+    while rt.state.focused_message() != Some(ts.as_str()) {
+        let at = rt.state.focused_message().map(str::to_string);
+        press(&mut rt, Key::Up, Mods::SHIFT);
+        settle(&mut rt);
+        assert_ne!(rt.state.focused_message(), at.as_deref(), "never reached");
+    }
+    archive(&mut rt);
+    let before = rt.state.sent_commands().len();
+    for key in ["e", "r", "p"] {
+        press(&mut rt, Key::Text(key.into()), Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Delete, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "emoji-search") && !has_key(&rt, "edit-save"));
+    assert!(!has_key(&rt, "delete-confirm"));
+    assert_eq!(rt.state.sent_commands().len(), before);
+    assert_eq!(rt.state.focused_message(), Some(ts.as_str()));
+
+    let r = info(&rt, &ts).expect("the row").rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    settle(&mut rt);
+    let off = |rt: &Runtime<State>, key: &str| {
+        let e = info(rt, key).unwrap_or_else(|| panic!("{key} not shown"));
+        e.disabled
+    };
+    for key in ["react", "add-reaction"] {
+        assert!(off(&rt, &format!("{key}-{ts}")), "{key}");
+    }
+    for key in ["save", "forward", "reply", "more"] {
+        assert!(!off(&rt, &format!("{key}-{ts}")), "{key}");
+    }
+    // Who reacted is still told.
+    let pill = format!("reaction-{ts}-+1");
+    support::hover(&mut rt, &pill);
+    settle(&mut rt);
+    assert!(has_key(&rt, "reaction-tip"));
+    click(&mut rt, &pill);
+    let toggled = count(&rt, |c| matches!(c, Command::ToggleReaction { .. }));
+    assert_eq!(toggled, 0);
+    click(&mut rt, &format!("more-{ts}"));
+    settle(&mut rt);
+    for key in ["menu-pin", "menu-edit", "menu-delete"] {
+        assert!(off(&rt, key), "{key}");
+    }
+    for key in ["menu-remind", "menu-save", "menu-forward", "menu-copy-link"] {
+        assert!(!off(&rt, key), "{key}");
+    }
+}
+
+/// A thread pane that closes is drawn as it was: what its channel takes does not change with it.
+#[test]
+fn a_closing_thread_keeps_its_reactions_as_they_were() {
+    for archived in [false, true] {
+        let mut rt = demo_runtime_keys();
+        wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+        let channel = rt.state.view_state().selected.clone().unwrap();
+        let mut newest = rt.state.view_state().messages.iter().rev();
+        let root = newest.find(|m| !m.reactions.is_empty());
+        let root = root.expect("one with reactions").ts.clone();
+        rt.state.notification_clicked(&channel, Some(&root));
+        woken(&mut rt, "the thread", |s| {
+            let thread = s.view_state().thread.as_ref();
+            thread.is_some_and(|t| t.rows.iter().any(|m| m.ts == root))
+        });
+        if archived {
+            archive(&mut rt);
+        }
+        let add = format!("thread-add-reaction-{root}");
+        assert_eq!(info(&rt, &add).expect("the pill").disabled, archived);
+        // Its channel closes with it.
+        let mut next = rt.state.view_state().clone();
+        next.thread = None;
+        next.composer_bar = None;
+        rt.state.publish_view(std::sync::Arc::new(next));
+        rt.invalidate();
+        rt.frame(0.0);
+        assert!(rt.state.view_state().thread.is_none());
+        assert_eq!(info(&rt, &add).expect("still drawn").disabled, archived);
+    }
 }

@@ -5,7 +5,10 @@ mod ac;
 mod activity;
 mod availability;
 mod back;
+mod bookmark_command;
 mod bookmarks;
+mod channel_admin;
+mod channel_admin_command;
 mod channel_files;
 mod channels;
 mod closed_dms;
@@ -78,7 +81,10 @@ use crate::view::{ChannelKind, ChannelRow, MessageRow, SidebarSection, ThreadVie
 pub(crate) use ac::refresh_groups;
 pub(crate) use activity::refresh_badge as refresh_activity_badge;
 pub use availability::Availability;
+pub use bookmark_command::BookmarkCommand;
 pub(crate) use bookmarks::on_event as on_bookmark_event;
+pub(crate) use channel_admin::{on_archived, on_deleted};
+pub use channel_admin_command::ChannelAdminCommand;
 pub(crate) use channel_files::changed as channel_files_changed;
 pub use channels::MPIM_MAX;
 pub(crate) use channels::{load_channel_list, load_known};
@@ -87,9 +93,7 @@ pub(crate) use closed_dms::{
     opening as opening_dm,
 };
 pub use command::Command;
-pub(crate) use details::{
-    on_archived, on_member, on_note_message, on_open as details_on_open, on_renamed,
-};
+pub(crate) use details::{on_member, on_note_message, on_open as details_on_open, on_renamed};
 pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
@@ -359,10 +363,12 @@ pub struct ViewState {
     /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
     /// shows it in its popover.
     pub pins: Option<crate::pins::PinsView>,
-    /// The open channel's bookmarks, top-level only, in rank order (D14).
+    /// The open channel's bookmarks in rank order, a folder with its own (D14).
     pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
-    /// The result of the last [`Command::AddBookmark`]; `None` before one.
+    /// The result of the last add, add folder or edit of a [`BookmarkCommand`]; `None` before one.
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
+    /// The bookmark and channel settings Slack takes from this app.
+    pub switches: crate::ChannelSwitches,
     /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,
@@ -424,8 +430,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
-    /// Stands in for the composer of the open channel when you are not in it.
-    pub join_bar: Option<crate::JoinBar>,
+    /// Stands in for the composer of an open channel you are not in, or an archived one.
+    pub composer_bar: Option<crate::ComposerBar>,
     /// Ids of the conversations that can be opened, in the sidebar or not.
     pub conversations: Arc<HashSet<String>>,
 }

@@ -1,11 +1,14 @@
 //! The channel browser (Cmd+Shift+L): a "Channels" modal with a search field, a "Create channel"
-//! button and the team's public channels, as `slack_core::Browser` ordered and filtered them.
-//! Enter or Join joins (D14), Leave leaves. The create channel form and the Add channels menu
+//! button, the filters ([`filters`]) and the team's channels, as `slack_core::Browser` ordered
+//! and filtered them. Enter or Join joins (D14), Leave leaves, an archived channel only opens. The create channel form and the Add channels menu
 //! live here too. The modal shows at once and fades out over `Motion::SHORT`.
 //!
 //! Core owns what is open: a query makes the browser, a join closes it (`ViewState.browser` goes
 //! `None`), and this module follows (`track_browser`).
 
+mod filters;
+
+use super::details::Confirm;
 use super::edit_flow::Return;
 use super::{
     State,
@@ -24,7 +27,7 @@ use rune::{
     edit_access_opt, el, icon, row, spacer, text, text_input,
 };
 use rune_kit::Placement;
-use slack_core::{BrowserRow, CHANNEL_NAME_MAX, Command, live_channel_name};
+use slack_core::{Browser, BrowserRow, CHANNEL_NAME_MAX, Command, live_channel_name};
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,6 +71,17 @@ pub(super) struct BrowserUi {
     from: Return,
     /// Core has published the browser at least once: from then on a `None` means it closed.
     seen: bool,
+}
+
+impl BrowserUi {
+    pub(super) fn from(&self) -> Return {
+        self.from
+    }
+
+    /// The field takes the focus back from a dialog over the browser.
+    pub(super) fn focus(&mut self) {
+        self.query.focused = true;
+    }
 }
 
 impl State {
@@ -158,14 +172,28 @@ impl State {
         tx.scroll_into_view(format!("browse-{id}"));
     }
 
-    /// Enter: joins the selected row (a joined one just opens).
+    /// Enter: picks the selected row.
     fn browser_enter(&mut self) {
         let at = self.browser.as_ref().map_or(0, |b| b.selected);
         let rows = self.browser_rows();
         if let Some(r) = rows.get(at.min(rows.len().saturating_sub(1))) {
-            let channel = r.id.clone();
-            self.command(Command::Join { channel });
+            let (channel, archived) = (r.id.clone(), r.archived);
+            self.browser_pick(channel, archived);
         }
+    }
+
+    /// Joins `channel` (a joined one just opens). An archived one cannot be joined: the
+    /// browser closes and it opens to be read.
+    fn browser_pick(&mut self, channel: String, archived: bool) {
+        if !archived {
+            return self.command(Command::Join { channel });
+        }
+        self.close_browser();
+        self.command(Command::OpenLinked {
+            channel,
+            ts: None,
+            thread_ts: None,
+        });
     }
 
     /// The query changed: asks core for the new rows, the first one selected and at the top.
@@ -338,7 +366,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let rows = s.browser_rows();
     let list = match browser {
         Some(v) if v.error.is_some() => error_state(v.error.as_deref().unwrap_or_default(), s, t),
-        Some(v) if rows.is_empty() && !v.loading => empty_state(&v.query, t),
+        Some(v) if rows.is_empty() && !v.loading => empty_state(v, t),
         Some(_) if !rows.is_empty() => channel_list(rows.len(), t),
         _ => placeholders(t),
     };
@@ -377,11 +405,12 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                 .pb(PAD * 0.6)
                 .gap(z(14.0))
                 .child(title)
-                .child(tools),
+                .child(tools)
+                .child(filters::filter_row(s, t)),
         )
         .child(hairline(t.divider).w_full())
         .child(list);
-    if browser.is_some_and(|v| v.partial && !rows.is_empty()) {
+    if browser.is_some_and(|v| v.partial && !v.loading && v.error.is_none()) {
         surface = surface.child(hairline(t.divider).w_full()).child(
             row()
                 .key("browser-partial")
@@ -426,7 +455,8 @@ pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
             .truncate(),
     );
     // Second line: "✓ Joined · 64 members · topic", the joined mark first and green.
-    let meta = [r.members.as_str(), r.topic.as_str()]
+    let archived = if r.archived { "Archived" } else { "" };
+    let meta = [archived, r.members.as_str(), r.topic.as_str()]
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
@@ -498,23 +528,27 @@ fn channel_list(len: usize, t: &Theme) -> El {
 fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     let info = channel_info(r, t);
     let id = r.id.clone();
-    let button = if r.joined {
-        let id = id.clone();
-        modal::button(
+    let archived = r.archived;
+    let button = if archived {
+        None
+    } else if r.joined {
+        let (id, name, private) = (id.clone(), r.name.clone(), r.private);
+        Some(modal::button(
             &format!("browse-leave-{}", r.id),
             "Leave",
             Kind::Outline,
             modal::SMALL,
             t,
-            move |s: &mut State, _: &mut Tx| {
-                s.command(Command::Leave {
+            move |s: &mut State, tx: &mut Tx| match private {
+                true => s.ask_alone(Confirm::Leave, &id, &name, tx),
+                false => s.command(Command::Leave {
                     channel: id.clone(),
-                })
+                }),
             },
-        )
+        ))
     } else {
         let id = id.clone();
-        modal::button(
+        Some(modal::button(
             &format!("browse-join-{}", r.id),
             "Join",
             Kind::Primary,
@@ -525,18 +559,20 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
                     channel: id.clone(),
                 })
             },
-        )
+        ))
     };
     // One highlighted row, by keyboard or pointer: only it shows its button. The others keep
     // the slot (the text wraps the same on every row) and fade it in when they get the row.
-    let button = row()
-        .opacity(if selected { 1.0 } else { 0.0 })
-        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
-        .child(button);
+    let button = button.map(|b| {
+        row()
+            .opacity(if selected { 1.0 } else { 0.0 })
+            .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
+            .child(b)
+    });
     let mut line = row()
         .key(format!("browse-{}", r.id))
         .role("button")
-        .label(r.name.clone())
+        .label(r.spoken())
         .w_full()
         .h(ROW_H)
         .px(ROW_INSET)
@@ -544,7 +580,7 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
         .radius(MODAL_BUTTON_RADIUS)
         .center_y()
         .child(info)
-        .child(button)
+        .children(button)
         // Only a moving pointer chooses a row: a still one under changing rows does not.
         .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));
     if selected {
@@ -554,11 +590,7 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     clickable(
         line,
         Color::TRANSPARENT,
-        Some(move |s: &mut State| {
-            s.command(Command::Join {
-                channel: id.clone(),
-            })
-        }),
+        Some(move |s: &mut State| s.browser_pick(id.clone(), archived)),
     )
 }
 
@@ -588,20 +620,28 @@ fn placeholders(t: &Theme) -> El {
         }))
 }
 
-fn empty_state(query: &str, t: &Theme) -> El {
-    let line = if query.trim().is_empty() {
-        "No channels to browse".to_string()
-    } else {
-        format!("No channels match \u{201c}{}\u{201d}", query.trim())
-    };
-    empty::block("browser-empty")
+fn empty_state(v: &Browser, t: &Theme) -> El {
+    let block = empty::block("browser-empty")
         .grow(0.0)
         .h(ROW_H * 2.0)
+        .pt(z(20.0))
+        .gap(z(12.0))
         .child(empty::line(
-            line,
+            v.empty.clone(),
             TextStyle::new(ROW_FONT, 400.0),
             t.text_tertiary,
-        ))
+        ));
+    if !v.choices.filtered() {
+        return block;
+    }
+    block.child(modal::button(
+        "browser-clear",
+        "Clear filters",
+        Kind::Outline,
+        modal::MEDIUM,
+        t,
+        |s: &mut State, tx: &mut Tx| s.browse_clear_filters(tx),
+    ))
 }
 
 fn error_state(error: &str, s: &State, t: &Theme) -> El {

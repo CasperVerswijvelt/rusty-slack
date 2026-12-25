@@ -166,6 +166,7 @@ pub fn apply(p: &mut FullProfile, c: &ProfileChange) {
     }
 }
 
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {
     async fn profile_get(&self, user: &str) -> slack_api::Result<FullProfile> {
         self.0.gets.lock().unwrap().push(user.into());

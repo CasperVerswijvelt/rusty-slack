@@ -69,6 +69,7 @@ impl DemoSource {
         for c in self.convs()? {
             let open = self.channels.is_open(&c);
             let mut c = api_conv(c, self.p.self_id());
+            c.is_archived = self.archived_demo(&c.id);
             if c.kind != slack_api::ConversationKind::Channel {
                 c.is_open = Some(open);
                 boot.is_open.extend(open.then(|| c.id.clone()));

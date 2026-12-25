@@ -228,6 +228,21 @@ impl DemoSource {
         })
     }
 
+    /// The conversations that can get a message: an archived one is quiet.
+    fn live_convs(&self) -> Vec<ConversationRecord> {
+        let mut all = self.convs().unwrap_or_default();
+        all.retain(|c| !self.archived_demo(&c.id));
+        all
+    }
+
+    /// Where most events land: the `open` conversation when it is one of `all`, else the
+    /// persona's own, else any.
+    fn busy<'a>(&self, all: &'a [ConversationRecord], open: Option<&str>) -> Option<&'a str> {
+        let find = |id: &str| all.iter().find(|c| c.id == id);
+        let found = open.and_then(find).or_else(|| find(self.p.open));
+        found.or(all.first()).map(|c| c.id.as_str())
+    }
+
     /// Emits the next simulated event, `open` being the open conversation. The event goes to
     /// the realtime stream, the same way a gateway event does; the demo store takes it too, so
     /// a refetch agrees. Nothing happens before the core asked for the stream.
@@ -237,10 +252,10 @@ impl DemoSource {
         if let Some(frames) = sim.frames.as_mut() {
             while frames.try_recv().is_ok() {}
         }
-        let all = self.convs().unwrap_or_default();
-        let open = open
-            .filter(|o| all.iter().any(|c| c.id == *o))
-            .unwrap_or(self.p.open);
+        let all = self.live_convs();
+        let Some(open) = self.busy(&all, open) else {
+            return;
+        };
         // The channels `demo_channels` adds stay out of the pools: the sequence stays as it was.
         let convs: Vec<ConversationRecord> = all
             .iter()
@@ -317,10 +332,10 @@ impl DemoSource {
         if sim.step % 5 != 1 {
             return;
         }
-        let convs = self.convs().unwrap_or_default();
-        let open = open
-            .filter(|o| convs.iter().any(|c| c.id == *o))
-            .unwrap_or(self.p.open);
+        let convs = self.live_convs();
+        let Some(open) = self.busy(&convs, open) else {
+            return;
+        };
         let Some(conv) = convs.iter().find(|c| c.id == open) else {
             return;
         };

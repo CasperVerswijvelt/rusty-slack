@@ -1,6 +1,6 @@
 //! `SlackSource` for a signed-in session whose API base can move.
 
-use super::{AppSource, PeopleSource, SlackSource};
+use super::{AppSource, ChannelAdminSource, PeopleSource, SlackSource};
 use crate::realtime::Realtime;
 use crate::search_state::SEARCH_PAGE;
 use slack_api::*;
@@ -47,6 +47,33 @@ impl PeopleSource for SessionClient {
     }
     async fn usergroup_users(&self, id: &str) -> Result<Vec<String>> {
         self.client().usergroup_users(id).await
+    }
+}
+
+impl ChannelAdminSource for SessionClient {
+    async fn bookmark_edit(
+        &self,
+        channel: &str,
+        id: &str,
+        change: &BookmarkChange,
+    ) -> Result<Option<Bookmark>> {
+        self.client().bookmarks_edit(channel, id, change).await
+    }
+    async fn bookmark_remove(&self, channel: &str, id: &str) -> Result<()> {
+        self.client().bookmarks_remove(channel, id).await
+    }
+    async fn bookmark_folder_add(
+        &self,
+        channel: &str,
+        title: &str,
+        emoji: Option<&str>,
+    ) -> Result<Option<Bookmark>> {
+        self.client()
+            .bookmarks_add_folder(channel, title, emoji)
+            .await
+    }
+    async fn conversation_unarchive(&self, channel: &str) -> Result<()> {
+        self.client().unarchive(channel).await
     }
 }
 
@@ -302,8 +329,15 @@ impl SlackSource for SessionClient {
     async fn files_info(&self, file: &str) -> Result<FileEntry> {
         self.client().files_info(file).await
     }
-    async fn conversations_list(&self, cursor: Option<&str>, limit: u32) -> Result<ChannelsPage> {
-        self.client().conversations_list(cursor, limit).await
+    async fn conversations_list(
+        &self,
+        cursor: Option<&str>,
+        limit: u32,
+        listing: ChannelListing,
+    ) -> Result<ChannelsPage> {
+        self.client()
+            .conversations_list(cursor, limit, listing)
+            .await
     }
     async fn join(&self, channel: &str) -> Result<ChannelInfo> {
         self.client().join(channel).await
@@ -388,9 +422,10 @@ impl SlackSource for SessionClient {
         title: &str,
         link: &str,
         emoji: Option<&str>,
+        parent: Option<&str>,
     ) -> Result<Option<Bookmark>> {
         self.client()
-            .bookmarks_add(channel, title, link, emoji)
+            .bookmarks_add(channel, title, link, emoji, parent)
             .await
     }
     async fn chat_share_message(

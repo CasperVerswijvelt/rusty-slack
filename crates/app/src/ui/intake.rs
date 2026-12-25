@@ -125,7 +125,7 @@ impl State {
         self.track_browser();
         self.track_bookmark_add();
         self.track_scheduled_edit();
-        self.track_bookmark_more();
+        self.track_bookmarks();
         self.track_create();
         self.track_details();
         self.channel_tab_taken(&before);
@@ -447,10 +447,11 @@ impl State {
         self.fold_sections(&before_view, &held, tx);
         self.fold_side_rows(&before_view, &side_held, tx);
         let section_moved = self.section_glides(&before_view, tx);
+        let chip_moved = self.chip_glides(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
-        let join_swapped = self.join_bar_changed(&before_view, tx);
+        let join_swapped = self.composer_bar_changed(&before_view, tx);
         // The channel browser and the pinned list fade from loading to content, unless that
         // lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
@@ -516,6 +517,7 @@ impl State {
             || pane_swapped
             || dialog_moved
             || section_moved
+            || chip_moved
             || gifs_swapped
             || saved.is_some()
         {

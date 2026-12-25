@@ -7,7 +7,7 @@ use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
-use crate::sync::{FilesCommand, ScheduledCommand};
+use crate::sync::{BookmarkCommand, ChannelAdminCommand, FilesCommand, ScheduledCommand};
 use crate::window;
 use std::path::PathBuf;
 
@@ -433,22 +433,25 @@ pub enum Command {
     LoadPins {
         channel: String,
     },
-    /// Adds a link bookmark to `channel`. Rules: `sync/bookmarks.rs`.
-    AddBookmark {
-        channel: String,
-        link: String,
-        title: Option<String>,
-    },
+    /// A channel's bookmarks.
+    Bookmark(BookmarkCommand),
+    /// A channel's settings.
+    ChannelAdmin(ChannelAdminCommand),
     /// The People view's find text; known matches show at once, Slack's once typing rests.
     SetPeopleQuery {
         query: String,
     },
     SetPeopleTab(crate::PeopleTab),
-    /// Opens the channel browser (D14) on `query`, or changes its query. The team's public
-    /// channels load once per run; [`ViewState::browser`] filters them here.
+    /// Opens the channel browser (D14) on `query`, or changes its query. The team's channels
+    /// load once per run; [`ViewState::browser`] filters and sorts them here.
     BrowseChannels {
         query: String,
     },
+    /// The browser's order, kind of channel and "Hide my channels". The first
+    /// [`BrowseKind::Archived`](crate::BrowseKind) loads the archived channels.
+    BrowseSortBy(crate::BrowseSort),
+    BrowseKindOf(crate::BrowseKind),
+    BrowseHideMine(bool),
     CloseBrowser,
     /// Joins `channel` and opens it, closing the browser; from the search results (no browser
     /// open) it only joins, and the row shows as joined. A refusal shows a toast.

@@ -216,6 +216,8 @@ pub struct WsUi {
     pub(super) details_confirm: Option<details::Confirm>,
     /// The conversation `details_confirm` was asked for: it ends when the details move on.
     pub(super) details_confirm_for: Option<String>,
+    /// `details_confirm` was asked without the details, over the browser or a pane.
+    pub(super) details_confirm_alone: Option<details::Alone>,
     /// The field the details were opened from.
     pub(super) details_back: Return,
     /// The full profile's edit form, while open or saving.
@@ -343,6 +345,7 @@ impl WsUi {
             list_opened: 0.0,
             details_confirm: None,
             details_confirm_for: None,
+            details_confirm_alone: None,
             details_back: Return::Composer(Pane::Channel),
             profile_edit: None,
             profile_edit_refocus: false,
