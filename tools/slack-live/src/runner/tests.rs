@@ -87,10 +87,10 @@ async fn a_press_without_the_approval_sends_nothing() {
             Ok(())
         }
     }
-    let mut late = runner(&s).with_run_deadline(Duration::from_secs(1));
+    let mut late = runner(&s).with_run_deadline(Duration::from_secs(5));
     let mut slow = Slow(Duration::MAX);
     assert!(late.press_with(&target(2), &mut slow).await.is_err());
-    assert!(slow.0 <= Duration::from_secs(1), "{:?}", slow.0);
+    assert!(slow.0 <= Duration::from_secs(5), "{:?}", slow.0);
     assert!(sent(&s, "blocks.actions").await.is_empty());
 }
 

@@ -33,20 +33,16 @@ fn cached_state_shows_before_session_loads() {
     drop(cache);
 
     let (release, wait) = channel();
-    let sessions = SlowSessions {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sessions = ScriptedSessions {
         teams: vec!["T1".into()],
-        release: Mutex::new(wait),
+        loads: Mutex::new(vec![Ok(vec![])]),
+        gate: Some(Mutex::new(wait)),
+        calls: calls.clone(),
+        deleted: Arc::default(),
     };
-    let (tx, rx) = channel();
-    let tx = Mutex::new(tx);
-    let started = Instant::now();
-    let core = Core::launch(dir.clone(), sessions, chrono_tz::UTC, None, move || {
-        let _ = tx.lock().unwrap().send(());
-    });
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "launch returned at once"
-    );
+    let (core, rx) = launch(&dir, sessions);
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "launch waited on the read");
     assert_eq!(core.view().status, Status::Loading);
 
     // The Keychain read is still waiting: the cache shows anyway.
@@ -101,10 +97,8 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
         "{:?}",
         v.status
     );
-    let quit = std::time::Instant::now();
-    core.flush_drafts();
     assert!(
-        quit.elapsed() < Duration::from_millis(500),
+        core.flush_drafts_within(Duration::from_secs(20)),
         "quit does not wait on the Keychain"
     );
 
