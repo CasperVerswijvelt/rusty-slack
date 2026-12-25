@@ -29,6 +29,14 @@ Added 2026-12-24, verbatim:
 So: no beta 5, no release questions, no requests to test or judge anything, no reminders about either, until he brings it up.
 Keep adding to "To judge live" and docs/plans/beta-5-notes.md quietly, for later.
 
+Added 2026-12-25, verbatim:
+
+> Something to add to the main prompt or things to do: getting accessibility on point.
+
+So: accessibility is a standing goal, not one piece. First a full pass (screen reader names, roles and states, keyboard for everything,
+visible focus, contrast in every theme, text size, reduce motion, live announcements), then every new screen meets the same bar,
+kept by a rule test where one can check it.
+
 In practice: feature work and issues alternate. After every landed feature, one batch of issues. A small leftover is fixed
 in the same branch, not filed. An issue is filed only for real work that cannot be done now, and closed as soon as it is
 fixed, outdated or a duplicate. Issues that need the live account wait in one place (#69), not in ten.
@@ -104,14 +112,15 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | Sidebar arranging (piece 16) | on main (a85fe4a) | done, grade A, full gate green (3580), CI run 51671090077: Windows green, Ubuntu red on `scrolling_past_pictures_only_mounts_rows` (from batch 5, being fixed on issues-6). Defaults: a drop picks the section, its sort picks the place; section order and sort only on this computer; Home cannot be hidden; no priority sort. Nothing switched off; probe list in docs/live-testing.md. Leftovers: a new section can show twice for a moment, a section deleted elsewhere can come back when our delete is refused |
 | Channel admin (piece 17) | on main (c735244a) | done, grade A, full gate green (3723), CI green (51706951654, 65 minutes). Defaults: browser opens A to Z, no Recommended sort, archived channels only under their filter, own private channels shown, posting by everyone or admins only. Demo only until probed: `BOOKMARK_ORDER_AVAILABLE`, `CONVERT_PRIVATE_AVAILABLE`, `POSTING_PERMISSIONS_AVAILABLE` (docs/live-testing.md, Channel admin). Leftover: a channel made private by someone else shows after the next sync |
 | Issue batch 6 | on main (9d9f9932) | done, grade A, full gate green (3666), CI green (51694913356, 65 minutes). Full profile in the right-hand pane, names in the pinned list, renamed people in search, recording outcome at quit, Escape with a hidden suggestion list, red media test. The red mute and pause tests were a sync at start overwriting them under load (test fix 4c5edafa) |
-| VIPs and custom emoji (piece 18) | on main (249f3aca) | done, grade A, full gate green (4006), CI run 51742552593 to confirm. VIP list read from the account; changing VIPs (`VIP_WRITES_AVAILABLE`) and adding emoji (`EMOJI_ADD_AVAILABLE`) only in the demo until probed. Fixed a real bug: a mute, level, keyword, schedule, sort or pause could be undone by an older answer from Slack (crates/core/src/model/local_changes.rs). Not built: removing an emoji |
+| VIPs and custom emoji (piece 18) | on main (249f3aca) | done, grade A, full gate green (4006), CI green (51742552593, 72 minutes). VIP list read from the account; changing VIPs (`VIP_WRITES_AVAILABLE`) and adding emoji (`EMOJI_ADD_AVAILABLE`) only in the demo until probed. Fixed a real bug: a mute, level, keyword, schedule, sort or pause could be undone by an older answer from Slack (crates/core/src/model/local_changes.rs). Not built: removing an emoji |
 | System options (piece 19) | on main (faf5ce10) | done, grade A, full gate green (3917), CI run 51732235584 to confirm (red on the snippet tests until test-binaries lands). Defaults in docs/review-later.md: macOS opens a window at login, Windows and Linux start in the tray, announcements on, underline off. Also fixed: the upload file picker could not open in our builds. Leftover: ui/state.rs is at 788 of 800 lines |
-| Test binaries | on main (869c9a13) | done, full gate green (3918), snippet test fix green on both systems (51724867863), main CI run 51736507146 to confirm. 147 to 21 programs, 25.3 to 3.5 GB, rebuild 52 to 10 s. cargo-nextest is now required by the gate; a rule test guards the group folders |
+| Test binaries | on main (869c9a13) | done, full gate green (3918), snippet test fix green on both systems (51724867863), main CI green (51736507146, 49 minutes). 147 to 21 programs, 25.3 to 3.5 GB, rebuild 52 to 10 s. cargo-nextest is now required by the gate; a rule test guards the group folders |
 | Issue batch 7 | issues-7 | started 06:35 on 12-25: archived check for recordings, sections that show twice or come back, picture rebuilds in narrow lists and threads, split state.rs, prune review-later.md |
 | Drafts and sent, notification options (local parts of 15 and 10) | drafts-notify | started 06:35 on 12-25: Drafts & sent view, thread reply and preview text switches, sounds per kind |
 | Multi-window (piece 20) | - | design note in docs/plans/multi-window.md. Rune can do it, our code is built around one open channel: high cost, so put behind speed and polish. Casper can move it up |
 | Speed and memory | speed | started 07:45 on 12-25: measure start, channel switch, scrolling, typing, idle and memory in release demo, fix the largest |
-| Next to start | - | second comparison with the official client (what is still missing, ranked), UX and motion pass, then multi-window. external-people (21) needs a probe |
+| Accessibility | - | asked by Casper on 12-25. Read-only audit started 10:40, the build follows as soon as one of the three running ones lands |
+| Next to start | - | accessibility first, then the second comparison with the official client (what is still missing, ranked), UX and motion pass, multi-window. external-people (21) needs a probe |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
