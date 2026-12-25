@@ -90,6 +90,10 @@ pub enum LargeView {
         /// The thumbnail drawn while the full image loads.
         placeholder: Option<crate::MediaKey>,
     },
+    /// [`crate::TextFilesCommand::Open`].
+    Text,
+    /// [`crate::PdfCommand::Open`], where [`crate::ViewState::can_view_pdf`].
+    Pdf,
 }
 
 /// Files state in the model.
@@ -169,11 +173,12 @@ pub(crate) fn step_back(next: &mut Option<u32>) {
 
 impl From<FileEntry> for Entry {
     fn from(f: FileEntry) -> Entry {
+        let file = file_record(f.file);
         Entry {
-            external: f.is_external || f.mode.as_deref() == Some("post"),
+            external: file.kept_outside(),
             shares: f.shares,
             channel: f.channels.into_iter().chain(f.groups).chain(f.ims).next(),
-            file: file_record(f.file),
+            file,
             user: f.user,
             created: f.created,
         }
@@ -260,10 +265,15 @@ pub(crate) fn file_item(
         });
     // Unknown shares are asked for at the jump.
     let can_jump = e.shares.is_empty() || e.shares.iter().any(|s| known(&s.channel, names, convs));
-    let large = row.full.map(|full| LargeView::Picture {
-        full,
-        placeholder: row.preview.map(|p| p.key),
-    });
+    let text = row.text.is_some_and(|t| t.open);
+    let large = row
+        .full
+        .map(|full| LargeView::Picture {
+            full,
+            placeholder: row.preview.map(|p| p.key),
+        })
+        .or_else(|| text.then_some(LargeView::Text))
+        .or_else(|| row.pdf.then_some(LargeView::Pdf));
     FileItem {
         permalink: row.permalink,
         can_jump,

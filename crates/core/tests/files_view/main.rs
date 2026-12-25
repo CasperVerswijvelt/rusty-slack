@@ -3,8 +3,8 @@
 
 use slack_api::{
     AuthTest, Conversation, ConversationKind as ConvKind, Counts, Event, File, FileEntry, FilePage,
-    FileShare, FilesPage, FilesQuery, GatewayEvent, HistoryPage, Message, SearchMatch, SearchPage,
-    SearchSort, Team, ThreadCounts, User, UserBoot,
+    FileShare, FilesPage, FilesQuery, GatewayEvent, HistoryPage, Media, MediaError, Message,
+    SearchMatch, SearchPage, SearchSort, Team, ThreadCounts, User, UserBoot,
 };
 use slack_core::*;
 use slack_store::{Store, UserRecord};
@@ -31,6 +31,8 @@ struct Shared {
     matches: Mutex<Vec<Vec<SearchMatch>>>,
     gateway: Mutex<Option<UnboundedReceiver<GatewayEvent>>>,
     info: Mutex<HashMap<String, FileEntry>>,
+    /// What any download answers, as plain text.
+    media: Mutex<Vec<u8>>,
     /// Calls that fail once, and calls that wait for a permit.
     fail_once: Mutex<HashSet<String>>,
     gates: Mutex<HashMap<String, Arc<Semaphore>>>,
@@ -73,12 +75,11 @@ fn entry(id: &str, filetype: &str, mode: &str, created: i64) -> FileEntry {
             id: id.into(),
             name: Some(format!("{id}.{filetype}")),
             filetype: Some(filetype.into()),
+            mode: Some(mode.into()),
             ..Default::default()
         },
         user: Some("U1".into()),
         created: Some(created),
-        mode: Some(mode.into()),
-        is_external: false,
         shares: vec![],
         channels: vec![],
         groups: vec![],
@@ -273,6 +274,13 @@ impl SlackSource for Fake {
         let rx = self.0.gateway.lock().unwrap().take()?;
         Some(Realtime::from_channel(rx))
     }
+    async fn get_media(&self, url: &str, _: usize) -> Result<Media, MediaError> {
+        self.0.calls.lock().unwrap().push(format!("get {url}"));
+        Ok(Media {
+            bytes: self.0.media.lock().unwrap().clone(),
+            content_type: Some("text/plain".into()),
+        })
+    }
     async fn files_info(&self, id: &str) -> slack_api::Result<FileEntry> {
         self.0.call(format!("info {id}")).await?;
         let found = self.0.info.lock().unwrap().get(id).cloned();
@@ -383,6 +391,33 @@ fn shown(v: &ViewState) -> Vec<&str> {
         .iter()
         .map(|f| f.id.as_str())
         .collect()
+}
+
+/// A snippet with something to fetch.
+fn snippet(id: &str, created: i64) -> FileEntry {
+    let mut f = entry(id, "python", "snippet", created);
+    f.file.url_private = Some(format!("https://files.slack.com/files-pri/T1-{id}/a.py"));
+    f
+}
+
+impl Run {
+    /// Opens listed file `id` in the large view and waits for its text.
+    async fn opens_as_text(&self, id: &str) -> String {
+        self.core.send(Command::TextFiles(TextFilesCommand::Open {
+            file_id: id.into(),
+            message: None,
+        }));
+        let v = self
+            .until(|v| {
+                let t = v.text_view.as_ref();
+                t.is_some_and(|t| t.file_id == id && t.load != TextLoad::Loading)
+            })
+            .await;
+        let TextLoad::Ready(doc) = &v.text_view.as_ref().unwrap().load else {
+            panic!("{id} does not load");
+        };
+        doc.text().to_string()
+    }
 }
 
 async fn start_on(s: Shared, people: &[UserRecord]) -> Run {
@@ -619,4 +654,11 @@ async fn text_with_a_type_loads_on_until_20_matches_or_5_pages() {
     let v = r.until(|v| !v.files_bar.loading && count(v) == 5).await;
     assert!(v.files_bar.has_more);
     assert_eq!(pages(&r.s.take()), [1, 2, 3, 4, 5]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_of_the_files_view_opens_as_text() {
+    let r = open(vec![vec![snippet("F1", 10)]]).await;
+    *r.s.media.lock().unwrap() = b"print(1)".to_vec();
+    assert_eq!(r.opens_as_text("F1").await, "print(1)");
 }

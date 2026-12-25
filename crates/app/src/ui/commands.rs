@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 29;
+const MODAL_KINDS: usize = 30;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -425,6 +425,7 @@ impl State {
             self.view.dialog.is_some(),
             self.search.controls.is_open() || self.files_picker_open(),
             self.shortcut_list.is_some(),
+            self.snippet.is_open(),
             self.view.group.is_some(),
             self.profile_edit_shown().is_some(),
             self.bulk.is_some(),

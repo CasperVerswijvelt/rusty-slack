@@ -41,6 +41,11 @@ fn files_survive_store_roundtrip() {
                 wave: vec![1, 100],
                 ..ClipRecord::default()
             },
+            mode: Some("snippet".into()),
+            preview: Some("a\nb".into()),
+            lines: Some(9),
+            preview_is_truncated: true,
+            is_external: true,
         },
         FileRecord {
             id: "F2".into(),

@@ -12,7 +12,7 @@ use super::super::{
 use super::{CLOSE_KEY, MENU_KEY, white};
 use rune::{Color, Drag, El, Icon, Phase, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::{Command, ImageViewer, initial};
+use slack_core::{Command, ImageViewer, ViewerKind, initial};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
@@ -124,6 +124,7 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
         })
         .child(
             col()
+                .shrink()
                 .child(
                     text(v.sender.clone())
                         .font(TextStyle::new(NAME_FONT, 700.0))
@@ -150,8 +151,8 @@ pub(super) fn close_button() -> El {
     .pin(None, Some(9.75), Some(10.5), None)
 }
 
-/// Rotate, and zoom out, the slider and zoom in, bottom left. Zoom out and in are disabled
-/// where they would change nothing.
+/// Rotate (not for a PDF), and zoom out, the slider and zoom in, bottom left. Zoom out and in
+/// are disabled where they would change nothing.
 pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
     let out = (!v.zoom.is_fit(room)).then_some(move |s: &mut State, tx: &mut Tx| {
         s.edit_viewer(tx, true, |v| v.zoom.step(-1, room));
@@ -190,7 +191,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
         .key("viewer-controls")
         .pin(Some(EDGE), None, None, Some(BOTTOM))
         .gap(BOX_GAP)
-        .child(
+        .children((v.kind != ViewerKind::Pdf).then(|| {
             boxed("viewer-rotate-box", ROTATE_W)
                 .center()
                 .child(glyph_button(
@@ -201,8 +202,8 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32)) -> El {
                     Some(move |s: &mut State, tx: &mut Tx| {
                         s.edit_viewer(tx, true, |v| v.zoom.rotate(room));
                     }),
-                )),
-        )
+                ))
+        }))
         .child(
             boxed("viewer-zoom-box", ZOOM_W)
                 .child(glyph_button(
@@ -239,32 +240,42 @@ pub(super) fn clip_slot(bar: El) -> El {
 
 /// Download and the menu, bottom right.
 pub(super) fn actions(s: &State, v: &ImageViewer) -> El {
-    let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
-    // A picture from a link or a block has no file: Download would only fail.
-    let action = action.filter(|_| v.downloadable);
-    let viewer = v.clone();
     row()
         .key("viewer-actions")
         .pin(None, None, Some(14.5), Some(10.25))
-        .child(glyph_button("viewer-download", label, glyph, GLYPH, action))
-        .child(
-            glyph_button(
-                "viewer-more",
-                "More actions",
-                &icons::MORE,
-                GLYPH,
-                Some(move |s: &mut State| {
-                    let menu = more_menu(s, &viewer);
-                    s.open_menu(menu);
-                }),
-            )
-            .has_popup(rune::HasPopup::Menu),
+        .children(action_buttons(s, v))
+}
+
+/// The Download and More buttons. A text's sit at the top, so its menu opens downwards.
+pub(super) fn action_buttons(s: &State, v: &ImageViewer) -> [El; 2] {
+    let (label, glyph, action) = download_parts(s, &v.channel, &v.ts, &v.file_id);
+    // A picture from a link or a block has no file: Download would only fail.
+    let action = action.filter(|_| v.downloadable && s.can_still_download(v));
+    let viewer = v.clone();
+    let placement = if v.kind == ViewerKind::Text {
+        Placement::BottomEnd
+    } else {
+        Placement::TopEnd
+    };
+    [
+        glyph_button("viewer-download", label, glyph, GLYPH, action),
+        glyph_button(
+            "viewer-more",
+            "More actions",
+            &icons::MORE,
+            GLYPH,
+            Some(move |s: &mut State| {
+                let menu = more_menu(s, &viewer, placement);
+                s.open_menu(menu);
+            }),
         )
+        .has_popup(rune::HasPopup::Menu),
+    ]
 }
 
 /// The `...` menu: View thread (for a message in a thread), Open (once downloaded) and Copy
 /// link to file (when Slack gave the file's page).
-fn more_menu(s: &State, v: &ImageViewer) -> Menu {
+fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
     let mut items = Vec::new();
     if let Some(root) = v.thread_ts.clone() {
         let channel = v.channel.clone();
@@ -285,7 +296,7 @@ fn more_menu(s: &State, v: &ImageViewer) -> Menu {
     items.push(open);
     items.push(Item::separator());
     let mut copy = Item::new("viewer-menu-copy", "Copy link to file");
-    if let Some(link) = v.permalink.clone() {
+    if let Some(link) = v.permalink.clone().filter(|_| !s.viewer_deleted(v)) {
         copy = copy.on(move |s: &mut State, tx: &mut Tx| {
             tx.copy(link.clone());
             s.command(Command::ShowToast {
@@ -298,7 +309,7 @@ fn more_menu(s: &State, v: &ImageViewer) -> Menu {
         MENU_KEY,
         Anchor::Element {
             key: "viewer-more".into(),
-            placement: Placement::TopEnd,
+            placement,
             gap: 2.0,
         },
         items,

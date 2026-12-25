@@ -616,6 +616,9 @@ All but the last wait for `APP_ACTIONS_AVAILABLE`.
 - Files · D7 Filters are one type and one person, not saved; with search text the type is matched locally, up to 5 pages a step · alt: more filters · cost: more pickers, thin pages.
 - Files · D8 50 per page, the next when the last 10 rows come near; a reload keeps the rows · alt: a "Load more" button · cost: one control.
 - Files · D9 Empty states: "No files yet", "No files or links in this conversation yet", "No files match" with "Clear filters" · alt: one line for all · cost: copy only.
+- D10 to D12, text files · Up to 1 MB show and open as text, HTML as its source; a message shows 5 lines cut at 400 characters, "Show more" up to 100; the large view is monospace, splits lines over 2000 characters, no zoom or syntax colours · alt: a higher limit, HTML rendered, Slack's own heights (not public), colours · cost: constants; a web view; a large crate.
+- D13, PDF · macOS only, files up to 50 MB; each new page is fitted again; a file that did not arrive offers Retry, every other failure says "Can't show this PDF"; one child process draws for each open PDF, ended after 15 s without an answer or over 1 GB and not started again until reopened; without the system's sandbox nothing is drawn · alt: Windows and Linux too, a kept zoom, other limits, draw without the sandbox · cost: a PDF library to ship; a few lines; constants.
+- D14 to D17, snippets · The dialog keeps its text per message box in memory only; Tab in the content types a tab, Shift+Tab leaves the field; an unknown type is sent once more without it; after no answer nothing is resent by itself and Create looks for the message first; none in the New message pane · alt: keep it over a restart, Tab moves on, an error, retry by itself, open the conversation and post · cost: a store table; a few lines; risks a double post; the pane's send flow for files.
 
 ## Issue batch 4 defaults
 

@@ -148,6 +148,28 @@ pub struct FileRecord {
     /// What playing it needs; empty for other files.
     #[serde(default)]
     pub clip: ClipRecord,
+    /// `hosted`, `external`, `snippet` or `post`.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// The first lines of a text file, cut to 5 of 400 characters.
+    #[serde(default)]
+    pub preview: Option<String>,
+    /// Lines of the whole file.
+    #[serde(default)]
+    pub lines: Option<u32>,
+    #[serde(default)]
+    pub preview_is_truncated: bool,
+    /// Kept outside Slack, such as a Google Doc: see [`FileRecord::kept_outside`].
+    #[serde(default)]
+    pub is_external: bool,
+}
+
+impl FileRecord {
+    /// Its content is not on Slack's file host: it opens in the browser and is never fetched.
+    pub fn kept_outside(&self) -> bool {
+        let mode = self.mode.as_deref().unwrap_or("");
+        self.is_external || matches!(mode, "external" | "post" | "space" | "docs")
+    }
 }
 
 /// The video and audio fields of a file.

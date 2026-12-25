@@ -2,6 +2,7 @@
 
 use crate::clip::ClipRow;
 use crate::media::MediaKey;
+use crate::text_files::TextPreview;
 use crate::viewer::FullImage;
 use slack_store::FileRecord;
 
@@ -24,6 +25,11 @@ pub struct FileRow {
     pub permalink: Option<String>,
     /// Set for video and audio, which play in place.
     pub clip: Option<ClipRow>,
+    /// Set for a text file or snippet: its first lines, and what can be done with it.
+    pub text: Option<TextPreview>,
+    /// A PDF the large view can show where the system draws it
+    /// ([`crate::ViewState::can_view_pdf`]).
+    pub pdf: bool,
 }
 
 /// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.
@@ -62,6 +68,8 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         full: crate::viewer::full(f).filter(|_| clip.is_none()),
         permalink: f.permalink.clone(),
         clip,
+        text: crate::text_files::preview(f),
+        pdf: crate::pdf::offered(f),
     }
 }
 

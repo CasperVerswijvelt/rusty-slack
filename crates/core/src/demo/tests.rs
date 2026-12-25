@@ -25,8 +25,9 @@ fn main_demo_unchanged() {
     // not change. Phase 8 T11b rewrote one #firehose message so the keyword "release" shows
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
     // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
-    // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty).
-    assert_eq!(digest(&all), 18_117_079_807_849_841_542);
+    // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty). Text previews added `mode`, `preview` and the
+    // line fields to files (all empty), of which `lines_more` went again.
+    assert_eq!(digest(&all), 3_233_744_784_007_811_306);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -355,6 +356,30 @@ async fn demo_uploaded_image_posts_as_preview() {
     assert_eq!((f.original_w, f.original_h), (Some(720), Some(405)));
     assert_eq!(f.thumbs[0].url, key);
     assert_eq!(src.get_media(&key, usize::MAX).await.unwrap().bytes, bytes);
+}
+
+/// A snippet posts as a message with a text file of its type.
+#[tokio::test(start_paused = true)]
+async fn demo_snippet_posts_as_a_file_of_its_type() {
+    let src = DemoSource::new(&build(), false, chrono_tz::UTC);
+    let slot = src.get_snippet_upload_url("a.py", 5, Some("python"));
+    let slot = slot.await.unwrap();
+    src.upload_bytes(&slot, std::io::Cursor::new(b"x = 1"), 5, |_| {})
+        .await
+        .unwrap();
+    let files = [(slot.file_id.clone(), "a.py".into())];
+    let done = src.complete_upload(&files, Some(GENERAL), None, None);
+    let ts = done.await.unwrap().message_ts.unwrap();
+    let m = src.read(|s| s.thread_messages(GENERAL, &ts)).unwrap();
+    let f = &m.iter().find(|m| m.ts == ts).unwrap().files[0];
+    assert_eq!(
+        (
+            f.name.as_deref(),
+            f.filetype.as_deref(),
+            f.mimetype.as_deref()
+        ),
+        (Some("a.py"), Some("python"), Some("text/plain"))
+    );
 }
 
 /// Phase 8 T4: two user groups (you in one), a skin tone pref, and an edge search that knows

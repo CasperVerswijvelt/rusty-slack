@@ -10,6 +10,8 @@ use slack_core::UpdateChecker;
 use std::cell::Cell;
 
 fn main() {
+    // Before anything else: a PDF is drawn by this program started again, with none of the below.
+    slack_core::pdf_child_entry();
     let args = std::env::args().collect::<Vec<_>>();
     let mode = match startup::run_mode(|k| std::env::var_os(k), &args) {
         Ok(mode) => mode,

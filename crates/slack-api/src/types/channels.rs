@@ -134,10 +134,6 @@ pub struct FileEntry {
     pub user: Option<String>,
     /// Unix seconds.
     pub created: Option<i64>,
-    /// `hosted`, `external`, `snippet` or `post`.
-    pub mode: Option<String>,
-    /// Kept outside Slack, such as a Google Doc.
-    pub is_external: bool,
     /// The messages it was shared in, public ones first.
     pub shares: Vec<FileShare>,
     /// Public channels, private channels (`groups`) and DMs (`ims`) it was shared in.
@@ -177,8 +173,6 @@ fn file_entry(v: &Value) -> Option<FileEntry> {
         file: File::deserialize(v).ok()?,
         user: str_at(v, "user"),
         created: int_at(v, "created"),
-        mode: str_at(v, "mode"),
-        is_external: bool_at(v, "is_external"),
         shares: shares(v),
         channels: strs_at(v, "channels"),
         groups: strs_at(v, "groups"),

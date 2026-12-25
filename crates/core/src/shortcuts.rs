@@ -312,6 +312,8 @@ pub enum BoxAction {
     MarkRead,
     EditLast,
     FocusNewest,
+    /// "Create a text snippet" with the box's text.
+    Snippet,
     Format(FormatKey),
 }
 

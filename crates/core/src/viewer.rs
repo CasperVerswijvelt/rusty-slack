@@ -1,5 +1,5 @@
-//! The full-window image viewer: which file is open, the size the image is drawn at, and its zoom
-//! and pan. The UI only draws the numbers this module gives.
+//! The full-window large view: which file is open and what it shows; for a picture the size it
+//! is drawn at, and its zoom and pan. The UI only draws the numbers this module gives.
 
 use crate::view::INLINE;
 use crate::{ClipKind, FileRow, MediaKey, Picture};
@@ -74,7 +74,22 @@ fn max_scale(full: &FullImage) -> f32 {
     }
 }
 
-/// The image open in the viewer, with what its top bar shows.
+/// What the large view shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewerKind {
+    /// Zooms, pans and turns.
+    Picture,
+    /// A video clip: `key` is its still frame, and it does not zoom or pan.
+    Video,
+    /// A text file or snippet. Its rows are in [`crate::ViewState::text_view`], asked for by
+    /// [`crate::TextFilesCommand::Open`]; the image fields are unused.
+    Text,
+    /// A PDF. Its page is in [`crate::ViewState::pdf_view`], asked for by
+    /// [`crate::PdfCommand::Open`]; it zooms and pans as a picture and does not turn.
+    Pdf,
+}
+
+/// The file open in the large view, with what its top bar shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageViewer {
     /// [`crate::FilesCommand::Download`] names the file by these three.
@@ -105,8 +120,7 @@ pub struct ImageViewer {
     pub date: String,
     /// A Slack file can be downloaded; a picture from a link or a block cannot.
     pub downloadable: bool,
-    /// A video clip: `key` is its still frame, and it does not zoom or pan.
-    pub video: bool,
+    pub kind: ViewerKind,
     /// Its size in px is Slack's, not a stand-in for the player's to replace.
     sized: bool,
 }
@@ -143,7 +157,7 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             date: String::new(),
             downloadable: true,
-            video: false,
+            kind: ViewerKind::Picture,
             sized: true,
         })
     }
@@ -152,7 +166,23 @@ impl ImageViewer {
     /// `ts` are empty and Download goes by file id
     /// ([`crate::FilesCommand::DownloadViewFile`]).
     pub fn for_item(item: &crate::FileItem) -> Option<Self> {
-        let crate::LargeView::Picture { full, placeholder } = item.large.as_ref()?;
+        let (full, placeholder) = match item.large.as_ref()? {
+            crate::LargeView::Picture { full, placeholder } => (full, placeholder),
+            kind @ (crate::LargeView::Text | crate::LargeView::Pdf) => {
+                let kind = match kind {
+                    crate::LargeView::Pdf => ViewerKind::Pdf,
+                    _ => ViewerKind::Text,
+                };
+                return Some(ImageViewer {
+                    kind,
+                    sender: item.sharer.clone(),
+                    permalink: item.permalink.clone(),
+                    date: item.date_label.clone(),
+                    downloadable: !item.external,
+                    ..ImageViewer::text(String::new(), "", &item.id, &item.name)
+                });
+            }
+        };
         Some(ImageViewer {
             channel: String::new(),
             ts: String::new(),
@@ -170,9 +200,87 @@ impl ImageViewer {
             permalink: item.permalink.clone(),
             date: item.date_label.clone(),
             downloadable: !item.external,
-            video: false,
+            kind: ViewerKind::Picture,
             sized: true,
         })
+    }
+
+    /// The large view for the text file `f` of the message `ts`, as [`ImageViewer::open`] is
+    /// for a picture. `None` also when `f` is not text the large view shows.
+    pub fn for_text(
+        channel: Option<&str>,
+        ts: &str,
+        sender: &str,
+        sent: bool,
+        f: &FileRow,
+    ) -> Option<Self> {
+        f.text.as_ref().filter(|t| sent && t.open)?;
+        Some(ImageViewer {
+            sender: sender.to_string(),
+            permalink: f.permalink.clone(),
+            ..ImageViewer::text(channel?.to_string(), ts, &f.id, &f.name)
+        })
+    }
+
+    /// The large view for the PDF `f` of the message `ts`, as [`ImageViewer::for_text`].
+    /// Offered only where [`crate::ViewState::can_view_pdf`].
+    pub fn for_pdf(
+        channel: Option<&str>,
+        ts: &str,
+        sender: &str,
+        sent: bool,
+        f: &FileRow,
+    ) -> Option<Self> {
+        (f.pdf && sent).then_some(())?;
+        Some(ImageViewer {
+            kind: ViewerKind::Pdf,
+            sender: sender.to_string(),
+            permalink: f.permalink.clone(),
+            ..ImageViewer::text(channel?.to_string(), ts, &f.id, &f.name)
+        })
+    }
+
+    /// Whether this system can show it: all but a PDF where none is drawn.
+    pub fn shows(&self, can_view_pdf: bool) -> bool {
+        self.kind != ViewerKind::Pdf || can_view_pdf
+    }
+
+    /// A newly drawn page of `size` px: fitted, and zoomed up to its own pixels.
+    pub fn show_page(&mut self, size: (u32, u32)) {
+        self.loaded = size;
+        self.zoom = Zoom::new(size, 1.0);
+    }
+
+    fn text(channel: String, ts: &str, file_id: &str, name: &str) -> Self {
+        ImageViewer {
+            channel,
+            ts: ts.to_string(),
+            file_id: file_id.to_string(),
+            sender: String::new(),
+            name: name.to_string(),
+            key: MediaKey(String::new()),
+            loaded: (0, 0),
+            original: None,
+            placeholder: None,
+            zoom: Zoom::new((0, 0), 1.0),
+            avatar: None,
+            avatar_emoji: None,
+            thread_ts: None,
+            permalink: None,
+            date: String::new(),
+            downloadable: true,
+            kind: ViewerKind::Text,
+            sized: true,
+        }
+    }
+
+    pub fn is_video(&self) -> bool {
+        self.kind == ViewerKind::Video
+    }
+
+    /// The (channel, ts) it was opened from; `None` from a list of files.
+    pub fn message(&self) -> Option<(String, String)> {
+        (!self.channel.is_empty()).then(|| (self.channel.clone(), self.ts.clone()))
     }
 
     /// The viewer for video clip `f`, as [`ImageViewer::open`] is for a picture: fitted, never
@@ -209,7 +317,7 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             date: String::new(),
             downloadable: true,
-            video: true,
+            kind: ViewerKind::Video,
             sized: clip.natural.is_some(),
         })
     }
@@ -252,7 +360,7 @@ impl ImageViewer {
             permalink: None,
             date: String::new(),
             downloadable: false,
-            video: false,
+            kind: ViewerKind::Picture,
             sized: true,
         })
     }

@@ -520,3 +520,25 @@ fn a_list_under_a_covering_profile_does_not_take_escape() {
     escape_closes_it(&mut rt);
     assert_eq!(rt.state.composer_text(), "@");
 }
+
+#[test]
+fn escape_clears_the_files_search_before_it_closes_the_profile() {
+    let mut rt = open_from_dm();
+    rt.click("rail-tile-Files");
+    wait(&mut rt, "the Files view", |s| {
+        (s.view_state().view.as_ref()).is_some_and(|d| d.files().is_some())
+    });
+    settle(&mut rt);
+    assert!(has_key(&rt, "profile-pane"));
+    rt.click("files-find");
+    type_text(&mut rt, "log");
+    rt.state.record_commands();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    let closes = |c: &Command| matches!(c, Command::CloseFullProfile);
+    assert!(
+        !rt.state.sent_commands().iter().any(closes),
+        "the text first"
+    );
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+}

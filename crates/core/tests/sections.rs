@@ -1,5 +1,4 @@
-//! Sidebar sections, sort and collapse: the view rules, and sync against a fake source.
-//! No network.
+//! Sidebar sections, sort and collapse: the view rules, and sync against a fake source. No network.
 
 use slack_api::{
     AuthTest, ChannelSection, Conversation, ConversationKind as ApiKind, Counts, HistoryPage,

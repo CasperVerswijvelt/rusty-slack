@@ -416,6 +416,7 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
             uses: None,
+            texts: None,
         };
         let a = &self.views.activity;
         let Some(feed) = a.feeds.get(&filter) else {

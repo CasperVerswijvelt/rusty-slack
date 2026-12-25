@@ -189,8 +189,6 @@ fn file(id: &str, name: &str, size: u64, url: &str, user: &str, at: &str) -> Fil
     };
     let created = Some(1_700_000_000 - 10_000 * i64::from(id != "F1"));
     FileEntry {
-        mode: None,
-        is_external: false,
         shares: vec![],
         file,
         user: Some(user.into()),

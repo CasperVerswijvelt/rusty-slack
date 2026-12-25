@@ -196,6 +196,7 @@ fn cached_view_rows_match_full_rebuild() {
             read_cursor: None,
             saved: Some(m.views.saved.open()),
             uses: None,
+            texts: None,
         };
         let full = |r: &MessageRecord| Some(build_row(r, None, &names, TZ, ctx, false, None));
         let want_later: Vec<_> = m

@@ -9,16 +9,19 @@ mod open;
 
 pub use clips::{ClipKey, ClipLoad, ClipLoadState};
 pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip, next_seq};
+pub(crate) use disk::{DiskCache, Pinned};
 pub use download::DownloadState;
+pub(crate) use download::PartGuard;
+pub(crate) use download::find_file;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;
 pub(crate) use download::{open as open_download, restore as restore_downloads};
 pub use folder::{DownloadFolder, FolderRow, Resolved, folder_name_ok};
 pub use open::{OpenAction, Opener};
 
+use crate::pdf::PdfDraw;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
-use disk::DiskCache;
 use slack_api::is_html;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -67,6 +70,8 @@ pub struct MediaOptions {
     pub downloads: DownloadFolder,
     /// What opens a downloaded file; the system's by default.
     pub opener: Opener,
+    /// What draws the pages of a PDF; the system's by default.
+    pub pdf: PdfDraw,
 }
 
 impl From<Option<PathBuf>> for DownloadFolder {
@@ -84,6 +89,7 @@ impl Default for MediaOptions {
             memory_cap_bytes: DEFAULT_MEMORY_CAP,
             downloads: DownloadFolder::default(),
             opener: Opener::default(),
+            pdf: PdfDraw::default(),
         }
     }
 }
@@ -123,10 +129,11 @@ pub(crate) struct MediaCache {
     fetches: Arc<Semaphore>,
     memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
-    /// `disk`, or a folder for clips alone.
-    clips: Option<Arc<DiskCache>>,
+    /// `disk`, or a folder for clips and PDFs alone.
+    pub(crate) clips: Option<Arc<DiskCache>>,
     pub downloads: DownloadFolder,
     pub opener: Opener,
+    pub pdf: PdfDraw,
 }
 
 impl MediaCache {
@@ -142,6 +149,7 @@ impl MediaCache {
             disk,
             downloads: opts.downloads,
             opener: opts.opener,
+            pdf: opts.pdf,
         }
     }
 

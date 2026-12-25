@@ -4,6 +4,7 @@ use super::*;
 use slack_core::record::{RecordKind, RecordTarget, RecordingStore};
 
 const UNCONFIRMED: &str = "Slack did not confirm it. Try again to check.";
+const CHECK: &str = "Slack did not confirm it. Check the conversation before you try again.";
 
 fn fake(answers: &[Answer]) -> Fake {
     Fake {
@@ -202,7 +203,7 @@ async fn a_post_that_never_reached_slack_is_a_plain_failure() {
 }
 
 /// A full page whose oldest message is `ts`, with more before it.
-fn page(ts: &str, cursor: Option<&str>) -> HistoryPage {
+pub(super) fn page(ts: &str, cursor: Option<&str>) -> HistoryPage {
     // Slack repeats the root on every page of its thread: it says nothing of the page's age.
     let messages = [ROOT, ts].map(|ts| Message {
         ts: ts.into(),
@@ -232,10 +233,10 @@ async fn a_look_pages_back_to_the_send_and_no_further() {
         let mut cases = vec![
             ("second page", vec![recent.clone()], 1, None),
             ("before the send", vec![page(&old, cursor)], 2, None),
-            ("too many", vec![recent.clone(); 10], 1, Some(UNCONFIRMED)),
+            ("too many", vec![recent.clone(); 10], 1, Some(CHECK)),
         ];
         if cursor.is_some() {
-            cases.push(("no cursor", vec![no_cursor], 1, Some(UNCONFIRMED)));
+            cases.push(("no cursor", vec![no_cursor.clone()], 1, Some(CHECK)));
         }
         for (name, pages, calls, why) in cases {
             let name = format!("{name} of {key}");
@@ -267,6 +268,31 @@ async fn a_look_pages_back_to_the_send_and_no_further() {
             assert_eq!(asked[..looks], expected, "{name}");
         }
     }
+}
+
+/// No look reaches back to the lost send: the user is told to check, and the retry after that
+/// posts.
+#[tokio::test(start_paused = true)]
+async fn a_look_that_cannot_reach_the_send_asks_to_check_once() {
+    let path = recording(&temp_dir("record-far"));
+    let recent = format!("{}.000100", chrono::Utc::now().timestamp());
+    let f = fake(&[Answer::Lost, Answer::Posted]);
+    let (completed, offline) = (f.completed.clone(), f.offline.clone());
+    let pages = f.pages.clone();
+    let run = Run::start(f).await;
+    offline.store(true, Ordering::SeqCst);
+    run.record(ID, "C1", &path, "", false);
+    let o = run.outcome(0).await;
+    offline.store(false, Ordering::SeqCst);
+    pages.lock().unwrap().extend(vec![page(&recent, None); 10]);
+    run.record(ID, "C1", &path, "", false);
+    let o = run.outcome(o.seq).await;
+    assert_eq!(failed(&o), CHECK);
+    assert_eq!(completed.lock().unwrap().len(), 1);
+    pages.lock().unwrap().extend(vec![page(&recent, None); 10]);
+    run.record(ID, "C1", &path, "", false);
+    assert_eq!(run.outcome(o.seq).await.result, Ok(()));
+    assert_eq!(completed.lock().unwrap().len(), 2);
 }
 
 /// Quitting deletes the private file a refused share left, never one a message may hold; a

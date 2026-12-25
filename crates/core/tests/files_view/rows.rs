@@ -81,11 +81,15 @@ async fn a_row_says_what_it_can_do() {
     picture.file.size = Some(100);
     picture.file.permalink = Some("https://acme.slack.com/files/U1/F1".into());
     let mut doc = entry("F2", "gdoc", "external", 20);
-    doc.is_external = true;
+    doc.file.is_external = true;
     doc.shares = vec![share("CGONE", "1700000400.000000")];
     let post = entry("F3", "post", "post", 10);
-    let r = open(vec![vec![picture, doc, post]]).await;
-    let v = r.shows(&["F1", "F2", "F3"]).await;
+    // Text opens large too, up to 1 MB.
+    let code = snippet("F4", 5);
+    let mut huge = snippet("F5", 4);
+    huge.file.size = Some(1_048_577);
+    let r = open(vec![vec![picture, doc, post, code, huge]]).await;
+    let v = r.shows(&["F1", "F2", "F3", "F4", "F5"]).await;
     let rows = v.view.as_ref().unwrap().files().unwrap();
     assert!(rows[0].permalink.is_some() && rows[0].can_jump && !rows[0].external);
     let Some(LargeView::Picture { full, .. }) = &rows[0].large else {
@@ -98,7 +102,11 @@ async fn a_row_says_what_it_can_do() {
     assert!(rows[1].external && !rows[1].can_jump && rows[1].large.is_none());
     assert_eq!(rows[1].permalink, None);
     assert!(ImageViewer::for_item(&rows[1]).is_none());
-    assert!(rows[2].external && rows[2].can_jump);
+    assert!(rows[2].external && rows[2].can_jump && rows[2].large.is_none());
+    assert_eq!(rows[3].large, Some(LargeView::Text));
+    let text = ImageViewer::for_item(&rows[3]).expect("the large view");
+    assert_eq!((text.kind, text.message()), (ViewerKind::Text, None));
+    assert_eq!(rows[4].large, None);
 }
 
 #[tokio::test(start_paused = true)]

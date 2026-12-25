@@ -85,6 +85,8 @@ pub struct Fake {
     pub join_calls: Arc<Mutex<Vec<String>>>,
     pub join_gate: Option<Arc<Semaphore>>,
     pub join_fails: bool,
+    /// The file names a snippet upload was asked for; the fake then refuses it.
+    pub snippet_asked: Arc<Mutex<Vec<String>>>,
     /// The channel of each `conversation_history` call.
     pub history_asked: Arc<Mutex<Vec<String>>>,
     /// Write calls as "method args", recorded before `write_gate`.
@@ -222,6 +224,16 @@ impl SlackSource for Fake {
                 code: "channel_not_found".into(),
             })
     }
+    async fn get_snippet_upload_url(
+        &self,
+        filename: &str,
+        _length: u64,
+        _snippet_type: Option<&str>,
+    ) -> slack_api::Result<slack_api::UploadSlot> {
+        self.snippet_asked.lock().unwrap().push(filename.into());
+        Err(slack_api::Error::Unsupported)
+    }
+
     async fn join(&self, channel: &str) -> slack_api::Result<slack_api::ChannelInfo> {
         self.join_calls.lock().unwrap().push(channel.into());
         if let Some(g) = &self.join_gate {
@@ -640,6 +652,7 @@ pub fn fake(auth: AuthResult) -> Fake {
         join_calls: Default::default(),
         join_gate: None,
         join_fails: false,
+        snippet_asked: Default::default(),
         history_asked: Default::default(),
         writes: Arc::default(),
         write_errors: Arc::default(),

@@ -3,7 +3,7 @@
 //! (200 x 150, animated), the GIF picker's `demo:gif-<n>` (200 wide, animated), custom emoji
 //! `demo:emoji-demo-dance` (animated GIF, 8 frames) and `demo:emoji-demo-ship`, the clips
 //! `demo:clip-<name>` (`demo/clips.rs`), and the files
-//! `demo:file-<name>.pdf|zip` (a tiny valid PDF, an empty zip) and the snippets' code files (a
+//! `demo:file-<name>.pdf|zip` (a generated PDF, see `pdf.rs`, an empty zip) and the snippets' code files (a
 //! line of text) so a demo download saves something.
 
 use std::borrow::Cow;
@@ -74,9 +74,12 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     if let Some(clip) = name.strip_prefix("clip-") {
         return super::clips::bytes(clip);
     }
+    if let Some(text) = name.strip_prefix("text-") {
+        return super::texts::bytes(text);
+    }
     if let Some(file) = name.strip_prefix("file-") {
         return match file.rsplit_once('.')?.1 {
-            "pdf" => Some((PDF.to_vec(), "application/pdf")),
+            "pdf" => Some((super::pdf::bytes(file), "application/pdf")),
             "zip" => Some((ZIP.to_vec(), "application/zip")),
             "rs" | "sql" | "py" | "json" | "log" | "md" => {
                 Some((format!("Demo snippet {file}\n").into_bytes(), "text/plain"))
@@ -90,12 +93,6 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
         _ => None,
     }
 }
-
-/// A one-page PDF with no content.
-const PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
-2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
-3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\n\
-trailer<</Root 1 0 R/Size 4>>\n%%EOF\n";
 
 /// A zip with no entries: just the end-of-central-directory record.
 const ZIP: &[u8] = b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";

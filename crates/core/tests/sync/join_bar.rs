@@ -79,6 +79,52 @@ fn a_visited_channel_you_are_not_in_offers_to_join() {
     );
 }
 
+/// The phase a snippet sent to the visited `C9` ends in.
+fn send_snippet(core: &Core, rx: &Receiver<()>) -> SnippetPhase {
+    core.send(Command::Snippet(SnippetCommand::Send {
+        key: "C9".into(),
+        draft: SnippetDraft {
+            title: String::new(),
+            kind: &SNIPPET_TYPES[0],
+            text: "x".into(),
+        },
+    }));
+    let ended = |v: &ViewState| {
+        v.snippets
+            .get("C9")
+            .is_some_and(|s| matches!(s.phase, SnippetPhase::Failed(_)))
+    };
+    wait_for(core, rx, ended).snippets["C9"].phase.clone()
+}
+
+fn unavailable() -> SnippetPhase {
+    SnippetPhase::Failed("This conversation is not available.".into())
+}
+
+/// No message box, no snippet.
+#[test]
+fn no_snippet_goes_to_a_channel_you_are_not_in() {
+    let f = elsewhere(|_| {});
+    let asked = f.snippet_asked.clone();
+    let (core, rx) = visit(f);
+    assert_eq!(send_snippet(&core, &rx), unavailable());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+/// The dialog can be open while the channel gets archived.
+#[test]
+fn no_snippet_goes_to_an_archived_channel() {
+    let f = elsewhere(|i| {
+        i.is_member = Some(true);
+        i.is_archived = true;
+    });
+    let asked = f.snippet_asked.clone();
+    let (core, rx) = visit(f);
+    assert!(core.view().is_archived("C9"));
+    assert_eq!(send_snippet(&core, &rx), unavailable());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_private_channel_says_so() {
     let (core, _rx) = visit(elsewhere(|i| i.is_private = true));

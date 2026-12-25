@@ -341,6 +341,15 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     ) -> impl Future<Output = Result<UploadSlot>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
+    /// `files.getUploadURLExternal` for a snippet of a documented `snippet_type`.
+    fn get_snippet_upload_url(
+        &self,
+        _filename: &str,
+        _length: u64,
+        _snippet_type: Option<&str>,
+    ) -> impl Future<Output = Result<UploadSlot>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// POSTs `length` bytes from `reader` to the slot; `progress` gets the bytes sent so far,
     /// increasing, ending at `length` on success.
     fn upload_bytes<R: AsyncRead + Send + 'static>(

@@ -411,9 +411,9 @@ async fn files_list_parses() {
             share("G0PRIV", "1700000700.000200", Some("1700000600.000100")),
         ]
     );
-    assert_eq!(one.mode.as_deref(), Some("hosted"));
-    assert!(!one.is_external);
-    assert!(two.shares.is_empty() && two.mode.is_none() && two.is_external);
+    assert_eq!(one.file.mode.as_deref(), Some("hosted"));
+    assert!(!one.file.is_external);
+    assert!(two.shares.is_empty() && two.file.mode.is_none() && two.file.is_external);
 
     let sent = requests(&server, "files.list").await;
     assert_eq!(
@@ -474,7 +474,7 @@ async fn files_info_parses() {
 
     let file = client(&server).files_info("F0ONE").await.unwrap();
     assert_eq!(file.file.id, "F0ONE");
-    assert_eq!(file.mode.as_deref(), Some("snippet"));
+    assert_eq!(file.file.mode.as_deref(), Some("snippet"));
     assert_eq!(file.channels, ["C1"]);
     assert_eq!(file.shares[0].ts, "1700000001.000100");
     let sent = requests(&server, "files.info").await;
@@ -500,7 +500,7 @@ async fn files_search_reads_where_a_file_was_shared() {
         (&["C1".to_string()][..], &["G1".to_string()][..])
     );
     assert_eq!(f.ims, ["D1"]);
-    assert!(f.is_external);
+    assert!(f.file.is_external);
     assert_eq!(f.shares[0].channel, "G1");
     assert_eq!(f.shares[0].thread_ts.as_deref(), Some("1.0"));
 }

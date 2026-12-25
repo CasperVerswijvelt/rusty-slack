@@ -1,0 +1,29 @@
+//! What the app and the drawing child say to each other: three little endian numbers at a time.
+//! After [`PAGE`] come the pixels.
+
+/// First argument of the child; the second is the file.
+pub const CHILD_ARG: &str = "--rusty-slack-pdf-child";
+
+/// To the child: the page from 0, the longest side in px.
+pub const DRAW: u32 = 1;
+/// From the child, once at the start: the page count.
+pub const OPENED: u32 = 2;
+/// Width and height.
+pub const PAGE: u32 = 3;
+pub const PROTECTED: u32 = 4;
+pub const BROKEN: u32 = 5;
+
+pub type Message = [u8; 12];
+
+pub fn message(kind: u32, a: u32, b: u32) -> Message {
+    let mut bytes = Message::default();
+    for (to, from) in bytes.as_chunks_mut::<4>().0.iter_mut().zip([kind, a, b]) {
+        *to = from.to_le_bytes();
+    }
+    bytes
+}
+
+pub fn fields(message: &Message) -> [u32; 3] {
+    let (words, _) = message.as_chunks::<4>();
+    [0, 1, 2].map(|n| u32::from_le_bytes(words[n]))
+}

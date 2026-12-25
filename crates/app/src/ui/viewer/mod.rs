@@ -1,4 +1,5 @@
-//! The image viewer (`docs/reference/viewer.md`; a video clip opens in it too, `clip_large`): a full-window dark scrim with the image fitted
+//! The large view (`docs/reference/viewer.md`; a video clip opens in it too, `clip_large`, and a
+//! text file, `text_view`; a PDF's page is a picture with a pager, `pdf_view`): a full-window dark scrim with the image fitted
 //! to the window (never past its natural size). Over it: the sender and file at the top left,
 //! close at the top right, rotate and a zoom slider at the bottom left, download and a menu at
 //! the bottom right. They fade out when the pointer leaves the viewer. Which file is open, the
@@ -11,19 +12,25 @@
 //! focus returns to the image it was opened from.
 
 use super::{
-    Pane, State, clip_large, clips, files::overlay_dark, motion::Motion, switcher::viewer_layer,
+    Pane, State, clip_large, clips,
+    files::{card_button, overlay_dark, viewer_download},
+    motion::Motion,
+    switcher::viewer_layer,
     theme::*,
 };
 use rune::{
     Color, Drag, El, Image, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent,
-    el, text,
+    el, row, text,
 };
-use slack_core::{ImageViewer, MediaKey, pinch_factor, wheel_factor};
+use slack_core::{ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
 use std::time::Duration;
 
 mod controls;
+mod pdf_view;
+mod text_view;
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
 pub(in crate::ui) use controls::{bar_hover, glyph_box};
+pub(in crate::ui) use pdf_view::PdfPage;
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
 /// Room kept clear of the chrome above and below the image, and at its sides.
@@ -67,6 +74,13 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
+        match self.viewer.clone() {
+            Some(v) if matches!(v.kind, ViewerKind::Text | ViewerKind::Pdf) => {
+                self.list_opened = tx.clock();
+                self.load_document(&v);
+            }
+            _ => {}
+        }
         // The ring shows only when the keyboard opened it.
         tx.focus(CLOSE_KEY, tx.focus_visible());
     }
@@ -85,13 +99,48 @@ impl State {
     fn close_viewer(&mut self, tx: &mut Tx) {
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
+            match v.kind {
+                ViewerKind::Text => self.drop_text(),
+                ViewerKind::Pdf => self.drop_pdf(),
+                _ => {}
+            }
             if let Some(row) = self.viewer_return.take() {
                 tx.focus(row, tx.focus_visible());
-            } else if v.video {
+            } else if v.is_video() {
                 tx.focus(self.clip_return_key(&v), tx.focus_visible());
             } else {
                 tx.focus(format!("preview-open-{}", v.file_id), false);
             }
+        }
+    }
+
+    /// The open file was deleted: nothing more can be asked of it.
+    fn viewer_deleted(&self, v: &ImageViewer) -> bool {
+        self.view_state().deleted_files.contains(&v.file_id)
+    }
+
+    /// Download still does something: the file is there, or was saved before it went.
+    pub(super) fn can_still_download(&self, v: &ImageViewer) -> bool {
+        let saved = self.view_state().downloads.get(&v.file_id);
+        !self.viewer_deleted(v) || matches!(saved, Some(slack_core::DownloadState::Done))
+    }
+
+    /// Asks core for the text or the PDF of the large view (also to retry).
+    fn load_document(&mut self, v: &ImageViewer) {
+        match v.kind {
+            ViewerKind::Text => self.load_text(v),
+            ViewerKind::Pdf => self.load_pdf(v),
+            _ => {}
+        }
+    }
+
+    /// What the large view of a text or a PDF shows, as the id its content fades through by.
+    pub(super) fn document_stage(&self) -> Option<&'static str> {
+        let v = self.viewer.as_ref()?;
+        match v.kind {
+            ViewerKind::Text => Some(text_view::stage(self, v)),
+            ViewerKind::Pdf => Some(pdf_view::stage(self)),
+            _ => None,
         }
     }
 
@@ -161,9 +210,25 @@ impl State {
     }
 }
 
+/// Under why a text or a PDF does not show: Retry, unless it would fail the same, and Download.
+fn failure_buttons(s: &State, v: &ImageViewer, retry: bool, prefix: &str, t: &Theme) -> El {
+    let retry = retry.then(|| {
+        let again = v.clone();
+        let load = (!s.viewer_deleted(v)).then_some(move |s: &mut State| s.load_document(&again));
+        card_button(format!("{prefix}-retry"), "Retry", t, load)
+    });
+    let download = viewer_download(s, format!("{prefix}-download"), v, t);
+    row().gap(z(8.0)).children(retry).child(download)
+}
+
 /// The viewer over a window of `size`, while one is open.
 pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     let v = s.viewer.as_ref()?;
+    if v.kind == ViewerKind::Text {
+        return Some(text_layer(s, v, t));
+    }
+    let video = v.is_video();
+    let pdf = v.kind == ViewerKind::Pdf;
     let room = avail(size);
     let (w, h) = v.zoom.size(room);
     let (ox, oy) = v.zoom.offset(room);
@@ -183,7 +248,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             .matched_motion(Motion::viewer_flight());
     }
     // A video does not zoom or pan: a click plays or pauses it.
-    if !v.video {
+    if !video {
         image = image.on_drag(
             move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
                 Phase::Down => s.edit_viewer(tx, false, |v| v.zoom.begin_pan(room)),
@@ -198,16 +263,20 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             },
         );
     }
-    // A video without a still has nothing to load.
+    // A video without a still has nothing to load, and a PDF's page is not from the cache.
     let shown = (!v.key.0.is_empty())
         .then(|| picture(s, v, room).map(|(_, img)| img))
         .flatten();
     image = match shown {
         Some(img) => image.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        None if v.video => image.fill(overlay_dark()),
+        None if video => image.fill(overlay_dark()),
+        None if pdf && pdf_view::has_page(s) => {
+            image.pixels_fit(&s.pdf_page.pixels, SurfaceFit::Fill)
+        }
+        None if pdf => image,
         None => image.fill(t.pane_bg_raised),
     };
-    if v.video {
+    if video {
         image = clip_large::video(s, v, image);
     } else if s.image_failed(&v.key) {
         image = image.child(
@@ -229,7 +298,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .clip_soft(0.0)
         .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx));
-    if !v.video {
+    if !video {
         stage = stage
             .on_wheel(move |s: &mut State, e: WheelEvent, tx: &mut Tx| {
                 s.edit_viewer(tx, false, |v| {
@@ -245,7 +314,11 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 true
             });
     }
-    let stage = stage.child(image);
+    let stage = stage.child(if pdf {
+        pdf_view::layer(s, v, image, t)
+    } else {
+        image
+    });
     // The chrome rests invisible and shows while the pointer (or the keyboard) is in the viewer.
     let kept = s.menu_is_keyed(MENU_KEY);
     let chrome = move |e: El| {
@@ -255,51 +328,34 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 Motion::fade(Motion::SHORT, Duration::ZERO),
             )
     };
-    let panel_el = el()
-        .key("viewer-panel")
-        .pin(
-            Some(PANEL_INSET),
-            Some(TITLE_BAR_H),
-            Some(PANEL_INSET),
-            Some(PANEL_INSET),
-        )
-        .fill(Color::srgba(0x070910ff))
-        .radius(PANEL_RADIUS)
-        .clip_rounded(PANEL_RADIUS)
+    let panel_el = panel_box()
         .child(stage)
         .child(chrome(scrim(true)))
         .child(chrome(scrim(false)))
         .child(chrome(header(s, v, t)))
         .child(chrome(close_button()))
         // A video's bar shows with the video, not with the whole layer.
-        .children(if v.video {
+        .children(if video {
             clip_large::controls(s, v, t).map(clip_slot)
         } else {
-            Some(chrome(controls(v, room)))
+            (!pdf || pdf_view::has_page(s)).then(|| chrome(controls(v, room)))
         })
+        .children(
+            pdf.then(|| pdf_view::pager(s, panel.0))
+                .flatten()
+                .map(chrome),
+        )
         .child(chrome(actions(s, v)))
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(PANEL_RADIUS)
-                .border(1.0, white(0x21)),
-        );
-    // The dimmed backdrop covers the window; a press on it closes the viewer.
-    let layer = el()
-        .key("viewer")
-        .role("dialog")
-        .label(format!(
-            "{} {}",
-            if v.video { "Video" } else { "Image" },
-            v.name
-        ))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(Color::srgba(0x000000b3))
-        .hover_group()
-        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
-        .child(panel_el);
-    let layer = if v.video {
+        .child(hairline());
+    let kind = match v.kind {
+        ViewerKind::Video => "Video",
+        ViewerKind::Pdf => "PDF",
+        _ => "Image",
+    };
+    let layer = backdrop(v, kind, panel_el);
+    let layer = if pdf {
+        layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.pdf_key(ev))
+    } else if video {
         // Space, unless a focused button took it.
         layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let space = clips::is_space(ev);
@@ -311,9 +367,56 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     } else {
         layer
     };
-    Some(viewer_layer(
-        layer.modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_viewer(tx)),
-    ))
+    Some(modal_layer(layer))
+}
+
+/// The panel the large view draws in.
+fn panel_box() -> El {
+    el().key("viewer-panel")
+        .pin(
+            Some(PANEL_INSET),
+            Some(TITLE_BAR_H),
+            Some(PANEL_INSET),
+            Some(PANEL_INSET),
+        )
+        .fill(Color::srgba(0x070910ff))
+        .radius(PANEL_RADIUS)
+        .clip_rounded(PANEL_RADIUS)
+}
+
+fn hairline() -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(PANEL_RADIUS)
+        .border(1.0, white(0x21))
+}
+
+/// The dimmed backdrop covers the window; a press on it closes the viewer.
+fn backdrop(v: &ImageViewer, kind: &str, panel: El) -> El {
+    el().key("viewer")
+        .role("dialog")
+        .label(format!("{kind} {}", v.name))
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(Color::srgba(0x000000b3))
+        .hover_group()
+        .on_press(|s: &mut State, tx: &mut Tx| s.close_viewer(tx))
+        .child(panel)
+}
+
+fn modal_layer(layer: El) -> El {
+    viewer_layer(layer.modal_tx(true, |s: &mut State, tx: &mut Tx| s.close_viewer(tx)))
+}
+
+/// A text file's view: its chrome stays, and a press in the panel does not close it.
+fn text_layer(s: &State, v: &ImageViewer, t: &Theme) -> El {
+    let panel = panel_box()
+        .on_press(|_: &mut State| {})
+        .children(text_view::panel(s, v, t))
+        .child(hairline());
+    let layer = backdrop(v, "Text file", panel)
+        .key_layer(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.scroll_text(ev, tx));
+    modal_layer(layer)
 }
 
 /// What the image draws from, with its key. The original, once it is decoded, stays the picture

@@ -79,6 +79,38 @@ async fn get_upload_url_sends_filename_and_length() {
 }
 
 #[tokio::test]
+async fn snippet_upload_url_sends_its_type_only_when_given() {
+    let server = MockServer::start().await;
+    let slot = r#"{"ok":true,"upload_url":"https://files.slack.com/upload/v1/ABC123","file_id":"F0UPLOAD1"}"#;
+    mount(&server, "files.getUploadURLExternal", ok_body(slot)).await;
+    let c = client(&server);
+    for kind in [Some("python"), None] {
+        let slot = c.get_snippet_upload_url("a.py", 12, kind).await.unwrap();
+        assert_eq!(slot.file_id, "F0UPLOAD1");
+    }
+    let sent = requests(&server, "files.getUploadURLExternal").await;
+    for (r, kind) in sent.iter().zip([Some("python"), None]) {
+        assert_eq!(field(r, "filename").as_deref(), Some("a.py"));
+        assert_eq!(field(r, "length").as_deref(), Some("12"));
+        assert_eq!(field(r, "snippet_type").as_deref(), kind);
+    }
+}
+
+#[tokio::test]
+async fn snippet_refusals_are_told_apart() {
+    for code in ["unknown_snippet_type", "snippet_too_large"] {
+        let server = MockServer::start().await;
+        let body = format!(r#"{{"ok":false,"error":"{code}"}}"#);
+        mount(&server, "files.getUploadURLExternal", ok_body(&body)).await;
+        let c = client(&server);
+        let r = c.get_snippet_upload_url("a.py", 12, Some("python"));
+        let e = r.await.unwrap_err();
+        assert_eq!(e.code(), Some(code));
+        assert!(!e.may_have_run());
+    }
+}
+
+#[tokio::test]
 async fn upload_posts_raw_bytes_without_token_or_cookie() {
     let server = MockServer::start().await;
     mount_upload(

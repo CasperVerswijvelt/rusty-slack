@@ -357,6 +357,7 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
             uses: None,
+            texts: None,
         };
         let items = self
             .views

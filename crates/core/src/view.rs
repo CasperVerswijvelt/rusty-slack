@@ -281,6 +281,8 @@ pub struct RowContext<'a> {
     pub saved: Option<&'a crate::saved::OpenSet>,
     /// `None`: the controls of app messages cannot be used here.
     pub uses: Option<&'a crate::interact::Uses>,
+    /// `None`: text files cannot be expanded here.
+    pub texts: Option<&'a crate::text_files::TextFiles>,
 }
 
 /// Mention badge text: the count, "99+" above 99.

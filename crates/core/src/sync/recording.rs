@@ -1,6 +1,7 @@
 //! Sending a recording as a file of an ordinary message (`uploads.rs` posts it). Every send
 //! ends in one [`RecordingOutcome`]: sent only once its message is known to be on Slack. After
 //! an answer that leaves that open, the next attempt looks for the message before it posts.
+//! When no look reaches back that far the user is told to check, and the one after posts.
 //!
 //! [`Command::SendRecording`]: Sends recording `id` (its media file is `path`) with `doc` and the pending files of
 //! composer `key` ([`composer_key`]) as one message; `doc` may be empty, a leading `/` is
@@ -31,25 +32,26 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-const SIGNED_OUT: &str = "You are not signed in to this workspace.";
-const NO_CONVERSATION: &str = "This conversation is not available.";
+pub(super) const SIGNED_OUT: &str = "You are not signed in to this workspace.";
+pub(super) const NO_CONVERSATION: &str = "This conversation is not available.";
 const BUSY: &str = "Another message is still being sent here. Try again in a moment.";
 const UNREADABLE: &str = "The recording's file could not be read.";
 const EMPTY: &str = "The recording is empty.";
 const TOO_BIG: &str = "The recording is over 1 GB.";
 const UNCONFIRMED: &str = "Slack did not confirm it. Try again to check.";
+const CHECK: &str = "Slack did not confirm it. Check the conversation before you try again.";
 const THREAD_ONLY: &str = "It was sent to the thread, but not to the channel.";
 pub(super) const OTHER_FAILED: &str =
     "Another file here could not be uploaded. Try that one again or remove it.";
 pub(super) const DROPPED: &str = "The message was discarded.";
 
 /// The looks for a message whose answer was lost, and for one Slack took without naming it.
-const LOST_WAITS: [Duration; 3] = [
+pub(super) const LOST_WAITS: [Duration; 3] = [
     Duration::ZERO,
     Duration::from_secs(1),
     Duration::from_secs(2),
 ];
-const TAKEN_WAITS: [Duration; 5] = [
+pub(super) const TAKEN_WAITS: [Duration; 5] = [
     Duration::ZERO,
     Duration::from_secs(1),
     Duration::from_secs(2),
@@ -84,10 +86,8 @@ fn send<S: SlackSource + 'static>(
     doc: Doc,
     broadcast: bool,
 ) {
-    let (channel, thread_ts) = match key.split_once(':') {
-        Some((channel, root)) => (channel.to_string(), Some(root.to_string())),
-        None => (key.clone(), None),
-    };
+    let (channel, root) = drafts::split_composer_key(&key);
+    let (channel, thread_ts) = (channel.to_string(), root.map(String::from));
     let known = ctx.has_conversation(&channel);
     // Lock order: drafts before the model.
     let draft = ctx.drafts.lock().unwrap().generation(&key);
@@ -383,7 +383,7 @@ async fn deliver<S: SlackSource + 'static>(
     post: &Post,
     id: &str,
 ) -> Result<Sent, Failure> {
-    let (doubt, file_id, source) = {
+    let (mut doubt, file_id, source) = {
         let m = ctx.model.lock().unwrap();
         let kept = m.uploads.recordings.get(id);
         let file_id = kept.and_then(|r| match &r.file.state {
@@ -396,8 +396,9 @@ async fn deliver<S: SlackSource + 'static>(
     let Some(file_id) = file_id else {
         return Err(UNREADABLE.into());
     };
-    if let Some(doubt) = &doubt {
-        match look(ctx, post, doubt).await {
+    let mut settled = true;
+    if let Some(doubt) = &mut doubt {
+        match look(ctx, post, &doubt.files, &doubt.since).await {
             Look::Found(msg) => {
                 return Ok(Sent {
                     msg: *msg,
@@ -407,21 +408,30 @@ async fn deliver<S: SlackSource + 'static>(
             }
             Look::ThreadOnly => return Err(THREAD_ONLY.into()),
             Look::Unknown => return Err(UNCONFIRMED.into()),
-            Look::Nothing => {}
+            Look::TooFar if !doubt.told => {
+                let mut m = ctx.model.lock().unwrap();
+                let kept = m.uploads.recordings.get_mut(id);
+                if let Some(kept) = kept.and_then(|r| r.doubt.as_mut()) {
+                    kept.told = true;
+                }
+                return Err(CHECK.into());
+            }
+            Look::TooFar => settled = false,
+            Look::Nothing => doubt.since = since_now(),
         }
     }
     // A mark that was there before this run's attempts stands for a send no look here can
-    // find. One they made, the look above has just answered for.
+    // find. One they made, a look that reached far enough has just answered for.
     let marked = match &source {
         Some(Source::Path(file)) => send_remembered(id, file),
         _ => false,
     };
-    let unmark = !marked || doubt.as_ref().is_some_and(|d| !d.marked_before);
-    let now = chrono::Utc::now().timestamp() - CLOCK_SLACK;
+    let unmark = !marked || settled && doubt.as_ref().is_some_and(|d| !d.marked_before);
     let mut doubt = doubt.unwrap_or_else(|| Doubt {
         files: Vec::new(),
-        since: format!("{now}.000000"),
+        since: since_now(),
         out: post.out.clone(),
+        told: false,
         marked_before: marked,
     });
     // A document goes as its mrkdwn: the upload call takes text only.
@@ -450,12 +460,13 @@ async fn deliver<S: SlackSource + 'static>(
         doubt.files.push(file_id);
     }
     doubt.out = post.out.clone();
+    doubt.told = false;
     if let Some(kept) = ctx.model.lock().unwrap().uploads.recordings.get_mut(id) {
         kept.doubt = Some(doubt.clone());
     }
     for wait in waits {
         tokio::time::sleep(*wait).await;
-        if let Look::Found(msg) = look(ctx, post, &doubt).await {
+        if let Look::Found(msg) = look(ctx, post, &doubt.files, &doubt.since).await {
             return Ok(Sent {
                 msg: *msg,
                 earlier: false,
@@ -468,7 +479,7 @@ async fn deliver<S: SlackSource + 'static>(
 
 /// The answer does not say whether something was posted. Slack documents that these codes
 /// may come after part of the work was done.
-fn unclear(e: &Api) -> bool {
+pub(super) fn unclear(e: &Api) -> bool {
     let partly = |code: &str| {
         matches!(
             code,
@@ -500,24 +511,42 @@ fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
     }
 }
 
-/// What a look for the recording's message found.
-enum Look {
+/// The `since` of a send that starts now.
+pub(super) fn since_now() -> String {
+    format!("{}.000000", chrono::Utc::now().timestamp() - CLOCK_SLACK)
+}
+
+/// What a look for a message whose answer was lost found.
+pub(super) enum Look {
     Found(Box<Message>),
     /// A reply holds it, but it is not in the conversation too, as asked.
     ThreadOnly,
     Nothing,
-    /// Slack could not be asked, or there is too much to look through.
+    /// There is too much to look through, or Slack does not show it: asking again gives the
+    /// same.
+    TooFar,
+    /// Slack could not be asked.
     Unknown,
 }
 
-async fn look<S: SlackSource>(ctx: &Ctx<S>, post: &Post, doubt: &Doubt) -> Look {
+/// Looks where `post` goes for a message, not older than `since`, that holds one of `files`.
+pub(super) async fn look<S: SlackSource>(
+    ctx: &Ctx<S>,
+    post: &Post,
+    files: &[String],
+    since: &str,
+) -> Look {
     let root = post.thread_ts.as_deref();
-    let found = look_in(ctx, &post.channel, root, doubt).await;
+    let found = look_in(ctx, &post.channel, root, files, since).await;
     match found {
-        Look::Found(_) if post.broadcast => match look_in(ctx, &post.channel, None, doubt).await {
-            Look::Nothing => Look::ThreadOnly,
-            other => other,
-        },
+        Look::Found(_) if post.broadcast => {
+            match look_in(ctx, &post.channel, None, files, since).await {
+                Look::Nothing => Look::ThreadOnly,
+                // The thread holds it already.
+                Look::TooFar => Look::Unknown,
+                other => other,
+            }
+        }
         found => found,
     }
 }
@@ -527,7 +556,8 @@ async fn look_in<S: SlackSource>(
     ctx: &Ctx<S>,
     channel: &str,
     root: Option<&str>,
-    doubt: &Doubt,
+    files: &[String],
+    since: &str,
 ) -> Look {
     let mut before: Option<String> = None;
     for _ in 0..LOOK_PAGES {
@@ -541,8 +571,10 @@ async fn look_in<S: SlackSource>(
                 page.await
             }
         };
-        let Ok(page) = page else {
-            return Look::Unknown;
+        let page = match page {
+            Ok(page) => page,
+            Err(e) if e.code().is_some() && !unclear(&e) => return Look::TooFar,
+            Err(_) => return Look::Unknown,
         };
         let oldest = page
             .messages
@@ -550,13 +582,11 @@ async fn look_in<S: SlackSource>(
             .map(|m| m.ts.clone())
             .filter(|ts| Some(ts.as_str()) != root)
             .min_by_key(|ts| ts_num(ts));
-        let ours = |m: &Message| holds(m, |id| doubt.files.iter().any(|f| f == id));
+        let ours = |m: &Message| holds(m, |id| files.iter().any(|f| f == id));
         if let Some(msg) = page.messages.into_iter().find(ours) {
             return Look::Found(Box::new(msg));
         }
-        let past = oldest
-            .as_ref()
-            .is_none_or(|ts| ts_num(ts) < ts_num(&doubt.since));
+        let past = oldest.as_ref().is_none_or(|ts| ts_num(ts) < ts_num(since));
         if past || !page.has_more {
             return Look::Nothing;
         }
@@ -565,12 +595,12 @@ async fn look_in<S: SlackSource>(
             None => oldest,
         };
         if before.is_none() {
-            return Look::Unknown;
+            return Look::TooFar;
         }
     }
-    Look::Unknown
+    Look::TooFar
 }
 
-fn holds(msg: &Message, is: impl Fn(&str) -> bool) -> bool {
+pub(super) fn holds(msg: &Message, is: impl Fn(&str) -> bool) -> bool {
     msg.files.iter().flatten().any(|f| is(&f.id))
 }

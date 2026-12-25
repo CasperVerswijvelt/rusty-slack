@@ -45,6 +45,11 @@ pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
         original_w: f.original_w,
         original_h: f.original_h,
         permalink: f.permalink,
+        mode: f.mode,
+        preview: f.preview,
+        lines: f.lines,
+        preview_is_truncated: f.preview_is_truncated,
+        is_external: f.is_external,
     }
 }
 
@@ -148,11 +153,13 @@ pub(crate) fn entries(posted: &[Posted]) -> HashMap<String, FileEntry> {
     let mut out: HashMap<String, FileEntry> = HashMap::new();
     for p in oldest {
         let entry = out.entry(p.file.id.clone()).or_insert_with(|| FileEntry {
-            file: api_file(p.file.clone().into_owned()),
+            file: slack_api::File {
+                mode: Some(p.mode.into()),
+                is_external: p.mode == "external",
+                ..api_file(p.file.clone().into_owned())
+            },
             user: p.message.user.clone(),
             created: Some(ts_num(&p.message.ts).0),
-            mode: Some(p.mode.into()),
-            is_external: p.mode == "external",
             shares: Vec::new(),
             channels: Vec::new(),
             groups: Vec::new(),

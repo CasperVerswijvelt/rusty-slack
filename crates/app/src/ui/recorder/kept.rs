@@ -6,7 +6,7 @@ use super::super::State;
 use super::super::motion::Motion;
 use rune::{LiveRegion, Tx};
 use slack_core::record::{RecordTarget, RecordingStore, Restored, SignOutNote, send_failed_toast};
-use slack_core::{Command, ViewState};
+use slack_core::{Command, ViewState, split_composer_key};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -93,7 +93,7 @@ impl State {
 
     /// The toast's "Open": the composer of `target`, in its workspace.
     pub(in crate::ui) fn open_recording(&mut self, target: &RecordTarget) {
-        let thread = target.composer.split_once(':').map(|(_, root)| root);
+        let (_, thread) = split_composer_key(&target.composer);
         self.notification_clicked_in(&target.team, target.channel(), thread);
     }
 

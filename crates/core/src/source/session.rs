@@ -360,6 +360,17 @@ impl SlackSource for SessionClient {
     async fn get_upload_url(&self, filename: &str, length: u64) -> Result<UploadSlot> {
         self.client().get_upload_url(filename, length).await
     }
+    async fn get_snippet_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+        snippet_type: Option<&str>,
+    ) -> Result<UploadSlot> {
+        let client = self.client();
+        client
+            .get_snippet_upload_url(filename, length, snippet_type)
+            .await
+    }
     async fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
         &self,
         slot: &UploadSlot,

@@ -13,6 +13,7 @@ test-support = []
 slack-api.workspace = true
 slack-store.workspace = true
 slack-auth.workspace = true
+slack-pdf.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 chrono.workspace = true
 chrono-tz.workspace = true

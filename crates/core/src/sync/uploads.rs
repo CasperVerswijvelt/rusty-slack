@@ -509,9 +509,9 @@ pub(super) struct Post {
 pub(super) struct Ready {
     pub local_id: u64,
     pub file_id: String,
-    name: String,
+    pub name: String,
     /// Already completed without a channel by an earlier send whose share failed.
-    completed: Option<File>,
+    pub completed: Option<File>,
 }
 
 /// Posts the files. Posted: they leave the strip, the draft goes, the message shows. Failed:

@@ -114,7 +114,8 @@ impl State {
             || self.search.field.focused
             || self.new_msg.is_some()
             || (self.people.field.focused && !self.people.field.text.is_empty())
-            || (self.dm_query.focused && !self.dm_query.text.is_empty());
+            || (self.dm_query.focused && !self.dm_query.text.is_empty())
+            || self.files_text_to_clear();
         !taken && self.close_full_profile()
     }
 }

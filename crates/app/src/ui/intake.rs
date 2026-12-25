@@ -117,6 +117,7 @@ impl State {
         if let Some(to) = refocus {
             self.restore_focus(to);
         }
+        self.snippets_taken(&before);
         // After the focus is back: the box that returns does not take it.
         self.reopen_parked_edit(&before);
         self.clip_view_taken();
@@ -423,13 +424,17 @@ impl State {
     /// The wake-up that brings `view`: tests use it for one `Core` shows only in passing.
     #[cfg(feature = "test-support")]
     pub fn wake_with(&mut self, view: ViewState, tx: &mut Tx) {
-        self.wake_taking(tx, false, |s| s.take_view(Arc::new(view)));
+        self.wake_taking(tx, false, |s| {
+            s.take_view(Arc::new(view));
+            s.sync_pdf();
+        });
     }
 
     fn wake_taking(&mut self, tx: &mut Tx, always_swap: bool, take: impl FnOnce(&mut State)) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
+        let document = self.document_stage();
         let gifs_id = self.gif_list_id();
         let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
@@ -452,11 +457,13 @@ impl State {
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         let join_swapped = self.composer_bar_changed(&before_view, tx);
-        // The channel browser and the pinned list fade from loading to content, unless that
-        // lands while the surface is still appearing. A surface opening or closing is no swap:
+        // The channel browser, the pinned list and the large view of a text or a PDF fade from
+        // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
-        let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+        let list_swapped = (list_swap(lists.0, browser)
+            || list_swap(lists.1, pins)
+            || list_swap(document, self.document_stage()))
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         // So do the body of the group and profile dialogs and of an app control's menu.
         let dialog_swapped = (list_swap(bodies.0, self.group_list_id())
@@ -482,6 +489,7 @@ impl State {
             Some(all) if self.folds.seq() != fold_seq => self.ease_folds(Some(&all.channel), tx),
             _ => false,
         };
+        let texts_moved = self.ease_texts(&before_view, tx);
         // A bookmarks bar that lands late takes its room from the top of the list: the list
         // scrolls by the bar's height in the same frame, so the rows stay where they show.
         let bar = bookmarks_bar_change(&before_view, &self.view);
@@ -520,6 +528,8 @@ impl State {
             || chip_moved
             || gifs_swapped
             || saved.is_some()
+            || self.snippet_moved(&before_view)
+            || texts_moved
         {
             tx.animated();
         }
@@ -575,6 +585,7 @@ impl State {
             let w = &self.workspaces[i];
             w.media.refresh(&w.core);
         }
+        self.sync_pdf();
         self.apply_rail_policy();
         self.take_restored();
         self.post_notifications();
@@ -680,6 +691,7 @@ impl State {
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)
             && self.workspaces.iter().all(|w| w.media.settled())
+            && self.pdf_settled()
             && self
                 .workspaces
                 .iter()

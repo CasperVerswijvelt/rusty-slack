@@ -53,10 +53,13 @@ mod sections;
 mod side_choices;
 mod sidebar_filter;
 pub(crate) use sidebar_filter::FilterChoices;
+mod pdf;
 mod serve;
 mod share;
 pub(crate) mod slash;
+mod snippet;
 mod status;
+mod text_files;
 mod toast;
 mod unfurl;
 mod uploads;
@@ -107,6 +110,8 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 mod files_command;
 pub use files_command::FilesCommand;
+pub use pdf::PdfCommand;
+pub(crate) use pdf::Pdfs;
 pub(crate) use section_layout::{forget as forget_section, seen as sections_seen};
 pub(crate) use section_list::{PENDING, insert_section, place, remove_section, starred};
 pub(crate) use section_queue::{
@@ -117,9 +122,11 @@ pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;
 use slack_api::Presence;
+pub use snippet::SnippetCommand;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+pub use text_files::TextFilesCommand;
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -329,6 +336,19 @@ pub struct ViewState {
     /// Pending files by [`composer_key`]; a composer without any has no entry. The same `Arc`
     /// until a strip changes.
     pub pending_files: Arc<HashMap<String, crate::uploads::PendingStrip>>,
+    /// The snippet of each composer ([`composer_key`]) that is being sent or was; one without
+    /// an entry has none. The same `Arc` until one changes.
+    pub snippets: Arc<HashMap<String, crate::SnippetSend>>,
+    /// The text file of the large view, between [`TextFilesCommand::Open`] and
+    /// [`TextFilesCommand::Close`].
+    pub text_view: Option<crate::TextView>,
+    /// The PDF of the large view, between [`PdfCommand::Open`] and [`PdfCommand::Close`].
+    pub pdf_view: Option<crate::PdfView>,
+    /// The files deleted this run. One in the large view stays shown, but nothing more can be
+    /// asked of it.
+    pub deleted_files: Arc<HashSet<String>>,
+    /// The large view can show PDFs on this system ([`FileRow::pdf`]).
+    pub can_view_pdf: bool,
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
@@ -578,6 +598,7 @@ impl Shared {
     /// read earlier can be stored last and miss an answer.
     fn fill(&self, view: &mut Arc<ViewState>, mut v: ViewState) {
         v.can_download = self.media.downloads.available();
+        v.can_view_pdf = self.media.pdf.available;
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *view = Arc::new(v);
     }
@@ -596,6 +617,7 @@ impl Core {
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, UnboundedReceiver<Command>) {
         first.can_download = media.downloads.available();
+        first.can_view_pdf = media.pdf.available;
         let (tx, rx) = unbounded_channel();
         let shared = Arc::new(Shared {
             view: Mutex::new(Arc::new(first)),
