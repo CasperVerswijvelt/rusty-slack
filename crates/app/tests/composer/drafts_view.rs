@@ -3,7 +3,8 @@
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DetailsTab, Doc, DraftsTab, Status, ViewKind};
+use slack_core::{Command, ComposerRestore, DetailsTab, Doc, DraftsTab, Status, ViewKind};
+use std::sync::Arc;
 use support::{
     channel, click, count, demo_runtime, demo_runtime_keys, demo_state, has_key, has_text, hover,
     press, settle, type_text, wait, wait_synced,
@@ -448,4 +449,25 @@ fn a_draft_that_cannot_be_sent_offers_to_copy_its_text() {
     let before = toasts(&rt);
     act(&mut rt, "copy", RANDOM);
     assert_eq!(toasts(&rt), before + 1);
+    rt.frame(1.0 / 60.0);
+    let copied = rt.take_copy_request().expect("a copy");
+    assert_eq!(&*copied, "only copy of this");
+}
+
+/// Text handed back to a box not built yet (a refused forward's note) joins its stored draft.
+#[test]
+fn text_handed_back_joins_the_stored_draft() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    let mut view = rt.state.view_state().clone();
+    view.composer_restores = Arc::new(vec![ComposerRestore {
+        key,
+        text: "note".into(),
+        doc: None,
+        seq: 1000,
+    }]);
+    rt.state.publish_view(Arc::new(view));
+    go(&mut rt, DM);
+    assert_eq!(rt.state.composer_text(), format!("{LUNCH}\n\nnote"));
 }

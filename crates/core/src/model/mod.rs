@@ -18,6 +18,7 @@ pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
+use crate::compose::Outgoing;
 use crate::custom_emoji::{CustomEmoji, CustomTarget};
 use crate::display::{Display, HourClock, NameForm};
 use crate::drafts::composer_key;
@@ -327,9 +328,8 @@ pub(crate) struct Local {
     /// Its composer's draft generation at Send: a post, also a retry, deletes the draft only
     /// when the composer had no edit since.
     pub draft: Option<u64>,
-    /// Slack refused it as archived: its draft is listed again, and outlives a discard of
-    /// this message.
-    pub keeps_draft: bool,
+    /// What its composer gets back should Slack refuse it as archived.
+    pub out: Option<Outgoing>,
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
     /// shown, so this one is hidden.
     pub echo: Option<String>,

@@ -6,7 +6,8 @@ mod pins_support;
 use pins_support::*;
 use slack_api::Event;
 use slack_core::*;
-use std::sync::atomic::Ordering;
+
+const GONE: &str = "This conversation is not available.";
 
 fn save(r: &Run, key: &str, text: &str) {
     r.send(Command::SaveDraft {
@@ -75,9 +76,7 @@ async fn a_draft_of_an_unknown_conversation_gives_its_whole_text() {
     assert_eq!(row(&v, "C1").unwrap().full, None);
 }
 
-/// Saves `text` as the draft of `channel` and sends it, which Slack refuses as archived.
-async fn refused_as_archived(r: &Run, channel: &str, text: &str) -> u64 {
-    *r.s.post_error.lock().unwrap() = Some("is_archived");
+fn send_text(r: &Run, channel: &str, text: &str) {
     save(r, channel, text);
     r.send(Command::Send {
         channel: channel.into(),
@@ -85,49 +84,175 @@ async fn refused_as_archived(r: &Run, channel: &str, text: &str) -> u64 {
         text: text.into(),
         broadcast: false,
     });
-    let failed = |v: &ViewState| {
-        v.messages
-            .iter()
-            .find(|m| m.send_state == SendState::Failed)
-            .and_then(|m| m.local_id)
-    };
-    let v = r.until(|v| failed(v).is_some()).await;
-    r.settle().await;
-    failed(&v).unwrap()
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_message_refused_as_archived_keeps_its_draft_also_when_discarded() {
-    let r = start(Shared::plain()).await;
-    r.open("C1").await;
-    let local_id = refused_as_archived(&r, "C1", "never sent").await;
-    r.until(|v| v.is_archived("C1")).await;
-    let v = drafts(&r).await;
-    assert_eq!(rows(&v).len(), 1);
-    let kept = row(&v, "C1").unwrap();
-    assert_eq!(
-        (kept.full.as_deref(), kept.can_send),
-        (Some("never sent"), false)
-    );
-    r.send(Command::DiscardFailed { local_id });
+/// Slack answers the next posts that the channel is archived.
+fn refusing(r: &Run) {
+    *r.s.post_error.lock().unwrap() = Some("is_archived");
+}
+
+/// The view once `n` messages were handed back, with no local row left of them.
+async fn handed_back(r: &Run, n: usize) -> std::sync::Arc<ViewState> {
+    r.until(|v| v.composer_restores.len() == n).await;
     r.settle().await;
     let v = r.core.view();
-    assert_eq!(row(&v, "C1").unwrap().text, "never sent");
+    let thread = v.thread.iter().flat_map(|t| t.rows.iter());
+    assert!(
+        v.messages
+            .iter()
+            .chain(thread)
+            .all(|m| m.local_id.is_none())
+    );
+    assert_eq!(v.toast.as_ref().map(|t| t.text.as_str()), Some(GONE));
+    v
 }
 
-/// A DM stays writable: retrying takes the draft out of the list, and success removes it.
+fn back(v: &ViewState) -> Vec<(&str, &str)> {
+    let list = v.composer_restores.iter();
+    list.map(|r| (r.key.as_str(), r.text.as_str())).collect()
+}
+
+fn failed_id(v: &ViewState) -> Option<u64> {
+    let failed = |m: &&std::sync::Arc<MessageRow>| m.send_state == SendState::Failed;
+    v.messages.iter().find(failed).and_then(|m| m.local_id)
+}
+
+/// As when it is refused before sending: no failed row, the text goes to the box.
 #[tokio::test(start_paused = true)]
-async fn a_retry_that_works_removes_the_draft() {
+async fn a_message_refused_as_archived_goes_back_to_its_box() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    refusing(&r);
+    send_text(&r, "C1", "never sent");
+    let v = handed_back(&r, 1).await;
+    assert_eq!(back(&v), [("C1", "never sent")]);
+    assert!(v.is_archived("C1"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_thread_reply_also_to_the_channel_goes_back() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    refusing(&r);
+    let doc = Doc::from_mrkdwn("a *reply*");
+    r.send(Command::SendDoc {
+        conversation: "C1".into(),
+        thread: Some(T1.into()),
+        doc: doc.clone(),
+        broadcast: true,
+    });
+    let v = handed_back(&r, 1).await;
+    let restore = v.composer_restores.last().unwrap();
+    assert_eq!(restore.key, composer_key("C1", Some(T1)));
+    assert_eq!(restore.doc.as_ref(), Some(&doc));
+}
+
+/// Both sent before the first answer: both come back, the older first.
+#[tokio::test(start_paused = true)]
+async fn two_refused_messages_come_back_in_order() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    refusing(&r);
+    send_text(&r, "C1", "first");
+    send_text(&r, "C1", "second");
+    let v = handed_back(&r, 2).await;
+    assert_eq!(back(&v), [("C1", "first"), ("C1", "second")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_message_of_a_conversation_not_open_goes_back() {
     let r = start(Shared::plain()).await;
     r.open("D1").await;
-    let local_id = refused_as_archived(&r, "D1", "try again").await;
+    refusing(&r);
+    send_text(&r, "C1", "elsewhere");
+    let v = handed_back(&r, 1).await;
+    assert_eq!(back(&v), [("C1", "elsewhere")]);
+}
+
+/// A DM stays writable. A retry of a message that failed for another reason, refused as
+/// archived, leaves one copy too.
+#[tokio::test(start_paused = true)]
+async fn a_refused_retry_goes_back_to_its_box() {
+    let r = start(Shared::plain()).await;
+    r.open("D1").await;
+    send_text(&r, "D1", "try again");
+    let v = r.until(|v| failed_id(v).is_some()).await;
+    refusing(&r);
+    r.send(Command::RetrySend {
+        local_id: failed_id(&v).unwrap(),
+    });
+    let v = handed_back(&r, 1).await;
+    assert_eq!(back(&v), [("D1", "try again")]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_gif_is_attached_again() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    let url = "https://media0.giphy.example/1/200w.webp";
+    r.send(Command::AttachGif {
+        key: "C1".into(),
+        tile: GifTile {
+            gif: Gif {
+                url: url.into(),
+                alt: "gif".into(),
+                width: 200,
+                height: 150,
+                bytes: 1000,
+            },
+            picture: MediaKey("demo:gif".into()),
+        },
+    });
+    r.until(|v| v.pending_files.contains_key("C1")).await;
+    refusing(&r);
+    send_text(&r, "C1", "with a gif");
+    let v = handed_back(&r, 1).await;
+    assert_eq!(v.pending_files["C1"].gifs.len(), 1);
+    assert_eq!(v.pending_files["C1"].gifs[0].tile.gif.url, url);
+    assert!(back(&v)[0].1.ends_with("with a gif"));
+}
+
+/// The whole text of a draft that cannot be sent: links keep their URL, typed markers stay.
+#[tokio::test(start_paused = true)]
+async fn a_draft_that_cannot_be_sent_keeps_links_and_typed_markers() {
+    let r = start(Shared::plain()).await;
+    let text = |t: &str| Inline::Text {
+        text: t.into(),
+        style: Style::default(),
+    };
+    let link = |url: &str, label: Option<&str>| Inline::Link {
+        url: url.into(),
+        text: label.map(Into::into),
+        style: Style::default(),
+    };
+    let doc = Doc {
+        blocks: vec![
+            DocBlock::Paragraph(vec![
+                text("*keep* <this> & _that_ "),
+                link("https://example.com/a", Some("the plan")),
+                text(" "),
+                link("https://example.com/b", None),
+                text(" "),
+                Inline::User("U1".into(), Style::default()),
+            ]),
+            DocBlock::List {
+                ordered: true,
+                indent: 0,
+                offset: 0,
+                border: false,
+                items: vec![vec![text("one")], vec![text("~two~")]],
+            },
+            DocBlock::Quote(vec![text("said")]),
+            DocBlock::code("a < b"),
+        ],
+    };
+    save(&r, "C404", &doc.to_draft());
     let v = drafts(&r).await;
-    assert_eq!(rows(&v).len(), 1);
-    assert!(row(&v, "D1").unwrap().can_send);
-    r.s.post_ok.store(true, Ordering::SeqCst);
-    r.send(Command::RetrySend { local_id });
-    r.until(|v| rows(v).is_empty()).await;
-    // Gone from the cache too: a blank save changes nothing.
-    r.settle().await;
-    assert!(!r.core.view().drafts.contains_key("D1"));
+    assert_eq!(
+        row(&v, "C404").unwrap().full.as_deref(),
+        Some(
+            "*keep* <this> & _that_ the plan (https://example.com/a) https://example.com/b @Ann\n\
+             1. one\n2. ~two~\n> said\na < b"
+        )
+    );
 }

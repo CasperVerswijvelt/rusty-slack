@@ -6,7 +6,7 @@ use crate::model::{Model, Names};
 use crate::mrkdwn::Span;
 use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
-use crate::richtext::Doc;
+use crate::richtext::{Doc, DocBlock, Inline};
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
 use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
@@ -176,13 +176,6 @@ impl Model {
         }
     }
 
-    /// The text of composer `key` did not go out after all: its draft is listed again.
-    pub(crate) fn draft_refused(&mut self, key: &str) {
-        if self.draft_meta.submitted.remove(key) {
-            self.draft_meta.generation += 1;
-        }
-    }
-
     /// Takes the workspace's unsent recordings; whether they changed.
     pub(crate) fn set_recordings(&mut self, list: Vec<UnsentRecording>) -> bool {
         if self.draft_meta.recordings == list {
@@ -295,13 +288,16 @@ impl Model {
                 };
                 let kept = self.drafts.get(key);
                 let kept = kept.filter(|_| !self.draft_meta.submitted.contains(key));
-                let mrkdwn = kept.map(|d| Doc::from_draft(d).to_mrkdwn());
-                let text = mrkdwn
-                    .as_deref()
-                    .map_or_else(String::new, |m| truncate(&plain(m, &names)));
-                let full = mrkdwn
-                    .filter(|_| !dest.send)
-                    .map(|m| plain_lines(&m, &names));
+                let doc = kept.map(|d| Doc::from_draft(d));
+                let text = doc
+                    .as_ref()
+                    .map_or_else(String::new, |d| truncate(&plain(&d.to_mrkdwn(), &names)));
+                // From the document: read as mrkdwn, typed markers would be taken as markup.
+                let pill = |i: &Inline| {
+                    let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
+                    plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
+                };
+                let full = doc.filter(|_| !dest.send).map(|d| d.to_plain(pill));
                 DraftRow {
                     key: key.into(),
                     channel: dest.open.then(|| channel.into()),

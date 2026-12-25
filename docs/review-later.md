@@ -450,4 +450,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The drafts tabs are one step in the history · alt: a step per tab · cost: small.
 - An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition. Its thread drafts do not open, and after a restart it may be "Unknown conversation" · alt: keep the names in the cache · cost: a store table.
 - A draft that cannot be sent shows its whole text in the list, with "Copy text" · alt: clamp it as the others.
-- A message Slack refuses as archived lists its draft again, and "Discard" on the failed message keeps that draft · alt: delete both, as other failures.
+- A message Slack refuses as archived goes back to its box, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.

@@ -8,7 +8,7 @@
 //! [`ViewState::open_status_seq`].
 
 use super::interact::{ANSWER_WAIT, Call, report, send};
-use super::outgoing::send_outgoing;
+use super::outgoing::{give_back, send_outgoing, unknown};
 use super::serve::Ctx;
 use super::{Command, channels, dnd, mute, presence, status};
 use crate::compose::{Outgoing, new_client_msg_id};
@@ -193,9 +193,9 @@ fn run<S: SlackSource + 'static>(
     let Some(mut input) = parse(doc) else {
         return;
     };
-    if !ctx.has_conversation(&conversation) {
-        ctx.toast(super::recording::NO_CONVERSATION, None);
-        return give_back(ctx, &composer_key(&conversation, thread.as_deref()), doc);
+    if unknown(ctx, &conversation) {
+        let key = composer_key(&conversation, thread.as_deref());
+        return give_back(ctx, &key, Outgoing::Doc(doc.clone()));
     }
     let key = composer_key(&conversation, thread.as_deref());
     let action = {
@@ -222,7 +222,7 @@ fn run<S: SlackSource + 'static>(
         .writes_to(&conversation)
         .is_some_and(|c| ctx.refused_send(c))
     {
-        return give_back(ctx, &key, doc);
+        return give_back(ctx, &key, Outgoing::Doc(doc.clone()));
     }
     let generation = drafts::submit(ctx, &key);
     let place = Place {
@@ -233,13 +233,6 @@ fn run<S: SlackSource + 'static>(
         doc: doc.clone(),
     };
     execute(ctx, place, action);
-}
-
-/// A command that did not run: the app has cleared the box, so its text goes back.
-fn give_back<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, doc: &crate::Doc) {
-    let out = Outgoing::Doc(doc.clone());
-    ctx.model.lock().unwrap().uploads.restore(key, out);
-    ctx.publish();
 }
 
 fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: SlashAction) {
