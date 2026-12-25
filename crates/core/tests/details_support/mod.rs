@@ -80,6 +80,9 @@ pub struct Shared {
     /// `client.userBoot` holds its answer until `release_boot` while set.
     pub hold_boot: AtomicBool,
     pub release_boot: Notify,
+    /// Holds a channel list that was read.
+    pub hold_list: AtomicBool,
+    pub release_list: Notify,
     /// The calls Slack does not document work.
     pub make_private_on: AtomicBool,
     pub posting_on: AtomicBool,
@@ -192,7 +195,13 @@ struct Fake {
     realtime: Mutex<Option<Realtime>>,
 }
 
-fn conv(id: &str, name: &str, kind: ConvKind, private: bool, peer: Option<&str>) -> Conversation {
+pub fn conv(
+    id: &str,
+    name: &str,
+    kind: ConvKind,
+    private: bool,
+    peer: Option<&str>,
+) -> Conversation {
     Conversation {
         id: id.into(),
         name: name.into(),
@@ -206,6 +215,20 @@ fn conv(id: &str, name: &str, kind: ConvKind, private: bool, peer: Option<&str>)
         members: vec![],
         latest: None,
         last_read: None,
+    }
+}
+
+fn listed(id: &str, name: &str) -> ChannelInfo {
+    ChannelInfo {
+        id: id.into(),
+        name: name.into(),
+        is_private: false,
+        is_archived: false,
+        is_member: true,
+        num_members: None,
+        topic: None,
+        purpose: None,
+        created: None,
     }
 }
 
@@ -469,20 +492,20 @@ impl SlackSource for Fake {
         _: u32,
         _: slack_api::ChannelListing,
     ) -> slack_api::Result<ChannelsPage> {
+        let project = ChannelInfo {
+            is_archived: self.s.archived.lock().unwrap().contains("C2"),
+            ..listed("C2", "project")
+        };
+        if self.s.hold_list.load(Ordering::SeqCst) {
+            self.s.release_list.notified().await;
+        }
         Ok(ChannelsPage {
-            channels: vec![ChannelInfo {
-                id: "C2".into(),
-                name: "project".into(),
-                is_private: false,
-                is_archived: self.s.archived.lock().unwrap().contains("C2"),
-                is_member: true,
-                num_members: None,
-                topic: None,
-                purpose: None,
-                created: None,
-            }],
+            channels: vec![project],
             next_cursor: None,
         })
+    }
+    async fn join(&self, channel: &str) -> slack_api::Result<ChannelInfo> {
+        Ok(listed(channel, "project"))
     }
     async fn conversation_rename(&self, channel: &str, name: &str) -> slack_api::Result<String> {
         self.write(format!("rename {channel} {name}")).await?;

@@ -323,7 +323,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                     return Ok(false);
                 }
                 if conv.is_some_and(|c| c.is_private) {
-                    m.channels.forget(&channel);
+                    m.forget_channel(&channel);
                 }
                 (m.left(&channel), m.convs.clone())
             };

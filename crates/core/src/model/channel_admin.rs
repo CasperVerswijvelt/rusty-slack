@@ -11,6 +11,8 @@ pub(crate) struct Settled {
     pub archived: Option<(u64, bool)>,
     /// `u64::MAX` while our change is unanswered.
     pub private: Option<(u64, bool)>,
+    /// No list has it any more ([`Model::forget_channel`]).
+    pub gone: Option<u64>,
 }
 
 impl Model {
@@ -26,6 +28,31 @@ impl Model {
         (at > since).then_some(private)
     }
 
+    /// A read begun at `since` says whether `channel` is archived and private: it replaces an
+    /// older change kept here, also in the browser's lists. A newer change stands.
+    pub(crate) fn settle_read(&mut self, channel: &str, archived: bool, private: bool, since: u64) {
+        let Some(settled) = self.details.settled.get_mut(channel) else {
+            return;
+        };
+        let reads = [
+            (&mut settled.archived, archived),
+            (&mut settled.private, private),
+        ];
+        let mut changed = false;
+        for (known, read) in reads {
+            if let Some((at, value)) = known
+                && *at <= since
+                && *value != read
+            {
+                (*at, *value) = (since, read);
+                changed = true;
+            }
+        }
+        if changed {
+            self.list_channel(channel);
+        }
+    }
+
     /// Slack's answer on the rights was for the other state: it is asked again.
     pub(crate) fn settle_archived(&mut self, channel: &str, archived: bool) {
         self.member_gen += 1;
@@ -39,6 +66,32 @@ impl Model {
             f.slack = None;
         }
         self.list_channel(channel);
+    }
+
+    /// You joined `channel`, so it is there and not archived, whatever was known.
+    pub(super) fn opened_by_join(&mut self, channel: &str) {
+        let settled = self.details.settled.get_mut(channel);
+        let archived = settled.is_some_and(|s| {
+            s.gone = None;
+            matches!(s.archived, Some((_, true)))
+        });
+        if archived
+            || (self.details.facts.get(channel)).is_some_and(|f| f.archived)
+            || self.channels.find(channel).is_some_and(|c| c.is_archived)
+        {
+            self.settle_archived(channel, false);
+        }
+    }
+
+    /// `channel` was deleted, or it is a private one you are out of: no list has it.
+    pub(crate) fn forget_channel(&mut self, channel: &str) {
+        self.channels.forget(channel);
+        self.member_gen += 1;
+        let settled = Settled {
+            gone: Some(self.member_gen),
+            ..Settled::default()
+        };
+        self.details.settled.insert(channel.into(), settled);
     }
 
     /// `channel` was archived: its row goes. Open, it stays readable as a visited one.
@@ -109,13 +162,17 @@ impl Model {
                 .flatten()
                 .any(|c| c.0 > since)
         };
+        let gone = |s: &Settled| s.gone.is_some_and(|at| at > since);
         let settled = self.details.settled.iter();
-        let ids: Vec<String> = settled
-            .filter(|(_, s)| newer(s))
-            .map(|(id, _)| id.clone())
+        let changed: Vec<(String, bool)> = settled
+            .filter(|(_, s)| newer(s) || gone(s))
+            .map(|(id, s)| (id.clone(), gone(s)))
             .collect();
-        for id in ids {
-            self.list_channel(&id);
+        for (id, gone) in changed {
+            match gone {
+                true => self.channels.forget(&id),
+                false => self.list_channel(&id),
+            }
         }
     }
 
@@ -149,6 +206,7 @@ impl Model {
         since: u64,
     ) -> Option<String> {
         for c in boot {
+            self.settle_read(&c.id, c.is_archived, c.is_private, since);
             let archived = self.archived_since(&c.id, since).unwrap_or(c.is_archived);
             if let Some(f) = self.details.facts.get_mut(&c.id)
                 && f.archived != archived

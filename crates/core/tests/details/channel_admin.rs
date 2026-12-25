@@ -186,6 +186,82 @@ async fn a_live_unarchive_brings_back_only_a_members_row() {
     }
 }
 
+/// Opened again unseen, then joined: from the browser, or on another device.
+#[tokio::test(start_paused = true)]
+async fn a_join_says_the_channel_is_not_archived() {
+    for here in [true, false] {
+        let r = start(Shared::plain()).await;
+        show(&r, "C2").await;
+        live(&r, "C2", true);
+        r.until(|v| bar(v).is_some()).await;
+        browse(&r, BrowseKind::Archived).await;
+        if here {
+            r.send(Command::Join {
+                channel: "C2".into(),
+            });
+        } else {
+            let conversation = conv(
+                "C2",
+                "project",
+                slack_api::ConversationKind::Channel,
+                false,
+                None,
+            );
+            r.event(Event::Joined { conversation });
+        }
+        let v = r.until(|v| row(v, "C2").is_some()).await;
+        assert_eq!(v.composer_bar, None);
+        browse(&r, BrowseKind::Archived).await;
+        assert_eq!(listed(&r.core.view()), Vec::<String>::new());
+    }
+}
+
+/// Nothing is known here of a channel archived while another was open.
+#[tokio::test(start_paused = true)]
+async fn an_unarchive_whose_channel_cannot_be_read_asks_the_whole_list() {
+    let r = start(Shared::plain()).await;
+    show(&r, "C2").await;
+    r.s.set_archived("C3", true);
+    live(&r, "C3", true);
+    r.until(|v| row(v, "C3").is_none()).await;
+    r.s.infos.lock().unwrap().remove("C3");
+    unarchive(&r, "C3");
+    r.until(|v| row(v, "C3").is_some()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_deleted_while_the_list_loads_is_not_listed() {
+    let r = start(Shared::plain()).await;
+    r.s.hold_list.store(true, Ordering::SeqCst);
+    browse(&r, BrowseKind::All).await;
+    r.event(Event::ChannelDeleted {
+        channel: "C2".into(),
+    });
+    r.until(|v| row(v, "C2").is_none()).await;
+    r.s.release_list.notify_one();
+    let v = r
+        .until(|v| v.browser.as_ref().is_some_and(|b| !b.loading))
+        .await;
+    assert_eq!(listed(&v), Vec::<String>::new());
+}
+
+/// Archived here, opened again while the connection was down.
+#[tokio::test(start_paused = true)]
+async fn a_later_sync_wins_over_an_archive_seen_before_it() {
+    let r = start(Shared::plain()).await;
+    browse(&r, BrowseKind::All).await;
+    r.s.set_archived("C2", true);
+    live(&r, "C2", true);
+    browse(&r, BrowseKind::Archived).await;
+    assert_eq!(listed(&r.core.view()), ["project"]);
+    r.s.set_archived("C2", false);
+    r.send(Command::Refresh);
+    r.until(|v| row(v, "C2").is_some()).await;
+    assert_eq!(listed(&r.core.view()), Vec::<String>::new());
+    browse(&r, BrowseKind::All).await;
+    assert_eq!(listed(&r.core.view()), ["project"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_archived_open_channel_ignores_left_and_a_deleted_one_closes() {
     let r = start(Shared::plain()).await;

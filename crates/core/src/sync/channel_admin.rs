@@ -3,8 +3,9 @@
 //! each is in `model/channel_admin.rs`.
 
 use super::ChannelAdminCommand;
-use super::channels::{insert_channel, persist};
+use super::channels::{add_channel, persist, put_conv};
 use super::details::{apply_info, on_open};
+use super::full::sync_fresh;
 use super::serve::{Ctx, open_recorded};
 use super::views;
 use crate::channel_admin::Posting;
@@ -112,7 +113,7 @@ pub(crate) fn on_deleted<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &
     {
         let mut m = ctx.model.lock().unwrap();
         m.left(channel);
-        m.channels.forget(channel);
+        m.forget_channel(channel);
         m.details.facts.remove(channel);
         m.details.posting.remove(channel);
     }
@@ -161,14 +162,15 @@ async fn opened_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
     };
     ctx.publish();
     let read = ctx.source.conversation_info(channel).await;
-    let row = {
+    let (row, unknown) = {
         let mut m = ctx.model.lock().unwrap();
         let left = |id: &str| matches!(m.member_changes.get(id), Some(c) if c.0 > since && !c.1);
         // Archived again, or left, while Slack answered.
         if m.archived_since(channel, since) == Some(true) || left(channel) {
             return;
         }
-        match read {
+        let failed = read.is_err();
+        let row = match read {
             Ok(mut info) => {
                 if ours {
                     info.is_archived = false;
@@ -188,12 +190,17 @@ async fn opened_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
                 m.channel_info(channel)
             }
             Err(_) => None,
-        }
+        };
+        let unknown = failed && row.is_none();
+        let row = row.filter(|_| !m.convs.iter().any(|c| c.id == channel));
+        (row.map(|row| add_channel(&mut m, &row)), unknown)
     };
-    if let Some(row) = row
-        && !(ctx.model.lock().unwrap().convs.iter()).any(|c| c.id == channel)
-    {
-        insert_channel(ctx, &row);
+    if let Some(row) = row {
+        put_conv(ctx, row);
+    }
+    if unknown {
+        // The whole list says what this one read did not.
+        tokio::spawn(sync_fresh(ctx.clone()));
     }
     let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel);
     if open {

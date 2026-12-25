@@ -56,6 +56,20 @@ pub struct BrowserRow {
     pub topic: String,
 }
 
+impl BrowserRow {
+    /// What a screen reader says: the name and what the row's glyphs and buttons show.
+    pub fn spoken(&self) -> String {
+        let marks = [
+            (self.private, "private"),
+            (self.archived, "archived"),
+            (self.joined, "joined"),
+        ];
+        let marks = marks.iter().filter(|m| m.0).map(|m| m.1);
+        let words: Vec<&str> = std::iter::once(self.name.as_str()).chain(marks).collect();
+        words.join(", ")
+    }
+}
+
 /// The create channel modal's core state: the last refusal and whether a create runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CreateChannelState {
@@ -312,11 +326,6 @@ impl Channels {
     /// The channels that are not archived, once loaded.
     pub fn list(&self) -> Option<&[ChannelInfo]> {
         self.open.list.as_deref()
-    }
-
-    pub fn list_mut(&mut self) -> &mut Option<Vec<ChannelInfo>> {
-        self.list_gen += 1;
-        &mut self.open.list
     }
 
     /// One list's state, to start or finish its load.

@@ -13,6 +13,7 @@ use crate::channels::{
     normalize_channel_name, validate_channel_name,
 };
 use crate::compose::Outgoing;
+use crate::model::Model;
 use crate::nav::{NavDir, NavTarget, next_row};
 use crate::source::SlackSource;
 use slack_api::{ChannelInfo, ChannelListing, Conversation, ConversationKind as Kind};
@@ -23,8 +24,9 @@ use tokio::task::JoinHandle;
 
 /// Channels per `conversations.list` page (D14).
 const BROWSE_PAGE: u32 = 200;
-/// Most `conversations.list` pages per run (D14).
-const BROWSE_PAGES: usize = 10;
+/// Most `conversations.list` pages per run (D14): 2000 public channels, and room for the private
+/// ones that come along.
+const BROWSE_PAGES: usize = 15;
 /// Most pages when the archived channels are asked for.
 const ARCHIVED_PAGES: usize = 30;
 /// Most other people in a group DM (`conversations.open`).
@@ -183,8 +185,11 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
             failed => {
                 // A page failed, or more remain after the cap.
                 c.partial = failed.is_some() || cursor.is_some();
+                for c in &all {
+                    m.settle_read(&c.id, c.is_archived, c.is_private, since);
+                }
                 all.retain(|c| c.is_archived == archived);
-                c.list = Some(all);
+                m.channels.load_mut(archived).list = Some(all);
                 m.relist(since);
             }
         }
@@ -281,10 +286,14 @@ fn join_shown<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
 }
 
 /// Adds a joined or created channel to the sidebar, the cache and the browser list; its id.
-pub(super) fn insert_channel<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    info: &ChannelInfo,
-) -> String {
+fn insert_channel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, info: &ChannelInfo) -> String {
+    let rec = add_channel(&mut ctx.model.lock().unwrap(), info);
+    put_conv(ctx, rec)
+}
+
+/// Adds a channel you are in to the sidebar and the browser list. The row goes to the cache with
+/// [`put_conv`].
+pub(super) fn add_channel(m: &mut Model, info: &ChannelInfo) -> ConversationRecord {
     let conv = Conversation {
         id: info.id.clone(),
         name: info.name.clone(),
@@ -299,24 +308,23 @@ pub(super) fn insert_channel<S: SlackSource + 'static>(
         latest: None,
         last_read: None,
     };
-    let rec = {
-        let mut m = ctx.model.lock().unwrap();
-        let rec = conv_record(&conv, None, m.self_id.as_deref().unwrap_or_default());
-        m.joined(rec.clone());
-        let listed = m.channels.list().map(|l| l.iter().any(|c| c.id == info.id));
-        if listed == Some(false) {
-            m.channels
-                .list_mut()
-                .get_or_insert_default()
-                .push(info.clone());
-        }
-        rec
-    };
-    put_conv(ctx, rec)
+    let rec = conv_record(&conv, None, m.self_id.as_deref().unwrap_or_default());
+    let listed = m.channels.list().map(|l| l.iter().any(|c| c.id == info.id));
+    if listed == Some(false) {
+        m.channels.place(ChannelInfo {
+            is_archived: false,
+            ..info.clone()
+        });
+    }
+    m.joined(rec.clone());
+    rec
 }
 
 /// Stores `rec`; its id.
-fn put_conv<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, rec: ConversationRecord) -> String {
+pub(super) fn put_conv<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    rec: ConversationRecord,
+) -> String {
     if let Err(e) = ctx
         .store
         .lock()
@@ -389,7 +397,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
             m.leave_taken(&channel);
             // Nobody can find it from outside.
             if rec.is_private {
-                m.channels.forget(&channel);
+                m.forget_channel(&channel);
             }
             drop(m);
             ctx.publish();

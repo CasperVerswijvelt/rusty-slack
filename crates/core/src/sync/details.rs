@@ -179,6 +179,7 @@ async fn fetch_info<S: SlackSource + 'static>(
 /// visited one: a jump knows neither its name nor whether it is a DM. Asked at `since`
 /// ([`Model::member_gen`]): what changed here later stands.
 pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, since: u64) {
+    m.settle_read(channel, info.is_archived, info.is_private, since);
     let archived = m.archived_since(channel, since);
     let private = m.private_since(channel, since).unwrap_or(info.is_private);
     let f = m.details.facts.entry(channel.into()).or_default();
