@@ -84,6 +84,9 @@ pub struct ViewState {
     pub messages: Vec<Arc<MessageRow>>,
     /// Older messages exist before the first of `messages` (D32).
     pub has_older: bool,
+    /// The paging before the first of `messages`; `failed` leaves `has_older` false while
+    /// [`Command::LoadOlder`] may ask again.
+    pub older: crate::PageState,
     /// The newest sent message of the signed-in user among `messages`.
     pub last_own_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
@@ -142,6 +145,8 @@ pub struct ViewState {
     /// The open conversation shows a jumped window with newer messages on Slack:
     /// [`Command::LoadNewer`] at the end of the list.
     pub has_newer: bool,
+    /// The paging after the last of `messages`.
+    pub newer: crate::PageState,
     /// The message to scroll to and flash: (channel, ts), until [`Command::HighlightSeen`].
     pub highlight: Option<(String, String)>,
     /// The reply to flash in the open thread.

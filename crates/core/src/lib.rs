@@ -35,6 +35,7 @@ mod files;
 mod files_filter;
 mod folds;
 mod follows;
+mod gallery;
 mod gifs;
 mod grid;
 mod groups;
@@ -182,6 +183,10 @@ pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
+pub use gallery::{
+    BlockPictureIds, Gallery, GalleryButton, GalleryList, GalleryStep, PageState, Toward,
+    attachment_picture_id, picture_key,
+};
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use grid::{GridAt, GridKey, grid_first, grid_step};
 pub use groups::GroupView;

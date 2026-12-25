@@ -110,6 +110,8 @@ pub(crate) struct Files {
     /// The page [`crate::FilesCommand::LoadMore`] asks for; `None` after the last.
     pub next: Option<u32>,
     pub more_error: Option<String>,
+    /// Counts the loads that ended.
+    pub answered: u64,
     pub people: Option<FilesPeople>,
     /// Numbers jumps: a `files.info` answer for an older one is dropped.
     pub jump_seq: u64,

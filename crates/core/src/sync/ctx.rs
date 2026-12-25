@@ -151,7 +151,9 @@ impl<S> Ctx<S> {
     /// window (not backed by the cache).
     pub(super) fn begin_older(&self) -> Option<(String, String, bool)> {
         let mut m = self.model.lock().unwrap();
-        if m.older.loading || !m.has_older() {
+        // After a failed page `has_older` is false, so scrolling stops asking; a press on
+        // the viewer's Previous still may.
+        if m.older.loading || !(m.has_older() || m.older.failed) {
             return None;
         }
         let id = m.selected.clone()?;

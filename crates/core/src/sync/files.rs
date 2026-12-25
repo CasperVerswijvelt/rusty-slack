@@ -205,6 +205,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
             return;
         }
         f.busy = Busy::Idle;
+        f.answered += 1;
         let message = got.failed.as_ref().map(user_message);
         match message {
             Some(e) if !more && got.found.is_empty() => f.state = ViewStatus::Error(e),

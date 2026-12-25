@@ -431,6 +431,10 @@ pub(crate) struct Older {
     pub on_server: bool,
     /// An older page is being fetched.
     pub loading: bool,
+    /// The last older page did not arrive: only a press asks again.
+    pub failed: bool,
+    /// Counts the older pages that ended.
+    pub answered: u64,
 }
 
 impl Older {
@@ -440,6 +444,8 @@ impl Older {
             cached,
             on_server: true,
             loading: false,
+            failed: false,
+            answered: 0,
         }
     }
 }

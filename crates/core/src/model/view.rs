@@ -323,6 +323,11 @@ impl Model {
             channel_title,
             messages,
             has_older: self.has_older(),
+            older: crate::PageState {
+                loading: self.older.loading,
+                failed: self.older.failed,
+                answered: self.older.answered,
+            },
             last_own_ts,
             composer_placeholder,
             pane_label,
@@ -358,6 +363,11 @@ impl Model {
             typing,
             search,
             has_newer: self.window.newer,
+            newer: crate::PageState {
+                loading: self.window.newer && self.window.loading,
+                failed: self.window.newer_failed,
+                answered: self.window.newer_answered,
+            },
             highlight: self.window.highlight.clone(),
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,

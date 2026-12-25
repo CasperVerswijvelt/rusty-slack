@@ -10,8 +10,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, col, el, row};
 use slack_core::interact::control::Kind;
-use slack_core::{BlockRow, ContextItem, ControlRow, MessageRow, Picture, Span};
-use std::collections::HashMap;
+use slack_core::{BlockPictureIds, BlockRow, ContextItem, ControlRow, MessageRow, Picture, Span};
 
 const HEADER_FONT: f32 = z(14.4);
 const ACCESSORY: f32 = z(64.0);
@@ -98,9 +97,7 @@ pub(super) fn blocks(
     message: Option<&MessageRow>,
     t: &Theme,
 ) -> Vec<El> {
-    // A picture is named by its URL (and how many of the same came before), not its place, so
-    // its fold survives blocks coming and going around it.
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut ids = BlockPictureIds::default();
     list.iter()
         .enumerate()
         .map(|(i, b)| {
@@ -111,14 +108,7 @@ pub(super) fn blocks(
             let key = block_key(owner.pane, scope, i);
             let e = match b.picture() {
                 Some(p) => {
-                    let url = p.preview.key.0.clone();
-                    let n = seen.entry(url.clone()).or_default();
-                    let id = if *n == 0 {
-                        format!("b{url}")
-                    } else {
-                        format!("b{url}#{n}")
-                    };
-                    *n += 1;
+                    let id = ids.id(&p.preview.key.0);
                     match message {
                         Some(m) => super::picture::picture(s, m, owner, &id, &p, None, t),
                         None => {

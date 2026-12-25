@@ -53,6 +53,10 @@ pub(crate) struct Window {
     pub newer: bool,
     /// The window or a newer page is loading.
     pub loading: bool,
+    /// The last newer page did not arrive.
+    pub newer_failed: bool,
+    /// Counts the newer pages that ended.
+    pub newer_answered: u64,
     /// The history request of the day jump whose window is loading. `newer` stays as it was
     /// until the window is there, so arrivals keep joining the rows; a refetch meanwhile keeps
     /// this request (`Model::jump_loading`).
@@ -287,6 +291,8 @@ async fn window_page<S: SlackSource + 'static>(
         cached: false,
         on_server: before.has_more,
         loading: false,
+        failed: false,
+        answered: m.older.answered,
     };
     m.window.active = true;
     m.window.newer = newer;
@@ -471,8 +477,12 @@ pub(crate) fn load_newer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: S
         {
             let mut m = ctx.model.lock().unwrap();
             m.end_fetch(fetch);
-            if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
-                m.window.loading = false;
+            if m.selected.as_deref() == Some(&channel) {
+                m.window.newer_answered += 1;
+                m.window.newer_failed = r.is_err();
+                if m.history_now(&channel) == req {
+                    m.window.loading = false;
+                }
             }
         }
         match r {

@@ -226,6 +226,8 @@ pub(super) async fn load_older<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() == Some(id.as_str()) {
             m.older.loading = false;
+            m.older.answered += 1;
+            m.older.failed = r.is_err();
         }
     }
     match r {

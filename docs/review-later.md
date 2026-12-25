@@ -481,3 +481,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
 - The text sent with a recording is still only the box's draft until it is posted: text typed since replaces it at a quit · alt: keep it as with files · cost: small.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.
+
+## Previous and next in the viewer defaults
+
+- The buttons and the count stay with one picture loaded while older ones can still load · alt: hide with one item · cost: the older ones are out of reach.
+- A press while another load of the list runs counts as the first of its five pages · alt: not count it · cost: small.
+- In "Files and links", Next asks while older files or links can load, so it may stay enabled after the last picture until the list ends · alt: track the files alone · cost: a field.

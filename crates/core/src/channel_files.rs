@@ -71,6 +71,8 @@ pub struct ChannelFilesView {
     pub more: bool,
     /// More rows, or the files or links that failed, are on their way.
     pub loading_more: bool,
+    /// Counts the loads that ended, so a new value means an answer.
+    pub answered: u64,
 }
 
 /// A place in time: seconds and microseconds.
@@ -362,6 +364,8 @@ pub(crate) struct ChannelFiles {
     pub no_links: bool,
     /// Numbers the lists: an answer for older ones is dropped.
     pub seq: u64,
+    /// Counts the loads that ended.
+    pub answered: u64,
     pub busy: Busy,
     /// A live change came since page 1 was asked.
     pub stale: bool,
@@ -382,6 +386,7 @@ impl Default for ChannelFiles {
             links: Source::new(),
             no_links: false,
             seq: 0,
+            answered: 0,
             busy: Busy::Idle,
             stale: false,
             wants_more: false,
@@ -519,6 +524,7 @@ impl Model {
             rows: f.rows().into_iter().map(row).collect(),
             more: f.files.open() || f.links.open(),
             loading_more: f.busy == Busy::More || again,
+            answered: f.answered,
             status,
         }
     }

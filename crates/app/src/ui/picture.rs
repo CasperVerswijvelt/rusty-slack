@@ -166,7 +166,7 @@ pub(super) fn picture(
     t: &Theme,
 ) -> El {
     let pane = owner.pane;
-    let key = format!("pic-{}-{id}", m.ts);
+    let key = slack_core::picture_key(&m.ts, id);
     let fold = format!("{}|{id}", m.ts);
     let mut c = col().key(format!("picture-{key}")).mt(TOP).mb(BOTTOM);
     c = c.child(match p.title.as_deref().zip(p.title_text()) {

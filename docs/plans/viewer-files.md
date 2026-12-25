@@ -44,7 +44,7 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 
 ## Status
 - [x] 1
-- [ ] 2a
+- [x] 2a
 - [ ] 2b
 - [ ] 3
 - [ ] 4
@@ -54,3 +54,44 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 
 ## Rulings and defaults
 - Task 1: `prefs`, `collapsed`, `recents` and `searches` became kept tables, `VERSION` stays 22. Slack's values in `prefs` (sort, VIPs, `sidebar_behavior`) are kept too: each sync writes over them. A later bump needs no work for choices; a new table must be listed in `schema.rs` as `KEPT` or `DISPOSABLE`.
+The plan review checked the tasks against the code. Where these differ from the task text, these win. C = crates/core/src, A = crates/app/src/ui, S = crates/slack-api/src.
+
+Task 2a
+- A failed older page sets `older.on_server = false` until reopen (C/sync/history.rs:251), so add `Older.failed`: scroll loading stays off, a press on Previous may ask again. `ViewState` exposes only `has_older` and `has_newer`: expose loading and failed for the sequence too.
+- File lists (Files view, channel files, search Files tab) hold pictures only, no videos. At a paged list's end Next uses that list's own load-more. After a day jump Next at the window's end uses `LoadNewer`, with the rules of Previous. A thread is loaded whole.
+- Unreads, Threads, Activity and Later draw no pictures: nothing to do for them.
+- Order inside a message as drawn: blocks and attachments, then files. Skip pictures that do not open today (no size, unsent message).
+- The picture key builder (`pic-{ts}-{id}`, A/picture.rs about 168) moves to core.
+- Someone else deletes the shown item: a picture stays shown with its actions off, a video closes the viewer, as now. Skip `deleted_files` when stepping. Neighbours are kept by identity.
+- Reuse `ImageViewer::{open, for_clip, for_picture, for_item, from_message}`, `begin_older` (C/sync/ctx.rs about 154), `Model::find`.
+
+Task 2b
+- `ui/switcher.rs` has no crossfade: add one `cross_fade` helper there with an existing token and an exception line in docs/motion.md. Reduce motion follows docs/motion.md (fades keep, travel goes).
+- The viewer image and its thumbnail share an `El::matched` id: no `matched` while stepping, or the pictures fly; restore it for the close.
+- Close target needs the pane (A/viewer/mod.rs:112 has none); recompute `viewer_return` and `clip_return_key` per step. Opener off screen: plain fade, focus to the list or composer.
+- Stepping to a video does not autoplay and keeps focus where it is (`open_clip` moves it to Play). Stop the old one with `free_clip`; `stop_clip` closes the viewer.
+- The side buttons lie over the stage, which closes on press: they consume the press. `glyph_button` at `BUTTON` 32, contrast by `bar_hover` and `dark_ring`; count in `header`.
+- Fetch ahead: display size only, never the original (`IMAGE_BUDGET` is 64 MB). Announce through `tx.read_elements` as A/message_actions.rs.
+
+Task 3
+- `start_file` (C/media/download.rs:60) is fire and forget: split out an async run that returns saved or failed; the batch awaits them one by one. The folder notice of a single download is part of the one batch toast.
+- `Done` can be stale: check the file on disk off the main thread and `forget` it first. A file already downloading is waited for, not restarted. The toast counts newly saved files; all already saved disables the item.
+- `FileRow` gets a flag for files kept outside Slack (`FileRecord::kept_outside()`): not downloadable.
+- One "Download all" row after the last file, in the message More menu, and in `row_actions` (C/a11y.rs:213). Batch state in the model by channel and ts, so every pane shows it.
+- Failure words: "Could not save a, b and n more."
+
+Task 4
+- `PendingFile.name` is filename, title, type and toast text at once: add `title` and `alt`; the filename stays. `start` (C/sync/uploads.rs:150) overwrites the running task: abort it before a re-upload. Edit is off when `completed` is set, while `completing`, and while a new message's conversation opens. A failed re-upload is the normal Failed and Retry and keeps the description. Clearing it counts as a change.
+- `get_upload_url` gets an alt parameter in every impl and fake.
+- Extend `form_modal::Spec` (thumbnail, limit on a second field, return focus to a tile); no new dialog. The tile gets a focusable outer wrapper that carries the drop target; Remove stays its own press.
+- Description only for a mime of `image/`. Extension: compare without case, append when missing. Move by anchor plus `Side`; reuse `arrange::moved` and `stepped` (C/arrange.rs) and `ListDrag` as in A/bookmarks/mod.rs:129.
+- `alt_txt` in `slack_api::File` and `FileRecord` is additive with `#[serde(default)]`, no schema bump. A description edited later elsewhere is not picked up: accepted.
+
+Task 5
+- `slack_api::File` and `FileRecord` get the uploader (`user`), additive; self on files we just posted. Unknown: no Delete; never guessed from the author.
+- Optimistic hide: a set of pending delete ids filtered in rows, lists and sequence. Refused: the id goes. Done: `file_gone` (C/channel_files.rs:459), which must also strip the file from messages in the model and the store (now it does not redraw them; the gateway event gets this too).
+- Own delete steps the viewer to a neighbour, or closes it when alone; step before the row changes. Refused afterwards: stay, toast. Someone else's delete: as 2a.
+- A message left with nothing to show keeps its row with the muted line "This file was deleted."; Slack sends `message_deleted` when it goes.
+- Item in the message More menu (by file name when several are own), the file list menu and the viewer's menu. Confirm above the viewer as `ask_delete` (A/edit_flow.rs about 437); new modal state in `MODAL_KINDS`. "Already gone" errors as C/sync/recording.rs about 502. Reuse `delete_file`, `delete_confirm`, `ctx.write_failed`, `Item::danger()`. Demo `upload_delete` also strips demo messages and lists.
+
+Small leftover of task 1 for the fix wave: folding a section while Slack still creates it is lost when it gets its id.
