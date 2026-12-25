@@ -143,11 +143,11 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
     let line = col()
         .key(format!("draft-open-{key}"))
         .role("button")
-        .label(r.title.clone())
+        .label(r.a11y_label())
         .w_full()
         .px(SCHEDULED_ROW_PAD_X)
         .py(SCHEDULED_ROW_PAD_Y)
-        .child(lines);
+        .child(lines.a11y_hidden());
     let line = if focused {
         line.fill(t.row_hover)
     } else {
@@ -179,30 +179,40 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             t,
             Some(press),
         )
+        .label(r.action_label("Copy text of"))
     });
     let actions = action_strip(format!("draft-actions-{key}"), t)
-        .child(hover_action(
-            format!("draft-edit-{key}"),
-            "Edit",
-            &icons::PENCIL_16,
-            t,
-            edit,
-        ))
-        .child(hover_action(
-            format!("draft-send-{key}"),
-            "Send",
-            &icons::SEND_16,
-            t,
-            send,
-        ))
+        .child(
+            hover_action(
+                format!("draft-edit-{key}"),
+                "Edit",
+                &icons::PENCIL_16,
+                t,
+                edit,
+            )
+            .label(r.action_label("Edit")),
+        )
+        .child(
+            hover_action(
+                format!("draft-send-{key}"),
+                "Send",
+                &icons::SEND_16,
+                t,
+                send,
+            )
+            .label(r.action_label("Send")),
+        )
         .children(copy)
-        .child(hover_action(
-            format!("draft-delete-{key}"),
-            "Delete",
-            &icons::TRASH_16,
-            t,
-            delete,
-        ));
+        .child(
+            hover_action(
+                format!("draft-delete-{key}"),
+                "Delete",
+                &icons::TRASH_16,
+                t,
+                delete,
+            )
+            .label(r.action_label("Delete")),
+        );
     col()
         .key(format!("draft-row-{key}"))
         .w_full()

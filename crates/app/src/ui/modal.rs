@@ -92,6 +92,8 @@ pub(super) fn button_opt(
     let mut b = row()
         .key(key.to_string())
         .role("button")
+        // Named here and its text not read: a row holding the button would take it for its own.
+        .label(label.to_string())
         .h(size.h)
         .min_w(size.min_w)
         .px(size.pad_x)
@@ -101,7 +103,8 @@ pub(super) fn button_opt(
         .child(
             text(label.to_string())
                 .font(TextStyle::new(size.font, 700.0))
-                .color(color),
+                .color(color)
+                .a11y_hidden(),
         );
     if matches!(kind, Kind::Outline) {
         b = b.border(z(0.8), t.composer_border);

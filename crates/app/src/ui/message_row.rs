@@ -14,7 +14,9 @@ use super::{
     theme_offer,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
-use slack_core::{MessageLayout, MessageRow, SendState, reply_label, starts_with_paragraph};
+use slack_core::{
+    MessageLayout, MessageRow, SendState, has_links, reply_label, starts_with_paragraph,
+};
 use std::time::Duration;
 
 /// One message row of `pane`'s list.
@@ -29,6 +31,9 @@ pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
 }
 
 fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
+    // A view row is named by the press target around it, so its plain text is not read again.
+    let quiet = list.is_none();
+    let hush = |e: El| if quiet { e.a11y_hidden() } else { e };
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
     // Only the rows whose saved toggle or fold plays carry the height glide (a view row sits in no
@@ -77,8 +82,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else {
         el().w(AVATAR)
     };
+    let lead = hush(lead);
     if own_name {
-        text_col = text_col.child(profile::author_name(s, m, pane, t).key("name"));
+        text_col = text_col.child(profile::author_name(s, m, pane, quiet, t).key("name"));
     }
     // Editing replaces the name line: the box starts at the avatar's top.
     if m.show_header && !compact {
@@ -87,7 +93,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .w_full()
             .gap(TIMESTAMP_GAP)
             .center_y()
-            .child(profile::author_name(s, m, pane, t))
+            .child(profile::author_name(s, m, pane, quiet, t))
             .child(
                 text(m.time_label.clone())
                     .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
@@ -137,6 +143,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
                 })),
             )
         }
+    };
+    // A link stays reachable; so does a name in front of the text.
+    let body = if has_links(&m.spans) || inline_name {
+        body
+    } else {
+        hush(body)
     };
     text_col = text_col.child(body.w_full().key("body"));
     if list.is_some() {
@@ -211,7 +223,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let pinned_label = m
         .pinned_by
         .as_ref()
-        .map(|by| super::pins::pinned_label(m, by, list, inset, t));
+        .map(|by| hush(super::pins::pinned_label(m, by, list, inset, t)));
+    let saved_slot = hush(saved_slot);
     let message_line = row()
         .w_full()
         .items_start()
@@ -240,8 +253,6 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         c = c.paint_order(HOVERED_ORDER);
     }
     let mut line = eased(col(), glide)
-        .role("article")
-        .label(m.a11y_label())
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)
@@ -254,6 +265,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(saved_slot)
         .child(eased(message_line, glide))
         .children(toolbar);
+    if !quiet {
+        line = line.role("article").label(m.a11y_label());
+    }
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
     }

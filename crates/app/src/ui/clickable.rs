@@ -43,18 +43,26 @@ pub fn tall_clickable<M>(
     outer: El,
     inner: El,
     hover: Color,
+    radius: f32,
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let inner = inner.grow(1.0).shrink().min_w(0.0);
+    tall_button(outer, inner, hover, radius, action)
+}
+
+/// [] for a button that keeps its own width: in a centred column an `inner` that
+/// may shrink is squeezed to its padding.
+pub fn tall_button<M>(
+    outer: El,
+    inner: El,
+    hover: Color,
+    radius: f32,
     action: Option<impl IntoPressHandler<M>>,
 ) -> El {
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let pad = z(TALL_PAD);
-    let inner = inner
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .radius(z(3.0))
-        .hover(hover)
-        .hover_motion(fade, fade);
-    let outer = outer.py(pad).my(-pad).radius(z(3.0)).child(inner);
+    let inner = inner.radius(radius).hover(hover).hover_motion(fade, fade);
+    let outer = outer.py(pad).my(-pad).radius(radius).child(inner);
     clickable(outer, Color::TRANSPARENT, action)
 }
 

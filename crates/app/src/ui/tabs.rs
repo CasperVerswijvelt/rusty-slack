@@ -7,7 +7,7 @@ use std::time::Duration;
 /// The tab `name`, `h` tall, drawn as `label`; `on` is the open one, a press runs `act`.
 pub(super) fn tab<M>(
     key: String,
-    name: &'static str,
+    name: impl Into<String>,
     on: bool,
     h: f32,
     label: El,
@@ -20,7 +20,7 @@ pub(super) fn tab<M>(
 /// [`tab`] that may be off: `None` disables it.
 pub(super) fn tab_opt<M>(
     key: String,
-    name: &'static str,
+    name: impl Into<String>,
     on: bool,
     h: f32,
     label: El,

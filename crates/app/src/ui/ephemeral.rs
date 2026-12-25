@@ -61,6 +61,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                 .color(t.link),
         ),
         t.hover_pane,
+        z(3.0),
         Some(move |s: &mut State, tx: &mut Tx| {
             s.dismiss_ephemeral(id);
             tx.instant();
@@ -74,7 +75,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         let name = row()
             .gap(TIMESTAMP_GAP)
             .center_y()
-            .child(profile::author_name(s, m, pane, t));
+            .child(profile::author_name(s, m, pane, false, t));
         if compact {
             name
         } else {

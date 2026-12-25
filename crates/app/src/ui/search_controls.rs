@@ -260,7 +260,7 @@ fn sort_button(sort: SearchSort, t: &Theme) -> El {
     clickable(
         pill(SORT_KEY, shown.clone())
             .px(SEARCH_CHIP_PAD_X)
-            .child(words(shown, 600.0, t.text_secondary))
+            .child(words(shown, 600.0, t.text_secondary).a11y_hidden())
             .child(icon(&icons::CHEVRON_DOWN_14, SEARCH_CHIP_ICON).color(t.text_secondary)),
         t.hover_pane,
         Some(|s: &mut State| s.open_sort_menu()),

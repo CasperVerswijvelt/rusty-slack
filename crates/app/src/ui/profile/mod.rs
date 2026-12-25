@@ -122,25 +122,45 @@ pub(super) fn with_status(
     key: String,
     t: &Theme,
 ) -> El {
+    status_after(name, c.map(|c| name_chip(s, c, key, t)))
+}
+
+fn status_after(name: El, chip: Option<El>) -> El {
     fit::fit(row().gap(NAME_STATUS_GAP).center_y())
         .child(name)
-        .children(c.map(|c| name_chip(s, c, key, t)))
+        .children(chip)
 }
 
 /// A message row's author name (a press opens the profile) and the author's status emoji.
-pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
+/// `quiet` (a view row, whose name says the author): the name stays a button, its texts are not
+/// read.
+pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, quiet: bool, t: &Theme) -> El {
     let name = fit::name(
         m.author.clone(),
         TextStyle::new(BODY_FONT, 900.0).lh(NAME_LINE_H),
         t.text_strong,
     );
+    let name = if quiet { name.a11y_hidden() } else { name };
     let name = match m.author_id.clone() {
-        Some(id) => fit::fit(opener(name, s, id, author_key("author", pane, &m.ts))),
+        Some(id) => {
+            let open = opener(name, s, id, author_key("author", pane, &m.ts));
+            fit::fit(if quiet {
+                open.label(m.author.clone())
+            } else {
+                open
+            })
+        }
         None => name,
     };
     let key = author_key("author-status", pane, &m.ts);
-    with_status(s, name, m.author_status.as_ref(), key, t)
-        .children(m.app.then(|| avatar::app_badge(t)))
+    let chip = m.author_status.as_ref().map(|c| {
+        let chip = name_chip(s, c, key, t);
+        if quiet { chip.a11y_hidden() } else { chip }
+    });
+    status_after(name, chip).children(m.app.then(|| {
+        let badge = avatar::app_badge(t);
+        if quiet { badge.a11y_hidden() } else { badge }
+    }))
 }
 
 /// A person's picture.

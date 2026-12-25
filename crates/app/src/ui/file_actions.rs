@@ -128,10 +128,7 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         }))
     });
     Actions {
-        label: joined(
-            &[&f.name, &f.kind_label, &f.sharer, &f.date_label, says],
-            ", ",
-        ),
+        label: f.a11y_label(channel.is_none(), says),
         press,
         open: open_saved(false).or(here),
         download_look: Some(download_look),
@@ -261,6 +258,7 @@ pub(in crate::ui) fn row_with_actions(
         .border(TOOLBAR_RING, t.popup_ring)
         // A press on a disabled button must not press the row under it.
         .on_press(|_: &mut State| {})
+        .role("group")
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
         .children(download)

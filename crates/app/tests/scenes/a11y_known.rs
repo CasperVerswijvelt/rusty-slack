@@ -25,36 +25,7 @@ pub(super) const KNOWN: &[&[Known]] = &[
 const Q1: &[Known] = &[];
 
 #[rustfmt::skip]
-const Q2: &[Known] = &[
-    known(UnnamedControl, "draft-actions-*", "drafts-hover"),
-    known(UnnamedControl, "file-row-*-actions", "files-filtered"),
-    known(UnnamedControl, "later-actions-*", "side-later"),
-    known(UnnamedControl, "link-row-*-actions", "tab-files"),
-    known(UnnamedControl, "scheduled-actions-*", "scheduled-edit"),
-    known(UnnamedControl, "unread-row-*", "compact-unreads"),
-    known(FocusRoleMismatch, "later-tab-progress", "side-later"),
-    known(SmallTarget, "search-retry", "search-error"),
-    known(SmallTarget, "tab-links-retry", "tab-files-failed"),
-    known(LabelInNameMismatch, "browse-*", "browser"),
-    known(LabelInNameMismatch, "dm-row-*", "side-dms-picked"),
-    known(LabelInNameMismatch, "draft-open-*", "drafts-hover"),
-    known(LabelInNameMismatch, "file-row-*", "files-filtered"),
-    known(LabelInNameMismatch, "link-row-*", "tab-files"),
-    known(LabelInNameMismatch, "later-item-*", "side-later"),
-    known(LabelInNameMismatch, "people-row-*", "people"),
-    known(LabelInNameMismatch, "new-person-*", "new-message-chips"),
-    known(LabelInNameMismatch, "files-chip-*", "files-filtered"),
-    known(LabelInNameMismatch, "search-chip-*", "search-controls-filters-set"),
-    known(LabelInNameMismatch, "search-opt-*", "search-controls-from-picker"),
-    known(LabelInNameMismatch, "search-tab-*", "search-controls-filters-set"),
-    known(LabelInNameMismatch, "sm-conv-*", "search-hints-people"),
-    known(LabelInNameMismatch, "sm-hint-*", "search-hints"),
-    known(LabelInNameMismatch, "sm-show", "search-hints"),
-    known(FocusRoleMismatch, "activity-tab-*", "view-activity"),
-    known(LabelInNameMismatch, "activity-item-*", "view-activity"),
-    known(LabelInNameMismatch, "files-opt-*", "files-picker"),
-    known(LabelInNameMismatch, "pin-row-*", "t10-pins"),
-];
+const Q2: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q3: &[Known] = &[

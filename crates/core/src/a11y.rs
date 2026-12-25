@@ -1,5 +1,7 @@
 //! What a screen reader says for a row: the sentence is built here, the app only passes it on.
 
+pub(crate) mod rows;
+
 use crate::mrkdwn::Span;
 use crate::shortcuts::MessageAction;
 use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState, reply_label};
@@ -132,7 +134,7 @@ pub fn spans_text(spans: &[Span]) -> String {
 }
 
 /// [`spans_text`] without its "…", and whether there was more.
-fn read_text(spans: &[Span]) -> (String, bool) {
+fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
     let mut raw = String::new();
     let mut more = false;
     for span in spans {

@@ -20,7 +20,7 @@ use super::{
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{
     BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, TabState,
-    initial,
+    has_links, initial,
 };
 use std::borrow::Cow;
 
@@ -187,10 +187,10 @@ fn tab_bar(v: &SearchView, t: &Theme) -> El {
         }
         bar = bar.child(tabs::tab(
             format!("search-tab-{}", name(tab)),
-            name(tab),
+            v.state(tab).a11y_label(name(tab)),
             on,
             SEARCH_TABS_H,
-            label,
+            label.a11y_hidden(),
             move |s: &mut State| s.search_tab(tab),
             t,
         ));
@@ -429,6 +429,16 @@ fn footer(v: &TabState, t: &Theme) -> El {
 /// One message result (keyed `<channel>-<ts>` by its list): where it was said, then who said it
 /// and what, hits in bold on the tint.
 pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
+    result_row(s, r, None, t)
+}
+
+/// [`message_result`] as a button named `name`, which says what it shows: its plain text is not
+/// read again.
+pub(super) fn named_result(s: &State, r: &SearchRow, name: String, t: &Theme) -> El {
+    result_row(s, r, Some(name), t)
+}
+
+fn result_row(s: &State, r: &SearchRow, name: Option<String>, t: &Theme) -> El {
     let spans = r
         .spans
         .iter()
@@ -474,23 +484,33 @@ pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
                 t,
             )),
     );
+    let quiet = name.is_some();
+    let hush = |e: El| if quiet { e.a11y_hidden() } else { e };
+    let spoken = r.spans.iter().map(|sp| &sp.span);
+    let links = has_links(spoken);
+    let body = if links { body } else { hush(body) };
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
+    let line = col()
+        .w_full()
+        .px(GUTTER)
+        .pt(SEARCH_ROW_PAD_TOP)
+        .pb(SEARCH_ROW_PAD_BOTTOM)
+        .gap(SEARCH_ROW_GAP)
+        .child(hush(place))
+        .child(
+            row()
+                .w_full()
+                .items_start()
+                .gap(AVATAR_GAP)
+                .child(hush(lead))
+                .child(col().grow(1.0).shrink().child(hush(who)).child(body)),
+        );
+    let line = match name {
+        Some(name) => line.role(super::views::row_role(links)).label(name),
+        None => line,
+    };
     clickable(
-        col()
-            .w_full()
-            .px(GUTTER)
-            .pt(SEARCH_ROW_PAD_TOP)
-            .pb(SEARCH_ROW_PAD_BOTTOM)
-            .gap(SEARCH_ROW_GAP)
-            .child(place)
-            .child(
-                row()
-                    .w_full()
-                    .items_start()
-                    .gap(AVATAR_GAP)
-                    .child(lead)
-                    .child(col().grow(1.0).shrink().child(who).child(body)),
-            ),
+        line,
         t.row_hover,
         Some(move |s: &mut State| {
             s.jump_to_message(channel.clone(), ts.clone(), thread_ts.clone())

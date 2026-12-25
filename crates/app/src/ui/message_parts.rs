@@ -201,6 +201,7 @@ pub(super) fn failed_line(local_id: u64, t: &Theme) -> El {
             row().key(key).role("button"),
             row().px(z(4.0)).child(text(label).font(font).color(t.link)),
             t.hover_pane,
+            z(3.0),
             Some(move |s: &mut State| s.command(cmd.clone())),
         )
     };

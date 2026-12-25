@@ -330,7 +330,7 @@ fn soft_text(words: &str, color: Color) -> El {
 /// The frame both kinds of row share; the highlight follows a moving pointer and the keys.
 fn frame(
     id: &str,
-    label: &str,
+    label: String,
     tile: El,
     lines: El,
     (on, field_focused): (bool, bool),
@@ -341,14 +341,14 @@ fn frame(
     let mut line = row()
         .key(row_key(id))
         .role("button")
-        .label(label.to_string())
+        .label(label)
         .w_full()
         .h(ROW_H)
         .px(GUTTER)
         .gap(z(12.0))
         .center_y()
-        .child(tile)
-        .child(lines)
+        .child(tile.a11y_hidden())
+        .child(lines.a11y_hidden())
         .on_pointer_move(move |s: &mut State, _| s.people.at = Some(hovered.clone()));
     line = pick_list::active_option(line, on, field_focused);
     if on {
@@ -413,7 +413,7 @@ fn person_row(s: &State, h: &PersonHit, on: (bool, bool), t: &Theme) -> El {
     let title = (!h.title.is_empty()).then(|| soft_text(&h.title, t.text_tertiary));
     frame(
         &p.user,
-        &p.name,
+        h.a11y_label(),
         tile,
         lines(first, title),
         on,
@@ -434,7 +434,7 @@ fn group_row(g: &GroupRow, on: (bool, bool), t: &Theme) -> El {
         .child(soft_text(&g.handle, t.text_secondary));
     frame(
         &g.id,
-        &g.name,
+        g.a11y_label(),
         tile,
         lines(first, Some(soft_text(&g.about, t.text_tertiary))),
         on,

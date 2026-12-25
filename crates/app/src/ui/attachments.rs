@@ -129,6 +129,7 @@ fn link(
                 .shrink(),
         ),
         t.hover_pane,
+        z(3.0),
         Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&url, tx)),
     )
 }
@@ -314,6 +315,7 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) ->
                         .color(t.link),
                 ),
                 t.hover_pane,
+                z(3.0),
                 Some(move |s: &mut State| {
                     s.command(Command::JumpToMessage {
                         channel: channel.clone(),

@@ -117,6 +117,7 @@ mod window;
 mod words;
 mod workspaces;
 
+pub use a11y::rows::has_links;
 pub use a11y::{
     ListCount, ListNoun, SEND_FAILED, feed_label, option_label, rail_tile_label, row_actions,
     spans_text, spoken_emoji,

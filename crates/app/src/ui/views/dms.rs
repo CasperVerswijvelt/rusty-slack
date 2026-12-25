@@ -107,7 +107,7 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
     side::line(
         Line {
             key: format!("dm-row-{}", r.id),
-            label: r.name.clone(),
+            label: r.a11y_label(),
             face,
             lead: None,
             title: name,

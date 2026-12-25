@@ -662,16 +662,16 @@ fn row_el(
         row()
             .key(format!("sm-{}", r.key))
             .role("option")
-            .label(r.label.clone())
+            .label(r.a11y_label())
             .w_full()
             .h(ROW_H)
             .px(ROW_PAD_X)
             .gap(CELL_GAP)
             .center_y()
             .child(tint)
-            .child(lead_el(s, t, &r.key, &r.lead))
-            .child(content)
-            .child(chip),
+            .child(lead_el(s, t, &r.key, &r.lead).a11y_hidden())
+            .child(content.a11y_hidden())
+            .child(chip.a11y_hidden()),
         glides,
     )
     // Only a moving pointer chooses a row: a still one under changing results does not.

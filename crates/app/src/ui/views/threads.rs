@@ -6,7 +6,7 @@ use super::{State, conversation_name, error_line, footer_line, message_line, not
 use crate::ui::{clickable::clickable, compact_row, icons, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{
-    Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key,
+    Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key, has_links,
 };
 use std::borrow::Cow;
 
@@ -119,9 +119,16 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
     }
     let (channel, ts) = (item.channel.clone(), item.thread_ts.clone());
     let card = col()
+        .role(super::row_role(
+            s.settings.layout == MessageLayout::Compact
+                || std::iter::once(&item.root)
+                    .chain(&item.replies)
+                    .any(|m| has_links(&m.spans)),
+        ))
+        .label(item.a11y_label(recording))
         .w_full()
         .pb(CARD_BOTTOM_PAD)
-        .child(title)
+        .child(title.a11y_hidden())
         .child(messages::view_message(s, &item.root, t))
         .children(item.replies.iter().map(|m| messages::view_message(s, m, t)));
     col()

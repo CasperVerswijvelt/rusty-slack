@@ -5,7 +5,7 @@ use super::{
     State, error_line, files_bar::clear_filters, footer_line, loading, message_line, not_ready,
 };
 use crate::ui::{
-    clickable::clickable,
+    clickable::{clickable, tall_button},
     empty,
     file_actions::{Listed, item_key, joined, row_with_actions},
     files::{REVEAL_LABEL, card_button},
@@ -110,13 +110,9 @@ pub(in crate::ui) fn more_error(
     again: Option<Command>,
     t: &Theme,
 ) -> El {
-    let retry = row()
-        .key(retry_key)
-        .role("button")
-        .label("Retry")
+    let outline = row()
         .px(SEARCH_RETRY_PAD_X)
         .py(SEARCH_RETRY_PAD_Y)
-        .radius(SEARCH_RETRY_RADIUS)
         .border(SEARCH_RETRY_BORDER, t.border_strong)
         .child(
             text("Retry")
@@ -125,7 +121,13 @@ pub(in crate::ui) fn more_error(
         );
     let load = again.map(|again| move |s: &mut State| s.command(again.clone()));
     let enabled = load.is_some();
-    let retry = clickable(retry, t.hover_pane, load);
+    let retry = tall_button(
+        row().key(retry_key).role("button").label("Retry"),
+        outline,
+        t.hover_pane,
+        SEARCH_RETRY_RADIUS,
+        load,
+    );
     let retry = match enabled {
         true => retry.press_on_return(),
         false => retry,
@@ -184,7 +186,7 @@ pub(in crate::ui) fn file_row(s: &State, f: &FileItem, channel: Option<&str>, t:
     };
     let key = row_key(f);
     let status = under_buttons(s, &key, status_text(f, status, t));
-    let content = file_look(f, channel.is_none(), t).child(status);
+    let content = file_look(f, channel.is_none(), t).child(status.a11y_hidden());
     let listed = Listed::File { file: f, channel };
     row_with_actions(s, listed, &key, FILE_ROW_H, content, t)
 }
@@ -231,7 +233,9 @@ pub(in crate::ui) fn row_look(
         .fill(fill)
         .center()
         .child(icon(glyph, FILE_GLYPH).color(ink));
+    // The row's name says both lines.
     let lines = col()
+        .a11y_hidden()
         .w(0.0)
         .grow(1.0)
         .min_w(0.0)
@@ -289,6 +293,8 @@ pub(in crate::ui) fn file_row_with(
             })
         };
         return base
+            .role("group")
+            .label(f.a11y_label(true, "Downloaded"))
             .child(card_button(
                 format!("open-{}", f.id),
                 "Open",
@@ -304,8 +310,8 @@ pub(in crate::ui) fn file_row_with(
     }
     clickable(
         base.role("button")
-            .label(f.name.clone())
-            .child(status_text(f, status, t)),
+            .label(f.a11y_label(true, &status))
+            .child(status_text(f, status, t).a11y_hidden()),
         t.row_hover,
         enabled.then_some(move |s: &mut State| {
             s.command(Command::Files(FilesCommand::DownloadViewFile {
