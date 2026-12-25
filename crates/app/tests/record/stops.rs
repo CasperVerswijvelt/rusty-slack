@@ -583,6 +583,7 @@ fn every_layer_over_the_window_is_judged() {
         "shortcuts::view",
         "prefs::modal",
         "prefs::picker_view",
+        "emoji_add::view",
         "app_dialog::view",
         "toast::over_dialog",
     ];
