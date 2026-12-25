@@ -1,6 +1,6 @@
 # Review later
 
-Defaults taken while you were away, for you to judge: the choice, `alt:` the alternative, `cost:` of changing it when that is not small. What you judged is in [decisions.md](decisions.md) and is not repeated here. Checks still to run on a real account are in issues #69, #106, #128, #133 and [live-testing.md](live-testing.md).
+Defaults taken while you were away, for you to judge: the choice, `alt:` the alternative, `cost:` of changing it when that is not small. What you judged is in [decisions.md](decisions.md) and is not repeated here. Checks still to run on a real account are in issues #69, #106, #128, #133 and [live-testing.md](live-testing.md#still-to-try-on-a-real-account).
 
 ## Judge first
 
@@ -247,7 +247,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Text files up to 1 MB show (HTML as source), 5 lines then 100, no syntax colours · alt: higher limit, colours · cost: a large crate.
 - PDFs: macOS only, 50 MB, sandboxed child process or nothing · alt: all platforms · cost: a PDF library to ship.
 - Snippets: text kept in memory per box, Tab types a tab, never resent by itself, none in New message · alt: keep over restart.
-- Scrolling past pictures still rebuilds the view on each new row in the thread pane and in lists under 700 pt.
 - In a very narrow file card the icon tile hides so name and info fit · alt: cut the name.
 
 ## Forward, links, pins and bookmarks

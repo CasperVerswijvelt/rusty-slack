@@ -8,6 +8,39 @@ itself: callers cannot turn redaction off or write outside the self-DM. It super
 Casper's terms: "Read + self-DM". The one exception is a button press, which only Casper can
 confirm (see "The press").
 
+## Still to try on a real account
+
+By hand in the app (`scripts/run`), writing only in a test channel or the self-DM.
+
+- VoiceOver pass over the rail, sidebar, messages, composer, a dialog and a toast.
+- F6 and Shift+F6 order, and Tab order inside each section; the avatar menu by keyboard.
+- Increase Contrast on and off.
+- Menu separators (0.5 pt) on a non-Retina display.
+- Install from the DMG, open it past Gatekeeper (docs/release.md) and sign in from the installed app.
+- Dock and Finder icon; notifications from the bundled app, and clicking one opens its conversation.
+- Update notice once a newer GitHub release is published.
+- Windows and Linux: build, sign in, store round-trip (docs/platforms.md).
+- Two real workspaces: switch with Cmd+1..9 and Ctrl+Tab, sign out, notifications from both.
+- Scroll a long channel, the sidebar and a picture-heavy channel at 120 Hz.
+- Sending, inline edit and delete; threads with "Also send to channel"; reactions and emoji picker.
+- Older messages on scroll up without a jump; live updates, and catch-up after Wi-Fi was off; no doubled or false "Not sent" rows.
+- Unread divider, Esc, Mark unread, Shift+Esc with Undo, checked on the phone.
+- Upload by Cmd+O, drag and paste, also inside a thread; a thread file also sent to the channel.
+- Downloads to ~/Downloads (a second gets " (1)"); custom emoji and GIF animation, paused when hidden.
+- Drafts survive quit and relaunch.
+- Link unfurls and hiding one; copy link gives a working permalink.
+- Pins, bookmarks bar (also its More), forward, quick reactions.
+- Rich text and @, # and : popovers, compared in Slack's own client.
+- Slash commands, including /remind and a workspace command.
+- Channel details: edits and members; browse, join, leave, create a private channel.
+- Bell levels, pause, schedule and keywords, checked on the phone.
+- Profile popover and your own status; presence dots, typing, a muted channel.
+- Sections and sorting, compared with the phone and web client.
+- Unreads, Threads, Activity, Later (with reminders) and Files views.
+- New DM and group DM; Option+Up/Down, Cmd+[ and Cmd+], Cmd+J.
+- Search with modifiers, and jump to a result far back.
+- Scheduling, scheduled list and editing an older scheduled message (waits for #69).
+
 ## What it may do
 
 - `call <method> [params]`: read methods on the allowlist only (`slack-live methods` prints it).
