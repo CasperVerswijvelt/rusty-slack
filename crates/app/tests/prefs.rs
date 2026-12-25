@@ -359,7 +359,7 @@ fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
 fn open_vips() -> rune::Runtime<State> {
     let mut rt = demo_runtime_keys();
     wait_synced(&mut rt);
-    press(&mut rt, Key::Command(','), Mods::CMD);
+    press(&mut rt, Key::Command(','), support::host_primary());
     rt.click("prefs-nav-vip");
     settle(&mut rt);
     rt

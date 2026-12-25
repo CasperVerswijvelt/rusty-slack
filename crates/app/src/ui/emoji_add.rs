@@ -159,17 +159,20 @@ impl State {
             ..FileDialogOptions::default()
         }
         .filter("Images", &["png", "jpg", "jpeg", "gif"]);
-        tx.open_file(options, |s: &mut State, result, tx: &mut Tx| {
-            if let Ok(Some(path)) = result
-                && !s.emoji_add_busy()
-                && let Some(ui) = &mut s.emoji_add
-            {
-                ui.sent = false;
-                let file = PickedFile(path);
-                s.command(Command::EmojiAdd(EmojiAddCommand::Choose(file)));
-                // The name is what comes next.
-                tx.focus(NAME_KEY, true);
+        tx.open_file(options, |s: &mut State, result, tx: &mut Tx| match result {
+            Ok(Some(path)) => {
+                if !s.emoji_add_busy()
+                    && let Some(ui) = &mut s.emoji_add
+                {
+                    ui.sent = false;
+                    let file = PickedFile(path);
+                    s.command(Command::EmojiAdd(EmojiAddCommand::Choose(file)));
+                    // The name is what comes next.
+                    tx.focus(NAME_KEY, true);
+                }
             }
+            Ok(None) => {}
+            Err(_) => s.file_dialog_failed(),
         });
     }
 

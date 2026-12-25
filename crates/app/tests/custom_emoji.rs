@@ -475,7 +475,7 @@ fn a_taken_name_and_a_picture_too_large_keep_save_off() {
 
     choose_file(&mut rt, picture());
     click(&mut rt, "emoji-add-name");
-    support::press(&mut rt, Key::Command('a'), Mods::CMD);
+    support::press(&mut rt, Key::Command('a'), support::host_primary());
     support::type_text(&mut rt, "demo-dance");
     support::settle(&mut rt);
     assert!(support::has_text(&rt, "That name is already taken."));
@@ -618,7 +618,7 @@ fn escape_goes_back_to_the_status_dialog() {
     let mut rt = demo();
     let shift_cmd = Mods {
         shift: true,
-        ..Mods::CMD
+        ..support::host_primary()
     };
     support::press(&mut rt, Key::Command('y'), shift_cmd);
     support::settle(&mut rt);

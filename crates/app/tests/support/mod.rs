@@ -64,6 +64,16 @@ pub fn settle(rt: &mut Runtime<State>) {
     }
 }
 
+/// The modifiers the host reports for its primary key: Cmd is `cmd` and `logo` on macOS, Ctrl is
+/// `cmd` and `ctrl` elsewhere.
+pub fn host_primary() -> Mods {
+    Mods {
+        logo: cfg!(target_os = "macos"),
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    }
+}
+
 /// A key press and one frame.
 pub fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });

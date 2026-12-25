@@ -1,9 +1,10 @@
 //! The VIP scenes: Preferences, the profile toggle, the row menu, "VIP unreads" and Activity.
 
 use super::profile::{full_profile, profile};
-use super::shell::{cmd, right_click, sections_ready, view_activity, wait};
+use super::shell::{right_click, sections_ready, view_activity, wait};
 use super::type_text;
-use rune::Runtime;
+use crate::support::{host_primary, press};
+use rune::{Key, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, VipCommand};
 
@@ -20,7 +21,7 @@ fn small(rt: &mut Runtime<State>) {
 
 pub fn prefs(rt: &mut Runtime<State>) {
     sections_ready(rt);
-    cmd(rt, ',');
+    press(rt, Key::Command(','), host_primary());
     rt.click("prefs-nav-vip");
     frames(rt);
 }

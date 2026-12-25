@@ -185,7 +185,7 @@ fn a_workspace_switch_releases_the_sidebar() {
     rt.state.record_commands();
     support::wait_synced(&mut rt);
     hover(&mut rt, DM);
-    press(&mut rt, Key::Command('2'), Mods::CMD);
+    press(&mut rt, Key::Command('2'), support::host_primary());
     settle(&mut rt);
     // The old one is released, then the new one is told of the pointer.
     assert_eq!(rt.state.sent_held(), [true, false, true]);
