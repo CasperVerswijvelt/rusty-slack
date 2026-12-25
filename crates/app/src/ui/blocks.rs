@@ -216,7 +216,7 @@ fn card_image(s: &State, p: &Picture, key: String, fold: &str, owner: Owner, t: 
         None => super::picture::untitled(s, pane, fold, &key, p.alt.as_deref(), t),
     };
     let image =
-        (!s.is_folded(fold, pane)).then(|| preview(s, format!("{key}-image"), &p.preview, pane, t));
+        (!s.is_folded(fold, pane)).then(|| preview(s, format!("{key}-image"), &p.preview, t));
     col().key(key).gap(z(3.2)).child(line).children(image)
 }
 

@@ -27,13 +27,13 @@ use std::borrow::Cow;
 /// Key of the Messages list's scroll viewport.
 pub(super) const LIST_KEY: &str = "search-list";
 
-/// Where the results list is in its paging: one request per page and tab.
+/// Where the results list is in its paging: one request per answer and tab.
 #[derive(Default)]
 pub(super) struct Paging {
     /// The shown list reaches its end, as the list last reported it.
     pub(super) at_end: bool,
-    /// The page last asked for, per tab.
-    asked: [Option<u32>; 4],
+    /// [`TabState::answered`] as of the last ask, per tab.
+    asked: [Option<u64>; 4],
 }
 
 impl Paging {
@@ -70,7 +70,7 @@ impl State {
     pub(super) fn search_next(&mut self) {
         if let Some(v) = &self.view.search {
             let (query, tab, page) = (v.query.clone(), v.tab, v.current().page + 1);
-            self.search.paging.asked[index(tab)] = Some(page);
+            self.search.paging.asked[index(tab)] = Some(v.current().answered);
             // A first page is a retry, which must not be remembered.
             self.command(match page {
                 1 => Command::SearchTab { tab },

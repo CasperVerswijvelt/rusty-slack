@@ -52,7 +52,7 @@ Source: `https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts` and
 
 Search menu (Cmd K): Enter opens the selected conversation, but once the text holds a filter (`from:`, `in:`, `has:`, `before:`, `after:` with a value) Enter searches the text instead.
 
-Phase 5 choices where Slack documents nothing (details in `docs/review-later.md`): section collapse is local to the app and not synced; Option+Up/Down walk the visible sidebar rows, top items first, collapsed rows skipped, and Option+Shift+Up/Down only unread ones, without wrapping (D16); history keeps 50 entries per workspace (D15).
+Phase 5 choices where Slack documents nothing (details in `docs/review-later.md`, "Sidebar and navigation"): section collapse is local to the app and not synced; Option+Up/Down walk the visible sidebar rows, top items first, collapsed rows skipped, and Option+Shift+Up/Down only unread ones, without wrapping (D16); history keeps 50 entries per workspace (D15).
 
 ### Read and unread
 
@@ -121,7 +121,7 @@ Documented:
 - Replying to a message in Activity marks it read. `https://slack.com/help/articles/19693583638803-Get-your-work-done-from-the-Activity-view`
 - The read cursor is written with `conversations.mark`. `https://docs.slack.dev/reference/methods/conversations.mark`
 
-Chosen in phase 5, not documented by Slack (defaults in `docs/review-later.md`, "Phase 5 defaults"):
+Chosen in phase 5, not documented by Slack (defaults in `docs/review-later.md`, "Sync, data and performance" and "Messages"):
 
 - Mark unread writes the cursor to the chosen message's ts minus 1 µs, so that message and all after it are unread (the help page's "above the focused one" wording is not what the cursor can express).
 - Mark all read runs one `conversations.mark` per conversation, spaced out; a single mark goes ahead of them. It marks what was unread at the press: a queued mark sends the newest message position of that moment, so messages that come later stay unread. A newer cursor from Slack (another device read further) raises a queued mark and is never moved back; server values never cancel it. Undo restores the old cursors, except where another device read further.

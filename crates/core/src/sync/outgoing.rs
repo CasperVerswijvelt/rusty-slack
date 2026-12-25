@@ -12,14 +12,12 @@ use std::sync::Arc;
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {
-        Command::Send { channel, .. } if !ctx.has_conversation(&channel) => {}
         Command::Send {
             channel,
             thread_ts,
             text,
             broadcast,
         } => send_composer(ctx, channel, thread_ts, Outgoing::Text(text), broadcast),
-        Command::SendDoc { conversation, .. } if !ctx.has_conversation(&conversation) => {}
         Command::SendDoc {
             conversation,
             thread,
@@ -27,6 +25,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             broadcast,
         } => send_composer(ctx, conversation, thread, Outgoing::Doc(doc), broadcast),
         Command::RetrySend { local_id } => {
+            let channel = {
+                let mut m = ctx.model.lock().unwrap();
+                m.local_mut(local_id).map(|l| l.rec.channel.clone())
+            };
+            if channel.is_some_and(|c| ctx.refused_send(&c)) {
+                return;
+            }
             let retry = ctx
                 .model
                 .lock()
@@ -58,8 +63,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
     }
 }
 
-/// [`Command::Send`] or [`Command::SendDoc`] of a conversation this sidebar has: with the
-/// composer's pending files or GIFs, or alone.
+/// [`Command::Send`] or [`Command::SendDoc`]: with the composer's pending files or GIFs, or
+/// alone.
 fn send_composer<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
@@ -67,6 +72,16 @@ fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
+    // Files and GIFs stay attached; the text goes back, as the app has cleared the box.
+    let unknown = !ctx.has_conversation(&channel);
+    if unknown {
+        ctx.toast(super::recording::NO_CONVERSATION, None);
+    }
+    if unknown || ctx.refused_send(&channel) {
+        let key = composer_key(&channel, thread_ts.as_deref());
+        ctx.model.lock().unwrap().uploads.restore(&key, out);
+        return ctx.publish();
+    }
     if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
         && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
     {
