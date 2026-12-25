@@ -17,10 +17,12 @@ Cargo workspace under `crates/`:
 | `crates/app` | `rusty-slack` | Rune UI only: draws `slack-core` view data, sends commands |
 
 Rules:
-- Only `crates/app` depends on Rune. A test (`crates/app/tests/ui_boundary.rs`) enforces it.
+- Only `crates/app` depends on Rune. A test (`crates/app/tests/rules/ui_boundary.rs`) enforces it.
 - No logic in `app`: anything that decides data (filtering, sorting, unread math, formatting) lives in `slack-core` with tests.
-- Motion follows `docs/motion.md`: tokens only in `crates/app/src/ui/motion.rs`, swaps through `ui/switcher.rs`. A test (`crates/app/tests/motion_rules.rs`) enforces it.
+- Motion follows `docs/motion.md`: tokens only in `crates/app/src/ui/motion.rs`, swaps through `ui/switcher.rs`. A test (`crates/app/tests/rules/motion_rules.rs`) enforces it.
 - A control without a working action renders disabled through the clickable wrapper (`None` action); never a clickable-looking control that does nothing.
+- App tests run with `cargo nextest run`, never `cargo test`: they set process-wide state, so each needs its own process.
+- A new app test file goes in `crates/app/tests/<area>/` with a `mod` line in its `main.rs`, never at the top level (each top level file is a program of about 170 MB; a test enforces it).
 - Secrets (xoxc token, `d` cookie) live only in the Keychain and memory. Never logged, never written to SQLite or files.
 - Tests never touch the network. HTTP is tested against a local mock server with recorded fixtures.
 - Toolchain is pinned in `rust-toolchain.toml` (Rune needs 1.99.1). Rune is a git dependency pinned to a rev; bump it deliberately in its own commit.

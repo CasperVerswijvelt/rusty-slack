@@ -1,0 +1,22 @@
+//! Pictures, clips, files, the large view and rich message content.
+
+mod animations;
+mod channel_files;
+#[path = "../clip_rig/mod.rs"]
+mod clip_rig;
+mod clips;
+mod clips_large;
+mod clips_position;
+mod content;
+mod file_actions;
+mod files_large;
+mod files_view;
+mod fold_motion;
+mod media;
+mod show_media;
+#[path = "../support/mod.rs"]
+mod support;
+mod text_cards;
+mod viewer;
+mod viewer_pdf;
+mod viewer_text;

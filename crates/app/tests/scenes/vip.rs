@@ -3,7 +3,7 @@
 use super::profile::{full_profile, profile};
 use super::shell::{right_click, sections_ready, view_activity, wait};
 use super::type_text;
-use crate::support::{host_primary, press};
+use crate::support::{press, primary};
 use rune::{Key, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, VipCommand};
@@ -21,7 +21,7 @@ fn small(rt: &mut Runtime<State>) {
 
 pub fn prefs(rt: &mut Runtime<State>) {
     sections_ready(rt);
-    press(rt, Key::Command(','), host_primary());
+    press(rt, Key::Command(','), primary());
     rt.click("prefs-nav-vip");
     frames(rt);
 }

@@ -1,5 +1,5 @@
-//! Scene snaps for critique (D24). `RUSTY_SLACK_SCENES=<dir> cargo test -p rusty-slack --test
-//! scenes -- --ignored` writes `<name>-light.png` and `<name>-dark.png` of the message pane for
+//! Scene snaps for critique (D24). `RUSTY_SLACK_SCENES=<dir> cargo nextest run -p rusty-slack
+//! --test scenes --run-ignored only` writes `<name>-light.png` and `<name>-dark.png` of the message pane for
 //! each scene below. To add a scene: write a function that sets the state up and add it to
 //! `SCENES`.
 

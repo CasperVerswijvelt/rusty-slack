@@ -1,5 +1,5 @@
 //! The real microphone and camera. Only this file asks macOS for permission, opens System
-//! Settings, listens or films (`tests/ui_boundary.rs` checks). Every other run keeps what its state came with:
+//! Settings, listens or films (`tests/rules/ui_boundary.rs` checks). Every other run keeps what its state came with:
 //! fake devices in the demo, none on a real account, whose record buttons then stay disabled.
 
 use crate::notify::real_allowed;

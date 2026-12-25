@@ -1,0 +1,8 @@
+//! Rules over the source and test files.
+
+mod file_size;
+mod motion_rules;
+mod shortcuts;
+#[path = "../support/mod.rs"]
+mod support;
+mod ui_boundary;
