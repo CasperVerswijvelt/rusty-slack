@@ -1,6 +1,7 @@
 //! [`super::Command::Back`] and [`super::Command::Forward`] (D15).
 
 use super::history::{refresh_channel, show_cached};
+use super::link_open;
 use super::serve::{Ctx, uncover};
 use super::views;
 use crate::nav::{NavTarget, Place};
@@ -72,6 +73,11 @@ fn restore<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, place: Place) {
             views::close(&mut ctx.model.lock().unwrap());
             search_state::reopen(ctx)
         }
-        NavTarget::Conversation(_) => ctx.publish(),
+        // Not at hand: a preview, looked up again. It adds no entry, as this one is current.
+        NavTarget::Conversation(id) => {
+            views::restore_side(ctx, side);
+            ctx.publish();
+            link_open::open(ctx, id, None, None)
+        }
     }
 }

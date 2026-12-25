@@ -114,7 +114,7 @@ impl State {
         }
     }
 
-    /// Follows core: a join closed the browser (the opened channel has the focus already).
+    /// Follows core: a join or an opened row closed the browser.
     pub(super) fn track_browser(&mut self) {
         let shown = self.view.browser.is_some();
         let Some(b) = self.browser.as_mut() else {
@@ -191,18 +191,14 @@ impl State {
         let at = self.browser.as_ref().map_or(0, |b| b.selected);
         let rows = self.browser_rows();
         if let Some(r) = rows.get(at.min(rows.len().saturating_sub(1))) {
-            let (channel, joined) = (r.id.clone(), r.joined);
-            self.browser_pick(channel, joined);
+            let channel = r.id.clone();
+            self.browser_pick(channel);
         }
     }
 
-    /// A press on a row: a joined channel opens (core's join does no more for it). Any other,
-    /// archived ones too, closes the browser and opens as a preview, which joins nothing.
-    fn browser_pick(&mut self, channel: String, joined: bool) {
-        if joined {
-            return self.command(Command::Join { channel });
-        }
-        self.close_browser();
+    /// A press on a row opens its channel, one you are not in as a preview, and never joins,
+    /// whatever the row was drawn as. The browser and its focus stay until core shows it.
+    fn browser_pick(&mut self, channel: String) {
         self.command(Command::OpenLinked {
             channel,
             ts: None,
@@ -544,7 +540,6 @@ fn channel_list(len: usize, t: &Theme) -> El {
 fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool), t: &Theme) -> El {
     let info = channel_info(r, t);
     let id = r.id.clone();
-    let joined = r.joined;
     let button = if r.archived {
         None
     } else if r.joined {
@@ -607,7 +602,7 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
     clickable(
         line,
         Color::TRANSPARENT,
-        Some(move |s: &mut State| s.browser_pick(id.clone(), joined)),
+        Some(move |s: &mut State| s.browser_pick(id.clone())),
     )
 }
 

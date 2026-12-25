@@ -339,10 +339,11 @@ impl<S> Ctx<S> {
             .collect())
     }
 
-    /// In the sidebar, or open from a jump though the sidebar lacks it.
+    /// In the sidebar, or open (or about to) from a jump or a link though the sidebar lacks it.
     pub(super) fn has_conversation(&self, id: &str) -> bool {
         let m = self.model.lock().unwrap();
-        m.convs.iter().any(|c| c.id == id) || m.window.visiting.as_ref().is_some_and(|v| v.id == id)
+        let mut visited = m.window.visiting.iter().chain(&m.entering);
+        m.convs.iter().any(|c| c.id == id) || visited.any(|v| v.id == id)
     }
 
     /// Stores a message Slack confirmed a change of, then publishes.

@@ -149,10 +149,11 @@ pub(crate) fn jump<S: SlackSource + 'static>(
     let (req, fetch, seq) = {
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
-        let visiting = match &m.window.visiting {
+        let entering = m.entering.take_if(|v| v.id == channel);
+        let visiting = entering.or_else(|| match &m.window.visiting {
             Some(v) if v.id == channel => Some(v.clone()),
             _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
-        };
+        });
         // Closed once the record has its name from the results; Back returns to them.
         if m.search.is_some() {
             search_state::close(&mut m);

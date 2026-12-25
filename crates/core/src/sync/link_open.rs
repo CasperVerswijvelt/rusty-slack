@@ -38,6 +38,7 @@ pub(super) fn navigates(cmd: &Command) -> bool {
             | Command::OpenDmAndSendDoc { .. }
             | Command::Join { .. }
             | Command::CreateChannel { .. }
+            | Command::CloseBrowser
     )
 }
 
@@ -51,35 +52,54 @@ pub(super) fn open<S: SlackSource + 'static>(
         return show(ctx, channel, ts, thread_ts);
     }
     // Not in the sidebar: ask what it is, and whether you may see it.
-    let (asked, since) = {
+    let since = {
         let mut m = ctx.model.lock().unwrap();
-        (m.nav_seq, m.changes.now())
+        let asked = m.nav_seq;
+        // Asked again while the lookup runs: its one answer serves both.
+        let running = m.linking.replace((channel.clone(), asked));
+        if running.is_some_and(|(c, _)| c == channel) {
+            return;
+        }
+        m.changes.now()
     };
     let task = ctx.clone();
     ctx.spawn_pending(async move {
         let info = match task.source.conversation_info(&channel).await {
             Ok(info) => info,
-            Err(e @ slack_api::Error::Slack { .. }) => {
-                return task.write_failed(e, Some(CANNOT_OPEN));
+            Err(e) => {
+                task.model
+                    .lock()
+                    .unwrap()
+                    .linking
+                    .take_if(|(c, _)| *c == channel);
+                let text = match e {
+                    slack_api::Error::Slack { .. } => CANNOT_OPEN,
+                    _ => TRY_AGAIN,
+                };
+                return task.write_failed(e, Some(text));
             }
-            Err(e) => return task.write_failed(e, Some(TRY_AGAIN)),
         };
-        if let Some(user) = &info.user
-            && let Err(e) = load_user(&task, user).await
-        {
-            return task.fail(e);
-        }
+        let user = match &info.user {
+            Some(user) => load_user(&task, user).await,
+            None => Ok(()),
+        };
         {
             let mut m = task.model.lock().unwrap();
+            let asked = m.linking.take_if(|(c, _)| *c == channel);
+            if let Err(e) = user {
+                drop(m);
+                return task.fail(e);
+            }
             // You went elsewhere meanwhile: stay there.
-            if m.nav_seq != asked {
+            if asked.is_none_or(|(_, at)| at != m.nav_seq) {
                 return;
             }
             super::details::apply_info(&mut m, &channel, &info, since);
             let private = m.private_since(&channel, since).unwrap_or(info.is_private);
             let mut record = record(&channel, info);
             record.is_private = private;
-            m.window.visiting = Some(record);
+            m.previewed.insert(channel.clone());
+            m.entering = Some(record);
         }
         show(&task, channel, ts, thread_ts);
     });
@@ -94,7 +114,10 @@ fn show<S: SlackSource + 'static>(
     match ts {
         Some(ts) => jump_to(ctx, channel, ts, thread_ts),
         None => {
-            open_recorded(ctx, channel);
+            // The browser goes with the view that shows the channel, not before it.
+            if open_recorded(ctx, channel) {
+                ctx.model.lock().unwrap().channels.query = None;
+            }
         }
     }
 }

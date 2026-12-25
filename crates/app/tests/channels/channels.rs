@@ -139,6 +139,61 @@ fn browser_enter_previews() {
     assert_previewed(&mut rt);
 }
 
+/// The browser keeps the focus while the channel is looked up: the box it came from, with its
+/// draft, takes no key.
+#[test]
+fn a_second_enter_in_the_browser_posts_nothing() {
+    let mut rt = ready();
+    type_text(&mut rt, "half a thought");
+    only_book_club(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    // No view has been taken yet: the preview is not on screen.
+    assert!(has_key(&rt, "channel-browser"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+    let drafts = rt.state.sent_drafts().len();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.sent_drafts().len(), drafts);
+    assert_eq!(count(&rt, |c| matches!(c, Command::Send { .. })), 0);
+    wait(&mut rt, "the preview", |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some(BOOK_CLUB) && v.browser.is_none()
+    });
+    assert_eq!(count(&rt, |c| matches!(c, Command::Send { .. })), 0);
+    assert_eq!(joins(&rt), 0);
+}
+
+#[test]
+fn a_failed_open_leaves_the_browser_open() {
+    let mut rt = ready();
+    only_book_club(&mut rt);
+    // A channel Slack does not know.
+    rt.state.edit_view(|v| {
+        let browser = std::sync::Arc::make_mut(v.browser.as_mut().unwrap());
+        browser.rows[0].id = "CDEMONOPE".into();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    assert!(has_key(&rt, "channel-browser"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "channel-browser"));
+}
+
+/// The New message pane makes way for the preview without taking the browser's keys.
+#[test]
+fn a_preview_from_over_the_new_message_pane_keeps_the_browser_focused() {
+    let mut rt = ready();
+    press(&mut rt, Key::Command('n'), support::primary());
+    settle(&mut rt);
+    only_book_club(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+}
+
 #[test]
 fn a_press_on_a_browser_row_previews() {
     let mut rt = ready();
@@ -163,7 +218,8 @@ fn browser_enter_on_a_joined_row_opens_it() {
         s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
             && s.view_state().browser.is_none()
     });
-    assert_eq!((joins(&rt), previews(&rt)), (1, 0));
+    // A row press never joins, also on a row drawn as joined.
+    assert_eq!((joins(&rt), previews(&rt)), (0, 1));
     assert!(!has_key(&rt, "join-bar"));
 }
 
@@ -602,7 +658,7 @@ fn an_archived_row_opens_and_never_joins() {
     });
     press(&mut rt, Key::Enter, Mods::NONE);
     wait(&mut rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some(MOVE)
+        s.view_state().selected.as_deref() == Some(MOVE) && s.view_state().browser.is_none()
     });
     assert!(!has_key(&rt, "channel-browser"));
     assert_eq!(count(&rt, |c| matches!(c, Command::Join { .. })), 0);

@@ -196,6 +196,13 @@ pub(crate) struct Model {
     pub jump_seq: u64,
     /// Counts the commands that go somewhere, so a late answer can tell you went elsewhere.
     pub nav_seq: u64,
+    /// The link being looked up, and the `nav_seq` it was last asked at.
+    pub linking: Option<(String, u64)>,
+    /// A looked-up conversation the sidebar lacks, until it opens: the shown one stays as it
+    /// is until then.
+    pub entering: Option<ConversationRecord>,
+    /// The previews opened, so Back and Forward can open them again.
+    pub previewed: HashSet<String>,
     /// Numbers day jumps: each one scrolls, also to the same row.
     pub day_seq: u64,
     /// Numbers thread opens: a fetch that ends after a newer open leaves the highlight alone.

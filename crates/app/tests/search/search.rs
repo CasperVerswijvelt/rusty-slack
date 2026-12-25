@@ -341,6 +341,17 @@ fn a_channel_result_you_are_not_in_previews() {
     assert_eq!(sent(&rt), (0, 1));
 
     let mut rt = channels();
+    for _ in 0..40 {
+        if focused_key(&rt).as_deref() == Some(row.as_str()) {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some(row.as_str()));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(sent(&rt), (0, 1), "Enter on the row");
+
+    let mut rt = channels();
     rt.click(&join);
     assert_eq!(sent(&rt), (1, 0), "a press on Join");
 

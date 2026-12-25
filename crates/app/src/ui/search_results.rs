@@ -542,6 +542,7 @@ fn channel_row(r: &BrowserRow, t: &Theme) -> El {
             }),
         }),
     )
+    .press_on_return()
     .w_full()
 }
 
