@@ -112,6 +112,10 @@ pub struct Settings {
     pub show_media: bool,
     /// Animated pictures and custom emoji move by themselves.
     pub play_animations: bool,
+    /// Links to websites are always underlined.
+    pub underline_links: bool,
+    /// Reduce motion, on top of the system's setting.
+    pub reduce_motion: bool,
     pub layout: MessageLayout,
     /// Where a viewed conversation starts, and what viewing it marks read.
     pub on_view: OnView,
@@ -160,6 +164,8 @@ impl Default for Settings {
             emoticons: true,
             show_media: true,
             play_animations: true,
+            underline_links: false,
+            reduce_motion: false,
             layout: MessageLayout::default(),
             on_view: OnView::default(),
             confirm_mark_all: false,
@@ -226,6 +232,12 @@ impl Settings {
             play_animations: field("play_animations")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.play_animations),
+            underline_links: field("underline_links")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.underline_links),
+            reduce_motion: field("reduce_motion")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.reduce_motion),
             layout: field("layout")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.layout),

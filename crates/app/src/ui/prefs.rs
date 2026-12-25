@@ -8,6 +8,7 @@ use super::emoji_picker::Target;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 
+mod accessibility;
 mod appearance;
 mod custom_theme;
 mod emoji;
@@ -53,6 +54,7 @@ const SECTIONS: &[Section] = &[
     messages::SECTION,
     mark_read::SECTION,
     sidebar::SECTION,
+    accessibility::SECTION,
     general::SECTION,
 ];
 

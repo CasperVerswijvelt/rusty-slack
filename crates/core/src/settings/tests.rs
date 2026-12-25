@@ -85,6 +85,8 @@ fn settings_roundtrip() {
         emoticons: false,
         show_media: false,
         play_animations: false,
+        underline_links: true,
+        reduce_motion: true,
         layout: MessageLayout::Compact,
         on_view: OnView::NewestUnread,
         confirm_mark_all: true,
@@ -390,4 +392,21 @@ fn the_download_folder_roundtrips_and_a_relative_path_is_ignored() {
         let s = Settings::load(&d);
         assert_eq!((s.download_dir, s.zoom_percent), (None, 125), "{bad}");
     }
+}
+
+#[test]
+fn the_accessibility_switches_roundtrip_and_start_off() {
+    let d = dir("accessibility");
+    let mut s = Settings::load(&d);
+    assert!(!s.underline_links && !s.reduce_motion);
+    (s.underline_links, s.reduce_motion) = (true, true);
+    s.save(&d).unwrap();
+    assert_eq!(Settings::load(&d), s);
+    std::fs::write(
+        d.join(FILE),
+        r#"{"underline_links":1,"reduce_motion":true}"#,
+    )
+    .unwrap();
+    let s = Settings::load(&d);
+    assert_eq!((s.underline_links, s.reduce_motion), (false, true));
 }

@@ -22,6 +22,8 @@ struct Inline {
     large: bool,
     /// Elements in the line (what stands beside a compact row's name), each before its byte.
     boxes: Vec<(usize, InlineBox, El)>,
+    /// Everything is underlined in this colour: the words of a linked title.
+    lined: Option<Color>,
 }
 
 impl Inline {
@@ -29,7 +31,11 @@ impl Inline {
         let start = self.text.len();
         self.text.push_str(s);
         if !s.is_empty() {
-            self.runs.push(style(Run::new(start, self.text.len())));
+            let run = style(Run::new(start, self.text.len()));
+            self.runs.push(match self.lined {
+                Some(c) => run.underline(c),
+                None => run,
+            });
         }
     }
 
@@ -49,7 +55,7 @@ impl Inline {
         let quoted = self.quoted;
         let large = self.large;
         let this = std::mem::take(self);
-        (self.quoted, self.large) = (quoted, large);
+        (self.quoted, self.large, self.lined) = (quoted, large, this.lined);
         let (font, line) = if large {
             (LARGE_EMOJI, LARGE_EMOJI_LINE_H)
         } else {
@@ -204,6 +210,16 @@ pub(super) fn named<'a>(
     build(s, cur, spans, m.edited, false, flash, t)
 }
 
+/// The words of a title that links to a website, underlined whole in `color` when links are.
+pub(super) fn linked_title(s: &State, spans: &[Span], color: Color, t: &Theme) -> Vec<El> {
+    let cur = Inline {
+        lined: s.settings.underline_links.then_some(color),
+        ..Inline::default()
+    };
+    let spans = spans.iter().map(|sp| (sp, NO_HITS));
+    build(s, cur, spans, false, false, false, t)
+}
+
 /// Spans as [`content`] draws them, in a preview: nothing in it can be pressed.
 pub(super) fn quoted(s: &State, spans: &[Span], t: &Theme) -> Vec<El> {
     let cur = Inline {
@@ -272,8 +288,10 @@ fn build<'a>(
             Span::Link { url, text, style } => {
                 let c = t.link;
                 let start = cur.text.len();
+                let lined = s.settings.underline_links;
                 push_hits(&mut cur, text, hits, in_search, t, |r| {
-                    styled(r.color(c), *style, t)
+                    let r = styled(r.color(c), *style, t);
+                    if lined { r.underline(c) } else { r }
                 });
                 let end = cur.text.len();
                 cur.links.push(

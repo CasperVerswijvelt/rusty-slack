@@ -12,7 +12,9 @@ use super::{
     motion::Motion,
     theme::*,
 };
-use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{
+    Color, El, Span as Run, SurfaceFit, TextStyle, Tx, col, el, icon, rich as rich_text, row, text,
+};
 use slack_core::{
     AttachmentKind, AttachmentRow, Command, FieldRow, IconLabel, ImagePreview, MediaKey,
     MessageRow, Rgb, Span,
@@ -107,11 +109,17 @@ pub(super) fn preview(s: &State, key: String, p: &ImagePreview, pane: Pane, t: &
         )
 }
 
-/// A link: bold link colour, opens `url` in the browser.
-pub(super) fn link(key: String, label: &str, url: String, weight: f32, size: f32, t: &Theme) -> El {
+/// A link: bold link colour, opens `url` in the browser. `lined` underlines it.
+fn link(
+    key: String,
+    label: &str,
+    url: String,
+    (weight, size, lined): (f32, f32, bool),
+    t: &Theme,
+) -> El {
     clickable(
         row().key(key).role("button").radius(z(3.0)).child(
-            text(label.to_string())
+            words(label, lined.then_some(t.link))
                 .font(TextStyle::new(size, weight))
                 .color(t.link)
                 .wrap_anywhere()
@@ -120,6 +128,17 @@ pub(super) fn link(key: String, label: &str, url: String, weight: f32, size: f32
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&url, tx)),
     )
+}
+
+/// Plain words, underlined in `line` when given.
+pub(super) fn words(label: &str, line: Option<Color>) -> El {
+    match line {
+        Some(c) => rich_text(
+            label.to_string(),
+            vec![Run::new(0, label.len()).underline(c)],
+        ),
+        None => text(label.to_string()),
+    }
 }
 
 fn icon_tile(s: &State, key: Option<&MediaKey>, size: f32, t: &Theme) -> Option<El> {
@@ -131,7 +150,8 @@ fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, owner: Owner, t: &Th
     let name = match &l.link {
         Some(url) => {
             let key = format!("{k}-link");
-            owner.link(link(key, &l.name, url.clone(), 700.0, BODY_FONT, t), url)
+            let style = (700.0, BODY_FONT, s.settings.underline_links);
+            owner.link(link(key, &l.name, url.clone(), style, t), url)
         }
         None => text(l.name.clone())
             .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))
@@ -300,7 +320,8 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) ->
             ))
         }
         (_, _, Some(url)) => {
-            let view = link(key, "View message", url.clone(), 600.0, SECONDARY_FONT, t);
+            let style = (600.0, SECONDARY_FONT, false);
+            let view = link(key, "View message", url.clone(), style, t);
             Some(owner.link(view, url))
         }
         _ => None,
@@ -443,7 +464,10 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
         if let Some((title, url)) = &a.title {
             let key = format!("title-{id}");
             let name = match url {
-                Some(url) => owner.link(link(key, title, url.clone(), 700.0, BODY_FONT, t), url),
+                Some(url) => {
+                    let style = (700.0, BODY_FONT, s.settings.underline_links);
+                    owner.link(link(key, title, url.clone(), style, t), url)
+                }
                 None => text(title.clone())
                     .key(key)
                     .font(TextStyle::new(BODY_FONT, 700.0).lh(BODY_LINE_H))

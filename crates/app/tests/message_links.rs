@@ -4,9 +4,11 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{AttachmentKind, AttachmentRow, BlockRow, Command, FieldRow, Span, TextStyle};
+use slack_core::{
+    AttachmentKind, AttachmentRow, BlockRow, Command, FieldRow, IconLabel, Span, TextStyle,
+};
 use std::sync::Arc;
-use support::{count, demo_runtime_keys, has_key, info, press, settle, wait};
+use support::{count, demo_runtime_keys, has_key, info, pointer_away, press, settle, wait};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
 const ENGINEERING: &str = "CDEMOENG";
@@ -403,4 +405,61 @@ fn a_selection_in_another_message_is_not_offered() {
     right_click(&mut rt, (row[0] + row[2] - 40.0, row[1] + row[3] / 2.0));
     assert!(has_key(&rt, "message-menu"));
     assert!(!has_key(&rt, "menu-copy"));
+}
+
+/// The painted pixels under `key`.
+fn painted(rt: &mut Runtime<State>, key: &str) -> Vec<u8> {
+    pointer_away(rt);
+    settle(rt);
+    let shot = rt.capture_subtree_pixels(key).expect("pixels");
+    shot.to_rgba().expect("rgba").2
+}
+
+#[test]
+fn underline_links_reaches_message_and_attachment_links() {
+    let mut rt = open_announcements();
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    let dress = |rt: &mut Runtime<State>| {
+        rt.state.edit_view(|v| {
+            let m = Arc::make_mut(v.messages.last_mut().expect("a message"));
+            m.spans = vec![site("https://example.com/", "a site")];
+            let mut card = card();
+            card.author = Some(IconLabel {
+                icon: None,
+                name: "An author".into(),
+                link: Some("https://example.com/author".into()),
+            });
+            m.attachments = vec![card];
+        });
+        rt.invalidate();
+        settle(rt);
+    };
+    dress(&mut rt);
+    let title = format!("title-{ts}-1");
+    let author = format!("author-{ts}-1-link");
+    let words = |rt: &mut Runtime<State>| {
+        let r = text_rect(rt, "a site");
+        let row = info(rt, &ts).expect("the row").rect;
+        let shot = painted(rt, &ts);
+        // The message's own line: the rows of pixels its text covers.
+        let line = shot.len() / row[3].round() as usize;
+        let top = (r[1] - row[1]).round() as usize;
+        shot[top * line..(top + r[3].round() as usize) * line].to_vec()
+    };
+    let before = (
+        words(&mut rt),
+        painted(&mut rt, &title),
+        painted(&mut rt, &author),
+    );
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-accessibility");
+    settle(&mut rt);
+    rt.click("prefs-underline-links");
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    dress(&mut rt);
+    assert_ne!(words(&mut rt), before.0, "the link in the message");
+    assert_ne!(painted(&mut rt, &title), before.1, "the attachment title");
+    assert_ne!(painted(&mut rt, &author), before.2, "the attachment author");
 }
