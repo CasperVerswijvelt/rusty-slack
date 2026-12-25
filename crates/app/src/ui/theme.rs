@@ -3,7 +3,7 @@
 //! Geometry: `slack-ui.md` measurements scaled by [`ZOOM_SCALE`].
 
 use rune::{Color, El, el};
-use slack_core::{APP_BADGE, APP_PRESENCE, Palette, Rgb};
+use slack_core::{APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ring_on};
 
 pub use super::chrome::*;
 pub use super::geometry::*;
@@ -46,6 +46,18 @@ const fn hex(c: Rgb) -> u32 {
     u32::from_be_bytes([0, c.0, c.1, c.2])
 }
 
+/// Width of the keyboard's focus ring.
+pub const RING_W: f32 = 3.0;
+/// How far the ring of a filled button stands off it, and every outer ring under Increase
+/// Contrast.
+pub const RING_GAP: f32 = 2.0;
+
+/// The ring colour on a `0xRRGGBBAA` surface.
+fn ring_of(surface: u32) -> Color {
+    let [r, g, b, _] = surface.to_be_bytes();
+    opaque(ring_on(Rgb(r, g, b)))
+}
+
 /// One colour token: its light and dark value as `0xRRGGBBAA`.
 #[derive(Clone, Copy)]
 struct Tok {
@@ -75,15 +87,27 @@ macro_rules! tokens {
             $($(#[$doc])* pub $name: Color,)*
             /// A muted sidebar row's `#` and name; its hover brings back the full colour.
             pub muted_opacity: f32,
+            /// Focus rings on the rail and title bar, on the sidebar and on a selected row.
+            pub frame_ring: Color,
+            pub sidebar_ring: Color,
+            pub selected_ring: Color,
+            /// The gap between a control and the ring around it.
+            pub ring_offset: f32,
         }
 
         impl Theme {
             pub fn new(dark: bool) -> Theme {
                 let p = slack_core::palette(slack_core::ThemeId::Aubergine, None);
-                Theme {
+                let mut t = Theme {
                     $($name: $tok.color(dark),)*
                     muted_opacity: p.muted_opacity(dark, false),
-                }
+                    frame_ring: Color::WHITE,
+                    sidebar_ring: Color::WHITE,
+                    selected_ring: Color::WHITE,
+                    ring_offset: 0.0,
+                };
+                t.set_rings(dark, &p);
+                t
             }
         }
     };
@@ -109,14 +133,19 @@ tokens! {
     /// The words of a mention chip: `link`, adjusted to read on its fills.
     mention_text: Tok::solid(0x1263a2, 0x66c1df),
     /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
-    presence_active: Tok::solid(hex(APP_PRESENCE), 0x177e56),
+    presence_active: Tok::solid(hex(APP_PRESENCE), hex(APP_PRESENCE_DARK)),
     /// Mention of someone else in a message: `link` at 15% (25% in dark).
     mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
     /// A mention chip on a row under the jump tint: the tint's yellow would swallow `mention_tint`.
     /// Opaque, pale blue in light and deep blue in dark, so the words read over the yellow.
     mention_flash: Tok::solid(0xdcecf8, 0x0f3342),
-    /// Focus ring, primary button.
+    /// Primary button and other blue fills.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
+    /// Focus ring on the pane, popups and modals, and the focused message's bar: 3:1 on hovered
+    /// and tinted rows too.
+    focus_ring: Tok::solid(0x1264a3, 0x66c1df),
+    /// A plain link on a row under the jump tint.
+    link_flash: Tok::solid(0x1264a3, 0x9bdaf0),
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
     /// `.p-thread_separator_row_generic--dark`.
     new_marker: Tok::solid(0xe01e5a, 0xe05837),
@@ -139,8 +168,10 @@ tokens! {
     /// Count pills in the sidebar, rail and side views.
     count_bg: Tok::solid(hex(APP_BADGE), 0xd3305d),
     count_text: Tok::solid(0xffffff, 0xffffff),
-    /// Active presence dot in the rail and sidebar.
-    nav_presence: Tok::solid(hex(APP_PRESENCE), 0x177e56),
+    /// Active presence dot in the sidebar.
+    nav_presence: Tok::solid(hex(APP_PRESENCE), hex(APP_PRESENCE_DARK)),
+    /// Active presence dot on the rail.
+    rail_presence: Tok::solid(hex(APP_PRESENCE), hex(APP_PRESENCE_DARK)),
     /// Text and icons on a red banner.
     on_danger: Tok::solid(0xffffff, 0xffffff),
     /// Text and icons on a blue fill.
@@ -290,6 +321,13 @@ impl Theme {
             *t = s(text2);
         }
         self.text_tertiary = s(text3);
+        // The ring follows the raised link; a flashing link in dark is already lighter.
+        if dark {
+            self.focus_ring = s(0x7fcdea);
+        } else {
+            self.focus_ring = s(0x0d4f85);
+            self.link_flash = s(0x0d4f85);
+        }
         let coloured = if dark {
             [0x7fcdea, 0xa4daec, 0xf0a3b8, 0xf08a70, 0xf2ad5e, 0xe6be30]
         } else {
@@ -310,6 +348,42 @@ impl Theme {
         }
     }
 
+    fn set_rings(&mut self, dark: bool, p: &Palette) {
+        let (frame, side, selected) = if dark {
+            (p.frame_dark, p.sidebar_bg_dark, p.selected_bg_dark)
+        } else {
+            (p.frame, p.sidebar_bg, p.selected_bg)
+        };
+        self.frame_ring = ring_of(frame);
+        self.sidebar_ring = ring_of(side);
+        self.selected_ring = ring_of(selected);
+    }
+
+    /// `e`, a control on the rail or the title bar, with its ring.
+    pub fn on_frame(&self, e: El) -> El {
+        e.focus_ring(RING_W, self.ring_offset, self.frame_ring)
+    }
+
+    /// `e`, a control on the sidebar with room around it.
+    pub fn on_sidebar(&self, e: El) -> El {
+        e.focus_ring(RING_W, self.ring_offset, self.sidebar_ring)
+    }
+
+    /// `e`, a row of a sidebar list: the ring lies inside it, so the list does not clip it.
+    pub fn sidebar_row(&self, e: El, selected: bool) -> El {
+        let ring = if selected {
+            self.selected_ring
+        } else {
+            self.sidebar_ring
+        };
+        e.focus_ring(RING_W, -RING_W, ring)
+    }
+
+    /// `e`, a filled button in the pane: the ring stands off it, so both sides read.
+    pub fn off_fill(&self, e: El) -> El {
+        e.focus_ring(RING_W, RING_GAP, self.focus_ring)
+    }
+
     /// The colours of one appearance with a theme on top: the frame, the sidebar, the rail, the
     /// tab underline, the badges, count pills and the rail and sidebar presence from `p`. Dark
     /// takes its dark values, and its unread text and rail overlays stay as they are. The pane,
@@ -321,6 +395,8 @@ impl Theme {
             t.raise_contrast(dark);
         }
         t.muted_opacity = p.muted_opacity(dark, contrast);
+        t.set_rings(dark, p);
+        t.ring_offset = if contrast { RING_GAP } else { 0.0 };
         t.sidebar_selected_bg = c(if dark {
             p.selected_bg_dark
         } else {
@@ -332,6 +408,12 @@ impl Theme {
         t.count_text = p.count_text.map_or(t.count_text, c);
         let presence = if dark { p.presence_dark } else { p.presence };
         t.nav_presence = presence.map_or(t.nav_presence, c);
+        let rail = if dark {
+            p.rail_presence_dark
+        } else {
+            p.rail_presence
+        };
+        t.rail_presence = rail.map_or(t.rail_presence, c);
         if dark {
             t.frame = c(p.frame_dark);
             t.sidebar_bg = c(p.sidebar_bg_dark);

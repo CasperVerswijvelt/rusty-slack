@@ -368,7 +368,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             .radius(FIELD_RADIUS)
             .border(z(0.8), t.composer_border)
             .center_y()
-            .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+            .focus_within_ring(z(0.8), 0.0, t.focus_ring)
             .child(date)
     } else {
         let label = date_field_label(&m.date.text, s.tz).unwrap_or_else(|| m.date.text.clone());

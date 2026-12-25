@@ -513,22 +513,23 @@ fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enab
 /// A small "Retry" button, placed by the caller where it covers nothing.
 fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
+    let button = row()
+        .key(format!("{pre}pending-retry-{local_id}"))
+        .role("button")
+        .label(format!("Retry {}", f.name))
+        .help(f.failed.clone().unwrap_or_default())
+        .px(8.0)
+        .h(20.0)
+        .radius(10.0)
+        .center()
+        .fill(t.danger_fill)
+        .child(
+            text("Retry")
+                .font(TextStyle::new(11.0, 700.0))
+                .color(Color::WHITE),
+        );
     clickable(
-        row()
-            .key(format!("{pre}pending-retry-{local_id}"))
-            .role("button")
-            .label(format!("Retry {}", f.name))
-            .help(f.failed.clone().unwrap_or_default())
-            .px(8.0)
-            .h(20.0)
-            .radius(10.0)
-            .center()
-            .fill(t.danger_fill)
-            .child(
-                text("Retry")
-                    .font(TextStyle::new(11.0, 700.0))
-                    .color(Color::WHITE),
-            ),
+        t.off_fill(button),
         t.hover_accent,
         Some(move |s: &mut State| {
             s.command(Command::RetryPending {

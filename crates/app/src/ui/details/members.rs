@@ -80,7 +80,7 @@ fn search(s: &State, t: &Theme) -> El {
             .radius(8.0)
             .border(z(0.8), t.composer_border)
             .center_y()
-            .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+            .focus_within_ring(z(0.8), 0.0, t.focus_ring)
             .child(icon(&icons::SEARCH_16, 16.0).color(t.text_secondary))
             .child(field),
     )

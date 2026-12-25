@@ -292,9 +292,9 @@ pub use sync::{
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
-    APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
-    ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,
-    theme_in_text, theme_string,
+    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
+    Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
+    palette, parse_theme, ring_on, theme_in_text, theme_string,
 };
 pub use toolbar_place::{VSpan, toolbar_rise};
 pub use tray::{

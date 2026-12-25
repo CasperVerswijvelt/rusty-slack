@@ -291,7 +291,7 @@ fn focus_bar(t: &Theme) -> El {
     el().key("focus-bar")
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(FOCUS_BAR_W)
-        .fill(t.accent_blue)
+        .fill(t.focus_ring)
 }
 
 /// Width of [`focus_bar`].

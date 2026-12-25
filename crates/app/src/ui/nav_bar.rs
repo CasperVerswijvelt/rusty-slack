@@ -73,19 +73,16 @@ fn nav_button(
     t: &Theme,
     press: Option<fn(&mut State)>,
 ) -> El {
-    clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .help(label)
-            .size(NAV_BTN, NAV_BTN)
-            .radius(TOOLBAR_BUTTON_RADIUS)
-            .center()
-            .child(icon(glyph, NAV_GLYPH).color(t.frame_text)),
-        t.hover_rail,
-        press,
-    )
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(NAV_BTN, NAV_BTN)
+        .radius(TOOLBAR_BUTTON_RADIUS)
+        .center()
+        .child(icon(glyph, NAV_GLYPH).color(t.frame_text));
+    clickable(t.on_frame(button), t.hover_rail, press)
 }
 
 /// The three buttons. Arrows are disabled with nothing to go to; the clock with no recents.

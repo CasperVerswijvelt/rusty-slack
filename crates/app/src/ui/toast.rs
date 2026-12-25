@@ -84,6 +84,8 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
                     .key(UNDO_KEY)
                     .role("button")
                     .label(toast.label.clone())
+                    // The pill is dark in both modes.
+                    .focus_ring(RING_W, t.ring_offset, t.toast_text)
                     .child(
                         text(toast.label.clone())
                             .font(TextStyle::new(TOAST_FONT, 700.0))

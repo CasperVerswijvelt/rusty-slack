@@ -322,7 +322,7 @@ fn create_tile(t: &Theme) -> El {
         .center()
         .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.frame_text));
     row().w_full().pl(RAIL_TILE_X).pb(z(10.0)).child(clickable(
-        tile,
+        t.on_frame(tile),
         t.hover_rail,
         Some(|s: &mut State| s.open_create_menu()),
     ))
@@ -350,7 +350,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
             ),
     };
     let d = avatar::Dot {
-        place: avatar::Place::Nav,
+        place: avatar::Place::Rail,
         size: RAIL_SELF_DOT,
         ring: RAIL_DOT_RING / 2.0,
         ring_color: t.frame,
@@ -386,7 +386,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .radius(RAIL_TILE_RADIUS)
         .child(tile);
     let button = clickable(
-        tooltip::tip(button, name, Vec::new()),
+        t.on_frame(tooltip::tip(button, name, Vec::new())),
         t.hover_rail,
         Some(|s: &mut State| s.toggle_profile_menu()),
     );
@@ -466,7 +466,7 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
     }
     let team = tile.team_id.clone();
     clickable(
-        outer,
+        t.on_frame(outer),
         t.hover_rail,
         Some(move |s: &mut State, tx: &mut Tx| s.tile_pressed(&team, tx)),
     )
@@ -523,7 +523,7 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
         .center()
         .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.frame_text));
     let action = can_add.then_some(|s: &mut State| s.add_workspace());
-    clickable(tile, t.hover_rail, action)
+    clickable(t.on_frame(tile), t.hover_rail, action)
 }
 
 /// A rail item. The selected item is the current place, so it has nothing to press.
@@ -611,8 +611,8 @@ impl RailItem {
             .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
             .color(t.frame_text);
         if pressable {
-            tile = clickable(tile, t.hover_rail, Some(action));
-            name = clickable(name, Color::TRANSPARENT, Some(action));
+            tile = clickable(t.on_frame(tile), t.hover_rail, Some(action));
+            name = clickable(t.on_frame(name), Color::TRANSPARENT, Some(action));
         }
         col()
             .key(format!("rail-{label}"))

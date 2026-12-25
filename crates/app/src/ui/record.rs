@@ -350,6 +350,7 @@ fn stop(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
         Color::WHITE,
     )
     .fill(t.accent_blue);
+    let b = t.off_fill(b);
     let action =
         (view.phase == RecordPhase::Recording).then(|| send(composer, &view.id, RecordEvent::Stop));
     clickable(b, t.hover_accent, action)

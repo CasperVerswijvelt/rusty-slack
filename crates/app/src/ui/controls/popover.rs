@@ -307,7 +307,7 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
         .border(TOOLBAR_RING, t.composer_border)
         .items_center()
         .flex_wrap()
-        .focus_within_ring(TOOLBAR_RING, 0.0, t.accent_blue)
+        .focus_within_ring(TOOLBAR_RING, 0.0, t.focus_ring)
         .children(chips)
         .child(input);
     let state = menu.map(|m| &m.state);
