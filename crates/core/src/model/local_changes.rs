@@ -161,6 +161,9 @@ pub(crate) struct LocalChanges {
     slack: Held,
     /// When each pref of `slack` was asked for, or heard in an event.
     since: HashMap<String, u64>,
+    /// When a boot without a mute list emptied it. Older reads are dropped as by `since`, but
+    /// the boot did not carry the pref: only an unmute is confirmed by it.
+    emptied: HashMap<String, u64>,
     /// In the order made, which is the order they are sent in. Kept once taken, until a read
     /// asked for later confirms it.
     made: Vec<Made>,
@@ -226,7 +229,8 @@ impl LocalChanges {
 
     /// Whether what we have of pref `name` is newer than a read asked for at `since`.
     fn knows_newer(&self, name: &str, since: u64) -> bool {
-        self.since.get(name).is_some_and(|at| *at > since)
+        let newer = |at: &HashMap<String, u64>| at.get(name).is_some_and(|at| *at > since);
+        newer(&self.since) || newer(&self.emptied)
     }
 
     fn read(&mut self, name: &str, value: &Value, since: u64) {
@@ -240,11 +244,14 @@ impl LocalChanges {
     fn forget(&mut self) {
         // The cache's mutes are older than every change, until a boot replaces them.
         let cached = self.slack.muted.contains_key(CACHED_MUTES);
-        let since = &self.since;
+        let (since, emptied) = (&self.since, &self.emptied);
         self.made.retain(|m| {
             let Some(at) = m.taken else { return true };
-            let newer = |name: &str| since.get(name).is_some_and(|since| *since > at);
             let unmute = matches!(m.change, Change::Mute(_, false));
+            let newer = |name: &str| {
+                let after = |of: &HashMap<String, u64>| of.get(name).is_some_and(|t| *t > at);
+                after(since) || (unmute && after(emptied))
+            };
             (unmute && cached) || !m.change.confirmed(newer)
         });
     }
@@ -308,9 +315,14 @@ impl Model {
         }
         for name in [NOTIFICATIONS, LEGACY_MUTES] {
             if !c.knows_newer(name, since) {
-                let ids = boot.muted.get(name).cloned().unwrap_or_default();
-                c.slack.muted.insert(name.into(), ids.into_iter().collect());
-                c.since.insert(name.into(), since);
+                let ids = boot.muted.get(name).cloned();
+                let dated = match ids {
+                    Some(_) => &mut c.since,
+                    None => &mut c.emptied,
+                };
+                dated.insert(name.into(), since);
+                let ids = ids.unwrap_or_default().into_iter().collect();
+                c.slack.muted.insert(name.into(), ids);
             }
         }
         c.slack.muted.remove(CACHED_MUTES);
@@ -426,5 +438,35 @@ mod tests {
         let old = serde_json::json!({ LEGACY_MUTES: "C1" });
         m.take_prefs(old.as_object().unwrap(), stale);
         assert!(!m.muted.values().any(|ids| ids.contains("C1")));
+    }
+
+    #[test]
+    fn a_boot_without_the_notification_pref_confirms_no_change_of_it() {
+        let boot = serde_json::json!({
+            "self": { "id": "U1", "name": "a" },
+            "team": { "id": "T1", "name": "t", "domain": "d" },
+        });
+        let boot: UserBoot = serde_json::from_value(boot).unwrap();
+        let mut m = Model::default();
+        for change in [
+            Change::Level("C1".into(), Level::Everything),
+            Change::Global(Level::Everything),
+            Change::Keywords(vec!["ship".into()]),
+            Change::Mute("C2".into(), true),
+        ] {
+            let id = m.change(change);
+            m.settle_change(id, true);
+        }
+        let newer = m.changes.now();
+        m.take_boot_prefs(&boot, newer);
+        assert_eq!(m.notify.channels["C1"].desktop, Some(Level::Everything));
+        assert_eq!(m.notify.global, Level::Everything);
+        assert_eq!(m.notify.keywords, ["ship"]);
+        assert!(m.muted.values().any(|ids| ids.contains("C2")));
+        assert_eq!(m.changes.made.len(), 4);
+        let now = m.changes.now();
+        let read = serde_json::json!({ NOTIFICATIONS: {} });
+        m.take_prefs(read.as_object().unwrap(), now);
+        assert!(m.changes.made.is_empty());
     }
 }
