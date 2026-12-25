@@ -1,5 +1,6 @@
 //! The sidebar and the workspace rail.
 
+mod a11y;
 mod arrange_drag;
 mod arrange_drag_rail;
 mod focus_ring;

@@ -3,6 +3,7 @@
 pub(crate) mod rows;
 
 use crate::mrkdwn::Span;
+use crate::notify_prefs::BellChoice;
 use crate::shortcuts::MessageAction;
 use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState, reply_label};
 use slack_api::Presence;
@@ -26,6 +27,46 @@ pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool
         s.push_str(&plural(mentions, "mention", "mentions"));
     } else if unread {
         s.push_str(", has unread messages");
+    }
+    s
+}
+
+/// The header's button on a conversation's name: what it shows, then what it opens.
+pub fn details_label(title: &str, status: Option<&str>) -> String {
+    match status {
+        Some(status) => format!("{title}, {status}, conversation details"),
+        None => format!("{title}, conversation details"),
+    }
+}
+
+/// A sidebar item above the sections: "Threads, 2 unread" for its badge, "Drafts & sent, 3"
+/// for its plain count.
+pub fn top_item_label(title: &str, badge: u32, plain: usize) -> String {
+    let mut s = rail_item_label(title, badge);
+    if plain > 0 {
+        s.push_str(&format!(", {plain}"));
+    }
+    s
+}
+
+/// A button that opens a menu of values: the one it shows, then what it sets.
+pub fn menu_value_label(value: &str, what: &str) -> String {
+    format!("{value}, {what}")
+}
+
+/// What one of the schedule's two times sets, of `day` or of every day allowed:
+/// "Monday from", "Allow notifications to".
+pub fn schedule_time_name(day: Option<&str>, until: bool) -> String {
+    let day = day.unwrap_or("Allow notifications");
+    format!("{day} {}", if until { "to" } else { "from" })
+}
+
+/// The header's bell: "Notifications, Just mentions", with how long a temporary mute lasts.
+pub fn bell_label(choice: BellChoice, muted_until: Option<&str>) -> String {
+    let mut s = format!("Notifications, {}", choice.label());
+    if let Some(until) = muted_until {
+        s.push_str(", ");
+        s.push_str(until);
     }
     s
 }
@@ -60,8 +101,9 @@ pub fn rail_self_label(name: &str, presence: Option<Presence>, paused: bool) -> 
 }
 
 impl ChannelRow {
-    /// "Ana, active, unread, 2 mentions, muted, draft": the name, then private (channels),
-    /// presence (direct messages), unread, mentions, muted and draft when they apply. Built
+    /// "Ana, active, In a meeting, unread, 2 mentions, muted, draft": the name, then private
+    /// (channels), presence (direct messages), status, unread, mentions, muted and draft when
+    /// they apply. Built
     /// once into `a11y_label` when the sidebar rows are filled.
     pub fn read_label(&self) -> String {
         let mut s = self.name.clone();
@@ -74,6 +116,10 @@ impl ChannelRow {
                 Some(Presence::Away) => s.push_str(", away"),
                 None => {}
             }
+        }
+        if let Some(c) = &self.status {
+            s.push_str(", ");
+            s.push_str(&c.label);
         }
         if self.unread {
             s.push_str(", unread");
@@ -340,6 +386,32 @@ mod tests {
         assert_eq!(said(None, false, false, true), "plan.pdf, sending");
         assert_eq!(said(None, false, true, false), "plan.pdf, sending");
         assert_eq!(said(None, true, false, false), "plan.pdf, upload failed");
+    }
+
+    #[test]
+    fn a_control_says_what_it_shows_first_and_then_what_it_sets() {
+        assert_eq!(
+            details_label("design", None),
+            "design, conversation details"
+        );
+        assert_eq!(
+            details_label("Ana", Some("Reading week")),
+            "Ana, Reading week, conversation details"
+        );
+        assert_eq!(top_item_label("Threads", 2, 0), "Threads, 2 unread");
+        assert_eq!(top_item_label("Drafts & sent", 0, 3), "Drafts & sent, 3");
+        assert_eq!(
+            menu_value_label("Ping", "Direct messages"),
+            "Ping, Direct messages"
+        );
+        assert_eq!(schedule_time_name(None, false), "Allow notifications from");
+        assert_eq!(schedule_time_name(Some("Monday"), true), "Monday to");
+        let bell = |until| bell_label(BellChoice::JustMentions, until);
+        assert_eq!(bell(None), "Notifications, Just mentions");
+        assert_eq!(
+            bell(Some("Muted until 5 PM")),
+            "Notifications, Just mentions, Muted until 5 PM"
+        );
     }
 
     #[test]

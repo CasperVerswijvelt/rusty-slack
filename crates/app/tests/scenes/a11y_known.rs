@@ -36,12 +36,6 @@ const Q4: &[Known] = &[];
 #[rustfmt::skip]
 const Q5: &[Known] = &[
     known(LabelInNameMismatch, "ac-row-*", "autocomplete_commands"),
-    known(LabelInNameMismatch, "header-avatar-button", "jump-mention"),
-    known(LabelInNameMismatch, "header-name", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "DDEMO*", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "GDEMO*", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "top-drafts", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "top-scheduled", "scheduled-edit"),
 ];
 
 #[rustfmt::skip]
