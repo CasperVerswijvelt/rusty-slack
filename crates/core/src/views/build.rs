@@ -2,8 +2,8 @@
 
 use super::state::{BuildKey, DmKey};
 use super::{
-    DmList, DmRow, Group, LaterTab, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS, UnreadGroup,
-    ViewBody, ViewData, ViewKind, ViewStatus,
+    DmList, DmRow, DraftsTab, Group, LaterTab, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS,
+    UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus,
 };
 use crate::display::HourClock;
 use crate::model::{Model, Names};
@@ -154,17 +154,14 @@ impl Model {
                 plain: 0,
             },
         ];
-        // Scheduled messages: a row only while something is scheduled (D23), with its count.
-        let scheduled = self.scheduled.items.len();
-        if scheduled > 0 && crate::sync::SCHEDULING_AVAILABLE {
-            items.push(TopItem {
-                kind: ViewKind::Scheduled,
-                title: "Scheduled".into(),
-                bold: false,
-                count: 0,
-                plain: scheduled,
-            });
-        }
+        let tab = self.views.drafts_tab;
+        items.push(TopItem {
+            kind: tab.unwrap_or(ViewKind::Drafts(DraftsTab::Drafts)),
+            title: "Drafts & sent".into(),
+            bold: false,
+            count: 0,
+            plain: self.draft_keys().len(),
+        });
         items.push(TopItem {
             kind: ViewKind::People,
             title: "People".into(),
@@ -253,7 +250,12 @@ impl Model {
                 .then(|| self.selected.clone())
                 .flatten(),
             choices: self.side_choices,
-            minute: if kind.is_side_list() || kind == ViewKind::Scheduled {
+            drafts: if kind == ViewKind::Drafts(DraftsTab::Drafts) {
+                self.drafts_key()
+            } else {
+                Default::default()
+            },
+            minute: if kind.is_side_list() || kind.is_drafts() {
                 now / 60
             } else {
                 0
@@ -344,6 +346,14 @@ impl Model {
                 let (status, v) = self.people_view();
                 (status, ViewBody::People(v))
             }
+            ViewKind::Drafts(DraftsTab::Drafts) => (
+                ViewStatus::Ready,
+                ViewBody::Drafts(self.draft_rows(now, tz)),
+            ),
+            ViewKind::Drafts(DraftsTab::Sent) => (
+                self.views.sent.state.clone(),
+                ViewBody::Sent(self.sent_list(tz)),
+            ),
             ViewKind::Home => (ViewStatus::Loading, ViewBody::None),
         };
         ViewData { kind, state, body }

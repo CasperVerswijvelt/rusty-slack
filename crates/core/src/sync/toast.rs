@@ -37,6 +37,15 @@ impl<S: SlackSource + 'static> Ctx<S> {
         self.toast_action(text, "Undo", undo);
     }
 
+    /// [`crate::model::Model::refuses_sends`], with the toast that says so.
+    pub(super) fn refused_send(self: &Arc<Self>, channel: &str) -> bool {
+        let refused = self.model.lock().unwrap().refuses_sends(channel);
+        if refused {
+            self.toast(super::recording::NO_CONVERSATION, None);
+        }
+        refused
+    }
+
     /// As [`Ctx::toast`] with an action named `label` (such as "View") that sends `action`.
     pub(crate) fn toast_action(
         self: &Arc<Self>,

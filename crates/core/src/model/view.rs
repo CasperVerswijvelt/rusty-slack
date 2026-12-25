@@ -279,6 +279,7 @@ impl Model {
                 name: c.name.clone(),
                 members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
                 roster: self.roster(&c.id),
+                check_pending: self.check_pending(&c.id),
             };
             (c.id.clone(), audience)
         })
@@ -294,6 +295,7 @@ impl Model {
             channel_tab: self.channel_files.tab,
             channel_files,
             absent_invite: self.details.invite.clone(),
+            failed_load: self.failed_load.clone(),
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),

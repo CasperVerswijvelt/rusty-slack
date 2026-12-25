@@ -671,6 +671,7 @@ fn uploaded_all(s: &Option<PendingStrip>, n: usize) -> bool {
     })
 }
 
+mod archived;
 mod broadcast;
 mod files;
 mod new_message;

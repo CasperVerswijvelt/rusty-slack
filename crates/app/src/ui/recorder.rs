@@ -200,6 +200,11 @@ impl State {
             )
     }
 
+    /// The recordings of `team` made and not sent.
+    pub(super) fn unsent_recordings(&self, team: &str) -> Vec<slack_core::UnsentRecording> {
+        self.recordings.records.unsent_of(team)
+    }
+
     /// Send and Enter of `composer` go: core decides from its attached `files`, its text and
     /// its recording.
     pub(super) fn record_can_send(

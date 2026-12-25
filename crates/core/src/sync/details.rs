@@ -144,12 +144,25 @@ fn ask_archived<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
 }
 
 fn spawn_info<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    ctx.model
+        .lock()
+        .unwrap()
+        .details
+        .info_failed
+        .remove(&channel);
     let task = ctx.clone();
     ctx.spawn_pending(async move {
         match fetch_info(&task, &channel).await {
-            Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) => task.fail(e),
-            _ => ask_archived(&task, &channel),
+            Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) => return task.fail(e),
+            Err(_) => {
+                let mut m = task.model.lock().unwrap();
+                m.details.info_failed.insert(channel.clone());
+                drop(m);
+                task.publish();
+            }
+            Ok(()) => {}
         }
+        ask_archived(&task, &channel);
     });
 }
 

@@ -6,6 +6,7 @@
 use crate::display::Display;
 use crate::emoji_names::effective_tone;
 use crate::model::Model;
+use crate::notify_sound::NotifyChoices;
 use crate::quick_reactions::OneClick;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
@@ -34,6 +35,7 @@ pub struct Choices {
     pub one_click: OneClick,
     /// The skin tone chosen here (1 is none); `None` is the account's.
     pub skin_tone: Option<u8>,
+    pub notifications: NotifyChoices,
 }
 
 /// The settings a core starts with ([`crate::Settings::prefs`]).

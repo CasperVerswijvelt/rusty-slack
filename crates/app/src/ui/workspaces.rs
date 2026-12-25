@@ -84,6 +84,7 @@ impl State {
     pub(super) fn put_core(&mut self, core: Core, at: Option<usize>) -> usize {
         self.prefs = None;
         let view = core.view();
+        self.drafts.forget(&view.team_id);
         let ws = Workspace {
             core,
             ui: WsUi::new(self.image_cache.clone()),
@@ -134,6 +135,7 @@ impl State {
         }
         // As on leaving the channel: nothing waits to be sent on the way back.
         self.confirm_absent = None;
+        self.drafts.switched();
         self.close_document_viewer();
         // Menus and pickers are the old workspace's: they do not wait for the way back.
         self.drop_app_popups();

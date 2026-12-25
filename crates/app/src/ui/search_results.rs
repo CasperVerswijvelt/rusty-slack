@@ -3,6 +3,7 @@
 //! its error are `slack_core::SearchView`; this draws them and sends `Command::Search` or `SearchTab`. The title
 //! field is `search.rs`.
 
+use super::views::retry_button;
 use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
@@ -26,13 +27,13 @@ use std::borrow::Cow;
 /// Key of the Messages list's scroll viewport.
 pub(super) const LIST_KEY: &str = "search-list";
 
-/// Where the results list is in its paging: one request per page and tab.
+/// Where the results list is in its paging: one request per answer and tab.
 #[derive(Default)]
 pub(super) struct Paging {
     /// The shown list reaches its end, as the list last reported it.
     pub(super) at_end: bool,
-    /// The page last asked for, per tab.
-    asked: [Option<u32>; 4],
+    /// [`TabState::answered`] as of the last ask, per tab.
+    asked: [Option<u64>; 4],
 }
 
 impl Paging {
@@ -69,7 +70,7 @@ impl State {
     pub(super) fn search_next(&mut self) {
         if let Some(v) = &self.view.search {
             let (query, tab, page) = (v.query.clone(), v.tab, v.current().page + 1);
-            self.search.paging.asked[index(tab)] = Some(page);
+            self.search.paging.asked[index(tab)] = Some(v.current().answered);
             // A first page is a retry, which must not be remembered.
             self.command(match page {
                 1 => Command::SearchTab { tab },
@@ -255,7 +256,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                         TextStyle::new(BODY_FONT, 400.0),
                         t.text_tertiary,
                     ))
-                    .child(retry_button(t)),
+                    .child(retry_button("search-retry", t, |s| s.search_next())),
             ),
         };
     }
@@ -420,33 +421,14 @@ fn footer(v: &TabState, t: &Theme) -> El {
                     .font(TextStyle::new(SECONDARY_FONT, 400.0))
                     .color(t.text_tertiary),
             )
-            .child(retry_button(t)),
+            .child(retry_button("search-retry", t, |s| s.search_next())),
         SearchStatus::Idle | SearchStatus::Done => line,
     }
 }
 
-fn retry_button(t: &Theme) -> El {
-    clickable(
-        row()
-            .key("search-retry")
-            .role("button")
-            .px(SEARCH_RETRY_PAD_X)
-            .py(SEARCH_RETRY_PAD_Y)
-            .radius(SEARCH_RETRY_RADIUS)
-            .border(SEARCH_RETRY_BORDER, t.border_strong)
-            .child(
-                text("Try again")
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        Some(|s: &mut State| s.search_next()),
-    )
-}
-
 /// One message result (keyed `<channel>-<ts>` by its list): where it was said, then who said it
 /// and what, hits in bold on the tint.
-fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
+pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
     let spans = r
         .spans
         .iter()

@@ -15,6 +15,8 @@ pub struct Audience {
     pub members: u32,
     /// Its people, once a complete list is loaded.
     pub roster: Option<crate::Roster>,
+    /// A list may still arrive: a send nobody watches waits for it.
+    pub check_pending: bool,
 }
 
 /// Where the document is being sent from.
@@ -135,6 +137,7 @@ mod tests {
             name: "launch".into(),
             members,
             roster: None,
+            check_pending: false,
         }
     }
 

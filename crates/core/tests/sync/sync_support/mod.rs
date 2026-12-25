@@ -499,6 +499,14 @@ impl SlackSource for Fake {
                 matches: vec![],
             }))
     }
+    async fn search_sorted(
+        &self,
+        api_query: &str,
+        page: u32,
+        _sort: slack_api::SearchSort,
+    ) -> slack_api::Result<slack_api::SearchPage> {
+        self.search(api_query, page).await
+    }
     fn set_api_base(&self, api_base: url::Url) {
         self.api_bases.lock().unwrap().push(api_base.to_string());
     }

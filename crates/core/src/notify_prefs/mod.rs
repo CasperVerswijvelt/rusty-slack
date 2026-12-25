@@ -241,6 +241,8 @@ pub struct NotifyPane {
     pub keywords_text: String,
     /// "Mute all sounds from Slack".
     pub mute_sounds: bool,
+    /// Slack's "replies in threads you follow" is off.
+    pub threads_off: bool,
     /// The notification schedule (the defaults, off, until Slack's was read). The editor's
     /// times come from [`half_hours`], its custom rows' names from [`SCHEDULE_DAYS`].
     pub schedule: DndSchedule,
@@ -335,6 +337,7 @@ impl Model {
             global: self.notify.global,
             keywords_text: self.notify.keywords.join(", "),
             mute_sounds: self.notify.mute_sounds,
+            threads_off: !self.notify.followed_threads,
             schedule,
         }
     }

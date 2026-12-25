@@ -218,6 +218,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         ViewKind::Threads => ("threads", &icons::THREADS_16),
         ViewKind::Later(_) => ("later", &icons::BOOKMARK_16),
         ViewKind::Scheduled => ("scheduled", &icons::CLOCK_16),
+        ViewKind::Drafts(_) => ("drafts", &icons::PENCIL_16),
         ViewKind::People => ("people", &icons::PEOPLE_16),
         _ => ("view", &icons::HOME_16),
     };
@@ -261,7 +262,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     if item.plain > 0 {
         line = line.child(
             text(item.plain.to_string())
-                .key("top-scheduled-count")
+                .key(format!("top-{slug}-count"))
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(color),
         );

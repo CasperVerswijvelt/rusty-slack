@@ -17,6 +17,7 @@ mod mark_read;
 mod messages;
 mod navigation;
 mod notifications;
+mod notify_here;
 mod rows;
 mod sidebar;
 mod theme_picker;

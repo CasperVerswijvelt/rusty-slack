@@ -32,6 +32,7 @@ mod controls;
 mod day_chip;
 mod day_jump;
 mod details;
+mod draft_intent;
 mod edit_flow;
 mod emoji_add;
 mod emoji_picker;
@@ -150,19 +151,24 @@ mod inline;
 mod intake;
 mod intake_images;
 mod join_bar;
+mod row_state;
 mod snippet_modal;
 mod spelling;
 mod state;
+mod state_launch;
 mod tray;
 mod window;
+mod workspace;
 pub use background::{on_close, on_close_request, on_power, on_quit, on_reopen};
 pub(crate) use clip_player::ClipSource;
 pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
 pub(crate) use recorder::RecorderMic;
 pub use recorder::{Devices, FakeCamera, FakeDevices, MicCapture};
-use state::{Editing, Workspace};
-pub use state::{State, WsUi, demo_downloads};
+pub use state::State;
+pub use state_launch::demo_downloads;
 pub use window::{on_placement, on_visibility, on_window, poll, view};
+pub use workspace::WsUi;
+use workspace::{Editing, Workspace};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Signin {

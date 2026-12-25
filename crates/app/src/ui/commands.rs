@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 31;
+const MODAL_KINDS: usize = 32;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -16,6 +16,7 @@ impl State {
             self.close_new_message();
         }
         self.arrange.sent(&cmd);
+        self.drafts.sent_command(&cmd);
         if let Some(w) = self.ws() {
             w.core.send(cmd.clone());
         }
@@ -88,6 +89,7 @@ impl State {
 
     /// The composer `id` changed: its text is the draft, saved by core after a pause.
     pub(super) fn draft_edited(&mut self, id: &str) {
+        self.drafts.edited(id);
         let text = self.composers.get(id).map(|e| doc_from_edit(e).to_draft());
         if let Some(text) = text {
             self.command(Command::SaveDraft {
@@ -432,6 +434,7 @@ impl State {
             self.profile_edit_shown().is_some(),
             self.bulk.is_some(),
             self.emoji_add.is_some(),
+            self.drafts.confirm.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -729,6 +732,7 @@ impl State {
 
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
+        self.drafts.drop_intent();
         if let Some(w) = self.ws() {
             // Only a row core will open: an unknown id is refused, nothing to wait for.
             // A demo dialog id opens its dialog instead (`demo/dialogs.rs`).

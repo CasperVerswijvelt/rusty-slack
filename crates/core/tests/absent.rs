@@ -269,3 +269,59 @@ async fn another_refusal_in_the_one_by_one_invite_is_shown() {
         InviteState::Failed("They can't be added to this channel.".into())
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_send_nobody_watches_knows_when_to_stop_waiting() {
+    let pending = |r: &Run| r.core.view().audiences["C2"].check_pending;
+    let r = open(Shared::plain(), 5).await;
+    assert!(pending(&r), "not read yet");
+    check(&r).await;
+    assert!(!pending(&r), "arrived");
+
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("internal_error");
+    let r = open(s, 5).await;
+    check(&r).await;
+    assert!(!pending(&r), "failed");
+
+    let s = Shared::plain();
+    s.info_mut("C2", |i| i.num_members = Some(501));
+    let r = open(s, 501).await;
+    assert!(!pending(&r), "too large to ask about");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_info_or_a_crossed_load_ends_the_wait() {
+    let pending = |r: &Run| r.core.view().audiences["C2"].check_pending;
+    let s = Shared::plain();
+    s.infos.lock().unwrap().remove("C2");
+    let r = start_with(s, people()).await;
+    r.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.audiences.contains_key("C2")).await;
+    r.settle().await;
+    assert!(!pending(&r), "conversations.info failed");
+
+    for event in [
+        Event::MemberJoined {
+            channel: "C2".into(),
+            user: "U5".into(),
+        },
+        Event::MemberLeft {
+            channel: "C2".into(),
+            user: "U3".into(),
+        },
+    ] {
+        let s = Shared::plain();
+        s.hold_members.store(true, Ordering::SeqCst);
+        let r = open(s, 5).await;
+        check(&r).await;
+        assert!(pending(&r), "the load runs");
+        r.event(event);
+        r.s.hold_members.store(false, Ordering::SeqCst);
+        r.s.release_members.notify_one();
+        r.settle().await;
+        assert!(!pending(&r), "the crossed load ended the wait");
+        check(&r).await;
+        assert!(!asked(&r, &["U6"]).is_empty(), "asked again");
+    }
+}

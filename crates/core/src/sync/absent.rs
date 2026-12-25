@@ -68,16 +68,30 @@ fn check<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String) {
             return;
         }
         f.asked_at = Some(Instant::now());
+        f.check_failed = false;
     }
     let ctx = ctx.clone();
     tokio::spawn(async move {
         match load(&ctx, &conversation).await {
             Ok(()) => ctx.publish(),
             // Without the list the message goes at once.
-            Err(SyncError::Api(e)) if !matches!(e, slack_api::Error::InvalidAuth) => {}
-            Err(e) => ctx.fail(e),
+            Err(SyncError::Api(e)) if !matches!(e, slack_api::Error::InvalidAuth) => {
+                gave_up(&ctx, &conversation);
+                ctx.publish();
+            }
+            Err(e) => {
+                gave_up(&ctx, &conversation);
+                ctx.fail(e);
+            }
         }
     });
+}
+
+fn gave_up<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: &str) {
+    let mut m = ctx.model.lock().unwrap();
+    if let Some(f) = m.details.facts.get_mut(conversation) {
+        f.check_failed = true;
+    }
 }
 
 /// The ids alone: nobody is looked up for this.
@@ -91,12 +105,16 @@ async fn load<S: SlackSource + 'static>(
     let crossed = changes(ctx, conversation) != before;
     let mut m = ctx.model.lock().unwrap();
     if crossed {
-        // The next mention asks again.
+        // The next mention asks again; a send waiting for this load goes without it.
         if let Some(f) = m.details.facts.get_mut(conversation) {
             f.asked_at = None;
+            f.check_failed = true;
         }
     } else if all {
         m.details.set_members(conversation, ids, true);
+    } else {
+        drop(m);
+        gave_up(ctx, conversation);
     }
     Ok(())
 }

@@ -5,8 +5,9 @@ use crate::support;
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
+use rusty_slack::sound::RecordingPlayer;
 use rusty_slack::ui::State;
-use slack_core::{Command, DemoWorkspace, Source};
+use slack_core::{Command, DemoWorkspace, Notification, NotifyKind, Sound, Source};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::{demo_runtime_keys, press, settle, wait_state, wait_synced};
@@ -63,6 +64,58 @@ fn notification_click_opens_conversation() {
             },
         ]
     );
+}
+
+fn note(kind: NotifyKind, sound: Sound) -> Notification {
+    Notification {
+        title: "Ann".into(),
+        body: "Ann: hi".into(),
+        channel: "D1".into(),
+        thread_ts: None,
+        team_id: "TDEMO".into(),
+        subtitle: None,
+        kind,
+        sound,
+    }
+}
+
+#[test]
+fn ours_posts_silent_and_plays_once_for_a_burst() {
+    let (notes, sounds) = (RecordingNotifier::default(), RecordingPlayer::default());
+    let mut s = state(&notes);
+    s.set_sound_player(Arc::new(sounds.clone()));
+
+    s.deliver_notifications(&[note(NotifyKind::Direct, Sound::System)]);
+    s.deliver_notifications(&[note(NotifyKind::Direct, Sound::None)]);
+    assert_eq!(sounds.played(), []);
+
+    s.deliver_notifications(&[note(NotifyKind::Mention, Sound::Pop)]);
+    assert_eq!(sounds.played(), [Sound::Pop]);
+
+    s.deliver_notifications(&[
+        note(NotifyKind::Other, Sound::Knock),
+        note(NotifyKind::Direct, Sound::Ping),
+        note(NotifyKind::Mention, Sound::Chime),
+    ]);
+    assert_eq!(sounds.played(), [Sound::Pop, Sound::Ping]);
+
+    // What each asks of the system: its sound only for the system default.
+    let asked: Vec<bool> = notes.posted().iter().map(|n| n.system_sound()).collect();
+    assert_eq!(asked, [true, false, false, false, false, false]);
+
+    // The one that matters most decides: the system's sound alone, or none at all.
+    s.deliver_notifications(&[
+        note(NotifyKind::Mention, Sound::Pop),
+        note(NotifyKind::Direct, Sound::System),
+        note(NotifyKind::Direct, Sound::System),
+    ]);
+    s.deliver_notifications(&[
+        note(NotifyKind::Other, Sound::System),
+        note(NotifyKind::Direct, Sound::None),
+    ]);
+    assert_eq!(sounds.played(), [Sound::Pop, Sound::Ping]);
+    let asked: Vec<bool> = notes.posted().iter().map(|n| n.system_sound()).collect();
+    assert_eq!(asked[6..], [false, true, false, false, false]);
 }
 
 /// The demo with its open conversation in sight.

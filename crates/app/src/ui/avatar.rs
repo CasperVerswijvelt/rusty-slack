@@ -1,7 +1,7 @@
 //! The avatar tile: a person's image, or a label on a tint until the image is decoded.
 
 use super::{State, emoji_picker, theme::*};
-use rune::{Color, El, SurfaceFit, TextStyle, el, row, text};
+use rune::{Color, El, SurfaceFit, TextStyle, Transition, el, row, text};
 use slack_core::{EmojiRef, MediaKey, MessageRow, Presence, initial};
 
 /// An emoji avatar's font size against its box: a colour glyph draws wider than its size.
@@ -21,10 +21,14 @@ pub(super) fn tile(
     let tile = el().size(size, size).radius(radius);
     match key.and_then(|k| s.image_sized(k, size)) {
         Some(img) => tile.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        None => tile
-            .fill(fill)
-            .center()
-            .child(text(label).font(TextStyle::new(font, 700.0)).color(ink)),
+        None => tile.fill(fill).center().child(
+            text(label)
+                .font(TextStyle::new(font, 700.0))
+                .color(ink)
+                // Gone as the image lands: Rune rebuilds the view on every new row of a
+                // scroll while anything fades out.
+                .transition(Transition::none()),
+        ),
     }
 }
 

@@ -10,7 +10,7 @@ use crate::nav::NavTarget;
 use crate::search_state;
 use crate::source::SlackSource;
 use crate::view::ts_num;
-use crate::views::{UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
+use crate::views::{DraftsTab, UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
 use slack_api::ThreadCounts;
 use slack_store::ConversationKind;
 use std::future::Future;
@@ -100,6 +100,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
             if m.search.is_some() {
                 search_state::close(&mut m);
             }
+            if kind.is_drafts() {
+                m.views.drafts_tab = Some(kind);
+            }
             if kind.is_side_list() {
                 close(&mut m);
                 m.views.side = Some(kind);
@@ -128,6 +131,8 @@ fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) {
         ViewKind::Files => super::files::start(ctx),
         ViewKind::Scheduled => super::scheduled::start(ctx),
         ViewKind::People => super::people::start(ctx),
+        ViewKind::Drafts(DraftsTab::Drafts) => super::sent::name_mentioned(ctx),
+        ViewKind::Drafts(DraftsTab::Sent) => super::sent::start(ctx),
         ViewKind::Home => {}
     }
 }

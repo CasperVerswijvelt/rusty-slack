@@ -58,6 +58,8 @@ pub struct SearchMatch {
     pub text: String,
     /// The thread of a reply, from the permalink's `thread_ts` query parameter.
     pub thread_ts: Option<String>,
+    /// The name of each attached file.
+    pub files: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +111,13 @@ fn search_match(v: &serde_json::Value) -> Option<SearchMatch> {
         channel_name: text_at(&v["channel"], "name"),
         is_im: flag("is_im"),
         is_mpim: flag("is_mpim"),
+        files: v["files"]
+            .as_array()
+            .map(|a| {
+                let name = |f| text_at(f, "name").or_else(|| text_at(f, "title"));
+                a.iter().filter_map(name).collect()
+            })
+            .unwrap_or_default(),
         user: text_at(v, "user"),
         username: text_at(v, "username"),
         text: text_at(v, "text").unwrap_or_default(),

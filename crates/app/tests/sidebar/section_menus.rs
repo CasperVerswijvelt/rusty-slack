@@ -354,6 +354,8 @@ fn a_dm_rows_menu_adds_and_removes_a_vip() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     for (label, vip) in [("Add to VIPs", true), ("Remove from VIPs", false)] {
+        rt.update(|_, tx| tx.scroll_into_view(dm.to_string()));
+        settle(&mut rt);
         right_click(&mut rt, dm);
         let item = info(&rt, "row-menu-vip").expect("the item");
         assert_eq!(item.accessible_name.as_deref(), Some(label));

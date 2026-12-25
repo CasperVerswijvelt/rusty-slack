@@ -57,6 +57,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.model.lock().unwrap().forward_query = Some(String::new());
             ctx.publish();
         }
+        Command::ForwardMessage { to, .. } | Command::ShareLink { to, .. }
+            if ctx.refused_send(&to) => {}
         Command::ForwardMessage {
             channel,
             ts,

@@ -131,6 +131,8 @@ pub(crate) struct Model {
     /// Composer drafts by [`crate::composer_key`], as last edited (written later, `drafts.rs`).
     /// Shared with the views until the next edit (copy on write).
     pub drafts: Arc<HashMap<String, String>>,
+    /// When each draft changed, and the recordings not sent.
+    pub draft_meta: crate::drafts_view::DraftMeta,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
     /// Searches typed, newest first, at most [`slack_store::MAX_SEARCHES`].
@@ -173,6 +175,8 @@ pub(crate) struct Model {
     pub held: crate::sync::HeldMap,
     /// The same for the names of the sections being renamed or deleted.
     pub held_names: crate::sync::HeldNames,
+    /// Section creates and deletes on their way.
+    pub(crate) section_writes: crate::sync::InFlight,
     /// What the layout's filters come from.
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.
@@ -219,6 +223,8 @@ pub(crate) struct Model {
     pub deleted_files: Arc<HashSet<String>>,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
+    /// [`crate::ViewState::failed_load`].
+    pub failed_load: Option<(String, u64)>,
     /// Edits on their way.
     pub pending_edits: crate::pending_edits::PendingEdits,
     /// The user whose profile popover is open.
@@ -425,18 +431,6 @@ impl Model {
             .clone()
             .or_else(|| self.team_id.clone())
             .unwrap_or_default()
-    }
-
-    /// Shows `text` as the draft of composer `key`; blank text removes it. Returns whether
-    /// the key gained or lost its draft.
-    pub fn set_draft(&mut self, key: &str, text: &str) -> bool {
-        if text.trim().is_empty() {
-            self.drafts.contains_key(key) && Arc::make_mut(&mut self.drafts).remove(key).is_some()
-        } else {
-            Arc::make_mut(&mut self.drafts)
-                .insert(key.to_string(), text.to_string())
-                .is_none()
-        }
     }
 
     /// Replaces the custom emoji; rows rebuild only when the list differs.

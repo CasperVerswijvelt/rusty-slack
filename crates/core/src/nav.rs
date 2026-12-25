@@ -151,12 +151,18 @@ impl Place {
         }
     }
 
+    /// Both are tabs of "Drafts & sent".
+    fn drafts_tabs(&self, other: &Place) -> bool {
+        let tab = |p: &Place| matches!(p.target, NavTarget::View(k) if k.is_drafts());
+        tab(self) && tab(other)
+    }
+
     /// Whether both places look the same on screen: a step between them would show nothing new.
     pub fn looks_like(&self, other: &Place) -> bool {
         self.side == other.side
             && match (self.conversation(), other.conversation()) {
                 (Some(a), Some(b)) => a == b,
-                (None, None) => self.target == other.target,
+                (None, None) => self.target == other.target || self.drafts_tabs(other),
                 _ => false,
             }
     }
@@ -179,11 +185,13 @@ impl History {
     /// one, keeps at most [`HISTORY_CAP`]. A place that looks like the current entry changes
     /// nothing.
     pub fn push_place(&mut self, place: Place) {
-        if self
-            .entries
-            .get(self.index)
-            .is_some_and(|e| e.looks_like(&place))
+        if let Some(e) = self.entries.get_mut(self.index)
+            && e.looks_like(&place)
         {
+            // Forward returns to the tab shown last.
+            if e.drafts_tabs(&place) {
+                e.target = place.target;
+            }
             return;
         }
         if !self.entries.is_empty() {

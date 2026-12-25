@@ -420,8 +420,8 @@ impl Core {
             .set_pref(VIP_PREF, &profile.vips.join(","))
             .expect("demo cache");
         // In memory like the rest: the demo writes no file.
-        if let Some((key, text)) = profile.draft {
-            store.save_draft(key, text, 0).expect("demo cache");
+        for (key, text, at) in demo::drafts(&data) {
+            store.save_draft(&key, text, at).expect("demo cache");
         }
         if workspace == DemoWorkspace::Main {
             store
@@ -658,7 +658,7 @@ fn load_cache(store: &Store) -> Model {
     let known = store.known_users().unwrap_or_default();
     m.users.set_cached(&known);
     m.cached_names = Arc::new(cached_names(&known));
-    m.drafts = Arc::new(store.drafts().unwrap_or_default().into_iter().collect());
+    m.load_drafts(store.drafts_timed().unwrap_or_default());
     m.recents = store.recents().unwrap_or_default();
     m.searches = store.searches().unwrap_or_default();
     m.status_kept.recents = store.status_recents().unwrap_or_default();

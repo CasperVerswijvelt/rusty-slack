@@ -6,11 +6,13 @@
 
 mod activity;
 mod dms;
+mod drafts;
 pub(super) mod files;
 mod files_bar;
 mod later;
 mod people;
 mod scheduled;
+mod sent;
 mod side;
 mod side_controls;
 mod side_hold;
@@ -25,14 +27,17 @@ pub(super) use side_hold::SideHold;
 
 use super::{
     Pane, State, avatar, clickable::clickable, compact_row, empty, fit, icons, messages, modal,
-    pane_info, switcher, theme::*, toast,
+    motion::Motion, pane_info, switcher, theme::*, toast,
 };
 use rune::{
     El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
     text,
 };
-use slack_core::{ChannelKind, Command, MessageLayout, ViewData, ViewKind, ViewStatus, initial};
+use slack_core::{
+    ChannelKind, Command, DraftsTab, MessageLayout, ViewData, ViewKind, ViewStatus, initial,
+};
 use std::collections::HashSet;
+use std::time::Duration;
 
 /// What the UI keeps of the shown view, per workspace.
 #[derive(Default)]
@@ -170,6 +175,10 @@ impl State {
         let data = data.clone();
         let space = matches!(&ev.key, Key::Text(t) if t == " ");
         match (&ev.key, data.kind) {
+            (Key::Up | Key::Down | Key::Enter, ViewKind::Drafts(_)) => {
+                self.drafts_view_key(&ev.key, &data, tx)
+            }
+            (_, ViewKind::Drafts(_)) if space => self.drafts_view_key(&ev.key, &data, tx),
             (Key::Up | Key::Down, ViewKind::Scheduled) => {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }
@@ -217,6 +226,7 @@ impl State {
 
     /// Asks for the next Threads page when the end shows and one is waiting: once per page.
     pub(super) fn threads_page_if_needed(&mut self) {
+        self.sent_page_if_needed();
         let Some(list) = self.view.view.as_ref().and_then(|d| d.threads()) else {
             return;
         };
@@ -249,7 +259,9 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Unreads => "Unread messages",
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
-        ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::Scheduled if !slack_core::SCHEDULING_AVAILABLE => "Scheduled messages",
+        ViewKind::Scheduled => "Drafts & sent",
+        ViewKind::Drafts(_) => "Drafts & sent",
         ViewKind::People => "People",
         ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
     })
@@ -268,7 +280,13 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ),
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", None, files::body(s, data, t)),
+        // The tabs of "Drafts & sent" share one slug: the tab bar stays mounted.
+        ViewKind::Scheduled if slack_core::SCHEDULING_AVAILABLE => {
+            ("drafts", None, scheduled::body(s, data, t))
+        }
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
+        ViewKind::Drafts(DraftsTab::Drafts) => ("drafts", None, drafts::body(s, data, t)),
+        ViewKind::Drafts(DraftsTab::Sent) => ("drafts", None, sent::body(s, data, t)),
         ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
         _ => return None,
     };
@@ -294,6 +312,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         // Outside the fade: the controls stay while the list loads.
         .children((data.kind == ViewKind::Files).then(|| files_bar::controls(s, t)))
         .children(data.people().map(|p| people::head(s, p, t)))
+        .children((slug == "drafts").then(|| drafts::head(data.kind, t)))
         .child(
             switcher::fade_through(id, body)
                 .w_full()
@@ -339,13 +358,18 @@ fn error_line(key: &'static str, msg: &str, kind: ViewKind, t: &Theme) -> El {
             TextStyle::new(BODY_FONT, 400.0),
             t.text_tertiary,
         ))
-        .child(retry_button("view-retry".into(), kind, t))
+        .child(retry_button("view-retry", t, move |s| s.open_view(kind)))
 }
 
-fn retry_button(key: String, kind: ViewKind, t: &Theme) -> El {
+/// "Try again": `action` asks once more.
+pub(in crate::ui) fn retry_button(
+    key: &str,
+    t: &Theme,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
     clickable(
         row()
-            .key(key)
+            .key(key.to_string())
             .role("button")
             .px(SEARCH_RETRY_PAD_X)
             .py(SEARCH_RETRY_PAD_Y)
@@ -357,8 +381,29 @@ fn retry_button(key: String, kind: ViewKind, t: &Theme) -> El {
                     .color(t.text_strong),
             ),
         t.hover_pane,
-        Some(move |s: &mut State| s.open_view(kind)),
+        Some(action),
     )
+}
+
+/// The actions a hovered row shows at its right edge.
+fn action_strip(key: String, t: &Theme) -> El {
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    row()
+        .key(key)
+        .pin(
+            None,
+            Some(SCHEDULED_ROW_PAD_Y),
+            Some(SCHEDULED_ROW_PAD_X),
+            None,
+        )
+        .padding(TOOLBAR_PAD)
+        .radius(TOOLBAR_RADIUS)
+        .fill(t.popup_bg)
+        .border(TOOLBAR_RING, t.popup_ring)
+        // A press on a disabled action must not open the row under it.
+        .on_press(|_: &mut State| {})
+        .group_opacity(0.0, 1.0)
+        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
 }
 
 /// The loading state: message-shaped placeholder rows.
@@ -484,4 +529,31 @@ fn small_button(
 /// A row of `data`'s state, when the whole view is not ready.
 fn not_ready(data: &ViewData) -> Option<&ViewStatus> {
     (data.state != ViewStatus::Ready).then_some(&data.state)
+}
+
+impl State {
+    /// The focused row: its id while it is there, else the one now at its index.
+    pub(in crate::ui) fn focused_row(&self, ids: &[String]) -> Option<usize> {
+        let at = (self.view_ui.focus_id.as_ref())
+            .and_then(|id| ids.iter().position(|x| x == id))
+            .unwrap_or(self.view_ui.focus_idx);
+        (!ids.is_empty()).then(|| at.min(ids.len() - 1))
+    }
+
+    /// Up or Down among the rows `ids`, keyed `prefix` and id: the first key shows the focus
+    /// where it is, the next ones move it. False with no row.
+    fn move_focus(&mut self, prefix: &str, ids: &[String], down: bool, tx: &mut Tx) -> bool {
+        let Some(at) = self.focused_row(ids) else {
+            return false;
+        };
+        let to = match (self.view_ui.keyed, down) {
+            (false, _) => at,
+            (true, true) => (at + 1).min(ids.len() - 1),
+            (true, false) => at.saturating_sub(1),
+        };
+        tx.scroll_into_view(format!("{prefix}{}", ids[to]));
+        self.view_ui.focus_id = Some(ids[to].clone());
+        self.view_ui.focus_idx = to;
+        true
+    }
 }

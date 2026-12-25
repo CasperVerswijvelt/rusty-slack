@@ -345,7 +345,8 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
             .child(
                 text(me.initial.clone())
                     .font(TextStyle::new(RAIL_SELF_SIZE * 0.5, 700.0))
-                    .color(t.frame_text),
+                    .color(t.frame_text)
+                    .transition(Transition::none()),
             ),
     };
     let d = avatar::Dot {
@@ -425,7 +426,9 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
         None => face.fill(t.rail_selected_tile).child(
             text(initial(&tile.name))
                 .font(TextStyle::new(RAIL_LABEL_FONT * 1.6, 700.0))
-                .color(t.frame_text),
+                .color(t.frame_text)
+                // Gone as the icon lands, as the avatar's initial.
+                .transition(Transition::none()),
         ),
     };
     if tile.signed_out {

@@ -153,7 +153,7 @@ impl State {
     }
 
     fn snippet_prefill(&mut self, key: &str) {
-        let ws: &mut super::state::WsUi = self;
+        let ws: &mut super::workspace::WsUi = self;
         if let (Some(draft), Some(edit)) = (ws.snippet.drafts.get_mut(key), ws.composers.get(key)) {
             draft.take(edit);
         }

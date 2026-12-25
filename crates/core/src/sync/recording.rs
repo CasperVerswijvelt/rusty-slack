@@ -95,6 +95,7 @@ fn send<S: SlackSource + 'static>(
     let upload = {
         let mut m = ctx.model.lock().unwrap();
         let signed_in = m.status.signed_in();
+        let archived = m.refuses_sends(&channel);
         let up = &mut m.uploads;
         // Its own send runs, or did and the app has not looked yet: a second one would post
         // twice. Only this text goes back.
@@ -108,7 +109,7 @@ fn send<S: SlackSource + 'static>(
         let there = up.composers.get(&key);
         let refused = if !signed_in {
             Some(SIGNED_OUT.to_string())
-        } else if !known {
+        } else if !known || archived {
             Some(NO_CONVERSATION.into())
         } else if there.is_some_and(|c| c.send.is_some()) {
             Some(BUSY.into())
@@ -149,7 +150,8 @@ fn send<S: SlackSource + 'static>(
             local_id
         });
         ctx.shared.forget(&id);
-        up.composers.entry(key.clone()).or_default().send = Some(SendJob {
+        m.draft_submitted(&key);
+        m.uploads.composers.entry(key.clone()).or_default().send = Some(SendJob {
             channel,
             thread_ts,
             broadcast,

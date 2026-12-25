@@ -586,6 +586,7 @@ fn every_layer_over_the_window_is_judged() {
         "emoji_add::view",
         "app_dialog::view",
         "toast::over_dialog",
+        "super::draft_intent::delete_confirm",
     ];
     const STOPS: &[&str] = &["viewer::view", "emoji_picker::popover"];
     let source = include_str!("../../src/ui/window.rs");

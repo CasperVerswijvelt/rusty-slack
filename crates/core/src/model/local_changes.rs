@@ -52,6 +52,26 @@ pub(crate) enum Change {
     Vip(String, bool),
 }
 
+impl Change {
+    /// Whether `newer` holds for every pref [`Held::apply`] would put this over. Never for a
+    /// change that older reads ask about by its time (joins, leaves and the pause).
+    fn confirmed(&self, newer: impl Fn(&str) -> bool) -> bool {
+        match self {
+            Change::Member(..) | Change::Snooze(_) => false,
+            Change::Mute(_, true)
+            | Change::Level(..)
+            | Change::TempMute(..)
+            | Change::Global(_)
+            | Change::Keywords(_) => newer(NOTIFICATIONS),
+            Change::Mute(_, false) => newer(NOTIFICATIONS) && newer(LEGACY_MUTES),
+            Change::MuteSounds(_) => newer(MUTE_SOUNDS),
+            Change::Schedule(s) => s.to_prefs().keys().all(|name| newer(name)),
+            Change::Sort(_) => newer(SORT_PREF),
+            Change::Vip(..) => newer(VIP_PREF),
+        }
+    }
+}
+
 /// The values the changes are about.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Held {
@@ -141,8 +161,11 @@ pub(crate) struct LocalChanges {
     slack: Held,
     /// When each pref of `slack` was asked for, or heard in an event.
     since: HashMap<String, u64>,
-    /// In the order made, which is the order they are sent in. Kept once taken, for reads
-    /// still out.
+    /// When a boot without a mute list emptied it. Older reads are dropped as by `since`, but
+    /// the boot did not carry the pref: only an unmute is confirmed by it.
+    emptied: HashMap<String, u64>,
+    /// In the order made, which is the order they are sent in. Kept once taken, until a read
+    /// asked for later confirms it.
     made: Vec<Made>,
     clock: u64,
 }
@@ -206,13 +229,31 @@ impl LocalChanges {
 
     /// Whether what we have of pref `name` is newer than a read asked for at `since`.
     fn knows_newer(&self, name: &str, since: u64) -> bool {
-        self.since.get(name).is_some_and(|at| *at > since)
+        let newer = |at: &HashMap<String, u64>| at.get(name).is_some_and(|at| *at > since);
+        newer(&self.since) || newer(&self.emptied)
     }
 
     fn read(&mut self, name: &str, value: &Value, since: u64) {
         if !self.knows_newer(name, since) && self.slack.read(name, value) {
             self.since.insert(name.into(), since);
         }
+    }
+
+    /// Drops the changes that a read asked for after Slack took them has confirmed.
+    /// A pref's time only grows, so such a change would never be put over it again.
+    fn forget(&mut self) {
+        // The cache's mutes are older than every change, until a boot replaces them.
+        let cached = self.slack.muted.contains_key(CACHED_MUTES);
+        let (since, emptied) = (&self.since, &self.emptied);
+        self.made.retain(|m| {
+            let Some(at) = m.taken else { return true };
+            let unmute = matches!(m.change, Change::Mute(_, false));
+            let newer = |name: &str| {
+                let after = |of: &HashMap<String, u64>| of.get(name).is_some_and(|t| *t > at);
+                after(since) || (unmute && after(emptied))
+            };
+            (unmute && cached) || !m.change.confirmed(newer)
+        });
     }
 
     fn with(&self, on_their_way: bool) -> Held {
@@ -274,8 +315,14 @@ impl Model {
         }
         for name in [NOTIFICATIONS, LEGACY_MUTES] {
             if !c.knows_newer(name, since) {
-                let ids = boot.muted.get(name).cloned().unwrap_or_default();
-                c.slack.muted.insert(name.into(), ids.into_iter().collect());
+                let ids = boot.muted.get(name).cloned();
+                let dated = match ids {
+                    Some(_) => &mut c.since,
+                    None => &mut c.emptied,
+                };
+                dated.insert(name.into(), since);
+                let ids = ids.unwrap_or_default().into_iter().collect();
+                c.slack.muted.insert(name.into(), ids);
             }
         }
         c.slack.muted.remove(CACHED_MUTES);
@@ -292,6 +339,7 @@ impl Model {
     }
 
     fn show_held(&mut self) -> bool {
+        self.changes.forget();
         let held = self.changes.with(true);
         let snooze = (self.dnd.snooze_until, self.dnd.snooze_indefinite);
         let changed = held.notify != self.notify
@@ -326,5 +374,99 @@ impl Model {
         for c in listed {
             c.is_private = self.private_since(&c.id, since).unwrap_or(c.is_private);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sort(c: &mut LocalChanges, value: &str, since: u64) {
+        c.read(SORT_PREF, &value.into(), since);
+        c.forget();
+    }
+
+    #[test]
+    fn a_newer_read_ends_a_change_and_a_stale_one_cannot_undo_it() {
+        let mut c = LocalChanges::default();
+        let id = c.begin(Change::Sort(Sort::from_pref("alpha")));
+        let stale = c.now();
+        // Still on its way: no read can have confirmed it.
+        let during = c.now();
+        sort(&mut c, "recent", during);
+        assert_eq!(c.made.len(), 1);
+        c.settle(id, true);
+        // Asked for before Slack took it.
+        sort(&mut c, "recent", stale);
+        assert_eq!(c.made.len(), 1);
+        assert_eq!(c.with(true).sort, Sort::from_pref("alpha"));
+        let newer = c.now();
+        sort(&mut c, "alpha", newer);
+        assert!(c.made.is_empty());
+        sort(&mut c, "recent", stale);
+        assert_eq!(c.with(true).sort, Sort::from_pref("alpha"));
+    }
+
+    #[test]
+    fn an_unmute_is_kept_until_both_lists_are_newer() {
+        let mut c = LocalChanges::default();
+        let id = c.begin(Change::Mute("C1".into(), false));
+        c.settle(id, true);
+        let newer = c.now();
+        c.read(LEGACY_MUTES, &"".into(), newer);
+        c.forget();
+        assert_eq!(c.made.len(), 1);
+        c.read(NOTIFICATIONS, &"{}".into(), newer);
+        c.forget();
+        assert!(c.made.is_empty());
+    }
+
+    #[test]
+    fn a_boot_without_a_mute_list_still_dates_it() {
+        let boot = serde_json::json!({
+            "self": { "id": "U1", "name": "a" },
+            "team": { "id": "T1", "name": "t", "domain": "d" },
+        });
+        let boot: UserBoot = serde_json::from_value(boot).unwrap();
+        let mut m = Model::default();
+        let stale = m.changes.now();
+        let id = m.change(Change::Mute("C1".into(), false));
+        m.settle_change(id, true);
+        let newer = m.changes.now();
+        m.take_boot_prefs(&boot, newer);
+        assert!(m.changes.made.is_empty());
+        let old = serde_json::json!({ LEGACY_MUTES: "C1" });
+        m.take_prefs(old.as_object().unwrap(), stale);
+        assert!(!m.muted.values().any(|ids| ids.contains("C1")));
+    }
+
+    #[test]
+    fn a_boot_without_the_notification_pref_confirms_no_change_of_it() {
+        let boot = serde_json::json!({
+            "self": { "id": "U1", "name": "a" },
+            "team": { "id": "T1", "name": "t", "domain": "d" },
+        });
+        let boot: UserBoot = serde_json::from_value(boot).unwrap();
+        let mut m = Model::default();
+        for change in [
+            Change::Level("C1".into(), Level::Everything),
+            Change::Global(Level::Everything),
+            Change::Keywords(vec!["ship".into()]),
+            Change::Mute("C2".into(), true),
+        ] {
+            let id = m.change(change);
+            m.settle_change(id, true);
+        }
+        let newer = m.changes.now();
+        m.take_boot_prefs(&boot, newer);
+        assert_eq!(m.notify.channels["C1"].desktop, Some(Level::Everything));
+        assert_eq!(m.notify.global, Level::Everything);
+        assert_eq!(m.notify.keywords, ["ship"]);
+        assert!(m.muted.values().any(|ids| ids.contains("C2")));
+        assert_eq!(m.changes.made.len(), 4);
+        let now = m.changes.now();
+        let read = serde_json::json!({ NOTIFICATIONS: {} });
+        m.take_prefs(read.as_object().unwrap(), now);
+        assert!(m.changes.made.is_empty());
     }
 }

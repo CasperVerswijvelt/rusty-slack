@@ -379,11 +379,22 @@ impl State {
             .map(|w| w.view.status.clone())
             .collect();
         let count = signed_in_count(&statuses);
+        let mut notes = Vec::new();
         for w in &self.workspaces {
-            for n in w.core.take_notifications() {
-                self.notifier
-                    .post(&n.named_for(&w.view.workspace_name, count));
-            }
+            let name = &w.view.workspace_name;
+            let new = w.core.take_notifications().into_iter();
+            notes.extend(new.map(|n| n.named_for(name, count)));
+        }
+        self.deliver_notifications(&notes);
+    }
+
+    /// Posts `notes`, taken together: they make one sound.
+    pub fn deliver_notifications(&self, notes: &[slack_core::Notification]) {
+        let mut notes = notes.to_vec();
+        let sound = slack_core::batch_sounds(&mut notes);
+        notes.iter().for_each(|n| self.notifier.post(n));
+        if let Some(sound) = sound {
+            self.sound_player.play(sound);
         }
     }
 
@@ -459,6 +470,7 @@ impl State {
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);
         self.fold_side_rows(&before_view, &side_held, tx);
+        self.fold_drafts(&before_view, tx);
         let section_moved = self.section_glides(&before_view, tx);
         let chip_moved = self.chip_glides(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);

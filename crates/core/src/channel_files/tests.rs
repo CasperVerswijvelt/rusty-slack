@@ -13,6 +13,7 @@ impl NameLookup for NoNames {
 
 fn found(text: &str) -> SearchMatch {
     SearchMatch {
+        files: Vec::new(),
         ts: "100.000200".into(),
         channel_id: "C1".into(),
         channel_name: None,
