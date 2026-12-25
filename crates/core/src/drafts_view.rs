@@ -129,6 +129,11 @@ pub(crate) struct Destination {
     note: Option<String>,
 }
 
+/// The one line a row shows of draft `text`.
+fn draft_line(text: &str, names: &Names) -> String {
+    truncate(&plain(&Doc::from_draft(text).to_mrkdwn(), names))
+}
+
 fn listed(key: &str) -> bool {
     split_composer_key(key).0 != NEW_MESSAGE
 }
@@ -144,8 +149,13 @@ impl Model {
     }
 
     /// Shows `text` as the draft of composer `key`; blank text removes it. Returns whether
-    /// anything on screen changes: the key gained or lost its draft, or the view lists it.
+    /// anything on screen changes: the key gained or lost its draft, or the Drafts tab draws it
+    /// differently.
     pub(crate) fn set_draft(&mut self, key: &str, text: &str) -> bool {
+        self.set_draft_at(key, text, chrono::Utc::now().timestamp_millis())
+    }
+
+    fn set_draft_at(&mut self, key: &str, text: &str, now: i64) -> bool {
         let blank = text.trim().is_empty();
         let listed_again = self.draft_meta.submitted.remove(key);
         self.draft_meta.generation += u64::from(listed_again);
@@ -154,19 +164,35 @@ impl Model {
             return listed_again;
         }
         let gained_or_lost = had.is_some() == blank;
+        let before = self.draft_meta.at.get(key);
+        let same_minute = before.is_some_and(|at| at / 60_000 == now / 60_000);
         let drafts = Arc::make_mut(&mut self.drafts);
         if blank {
             drafts.remove(key);
             self.draft_meta.at.remove(key);
         } else {
             drafts.insert(key.to_string(), text.to_string());
-            let now = chrono::Utc::now().timestamp_millis();
             self.draft_meta.at.insert(key.to_string(), now);
         }
         self.draft_meta.generation += 1;
         gained_or_lost
             || listed_again
-            || self.views.shown == Some(ViewKind::Drafts(DraftsTab::Drafts))
+            || (self.views.shown == Some(ViewKind::Drafts(DraftsTab::Drafts))
+                && !(same_minute && self.draft_drawn(key, text)))
+    }
+
+    /// Whether the built Drafts tab already has `key` on top with the line of `text`.
+    fn draft_drawn(&self, key: &str, text: &str) -> bool {
+        let top = self.views.built_view().and_then(|d| d.drafts().first());
+        let names = Names::new(
+            &self.users,
+            &self.convs,
+            &self.groups,
+            &self.emoji,
+            self.self_id.as_deref(),
+            self.display,
+        );
+        top.is_some_and(|r| r.key == key && r.text == draft_line(text, &names))
     }
 
     /// The text of composer `key` is on its way out.
@@ -288,16 +314,15 @@ impl Model {
                 };
                 let kept = self.drafts.get(key);
                 let kept = kept.filter(|_| !self.draft_meta.submitted.contains(key));
-                let doc = kept.map(|d| Doc::from_draft(d));
-                let text = doc
-                    .as_ref()
-                    .map_or_else(String::new, |d| truncate(&plain(&d.to_mrkdwn(), &names)));
+                let text = kept.map_or_else(String::new, |d| draft_line(d, &names));
                 // From the document: read as mrkdwn, typed markers would be taken as markup.
                 let pill = |i: &Inline| {
                     let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
                     plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
                 };
-                let full = doc.filter(|_| !dest.send).map(|d| d.to_plain(pill));
+                let full = kept
+                    .filter(|_| !dest.send)
+                    .map(|d| Doc::from_draft(d).to_plain(pill));
                 DraftRow {
                     key: key.into(),
                     channel: dest.open.then(|| channel.into()),
@@ -428,5 +453,32 @@ mod tests {
                 (Some("C7"), false, None),
             ]
         );
+    }
+
+    #[test]
+    fn an_edit_the_tab_draws_the_same_publishes_nothing() {
+        let mut m = Model::default();
+        let long = "x".repeat(400);
+        m.load_drafts(vec![
+            ("C1".into(), long.clone(), 1),
+            ("C2".into(), "other".into(), 0),
+        ]);
+        m.views.shown = Some(ViewKind::Drafts(DraftsTab::Drafts));
+        // The start of a minute.
+        let at = 1_800_000_000_000;
+        let mut edit = |key: &str, text: &str, now: i64| {
+            let publish = m.set_draft_at(key, text, now);
+            m.view(chrono_tz::UTC);
+            publish
+        };
+        assert!(edit("C1", &format!("{long}a"), at), "a new time");
+        assert!(
+            !edit("C1", &format!("{long}ab"), at + 1_000),
+            "past the line"
+        );
+        assert!(edit("C1", "short", at + 2_000), "another line");
+        assert!(!edit("C1", "short ", at + 3_000), "a trailing space");
+        assert!(edit("C1", "short  ", at + 60_000), "the next minute");
+        assert!(edit("C2", "other ", at + 61_000), "it moves up");
     }
 }

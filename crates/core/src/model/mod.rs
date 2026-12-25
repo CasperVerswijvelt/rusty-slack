@@ -52,8 +52,8 @@ pub(crate) struct Model {
     /// The channel the last userBoot flags `is_general`; `None`: the name decides.
     pub general: Option<String>,
     pub users: Users,
-    /// Channel names as the rows last saw them, and a count bumped when they change.
-    pub channel_names: (Vec<(String, String)>, u64),
+    /// Channel names (id, name, private) as last seen, and a count bumped when they change.
+    pub channel_names: (Vec<(String, String, bool)>, u64),
     /// The pill names and the (users, channel names) generations they were built for.
     pub pill_names: ((u64, u64, u64, u64), Arc<crate::PillNames>),
     /// How labels are written, and a count bumped when it changes: cached labels are keyed

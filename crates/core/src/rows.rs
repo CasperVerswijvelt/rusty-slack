@@ -78,6 +78,8 @@ impl Messages {
 
     pub fn set(&mut self, recs: Vec<MessageRecord>) {
         self.splice(0..self.recs.len(), recs);
+        // A long list's room is not kept for the next one.
+        self.recs.shrink_to(1000);
     }
 
     pub fn clear(&mut self) {
