@@ -58,7 +58,7 @@ unsafe extern "C" {
 }
 
 /// Live heap now: (blocks, MB), from every malloc zone.
-fn live() -> (u32, f64) {
+pub(crate) fn live() -> (u32, f64) {
     #[cfg(target_os = "macos")]
     {
         let mut s = MallocStats::default();
@@ -241,7 +241,10 @@ fn scroll_growth() {
 
 /// `footprint` of this process: (physical footprint line, Malloc Small, Malloc Large). Text only,
 /// no memory content.
-fn footprint() -> String {
+pub(crate) fn footprint() -> String {
+    if !cfg!(target_os = "macos") {
+        return "footprint: macOS only".into();
+    }
     let out = std::process::Command::new("footprint")
         .args(["-p", &std::process::id().to_string()])
         .output()
@@ -271,7 +274,7 @@ fn footprint() -> String {
 }
 
 /// Rune's named heap and external gauges of 256 KB or more, biggest first: who holds what.
-fn gauges() -> String {
+pub(crate) fn gauges() -> String {
     procwatch::gauges()
         .into_iter()
         .filter(|(_, b)| *b >= 256 * 1024)

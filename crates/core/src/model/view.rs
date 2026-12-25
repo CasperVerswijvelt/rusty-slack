@@ -466,20 +466,20 @@ impl Model {
         Some(p)
     }
 
-    /// Bumps the channel names count when a name the rows may show changed.
+    /// Bumps the channel names count when a name, or whether it is private, changed.
     fn track_channel_names(&mut self) {
         let now = self
             .convs
             .iter()
             .filter(|c| !c.name.is_empty())
-            .map(|c| (c.id.as_str(), c.name.as_str()));
+            .map(|c| (c.id.as_str(), c.name.as_str(), c.is_private));
         let known = self
             .channel_names
             .0
             .iter()
-            .map(|(i, n)| (i.as_str(), n.as_str()));
+            .map(|(i, n, p)| (i.as_str(), n.as_str(), *p));
         if !now.clone().eq(known) {
-            self.channel_names.0 = now.map(|(i, n)| (i.into(), n.into())).collect();
+            self.channel_names.0 = now.map(|(i, n, p)| (i.into(), n.into(), p)).collect();
             self.channel_names.1 += 1;
         }
     }

@@ -4,6 +4,7 @@ use crate::view::{ChannelKind, ChannelRow, SidebarSection, ts_key, ts_num};
 use crate::view_sidebar::{SectionKind, Show, Sort};
 use crate::vip::Vips;
 use slack_store::ConversationRecord;
+use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -100,8 +101,11 @@ impl Vips {
         convs: &[ConversationRecord],
         selected: Option<&str>,
     ) {
-        let convs: HashMap<&str, &ConversationRecord> =
-            convs.iter().map(|c| (c.id.as_str(), c)).collect();
+        // Built only if a row is looked at or a seen message checked.
+        let convs = LazyCell::new(|| {
+            let by_id = convs.iter().map(|c| (c.id.as_str(), c));
+            by_id.collect::<HashMap<&str, &ConversationRecord>>()
+        });
         self.section.forget(|id, seen| {
             !convs.get(id).is_some_and(|c| {
                 let read = c.last_read.as_deref();
@@ -112,6 +116,10 @@ impl Vips {
             self.section.open_stays =
                 selected.is_some_and(|id| self.section.shown.contains_key(id));
             self.section.open = selected.map(Into::into);
+        }
+        if self.users.is_empty() {
+            self.section.shown.clear();
+            return;
         }
         let mut shown = HashMap::new();
         let mut rows = Vec::new();
@@ -181,5 +189,36 @@ fn section(rows: Vec<ChannelRow>) -> SidebarSection {
         effective_sort: Sort::Recent,
         can_move_up: false,
         can_move_down: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_store::ConversationKind;
+
+    #[test]
+    fn without_vips_read_messages_are_still_forgotten() {
+        let conv = |id: &str, unread| ConversationRecord {
+            id: id.into(),
+            name: id.into(),
+            kind: ConversationKind::Channel,
+            is_private: false,
+            unread,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: Vec::new(),
+            last_read: None,
+        };
+        let mut vips = Vips::default();
+        vips.section.saw("C1", "U1", "1.000100");
+        vips.section.saw("C2", "U1", "2.000100");
+        vips.section.shown.insert("C1".into(), "U1".into());
+        let convs = [conv("C1", true), conv("C2", false)];
+        vips.lift(&mut Vec::new(), &convs, Some("C1"));
+        assert_eq!(vips.section.seen.keys().collect::<Vec<_>>(), ["C1"]);
+        assert!(vips.section.shown.is_empty());
+        assert!(vips.section.open_stays);
     }
 }

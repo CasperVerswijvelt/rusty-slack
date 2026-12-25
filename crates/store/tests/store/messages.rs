@@ -244,3 +244,28 @@ fn replace_thread_keeps_broadcasts() {
         .collect();
     assert_eq!(got, ["parent", "r1", "broadcast", "r2"]);
 }
+
+#[test]
+fn an_arrival_writes_the_message_and_the_conversation() {
+    let s = Store::open_in_memory().unwrap();
+    let conv = ConversationRecord {
+        id: "C1".into(),
+        name: "general".into(),
+        kind: ConversationKind::Channel,
+        is_private: false,
+        unread: true,
+        mentions: 1,
+        latest_ts: Some("100.000001".into()),
+        dm_peer: None,
+        mpim_members: Vec::new(),
+        last_read: None,
+    };
+    let bad = [msg("100.000001", "a"), msg("x", "b")];
+    assert!(s.put_arrival("C1", &bad, Some(&conv)).is_err());
+    assert!(s.conversations().unwrap().is_empty());
+    assert!(texts(&s, "C1").is_empty());
+
+    s.put_arrival("C1", &bad[..1], Some(&conv)).unwrap();
+    assert_eq!(texts(&s, "C1"), ["a"]);
+    assert_eq!(s.conversations().unwrap(), [conv]);
+}
