@@ -43,6 +43,8 @@ pub struct Shared {
     pub shares: Mutex<Vec<(String, String, String, String)>>,
     /// `chat.postMessage` works while set; (channel, text) of each post.
     pub post_ok: AtomicBool,
+    /// The error code of a post that fails; "internal_error" without one.
+    pub post_error: Mutex<Option<&'static str>>,
     pub posts: Mutex<Vec<(String, String)>>,
     /// C1 has unread messages while set.
     pub unread: AtomicBool,

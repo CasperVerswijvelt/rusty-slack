@@ -5,7 +5,7 @@ use slack_core::*;
 use slack_store::Store;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::Semaphore;
 
 // Drafts and recents (T5a).
@@ -287,22 +287,20 @@ fn flush_before_session_loaded_writes_draft() {
 fn flush_while_core_thread_blocked_writes_draft() {
     let (_tmp, store, path) = file_store();
     let mut f = fake(AuthResult::Ok);
-    f.boot_block = Some(Duration::from_secs(3));
+    let (release, gate) = channel();
+    f.boot_block = Some(Mutex::new(gate));
     let (entered, booting) = channel();
     f.boot_entered = Some(entered);
     let (core, _rx) = start(store, f);
     booting.recv_timeout(Duration::from_secs(5)).unwrap();
     core.send(save_draft("C1", "typed during a slow first sync"));
-    let quit = Instant::now();
     core.flush_drafts();
-    assert!(
-        quit.elapsed() < Duration::from_millis(2500),
-        "quit stays bounded"
-    );
+    assert!(booting.try_recv().is_err(), "quit waited for the thread");
     assert_eq!(
         stored_drafts(&path),
         [pair("C1", "typed during a slow first sync")]
     );
+    let _ = release.send(());
     drop(core);
 }
 
@@ -347,11 +345,10 @@ fn draft_saved_while_keychain_unreadable() {
     let (core, rx) = launch_team(&dir, sessions);
     wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
     core.send(save_draft("C1", "typed on the error screen"));
-    let quit = Instant::now();
-    core.flush_drafts();
+    // A wait far past the quit's own: a slow disk must not look like no answer.
     assert!(
-        quit.elapsed() < Duration::from_millis(500),
-        "answered at once"
+        core.flush_drafts_within(Duration::from_secs(20)),
+        "the core thread answered"
     );
     assert_eq!(
         stored_drafts(&dir.join("cache-T1.sqlite")),

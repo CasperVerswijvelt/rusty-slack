@@ -1,8 +1,9 @@
 //! The toast: one short line over the window, cleared by a timer (P1). A newer toast
 //! replaces the older one and its timer.
 
-use super::{Command, Ctx};
+use super::{Command, Ctx, on_archived};
 use crate::source::SlackSource;
+use slack_store::ConversationKind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +45,17 @@ impl<S: SlackSource + 'static> Ctx<S> {
             self.toast(super::recording::NO_CONVERSATION, None);
         }
         refused
+    }
+
+    /// Slack refused a message to `channel` as archived: known from now, also before its event
+    /// arrives, and said as a refusal before sending is. A DM keeps its row.
+    pub(super) fn answered_archived(self: &Arc<Self>, channel: &str) {
+        let is_channel = (self.model.lock().unwrap().details_conv(channel))
+            .is_some_and(|c| c.kind == ConversationKind::Channel);
+        if is_channel {
+            on_archived(self, channel, true);
+        }
+        self.toast(super::recording::NO_CONVERSATION, None);
     }
 
     /// As [`Ctx::toast`] with an action named `label` (such as "View") that sends `action`.

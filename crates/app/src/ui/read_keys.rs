@@ -95,7 +95,7 @@ impl State {
             return false;
         };
         if let Some(ts) = first_unread_ts(&self.view) {
-            let (scope, key) = jump::row_target(Pane::Channel, &channel, &ts);
+            let (scope, key) = jump::centre_target(Pane::Channel, &channel, &ts);
             tx.scroll_center_unless_visible_in_instant(scope, key);
         }
         true

@@ -245,7 +245,7 @@ pub(super) enum Shortcut {
 
 /// The chord of `ev`, if it is one of ours. Cmd+B, I and U are Rune's own.
 pub(super) fn shortcut(ev: &KeyEvent, tx: &Tx) -> Option<Shortcut> {
-    let Some(BoxAction::Format(key)) = keys::box_action(ev, tx.physical_key()) else {
+    let Some(BoxAction::Format(key)) = keys::box_action(ev, tx) else {
         return None;
     };
     Some(match key {

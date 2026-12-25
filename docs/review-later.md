@@ -134,7 +134,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Ephemeral messages draw as normal rows with "Dismiss message" on its own line; dismiss is immediate.
 - `/status` opens the Set status modal · alt: a command result channel.
 - The Dismiss gap is 8 px, unmeasured.
-- Sending in an archived channel is refused with "This conversation is not available." and keeps the text, files or recording · alt: only hide the composer, as Slack.
+- Sending in an archived channel is refused with "This conversation is not available." and keeps the text, files or recording · alt: only hide the composer, as Slack. Slash commands that write to it too; `/mute` still works.
 
 ## Sending files and GIFs
 
@@ -221,7 +221,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - While newer pages exist: the list does not stick to the end, loads within 400 px, live messages wait, Esc reads to what is loaded · alt: refreshes end the jump.
 - Centring relies on Rune's scroll, under 1 px off · alt: our own correction.
 - Cmd+J centres the "New" divider unless visible, with no flash · alt: top align.
-- A jumped-to message sits 20 px below the visible middle, since the list also counts the strip behind the composer · alt: centre in the visible part · cost: our own centring instead of Rune's.
 
 ## Files, media and downloads
 
@@ -268,7 +267,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Bookmark events are fetched once, 500 ms after the first.
 - Bookmarks "More" shows file or link marks, not favicons · alt: fetch icons.
 - Bookmark folders get no emoji change; their links say "Move up" and "Move down".
-- A refused forward or shared link to an archived channel shows only the toast; the note is not kept · alt: keep it.
 
 ## Channels: browse, create, details
 
@@ -430,6 +428,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Small fixes: a 120 s grace window in memory (#47); list borders matched by order (#57).
 - Rune's element pool growth is bounded in headless runs; a real window at rest is not measured.
 - Rune warns once in debug builds about a growth stack with an element after it (the room for the composer); only Rune can solve it (#127).
+- Rune fe9b5cfd (dev, 2026-12-23) was read and the bump not taken: debug builds panic when a thread opens (`clean span own mismatch`, rune-runtime-paint `keep_scan.rs`, virtual list), and six app tests fail beyond that (older-page loading, image keep, clip preview, three fold motion tests) · alt: retry with a newer rev (#127).
 
 ## App messages and dialogs
 
@@ -464,4 +463,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Hidden text reads "New message from Ada" or "New reply from Ada" · alt: only the name · cost: copy.
 - A reply in the open thread on screen is quiet · alt: notify · cost: one condition.
 - The drafts tabs are one step in the history · alt: a step per tab · cost: small.
-- An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition.
+- An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition. Its thread drafts do not open, and after a restart it may be "Unknown conversation" · alt: keep the names in the cache · cost: a store table.
+- A draft that cannot be sent shows its whole text in the list, with "Copy text" · alt: clamp it as the others.
+- A message Slack refuses as archived goes back to its box, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.

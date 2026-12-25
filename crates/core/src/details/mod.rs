@@ -172,6 +172,9 @@ pub(crate) struct Details {
     pub facts: HashMap<String, Facts>,
     /// What changed here since the start, which an older read does not know.
     pub settled: HashMap<String, Settled>,
+    /// Channels archived since the start, or so at a sync: their rows are gone, and the
+    /// browser's lists may never have been loaded.
+    pub archived_infos: HashMap<String, slack_api::ChannelInfo>,
     /// The posting permissions, by channel.
     pub posting: HashMap<String, PostingState>,
     pub open: Option<Open>,

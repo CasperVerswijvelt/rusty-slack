@@ -1,12 +1,13 @@
 //! The "Drafts & sent" view. Headless, on demo data: drafts in #general, a DM and a thread.
 
 use crate::support;
-use rune::{Key, Mods, Runtime};
+use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DraftsTab, Status, ViewKind};
+use slack_core::{Command, ComposerRestore, DetailsTab, Doc, DraftsTab, Status, ViewKind};
+use std::sync::Arc;
 use support::{
-    channel, click, count, demo_runtime, demo_runtime_keys, has_key, has_text, hover, press,
-    settle, type_text, wait, wait_synced,
+    channel, click, count, demo_runtime, demo_runtime_keys, demo_state, has_key, has_text, hover,
+    press, settle, type_text, wait, wait_synced,
 };
 
 const GENERAL: &str = "CDEMOGEN";
@@ -389,4 +390,83 @@ fn scrolling_to_the_end_loads_the_next_page() {
         settle(&mut rt);
     }
     wait(&mut rt, "page 2", move |s| loaded(s) > first);
+}
+
+/// A send leaves the box empty; when its draft is listed again, the row fills the box.
+#[test]
+fn a_row_fills_a_box_that_a_send_left_empty() {
+    let mut rt = runtime();
+    go(&mut rt, DM);
+    settle(&mut rt);
+    rt.state.set_composer_doc(&Doc::default());
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    click(&mut rt, &format!("draft-open-{key}"));
+    shows(&mut rt, DM);
+    assert_eq!(rt.state.composer_text(), LUNCH);
+}
+
+/// An archived channel has no box: the row shows its draft whole and copies it.
+#[test]
+fn a_draft_that_cannot_be_sent_offers_to_copy_its_text() {
+    // Tall enough for the whole Settings tab.
+    let env = Env::new(true, 1.0);
+    let mut rt = Runtime::new(demo_state(), ui::view, (1200.0, 1600.0), env);
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    go(&mut rt, RANDOM);
+    click(&mut rt, "composer-input");
+    type_text(&mut rt, "only copy of this");
+    settle(&mut rt);
+    click(&mut rt, "header-name");
+    wait(&mut rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.loaded)
+    });
+    click(&mut rt, "details-tab-settings");
+    wait(&mut rt, "the settings", |s| {
+        let details = s.view_state().details.as_ref();
+        details.is_some_and(|d| d.tab == DetailsTab::Settings)
+    });
+    settle(&mut rt);
+    click(&mut rt, "details-archive");
+    settle(&mut rt);
+    click(&mut rt, "details-confirm-ok");
+    wait(&mut rt, "archived", |s| {
+        let details = s.view_state().details.as_ref();
+        details.is_some_and(|d| d.is_archived)
+    });
+    click(&mut rt, "details-close");
+    wait(&mut rt, "the bar", |s| {
+        let view = s.view_state();
+        view.details.is_none() && view.composer_bar.is_some()
+    });
+    settle(&mut rt);
+    open_list(&mut rt);
+    settle(&mut rt);
+    assert!(has_key(&rt, &format!("draft-full-{RANDOM}")));
+    let toasts = |rt: &Runtime<State>| count(rt, |c| matches!(c, Command::ShowToast { .. }));
+    let before = toasts(&rt);
+    act(&mut rt, "copy", RANDOM);
+    assert_eq!(toasts(&rt), before + 1);
+    rt.frame(1.0 / 60.0);
+    let copied = rt.take_copy_request().expect("a copy");
+    assert_eq!(&*copied, "only copy of this");
+}
+
+/// Text handed back to a box not built yet (a refused forward's note) joins its stored draft.
+#[test]
+fn text_handed_back_joins_the_stored_draft() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    let mut view = rt.state.view_state().clone();
+    view.composer_restores = Arc::new(vec![ComposerRestore {
+        key,
+        text: "note".into(),
+        doc: None,
+        seq: 1000,
+    }]);
+    rt.state.publish_view(Arc::new(view));
+    go(&mut rt, DM);
+    assert_eq!(rt.state.composer_text(), format!("{LUNCH}\n\nnote"));
 }

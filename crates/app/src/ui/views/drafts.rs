@@ -1,7 +1,8 @@
 //! "Drafts & sent": its tabs, the Drafts rows and the keys of both lists. A row says where the
 //! text belongs, when it changed and what it says; a click or Edit opens it there, and it can be
-//! sent or deleted. Up and Down focus a row, Enter opens it, Space opens its actions as a menu.
-//! What the rows hold is `slack-core` view data.
+//! sent or deleted. A draft that cannot be sent shows its whole text and can be copied. Up and
+//! Down focus a row, Enter opens it, Space opens its actions as a menu. What the rows hold is
+//! `slack-core` view data.
 
 use super::{State, action_strip, conversation_name, empty_state};
 use crate::ui::{
@@ -22,6 +23,8 @@ use std::time::Duration;
 const MENU_KEY: &str = "drafts-row-menu";
 
 const PREVIEW_LINES: usize = 2;
+
+const COPIED: &str = "Text copied";
 
 fn fold_id(key: &str) -> String {
     row_fold("drafts", key)
@@ -110,14 +113,15 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         .child(conversation_name(s, r.kind, &r.title, r.avatar.as_ref(), t))
         .child(text(r.time.clone()).font(line_font).color(t.text_tertiary));
     let mut lines = col().w_full().min_w(0.0).gap(z(3.0)).child(header);
-    if !r.text.is_empty() {
-        lines = lines.child(
-            text(r.text.clone())
-                .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
-                .color(t.text_body)
-                .wrap()
-                .max_lines(PREVIEW_LINES),
-        );
+    let body = |words: &str| {
+        text(words.to_string())
+            .font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
+            .color(t.text_body)
+    };
+    if let Some(full) = &r.full {
+        lines = lines.child(body(full).key(format!("draft-full-{key}")).wrap_anywhere());
+    } else if !r.text.is_empty() {
+        lines = lines.child(body(&r.text).wrap().max_lines(PREVIEW_LINES));
     }
     lines = lines.children(r.recording.as_ref().map(|rec| {
         text(rec.label.clone())
@@ -164,6 +168,18 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         let key = key.clone();
         move |s: &mut State, tx: &mut Tx| s.ask_delete_draft(&key, tx)
     });
+    let copy = r.full.clone().map(|full| {
+        let press = move |s: &mut State, tx: &mut Tx| {
+            s.copy_confirmed(full.clone(), COPIED, tx);
+        };
+        hover_action(
+            format!("draft-copy-{key}"),
+            "Copy text",
+            &icons::COPY_16,
+            t,
+            Some(press),
+        )
+    });
     let actions = action_strip(format!("draft-actions-{key}"), t)
         .child(hover_action(
             format!("draft-edit-{key}"),
@@ -179,6 +195,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             t,
             send,
         ))
+        .children(copy)
         .child(hover_action(
             format!("draft-delete-{key}"),
             "Delete",
@@ -268,7 +285,13 @@ impl State {
             placement: Placement::BottomEnd,
             gap: MENU_GAP,
         };
-        let items = vec![edit, send, delete];
+        let copy = r.full.clone().map(|full| {
+            Item::new("drafts-menu-copy", "Copy text")
+                .icon(&icons::COPY_16)
+                .on(move |s, tx| s.copy_confirmed(full.clone(), COPIED, tx))
+        });
+        let items = [Some(edit), Some(send), copy, Some(delete)];
+        let items = items.into_iter().flatten().collect();
         self.open_menu(Menu::new(MENU_KEY, anchor, items).target(&r.key).keyed());
     }
 

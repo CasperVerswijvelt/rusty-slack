@@ -18,10 +18,16 @@ pub(super) fn now_ts() -> String {
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
 }
 
+/// Whether Slack answered that the conversation is archived.
+pub(super) fn is_archived(e: &slack_api::Error) -> bool {
+    matches!(e, slack_api::Error::Slack { code } if code == "is_archived")
+}
+
 /// Posts local message `id`: its text, or a document's blocks with its `client_msg_id`
 /// (D1). Sent, it becomes the posted message in the model and the store, and its composer's
 /// draft goes unless edited since its Send ([`Drafts::generation`]); failed, it stays as a
-/// failed row (signed out on invalid auth).
+/// failed row (signed out on invalid auth). Refused as archived, it goes back to its composer
+/// instead, as a send refused before it went out.
 pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     let Some((channel, thread_ts, text, broadcast, draft, rich)) = ({
         let mut m = ctx.model.lock().unwrap();
@@ -64,6 +70,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     let msg = match r {
         Ok(msg) => msg,
         Err(e) => {
+            let archived = is_archived(&e);
             let mut m = ctx.model.lock().unwrap();
             // Its echo arrived by text: Slack has it after all. A fallback echo, or one that
             // belongs to another send already posted, may not be this one, so the send fails
@@ -76,18 +83,17 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 .is_some_and(|l| l.echo_by_text && !l.echo.as_deref().is_some_and(posted));
             if own_echo {
                 m.local.retain(|l| l.id != id);
+            } else if archived {
+                m.hand_back(id);
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
                 l.echo = None;
             }
             drop(m);
-            let words = match &e {
-                slack_api::Error::Slack { code } if code == "is_archived" => {
-                    Some("This channel is archived, so your message wasn't sent.")
-                }
-                _ => None,
-            };
-            return ctx.write_failed(e, words);
+            if archived && !own_echo {
+                return ctx.answered_archived(&channel);
+            }
+            return ctx.write_failed(e, None);
         }
     };
     let key = composer_key(&channel, thread_ts.as_deref());

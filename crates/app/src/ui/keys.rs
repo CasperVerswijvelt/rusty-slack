@@ -43,10 +43,36 @@ pub(super) fn chord(ev: &KeyEvent) -> Option<Chord> {
     Some(Chord::pressed(m.cmd, m.ctrl, m.alt, m.shift, m.logo, key))
 }
 
+/// The digit of a number row key; the numpad has its own.
+fn row_digit(key: PhysicalKeyCode) -> Option<u8> {
+    use PhysicalKeyCode as P;
+    [
+        P::Digit0,
+        P::Digit1,
+        P::Digit2,
+        P::Digit3,
+        P::Digit4,
+        P::Digit5,
+        P::Digit6,
+        P::Digit7,
+        P::Digit8,
+        P::Digit9,
+    ]
+    .iter()
+    .zip(0..)
+    .find_map(|(k, digit)| (*k == key).then_some(digit))
+}
+
 /// [`chord`] with the keys a layout hides behind another character read by their place
-/// (`physical`): the key of US "\\" reacts, and in a message box the 7 key is the numbered
-/// list, though German and Nordic layouts type "/" with it.
-fn placed(ev: &KeyEvent, physical: Option<PhysicalKeyCode>, in_box: bool) -> Option<Chord> {
+/// (`physical`): the key of US "\\" reacts, the number row gives its digits
+/// (`shortcuts::by_digit_key`, with `base`, the key's unmodified character), and in a message box
+/// the 7 key is the numbered list, though German and Nordic layouts type "/" with it.
+fn placed(
+    ev: &KeyEvent,
+    physical: Option<PhysicalKeyCode>,
+    base: Option<char>,
+    in_box: bool,
+) -> Option<Chord> {
     let mut c = chord(ev)?;
     if ev.mods.cmd && ev.mods.shift {
         match physical {
@@ -55,16 +81,19 @@ fn placed(ev: &KeyEvent, physical: Option<PhysicalKeyCode>, in_box: bool) -> Opt
             _ => {}
         }
     }
-    Some(c)
+    Some(match physical.and_then(row_digit) {
+        Some(digit) => shortcuts::by_digit_key(Platform::here(), c, digit, base),
+        None => c,
+    })
 }
 
 fn find(ev: &KeyEvent, scope: Scope) -> Option<Action> {
     shortcuts::find(Platform::here(), scope, chord(ev)?)
 }
 
-/// What `ev` does in a focused message box; `physical` is the key's place (`Tx::physical_key`).
-pub(super) fn box_action(ev: &KeyEvent, physical: Option<PhysicalKeyCode>) -> Option<BoxAction> {
-    let chord = placed(ev, physical, true)?;
+/// What `ev` does in a focused message box; `tx` knows the key's place.
+pub(super) fn box_action(ev: &KeyEvent, tx: &Tx) -> Option<BoxAction> {
+    let chord = placed(ev, tx.physical_key(), tx.key_base(), true)?;
     match shortcuts::find(Platform::here(), Scope::MessageBox, chord)? {
         Action::Box(a) => Some(a),
         _ => None,
@@ -303,7 +332,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.menu_key(ev, tx) {
         return true;
     }
-    let pressed = placed(ev, tx.physical_key(), s.writing());
+    let pressed = placed(ev, tx.physical_key(), tx.key_base(), s.writing());
     let found = pressed.and_then(|c| shortcuts::find(Platform::here(), Scope::Window, c));
     let Some(Action::Window(action)) = found else {
         return false;
@@ -312,7 +341,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),
         W::Workspace => {
-            let digit = match chord(ev).map(|c| c.key) {
+            let digit = match pressed.map(|c| c.key) {
                 Some(shortcuts::Key::Char(c)) => c.to_digit(10),
                 _ => None,
             };
@@ -397,7 +426,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     }
-    if box_action(ev, tx.physical_key()) == Some(BoxAction::MarkRead) {
+    if box_action(ev, tx) == Some(BoxAction::MarkRead) {
         return s.esc_closes_results() || s.mark_read_on_esc();
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.

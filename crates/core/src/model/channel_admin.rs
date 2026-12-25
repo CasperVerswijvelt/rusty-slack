@@ -64,7 +64,16 @@ impl Model {
             f.archived = archived;
             f.slack = None;
         }
+        if !archived {
+            self.details.archived_infos.remove(channel);
+        }
         self.list_channel(channel);
+    }
+
+    /// Channel `id` as the lists know it: you are not in it, or it is archived.
+    pub(crate) fn listed_channel(&self, id: &str) -> Option<&ChannelInfo> {
+        let listed = self.channels.find(id);
+        listed.or_else(|| self.details.archived_infos.get(id))
     }
 
     /// You joined `channel`, so it is there and not archived, whatever was known.
@@ -85,6 +94,7 @@ impl Model {
     /// `channel` was deleted, or it is a private one you are out of: no list has it.
     pub(crate) fn forget_channel(&mut self, channel: &str) {
         self.channels.forget(channel);
+        self.details.archived_infos.remove(channel);
         let settled = Settled {
             gone: Some(self.changes.now()),
             ..Settled::default()
@@ -95,6 +105,10 @@ impl Model {
     /// `channel` was archived: its row goes. Open, it stays readable as a visited one.
     pub(crate) fn archived(&mut self, channel: &str) {
         self.settle_archived(channel, true);
+        if let Some(mut info) = self.channel_info(channel) {
+            info.is_archived = true;
+            self.details.archived_infos.insert(channel.into(), info);
+        }
         let at = self.convs.iter().position(|c| c.id == channel);
         let row = at.map(|at| self.convs.remove(at));
         self.changes.heard_member(channel, false);
@@ -214,6 +228,22 @@ impl Model {
             {
                 f.archived = archived;
                 f.slack = None;
+            }
+            if archived {
+                let info = ChannelInfo {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    is_private: c.is_private,
+                    is_archived: true,
+                    is_member: c.is_member,
+                    num_members: None,
+                    topic: None,
+                    purpose: None,
+                    created: None,
+                };
+                self.details.archived_infos.insert(c.id.clone(), info);
+            } else {
+                self.details.archived_infos.remove(&c.id);
             }
         }
         let open = self.selected.clone()?;

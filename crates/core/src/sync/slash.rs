@@ -8,7 +8,7 @@
 //! [`ViewState::open_status_seq`].
 
 use super::interact::{ANSWER_WAIT, Call, report, send};
-use super::outgoing::send_outgoing;
+use super::outgoing::{give_back, send_outgoing, unknown};
 use super::serve::Ctx;
 use super::{Command, channels, dnd, mute, presence, status};
 use crate::compose::{Outgoing, new_client_msg_id};
@@ -190,12 +190,13 @@ fn run<S: SlackSource + 'static>(
     thread: Option<String>,
     doc: &crate::Doc,
 ) {
-    if !ctx.has_conversation(&conversation) {
-        return;
-    }
     let Some(mut input) = parse(doc) else {
         return;
     };
+    if unknown(ctx, &conversation) {
+        let key = composer_key(&conversation, thread.as_deref());
+        return give_back(ctx, &key, Outgoing::Doc(doc.clone()));
+    }
     let key = composer_key(&conversation, thread.as_deref());
     let action = {
         let mut m = ctx.model.lock().unwrap();
@@ -217,6 +218,12 @@ fn run<S: SlackSource + 'static>(
     };
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
+    if action
+        .writes_to(&conversation)
+        .is_some_and(|c| ctx.refused_send(c))
+    {
+        return give_back(ctx, &key, Outgoing::Doc(doc.clone()));
+    }
     let generation = drafts::submit(ctx, &key);
     let place = Place {
         draft: (key, generation),

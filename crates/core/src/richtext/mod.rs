@@ -14,6 +14,7 @@ mod markdown_typing;
 mod mrkdwn_in;
 mod mrkdwn_out;
 mod pill_names;
+mod plain;
 
 pub(crate) use editing::{CONTROL_SCHEMES, link_scheme_allowed};
 pub use editing::{link_url, pasted_url};

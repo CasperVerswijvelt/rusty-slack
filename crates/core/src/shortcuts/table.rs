@@ -124,7 +124,8 @@ const fn mac_ctrl(key: Key) -> Chord {
     c
 }
 
-/// Alt and a digit elsewhere. French and Belgian layouts need Shift to type a digit.
+/// Alt and a digit elsewhere. Any Shift: French and Belgian layouts need it to type a digit, for a
+/// key with no known place (`by_digit_key` reads the others).
 const fn alt_digit(key: Key) -> Chord {
     Chord::bare(key).alt().any_shift()
 }

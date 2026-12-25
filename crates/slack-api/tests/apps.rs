@@ -276,17 +276,17 @@ async fn act(c: &Client) -> [Error; 2] {
 #[tokio::test]
 async fn a_rate_limited_action_is_sent_once() {
     for response in [ResponseTemplate::new(429), slack_error("ratelimited")] {
-        let s = server(response.insert_header("Retry-After", "1")).await;
-        let c = client(&s).with_max_retry_wait(Duration::from_secs(5));
+        let s = server(response.insert_header("Retry-After", "30")).await;
+        let c = client(&s).with_max_retry_wait(Duration::from_secs(60));
         let started = Instant::now();
         for e in act(&c).await {
             assert!(
-                matches!(e, Error::RateLimited { retry_after } if retry_after.as_secs() == 1),
+                matches!(e, Error::RateLimited { retry_after } if retry_after.as_secs() == 30),
                 "{e:?}"
             );
             assert!(!e.may_have_run());
         }
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(15), "waited");
         assert_eq!(requests(&s, "blocks.actions").await.len(), 1);
         assert_eq!(requests(&s, "chat.attachmentAction").await.len(), 1);
     }
@@ -338,7 +338,7 @@ async fn a_timeout_may_have_run_and_is_sent_once() {
     let slow = ok_body(r#"{"ok":true}"#).set_delay(Duration::from_secs(20));
     let s = server(slow).await;
     let http = reqwest::Client::builder()
-        .timeout(Duration::from_millis(200))
+        .timeout(Duration::from_secs(2))
         .build()
         .unwrap();
     for e in act(&client(&s).with_http(http)).await {

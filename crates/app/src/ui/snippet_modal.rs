@@ -111,7 +111,7 @@ impl SnippetUi {
 /// The shortcut in the message box of `pane`, before the box's own keys.
 pub(super) fn shortcut(field: El, pane: Pane) -> El {
     field.chain_on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-        let ours = keys::box_action(ev, tx.physical_key()) == Some(BoxAction::Snippet);
+        let ours = keys::box_action(ev, tx) == Some(BoxAction::Snippet);
         if ours {
             s.open_snippet(pane, tx);
         }
@@ -334,7 +334,7 @@ impl State {
             }
             return true;
         }
-        let creates = keys::box_action(ev, tx.physical_key()) == Some(BoxAction::Send);
+        let creates = keys::box_action(ev, tx) == Some(BoxAction::Send);
         if creates {
             self.create_snippet();
         }
