@@ -437,13 +437,16 @@ async fn delete(r: &Run, tx: &UnboundedSender<GatewayEvent>, ids: &[&str]) {
     .await;
 }
 
-/// "Load more" as the app does it, until there is none: every file of the server, once.
-async fn all_listed_once(r: &Run, mut s: SearchView) {
+/// "Load more" as the app does it, the list at its end, until it wants no more: every file of
+/// the server, once. `asked` is what the app keeps of its last ask.
+async fn all_listed_once(r: &Run, mut s: SearchView, mut asked: Option<u64>) {
     for _ in 0..10 {
-        if !s.tabs.files.state.has_more {
+        let st = &s.tabs.files.state;
+        if !st.wants_more(true, asked) {
             break;
         }
-        let page = s.tabs.files.state.page + 1;
+        let page = st.page + 1;
+        asked = Some(st.answered);
         s = r.search("plan", SearchTab::Files, page).await;
     }
     let mut got: Vec<String> = s.tabs.files.rows.iter().map(|f| f.id.clone()).collect();
@@ -462,7 +465,7 @@ async fn a_delete_before_load_more_skips_no_file() {
         assert_eq!(s.tabs.files.rows.len(), 40);
         delete(&r, &tx, gone).await;
         let s = r.found(|_| true).await;
-        all_listed_once(&r, s).await;
+        all_listed_once(&r, s, None).await;
     }
 }
 
@@ -473,6 +476,7 @@ async fn a_delete_on_page_one_refetches_it_without_clearing_the_list() {
     delete(&r, &tx, &["F0"]).await;
     r.s.take();
     let gate = r.s.gate("files plan|1");
+    let asked = Some(r.found(|_| true).await.tabs.files.state.answered);
     r.send("plan", SearchTab::Files, 2);
     r.barrier().await;
     let s = r.found(|_| true).await;
@@ -483,7 +487,7 @@ async fn a_delete_on_page_one_refetches_it_without_clearing_the_list() {
         .await;
     assert_eq!((s.tabs.files.rows.len(), s.tabs.files.state.page), (20, 1));
     assert_eq!(r.s.take(), ["files plan|1"]);
-    all_listed_once(&r, s).await;
+    all_listed_once(&r, s, asked).await;
 }
 
 /// More deletions than a page holds need more than one page asked again.
@@ -497,7 +501,7 @@ async fn more_than_a_page_of_deletes_skips_no_file() {
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     delete(&r, &tx, &ids).await;
     let s = r.found(|_| true).await;
-    all_listed_once(&r, s).await;
+    all_listed_once(&r, s, None).await;
 }
 
 /// Slack's index may lag behind a delete.
@@ -524,4 +528,43 @@ async fn a_page_asked_again_brings_back_no_deleted_file() {
     let ids = file_ids(&s);
     assert!(!ids.contains(&"F3") && !ids.contains(&"F45"), "{ids:?}");
     assert_eq!(ids.len(), 48);
+}
+
+/// The page on its way was made before the delete: the file is left out of it, and what moved
+/// up is asked again. Once only, also while the index keeps listing it.
+#[tokio::test(start_paused = true)]
+async fn a_delete_while_its_page_loads_skips_no_file() {
+    for lagging in [false, true] {
+        let (r, tx) = paged_files(70).await;
+        let first = r.search("plan", SearchTab::Files, 1).await;
+        let asked = Some(first.tabs.files.state.answered);
+        let gate = r.s.gate("files plan|2");
+        r.send("plan", SearchTab::Files, 2);
+        r.barrier().await;
+        let file_id = "F25".to_string();
+        tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+            .unwrap();
+        r.until(|v| v.deleted_files.contains("F25")).await;
+        gate.add_permits(1);
+        let s = r
+            .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+            .await;
+        assert_eq!(s.tabs.files.rows.len(), 39);
+        r.s.gates.lock().unwrap().clear();
+        r.s.take();
+        if lagging {
+            let (mut s, mut asked) = (s, asked);
+            while s.tabs.files.state.wants_more(true, asked) {
+                let page = s.tabs.files.state.page + 1;
+                asked = Some(s.tabs.files.state.answered);
+                s = r.search("plan", SearchTab::Files, page).await;
+            }
+            let asks = ["files plan|2", "files plan|3", "files plan|4"];
+            assert_eq!(r.s.take(), asks);
+            assert_eq!(s.tabs.files.rows.len(), 69);
+        } else {
+            r.s.files.lock().unwrap().as_mut().unwrap().remove(25);
+            all_listed_once(&r, s, asked).await;
+        }
+    }
 }

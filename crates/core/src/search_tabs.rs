@@ -66,6 +66,9 @@ pub struct TabState {
     /// The last page loaded, 0 before the first. The next page, and the retry of a failed
     /// one, is `page + 1`.
     pub page: u32,
+    /// Numbers the request answered last, 0 before the first; a failed one is not counted.
+    /// An answer may leave `page` as it was (a page asked again after a delete).
+    pub answered: u64,
     /// Only part of what is searched is known (the channel list failed on a later page), so
     /// an empty tab proves nothing.
     pub partial: bool,
@@ -82,11 +85,11 @@ impl TabState {
         "Loading more\u{2026}"
     }
 
-    /// The list shows its end (`at_end`) with more results out there and the next page not
-    /// asked for yet (`asked`, the page last asked for): ask for it. A failed page is not
-    /// asked again here; the retry button does.
-    pub fn wants_more(&self, at_end: bool, asked: Option<u32>) -> bool {
-        at_end && self.status == SearchStatus::Done && self.has_more && asked != Some(self.page + 1)
+    /// The list shows its end (`at_end`) with more results out there and nothing asked for
+    /// since the last answer (`asked`, [`TabState::answered`] as of the last ask): ask for page
+    /// `page + 1`. A failed page is not asked again here; the retry button does.
+    pub fn wants_more(&self, at_end: bool, asked: Option<u64>) -> bool {
+        at_end && self.status == SearchStatus::Done && self.has_more && asked != Some(self.answered)
     }
 
     /// The first page failed: nothing is loaded.
@@ -192,6 +195,7 @@ mod tests {
             total,
             has_more,
             page: 1,
+            answered: 1,
             partial: false,
         }
     }
@@ -210,8 +214,12 @@ mod tests {
         let mut v = done(Some(40), true);
         assert!(v.wants_more(true, None));
         assert!(!v.wants_more(false, None), "not at the end");
-        assert!(!v.wants_more(true, Some(2)), "page 2 already asked");
-        assert!(v.wants_more(true, Some(1)));
+        assert!(!v.wants_more(true, Some(1)), "asked, no answer yet");
+        v.answered = 2;
+        assert!(
+            v.wants_more(true, Some(1)),
+            "answered, also with no new page"
+        );
         v.status = SearchStatus::Loading;
         assert!(!v.wants_more(true, None));
         v.status = SearchStatus::Error("no".into());

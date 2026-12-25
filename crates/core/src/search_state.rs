@@ -81,6 +81,9 @@ struct Tab<D, T> {
     covering: u32,
     /// Keys of the results deleted in this search: a lagging index may list them again.
     deleted: HashSet<(String, String)>,
+    /// Those deleted while the last page asked was on its way, not counted in `gone`: that page
+    /// may have been made before.
+    unlisted: HashSet<(String, String)>,
     /// Rows and what they were built from; `None` once `data` changed.
     rows: Option<(RowsKey, Arc<Vec<T>>)>,
 }
@@ -94,6 +97,7 @@ impl<D, T> Default for Tab<D, T> {
             gone: 0,
             covering: 0,
             deleted: HashSet::new(),
+            unlisted: HashSet::new(),
             rows: None,
         }
     }
@@ -121,6 +125,10 @@ impl<D: Hit, T> Tab<D, T> {
             self.gone = 0;
         }
         self.gone -= std::mem::take(&mut self.covering).min(self.gone);
+        // Left out below, so the later results moved up. Each counts once.
+        for d in &a.data {
+            self.gone += u32::from(self.unlisted.remove(&d.key()));
+        }
         let mut seen: HashSet<_> = self.data.iter().map(Hit::key).collect();
         let deleted = &self.deleted;
         self.data.extend(
@@ -134,6 +142,7 @@ impl<D: Hit, T> Tab<D, T> {
             total: a.total,
             has_more: a.has_more,
             page,
+            answered: self.seq,
             partial: false,
         };
     }
@@ -270,6 +279,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
     let sort = s.sort;
     if tab == SearchTab::Files {
         s.files.covering = 0;
+        s.files.unlisted.clear();
     }
     let by_words = matches!(tab, SearchTab::Channels | SearchTab::People);
     let query = if by_words {
@@ -284,6 +294,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
             total: Some(0),
             has_more: false,
             page: 1,
+            answered: 0,
             partial: false,
         };
         return Some(Load::Show);
@@ -660,10 +671,14 @@ impl SearchState {
     /// moved up.
     pub fn file_gone(&mut self, id: &str) {
         let t = &mut self.files;
-        t.deleted.insert((id.into(), String::new()));
+        let key = (id.to_string(), String::new());
+        let new = t.deleted.insert(key.clone());
         let before = t.data.len();
         t.data.retain(|e| e.file.id != id);
         if t.data.len() == before {
+            if new && t.state.status == SearchStatus::Loading {
+                t.unlisted.insert(key);
+            }
             return;
         }
         t.rows = None;
@@ -706,6 +721,7 @@ impl SearchState {
                 total: (!c.open.partial).then_some(rows as u32),
                 has_more: false,
                 page: 1,
+                answered: 0,
                 partial: c.open.partial,
             },
         }
