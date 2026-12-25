@@ -58,13 +58,17 @@ pub(crate) fn bare_name(typed: &str) -> &str {
     typed.trim().trim_matches(':').trim()
 }
 
+/// A character of a custom emoji name, in any script.
+pub(crate) fn name_char(c: char) -> bool {
+    c == '_' || c == '-' || (c.is_alphanumeric() && !c.is_uppercase())
+}
+
 /// The name `typed` would be added as, capitals lowered, or why it cannot be (D7).
 pub fn check_name(typed: &str, custom: &CustomEmoji) -> Result<String, NameProblem> {
     let name = bare_name(typed).to_lowercase();
-    let allowed = |c: char| c == '_' || c == '-' || (c.is_alphanumeric() && !c.is_uppercase());
     if name.is_empty() {
         Err(NameProblem::Empty)
-    } else if !name.chars().all(allowed) {
+    } else if !name.chars().all(name_char) {
         Err(NameProblem::BadCharacters)
     } else if name.chars().count() > EMOJI_NAME_MAX {
         Err(NameProblem::TooLong)
@@ -289,7 +293,18 @@ impl EmojiAdd {
         }
     }
 
-    pub fn chosen(&mut self, read: Result<EmojiPicture, PictureProblem>) {
+    /// A file is being read: its number, for [`EmojiAdd::chosen`].
+    pub fn pick(&mut self) -> u64 {
+        self.picks += 1;
+        self.picks
+    }
+
+    /// Takes what file `pick` read, unless a choice, opening or closing came after it. Returns
+    /// whether it did.
+    pub fn chosen(&mut self, pick: u64, read: Result<EmojiPicture, PictureProblem>) -> bool {
+        if pick != self.picks {
+            return false;
+        }
         match read {
             Ok(picture) => {
                 let preview = MediaKey(format!("{PREVIEW}{}", self.picks));
@@ -301,6 +316,7 @@ impl EmojiAdd {
                 self.view.picture_problem = Some(problem);
             }
         }
+        true
     }
 
     pub fn preview_bytes(&self, key: &MediaKey) -> Option<Arc<[u8]>> {
@@ -345,5 +361,23 @@ mod tests {
         view.phase = AddPhase::Busy;
         assert_eq!(view.to_add("mine", alias, &custom), None);
         assert_eq!(typed_name("Party PARROT"), "party parrot");
+    }
+
+    /// File reads that finish late.
+    #[test]
+    fn only_the_newest_choice_is_taken() {
+        let read = || check_picture(&png());
+        let mut add = EmojiAdd::default();
+        add.reset(true);
+        let (first, second) = (add.pick(), add.pick());
+        assert!(add.chosen(second, read()));
+        let kept = add.view.clone();
+        assert!(!add.chosen(first, Err(PictureProblem::TooLarge)));
+        assert_eq!(add.view, kept);
+
+        let pick = add.pick();
+        add.reset(false);
+        assert!(!add.chosen(pick, read()), "closed meanwhile");
+        assert_eq!(add.view.picture, None);
     }
 }

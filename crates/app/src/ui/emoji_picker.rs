@@ -197,8 +197,8 @@ impl State {
             self.focus_form();
             return;
         }
+        // A pick goes to the name field; closing goes back to "Choose emoji" by itself.
         if p.target == Target::EmojiAlias {
-            self.focus_emoji_add();
             return;
         }
         match (&p.target, p.back) {

@@ -136,10 +136,14 @@ impl CustomEmoji {
         let mut cur = crate::emoji_add::bare_name(typed);
         self.resolve(cur)
             .or_else(|| standard(cur).map(|_| CustomTarget::Standard(cur.into())))?;
-        while let Some(Entry::Alias(next)) = self.entries.get(cur) {
-            cur = next;
+        // A standard name can also be a custom alias cycle: the same hop limit.
+        for _ in 0..=MAX_ALIAS_HOPS {
+            match self.entries.get(cur) {
+                Some(Entry::Alias(next)) => cur = next,
+                _ => return Some(cur.to_string()),
+            }
         }
-        Some(cur.to_string())
+        None
     }
 
     /// Resolvable names containing `query` (lower case), alphabetical.
@@ -178,5 +182,16 @@ mod tests {
         for unknown in ["", "no-such-emoji", "dead"] {
             assert_eq!(c.named(unknown), None, "{unknown}");
         }
+    }
+
+    #[test]
+    fn an_alias_cycle_is_no_target() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let c = CustomEmoji::from_pairs([("smile".into(), "alias:smile".into())]);
+            tx.send(c.alias_target("smile"))
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(20));
+        assert_eq!(got, Ok(None));
     }
 }

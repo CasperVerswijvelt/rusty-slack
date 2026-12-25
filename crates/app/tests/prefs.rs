@@ -3,9 +3,10 @@
 mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Days, Level, Settings, ThemeId, TrayCommand};
+use slack_core::{Command, Days, Level, Settings, ThemeId, TrayCommand, VipCommand};
 use support::{
-    count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait, wait_synced,
+    count, demo_runtime_keys, focused_key, has_key, has_text, info, press, settle, type_text, wait,
+    wait_synced,
 };
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -421,6 +422,24 @@ fn the_vip_search_says_no_match_and_escape_empties_it_first() {
 }
 
 #[test]
+fn removing_a_vip_by_keyboard_keeps_the_focus_in_the_list() {
+    let mut rt = open_vips();
+    for _ in 0..30 {
+        if focused_key(&rt).as_deref() == Some("vip-remove-UDEMO2") {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+        settle(&mut rt);
+    }
+    for (gone, next) in [("UDEMO2", "vip-remove-UDEMO4"), ("UDEMO4", "vip-search")] {
+        press(&mut rt, Key::Enter, Mods::NONE);
+        wait(&mut rt, "removed", |s| !vips(s).contains(&gone));
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt).as_deref(), Some(next));
+    }
+}
+
+#[test]
 fn the_vip_switch_turns_off_and_on() {
     let mut rt = open_vips();
     for on in [false, true] {
@@ -434,7 +453,7 @@ fn the_vip_switch_turns_off_and_on() {
 #[test]
 fn without_writes_the_vip_list_is_read_only() {
     let mut rt = open_vips();
-    rt.state.lock_vips();
+    support::lock_vips(&mut rt.state);
     rt.invalidate();
     settle(&mut rt);
     assert!(has_key(&rt, "vip-row-UDEMO2"));
@@ -450,10 +469,10 @@ fn without_writes_the_vip_list_is_read_only() {
 fn a_full_vip_list_takes_no_more() {
     let mut rt = open_vips();
     for i in 0..slack_core::VIP_MAX {
-        rt.state.send(Command::SetVip {
+        rt.state.send(Command::Vip(VipCommand::Set {
             user: format!("UFULL{i}"),
             vip: true,
-        });
+        }));
     }
     wait(&mut rt, "a full list", |s| s.view_state().vip.full);
     assert!(has_key(&rt, "vip-full"));

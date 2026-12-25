@@ -364,7 +364,7 @@ fn a_dm_rows_menu_adds_and_removes_a_vip() {
         });
         assert_eq!(dm_vip(&rt, dm), vip);
     }
-    rt.state.lock_vips();
+    support::lock_vips(&mut rt.state);
     rt.invalidate();
     right_click(&mut rt, dm);
     assert!(has_key(&rt, "row-menu-mute"));

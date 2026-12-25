@@ -279,3 +279,21 @@ pub fn overlap_points(a: [f32; 4], b: [f32; 4]) -> Vec<(f32, f32)> {
         .flat_map(|i| (0..6).map(move |j| (at(x0, x1, i), at(y0, y1, j))))
         .collect()
 }
+
+/// Shows the VIPs as on a real account, where they cannot be changed yet. Until the next view
+/// from core.
+pub fn lock_vips(state: &mut State) {
+    let can = slack_core::vip_writable(false);
+    state.edit_view(|view| {
+        view.vip.writable = can;
+        if let Some(p) = &mut view.profile {
+            p.vip_can_change &= can;
+        }
+        if let Some(p) = &mut view.full_profile {
+            p.vip_can_change &= can;
+        }
+        for row in view.sections.iter_mut().flat_map(|s| &mut s.rows) {
+            row.vip_can_change &= can;
+        }
+    });
+}

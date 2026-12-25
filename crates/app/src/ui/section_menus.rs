@@ -14,7 +14,7 @@ use rune::{El, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::{
     BellChoice, ChannelKind, ChannelRow, Command, SectionDrop, SectionKind, Show, SidebarSection,
-    Sort, channel_url, drop_on,
+    Sort, VipCommand, channel_url, drop_on,
 };
 use std::sync::Arc;
 
@@ -255,10 +255,10 @@ impl State {
                 "Remove from VIPs"
             };
             items.push(Item::new("row-menu-vip", label).on(move |s, _| {
-                s.command(Command::SetDmVip {
+                s.command(Command::Vip(VipCommand::SetDm {
                     channel: channel.clone(),
                     vip,
-                })
+                }))
             }));
         }
         items.extend(self.notify_items(&row.id, noun));

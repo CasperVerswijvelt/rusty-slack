@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ActivityKind, Command, SectionKind, SideChoice, ViewStatus};
+use slack_core::{ActivityKind, Command, SectionKind, SideChoice, ViewStatus, VipCommand};
 use support::folds::{FRAME, answered};
 use support::{
     click, demo_runtime_keys, has_key, hover, info, pointer_away, press, settle, step, type_text,
@@ -148,10 +148,10 @@ fn a_vip_row_read_under_the_pointer_stays_until_it_leaves() {
     let mut rt = demo_runtime_keys();
     support::wait_synced(&mut rt);
     let held = |rt: &Runtime<State>| rt.state.sent_held().last().copied();
-    rt.state.send(Command::SetVip {
+    rt.state.send(Command::Vip(VipCommand::Set {
         user: "UDEMO1".into(),
         vip: true,
-    });
+    }));
     wait(&mut rt, "the section", |s| vip_rows(s) == [DM]);
     let header = "section-header-vip_unreads";
     let title = info(&rt, header).expect("its header");

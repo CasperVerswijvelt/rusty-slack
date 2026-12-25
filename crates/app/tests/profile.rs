@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Availability, ClearAfter, Command};
+use slack_core::{Availability, ClearAfter, Command, VipCommand};
 use support::{count, demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
@@ -295,17 +295,17 @@ fn without_writes_the_card_only_tags_a_vip() {
     let mut rt = open_announcements();
     open_profile(&mut rt);
     let lock = |rt: &mut Runtime<State>| {
-        rt.state.lock_vips();
+        support::lock_vips(&mut rt.state);
         rt.invalidate();
         settle(rt);
     };
     lock(&mut rt);
     assert!(!has_key(&rt, "profile-vip"));
     assert!(!has_key(&rt, "profile-vip-tag"));
-    rt.state.send(Command::SetVip {
+    rt.state.send(Command::Vip(VipCommand::Set {
         user: BARBARA.into(),
         vip: true,
-    });
+    }));
     wait(&mut rt, "added", |s| card_vip(s) == Some(true));
     lock(&mut rt);
     assert!(!has_key(&rt, "profile-vip"));

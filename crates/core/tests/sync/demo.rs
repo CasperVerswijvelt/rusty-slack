@@ -351,10 +351,10 @@ fn the_demo_has_vips_it_can_change() {
     assert_eq!(vips(&v), ["UDEMO2", "UDEMO4"]);
     let mut rows = v.sections.iter().flat_map(|s| &s.rows);
     assert!(rows.any(|r| r.id == "DDEMO2" && r.vip));
-    core.send(Command::SetVip {
+    core.send(Command::Vip(VipCommand::Set {
         user: "UDEMO4".into(),
         vip: false,
-    });
+    }));
     while vips(&core.view()) != ["UDEMO2"] {
         published
             .recv_timeout(std::time::Duration::from_secs(20))

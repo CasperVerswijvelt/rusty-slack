@@ -29,6 +29,12 @@ pub(super) fn fade_through_pane(id: impl Into<String>, content: El) -> El {
     col().child(fading(id.into(), content))
 }
 
+/// A row of a list that comes and goes: it fades as a swap does. The list around it takes
+/// `frame_motion` to ease what follows, and `mount_whole` to open with its rows.
+pub(super) fn listed(id: impl Into<String>, content: El) -> El {
+    fading(id.into(), content)
+}
+
 fn fading(id: String, content: El) -> El {
     content
         .key(id)

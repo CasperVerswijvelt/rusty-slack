@@ -8,12 +8,18 @@ use super::{
     page,
     rows::{input_box, switch_row},
 };
-use crate::ui::{State, avatar, icons, modal, pick_list, theme::*};
+use crate::ui::{
+    State, avatar, icons, modal,
+    motion::Motion,
+    pick_list,
+    switcher::{fade_through_slot, listed},
+    theme::*,
+};
 use rune::{
     El, Key, KeyEvent, Mods, TextStyle, Tx, col, edit_access_opt, icon, row, spacer, text,
     text_input,
 };
-use slack_core::{Command, VIP_MAX, VipRow, initial};
+use slack_core::{Command, VIP_MAX, VipCommand, VipRow, initial};
 
 pub(super) const SECTION: Section = Section {
     label: "VIP",
@@ -25,26 +31,6 @@ pub(super) const SECTION: Section = Section {
 const FIELD_KEY: &str = "vip-search";
 const ROW_H: f32 = 44.0;
 const AVATAR: f32 = 32.0;
-
-#[cfg(feature = "test-support")]
-impl State {
-    /// Shows the VIPs as on a real account, where they cannot be changed yet. Until the next
-    /// view from core.
-    pub fn lock_vips(&mut self) {
-        let can = slack_core::vip_writable(false);
-        let view = std::sync::Arc::make_mut(&mut self.view);
-        view.vip.writable = can;
-        if let Some(p) = &mut view.profile {
-            p.vip_can_change &= can;
-        }
-        if let Some(p) = &mut view.full_profile {
-            p.vip_can_change &= can;
-        }
-        for row in view.sections.iter_mut().flat_map(|s| &mut s.rows) {
-            row.vip_can_change &= can;
-        }
-    }
-}
 
 impl State {
     /// Empties the search field, when the page or Preferences goes.
@@ -61,7 +47,7 @@ impl State {
         let Some(p) = &mut self.prefs else { return };
         p.vip_at = 0;
         let query = p.vip_query.text.clone();
-        self.command(Command::VipSearch { query });
+        self.command(Command::Vip(VipCommand::Search { query }));
     }
 
     /// The people offered for the typed text; an empty field offers none.
@@ -111,10 +97,27 @@ impl State {
         }
     }
 
+    /// Removes `user`. From the keyboard the focus goes on to the next row's "Remove", else
+    /// to the search field.
+    fn vip_remove(&mut self, user: String, tx: &mut Tx) {
+        if tx.focus_visible() {
+            let rows = self.view_state().vip.rows.iter();
+            match rows.skip_while(|r| r.id != user).nth(1) {
+                Some(next) => tx.focus(remove_key(&next.id), true),
+                None => tx.focus_when_shown(FIELD_KEY, true),
+            }
+        }
+        self.command(Command::Vip(VipCommand::Set { user, vip: false }));
+    }
+
     fn vip_add(&mut self, user: String) {
-        self.command(Command::SetVip { user, vip: true });
+        self.command(Command::Vip(VipCommand::Set { user, vip: true }));
         self.clear_vip_search();
     }
+}
+
+fn remove_key(id: &str) -> String {
+    format!("vip-remove-{id}")
 }
 
 fn match_key(id: &str) -> String {
@@ -131,7 +134,7 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
             "vip-always-notify",
             "Always allow notifications from VIPs",
             on,
-            move |s: &mut State| s.command(Command::SetVipAlwaysNotify(!on)),
+            move |s: &mut State| s.command(Command::Vip(VipCommand::SetAlwaysNotify(!on))),
             t,
         ))
         .child(note(
@@ -203,9 +206,8 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
         .gap(8.0)
         .child(icon(&icons::SEARCH, 14.0).color(t.text_tertiary))
         .child(field);
-    let mut out = section("Add VIPs", t).child(boxed);
     let matches = s.vip_matches();
-    if !matches.is_empty() {
+    let found = if !matches.is_empty() {
         let at = p.vip_at.min(matches.len() - 1);
         let rows = matches.iter().enumerate().map(|(i, m)| {
             let line = pick_list::row_line(match_key(&m.id))
@@ -216,37 +218,31 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
             let add = move |s: &mut State| s.vip_add(id.clone());
             pick_list::option(line, i == at, Some(add), t)
         });
-        out = out.child(
-            col()
-                .key("vip-matches")
-                .role("listbox")
-                .label("People")
-                .w_full()
-                .padding(MENU_PAD)
-                .radius(SEARCH_DROPDOWN_RADIUS)
-                .border(1.0, t.border_strong)
-                .children(rows),
-        );
+        let list = col()
+            .role("listbox")
+            .label("People")
+            .w_full()
+            .padding(MENU_PAD)
+            .radius(SEARCH_DROPDOWN_RADIUS)
+            .border(1.0, t.border_strong)
+            .children(rows);
+        Some(("vip-matches".to_string(), list))
     } else if !p.vip_query.text.trim().is_empty() && s.vip_answered() {
         let typed = p.vip_query.text.trim();
-        out = out.child(
-            note(&format!("No one to add matches \"{typed}\"."), t)
-                .key("vip-no-match")
-                .w_full(),
-        );
-    }
-    out
+        let line = note(&format!("No one to add matches \"{typed}\"."), t).w_full();
+        Some(("vip-no-match".to_string(), line))
+    } else {
+        None
+    };
+    section("Add VIPs", t)
+        .child(boxed)
+        .child(fade_through_slot(found).w_full())
 }
 
 fn list_section(s: &State, t: &Theme) -> El {
     let vip = &s.view_state().vip;
-    let title = col().w_full().gap(8.0).child(heading(t, "Your VIPs"));
-    if vip.rows.is_empty() {
-        return title.child(note("No VIPs yet", t).key("vip-empty"));
-    }
-    title.child(col().w_full().children(vip.rows.iter().map(|r| {
+    let rows = vip.rows.iter().map(|r| {
         let mut line = row()
-            .key(format!("vip-row-{}", r.id))
             .w_full()
             .h(ROW_H)
             .px(8.0)
@@ -258,22 +254,30 @@ fn list_section(s: &State, t: &Theme) -> El {
         if vip.writable {
             let user = r.id.clone();
             let remove = modal::button(
-                &format!("vip-remove-{}", r.id),
+                &remove_key(&r.id),
                 "Remove",
                 modal::Kind::Outline,
                 modal::SMALL,
                 t,
-                move |s: &mut State, _: &mut Tx| {
-                    s.command(Command::SetVip {
-                        user: user.clone(),
-                        vip: false,
-                    })
-                },
+                move |s: &mut State, tx: &mut Tx| s.vip_remove(user.clone(), tx),
             );
             line = line.child(remove.label(format!("Remove {}", r.name)));
         }
-        line
-    })))
+        listed(format!("vip-row-{}", r.id), line)
+    });
+    let list = col()
+        .key("vip-list")
+        .w_full()
+        .mount_whole()
+        .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(rows);
+    let empty = (vip.rows.is_empty()).then(|| ("vip-empty".to_string(), note("No VIPs yet", t)));
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(heading(t, "Your VIPs"))
+        .child(list)
+        .child(fade_through_slot(empty).w_full())
 }
 
 fn face(s: &State, r: &VipRow, t: &Theme) -> El {

@@ -3,7 +3,7 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::side_pane::right_pane_open;
 use super::*;
-use slack_core::{Sending, ThemeChoice};
+use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
 const MODAL_KINDS: usize = 31;
@@ -38,7 +38,7 @@ impl State {
                 self.sent_drafts.push(cmd);
             } else if reads {
                 self.sent_reads.push(cmd);
-            } else if let Command::SetSidebarHeld(held) = cmd {
+            } else if let Command::Vip(VipCommand::SetSidebarHeld(held)) = cmd {
                 self.sent_held.push(held);
             } else {
                 sent.push(cmd);

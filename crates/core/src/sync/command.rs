@@ -9,7 +9,7 @@ use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
     BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
-    ScheduledCommand, SnippetCommand, TextFilesCommand,
+    ScheduledCommand, SnippetCommand, TextFilesCommand, VipCommand,
 };
 use crate::window;
 use std::path::PathBuf;
@@ -299,28 +299,8 @@ pub enum Command {
     SetHideMuted {
         hide: bool,
     },
-    /// Makes `user` a VIP or not: shown at once, written to Slack, put back with a toast when
-    /// refused. Ignored while the list is not writable ([`crate::vip_writable`]).
-    SetVip {
-        user: String,
-        vip: bool,
-    },
-    /// "Always allow notifications from VIPs"; kept on this computer.
-    SetVipAlwaysNotify(bool),
-    /// The pointer is over the sidebar, or a menu or drag of it is open (`true`), or neither
-    /// any more. While held a read row stays in "VIP unreads". Send it on change only, and to
-    /// the workspace whose sidebar it is.
-    SetSidebarHeld(bool),
-    /// As [`Command::SetVip`], for the person of direct message `channel`: a sidebar row
-    /// knows no user.
-    SetDmVip {
-        channel: String,
-        vip: bool,
-    },
-    /// The people the VIP add field offers for `query`, in [`crate::VipView::matches`].
-    VipSearch {
-        query: String,
-    },
+    /// "VIP unreads" and the VIP list.
+    Vip(VipCommand),
     /// Changes a filter of the DMs or Activity list; kept on this computer.
     SetSideChoice(crate::SideChoice),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
@@ -785,8 +765,9 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files left
-    /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
+    /// left in the strips (once each), then acknowledges the ticket.
+    /// Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).

@@ -122,6 +122,8 @@ impl Vips {
                     s.rows.push(r);
                     continue;
                 };
+                // Also one that enters while open: it stays once read, as one opened from here.
+                self.section.open_stays |= selected == Some(r.id.as_str());
                 shown.insert(r.id.clone(), vip);
                 r.lifted_from = Some(RealSection {
                     id: s.id.clone(),

@@ -422,7 +422,11 @@ fn mrkdwn_inlines(
         }
         if c == ':' {
             let rest: Vec<Ch> = chars[i..hi].iter().take(64).map(|&c| (c, false)).collect();
-            if let Some((inline, len)) = emoji(&rest, Mode::Mrkdwn, style) {
+            let glued = |c: Option<&char>| c.is_some_and(|&c| is_word(c) || c == '_');
+            let before = i.checked_sub(1).and_then(|b| chars.get(b));
+            if let Some((inline, len)) = emoji(&rest, Mode::Mrkdwn, style)
+                && !(unknown_word(&inline) && (glued(before) || glued(chars.get(i + len))))
+            {
                 acc.push(inline, style);
                 i += len;
                 continue;
@@ -432,6 +436,12 @@ fn mrkdwn_inlines(
         acc.text(c.encode_utf8(&mut b), style);
         i += 1;
     }
+}
+
+/// An emoji that may be text in a language written without spaces: not standard and not all
+/// ASCII, so maybe custom. The parser does not know the custom ones.
+fn unknown_word(inline: &Inline) -> bool {
+    matches!(inline, Inline::Emoji { name, .. } if !name.is_ascii() && standard(name).is_none())
 }
 
 /// The element a `<...>` token stands for; `head` is before the first `|`. `None` leaves

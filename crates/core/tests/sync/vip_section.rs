@@ -43,7 +43,7 @@ async fn read_done(r: &Run, channel: &str) {
 }
 
 fn hold(r: &Run, held: bool) {
-    r.send(Command::SetSidebarHeld(held));
+    r.send(Command::Vip(VipCommand::SetSidebarHeld(held)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -248,10 +248,10 @@ async fn removing_the_vip_gives_the_rows_back_even_when_held() {
     r.say("C1", "U1", "<@U0>");
     lifted(&r, &["C1", "D1"]).await;
     hold(&r, true);
-    r.send(Command::SetVip {
+    r.send(Command::Vip(VipCommand::Set {
         user: "U1".into(),
         vip: false,
-    });
+    }));
     lifted(&r, &[]).await;
     let v = r.core.view();
     assert_eq!(rows(&v, "Channels"), ["C1", "C2"]);
@@ -302,4 +302,42 @@ async fn the_section_is_no_part_of_arranging_or_filtering() {
     let v = r.core.view();
     assert_eq!(v.sections[0].effective_show, Show::All);
     assert!(!v.sections[0].rows[0].out_of_sight);
+}
+
+/// Away from the window, the open DM of a VIP is unread and lifted, and stays once read.
+#[tokio::test(start_paused = true)]
+async fn an_open_dm_lifted_while_unfocused_stays_until_another_opens() {
+    let r = ann().await;
+    r.open("D1").await;
+    r.send(Command::WindowFocus(false));
+    r.say("D1", "U1", "hi");
+    lifted(&r, &["D1"]).await;
+    r.send(Command::WindowFocus(true));
+    read(&r, "D1");
+    read_done(&r, "D1").await;
+    assert_eq!(rows(&r.core.view(), VIP), ["D1"]);
+    r.open("C2").await;
+    lifted(&r, &[]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_deleted_thread_parent_leaves() {
+    let r = ann().await;
+    let parent = |text: &str, subtype: Option<&str>| Message {
+        ts: "1700000900.000100".into(),
+        user: Some("U1".into()),
+        text: text.into(),
+        subtype: subtype.map(Into::into),
+        ..Default::default()
+    };
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: parent("<@U0>", None),
+    });
+    lifted(&r, &["C1"]).await;
+    r.event(Event::MessageChanged {
+        channel: "C1".into(),
+        message: parent("This message was deleted.", Some("tombstone")),
+    });
+    lifted(&r, &[]).await;
 }

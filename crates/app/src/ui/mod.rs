@@ -146,6 +146,7 @@ mod background;
 mod commands;
 mod inline;
 mod intake;
+mod intake_images;
 mod join_bar;
 mod snippet_modal;
 mod spelling;

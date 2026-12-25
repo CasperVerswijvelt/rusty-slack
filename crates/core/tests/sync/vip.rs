@@ -24,10 +24,10 @@ fn writable(csv: &str) -> Shared {
 }
 
 fn set(user: &str, vip: bool) -> Command {
-    Command::SetVip {
+    Command::Vip(VipCommand::Set {
         user: user.into(),
         vip,
-    }
+    })
 }
 
 fn ids(v: &ViewState) -> Vec<&str> {
@@ -98,7 +98,7 @@ async fn the_switch_off_holds_vips_and_is_kept() {
     *s.dnd.lock().unwrap() = paused();
     let r = start_with(s, Store::open(&path).unwrap()).await;
     assert!(r.core.view().vip.always_notify, "on by default");
-    r.send(Command::SetVipAlwaysNotify(false));
+    r.send(Command::Vip(VipCommand::SetAlwaysNotify(false)));
     r.until(|v| !v.vip.always_notify).await;
     say_everything(&r);
     assert!(r.notified().await.is_empty());
@@ -260,7 +260,7 @@ async fn a_real_account_sends_nothing() {
 #[tokio::test(start_paused = true)]
 async fn matches_and_marks() {
     let r = start(writable("U1")).await;
-    let search = |q: &str| Command::VipSearch { query: q.into() };
+    let search = |q: &str| Command::Vip(VipCommand::Search { query: q.into() });
     let found =
         |v: &ViewState| -> Vec<String> { v.vip.matches.iter().map(|r| r.name.clone()).collect() };
     r.send(search("b"));

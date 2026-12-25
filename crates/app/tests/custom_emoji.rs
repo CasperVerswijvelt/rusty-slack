@@ -527,6 +527,71 @@ fn a_refusal_keeps_the_input() {
     assert!(!support::has_text(&rt, &why));
 }
 
+#[test]
+fn nothing_changes_while_an_add_is_on_its_way() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    name(&mut rt, "kept");
+    rt.state.edit_view(|v| v.emoji_add.phase = AddPhase::Busy);
+    rt.invalidate();
+    support::settle(&mut rt);
+    support::type_text(&mut rt, "x");
+    support::settle(&mut rt);
+    let text = support::info(&rt, "emoji-add-name").and_then(|f| f.text);
+    assert_eq!(text.as_deref(), Some("kept"));
+    click(&mut rt, "emoji-add-alias");
+    assert!(!support::has_key(&rt, "emoji-add-choose"), "tabs are off");
+    rt.state.edit_view(|v| v.emoji_add.phase = AddPhase::Idle);
+    click(&mut rt, "emoji-add-alias");
+    rt.state.edit_view(|v| v.emoji_add.phase = AddPhase::Busy);
+    rt.invalidate();
+    support::settle(&mut rt);
+    click(&mut rt, "emoji-add-choose");
+    assert!(!support::has_key(&rt, "emoji-picker"), "so are choices");
+}
+
+#[test]
+fn a_capital_in_the_middle_keeps_the_caret() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    name(&mut rt, "ac");
+    support::press(&mut rt, Key::Left, Mods::NONE);
+    support::type_text(&mut rt, "B");
+    support::settle(&mut rt);
+    support::type_text(&mut rt, "x");
+    support::settle(&mut rt);
+    let text = support::info(&rt, "emoji-add-name").and_then(|f| f.text);
+    assert_eq!(text.as_deref(), Some("abxc"));
+}
+
+#[test]
+fn escape_in_the_alias_picker_goes_back_to_its_button() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    click(&mut rt, "emoji-add-alias");
+    click(&mut rt, "emoji-add-choose");
+    support::press(&mut rt, Key::Escape, Mods::NONE);
+    support::settle(&mut rt);
+    assert!(!support::has_key(&rt, "emoji-picker"));
+    assert_eq!(
+        support::focused_key(&rt).as_deref(),
+        Some("emoji-add-choose")
+    );
+}
+
+#[test]
+fn the_previews_say_when_they_hold_a_picture() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    let label = |rt: &Runtime<State>| support::info(rt, "emoji-add-light").unwrap().label;
+    assert_eq!(label(&rt).as_deref(), Some("Preview on light"));
+    choose_file(&mut rt, picture());
+    assert_eq!(
+        label(&rt).as_deref(),
+        Some("Preview on light, picture added")
+    );
+}
+
 /// From a reaction: closing brings the picker back for the same message.
 #[test]
 fn a_reaction_keeps_its_message() {

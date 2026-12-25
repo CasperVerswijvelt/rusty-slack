@@ -5,7 +5,7 @@ use super::shell::{cmd, right_click, sections_ready, view_activity, wait};
 use super::type_text;
 use rune::Runtime;
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{Command, VipCommand};
 
 fn frames(rt: &mut Runtime<State>) {
     for _ in 0..20 {
@@ -45,7 +45,7 @@ pub fn prefs_no_match(rt: &mut Runtime<State>) {
 
 pub fn prefs_locked(rt: &mut Runtime<State>) {
     prefs(rt);
-    rt.state.lock_vips();
+    crate::support::lock_vips(&mut rt.state);
     rt.invalidate();
     frames(rt);
 }
@@ -101,7 +101,8 @@ pub fn sidebar(rt: &mut Runtime<State>) {
         .map(|r| r.id.clone())
         .collect();
     for channel in unread {
-        rt.state.send(Command::SetDmVip { channel, vip: true });
+        rt.state
+            .send(Command::Vip(VipCommand::SetDm { channel, vip: true }));
     }
     wait(rt, "the section", |s| {
         let mut sections = s.view_state().sections.iter();

@@ -142,6 +142,7 @@ pub(crate) use uploads::local_media;
 pub(crate) use users::{
     authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
 };
+pub use vip::VipCommand;
 pub(crate) use writes::{spelled, toggle};
 
 /// Messages fetched and shown per conversation.

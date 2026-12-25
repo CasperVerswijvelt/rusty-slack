@@ -18,7 +18,7 @@ use super::{
     tooltip,
 };
 use rune::{Color, El, TextStyle, col, icon, row, text};
-use slack_core::{Command, EmojiRef, MediaKey, MessageRow, Presence, StatusChip};
+use slack_core::{Command, EmojiRef, MediaKey, MessageRow, Presence, StatusChip, VipCommand};
 
 /// Pixels at 100% (slack-ui.md "Profile popover", "Status emoji size next to names").
 const TEXT_FONT: f32 = 15.0;
@@ -292,7 +292,6 @@ fn vip_control(key: &str, user: &str, vip: bool, can_change: bool, t: &Theme) ->
         .role("button")
         .label(label)
         .help(label)
-        .checked(vip)
         .h(MODAL_BUTTON_H)
         .px(MODAL_BUTTON_PAD_X)
         .gap(z(4.0))
@@ -312,10 +311,10 @@ fn vip_control(key: &str, user: &str, vip: bool, can_change: bool, t: &Theme) ->
     };
     let user = user.to_string();
     let toggle = move |s: &mut State| {
-        s.command(Command::SetVip {
+        s.command(Command::Vip(VipCommand::Set {
             user: user.clone(),
             vip: !vip,
-        })
+        }))
     };
     let hover = if vip { t.hover_send } else { t.hover_pane };
     Some(clickable(button, hover, Some(toggle)).press_on_return())

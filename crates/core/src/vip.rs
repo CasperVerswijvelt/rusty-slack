@@ -48,7 +48,7 @@ pub(crate) struct Vips {
     /// The switch was turned off: a pause holds VIPs like anyone.
     pub always_notify_off: bool,
     pub writable: bool,
-    /// The people the last [`crate::Command::VipSearch`] found, best first.
+    /// The people the last [`crate::VipCommand::Search`] found, best first.
     pub matches: Vec<UserRecord>,
     pub matches_for: String,
     /// The sidebar's "VIP unreads".
@@ -86,7 +86,7 @@ pub struct VipView {
     pub full: bool,
     /// "Always allow notifications from VIPs".
     pub always_notify: bool,
-    /// For the last [`crate::Command::VipSearch`]: neither yourself nor a VIP.
+    /// For the last [`crate::VipCommand::Search`]: neither yourself nor a VIP.
     pub matches: Vec<VipRow>,
     /// The query `matches` answers: until it is the one typed, "no match" is not known.
     pub matches_for: String,

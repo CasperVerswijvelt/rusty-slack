@@ -50,8 +50,7 @@ fn choose<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, PickedFile(path): PickedF
         }
         m.emoji_add.open = true;
         m.emoji_add.view.phase = AddPhase::Idle;
-        m.emoji_add.picks += 1;
-        m.emoji_add.picks
+        m.emoji_add.pick()
     };
     let ctx = ctx.clone();
     ctx.clone().spawn_pending(async move {
@@ -69,14 +68,9 @@ fn choose<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, PickedFile(path): PickedF
         })
         .await
         .unwrap_or(Err(PictureProblem::Unreadable));
-        {
-            let mut m = ctx.model.lock().unwrap();
-            if m.emoji_add.picks != pick {
-                return;
-            }
-            m.emoji_add.chosen(read);
+        if ctx.model.lock().unwrap().emoji_add.chosen(pick, read) {
+            ctx.publish();
         }
-        ctx.publish();
     });
 }
 
@@ -171,22 +165,20 @@ fn apply<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     change: impl FnOnce(&CustomEmoji) -> Option<CustomEmoji>,
 ) -> bool {
-    let next = {
-        let mut m = ctx.model.lock().unwrap();
-        ctx.rereads.emoji.changed();
-        let Some(next) = change(&m.emoji) else {
-            return false;
-        };
-        m.set_emoji(next);
-        m.emoji.clone()
+    let mut m = ctx.model.lock().unwrap();
+    ctx.rereads.emoji.changed();
+    let Some(next) = change(&m.emoji) else {
+        return false;
     };
-    // A cache that cannot be written still gives this launch its emoji.
-    let _ = ctx
-        .store
-        .lock()
-        .unwrap()
-        .replace_custom_emoji(&next.pairs());
+    m.set_emoji(next);
+    cache(ctx, &m.emoji);
     true
+}
+
+/// Keeps `set` for the next launch. Call it with the model locked, so that the cache never ends
+/// up older than the model. A cache that cannot be written still gives this launch its emoji.
+fn cache<S: SlackSource + 'static>(ctx: &Ctx<S>, set: &CustomEmoji) {
+    let _ = ctx.store.lock().unwrap().replace_custom_emoji(&set.pairs());
 }
 
 /// The `emoji_changed` event, on every account; returns whether the view changed. One it cannot
@@ -225,9 +217,9 @@ pub(super) async fn read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outcome
         if !reread.claim(at) {
             return Outcome::Crossed;
         }
-        m.set_emoji(CustomEmoji::from_pairs(pairs.clone()));
+        m.set_emoji(CustomEmoji::from_pairs(pairs));
+        cache(ctx, &m.emoji);
     }
-    let _ = ctx.store.lock().unwrap().replace_custom_emoji(&pairs);
     ctx.publish();
     Outcome::Applied
 }

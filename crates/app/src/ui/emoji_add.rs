@@ -9,11 +9,12 @@ use super::motion::Motion;
 use super::switcher::{fade_through, fade_through_slot};
 use super::{State, form_modal, icons, modal, tabs, theme::*};
 use rune::{
-    El, FileDialogOptions, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col,
-    edit_access_opt, row, spacer, text, text_input,
+    El, FileDialogOptions, Key, KeyEvent, LiveRegion, Mods, ScrollSpec, TextEdit, TextStyle, Tx,
+    col, edit_access_opt, row, spacer, text, text_input,
 };
 use slack_core::{
-    AddPhase, AddSource, Command, EmojiAddCommand, EmojiRef, PickedFile, check_name, typed_name,
+    AddPhase, AddSource, Command, EmojiAddCommand, EmojiRef, PickedFile, ViewState, check_name,
+    typed_name,
 };
 
 /// Key of the name field: focused on open.
@@ -110,18 +111,28 @@ impl State {
         if let Some(ui) = &mut self.emoji_add {
             ui.target = Some(e);
             ui.sent = false;
-        }
-    }
-
-    /// The name field takes the focus back.
-    pub(super) fn focus_emoji_add(&mut self) {
-        if let Some(ui) = &mut self.emoji_add {
+            // The name is what comes next.
             ui.name.focused = true;
         }
     }
 
+    /// An add is on its way: nothing can be changed, so its refusal stays in sight.
+    fn emoji_add_busy(&self) -> bool {
+        self.view.emoji_add.phase == AddPhase::Busy
+    }
+
+    /// Says to a screen reader that the chosen picture was taken.
+    pub(super) fn announce_emoji_picture(&self, before: &ViewState, tx: &mut Tx) {
+        let taken = &self.view.emoji_add.picture;
+        if self.emoji_add.is_some() && taken.is_some() && *taken != before.emoji_add.picture {
+            tx.announce("Picture added".to_string(), LiveRegion::Polite);
+        }
+    }
+
     fn choose_emoji_kind(&mut self, alias: bool) {
-        if let Some(ui) = &mut self.emoji_add {
+        if !self.emoji_add_busy()
+            && let Some(ui) = &mut self.emoji_add
+        {
             ui.alias = alias;
             ui.sent = false;
         }
@@ -134,8 +145,10 @@ impl State {
         ui.sent = false;
         let shown = typed_name(&ui.name.text);
         if shown != ui.name.text {
+            let (_, caret) = ui.name.range();
+            let caret = typed_name(&ui.name.text[..caret]).len();
             ui.name.replace_text(shown);
-            ui.name.set_caret(ui.name.text.len());
+            ui.name.set_caret(caret);
         }
     }
 
@@ -148,6 +161,7 @@ impl State {
         .filter("Images", &["png", "jpg", "jpeg", "gif"]);
         tx.open_file(options, |s: &mut State, result, tx: &mut Tx| {
             if let Ok(Some(path)) = result
+                && !s.emoji_add_busy()
                 && let Some(ui) = &mut s.emoji_add
             {
                 ui.sent = false;
@@ -190,7 +204,7 @@ fn label(words: &str, t: &Theme) -> El {
 }
 
 /// The two choices.
-fn choices(alias: bool, t: &Theme) -> El {
+fn choices(alias: bool, busy: bool, t: &Theme) -> El {
     let choice = |key: &str, name: &'static str, on: bool, to: bool| {
         let ink = if on { t.text_strong } else { t.text_secondary };
         let words = row().grow(1.0).center().child(
@@ -198,8 +212,8 @@ fn choices(alias: bool, t: &Theme) -> El {
                 .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
                 .color(ink),
         );
-        let act = move |s: &mut State| s.choose_emoji_kind(to);
-        tabs::tab(key.to_string(), name, on, CHOICE_H, words, act, t).px(z(8.0))
+        let act = (!busy).then_some(move |s: &mut State| s.choose_emoji_kind(to));
+        tabs::tab_opt(key.to_string(), name, on, CHOICE_H, words, act, t).px(z(8.0))
     };
     row()
         .key("emoji-add-choices")
@@ -219,7 +233,10 @@ fn previews(s: &State, t: &Theme) -> El {
         let mut tile = row()
             .key(key.to_string())
             .role("group")
-            .label(name)
+            .label(match chosen {
+                Some(_) => format!("{name}, picture added"),
+                None => name.to_string(),
+            })
             .grow(1.0)
             .h(PREVIEW_H)
             .gap(PREVIEW_GAP)
@@ -279,13 +296,16 @@ fn picture_part(s: &State, t: &Theme) -> El {
 }
 
 fn alias_part(s: &State, ui: &EmojiAddUi, t: &Theme) -> El {
-    let choose = modal::button(
+    let open = (!s.emoji_add_busy()).then_some(|s: &mut State, tx: &mut Tx| {
+        s.open_picker(Target::EmojiAlias, CHOOSE_KEY.into(), tx)
+    });
+    let choose = modal::button_opt(
         CHOOSE_KEY,
         "Choose emoji",
         modal::Kind::Outline,
         modal::MEDIUM,
         t,
-        |s: &mut State, tx: &mut Tx| s.open_picker(Target::EmojiAlias, CHOOSE_KEY.into(), tx),
+        open,
     );
     let chosen = ui.target.as_ref().map(|e| {
         row()
@@ -339,7 +359,11 @@ fn name_part(s: &State, ui: &EmojiAddUi, t: &Theme) -> El {
         .no_focus_ring()
         .label("Give it a name")
         .on_edit_opt(edit_access_opt(|s: &mut State| {
-            s.emoji_add.as_mut().map(|ui| &mut ui.name)
+            let busy = s.emoji_add_busy();
+            s.emoji_add
+                .as_mut()
+                .filter(|_| !busy)
+                .map(|ui| &mut ui.name)
         }))
         .on_input_change(|s: &mut State, _: &mut Tx| s.emoji_name_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
@@ -393,7 +417,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let body = col()
         .w_full()
         .gap(z(12.0))
-        .child(choices(ui.alias, t))
+        .child(choices(ui.alias, s.emoji_add_busy(), t))
         .child(part.w_full())
         .child(name_part(s, ui, t));
     let scroll = col()

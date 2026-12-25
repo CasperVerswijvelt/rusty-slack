@@ -9,6 +9,25 @@ use crate::vip::{ALWAYS_NOTIFY_PREF, VIP_MAX, VIP_PREF, put};
 use slack_store::Store;
 use std::sync::Arc;
 
+/// What is done about VIPs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VipCommand {
+    /// Makes `user` a VIP or not: shown at once, written to Slack, put back with a toast when
+    /// refused. Ignored while the list is not writable ([`crate::vip_writable`]).
+    Set { user: String, vip: bool },
+    /// "Always allow notifications from VIPs"; kept on this computer.
+    SetAlwaysNotify(bool),
+    /// The pointer is over the sidebar, or a menu or drag of it is open (`true`), or neither
+    /// any more. While held a read row stays in "VIP unreads". Send it on change only, and to
+    /// the workspace whose sidebar it is.
+    SetSidebarHeld(bool),
+    /// As [`VipCommand::Set`], for the person of direct message `channel`: a sidebar row
+    /// knows no user.
+    SetDm { channel: String, vip: bool },
+    /// The people the VIP add field offers for `query`, in [`crate::VipView::matches`].
+    Search { query: String },
+}
+
 const REFUSED: &str = "Slack didn't save your VIPs, so the change was undone. Try again.";
 
 /// The cached switch; the list comes with the other guarded values.
@@ -18,9 +37,10 @@ pub(super) fn load(store: &Store, m: &mut Model) {
 }
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    let Command::Vip(cmd) = cmd else { return };
     match cmd {
-        Command::SetVip { user, vip } => set(ctx, user, vip),
-        Command::SetDmVip { channel, vip } => {
+        VipCommand::Set { user, vip } => set(ctx, user, vip),
+        VipCommand::SetDm { channel, vip } => {
             let peer = {
                 let m = ctx.model.lock().unwrap();
                 let mut convs = m.convs.iter();
@@ -31,7 +51,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 set(ctx, user, vip);
             }
         }
-        Command::SetVipAlwaysNotify(on) => {
+        VipCommand::SetAlwaysNotify(on) => {
             ctx.model.lock().unwrap().vip.always_notify_off = !on;
             // A cache that cannot be written only loses the choice across a restart.
             let store = ctx.store.lock().unwrap();
@@ -39,21 +59,20 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             drop(store);
             ctx.publish();
         }
-        Command::SetSidebarHeld(held) => {
+        VipCommand::SetSidebarHeld(held) => {
             let was = std::mem::replace(&mut ctx.model.lock().unwrap().vip.section.held, held);
             // Taking hold moves nothing.
             if was && !held {
                 ctx.publish();
             }
         }
-        Command::VipSearch { query } => {
+        VipCommand::Search { query } => {
             let asked = query.clone();
             channels::people(ctx, &query, true, |m, found| {
                 m.vip.matches = found;
                 m.vip.matches_for = asked;
             })
         }
-        _ => {}
     }
 }
 

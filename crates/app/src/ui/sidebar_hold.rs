@@ -8,14 +8,14 @@ use super::{
     State, channel_browser::ADD_CHANNELS_KEY, folds::row_fold, row_hold, sidebar::MANAGE_MENU,
 };
 use rune::Tx;
-use slack_core::{ChannelRow, Command, SectionKind, SidebarSection, Status, ViewState};
+use slack_core::{ChannelRow, Command, SectionKind, SidebarSection, Status, ViewState, VipCommand};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct Hold {
     /// The pointer is over the sidebar.
     pointer: bool,
-    /// What core was last told ([`Command::SetSidebarHeld`]).
+    /// What core was last told ([`VipCommand::SetSidebarHeld`]).
     told: bool,
     /// The sections that got their id since they were made: that id to the one they are still
     /// drawn and folded as ([`State::drawn_as`]).
@@ -255,7 +255,7 @@ impl State {
     /// The same, saying `held`: false before the workspace goes out of sight.
     pub(super) fn set_held(&mut self, held: bool) {
         if held != std::mem::replace(&mut self.hold.told, held) {
-            self.command(Command::SetSidebarHeld(held));
+            self.command(Command::Vip(VipCommand::SetSidebarHeld(held)));
         }
     }
 

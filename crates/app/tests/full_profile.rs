@@ -529,7 +529,7 @@ fn the_full_profiles_vip_button_adds_and_removes_and_is_not_on_yourself() {
     wait(&mut rt, "added", |s| vip(s) == Some(true));
     rt.click("full-profile-vip");
     wait(&mut rt, "removed", |s| vip(s) == Some(false));
-    rt.state.lock_vips();
+    support::lock_vips(&mut rt.state);
     rt.invalidate();
     settle(&mut rt);
     assert!(!has_key(&rt, "full-profile-vip"));
