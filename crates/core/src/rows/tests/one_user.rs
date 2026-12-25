@@ -58,6 +58,16 @@ fn messages() -> Vec<MessageRecord> {
     ]
 }
 
+/// An app's menu with conversation `id` chosen.
+fn chosen(id: &str) -> MessageRecord {
+    let menu = serde_json::json!({
+        "type": "conversations_select", "action_id": "a", "initial_conversation": id,
+    });
+    let message = serde_json::json!({"ts": "1700000500.000100", "bot_id": "B1",
+        "blocks": [{"type": "actions", "block_id": "b", "elements": [menu]}]});
+    crate::sync::records(CH, vec![serde_json::from_value(message).unwrap()]).remove(0)
+}
+
 /// A model where [`WHO`] is everywhere, `shown` over the messages and `side` beside them.
 fn everywhere(shown: Option<ViewKind>, side: Option<ViewKind>) -> Model {
     let mut m = later_model(&["later <@U5>", "not them"]);
@@ -120,7 +130,6 @@ fn everywhere(shown: Option<ViewKind>, side: Option<ViewKind>) -> Model {
     )];
     m.views.unreads = vec![Group {
         channel: "D5".into(),
-        title: "Bart".into(),
         kind: crate::view::ChannelKind::Im,
         mentions: 0,
         state: ViewStatus::Ready,
@@ -257,6 +266,46 @@ fn what_does_not_show_the_user_is_kept() {
         assert_eq!(!Arc::ptr_eq(&a.people, &b.people), shown, "{what}: people");
         let status = what == "status";
         assert_eq!(!Arc::ptr_eq(&a.statuses, &b.statuses), status, "{what}");
+
+        // You: in no message here, only the zone the end of a status is told in.
+        let mut you = m.users.get(ME).unwrap().clone();
+        change(&mut you);
+        m.users.insert(ME.into(), you);
+        let yours = m.view(TZ);
+        let kept = (after.messages.iter().zip(&yours.messages)).all(|(a, b)| Arc::ptr_eq(a, b));
+        assert!(kept, "{what}: your own change");
+    }
+}
+
+/// A row naming a DM that is not known yet, or not whose it is, tells it once that arrives with
+/// its people.
+#[test]
+fn a_conversation_known_later_gets_its_name() {
+    let group = |members: &[&str]| ConversationRecord {
+        kind: ConversationKind::Mpim,
+        mpim_members: members.iter().map(|m| m.to_string()).collect(),
+        ..conv("D9", "")
+    };
+    let mut nobody = dm("D9", "U9");
+    nobody.dm_peer = None;
+    let cases = [
+        (None, dm("D9", "U9")),
+        (Some(nobody), dm("D9", "U9")),
+        (Some(group(&[])), group(&["U1", "U9"])),
+    ];
+    for (i, (before, after)) in cases.into_iter().enumerate() {
+        let mut m = everywhere(None, None);
+        m.convs.extend(before);
+        m.open(CH.into(), vec![chosen("D9")], false);
+        let text = format!("{:?}", m.view(TZ).messages);
+        assert!(text.contains("Unknown conversation"), "{i}: {text}");
+        m.convs.retain(|c| c.id != "D9");
+        m.convs.push(after);
+        m.users.insert("U9".into(), user("U9", "Zelda"));
+        let got = m.view(TZ);
+        let text = format!("{:?}", got.messages);
+        assert!(text.contains("Zelda"), "{i}: {text}");
+        assert!(got == from_scratch(&mut m), "{i}");
     }
 }
 

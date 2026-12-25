@@ -18,7 +18,7 @@ pub(crate) struct Messages {
     recs: Vec<MessageRecord>,
     /// The built row of each message; `None` is built at the next publish.
     rows: Vec<Option<Built>>,
-    /// What the rows were built with; another key builds them all again.
+    /// What the rows were built with; with another key, those it changes are built again.
     built_for: Option<RowKey>,
     /// The ts of the message whose row carries the "New" divider.
     divider: Option<String>,

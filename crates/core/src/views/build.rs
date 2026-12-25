@@ -196,17 +196,13 @@ impl Model {
         convs
             .into_iter()
             .take(UNREAD_GROUPS)
-            .map(|c| {
-                let row = channel_row(c, &names);
-                Group {
-                    channel: c.id.clone(),
-                    title: title(&row),
-                    kind: row.kind,
-                    mentions: c.mentions,
-                    state: ViewStatus::Loading,
-                    msgs: Messages::default(),
-                    more: false,
-                }
+            .map(|c| Group {
+                channel: c.id.clone(),
+                kind: channel_row(c, &names).kind,
+                mentions: c.mentions,
+                state: ViewStatus::Loading,
+                msgs: Messages::default(),
+                more: false,
             })
             .collect()
     }
@@ -414,20 +410,19 @@ impl Model {
             .unreads
             .iter_mut()
             .filter(|g| unread.contains(&g.channel))
-            .map(|g| {
-                let conv = self.convs.iter().find(|c| c.id == g.channel);
-                let row = conv.map(|c| channel_row(c, &names));
-                UnreadGroup {
+            .filter_map(|g| {
+                let conv = self.convs.iter().find(|c| c.id == g.channel)?;
+                let row = channel_row(conv, &names);
+                Some(UnreadGroup {
                     channel: g.channel.clone(),
-                    // The person of a DM may have another name by now.
-                    title: row.as_ref().map_or_else(|| g.title.clone(), title),
+                    title: title(&row),
                     kind: g.kind,
-                    avatar: row.and_then(|r| r.avatar),
+                    avatar: row.avatar,
                     mentions: g.mentions,
                     state: g.state.clone(),
                     more: g.more,
                     rows: g.msgs.rows(&[], &names, key.clone(), ctx),
-                }
+                })
             })
             .collect()
     }

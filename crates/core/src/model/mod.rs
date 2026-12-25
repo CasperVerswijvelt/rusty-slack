@@ -639,10 +639,11 @@ impl Model {
 }
 
 impl<'a> Names<'a> {
-    /// The status of `u`, loaded or not, as you see it now.
+    /// The status of `u`, loaded or not, as you see it now: only its end depends on your zone.
     pub(crate) fn status_of(&self, u: &UserRecord) -> Option<crate::StatusChip> {
         let fallback = self.users.tz.unwrap_or(chrono_tz::Tz::UTC);
-        let me = self.me.and_then(|me| self.get(me));
+        let ends = u.status_expiration.is_some_and(|e| e > 0);
+        let me = self.me.filter(|_| ends).and_then(|me| self.get(me));
         let tz = me.map_or(fallback, |me| crate::status::user_tz(me, fallback));
         let now = crate::saved::now_secs();
         crate::status::chip(u, now, tz, self.display.clock, |n| self.emoji.resolve(n))
@@ -733,8 +734,13 @@ impl NameLookup for Names<'_> {
         self.channels.get(id).map(|s| s.to_string())
     }
     fn conversation(&self, id: &str) -> Option<String> {
-        let c = self.convs.iter().find(|c| c.id == id)?;
-        Some(crate::view::conversation_name(c, self)).filter(|n| !n.is_empty())
+        let c = self.convs.iter().find(|c| c.id == id);
+        let peers = |c: &ConversationRecord| c.dm_peer.is_some() || !c.mpim_members.is_empty();
+        if c.is_none_or(|c| c.kind != ConversationKind::Channel && !peers(c)) {
+            // Whose it is can come later, with a user not known by now.
+            self.note(ANY_USER);
+        }
+        Some(crate::view::conversation_name(c?, self)).filter(|n| !n.is_empty())
     }
     fn second_name(&self, id: &str) -> Option<String> {
         let u = self.get(id)?;

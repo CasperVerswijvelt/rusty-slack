@@ -189,9 +189,12 @@ mod tests {
     #[test]
     #[ignore = "run by the test above"]
     fn probe() {
+        // Run on its own, as `--ignored` does, it has no folder.
+        let Some(dir) = std::env::var_os(PROBE_DIR) else {
+            return;
+        };
         // As awkward as a path gets.
         let name = format!("slack-pdf \"{}\\.pdf", std::process::id());
-        let dir = std::env::var_os(PROBE_DIR).expect("run by the test above");
         let file = Path::new(&dir).join(name);
         std::fs::write(&file, "x").unwrap();
         let file = file.canonicalize().unwrap();
