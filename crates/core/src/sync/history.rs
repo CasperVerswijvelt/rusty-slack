@@ -37,8 +37,8 @@ pub(super) fn show_cached<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str)
         }
         open_latest(ctx, id, |m, msgs, older| {
             m.open(id.to_owned(), msgs, older);
-            // Another conversation closes the thread pane (D38).
-            m.thread = None;
+            // Another conversation closes the right pane (D38).
+            m.close_right_pane();
             m.open_left_off();
             timer = m.wait_open_mark();
         })
@@ -296,20 +296,31 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     ts: String,
     seq: u64,
 ) {
-    let cached = (|| -> Result<(), SyncError> {
+    let cached = (|| -> Result<bool, SyncError> {
         let msgs = ctx.store.lock().unwrap().thread_messages(&channel, &ts)?;
         ctx.known_users(authors(&msgs))?;
-        ctx.model.lock().unwrap().thread = Some(Thread {
+        let mut m = ctx.model.lock().unwrap();
+        // A later open, of a thread or a profile, took the pane.
+        if m.thread_seq != seq {
+            return Ok(false);
+        }
+        // In one lock: no view has both, or neither on the way.
+        m.full_profile.open = None;
+        m.thread = Some(Thread {
             channel: channel.clone(),
             root_ts: ts.clone(),
             messages: msgs.into(),
         });
-        Ok(())
+        Ok(true)
     })();
-    if let Err(e) = cached {
-        // The highlight of this open must not stay stuck.
-        window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
-        return ctx.fail(e);
+    match cached {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(e) => {
+            // The highlight of this open must not stay stuck.
+            window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
+            return ctx.fail(e);
+        }
     }
     ctx.publish();
     let fetched = fetch_thread(&ctx, &channel, &ts).await;

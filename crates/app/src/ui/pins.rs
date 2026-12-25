@@ -177,6 +177,17 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
 /// One pinned message: sender and time, then its text on one line. A press jumps to it.
 fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
+    // The sender's picture and name open their card over the list, as in the message list.
+    let opens = |what: &str, e: El| match m.author_id.clone() {
+        Some(id) => profile::opener(e, s, id, format!("pin-{what}-{}", m.ts)),
+        None => e,
+    };
+    let avatar = avatar::of_message(s, m, ROW_AVATAR, AVATAR_RADIUS, TIME_FONT, t);
+    let name = fit::name(
+        m.author.clone(),
+        TextStyle::new(TEXT_FONT, 700.0),
+        t.text_strong,
+    );
     clickable(
         col()
             .key(format!("pin-row-{}", m.ts))
@@ -194,21 +205,10 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                     .h(ROW_HEADER_H)
                     .gap(8.0)
                     .center_y()
-                    .child(avatar::of_message(
-                        s,
-                        m,
-                        ROW_AVATAR,
-                        AVATAR_RADIUS,
-                        TIME_FONT,
-                        t,
-                    ))
+                    .child(opens("avatar", avatar).label(m.author.clone()))
                     .child(profile::with_status(
                         s,
-                        fit::name(
-                            m.author.clone(),
-                            TextStyle::new(TEXT_FONT, 700.0),
-                            t.text_strong,
-                        ),
+                        fit::fit(opens("author", name)),
                         m.author_status.as_ref(),
                         format!("pin-status-{}", m.ts),
                         t,

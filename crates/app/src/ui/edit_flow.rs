@@ -162,7 +162,7 @@ impl State {
             if self.taking_hidden {
                 continue;
             }
-            let covered = self.view_shown() || (pane == Pane::Channel && self.thread_full());
+            let covered = self.view_shown() || (pane == Pane::Channel && self.pane_full());
             if self.editing.is_some() || self.confirm_delete.is_some() || covered {
                 continue;
             }
@@ -319,7 +319,8 @@ impl State {
     /// A modal closed: the field it came from gets the focus back, unless a pane view covers
     /// the conversation (its fields are hidden) or another modal is still open below it.
     pub(super) fn restore_focus(&mut self, to: Return) {
-        if self.modal_open() || self.view_shown() {
+        // A covering profile has no field to stand in.
+        if self.modal_open() || self.view_shown() || (self.pane_full() && !self.thread_full()) {
             return;
         }
         // A covering thread hides the channel side: the thread's own field stands in, the box

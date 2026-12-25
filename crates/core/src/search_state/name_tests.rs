@@ -412,3 +412,44 @@ fn a_change_or_retry_drops_a_name_only_when_its_person_lost_it() {
         }
     }
 }
+
+#[test]
+fn a_retry_beside_a_loaded_tab_drops_a_renamed_person() {
+    let q = "x from:@Sam";
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let mut m = model(&[], std::slice::from_ref(&sam), &[]);
+    begin(&mut m, q, SearchTab::Files, 1);
+    let files = &mut m.search.as_mut().unwrap().files.state;
+    files.status = SearchStatus::Done;
+    files.has_more = true;
+    files.page = 1;
+    begin(&mut m, q, SearchTab::Messages, 1);
+    let messages = &mut m.search.as_mut().unwrap().messages.state;
+    messages.status = SearchStatus::Error("no".into());
+    let other = person("U3", "sam.t", "Sam", "Sam Three");
+    m.users.insert(other.id.clone(), other);
+    m.users
+        .insert(sam.id.clone(), person("U9", "sam.n", "Bob", "Bob Nine"));
+    assert_eq!(
+        sent(begin(&mut m, q, SearchTab::Messages, 1)),
+        "from:<@U3> x"
+    );
+    // The files were asked with the old one: they start over.
+    let files = &m.search.as_ref().unwrap().files;
+    assert_eq!(files.state.status, SearchStatus::Idle);
+}
+
+/// The cached list is read now and then; the loaded record is the newer one.
+#[test]
+fn a_cached_name_its_person_lost_means_them_no_more() {
+    let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+    let cached = std::slice::from_ref(&sam);
+    let mut m = model(&[], cached, cached);
+    let q = "x from:@Sam";
+    begin(&mut m, q, SearchTab::Messages, 1);
+    m.users
+        .insert(sam.id.clone(), person("U9", "sam.n", "Bob", "Bob Nine"));
+    let messages = &mut m.search.as_mut().unwrap().messages.state;
+    messages.status = SearchStatus::Error("no".into());
+    assert_eq!(sent(press(&mut m, SearchTab::Messages)), "from:@Sam x");
+}

@@ -1,12 +1,11 @@
 //! The thread pane, right of the channel: header, the root and its replies, and the reply
-//! composer. Numbers in `slack-ui.md` ("Thread side pane"). The pane itself (width, drag, open and
-//! close motion) is the `SplitView` inspector in `mod.rs`.
+//! composer. Numbers in `slack-ui.md` ("Thread side pane"). The pane it sits in is `side_pane.rs`.
 
 use super::{
-    Pane, State, clickable::clickable, compact_row, composer, day_chip, ephemeral, icons, messages,
-    motion::Motion, pending_files, switcher::fade_through, theme::*,
+    Pane, State, compact_row, composer, day_chip, ephemeral, messages, motion::Motion,
+    pending_files, side_pane, switcher::fade_through, theme::*,
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
 use slack_core::{ListItem, ThreadView, header_items, list_items, reply_label};
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -31,50 +30,23 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
     let Some(thread) = s.thread_shown() else {
         return pane;
     };
+    let [bar, rule] = side_pane::header(
+        "thread",
+        "Thread",
+        Some(&thread.title),
+        "thread-close",
+        "Close thread",
+        |s: &mut State| {
+            s.close_thread();
+        },
+        t,
+    );
     let pane = pane
-        .child(header(thread, t))
-        .child(el().w_full().h(THREAD_HEADER_RULE).fill(t.divider))
+        .child(bar)
+        .child(rule)
         .child(body(s, thread, t))
         .children(composer::thread_view(s, t));
     pending_files::drop_target(s, t, Pane::Thread, pane)
-}
-
-/// "Thread" in bold, the conversation after it in the secondary colour, and the close button.
-fn header(thread: &ThreadView, t: &Theme) -> El {
-    row()
-        .key("thread-header")
-        .w_full()
-        .h(THREAD_HEADER_H)
-        .px(THREAD_HEADER_PAD_X)
-        .gap(z(8.0))
-        .center_y()
-        .child(
-            text("Thread")
-                .font(TextStyle::new(THREAD_TITLE_FONT, 700.0))
-                .color(t.text_strong),
-        )
-        .child(
-            text(thread.title.clone())
-                .font(TextStyle::new(THREAD_CHANNEL_FONT, 400.0))
-                .color(t.text_secondary)
-                .truncate(),
-        )
-        .child(spacer())
-        .child(clickable(
-            row()
-                .key("thread-close")
-                .role("button")
-                .label("Close thread")
-                .help("Close thread")
-                .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
-                .radius(TOOLBAR_BUTTON_RADIUS)
-                .center()
-                .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
-            t.hover_pane,
-            Some(|s: &mut State| {
-                s.close_thread();
-            }),
-        ))
 }
 
 /// The root and the replies. Until the replies are in, the root alone (from the channel list);

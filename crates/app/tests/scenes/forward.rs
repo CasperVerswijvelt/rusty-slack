@@ -15,11 +15,9 @@ pub fn toolbar(rt: &mut Runtime<State>) {
 /// F on the focused message: the modal with the recents listed under the destination field.
 pub fn dropdown(rt: &mut Runtime<State>) {
     rt.on_key = Some(ui::on_key);
-    for key in [Key::Up, Key::Text("f".into())] {
-        rt.key(KeyEvent {
-            key,
-            mods: Mods::NONE,
-        });
+    // Shift+Up focuses the newest message: a bare Up edits your last one.
+    for (key, mods) in [(Key::Up, Mods::SHIFT), (Key::Text("f".into()), Mods::NONE)] {
+        rt.key(KeyEvent { key, mods });
         rt.frame(1.0 / 60.0);
     }
     wait(rt, "the destinations", |s| {

@@ -1,4 +1,4 @@
-//! Editing your own profile, in the full profile dialog. Core gives the form
+//! Editing your own profile, in a dialog over your profile pane. Core gives the form
 //! (`FullProfileView::edit_form`), says what is wrong with it and what a save came to; this
 //! keeps what is typed.
 
@@ -20,7 +20,7 @@ use slack_core::{Command, EditField, EditForm, FieldId, InputKind, SaveState};
 
 const EDIT_KEY: &str = "full-profile-edit";
 /// How far the fields fade where more is scrolled out.
-const EDGE_FADE: f32 = 24.0;
+pub(super) const EDGE_FADE: f32 = 24.0;
 
 /// The open edit form.
 pub(crate) struct ProfileEditUi {
@@ -72,7 +72,7 @@ fn key_of(f: &EditField) -> String {
 
 impl State {
     /// The edit form, while it shows.
-    pub(super) fn profile_edit_shown(&self) -> Option<&ProfileEditUi> {
+    pub(in crate::ui) fn profile_edit_shown(&self) -> Option<&ProfileEditUi> {
         let p = self.view.full_profile.as_ref()?;
         let e = self.profile_edit.as_ref()?;
         (!e.left && e.form.user_id == p.user_id).then_some(e)
@@ -95,12 +95,21 @@ impl State {
     }
 
     /// Esc or Cancel: back to the view, the changes dropped.
-    fn leave_profile_edit(&mut self) {
+    pub(super) fn leave_profile_edit(&mut self) {
         match &mut self.profile_edit {
             Some(e) if e.sent.is_some() => e.left = true,
             _ => self.profile_edit = None,
         }
         self.profile_edit_refocus = true;
+    }
+
+    /// The form that waits for its answer is nobody's to see any more: only the answer counts.
+    pub(in crate::ui) fn leave_sent_profile_edit(&mut self) {
+        if let Some(e) = &mut self.profile_edit
+            && e.sent.is_some()
+        {
+            e.left = true;
+        }
     }
 
     fn profile_saving(&self) -> bool {
@@ -172,9 +181,19 @@ impl State {
         self.command(Command::SaveProfile(form));
     }
 
-    /// A new view: a save may have its answer, and a form goes with its profile unless one is
-    /// on the way.
-    pub(super) fn track_profile_edit(&mut self) {
+    /// Back from the dialog, the focus returns to the button that opened it.
+    pub(in crate::ui) fn refocus_profile_edit(&mut self, tx: &mut Tx) {
+        if self.profile_edit_refocus && self.profile_edit_shown().is_none() {
+            self.profile_edit_refocus = false;
+            if self.view.full_profile.is_some() {
+                tx.focus(EDIT_KEY, true);
+            }
+        }
+    }
+
+    /// A new view: a save may have its answer. A form whose profile went (a notification took
+    /// you elsewhere) is kept while it holds changes, and Edit profile brings it back.
+    pub(in crate::ui) fn track_profile_edit(&mut self) {
         let view = self.view.clone();
         let Some(e) = &mut self.profile_edit else {
             return;
@@ -182,7 +201,7 @@ impl State {
         let shows = (view.full_profile.as_ref()).is_some_and(|p| p.user_id == e.form.user_id);
         e.left |= !shows;
         let Some(sent) = e.sent else {
-            if !shows {
+            if !shows && !e.form.is_changed() {
                 self.profile_edit = None;
             }
             return;
@@ -215,23 +234,14 @@ pub(super) fn edit_button(s: &State, t: &Theme) -> El {
         .full_profile
         .as_ref()
         .is_some_and(|p| p.edit_form().is_some());
-    let b = modal::button_opt(
+    modal::button_opt(
         EDIT_KEY,
         "Edit profile",
         modal::Kind::Outline,
         modal::MEDIUM,
         t,
         loaded.then_some(|s: &mut State, _: &mut Tx| s.open_profile_edit()),
-    );
-    // Back from the form: the focus returns to where it was opened.
-    if s.profile_edit_refocus {
-        b.on_mount(|s: &mut State, tx: &mut Tx| {
-            s.profile_edit_refocus = false;
-            tx.focus(EDIT_KEY, true);
-        })
-    } else {
-        b
-    }
+    )
 }
 
 /// The fields, scrolling, over Cancel and Save changes.

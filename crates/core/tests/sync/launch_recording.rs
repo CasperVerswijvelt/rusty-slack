@@ -4,7 +4,7 @@ use crate::launch::launch;
 use crate::sync_support::*;
 use slack_core::*;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 
 /// A recording sent without a session answers: while the core waits for one, with the sign-out
 /// it ends on, and after that.
@@ -63,5 +63,51 @@ fn a_recording_sent_without_a_session_reports_failed() {
         }
     }
     drop((waits, ended));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Answers given on several threads at once, as at a quit: the last view holds every one.
+#[test]
+fn answers_published_at_once_are_all_in_the_last_view() {
+    const SENDERS: usize = 4;
+    let dir = temp_dir("racing-recordings");
+    let (core, rx) = launch(
+        &dir,
+        ScriptedSessions {
+            teams: vec![],
+            loads: Mutex::new(vec![Ok(vec![])]),
+            gate: None,
+            calls: Arc::default(),
+            deleted: Arc::default(),
+        },
+    );
+    wait_for(&core, &rx, |v| v.status == Status::NoSession);
+    // The thread ends right after: from here every send is answered on the caller's thread.
+    let send = |id: String| {
+        core.send(Command::SendRecording {
+            id,
+            key: "C1".into(),
+            path: dir.join("voice.m4a"),
+            doc: Doc::from_mrkdwn("keep me"),
+            broadcast: false,
+        })
+    };
+    send("first".into());
+    wait_for(&core, &rx, |v| v.recordings_sent.len() == 1);
+    for round in 0..300 {
+        let seen = core.view().recordings_sent.iter().map(|o| o.seq).max();
+        core.recordings_seen(seen.expect("an answer"));
+        let start = Barrier::new(SENDERS);
+        std::thread::scope(|s| {
+            for i in 0..SENDERS {
+                let (start, send) = (&start, &send);
+                s.spawn(move || {
+                    start.wait();
+                    send(format!("{round}-{i}"));
+                });
+            }
+        });
+        assert_eq!(core.view().recordings_sent.len(), SENDERS, "round {round}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

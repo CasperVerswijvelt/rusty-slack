@@ -21,6 +21,7 @@ use rune_kit::{FloatingPlacement, Placement};
 use slack_core::autocomplete::{
     AcIcon, AcKind, AcRow, Accept, Autocomplete, FieldText, Insertion, PILL, TriggerKind, trigger,
 };
+use slack_core::record::ScreenFlags;
 use slack_core::{Command, Status, ViewState};
 use std::sync::Arc;
 
@@ -114,16 +115,20 @@ fn field_text(edit: &TextEdit) -> (FieldText, Vec<usize>) {
 }
 
 impl State {
-    /// The list of the open conversation's or thread's composer that is showing.
+    /// The open list whose message box is on screen. A list left in a box that is hidden or
+    /// gone is not drawn and takes no key.
     pub(super) fn ac_showing(&self) -> Option<(&str, &AcUi)> {
         self.ac
             .iter()
-            .find(|(_, u)| {
-                u.ac.is_open()
-                    && (!u.new || self.new_msg.is_some())
-                    && (u.pane != Pane::Thread || self.thread_shown().is_some())
-            })
+            .find(|(id, u)| u.ac.is_open() && self.ac_box_shown(id, u))
             .map(|(id, u)| (id.as_str(), u))
+    }
+
+    fn ac_box_shown(&self, id: &str, u: &AcUi) -> bool {
+        if u.new {
+            return self.new_msg.is_some() && !self.pane_full();
+        }
+        self.recorder_shown(&self.record_target(id), ScreenFlags::default())
     }
 
     /// The text of composer `id` changed: core says whether a list is open and for what.
@@ -158,6 +163,11 @@ impl State {
                 channel,
             });
         }
+    }
+
+    /// Whether a list is open: it takes Esc.
+    pub(super) fn ac_open(&self) -> bool {
+        self.ac_showing().is_some()
     }
 
     /// A key in composer `id` while its list is open: Up and Down move, Tab and Enter accept,

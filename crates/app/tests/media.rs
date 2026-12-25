@@ -80,6 +80,19 @@ fn find(rt: &mut Runtime<State>, ts: &str, key: &str) -> rune::ElementInfo {
     info(rt, key).unwrap_or_else(|| panic!("no element {key}"))
 }
 
+/// Frames until nothing is on its way out. While something is (a picture's placeholder fading
+/// behind the picture that just loaded, the channel left behind) every row that enters runs the
+/// view, and how long that lasts past the wait depends on how fast the machine decoded.
+fn faded(rt: &mut Runtime<State>) {
+    for _ in 0..600 {
+        if !rt.elements().iter().any(|e| e.exiting) {
+            return;
+        }
+        rt.frame(1.0 / 60.0);
+    }
+    panic!("something never finished leaving");
+}
+
 /// A row entering the list must not rebuild the view while pictures are mounted: that frame
 /// costs several times one that only mounts the row (`design_bench` in `scroll_bench.rs`).
 #[test]
@@ -88,6 +101,7 @@ fn scrolling_past_pictures_only_mounts_rows() {
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     open_design(&mut rt);
     wait(&mut rt, "#design's pictures", all_decoded);
+    faded(&mut rt);
     let before = rt.stats;
     for _ in 0..60 {
         rt.wheel(800.0, 400.0, 40.0);

@@ -105,12 +105,6 @@ impl State {
         true
     }
 
-    /// Opens the modal over a dialog that is closing, giving the focus back to `from` after.
-    pub(super) fn show_status_modal_from(&mut self, from: Return, tx: &mut Tx) {
-        self.fill_status_modal(from);
-        tx.focus(INPUT_KEY, true);
-    }
-
     fn fill_status_modal(&mut self, from: Return) {
         let current = self.view.self_status.clone();
         let text = current.as_ref().map(|c| c.text.clone()).unwrap_or_default();

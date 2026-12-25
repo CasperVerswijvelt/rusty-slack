@@ -3,6 +3,7 @@
 use super::folds::row_fold;
 use super::motion::Motion;
 use super::saved_toggle::saved_toggled;
+use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
@@ -128,7 +129,7 @@ impl State {
         self.track_create();
         self.track_details();
         self.channel_tab_taken(&before);
-        self.track_full_profile();
+        self.track_profile_edit();
         self.check_shown_boxes(&before);
         self.layout_swapped();
         self.report_read();
@@ -275,7 +276,29 @@ impl State {
                 self.composer_with(channel, next).focused = true;
             }
         }
-        self.thread_pane.set_open(next.thread.is_some());
+        self.track_profile_pane(next);
+        self.thread_pane.set_open(right_pane_open(next));
+    }
+
+    /// The profile in the right pane: a closed one is drawn while the pane closes, and its
+    /// conversation's composer gets the focus, as after a thread.
+    fn track_profile_pane(&mut self, next: &ViewState) {
+        let id = |v: &ViewState| v.full_profile.as_ref().map(|p| p.user_id.clone());
+        if id(next) != id(&self.view) {
+            self.thread_dismissed = false;
+        }
+        if right_pane_open(next) {
+            self.profile_closing = None;
+        } else if let Some(p) = &self.view.full_profile {
+            self.profile_closing = Some(p.clone());
+            let channel = next.selected.as_ref();
+            if let Some(channel) = channel
+                .filter(|c| Some(*c) == self.view.selected.as_ref())
+                .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
+            {
+                self.composer_with(channel, next).focused = true;
+            }
+        }
     }
 
     /// The list came within, or left, one screen of its top.
@@ -410,6 +433,7 @@ impl State {
         let gifs_id = self.gif_list_id();
         let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
+        let pane_before = pane_content(&self.view);
         let menu_body = self.control_popover_body();
         let fold_seq = self.folds.seq();
         let held = self.hold.rows.clone();
@@ -440,6 +464,8 @@ impl State {
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         let menu_swapped = list_swap(menu_body, self.control_popover_body())
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
+        // Thread and profile, or one person and another, fade through in the open pane.
+        let pane_swapped = list_swap(pane_before.as_deref(), pane_content(&self.view).as_deref());
         let gifs_swapped = list_swap(gifs_id.as_deref(), self.gif_list_id().as_deref());
         // A message saved or unsaved (any way: toolbar, menu, Later, another client) eases its
         // line, band and height; the same rows loading or a channel opening stay instant.
@@ -488,6 +514,7 @@ impl State {
             || list_swapped
             || menu_swapped
             || dialog_swapped
+            || pane_swapped
             || dialog_moved
             || section_moved
             || chip_moved
@@ -744,4 +771,11 @@ impl State {
 /// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
 fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(a), Some(b)) if a != b)
+}
+
+/// What the right pane shows, when it shows something.
+fn pane_content(v: &ViewState) -> Option<String> {
+    let profile = v.full_profile.as_ref();
+    let thread = v.thread.as_ref().map(|_| "thread".to_string());
+    profile.map(|p| format!("profile-{}", p.user_id)).or(thread)
 }

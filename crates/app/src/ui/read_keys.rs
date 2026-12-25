@@ -75,7 +75,7 @@ impl State {
     /// Cmd+J: scrolls the open conversation to its "New" divider, at once and without the jump
     /// highlight (the divider already marks the place). Nothing without one.
     pub(super) fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
-        if self.files_tab() && !self.view_shown() && !self.thread_full() {
+        if self.files_tab() && !self.view_shown() && !self.pane_full() {
             // Its messages first: the scroll follows once they show.
             self.show_channel_tab(ChannelTab::Messages);
             self.channel_ui.to_divider = true;

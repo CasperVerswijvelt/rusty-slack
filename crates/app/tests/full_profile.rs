@@ -1,12 +1,14 @@
-//! The full profile dialog and the ways into it. Headless, on demo data: Barbara (UDEMO6)
+//! The full profile pane and the ways into it. Headless, on demo data: Barbara (UDEMO6)
 //! posts in #announcements and has a direct message (DDEMO3).
 
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, FullProfileView, Loadable};
+use slack_core::{ChannelTab, Command, FullProfileView, Loadable};
 use std::sync::Arc;
-use support::{count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, wait};
+use support::{
+    count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, type_text, wait,
+};
 
 const ANNOUNCEMENTS: &str = "CDEMOANN";
 const HELP_DESK: &str = "CDEMOHLP";
@@ -37,7 +39,7 @@ fn loaded(rt: &mut Runtime<State>) {
         p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
     });
     settle(rt);
-    assert!(has_key(rt, "full-profile-dialog"));
+    assert!(has_key(rt, "profile-pane"));
 }
 
 fn closed(rt: &mut Runtime<State>) {
@@ -45,7 +47,7 @@ fn closed(rt: &mut Runtime<State>) {
         s.view_state().full_profile.is_none()
     });
     settle(rt);
-    assert!(!has_key(rt, "full-profile-dialog"));
+    assert!(!rt.state.right_pane_is_open());
 }
 
 /// Barbara's profile card from the header avatar of her DM, then its button.
@@ -260,16 +262,9 @@ fn a_deactivated_person_cannot_be_messaged() {
 }
 
 #[test]
-fn tab_stays_in_the_dialog_and_escape_closes_it() {
+fn escape_closes_the_profile_from_the_message_box_too() {
     let mut rt = open_from_dm();
-    for _ in 0..12 {
-        press(&mut rt, Key::Tab, Mods::NONE);
-        let key = focused_key(&rt).expect("a focus");
-        assert!(
-            key.starts_with("full-profile") || key.starts_with("member-"),
-            "{key}"
-        );
-    }
+    rt.click("composer-input");
     press(&mut rt, Key::Escape, Mods::NONE);
     closed(&mut rt);
 }
@@ -286,12 +281,13 @@ fn set_a_status_on_yourself_opens_the_status_dialog() {
     loaded(&mut rt);
     assert!(!has_key(&rt, "full-profile-message"));
     rt.click("full-profile-set-status");
-    closed(&mut rt);
+    settle(&mut rt);
     assert!(has_key(&rt, "status-modal"));
+    assert!(has_key(&rt, "profile-pane"));
 }
 
 #[test]
-fn a_switch_of_workspace_closes_the_profile() {
+fn a_switch_of_workspace_leaves_the_profile_as_it_does_a_thread() {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     let mut rt = support::launch(state, true);
@@ -309,5 +305,218 @@ fn a_switch_of_workspace_closes_the_profile() {
     rt.click("profile-full");
     loaded(&mut rt);
     rt.state.notification_clicked_in("TDEMO2", "", None);
-    assert_eq!(count(&rt, |c| matches!(c, Command::CloseFullProfile)), 1);
+    assert_eq!(count(&rt, |c| matches!(c, Command::CloseFullProfile)), 0);
+}
+
+/// From a name in a thread the profile takes the pane, the message box beside it stays usable,
+/// and the reply typed before is there when the thread comes back.
+#[test]
+fn a_profile_takes_the_threads_place_and_the_reply_draft_stays() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let root = rt.state.view_state().messages.iter();
+    let root = { root }.rfind(|m| m.author_id.is_some());
+    let root = root.expect("a message").ts.clone();
+    let thread = Command::OpenThread {
+        channel: ANNOUNCEMENTS.into(),
+        ts: root.clone(),
+    };
+    let open_thread = |rt: &mut Runtime<State>| {
+        rt.state.send(thread.clone());
+        wait(rt, "the thread", |s| s.view_state().thread.is_some());
+        settle(rt);
+    };
+    open_thread(&mut rt);
+    type_text(&mut rt, "half a reply");
+    assert_eq!(rt.state.thread_composer_text(), "half a reply");
+    rt.click(&format!("author-thread-{root}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    assert!(rt.state.view_state().thread.is_none());
+    assert!(!has_key(&rt, "thread-header"));
+    rt.click("composer-input");
+    type_text(&mut rt, "beside it");
+    assert!(has_text(&rt, "beside it"));
+    assert!(has_key(&rt, "profile-pane"));
+
+    open_thread(&mut rt);
+    assert!(rt.state.view_state().full_profile.is_none());
+    assert!(!has_key(&rt, "profile-pane"));
+    assert_eq!(rt.state.thread_composer_text(), "half a reply");
+    assert!(rt.state.right_pane_is_open());
+
+    rt.click(&format!("author-thread-{root}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+    assert!(rt.state.view_state().thread.is_none());
+    assert!(!has_key(&rt, "thread-header"));
+}
+
+/// The reply box's suggestions go with its thread: Esc closes the profile that took the pane,
+/// and the channel behind is not marked read.
+#[test]
+fn suggestions_left_in_a_reply_box_do_not_take_the_profiles_escape() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let root = rt.state.view_state().messages.iter();
+    let root = { root }.rfind(|m| m.author_id.is_some());
+    let root = root.expect("a message").ts.clone();
+    rt.state.send(Command::OpenThread {
+        channel: ANNOUNCEMENTS.into(),
+        ts: root.clone(),
+    });
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    rt.click("thread-composer-input");
+    type_text(&mut rt, "@");
+    wait(&mut rt, "the suggestions", |s| {
+        s.autocomplete_list().is_some()
+    });
+    rt.click(&format!("author-thread-{root}"));
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    assert!(!has_key(&rt, "autocomplete"));
+    escape_closes_it(&mut rt);
+}
+
+/// With a profile in the pane the details give their focus back to the message box when a member
+/// takes the pane over.
+#[test]
+fn a_member_row_over_an_open_profile_gives_the_focus_back() {
+    let mut rt = open(ANNOUNCEMENTS);
+    let users = members(&mut rt);
+    rt.click(&format!("member-{}", users[0]));
+    loaded(&mut rt);
+    rt.click("composer-input");
+    members(&mut rt);
+    rt.click(&format!("member-{}", users[1]));
+    wait(&mut rt, "the other profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.user_id == users[1]) && s.view_state().details.is_none()
+    });
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+/// In a narrow window the profile covers the channel: the hidden message box takes no text and
+/// no file, Esc closes the profile and the box has the keys and Cmd+O again.
+#[test]
+fn a_profile_covering_the_channel_leaves_the_message_box_alone() {
+    let mut rt = open_from_dm();
+    rt.click("composer-input");
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(has_key(&rt, "thread-main"), "it covers");
+    type_text(&mut rt, "unseen");
+    assert_eq!(rt.state.composer_text(), "");
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    assert!(rt.file_dialog().is_none());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    closed(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    type_text(&mut rt, "seen");
+    assert_eq!(rt.state.composer_text(), "seen");
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    assert!(rt.file_dialog().is_some());
+}
+
+#[test]
+fn cmd_j_leaves_the_files_tab_under_a_covering_profile() {
+    let mut rt = open_from_dm();
+    rt.click("header-tab-files");
+    wait(&mut rt, "the files tab", |s| {
+        s.view_state().channel_tab == ChannelTab::Files
+    });
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(has_key(&rt, "thread-main"), "it covers");
+    rt.state.record_commands();
+    press(&mut rt, Key::Command('j'), Mods::CMD);
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+const CMD_SHIFT: Mods = Mods {
+    cmd: true,
+    shift: true,
+    ..Mods::NONE
+};
+
+/// `@` in the focused box, until its suggestions show.
+fn suggest(rt: &mut Runtime<State>) {
+    type_text(rt, "@");
+    wait(rt, "the suggestions", |s| s.autocomplete_list().is_some());
+}
+
+/// Esc with `composer-input` empty or not the focus: the profile's to take, not a hidden list's.
+fn escape_closes_it(rt: &mut Runtime<State>) {
+    rt.state.record_commands();
+    press(rt, Key::Escape, Mods::NONE);
+    let marked = |c: &Command| matches!(c, Command::MarkRead { .. });
+    assert!(
+        !rt.state.sent_commands().iter().any(marked),
+        "Esc fell through to the channel"
+    );
+    closed(rt);
+}
+
+#[test]
+fn a_closed_new_message_keeps_no_hold_on_escape() {
+    let mut rt = open(BARBARA_DM);
+    press(&mut rt, Key::Command('n'), Mods::CMD);
+    settle(&mut rt);
+    rt.click("composer-input");
+    suggest(&mut rt);
+    rt.click("new-message-to");
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "new-message-to"));
+    rt.click("header-avatar-button");
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    rt.click("composer-input");
+    escape_closes_it(&mut rt);
+}
+
+#[test]
+fn a_list_behind_the_people_view_does_not_take_escape() {
+    let mut rt = open(ANNOUNCEMENTS);
+    rt.click("composer-input");
+    suggest(&mut rt);
+    press(&mut rt, Key::Command('e'), CMD_SHIFT);
+    wait(&mut rt, "the people", |s| {
+        let v = s.view_state().view.as_ref();
+        v.and_then(|v| v.people())
+            .is_some_and(|p| p.people.len() > 2)
+    });
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    loaded(&mut rt);
+    escape_closes_it(&mut rt);
+    assert_eq!(rt.state.composer_text(), "@");
+}
+
+#[test]
+fn a_list_under_a_covering_profile_does_not_take_escape() {
+    let mut rt = open(BARBARA_DM);
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    rt.click("composer-input");
+    suggest(&mut rt);
+    rt.click("header-avatar-button");
+    wait(&mut rt, "the card", |s| s.view_state().profile.is_some());
+    settle(&mut rt);
+    rt.click("profile-full");
+    loaded(&mut rt);
+    assert!(has_key(&rt, "thread-main"), "it covers");
+    assert!(!has_key(&rt, "autocomplete"));
+    escape_closes_it(&mut rt);
+    assert_eq!(rt.state.composer_text(), "@");
 }

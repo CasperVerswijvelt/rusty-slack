@@ -97,6 +97,7 @@ mod search_pickers;
 mod search_results;
 mod section_menus;
 mod shortcuts;
+mod side_pane;
 mod sidebar;
 mod sidebar_hold;
 mod signin;
@@ -128,9 +129,9 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, Doc, Folds, MediaKey, MediaState, MessageRow, RailPolicy, SendState, Settings,
-    Source, Status, ThreadView, UpdateChecker, ViewState, bookmarks_bar_change, composer_key,
-    rail_policy, signed_in_count,
+    Command, Core, Doc, Folds, FullProfileView, MediaKey, MediaState, MessageRow, RailPolicy,
+    SendState, Settings, Source, Status, ThreadView, UpdateChecker, ViewState,
+    bookmarks_bar_change, composer_key, rail_policy, signed_in_count,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

@@ -792,3 +792,11 @@ Agents never touched your workspace, so everything live below is unverified agai
 - Browser: no "Recommended" sort (Slack's ranking is unknown), opens on A to Z; archived channels show only under Archived; your private channels now appear.
 - Posting permissions: everyone or workspace admins, no named people. Change to private is offered to admins only.
 - Bookmarks: a folder gets no emoji change; links in a folder say "Move up" and "Move down".
+
+## Issues batch 6
+
+- The full profile is in the right pane. Esc closes it from the message box too (before marking read), Set a status leaves it open, and a workspace switch keeps it as it keeps a thread · alt: close it on a status or a switch · cost: a few lines.
+- Opening another conversation closes the profile, as it closes a thread · alt: keep the profile across conversations · cost: one call.
+- A changed edit form whose profile went (a notification took you elsewhere) is kept, and Edit profile brings it back · alt: keep the dialog up · cost: core would have to know the form is open.
+- A name or picture in the pinned list opens the card over the list, which stays · alt: close the list first · cost: one line.
+- Search: a retry that finds a filtered person renamed starts Messages and Files over, so no tab keeps the old person · alt: keep the loaded tab and its person · cost: a few lines.

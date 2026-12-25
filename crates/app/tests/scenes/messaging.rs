@@ -325,7 +325,7 @@ pub fn click_result(rt: &mut Runtime<State>, key: &str) {
         let whole = rt
             .elements()
             .into_iter()
-            .any(|e| e.key.as_deref() == Some(key) && (e.visible[3] - e.rect[3]).abs() < 0.5);
+            .any(|e| e.key.as_deref() == Some(key) && (e.visible[3] - e.rect[3]).abs() < 1.0);
         if whole {
             break;
         }

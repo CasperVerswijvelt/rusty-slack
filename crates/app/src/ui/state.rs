@@ -139,6 +139,8 @@ pub struct WsUi {
     pub(super) layout_full: bool,
     /// The thread that just closed, drawn while the pane closes.
     pub(super) thread_closing: Option<ThreadView>,
+    /// The profile that just closed, drawn while the pane closes.
+    pub(super) profile_closing: Option<FullProfileView>,
     /// The "Also send" checkbox of the reply composer.
     pub(super) thread_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
@@ -218,8 +220,6 @@ pub struct WsUi {
     pub(super) details_confirm_alone: Option<details::Alone>,
     /// The field the details were opened from.
     pub(super) details_back: Return,
-    /// Where the focus goes when the full profile closes.
-    pub(super) full_profile_back: Option<Return>,
     /// The full profile's edit form, while open or saving.
     pub(super) profile_edit: Option<profile::ProfileEditUi>,
     /// The form closed: "Edit profile" takes the focus as it comes back.
@@ -306,6 +306,7 @@ impl WsUi {
             thread_blurred: None,
             layout_swap: false,
             thread_closing: None,
+            profile_closing: None,
             edit_glide: None,
             thread_broadcast: false,
             at_bottom: None,
@@ -346,7 +347,6 @@ impl WsUi {
             details_confirm_for: None,
             details_confirm_alone: None,
             details_back: Return::Composer(Pane::Channel),
-            full_profile_back: None,
             profile_edit: None,
             profile_edit_refocus: false,
             details_closing: false,
