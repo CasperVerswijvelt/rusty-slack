@@ -51,7 +51,10 @@ impl Core {
                 std::thread::Builder::new()
                     .name("slack-core".into())
                     .spawn(move || {
-                        demo::remove_dead_media();
+                        // Once per start: it reads the whole temp folder.
+                        if workspace == DemoWorkspace::Main {
+                            demo::remove_dead_media();
+                        }
                         run(ctx, rx)
                     })
                     .expect("spawn sync thread");
