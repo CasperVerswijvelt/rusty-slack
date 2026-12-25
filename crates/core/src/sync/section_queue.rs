@@ -4,7 +4,7 @@
 
 use super::Ctx;
 use super::reread::Write;
-use super::section_list::{listing, restore};
+use super::section_list::{listing, restore, settle_pending};
 use crate::model::Model;
 use crate::source::SlackSource;
 use slack_store::SectionRecord;
@@ -136,6 +136,77 @@ pub(crate) fn name_heard(
     h.sent
         .take_if(|(name, emoji)| (&*name, &*emoji) == (&h.name, &h.emoji));
     true
+}
+
+/// Our creates and deletes the gateway may speak of before Slack answers them.
+#[derive(Debug, Default)]
+pub(crate) struct InFlight {
+    /// The create Slack is asked for now. There is one at most: the writes take turns.
+    create: Option<Creating>,
+    /// The sections being deleted; true once one was deleted elsewhere.
+    deletes: HashMap<String, bool>,
+}
+
+#[derive(Debug)]
+struct Creating {
+    pending: String,
+    name: String,
+    emoji: String,
+    /// The section an event made of the pending one.
+    heard: Option<String>,
+}
+
+impl InFlight {
+    pub(super) fn creating(&mut self, pending: &str, name: &str, emoji: &str) {
+        self.create = Some(Creating {
+            pending: pending.to_owned(),
+            name: name.to_owned(),
+            emoji: emoji.to_owned(),
+            heard: None,
+        });
+    }
+
+    /// Slack answered the create. The section an event already took for it.
+    pub(super) fn created(&mut self) -> Option<String> {
+        self.create.take().and_then(|c| c.heard)
+    }
+
+    /// An event names section `id`. A new one with the name and emoji being created is the
+    /// pending section, which takes its id. True when it did.
+    pub(crate) fn heard(
+        &mut self,
+        list: &mut Vec<SectionRecord>,
+        id: &str,
+        name: Option<&str>,
+        emoji: Option<&str>,
+    ) -> bool {
+        let new = !list.iter().any(|s| s.id == id);
+        let Some(c) = self.create.as_mut().filter(|c| {
+            new && c.heard.is_none()
+                && name == Some(c.name.as_str())
+                && emoji.unwrap_or_default() == c.emoji
+        }) else {
+            return false;
+        };
+        c.heard = Some(id.to_owned());
+        settle_pending(list, &c.pending, id);
+        true
+    }
+
+    pub(super) fn deleting(&mut self, id: &str) {
+        self.deletes.insert(id.to_owned(), false);
+    }
+
+    pub(crate) fn deleted_elsewhere(&mut self, id: &str) {
+        if let Some(gone) = self.deletes.get_mut(id) {
+            *gone = true;
+        }
+    }
+
+    /// Slack answered the delete of `id`. True when it was deleted elsewhere meanwhile.
+    pub(super) fn deleted(&mut self, id: &str) -> bool {
+        self.deletes.remove(id) == Some(true)
+    }
 }
 
 /// A write's place in the queue, held until it ends however it ends. While one is held, no

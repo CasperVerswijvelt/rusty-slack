@@ -519,4 +519,5 @@ mod events_toast;
 mod listings;
 mod moves;
 mod queue;
+mod races;
 mod several;

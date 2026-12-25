@@ -175,6 +175,8 @@ pub(crate) struct Model {
     pub held: crate::sync::HeldMap,
     /// The same for the names of the sections being renamed or deleted.
     pub held_names: crate::sync::HeldNames,
+    /// Section creates and deletes on their way.
+    pub(crate) section_writes: crate::sync::InFlight,
     /// What the layout's filters come from.
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.

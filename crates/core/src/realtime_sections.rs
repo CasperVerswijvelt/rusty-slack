@@ -51,11 +51,14 @@ pub(crate) fn on_section_event<S: SlackSource + 'static>(
                     }
                     (name, emoji) = (None, None);
                 }
-                upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref())
+                let made = kind.as_ref().is_none_or(|k| *k == SectionKind::Standard)
+                    && m.section_writes.heard(list, id, name, emoji);
+                upsert(list, id, [name, emoji], kind.as_ref(), next_id.as_deref()) || made
             }
             (Event::SectionDeleted { id }, Some(list)) => {
                 section_gone(&mut m.held, id);
                 m.held_names.remove(id);
+                m.section_writes.deleted_elsewhere(id);
                 remove_section(list, id)
             }
             (Event::SectionChannelsUpserted { section, channels }, Some(list)) => {
