@@ -1,11 +1,13 @@
 //! The search tabs: messages, files, channels and people of one query, each with its own rows,
 //! page and error. A fake source and paused tokio time, no network.
 
+use slack_api::{Event, GatewayEvent};
 use slack_core::FilesCommand;
 use slack_core::*;
 
 mod search_support;
 use search_support::*;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 #[tokio::test(start_paused = true)]
 async fn each_tab_keeps_its_own_page_and_error() {
@@ -401,4 +403,99 @@ async fn a_full_sync_with_a_new_name_rebuilds_the_open_rows() {
     let rows = &v.browser.as_ref().unwrap().rows;
     let c1 = rows.iter().find(|c| c.id == "C1").unwrap();
     assert_eq!(c1.name, "lobby");
+}
+
+/// The server's files and the gateway, so that a test can delete some.
+async fn paged_files(n: usize) -> (Run, UnboundedSender<GatewayEvent>) {
+    let (tx, rx) = unbounded_channel();
+    let s = Shared::default();
+    *s.files.lock().unwrap() = Some((0..n).map(|i| format!("F{i}")).collect());
+    *s.gateway.lock().unwrap() = Some(Realtime::from_channel(rx));
+    (start_shared(MediaOptions::default(), s).await, tx)
+}
+
+/// Deletes `ids` at the server and says so, then waits until no row has them.
+async fn delete(r: &Run, tx: &UnboundedSender<GatewayEvent>, ids: &[&str]) {
+    for id in ids {
+        r.s.files
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .retain(|f| f != id);
+        let file_id = (*id).to_string();
+        tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+            .unwrap();
+    }
+    r.found(|s| {
+        !s.tabs
+            .files
+            .rows
+            .iter()
+            .any(|f| ids.contains(&f.id.as_str()))
+    })
+    .await;
+}
+
+/// "Load more" as the app does it, until there is none: every file of the server, once.
+async fn all_listed_once(r: &Run, mut s: SearchView) {
+    for _ in 0..10 {
+        if !s.tabs.files.state.has_more {
+            break;
+        }
+        let page = s.tabs.files.state.page + 1;
+        s = r.search("plan", SearchTab::Files, page).await;
+    }
+    let mut got: Vec<String> = s.tabs.files.rows.iter().map(|f| f.id.clone()).collect();
+    let mut want = r.s.files.lock().unwrap().clone().unwrap();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delete_before_load_more_skips_no_file() {
+    for gone in [&["F3"][..], &["F3", "F25", "F39"]] {
+        let (r, tx) = paged_files(70).await;
+        r.search("plan", SearchTab::Files, 1).await;
+        let s = r.search("plan", SearchTab::Files, 2).await;
+        assert_eq!(s.tabs.files.rows.len(), 40);
+        delete(&r, &tx, gone).await;
+        let s = r.found(|_| true).await;
+        all_listed_once(&r, s).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delete_on_page_one_refetches_it_without_clearing_the_list() {
+    let (r, tx) = paged_files(30).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    delete(&r, &tx, &["F0"]).await;
+    r.s.take();
+    let gate = r.s.gate("files plan|1");
+    r.send("plan", SearchTab::Files, 2);
+    r.barrier().await;
+    let s = r.found(|_| true).await;
+    assert_eq!(s.tabs.files.rows.len(), 19, "kept while it loads");
+    gate.add_permits(1);
+    let s = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    assert_eq!((s.tabs.files.rows.len(), s.tabs.files.state.page), (20, 1));
+    assert_eq!(r.s.take(), ["files plan|1"]);
+    all_listed_once(&r, s).await;
+}
+
+/// More deletions than a page holds need more than one page asked again.
+#[tokio::test(start_paused = true)]
+async fn more_than_a_page_of_deletes_skips_no_file() {
+    let (r, tx) = paged_files(90).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    r.search("plan", SearchTab::Files, 2).await;
+    r.search("plan", SearchTab::Files, 3).await;
+    let ids: Vec<String> = (0..25).map(|i| format!("F{i}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    delete(&r, &tx, &ids).await;
+    let s = r.found(|_| true).await;
+    all_listed_once(&r, s).await;
 }

@@ -75,6 +75,10 @@ struct Tab<D, T> {
     seq: u64,
     state: TabState,
     data: Vec<D>,
+    /// Results deleted since a page was asked: the later ones moved up by so many.
+    gone: u32,
+    /// How many of those the page being asked again makes up for; 0 for a new page.
+    covering: u32,
     /// Rows and what they were built from; `None` once `data` changed.
     rows: Option<(RowsKey, Arc<Vec<T>>)>,
 }
@@ -85,6 +89,8 @@ impl<D, T> Default for Tab<D, T> {
             seq: 0,
             state: TabState::default(),
             data: Vec::new(),
+            gone: 0,
+            covering: 0,
             rows: None,
         }
     }
@@ -106,9 +112,12 @@ impl<D, T> Tab<D, T> {
 
 impl<D: Hit, T> Tab<D, T> {
     fn answered(&mut self, a: Answer<D>, page: u32) {
-        if page == 1 {
+        // Page 1 asked again merges: the list stays.
+        if page == 1 && self.covering == 0 {
             self.data.clear();
+            self.gone = 0;
         }
+        self.gone -= std::mem::take(&mut self.covering).min(self.gone);
         let mut seen: HashSet<_> = self.data.iter().map(Hit::key).collect();
         self.data
             .extend(a.data.into_iter().filter(|d| seen.insert(d.key())));
@@ -191,7 +200,24 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
     if page > 1 {
         let s = open?.state(tab, &m.channels);
         let next = s.status != SearchStatus::Loading && s.has_more && page == s.page + 1;
-        return if next { start(m, tab, page) } else { None };
+        if !next {
+            return None;
+        }
+        // Deletions moved unseen results onto pages already loaded: those are asked again,
+        // as [`crate::files::step_back`] does for the Files list. Only files are deleted.
+        let gone = match (tab, m.search.as_ref()) {
+            (SearchTab::Files, Some(s)) => s.files.gone,
+            _ => 0,
+        };
+        let load = start(
+            m,
+            tab,
+            page.saturating_sub(gone.div_ceil(SEARCH_PAGE)).max(1),
+        );
+        if let Some(s) = m.search.as_mut().filter(|_| gone > 0) {
+            s.files.covering = gone;
+        }
+        return load;
     }
     match open {
         Some(s) if s.tab != tab => {
@@ -235,6 +261,9 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
         return Some(Load::Show);
     }
     let sort = s.sort;
+    if tab == SearchTab::Files {
+        s.files.covering = 0;
+    }
     let by_words = matches!(tab, SearchTab::Channels | SearchTab::People);
     let query = if by_words {
         s.words.clone()
@@ -620,8 +649,8 @@ impl SearchState {
         self.files.data.iter().find(|e| e.file.id == id)
     }
 
-    /// File `id` was deleted: it leaves the results. The page to ask next stays: a
-    /// search is a list of its moment.
+    /// File `id` was deleted: it leaves the results, and the next load asks again for what
+    /// moved up.
     pub fn file_gone(&mut self, id: &str) {
         let t = &mut self.files;
         let before = t.data.len();
@@ -630,6 +659,7 @@ impl SearchState {
             return;
         }
         t.rows = None;
+        t.gone += 1;
         t.state.total = t.state.total.map(|n| n.saturating_sub(1));
     }
 
