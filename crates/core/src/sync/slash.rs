@@ -190,12 +190,13 @@ fn run<S: SlackSource + 'static>(
     thread: Option<String>,
     doc: &crate::Doc,
 ) {
-    if !ctx.has_conversation(&conversation) {
-        return;
-    }
     let Some(mut input) = parse(doc) else {
         return;
     };
+    if !ctx.has_conversation(&conversation) {
+        ctx.toast(super::recording::NO_CONVERSATION, None);
+        return give_back(ctx, &composer_key(&conversation, thread.as_deref()), doc);
+    }
     let key = composer_key(&conversation, thread.as_deref());
     let action = {
         let mut m = ctx.model.lock().unwrap();
@@ -217,6 +218,12 @@ fn run<S: SlackSource + 'static>(
     };
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
+    if action
+        .writes_to(&conversation)
+        .is_some_and(|c| ctx.refused_send(c))
+    {
+        return give_back(ctx, &key, doc);
+    }
     let generation = drafts::submit(ctx, &key);
     let place = Place {
         draft: (key, generation),
@@ -226,6 +233,13 @@ fn run<S: SlackSource + 'static>(
         doc: doc.clone(),
     };
     execute(ctx, place, action);
+}
+
+/// A command that did not run: the app has cleared the box, so its text goes back.
+fn give_back<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, doc: &crate::Doc) {
+    let out = Outgoing::Doc(doc.clone());
+    ctx.model.lock().unwrap().uploads.restore(key, out);
+    ctx.publish();
 }
 
 fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: SlashAction) {

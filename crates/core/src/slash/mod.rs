@@ -142,6 +142,32 @@ pub(crate) enum SlashAction {
     Error(String),
 }
 
+impl SlashAction {
+    /// The conversation the command, run in `here`, posts into or changes: an archived one
+    /// refuses it. `None` for what is yours or the app's alone.
+    pub(crate) fn writes_to<'a>(&'a self, here: &'a str) -> Option<&'a str> {
+        match self {
+            SlashAction::Me(_)
+            | SlashAction::PostDoc(_)
+            | SlashAction::OpenGifs(_)
+            | SlashAction::Remote { .. } => Some(here),
+            SlashAction::Leave(channel)
+            | SlashAction::Invite { channel, .. }
+            | SlashAction::Topic { channel, .. } => Some(channel),
+            // Muting stays offered for an archived channel.
+            SlashAction::Mute { .. }
+            | SlashAction::OpenStatus
+            | SlashAction::FoldAll(_)
+            | SlashAction::ClearStatus
+            | SlashAction::SetStatus { .. }
+            | SlashAction::Presence(_)
+            | SlashAction::DndSnooze(_)
+            | SlashAction::DndOff
+            | SlashAction::Error(_) => None,
+        }
+    }
+}
+
 /// What [`plan`] looks at besides the command.
 pub(crate) struct PlanCtx<'a> {
     pub conversation: &'a str,

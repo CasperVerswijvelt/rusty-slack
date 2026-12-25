@@ -21,6 +21,8 @@ fn writes(r: &Run) -> usize {
     let log = r.s.sched_log.lock().unwrap();
     r.s.posts.lock().unwrap().len()
         + r.s.block_posts.lock().unwrap().len()
+        + r.s.command_calls.lock().unwrap().len()
+        + r.s.calls.lock().unwrap().len()
         + log.iter().filter(|l| *l != "list").count()
 }
 
@@ -93,9 +95,11 @@ async fn a_send_to_a_conversation_no_longer_known_gives_the_text_back() {
         doc: Doc::from_mrkdwn("keep me"),
         broadcast: false,
     };
+    let command = slash("C404", None, "/me keep me");
     let cases = [
         (text, "C404".to_string()),
         (doc, composer_key("C404", Some(T1))),
+        (command, "C404".to_string()),
     ];
     for (cmd, key) in cases {
         let v = refuses(&r, cmd).await;
@@ -103,6 +107,57 @@ async fn a_send_to_a_conversation_no_longer_known_gives_the_text_back() {
         assert_eq!(back.key, key);
         assert!(back.text.ends_with("keep me"), "{:?}", back.text);
     }
+}
+
+fn slash(conversation: &str, thread: Option<&str>, text: &str) -> Command {
+    Command::RunSlash {
+        conversation: conversation.into(),
+        thread: thread.map(Into::into),
+        doc: Doc::from_mrkdwn(text),
+    }
+}
+
+/// `/me`, `/shrug` and the rest of what writes to the conversation, the server's commands too.
+#[tokio::test(start_paused = true)]
+async fn commands_that_write_are_refused_and_the_text_goes_back() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    archive(&r).await;
+    let commands = [
+        "/me keep me",
+        "/shrug keep me",
+        "/remind keep me",
+        "/gif keep me",
+        "/topic keep me",
+        "/invite <@U1>",
+        "/leave",
+    ];
+    for thread in [None, Some(T1)] {
+        for text in commands {
+            let v = refuses(&r, slash("C1", thread, text)).await;
+            let back = v.composer_restores.last().unwrap();
+            assert_eq!(back.key, composer_key("C1", thread), "{text}");
+            let word = text.split(' ').next().unwrap();
+            assert!(back.text.contains(word), "{:?}", back.text);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn commands_of_the_app_still_run() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    archive(&r).await;
+    let called = |start: &str| {
+        let calls = r.s.calls.lock().unwrap();
+        calls.iter().any(|c| c.starts_with(start))
+    };
+    r.send(slash("C1", None, "/away"));
+    r.until(|_| called("presence away")).await;
+    r.send(slash("C1", Some(T1), "/collapse"));
+    r.until(|v| v.fold_all.is_some()).await;
+    r.send(slash("C1", None, "/mute"));
+    r.until(|_| called("pref ")).await;
 }
 
 #[tokio::test(start_paused = true)]
