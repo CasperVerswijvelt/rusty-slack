@@ -168,7 +168,10 @@ pub use jump::{
 pub use link_route::{
     LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
-pub use login_start::{LoginRow, LoginStart, LoginState, login_row, not_installed};
+pub use login_start::{
+    LoginRow, LoginStart, LoginState, TRAY_START_GRACE, login_row, not_installed,
+    start_needs_window,
+};
 pub use media::{
     ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadFolder,
     DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,

@@ -3,7 +3,7 @@
 
 use crate::APP_ID;
 use crate::lifecycle::real_shell_allowed;
-use crate::startup::RunMode;
+use crate::startup::{BACKGROUND_ARG, RunMode};
 use rune::login_item::{self, LoginItemOptions, LoginItemStatus};
 use slack_core::{APP_NAME, LoginState, not_installed};
 use std::ffi::OsString;
@@ -66,7 +66,9 @@ pub fn items_for(
     }
     let options = LoginItemOptions::new()
         .app_id(APP_ID)
-        .display_name(APP_NAME);
+        .display_name(APP_NAME)
+        // Rune passes arguments on Windows and Linux only.
+        .arg(BACKGROUND_ARG);
     Ok(Arc::new(System(options)))
 }
 

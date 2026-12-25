@@ -32,6 +32,15 @@ impl SettleBudget {
     }
 }
 
+/// In the login item of Windows and Linux: start with the window closed.
+pub const BACKGROUND_ARG: &str = "--background";
+
+/// Whether this run starts with its window closed. macOS passes a login item no arguments, and a
+/// demo or a headless run always has its window.
+pub fn background_start(os: &str, args: &[String], mode: RunMode) -> bool {
+    os != "macos" && !mode.demo && !mode.headless && args.iter().any(|a| a == BACKGROUND_ARG)
+}
+
 /// The picture or folder a headless run writes, for its error message.
 pub fn capture_name(args: &[String]) -> &str {
     let flags = ["--snap", "--out", "--video", "--strip"];
@@ -291,6 +300,27 @@ mod tests {
         let err = run_mode_for(env(None), &a, false).unwrap_err();
         assert!(err.contains("`snap` feature"));
         assert!(run_mode_for(env(None), &args(&["--demo"]), false).is_ok());
+    }
+
+    #[test]
+    fn a_background_start_is_for_real_windows_and_linux_runs() {
+        let real = RunMode {
+            demo: false,
+            headless: false,
+        };
+        let asked = args(&["--background"]);
+        for os in ["linux", "windows"] {
+            assert!(background_start(os, &asked, real));
+            assert!(!background_start(os, &args(&[]), real));
+        }
+        assert!(!background_start("macos", &asked, real));
+        let demo = RunMode { demo: true, ..real };
+        assert!(!background_start("linux", &asked, demo));
+        let headless = RunMode {
+            headless: true,
+            ..real
+        };
+        assert!(!background_start("linux", &asked, headless));
     }
 
     #[test]

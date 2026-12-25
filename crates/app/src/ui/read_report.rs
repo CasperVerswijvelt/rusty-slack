@@ -12,7 +12,7 @@ impl State {
     pub(super) fn window_focus(&mut self, focused: bool) {
         self.window_focused = focused;
         if focused {
-            self.closed = false;
+            self.window_reopened();
             self.prefs_focused();
         }
         self.sync_focus();

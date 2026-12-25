@@ -3,7 +3,18 @@
 
 use super::*;
 use crate::tray::TraySink;
-use slack_core::{Status, TrayCommand, TrayInput, TrayView, must_reopen, tray_view};
+use slack_core::{
+    Status, TrayCommand, TrayInput, TrayView, must_reopen, start_needs_window, tray_view,
+};
+
+/// A start in the background (`--background`), while it lasts.
+#[derive(Default)]
+pub(super) struct Background {
+    /// The window has not been asked for yet.
+    hidden: bool,
+    /// The tray still has its time to appear: its absence opens nothing.
+    awaits_tray: bool,
+}
 
 impl State {
     /// What the tray shows now; `None` before the shell is up (`tray_ready`) or when the person
@@ -25,7 +36,30 @@ impl State {
 
     /// Whether the tray's going leaves a closed window nothing can bring back.
     pub fn tray_lost_window(&self, macos: bool, tray_live: bool) -> bool {
-        must_reopen(macos, tray_live, self.closed)
+        !self.background.awaits_tray && must_reopen(macos, tray_live, self.closed)
+    }
+
+    /// Starts with the window closed: call it once the tray sink is set.
+    pub fn start_in_background(&mut self) {
+        self.background = Background {
+            hidden: true,
+            awaits_tray: true,
+        };
+        self.window_closed();
+        self.tray_ready();
+        if let Some(app) = self.app.clone().filter(|_| self.closed) {
+            crate::tray::await_tray(app);
+        }
+    }
+
+    /// The tray had its time.
+    pub(crate) fn tray_wait_over(&mut self) {
+        self.background.awaits_tray = false;
+    }
+
+    /// The window is on its way, however it was asked for.
+    pub(super) fn end_background_start(&mut self) {
+        self.background = Background::default();
     }
 
     /// Puts the tray on screen, updates it or takes it away, when what it shows changed.
@@ -33,6 +67,12 @@ impl State {
         // The app menu follows the same sign-in changes.
         #[cfg(target_os = "macos")]
         self.update_app_menu();
+        if self.background.hidden && start_needs_window(self.settings.tray_icon, self.signed_in()) {
+            self.window_reopened();
+            if let Some(app) = &self.app {
+                app.open();
+            }
+        }
         let wanted = self.tray_wanted();
         if wanted != self.tray_shown {
             self.tray_sink.apply(wanted.as_ref());

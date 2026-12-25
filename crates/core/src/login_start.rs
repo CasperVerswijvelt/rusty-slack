@@ -4,6 +4,7 @@
 
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 const NOT_INSTALLED: &str = "Start at login needs the installed app.";
 const MOVE_FIRST: &str = "Move the app to Applications first.";
@@ -18,6 +19,15 @@ pub enum LoginState {
     NeedsApproval,
     /// Cannot be set here, and why.
     Unavailable(String),
+}
+
+/// How long a start in the background waits for the tray before it opens the window.
+pub const TRAY_START_GRACE: Duration = Duration::from_secs(30);
+
+/// Whether a start in the background has to open its window after all: without a tray icon or
+/// without anyone signed in there is nothing to run behind.
+pub fn start_needs_window(tray_on: bool, signed_in: bool) -> bool {
+    !tray_on || !signed_in
 }
 
 /// The "Start at login" row of Preferences.

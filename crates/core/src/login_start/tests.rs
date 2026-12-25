@@ -160,3 +160,10 @@ fn only_an_installed_copy_can_start_at_login() {
         );
     }
 }
+
+#[test]
+fn a_background_start_opens_its_window_without_a_tray_or_an_account() {
+    assert!(!start_needs_window(true, true));
+    assert!(start_needs_window(false, true));
+    assert!(start_needs_window(true, false));
+}
