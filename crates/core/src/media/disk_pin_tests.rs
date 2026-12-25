@@ -11,8 +11,8 @@ fn keep(cache: &DiskCache, kind: Pinned, seq: u64, name: &str) -> PathBuf {
 
 #[test]
 fn a_pdf_and_a_clip_are_pinned_apart() {
-    let dir = std::env::temp_dir().join(format!("slack-core-disk-pins-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let cache = DiskCache::new(dir.clone(), 150);
     let clip = keep(&cache, Pinned::Clip, 1, "clip.mp4");
     let pdf = keep(&cache, Pinned::Pdf, 2, "doc.pdf");
@@ -23,5 +23,4 @@ fn a_pdf_and_a_clip_are_pinned_apart() {
     cache.write("b", &[2; 60]).unwrap();
     assert!(!pdf.exists());
     assert!(clip.exists());
-    let _ = fs::remove_dir_all(&dir);
 }

@@ -36,7 +36,7 @@ pub(super) fn failed(o: &RecordingOutcome) -> &str {
 
 #[tokio::test]
 async fn a_recording_uploads_only_on_send() {
-    let dir = temp_dir("record-send");
+    let (_tmp, dir) = scratch();
     let (a, path) = (write(&dir, "a.txt", b"aaa"), recording(&dir));
     let f = Fake::default();
     let (slots, uploaded, completed) = (f.slots.clone(), f.uploaded.clone(), f.completed.clone());
@@ -69,7 +69,7 @@ async fn a_recording_uploads_only_on_send() {
 
 #[tokio::test]
 async fn a_failed_upload_keeps_the_text_and_leaves_no_strip_item() {
-    let dir = temp_dir("record-upload-fails");
+    let (_tmp, dir) = scratch();
     let (a, path) = (write(&dir, "a.txt", b"aaa"), recording(&dir));
     let gate = Arc::new(Semaphore::new(1));
     let f = Fake {
@@ -109,7 +109,7 @@ async fn a_failed_upload_keeps_the_text_and_leaves_no_strip_item() {
 /// A refused send says why, gives the text back, uploads nothing and keeps the file.
 #[tokio::test]
 async fn every_refused_send_reports_failed() {
-    let dir = temp_dir("record-refused");
+    let (_tmp, dir) = scratch();
     let path = recording(&dir);
     let empty = write(&dir, "empty.m4a", b"");
     let huge = write(&dir, "huge.m4a", b"");
@@ -182,7 +182,8 @@ async fn every_refused_send_reports_failed() {
 
 #[tokio::test]
 async fn a_recording_next_to_gifs_is_refused_and_kept() {
-    let path = recording(&temp_dir("record-gif"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let f = Fake::default();
     let slots = f.slots.clone();
     let run = Run::start(f).await;
@@ -209,7 +210,7 @@ async fn a_recording_next_to_gifs_is_refused_and_kept() {
 
 #[tokio::test]
 async fn a_second_send_while_one_runs_keeps_the_recording() {
-    let dir = temp_dir("record-second");
+    let (_tmp, dir) = scratch();
     let (path, other) = (recording(&dir), write(&dir, "other.m4a", b"other"));
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -253,7 +254,7 @@ async fn a_second_send_while_one_runs_keeps_the_recording() {
 
 #[tokio::test]
 async fn a_send_that_is_dropped_reports_failed() {
-    let dir = temp_dir("record-dropped");
+    let (_tmp, dir) = scratch();
     let (a, path) = (write(&dir, "a.txt", b"aaa"), recording(&dir));
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -295,10 +296,21 @@ async fn a_send_that_is_dropped_reports_failed() {
     assert!(path.exists());
 }
 
+/// Removes the clips the demo played, also when the test fails.
+struct DemoMedia;
+
+impl Drop for DemoMedia {
+    fn drop(&mut self) {
+        remove_demo_media();
+    }
+}
+
 /// The demo posts it as an audio file that plays.
 #[tokio::test]
 async fn the_demo_posts_a_recording_as_audio() {
-    let path = recording(&temp_dir("record-demo"));
+    let _clips = DemoMedia;
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let n = Arc::new(Notify::new());
     let notify = n.clone();
     let core =

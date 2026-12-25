@@ -1,16 +1,16 @@
 use super::*;
 use crate::theme::CustomTheme;
 
-pub(super) fn dir(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("rs-settings-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+/// A temp folder of this test's own, removed when the guard drops: keep it bound.
+pub(super) fn scratch() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    (tmp, dir)
 }
 
 #[test]
 fn layout_roundtrips_and_bad_value_is_clean() {
-    let d = dir("layout");
+    let (_tmp, d) = scratch();
     assert_eq!(Settings::load(&d).layout, MessageLayout::Clean);
     let s = Settings {
         layout: MessageLayout::Compact,
@@ -26,7 +26,7 @@ fn layout_roundtrips_and_bad_value_is_clean() {
 #[test]
 fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
     use crate::notify_sound::{NotifyChoices, Sound, SoundChoices};
-    let d = dir("notifications");
+    let (_tmp, d) = scratch();
     assert_eq!(Settings::load(&d).notifications, NotifyChoices::default());
     let s = Settings {
         notifications: NotifyChoices {
@@ -55,7 +55,7 @@ fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
 
 #[test]
 fn a_bad_on_view_is_the_newest_message() {
-    let d = dir("on-view");
+    let (_tmp, d) = scratch();
     assert_eq!(Settings::load(&d).on_view, OnView::Newest);
     let file = r#"{"on_view":"oldest","confirm_mark_all":true}"#;
     std::fs::write(d.join(FILE), file).unwrap();
@@ -65,7 +65,7 @@ fn a_bad_on_view_is_the_newest_message() {
 
 #[test]
 fn bad_emoji_choices_are_the_defaults() {
-    let d = dir("emoji");
+    let (_tmp, d) = scratch();
     let s = Settings::load(&d);
     assert_eq!(
         (s.large_emoji, s.one_click, s.skin_tone),
@@ -94,7 +94,7 @@ fn zoom_can_move_only_while_a_step_is_left() {
 
 #[test]
 fn settings_roundtrip() {
-    let d = dir("roundtrip");
+    let (_tmp, d) = scratch();
     assert_eq!(Settings::load(&d), Settings::default());
     let s = Settings {
         zoom_percent: 125,
@@ -147,7 +147,7 @@ fn settings_roundtrip() {
 
 #[test]
 fn active_team_round_trips_in_settings() {
-    let d = dir("active-team");
+    let (_tmp, d) = scratch();
     let s = Settings {
         active_team: Some("T2".into()),
         ..Settings::default()
@@ -163,7 +163,7 @@ fn active_team_round_trips_in_settings() {
 
 #[test]
 fn tray_icon_is_on_unless_saved_off() {
-    let d = dir("tray");
+    let (_tmp, d) = scratch();
     assert!(Settings::load(&d).tray_icon);
     std::fs::write(d.join("settings.json"), r#"{"tray_icon":false}"#).unwrap();
     assert!(!Settings::load(&d).tray_icon);
@@ -173,14 +173,14 @@ fn tray_icon_is_on_unless_saved_off() {
 
 #[test]
 fn settings_corrupt_falls_back() {
-    let d = dir("corrupt");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join("settings.json"), "{ not json").unwrap();
     assert_eq!(Settings::load(&d), Settings::default());
 }
 
 #[test]
 fn settings_bad_field_keeps_others() {
-    let d = dir("badfield");
+    let (_tmp, d) = scratch();
     std::fs::write(
         d.join("settings.json"),
         r#"{"zoom_percent":"big","theme":"jade","custom_sidebar":[1,2,3]}"#,
@@ -204,7 +204,7 @@ fn settings_bad_field_keeps_others() {
 
 #[test]
 fn settings_unknown_fields_ignored() {
-    let d = dir("unknown");
+    let (_tmp, d) = scratch();
     std::fs::write(
         d.join("settings.json"),
         r#"{"zoom_percent":150,"theme":"neon","future":{"a":1}}"#,
@@ -220,7 +220,7 @@ fn settings_unknown_fields_ignored() {
 
 #[test]
 fn a_file_without_appearance_follows_the_system() {
-    let d = dir("old-file");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join(FILE), r#"{"zoom_percent":150,"theme":"jade"}"#).unwrap();
     let s = Settings::load(&d);
     assert_eq!(
@@ -231,7 +231,7 @@ fn a_file_without_appearance_follows_the_system() {
 
 #[test]
 fn a_bad_appearance_keeps_the_other_fields() {
-    let d = dir("bad-appearance");
+    let (_tmp, d) = scratch();
     for bad in [r#""sepia""#, "7"] {
         let file = format!(r#"{{"appearance":{bad},"zoom_percent":150,"theme":"jade"}}"#);
         std::fs::write(d.join(FILE), file).unwrap();
@@ -245,7 +245,7 @@ fn a_bad_appearance_keeps_the_other_fields() {
 
 #[test]
 fn an_unknown_clock_keeps_the_other_fields() {
-    let d = dir("bad-clock");
+    let (_tmp, d) = scratch();
     for bad in [r#""sundial""#, "12"] {
         let file = format!(r#"{{"clock":{bad},"appearance":"dark","zoom_percent":150}}"#);
         std::fs::write(d.join(FILE), file).unwrap();
@@ -261,7 +261,7 @@ fn an_unknown_clock_keeps_the_other_fields() {
 
 #[test]
 fn an_unknown_name_form_keeps_the_other_fields() {
-    let d = dir("bad-names");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join(FILE), r#"{"names":"nick","clock":"twelve"}"#).unwrap();
     let s = Settings::load(&d);
     assert_eq!((s.names, s.clock), (NameForm::Display, HourClock::Twelve));
@@ -271,7 +271,7 @@ fn an_unknown_name_form_keeps_the_other_fields() {
 
 #[test]
 fn an_unknown_enter_key_keeps_the_other_fields() {
-    let d = dir("bad-enter");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join(FILE), r#"{"enter":"never","names":"full"}"#).unwrap();
     let s = Settings::load(&d);
     assert_eq!((s.enter, s.names), (EnterKey::Sends, NameForm::Full));
@@ -281,7 +281,7 @@ fn an_unknown_enter_key_keeps_the_other_fields() {
 
 #[test]
 fn a_bad_pane_width_is_none_and_keeps_the_others() {
-    let d = dir("bad-width");
+    let (_tmp, d) = scratch();
     for bad in ["0", "-300", "0.2", r#""wide""#, "null", "1e12"] {
         let file = format!(r#"{{"sidebar_width":{bad},"thread_width":500.4}}"#);
         std::fs::write(d.join(FILE), file).unwrap();
@@ -296,7 +296,7 @@ fn a_bad_pane_width_is_none_and_keeps_the_others() {
 
 #[test]
 fn emoticons_convert_unless_saved_off() {
-    let d = dir("emoticons");
+    let (_tmp, d) = scratch();
     assert!(Settings::load(&d).emoticons);
     std::fs::write(d.join(FILE), r#"{"emoticons":false}"#).unwrap();
     assert!(!Settings::load(&d).emoticons);
@@ -306,7 +306,7 @@ fn emoticons_convert_unless_saved_off() {
 
 #[test]
 fn pictures_show_unless_saved_off() {
-    let d = dir("media");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join(FILE), r#"{"show_media":false}"#).unwrap();
     assert!(!Settings::load(&d).show_media);
     std::fs::write(d.join(FILE), r#"{"show_media":"no","enter":"new_line"}"#).unwrap();
@@ -316,7 +316,7 @@ fn pictures_show_unless_saved_off() {
 
 #[test]
 fn animations_play_unless_saved_off() {
-    let d = dir("animations");
+    let (_tmp, d) = scratch();
     assert!(Settings::load(&d).play_animations);
     std::fs::write(d.join(FILE), r#"{"play_animations":false}"#).unwrap();
     assert!(!Settings::load(&d).play_animations);
@@ -335,7 +335,7 @@ fn the_choice_wins_over_the_system_and_system_follows_it() {
 
 #[test]
 fn each_appearance_round_trips() {
-    let d = dir("appearance");
+    let (_tmp, d) = scratch();
     for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
         let s = Settings {
             appearance,
@@ -348,8 +348,8 @@ fn each_appearance_round_trips() {
 
 #[test]
 fn an_unreadable_file_is_kept_beside_the_next_save() {
-    for (i, bad) in ["{ not json", "[1,2]", ""].into_iter().enumerate() {
-        let d = dir(&format!("kept-{i}"));
+    for bad in ["{ not json", "[1,2]", ""] {
+        let (_tmp, d) = scratch();
         std::fs::write(d.join(FILE), bad).unwrap();
         Settings::default().save(&d).unwrap();
         assert_eq!(
@@ -362,7 +362,7 @@ fn an_unreadable_file_is_kept_beside_the_next_save() {
 
 #[test]
 fn a_readable_or_missing_file_is_not_copied() {
-    let d = dir("not-copied");
+    let (_tmp, d) = scratch();
     Settings::default().save(&d).unwrap();
     std::fs::write(d.join(FILE), r#"{"zoom_percent":"big"}"#).unwrap();
     Settings::default().save(&d).unwrap();
@@ -371,7 +371,7 @@ fn a_readable_or_missing_file_is_not_copied() {
 
 #[test]
 fn a_save_that_cannot_keep_the_unreadable_file_fails() {
-    let d = dir("no-copy");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join(FILE), "{ not json").unwrap();
     // A folder in the way: the copy cannot be written.
     std::fs::create_dir(d.join("settings.json.bad")).unwrap();
@@ -405,14 +405,14 @@ fn zoom_steps_clamp() {
     s.zoom_reset();
     assert_eq!(s.zoom_percent, 100);
     // A file value out of range is clamped on load.
-    let d = dir("clamp");
+    let (_tmp, d) = scratch();
     std::fs::write(d.join("settings.json"), r#"{"zoom_percent":900}"#).unwrap();
     assert_eq!(Settings::load(&d).zoom_percent, 200);
 }
 
 #[test]
 fn the_download_folder_roundtrips_and_a_relative_path_is_ignored() {
-    let d = dir("download-dir");
+    let (_tmp, d) = scratch();
     assert_eq!(Settings::load(&d).download_dir, None);
     let chosen = d.join("files");
     let s = Settings {
@@ -431,7 +431,7 @@ fn the_download_folder_roundtrips_and_a_relative_path_is_ignored() {
 
 #[test]
 fn the_accessibility_switches_roundtrip_and_start_off() {
-    let d = dir("accessibility");
+    let (_tmp, d) = scratch();
     let mut s = Settings::load(&d);
     assert!(!s.underline_links && !s.reduce_motion);
     (s.underline_links, s.reduce_motion) = (true, true);
@@ -448,7 +448,7 @@ fn the_accessibility_switches_roundtrip_and_start_off() {
 
 #[test]
 fn messages_are_announced_unless_saved_off() {
-    let d = dir("announce");
+    let (_tmp, d) = scratch();
     assert!(Settings::load(&d).announce_messages);
     std::fs::write(d.join(FILE), r#"{"announce_messages":false}"#).unwrap();
     assert!(!Settings::load(&d).announce_messages);

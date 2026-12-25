@@ -35,7 +35,7 @@ fn channel_messages(store: &Store, me: &str) -> slack_store::Result<Vec<MessageR
     let mut top = Vec::new();
     for c in store.conversations()? {
         if c.kind == ConversationKind::Channel {
-            top.extend(store.latest_messages(&c.id, usize::MAX)?);
+            top.extend(store.latest_messages(&c.id, super::FEED_SCAN)?);
         }
     }
     top.retain(|m| m.user.as_deref() != Some(me));

@@ -125,8 +125,8 @@ async fn with_everything_read_the_switch_is_the_reason() {
 
 #[tokio::test(start_paused = true)]
 async fn choices_survive_a_restart_per_workspace_and_junk_is_the_default() {
-    let path = std::env::temp_dir().join(format!("slack-core-side-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = || Store::open(&path).unwrap();
     let kind = |kind, on| Command::SetSideChoice(SideChoice::ActivityKind { kind, on });
     let all = Command::OpenView(ViewKind::Activity(ActivityFilter::All));
@@ -177,5 +177,4 @@ async fn choices_survive_a_restart_per_workspace_and_junk_is_the_default() {
         let r = start_on(s, f, gw).await;
         assert_eq!(choices(&r, &all).await, default, "{junk:?}");
     }
-    let _ = std::fs::remove_file(&path);
 }

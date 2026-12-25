@@ -5,15 +5,8 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme};
 use slack_core::{Settings, Sort};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use support::{demo_state, has_key, info, launch, press, settle, wait};
-
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rs-widths-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 /// A start with the settings saved in `dir`, in a window `width` wide.
 fn start(dir: &Path, width: f32) -> Runtime<State> {
@@ -86,7 +79,7 @@ fn double_click(rt: &mut Runtime<State>, key: &str) {
 
 #[test]
 fn a_drag_saves_once_when_it_ends() {
-    let dir = temp_dir("drag");
+    let (_tmp, dir) = support::scratch();
     let mut rt = start(&dir, 1400.0);
     drag(&mut rt, &dir, "sidebar-grip", 40.0);
     let w = width(&rt, "sidebar-pane");
@@ -113,7 +106,7 @@ fn a_drag_saves_once_when_it_ends() {
 
 #[test]
 fn a_double_click_reset_saves_none() {
-    let dir = temp_dir("reset");
+    let (_tmp, dir) = support::scratch();
     let s = Settings {
         sidebar_width: Some(350),
         ..Settings::default()
@@ -130,7 +123,7 @@ fn a_double_click_reset_saves_none() {
 /// thread exactly its default width.
 #[test]
 fn a_double_click_reset_sticks_where_the_window_leaves_the_default_width() {
-    let dir = temp_dir("narrow-reset");
+    let (_tmp, dir) = support::scratch();
     let s = Settings {
         thread_width: Some(500),
         ..Settings::default()
@@ -155,7 +148,7 @@ fn a_double_click_reset_sticks_where_the_window_leaves_the_default_width() {
 /// default: it still saves the default.
 #[test]
 fn a_double_click_reset_the_window_cuts_short_saves_the_default() {
-    let dir = temp_dir("cut-reset");
+    let (_tmp, dir) = support::scratch();
     let s = Settings {
         thread_width: Some(500),
         ..Settings::default()
@@ -178,7 +171,7 @@ fn a_double_click_reset_the_window_cuts_short_saves_the_default() {
 
 #[test]
 fn a_restart_gives_the_widths_limited_to_the_window() {
-    let dir = temp_dir("restart");
+    let (_tmp, dir) = support::scratch();
     let s = Settings {
         sidebar_width: Some(320),
         thread_width: Some(640),
@@ -215,7 +208,7 @@ fn a_restart_gives_the_widths_limited_to_the_window() {
 
 #[test]
 fn a_thread_dragged_past_what_fits_ends_beside_the_messages() {
-    let dir = temp_dir("past");
+    let (_tmp, dir) = support::scratch();
     let mut rt = start(&dir, 1150.0);
     open_thread(&mut rt);
     drag(&mut rt, &dir, "inspector-grip", -900.0);
@@ -242,7 +235,7 @@ fn channels(rt: &Runtime<State>) -> Vec<String> {
 
 #[test]
 fn the_sort_rows_change_the_order() {
-    let dir = temp_dir("sort");
+    let (_tmp, dir) = support::scratch();
     let mut rt = start(&dir, 1200.0);
     assert_eq!(rt.state.view_state().sort, Sort::Alphabetical);
     let before = channels(&rt);

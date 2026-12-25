@@ -38,7 +38,8 @@ fn has_key(rt: &Runtime<State>, key: &str) -> bool {
 /// The first frame draws the loading window while the Keychain read still waits.
 #[test]
 fn startup_does_not_block_on_session_load() {
-    let dir = std::env::temp_dir().join(format!("rusty-slack-startup-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     // A start to its first frame, with the Keychain read still waiting.
     let start = || {
         let (release, wait) = channel();
@@ -90,7 +91,6 @@ fn startup_does_not_block_on_session_load() {
     }
     rt.frame(0.0);
     assert!(has_key(&rt, "sign-in-screen"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -93,7 +93,8 @@ async fn a_vip_breaks_through_a_pause_and_the_schedule() {
 
 #[tokio::test(start_paused = true)]
 async fn the_switch_off_holds_vips_and_is_kept() {
-    let path = std::env::temp_dir().join(format!("rs-vip-switch-{}.db", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("vip.db");
     let s = Shared::with_boot(&[(VIPS, json!("U1"))]);
     *s.dnd.lock().unwrap() = paused();
     let r = start_with(s, Store::open(&path).unwrap()).await;
@@ -155,7 +156,8 @@ async fn the_list_is_read_from_boot_the_prefs_read_and_events() {
 
 #[tokio::test(start_paused = true)]
 async fn an_offline_start_has_the_cached_list() {
-    let path = std::env::temp_dir().join(format!("rs-vip-cache-{}.db", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("vip.db");
     let s = Shared::with_boot(&[(VIPS, json!("U1,U2"))]);
     let r = start_with(s, Store::open(&path).unwrap()).await;
     listed(&r, &["U1", "U2"]).await;

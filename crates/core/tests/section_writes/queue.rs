@@ -420,7 +420,7 @@ async fn an_accepted_rename_ends_on_the_last_name_slack_took() {
         (&["Infra"], "Ops"),
     ];
     for (heard, last) in cases {
-        let file = File::new(&format!("rename-heard-{}", heard.concat()));
+        let file = File::new();
         let (f, gw, gate) = gated();
         let r = start_on(file.open(), f, gw).await;
         r.send(rename("Ops", "fire"));

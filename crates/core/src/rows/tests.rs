@@ -6,6 +6,7 @@ use crate::view::RowContext;
 use crate::view_rows::rows_with_local;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 
+mod one_user;
 mod views;
 
 const CH: &str = "C1";
@@ -472,11 +473,11 @@ fn row_key_changes_when_attachments_change() {
     };
     let names = Names2;
     let mut plain = rec(1_700_000_000, "U1", "x");
-    entries.start(&key);
+    entries.start(&key, &names);
     let one = entries.row("k".into(), &plain, &names, tz, RowContext::default());
     entries.finish();
     attach(&mut plain);
-    entries.start(&key);
+    entries.start(&key, &names);
     let two = entries.row("k".into(), &plain, &names, tz, RowContext::default());
     assert!(two.attachments.len() == 1 && one.attachments.is_empty());
 }

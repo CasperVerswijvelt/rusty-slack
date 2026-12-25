@@ -61,7 +61,7 @@ fn thread_draft_gives_no_row_marker() {
 
 #[test]
 fn flush_drafts_writes_pending() {
-    let (store, path) = file_store("flush-drafts");
+    let (_tmp, store, path) = file_store();
     let (core, rx) = start(store, fake(AuthResult::Ok));
     wait_for(&core, &rx, |v| v.status == Status::Ready);
     core.send(save_draft("C1", "not yet written"));
@@ -78,7 +78,7 @@ fn flush_drafts_writes_pending() {
 
 #[test]
 fn draft_empty_text_deletes() {
-    let (store, path) = file_store("draft-empty");
+    let (_tmp, store, path) = file_store();
     store.save_draft("C2", "keep", 1).unwrap();
     let (core, rx) = start(store, fake(AuthResult::Ok));
     // The first sync done: a flush then never waits on it past its 1 s bound (it did once on
@@ -99,7 +99,7 @@ fn draft_empty_text_deletes() {
 
 #[tokio::test(start_paused = true)]
 async fn draft_save_debounced() {
-    let (store, path) = file_store("draft-debounce");
+    let (_tmp, store, path) = file_store();
     let core = Core::start_in_runtime(
         store,
         fake(AuthResult::Ok),
@@ -123,7 +123,7 @@ async fn draft_save_debounced() {
 
 #[test]
 fn draft_deleted_after_send() {
-    let (store, path) = file_store("draft-sent");
+    let (_tmp, store, path) = file_store();
     let thread = composer_key("C1", Some(HELLO));
     store.save_draft("C1", "mine too", 1).unwrap();
     store.save_draft(&thread, "reply", 1).unwrap();
@@ -157,7 +157,7 @@ fn draft_deleted_after_send() {
 #[test]
 fn draft_typed_while_sending_stays() {
     let gate = Arc::new(Semaphore::new(0));
-    let (store, path) = file_store("draft-typed-on");
+    let (_tmp, store, path) = file_store();
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
     let (core, rx) = ready_on(store, f, "C1", 2);
@@ -172,7 +172,7 @@ fn draft_typed_while_sending_stays() {
 
 #[test]
 fn recents_ordered_by_open() {
-    let (store, path) = file_store("recents");
+    let (_tmp, store, path) = file_store();
     let (core, rx) = start(store, fake(AuthResult::Ok));
     wait_for(&core, &rx, |v| v.status == Status::Ready);
     for id in ["C1", "C2", "D1", "C1"] {
@@ -192,7 +192,7 @@ fn recents_ordered_by_open() {
 
 #[test]
 fn retry_keeps_newer_draft() {
-    let (store, path) = file_store("retry-newer");
+    let (_tmp, store, path) = file_store();
     let f = writes_fake();
     f.write_errors.lock().unwrap().insert("post");
     let errors = f.write_errors.clone();
@@ -213,7 +213,7 @@ fn retry_keeps_newer_draft() {
 
 #[test]
 fn failed_draft_write_is_retried() {
-    let (store, path) = file_store("draft-retry");
+    let (_tmp, store, path) = file_store();
     // A second connection makes writes of C1's draft fail until the trigger goes.
     let block = rusqlite::Connection::open(&path).unwrap();
     block
@@ -266,7 +266,7 @@ pub fn launch_team(
 
 #[test]
 fn flush_before_session_loaded_writes_draft() {
-    let dir = temp_dir("flush-before-session");
+    let (_tmp, dir) = scratch();
     let (release, wait) = channel();
     let sessions = SlowSessions {
         teams: vec!["T1".into()],
@@ -281,12 +281,11 @@ fn flush_before_session_loaded_writes_draft() {
     );
     let _ = release.send(());
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn flush_while_core_thread_blocked_writes_draft() {
-    let (store, path) = file_store("flush-thread-blocked");
+    let (_tmp, store, path) = file_store();
     let mut f = fake(AuthResult::Ok);
     let (release, gate) = channel();
     f.boot_block = Some(Mutex::new(gate));
@@ -303,12 +302,11 @@ fn flush_while_core_thread_blocked_writes_draft() {
     );
     let _ = release.send(());
     drop(core);
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
 fn flush_while_core_thread_blocked_skips_posted_draft() {
-    let (store, path) = file_store("flush-blocked-posted");
+    let (_tmp, store, path) = file_store();
     let mut f = writes_fake();
     let (entered, blocking) = channel();
     f.write_block = Some(("react", Duration::from_millis(1500), entered));
@@ -332,12 +330,11 @@ fn flush_while_core_thread_blocked_skips_posted_draft() {
         "the posted draft is not written back"
     );
     drop(core);
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]
 fn draft_saved_while_keychain_unreadable() {
-    let dir = temp_dir("draft-keychain-unreadable");
+    let (_tmp, dir) = scratch();
     let sessions = ScriptedSessions {
         teams: vec!["T1".into()],
         loads: Mutex::new(vec![Err(slack_auth::Error::Keychain("denied".into()))]),
@@ -358,12 +355,11 @@ fn draft_saved_while_keychain_unreadable() {
         [pair("C1", "typed on the error screen")]
     );
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn flush_does_not_resurrect_sent_draft() {
-    let dir = temp_dir("flush-no-resurrect");
+    let (_tmp, dir) = scratch();
     let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
     cache.save_draft("C1", "old", 1).unwrap();
     cache.save_draft("C2", "keep", 1).unwrap();
@@ -384,5 +380,4 @@ fn flush_does_not_resurrect_sent_draft() {
     );
     let _ = release.send(());
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }

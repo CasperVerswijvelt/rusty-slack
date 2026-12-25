@@ -243,8 +243,13 @@ async fn demo_clips_load_from_a_temporary_folder() {
 #[test]
 fn clips_of_a_dead_demo_are_removed() {
     let folder = |pid: u32| {
-        let dir = std::env::temp_dir().join(format!("rusty-slack-demo-{pid}"));
-        std::fs::create_dir_all(dir.join("TDEMO")).unwrap();
+        // The folder name a demo of `pid` would use, in the temp folder itself.
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("rusty-slack-demo-{pid}"))
+            .rand_bytes(0)
+            .tempdir()
+            .unwrap();
+        std::fs::create_dir_all(dir.path().join("TDEMO")).unwrap();
         dir
     };
     let mut child = std::process::Command::new("true").spawn().unwrap();
@@ -253,8 +258,7 @@ fn clips_of_a_dead_demo_are_removed() {
     // The test runner started this process and waits for it.
     let alive = folder(std::os::unix::process::parent_id());
     clips::remove_dead_media();
-    assert!(!dead.exists() && alive.exists());
-    std::fs::remove_dir_all(&alive).unwrap();
+    assert!(!dead.path().exists() && alive.path().exists());
 }
 
 /// The demo GIF is a real animation: several frames, the size its attachment reports.

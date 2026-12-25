@@ -208,9 +208,8 @@ async fn a_sync_during_the_close_does_not_bring_it_back() {
 
 #[tokio::test(start_paused = true)]
 async fn a_closed_unread_dm_stays_closed_after_a_sync_and_a_restart() {
-    let path =
-        std::env::temp_dir().join(format!("slack-core-closed-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = || Store::open(&path).unwrap();
     // Slack's lists after the close: D1 closed, `latest` its newest message, still unread.
     let closed = |latest| {
@@ -255,7 +254,6 @@ async fn a_closed_unread_dm_stays_closed_after_a_sync_and_a_restart() {
     let r = start_on(store(), f, gw).await;
     assert!(has_row(&r.core.view(), "D1"));
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// A message that came while the live connection was down shows in the counts read after.

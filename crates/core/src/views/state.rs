@@ -45,7 +45,6 @@ pub(crate) struct Views {
 
 pub(crate) struct Group {
     pub channel: String,
-    pub title: String,
     pub kind: ChannelKind,
     pub mentions: u32,
     pub state: ViewStatus,

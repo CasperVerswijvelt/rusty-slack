@@ -127,10 +127,10 @@ pub(crate) fn emoji_char(c: char) -> bool {
 /// channels, groups, emoji or prefs change; the app passes the view's copy to [`Autocomplete`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AcData {
-    /// Every user the core knows, without deleted accounts.
-    pub people: Arc<Vec<AcPerson>>,
+    /// Every user the core knows, without deleted accounts, by name.
+    pub people: Arc<Vec<Arc<AcPerson>>>,
     /// The deleted accounts: never offered, still names a search can filter on.
-    pub former_people: Arc<Vec<AcPerson>>,
+    pub former_people: Arc<Vec<Arc<AcPerson>>>,
     /// Every name of every user the disk cache held at launch, lowercased. Most of them are not
     /// loaded and never offered, but a search can filter on them.
     pub cached_names: Arc<HashSet<String>>,

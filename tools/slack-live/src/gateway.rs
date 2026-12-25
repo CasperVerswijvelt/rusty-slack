@@ -283,11 +283,8 @@ mod tests {
         }
         let session = Session::new("xoxc-test", "xoxd-test");
         let base = format!("{}/api/", s.uri()).parse().unwrap();
-        let dir = std::env::temp_dir().join(format!(
-            "slack-live-gateway-{}-{}",
-            std::process::id(),
-            s.address().port()
-        ));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("pace");
         let redactor = Redactor::new(b"salt");
         let mut runner = Runner::new(
             Client::new(session.clone(), base, "test/1.0"),

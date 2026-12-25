@@ -4,7 +4,7 @@ use crate::media_support::*;
 
 #[tokio::test]
 async fn cache_hit_skips_source() {
-    let dir = temp_dir("hit");
+    let (_tmp, dir) = scratch();
     let url = "https://files.slack.com/a.png?t=secret";
     let opts = || MediaOptions {
         cache_dir: Some(dir.clone()),
@@ -39,12 +39,11 @@ async fn cache_hit_skips_source() {
     };
     assert_eq!(&*bytes, b"one");
     assert!(calls.lock().unwrap().is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn cache_dir_holds_only_hashed_names() {
-    let data = temp_dir("names");
+    let (_tmp, data) = scratch();
     let dir = team_media_dir(&data, "T-1").unwrap();
     assert_eq!(dir, data.join("media").join("T1"), "one folder per team");
     let urls = [
@@ -79,14 +78,13 @@ async fn cache_dir_holds_only_hashed_names() {
         assert_eq!(n.len(), 64, "{n}");
         assert!(n.bytes().all(|b| b.is_ascii_hexdigit()), "{n}");
     }
-    let _ = std::fs::remove_dir_all(&data);
 }
 
 /// A fetch in flight at sign-out finishes after the team's folder is deleted: it is not
 /// written back.
 #[tokio::test]
 async fn media_write_after_sign_out_dropped() {
-    let data = temp_dir("after-sign-out");
+    let (_tmp, data) = scratch();
     let dir = team_media_dir(&data, "T1").unwrap();
     let url = "https://files.slack.com/a.png";
     let gate = Arc::new(Semaphore::new(0));
@@ -116,7 +114,6 @@ async fn media_write_after_sign_out_dropped() {
     gate.add_permits(1);
     assert!(matches!(run.settled(&key(url)).await, MediaState::Ready(_)));
     assert!(!dir.exists(), "the folder stays gone");
-    let _ = std::fs::remove_dir_all(&data);
 }
 
 #[tokio::test]
@@ -312,7 +309,7 @@ async fn ask_survives_unrelated_generation_move() {
 /// key would stay a placeholder for good, restarts included.
 #[tokio::test(start_paused = true)]
 async fn undecodable_bytes_are_not_served_from_disk_again() {
-    let dir = temp_dir("undecodable");
+    let (_tmp, dir) = scratch();
     let url = "https://avatars.slack-edge.com/a_72.png";
     let f = Fake {
         media: [png(url, b"not an image")].into(),
@@ -330,7 +327,6 @@ async fn undecodable_bytes_are_not_served_from_disk_again() {
     tokio::time::sleep(Duration::from_secs(61)).await;
     run.core.send(Command::LoadMedia(key(url)));
     run.until(|_, _| calls.lock().unwrap().len() == 2).await;
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Bytes that never decode are fetched once more, then the key stays failed: no download of

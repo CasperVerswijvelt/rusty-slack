@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn too_many_or_too_big_files_are_refused() {
-    let dir = temp_dir("limits");
+    let (_tmp, dir) = scratch();
     let f = Fake::default();
     let slots = f.slots.clone();
     let run = Run::start(f).await;
@@ -50,7 +50,7 @@ async fn too_many_or_too_big_files_are_refused() {
 
 #[tokio::test]
 async fn pending_files_are_per_composer_key() {
-    let dir = temp_dir("keys");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let b = write(&dir, "b.txt", b"bbb");
     let f = Fake::default();
@@ -78,8 +78,8 @@ async fn pending_files_are_per_composer_key() {
 
 #[tokio::test]
 async fn local_preview_key_never_hits_network() {
-    let dir = temp_dir("preview");
-    let cache = temp_dir("preview-cache");
+    let (_tmp, dir) = scratch();
+    let (_tmp, cache) = scratch();
     let png = b"\x89PNG\r\n\x1a\nlocal image".to_vec();
     let path = write(&dir, "photo.png", &png);
     let f = Fake::default();
@@ -123,7 +123,7 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
 
 #[tokio::test]
 async fn stub_file_is_refetched_on_file_change() {
-    let dir = temp_dir("stub");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let (tx, rx): (UnboundedSender<GatewayEvent>, _) = unbounded_channel();
     let f = Fake {
@@ -157,7 +157,7 @@ async fn stub_file_is_refetched_on_file_change() {
 
 #[tokio::test]
 async fn demo_upload_posts_message_with_files() {
-    let dir = temp_dir("demo");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "demo report.pdf", b"%PDF-1.4 demo");
     let n = Arc::new(Notify::new());
     let notify = n.clone();
@@ -192,7 +192,7 @@ async fn demo_upload_posts_message_with_files() {
 #[tokio::test]
 async fn find_reply_pages_older_until_found() {
     for found in [true, false] {
-        let dir = temp_dir(&format!("find-reply-{found}"));
+        let (_tmp, dir) = scratch();
         let a = write(&dir, "a.txt", b"aaa");
         let (tx, rx): (UnboundedSender<GatewayEvent>, _) = unbounded_channel();
         let f = Fake {
@@ -253,7 +253,7 @@ async fn find_reply_pages_older_until_found() {
 /// The text that goes with a file has Slack's names, as a message without one does.
 #[tokio::test]
 async fn a_file_comment_has_slack_emoji_names() {
-    let dir = temp_dir("emoji-comment");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let f = Fake::default();
     let completed = f.completed.clone();

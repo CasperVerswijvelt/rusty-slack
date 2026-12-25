@@ -7,13 +7,6 @@ use slack_auth::{SessionStore, StoredSession};
 use slack_core::{Appearance, CustomTheme, Rgb, Settings, ThemeChoice, ThemeId, palette};
 use support::{demo_state, press, settle};
 
-fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rs-appearance-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 /// The demo with Preferences open on Appearance, under a light or dark system.
 fn prefs(state: State, system_dark: bool) -> Runtime<State> {
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(system_dark, 1.0));
@@ -64,7 +57,7 @@ fn pane_bg(dark: bool) -> [u8; 3] {
 
 #[test]
 fn a_pick_repaints_at_once_and_is_saved() {
-    let dir = temp_dir("pick");
+    let (_tmp, dir) = support::scratch();
     let mut state = demo_state();
     state.set_settings_dir(dir.clone());
     let mut rt = prefs(state, false);
@@ -77,7 +70,6 @@ fn a_pick_repaints_at_once_and_is_saved() {
     pick(&mut rt, "light");
     assert_eq!(pane(&mut rt), pane_bg(false), "light under a dark system");
     assert_eq!(Settings::load(&dir).appearance, Appearance::Light);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -119,7 +111,7 @@ fn frame_of(id: ThemeId) -> [u8; 3] {
 
 #[test]
 fn workspace_switch_changes_theme() {
-    let dir = temp_dir("workspace");
+    let (_tmp, dir) = support::scratch();
     let jade = ThemeChoice {
         theme: ThemeId::Jade,
         ..ThemeChoice::default()
@@ -154,13 +146,12 @@ fn workspace_switch_changes_theme() {
     press(&mut rt, Key::Command('1'), Mods::CMD);
     settle(&mut rt);
     assert_eq!(frame(&mut rt), frame_of(ThemeId::Aubergine));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A picked light selected colour: the row is filled with it and its text turns dark.
 #[test]
 fn light_selected_colour_keeps_the_row_readable() {
-    let dir = temp_dir("selected");
+    let (_tmp, dir) = support::scratch();
     let picked = Rgb(0xf2, 0xc7, 0x44);
     let custom = CustomTheme {
         selected: Some(picked),
@@ -194,7 +185,6 @@ fn light_selected_colour_keeps_the_row_readable() {
             "white, dark={dark}"
         );
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// No saved session: the sign-in screen, with no Keychain and no network.
@@ -219,7 +209,7 @@ impl SessionStore for NoSessions {
 #[test]
 fn the_saved_choice_is_on_the_first_frame() {
     for (appearance, system_dark) in [(Appearance::Dark, false), (Appearance::Light, true)] {
-        let dir = temp_dir("launch");
+        let (_tmp, dir) = support::scratch();
         let saved = Settings {
             appearance,
             ..Settings::default()
@@ -231,7 +221,6 @@ fn the_saved_choice_is_on_the_first_frame() {
         rt.frame(0.0);
         let (_, rgba) = pixels(&mut rt, "sign-in-screen");
         assert_eq!(rgba[..3], pane_bg(!system_dark), "{appearance:?}");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 

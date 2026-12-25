@@ -41,8 +41,8 @@ pub fn new_message_files(rt: &mut Runtime<State>) {
         key: Key::Backspace,
         mods: Mods::NONE,
     });
-    let dir = std::env::temp_dir().join(format!("new-message-scene-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let paths = ["Quarterly plan.pdf", "budget.xlsx"].map(|name| {
         let p = dir.join(name);
         std::fs::write(&p, vec![b'a'; 48_000]).unwrap();

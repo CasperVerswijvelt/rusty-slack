@@ -327,10 +327,8 @@ fn kept(r: &Run, key: &str) -> Vec<String> {
 
 #[tokio::test(start_paused = true)]
 async fn chosen_gifs_are_kept_over_a_restart() {
-    let dir = std::env::temp_dir().join(format!("gifs-kept-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("cache.sqlite");
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let thread = composer_key("C1", Some(T2));
     let r = reopened(&path).await;
     r.send(attach(1));
@@ -366,5 +364,4 @@ async fn chosen_gifs_are_kept_over_a_restart() {
     r.settle().await;
     drop(r);
     assert!(kept(&reopened(&path).await, "C1").is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }

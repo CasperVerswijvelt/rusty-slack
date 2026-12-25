@@ -13,8 +13,8 @@ fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
 
 #[test]
 fn zoom_steps_and_saves() {
-    let dir = std::env::temp_dir().join(format!("rs-zoom-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut state = State::new(
         None,
         Some(Source::Demo {
@@ -45,13 +45,13 @@ fn zoom_steps_and_saves() {
     key(&mut rt, Key::Command('0'), Mods::CMD);
     assert_eq!(rt.state.zoom_percent(), 100);
     assert_eq!(Settings::load(&dir).zoom_percent, 100);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_failed_save_shows_a_toast() {
     // A file where the settings folder should be: every save fails.
-    let dir = std::env::temp_dir().join(format!("rs-zoom-nosave-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("settings");
     std::fs::write(&dir, "").unwrap();
     let mut state = support::demo_state();
     state.set_settings_dir(dir.clone());
@@ -66,5 +66,4 @@ fn a_failed_save_shows_a_toast() {
         110,
         "the change holds for this run"
     );
-    std::fs::remove_file(&dir).unwrap();
 }

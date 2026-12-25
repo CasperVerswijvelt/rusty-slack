@@ -3,15 +3,15 @@
 use super::*;
 
 /// A run with `a.txt` uploaded in the thread composer of [`ROOT`].
-async fn uploaded_in_thread(name: &str, f: Fake) -> (Run, String) {
-    let dir = temp_dir(name);
+async fn uploaded_in_thread(f: Fake) -> (tempfile::TempDir, Run, String) {
+    let (tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let run = Run::start(f).await;
     let key = composer_key("C1", Some(ROOT));
     run.attach(&key, vec![a]);
     run.until(|v| uploaded_all(&v.pending_files.get(&key).cloned(), 1))
         .await;
-    (run, key)
+    (tmp, run, key)
 }
 
 /// The shared message shows in the channel as a broadcast with its file.
@@ -28,7 +28,7 @@ async fn shows_broadcast(run: &Run) {
 async fn broadcast_reply_with_files_completes_without_channel_then_shares() {
     let f = Fake::default();
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
-    let (run, key) = uploaded_in_thread("broadcast", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "hello <there>", true);
     run.until(|v| !v.pending_files.contains_key(&key)).await;
     let calls = completed.lock().unwrap().clone();
@@ -52,7 +52,7 @@ async fn broadcast_reply_with_files_completes_without_channel_then_shares() {
 async fn reply_with_files_without_broadcast_completes_once() {
     let f = Fake::default();
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
-    let (run, key) = uploaded_in_thread("thread", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     run.send(Some(ROOT), "");
     run.until(|v| !v.pending_files.contains_key(&key)).await;
     let calls = completed.lock().unwrap().clone();
@@ -68,7 +68,7 @@ async fn failed_share_restores_text_and_keeps_files() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
-    let (run, key) = uploaded_in_thread("share-fail", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "keep me", true);
     run.until(|v| !v.composer_restores.is_empty()).await;
     let v = run.core.view();
@@ -87,7 +87,7 @@ async fn share_retry_does_not_complete_twice() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let (completed, shared) = (f.completed.clone(), f.shared.clone());
-    let (run, key) = uploaded_in_thread("share-retry", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "again", true);
     run.until(|v| !v.composer_restores.is_empty()).await;
     run.send_with(Some(ROOT), "again", true);
@@ -110,7 +110,7 @@ async fn share_retry_reuses_client_msg_id() {
     };
     f.fail_share.store(1, Ordering::SeqCst);
     let shared = f.shared.clone();
-    let (run, key) = uploaded_in_thread("share-retry-id", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "once", true);
     run.until(|v| !v.composer_restores.is_empty()).await;
     run.send_with(Some(ROOT), "once", true);
@@ -123,8 +123,8 @@ async fn share_retry_reuses_client_msg_id() {
 
 /// Sends `a.txt` as a broadcast whose share fails `sends` times, then removes it from the
 /// strip.
-async fn remove_after_failed_share(name: &str, f: Fake, sends: u64) {
-    let (run, key) = uploaded_in_thread(name, f).await;
+async fn remove_after_failed_share(f: Fake, sends: u64) {
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     let mut seen = 0;
     for _ in 0..sends {
         run.send_with(Some(ROOT), "never mind", true);
@@ -145,7 +145,7 @@ async fn removing_completed_unshared_file_deletes_it() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    remove_after_failed_share("share-give-up", f, 1).await;
+    remove_after_failed_share(f, 1).await;
     for _ in 0..100 {
         if !deleted.lock().unwrap().is_empty() {
             break;
@@ -160,7 +160,7 @@ async fn quitting_deletes_refused_share_files_left_in_a_strip() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    let (run, _key) = uploaded_in_thread("quit-orphan", f).await;
+    let (_tmp, run, _key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "never mind", true);
     run.until(|v| !v.composer_restores.is_empty()).await;
     assert!(deleted.lock().unwrap().is_empty());
@@ -179,7 +179,7 @@ async fn signing_out_deletes_refused_share_files_left_in_a_strip() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    let (run, _key) = uploaded_in_thread("signout-orphan", f).await;
+    let (_tmp, run, _key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "never mind", true);
     run.until(|v| !v.composer_restores.is_empty()).await;
     run.core.send(Command::SignOut);
@@ -197,7 +197,7 @@ async fn discarding_deletes_refused_share_files_once() {
     let f = Fake::default();
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    let (run, key) = uploaded_in_thread("discard-orphan", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     run.send_with(Some(ROOT), "never mind", true);
     run.until(|v| !v.composer_restores.is_empty()).await;
     run.core.send(Command::DiscardPending { key: key.clone() });
@@ -221,7 +221,7 @@ async fn removing_file_after_lost_share_reply_deletes_nothing() {
     };
     f.fail_share.store(1, Ordering::SeqCst);
     let deleted = f.deleted.clone();
-    remove_after_failed_share("share-lost", f, 1).await;
+    remove_after_failed_share(f, 1).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(
         deleted.lock().unwrap().is_empty(),
@@ -238,7 +238,7 @@ async fn removal_after_ambiguous_then_refused_share_deletes_nothing() {
     };
     f.fail_share.store(2, Ordering::SeqCst);
     let (deleted, shared) = (f.deleted.clone(), f.shared.clone());
-    remove_after_failed_share("share-lost-refused", f, 2).await;
+    remove_after_failed_share(f, 2).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(shared.lock().unwrap().len(), 2);
     assert!(
@@ -251,7 +251,7 @@ async fn removal_after_ambiguous_then_refused_share_deletes_nothing() {
 async fn removing_uncompleted_file_deletes_nothing() {
     let f = Fake::default();
     let deleted = f.deleted.clone();
-    let (run, key) = uploaded_in_thread("remove-plain", f).await;
+    let (_tmp, run, key) = uploaded_in_thread(f).await;
     let local_id = run.core.view().pending_files[&key].files[0].local_id;
     run.core.send(Command::RemovePending {
         key: key.clone(),

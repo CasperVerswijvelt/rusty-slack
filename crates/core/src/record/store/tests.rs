@@ -1,24 +1,16 @@
 use super::*;
 use std::path::PathBuf;
 
-/// A store in a temp dir of its own, removed on drop.
-struct Dir(PathBuf);
+/// A store in a temp dir of its own.
+struct Dir(tempfile::TempDir);
 
 impl Dir {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("slack-core-record-{}", new_id()));
-        fs::create_dir_all(&dir).unwrap();
-        Dir(dir)
+        Dir(tempfile::tempdir().unwrap())
     }
 
     fn store(&self) -> RecordingStore {
-        RecordingStore::new(self.0.join("recordings"))
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        RecordingStore::new(self.0.path().join("recordings"))
     }
 }
 
@@ -129,7 +121,7 @@ fn a_file_name_cannot_leave_the_folder() {
     }
     // A sidecar pointing elsewhere is broken: nothing is read or removed.
     let e = make(&store, "T1", b"sound");
-    let outside = dir.0.join("outside");
+    let outside = dir.0.path().join("outside");
     fs::write(&outside, b"").unwrap();
     let text = fs::read_to_string(sidecar(&store, &e.id)).unwrap();
     let file = format!("{}.m4a", e.id);
@@ -243,10 +235,10 @@ fn an_unreadable_folder_is_said_and_left_alone() {
     let dir = Dir::new();
     assert_eq!(dir.store().restore(), Restored::default(), "no folder yet");
     assert!(!dir.store().has_team("T1"));
-    fs::write(dir.0.join("recordings"), b"x").unwrap();
+    fs::write(dir.0.path().join("recordings"), b"x").unwrap();
     assert!(dir.store().restore().unread);
     assert!(dir.store().has_team("T1"), "it may");
-    assert!(dir.0.join("recordings").exists());
+    assert!(dir.0.path().join("recordings").exists());
 }
 
 /// Two copies of the app can run at once, also on macOS (`open -n`).

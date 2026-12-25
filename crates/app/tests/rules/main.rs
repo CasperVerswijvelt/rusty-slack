@@ -5,5 +5,6 @@ mod motion_rules;
 mod shortcuts;
 #[path = "../support/mod.rs"]
 mod support;
+mod temp_dirs;
 mod time_limits;
 mod ui_boundary;

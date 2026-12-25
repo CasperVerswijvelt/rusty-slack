@@ -57,7 +57,8 @@ fn moves(rt: &Runtime<State>, key: &MediaKey) -> bool {
 
 #[test]
 fn a_still_gif_has_no_frames_until_the_pointer_is_on_it_and_switching_applies_at_once() {
-    let dir = std::env::temp_dir().join(format!("rs-animations-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = runtime();
     rt.state.set_settings_dir(dir.clone());
     open(&mut rt, "CDEMOLNK");
@@ -94,7 +95,8 @@ fn a_still_gif_has_no_frames_until_the_pointer_is_on_it_and_switching_applies_at
 
 #[test]
 fn off_stills_custom_emoji_and_gif_picker_tiles_play_on_hover() {
-    let dir = std::env::temp_dir().join(format!("rs-animations-emoji-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = runtime();
     rt.state.set_settings_dir(dir);
     flip(&mut rt);

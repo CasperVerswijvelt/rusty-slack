@@ -29,7 +29,7 @@ fn film(rt: &mut Runtime<State>) {
 
 #[test]
 fn the_video_button_records_in_demo() {
-    let (mut rt, dir) = on(&FakeCamera::default());
+    let (_tmp, mut rt, dir) = on(&FakeCamera::default());
     let button = info(&rt, VIDEO).unwrap();
     assert!(!button.disabled);
     assert_eq!(button.help.as_deref(), Some("Record video clip"));
@@ -52,7 +52,7 @@ pub(super) fn within(rt: &Runtime<State>, inner: &str, outer: &str) -> bool {
 
 #[test]
 fn the_camera_box_shows_stop_and_bin() {
-    let (mut rt, _, camera) = filming();
+    let (_tmp, mut rt, _, camera) = filming();
     assert!(within(&rt, STOP, BOX) && within(&rt, BIN, BOX));
     let group = info(&rt, BOX).unwrap().accessible_name;
     assert_eq!(group.as_deref(), Some("Recording, 0:02"));
@@ -67,7 +67,7 @@ fn the_camera_box_shows_stop_and_bin() {
 
 #[test]
 fn the_plus_menu_records_video_in_a_narrow_thread() {
-    let (mut rt, _) = on(&FakeCamera::default());
+    let (_tmp, mut rt, _) = on(&FakeCamera::default());
     narrow_thread(&mut rt);
     click(&mut rt, "thread-composer-plus");
     click(&mut rt, "record-video");
@@ -80,7 +80,7 @@ fn the_plus_menu_records_video_in_a_narrow_thread() {
 #[test]
 fn a_covered_camera_box_stops_recording() {
     // In sight it goes on.
-    let (mut rt, _) = on(&FakeCamera::default());
+    let (_tmp, mut rt, _) = on(&FakeCamera::default());
     click(&mut rt, VIDEO);
     run(&mut rt, 2.0, 0.05);
     assert!(has_key(&rt, STOP) && ticking(&rt));
@@ -97,7 +97,7 @@ fn a_covered_camera_box_stops_recording() {
     assert!(has_key(&rt, "channel-browser"));
     assert!(has_key(&rt, BIG) && !ticking(&rt));
     // Nothing covers it, but there is no room.
-    let (mut rt, dir) = on(&FakeCamera::default());
+    let (_tmp, mut rt, dir) = on(&FakeCamera::default());
     click(&mut rt, VIDEO);
     run(&mut rt, 1.0, 0.05);
     rt.set_viewport((1200.0, 60.0), 1.0);
@@ -108,7 +108,7 @@ fn a_covered_camera_box_stops_recording() {
 #[test]
 fn video_records_and_reaches_preview() {
     let camera = FakeCamera::default();
-    let (mut rt, dir) = on(&camera);
+    let (_tmp, mut rt, dir) = on(&camera);
     film(&mut rt);
     run(&mut rt, 2.0, 0.05);
     assert!(has_text(&rt, "0:02"), "the running time");
@@ -127,21 +127,21 @@ fn video_records_and_reaches_preview() {
 
 /// The demo's open channel with `camera`. Its players are fake: the platform's need a media
 /// backend, which not every machine has.
-fn on(camera: &FakeCamera) -> (Runtime<State>, PathBuf) {
-    let (mut rt, dir) = rig(Box::new(FakeDevices::default().with_camera(camera.clone())));
+fn on(camera: &FakeCamera) -> (tempfile::TempDir, Runtime<State>, PathBuf) {
+    let (tmp, mut rt, dir) = rig(Box::new(FakeDevices::default().with_camera(camera.clone())));
     clip_rig::fake_players(&mut rt.state);
-    (rt, dir)
+    (tmp, rt, dir)
 }
 
 /// `camera` films in the channel for two seconds, and will not close its file when told to.
-fn filming() -> (Runtime<State>, PathBuf, FakeCamera) {
+fn filming() -> (tempfile::TempDir, Runtime<State>, PathBuf, FakeCamera) {
     let camera = FakeCamera::default().with_deadline(Duration::from_secs(600));
     camera.hold_finish();
-    let (mut rt, dir) = on(&camera);
+    let (tmp, mut rt, dir) = on(&camera);
     film(&mut rt);
     run(&mut rt, 1.5, 0.05);
     assert!(has_key(&rt, STOP));
-    (rt, dir, camera)
+    (tmp, rt, dir, camera)
 }
 
 /// The one recording of `dir` has its video and a finished sidecar.
@@ -211,7 +211,7 @@ use RecordKind::{Video, Voice};
 #[test]
 fn it_asks_for_the_camera_then_the_microphone() {
     let asks = Asks::default();
-    let (mut rt, _) = rig(Box::new(asks.clone()));
+    let (_tmp, mut rt, _) = rig(Box::new(asks.clone()));
     film(&mut rt);
     assert_eq!(asks.waiting(), [Video]);
     asks.say(&mut rt, Yes);
@@ -226,7 +226,7 @@ fn it_asks_for_the_camera_then_the_microphone() {
 #[test]
 fn a_late_answer_starts_nothing() {
     let asks = Asks::default();
-    let (mut rt, dir) = rig(Box::new(asks.clone()));
+    let (_tmp, mut rt, dir) = rig(Box::new(asks.clone()));
     film(&mut rt);
     click(&mut rt, BIN);
     film(&mut rt);
@@ -246,7 +246,7 @@ fn a_late_answer_starts_nothing() {
 #[test]
 fn a_denied_camera_shows_the_camera_card() {
     let asks = Asks::given(&[(Video, No)]);
-    let (mut rt, dir) = rig(Box::new(asks.clone()));
+    let (_tmp, mut rt, dir) = rig(Box::new(asks.clone()));
     film(&mut rt);
     assert!(has_text(&rt, NO_CAMERA_ALLOWED));
     assert!(asks.waiting().is_empty(), "no microphone is asked for");
@@ -259,7 +259,7 @@ fn a_denied_camera_shows_the_camera_card() {
 #[test]
 fn a_denied_microphone_stops_video_before_capture() {
     let asks = Asks::given(&[(Video, Yes)]);
-    let (mut rt, dir) = rig(Box::new(asks.clone()));
+    let (_tmp, mut rt, dir) = rig(Box::new(asks.clone()));
     film(&mut rt);
     asks.say(&mut rt, No);
     assert!(has_text(&rt, DENIED) && !has_text(&rt, NO_CAMERA_ALLOWED));
@@ -273,7 +273,7 @@ fn a_denied_microphone_stops_video_before_capture() {
 fn no_camera_shows_the_card() {
     let camera = FakeCamera::default();
     camera.fail(CameraError::NoCamera);
-    let (mut rt, dir) = on(&camera);
+    let (_tmp, mut rt, dir) = on(&camera);
     film(&mut rt);
     assert!(has_text(&rt, "No camera found"));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
@@ -306,7 +306,7 @@ fn switching_away_releases_the_camera() {
         }),
     ];
     for (what, away) in ways {
-        let (mut rt, dir, camera) = filming();
+        let (_tmp, mut rt, dir, camera) = filming();
         away(&mut rt);
         settle(&mut rt);
         assert!(camera.holds_a_file(), "{what}: told to stop");
@@ -329,7 +329,7 @@ fn switching_away_releases_the_camera() {
 /// A camera closes its file later than a microphone: the row is marked all that time.
 #[test]
 fn a_video_still_closing_its_file_marks_its_conversation() {
-    let (mut rt, _, camera) = filming();
+    let (_tmp, mut rt, _, camera) = filming();
     let here = open_channel(&rt);
     let mark = format!("recording-{here}");
     assert!(!has_key(&rt, &mark), "still recording, as voice");
@@ -346,7 +346,7 @@ fn a_video_still_closing_its_file_marks_its_conversation() {
 
 #[test]
 fn a_finishing_video_becomes_a_preview() {
-    let (mut rt, dir, camera) = filming();
+    let (_tmp, mut rt, dir, camera) = filming();
     tab_to(&mut rt, STOP);
     enter(&mut rt);
     assert!(has_key(&rt, BIN) && !has_key(&rt, BIG));
@@ -361,7 +361,7 @@ fn a_finishing_video_becomes_a_preview() {
 #[test]
 fn a_file_that_closes_late_leaves_the_focus_of_the_next_channel() {
     let camera = FakeCamera::default().with_deadline(Duration::from_secs(600));
-    let (mut rt, _) = on(&camera);
+    let (_tmp, mut rt, _) = on(&camera);
     let here = open_channel(&rt);
     let open = |rt: &mut Runtime<State>, id: &str| {
         rt.state.notification_clicked(id, None);
@@ -391,7 +391,7 @@ fn a_file_that_closes_late_leaves_the_focus_of_the_next_channel() {
 
 #[test]
 fn the_focus_goes_to_the_bin_of_a_lost_video() {
-    let (mut rt, _, camera) = filming();
+    let (_tmp, mut rt, _, camera) = filming();
     tab_to(&mut rt, STOP);
     enter(&mut rt);
     camera.fail(CameraError::Save("full".into()));
@@ -403,11 +403,11 @@ fn the_focus_goes_to_the_bin_of_a_lost_video() {
 
 #[test]
 fn a_video_stopped_by_closing_the_window_is_saved() {
+    let (_tmp, dir) = scratch();
     // The default deadline is real time: a busy machine would give the file up before the release.
     let camera = FakeCamera::default().with_deadline(Duration::from_secs(600));
     camera.hold_finish();
     let devices = FakeDevices::default().with_camera(camera.clone());
-    let dir = temp_dir();
     let app = App::new(AppSpec::without_init("record", (1200.0, 800.0), ui::view));
     let (handle, own) = (app.handle(), dir.clone());
     // No `poll`: only the waker brings news of the camera.
@@ -433,7 +433,7 @@ fn a_video_stopped_by_closing_the_window_is_saved() {
 
 #[test]
 fn an_interrupted_video_is_kept_once_its_file_is_closed() {
-    let (mut rt, dir, camera) = filming();
+    let (_tmp, mut rt, dir, camera) = filming();
     camera.interrupt();
     settle(&mut rt);
     assert!(!has_key(&rt, BIG) && !kept(&dir), "the file is still open");
@@ -442,7 +442,7 @@ fn an_interrupted_video_is_kept_once_its_file_is_closed() {
     assert!(has_key(&rt, BIG) && has_text(&rt, EARLY));
     assert!(kept(&dir));
     // Told to stop after it was interrupted.
-    let (mut rt, dir, camera) = filming();
+    let (_tmp, mut rt, dir, camera) = filming();
     camera.interrupt();
     click(&mut rt, STOP);
     camera.release_finish();
@@ -457,7 +457,7 @@ fn a_video_that_ends_by_itself_says_why() {
         (FinishReason::Other, 7.0, EARLY),
         (FinishReason::Limit, 300.0, limit),
     ] {
-        let (mut rt, dir, camera) = filming();
+        let (_tmp, mut rt, dir, camera) = filming();
         camera.end(reason, seconds);
         settle(&mut rt);
         assert!(has_key(&rt, BIG) && has_text(&rt, note), "{note}");
@@ -467,7 +467,7 @@ fn a_video_that_ends_by_itself_says_why() {
 
 #[test]
 fn a_video_that_cannot_be_saved_says_so() {
-    let (mut rt, dir, camera) = filming();
+    let (_tmp, mut rt, dir, camera) = filming();
     click(&mut rt, STOP);
     camera.fail(CameraError::Save("full".into()));
     camera.release_finish();
@@ -500,7 +500,7 @@ fn a_cancelled_video_is_deleted_when_it_closes_late() {
         ("sign out", sign_out),
     ];
     for (what, cancel) in ways {
-        let (mut rt, dir, camera) = filming();
+        let (_tmp, mut rt, dir, camera) = filming();
         let video = files(&dir, "mov").remove(0);
         cancel(&mut rt);
         assert!(camera.holds_a_file(), "{what}");
@@ -527,7 +527,7 @@ fn a_video_start_that_is_hidden_is_cancelled() {
     let camera = FakeCamera::default();
     camera.hold_start();
     camera.hold_finish();
-    let (mut rt, dir) = on(&camera);
+    let (_tmp, mut rt, dir) = on(&camera);
     film(&mut rt);
     assert!(has_text(&rt, "Starting"));
     let video = files(&dir, "mov").remove(0);
@@ -559,9 +559,9 @@ fn answers(camera: &FakeCamera, there: &Path) -> std::thread::JoinHandle<bool> {
 
 #[test]
 fn quit_waits_for_the_video_with_a_deadline() {
+    let (_tmp, media) = scratch();
     // It answers: saved before the demo's media goes.
-    let (mut rt, dir, camera) = filming();
-    let media = temp_dir();
+    let (_tmp, mut rt, dir, camera) = filming();
     fs::create_dir_all(&media).unwrap();
     rt.state.demo_media = Some(media.clone());
     rt.poll = None;
@@ -571,7 +571,7 @@ fn quit_waits_for_the_video_with_a_deadline() {
     assert!(camera.join().unwrap(), "the media waited");
 
     // It never does: the quit goes on, and the recording is back at the next launch.
-    let (mut rt, dir, camera) = filming();
+    let (_tmp, mut rt, dir, camera) = filming();
     rt.state.demo_media = Some(media);
     let start = Instant::now();
     rt.update(ui::on_quit);
@@ -586,11 +586,12 @@ fn quit_waits_for_the_video_with_a_deadline() {
 
 #[test]
 fn quit_waits_for_a_cancelled_video_to_go() {
-    let (mut rt, dir, camera) = filming();
+    let (_tmp, at) = scratch();
+    let (_tmp, mut rt, dir, camera) = filming();
     let video = files(&dir, "mov").remove(0);
     click(&mut rt, BIN);
     fs::write(&video, b"late").unwrap();
-    rt.state.demo_media = Some(temp_dir());
+    rt.state.demo_media = Some(at);
     rt.poll = None;
     let answers = answers(&camera, &dir);
     rt.update(ui::on_quit);
@@ -603,11 +604,12 @@ fn quit_waits_for_a_cancelled_video_to_go() {
 /// workspace, but is not one.
 #[test]
 fn only_the_demo_has_video() {
-    let (demo, _) = on(&FakeCamera::default());
+    let (_tmp, at) = scratch();
+    let (_tmp, demo, _) = on(&FakeCamera::default());
     assert!(!disabled(&demo, VIDEO));
     let mut state = State::new(None, None, chrono_tz::Tz::UTC);
     state.add_second_demo();
-    let mut rt = rig_on(state, Box::new(FakeDevices::default()), &temp_dir());
+    let mut rt = rig_on(state, Box::new(FakeDevices::default()), &at);
     settle(&mut rt);
     assert!(!disabled(&rt, MIC));
     assert!(disabled(&rt, VIDEO));
@@ -636,7 +638,7 @@ fn video_cannot_start_when_it_is_off() {
             unreachable!("made a camera")
         }
     }
-    let (mut rt, dir) = rig(Box::new(Untouched));
+    let (_tmp, mut rt, dir) = rig(Box::new(Untouched));
     rt.state.set_video_available(false);
     film(&mut rt);
     assert!(!has_key(&rt, BIN) && !disabled(&rt, MIC));
@@ -644,10 +646,16 @@ fn video_cannot_start_when_it_is_off() {
 }
 
 /// A camera of `fake` that records, its file and the count of its pictures.
-fn started(fake: &FakeCamera, name: &str) -> (Box<dyn CameraCapture>, PathBuf, Arc<AtomicUsize>) {
-    let name = format!("rusty-slack-fake-camera-{}-{name}.mov", std::process::id());
-    let path = std::env::temp_dir().join(name);
-    let _ = std::fs::remove_file(&path);
+fn started(
+    fake: &FakeCamera,
+) -> (
+    tempfile::TempDir,
+    Box<dyn CameraCapture>,
+    PathBuf,
+    Arc<AtomicUsize>,
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("clip.mov");
     let frames = Arc::new(AtomicUsize::new(0));
     let count = frames.clone();
     let sink = move |frame| match frame {
@@ -660,13 +668,13 @@ fn started(fake: &FakeCamera, name: &str) -> (Box<dyn CameraCapture>, PathBuf, A
     };
     let camera = FakeDevices::default().with_camera(fake.clone()).camera();
     camera.start(&path, Limits::new(300.0), Box::new(sink));
-    (camera, path, frames)
+    (tmp, camera, path, frames)
 }
 
 #[test]
 fn it_moves_by_the_clock_and_ends_at_its_limit() {
     let fake = FakeCamera::default();
-    let (camera, path, frames) = started(&fake, "limit");
+    let (_tmp, camera, path, frames) = started(&fake);
     camera.tick(10.0);
     camera.tick(12.5);
     assert_eq!((camera.elapsed(), frames.load(Ordering::Relaxed)), (2.5, 2));
@@ -680,20 +688,20 @@ fn it_moves_by_the_clock_and_ends_at_its_limit() {
 fn its_controls_reach_each_end() {
     let fake = FakeCamera::default().with_deadline(Duration::from_millis(50));
     fake.fail(CameraError::NoCamera);
-    let (camera, ..) = started(&fake, "refused");
+    let (_tmp, camera, ..) = started(&fake);
     assert_eq!(camera.state(), CameraState::Failed(CameraError::NoCamera));
 
-    let (camera, path, _) = started(&fake, "interrupted");
+    let (_tmp, camera, path, _) = started(&fake);
     fake.interrupt();
     assert!(matches!(camera.state(), CameraState::Interrupted { .. }));
     assert!(path.exists());
 
-    let (camera, path, _) = started(&fake, "early");
+    let (_tmp, camera, path, _) = started(&fake);
     fake.end(FinishReason::Other, 7.0);
     let duration = 7.0;
     assert_eq!(camera.state(), CameraState::Interrupted { path, duration });
 
-    let (camera, path, _) = started(&fake, "lost");
+    let (_tmp, camera, path, _) = started(&fake);
     let error = CameraError::Save("full".into());
     fake.fail(error.clone());
     camera.stop();
@@ -702,7 +710,7 @@ fn its_controls_reach_each_end() {
 
     // Nobody releases it: the deadline keeps what is there.
     fake.hold_finish();
-    let (camera, ..) = started(&fake, "never");
+    let (_tmp, camera, ..) = started(&fake);
     camera.stop();
     assert!(camera.wait_finished(Duration::from_secs(30)));
     assert!(matches!(camera.state(), CameraState::Interrupted { .. }));
@@ -712,7 +720,7 @@ fn its_controls_reach_each_end() {
 fn a_held_file_closes_when_released() {
     let fake = FakeCamera::default();
     fake.hold_finish();
-    let (camera, ..) = started(&fake, "held");
+    let (_tmp, camera, ..) = started(&fake);
     camera.stop();
     assert_eq!(camera.state(), CameraState::Finishing);
     assert_eq!(fake.released(), 0);

@@ -12,12 +12,13 @@ fn send_new(run: &Run, users: &[&str], text: &str) {
     });
 }
 
-async fn attached(run: &Run, key: &str, dir: &str, names: &[&str]) {
-    let dir = temp_dir(dir);
+async fn attached(run: &Run, key: &str, names: &[&str]) -> tempfile::TempDir {
+    let (tmp, dir) = scratch();
     let paths = names.iter().map(|n| write(&dir, n, b"abc")).collect();
     run.attach(key, paths);
     run.until(|v| uploaded_all(&v.pending_files.get(key).cloned(), names.len()))
         .await;
+    tmp
 }
 
 fn outcome(v: &ViewState) -> Option<Option<String>> {
@@ -30,7 +31,7 @@ async fn files_without_and_with_text_go_to_the_opened_conversation() {
         let f = Fake::default();
         let completed = f.completed.clone();
         let run = Run::start(f).await;
-        attached(&run, NEW, "new-send", &["a.txt"]).await;
+        let _files1 = attached(&run, NEW, &["a.txt"]).await;
         send_new(&run, &["U1", "U2"], text);
         run.until(|v| v.selected.as_deref() == Some("D9") && v.pending_files.is_empty())
             .await;
@@ -44,6 +45,7 @@ async fn files_without_and_with_text_go_to_the_opened_conversation() {
 
 #[tokio::test]
 async fn an_upload_still_running_finishes_in_the_opened_conversation() {
+    let (_tmp, at) = scratch();
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
         gate: Some(gate.clone()),
@@ -51,7 +53,7 @@ async fn an_upload_still_running_finishes_in_the_opened_conversation() {
     };
     let completed = f.completed.clone();
     let run = Run::start(f).await;
-    let a = write(&temp_dir("new-running"), "a.txt", b"abc");
+    let a = write(&at, "a.txt", b"abc");
     run.attach(NEW, vec![a]);
     send_new(&run, &["U1"], "");
     run.until(|v| v.selected.as_deref() == Some("D9")).await;
@@ -74,7 +76,7 @@ async fn failed_open_keeps_the_files_in_the_pane() {
     };
     let completed = f.completed.clone();
     let run = Run::start(f).await;
-    attached(&run, NEW, "new-open-fails", &["a.txt"]).await;
+    let _files2 = attached(&run, NEW, &["a.txt"]).await;
     send_new(&run, &["U1"], "hello");
     run.until(|v| v.pending_files.get(NEW).is_some_and(|s| s.sending))
         .await;
@@ -95,6 +97,7 @@ async fn failed_open_keeps_the_files_in_the_pane() {
 
 #[tokio::test]
 async fn failed_upload_leaves_files_and_text_in_the_opened_composer() {
+    let (_tmp, at) = scratch();
     let open = Arc::new(Semaphore::new(0));
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -105,7 +108,7 @@ async fn failed_upload_leaves_files_and_text_in_the_opened_composer() {
     };
     let completed = f.completed.clone();
     let run = Run::start(f).await;
-    let bad = write(&temp_dir("new-upload-fails"), "bad.txt", b"abc");
+    let bad = write(&at, "bad.txt", b"abc");
     run.attach(NEW, vec![bad]);
     send_new(&run, &["U1"], "keep me");
     run.until(|v| v.pending_files.get(NEW).is_some_and(|s| s.sending))
@@ -127,8 +130,8 @@ async fn waiting_files_there_get_the_new_ones_without_sending() {
     let f = Fake::default();
     let completed = f.completed.clone();
     let run = Run::start(f).await;
-    attached(&run, "D9", "new-taken-there", &["old.txt"]).await;
-    attached(&run, NEW, "new-taken-here", &["new.txt"]).await;
+    let _files3 = attached(&run, "D9", &["old.txt"]).await;
+    let _files4 = attached(&run, NEW, &["new.txt"]).await;
     send_new(&run, &["U1"], "hello");
     run.until(|v| v.selected.as_deref() == Some("D9")).await;
     run.settle().await;
@@ -158,8 +161,8 @@ async fn over_the_file_limit_there_keeps_it_all_in_the_pane() {
     let run = Run::start(f).await;
     let names: Vec<String> = (0..MAX_FILES).map(|i| format!("{i}.txt")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    attached(&run, "D9", "new-full-there", &names).await;
-    attached(&run, NEW, "new-full-here", &["new.txt"]).await;
+    let _files5 = attached(&run, "D9", &names).await;
+    let _files6 = attached(&run, NEW, &["new.txt"]).await;
     send_new(&run, &["U1"], "hello");
     run.until(|v| outcome(v) == Some(None)).await;
     assert_eq!(run.strip(NEW).unwrap().files[0].name, "new.txt");
@@ -191,7 +194,7 @@ async fn a_gif_waiting_there_keeps_it_all_in_the_pane() {
             picture: MediaKey("demo:gif-1".into()),
         },
     });
-    attached(&run, NEW, "new-gif-there", &["new.txt"]).await;
+    let _files7 = attached(&run, NEW, &["new.txt"]).await;
     send_new(&run, &["U1"], "hello");
     run.until(|v| outcome(v) == Some(None)).await;
     assert_eq!(run.strip(NEW).unwrap().files[0].name, "new.txt");
@@ -204,6 +207,7 @@ async fn a_gif_waiting_there_keeps_it_all_in_the_pane() {
 
 #[tokio::test]
 async fn a_send_running_there_takes_nothing_more() {
+    let (_tmp, dir) = scratch();
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
         gate: Some(gate.clone()),
@@ -211,7 +215,6 @@ async fn a_send_running_there_takes_nothing_more() {
     };
     let completed = f.completed.clone();
     let run = Run::start(f).await;
-    let dir = temp_dir("new-busy-there");
     run.attach(NEW, vec![write(&dir, "first.txt", b"abc")]);
     send_new(&run, &["U1"], "");
     run.until(|v| v.selected.as_deref() == Some("D9")).await;
@@ -252,6 +255,7 @@ async fn a_text_only_new_message_keeps_that_conversations_draft() {
 
 #[tokio::test]
 async fn removing_an_uploading_file_keeps_that_conversations_draft() {
+    let (_tmp, at) = scratch();
     let f = Fake {
         gate: Some(Arc::new(Semaphore::new(0))),
         ..Fake::default()
@@ -262,7 +266,7 @@ async fn removing_an_uploading_file_keeps_that_conversations_draft() {
         text: "half written".into(),
     });
     run.until(|v| v.drafts.contains_key("D9")).await;
-    run.attach(NEW, vec![write(&temp_dir("new-rm-draft"), "a.txt", b"abc")]);
+    run.attach(NEW, vec![write(&at, "a.txt", b"abc")]);
     send_new(&run, &["U1"], "hello");
     run.until(|v| v.selected.as_deref() == Some("D9")).await;
     let id = run.strip("D9").unwrap().files[0].local_id;
@@ -285,12 +289,13 @@ async fn removing_an_uploading_file_keeps_that_conversations_draft() {
 
 #[tokio::test]
 async fn removing_an_uploading_file_keeps_a_draft_typed_after_send() {
+    let (_tmp, at) = scratch();
     let f = Fake {
         gate: Some(Arc::new(Semaphore::new(0))),
         ..Fake::default()
     };
     let run = Run::start(f).await;
-    run.attach("C1", vec![write(&temp_dir("rm-typed"), "a.txt", b"abc")]);
+    run.attach("C1", vec![write(&at, "a.txt", b"abc")]);
     run.until(|v| v.pending_files.contains_key("C1")).await;
     run.send(None, "hello");
     run.until(|v| v.pending_files.get("C1").is_some_and(|s| s.sending))
@@ -320,13 +325,14 @@ async fn removing_an_uploading_file_keeps_a_draft_typed_after_send() {
 
 #[tokio::test]
 async fn discard_drops_the_files_and_cancels_uploads() {
+    let (_tmp, at) = scratch();
     let f = Fake {
         gate: Some(Arc::new(Semaphore::new(0))),
         ..Fake::default()
     };
     let dropped = f.dropped.clone();
     let run = Run::start(f).await;
-    let a = write(&temp_dir("new-discard"), "a.txt", b"abc");
+    let a = write(&at, "a.txt", b"abc");
     run.attach(NEW, vec![a]);
     run.until(|v| {
         v.pending_files
@@ -369,15 +375,15 @@ fn can_send_needs_someone_and_something() {
     assert!(!new_message_can_send(true, true, Some(&strip(1, false))));
 }
 
-struct File(PathBuf);
+struct File(tempfile::TempDir);
 
 impl File {
-    fn new(name: &str) -> File {
-        File(temp_dir(name).join("cache.sqlite"))
+    fn new() -> File {
+        File(tempfile::tempdir().unwrap())
     }
 
     fn open(&self) -> Store {
-        Store::open(&self.0).unwrap()
+        Store::open(&self.0.path().join("cache.sqlite")).unwrap()
     }
 
     async fn run(&self, f: Fake) -> Run {
@@ -406,7 +412,7 @@ fn opening() -> Fake {
 
 #[tokio::test(start_paused = true)]
 async fn a_quit_while_the_conversation_opens_keeps_people_and_text() {
-    let file = File::new("new-quit");
+    let file = File::new();
     file.open().save_draft("D9", "their own draft", 1).unwrap();
     let run = file.run(opening()).await;
     send_new(&run, &["U1", "U2"], "hello");
@@ -434,7 +440,7 @@ async fn a_quit_while_the_conversation_opens_keeps_people_and_text() {
 
 #[tokio::test(start_paused = true)]
 async fn a_new_message_queued_for_a_busy_core_at_quit_is_kept() {
-    let file = File::new("new-queued");
+    let file = File::new();
     let run = file.run(opening()).await;
     send_new(&run, &["U1"], "hello");
     run.core.flush_drafts_within(Duration::ZERO);
@@ -446,7 +452,7 @@ async fn a_new_message_queued_for_a_busy_core_at_quit_is_kept() {
 #[tokio::test(start_paused = true)]
 async fn the_kept_new_message_goes_once_opened_or_back_in_the_pane() {
     for (name, fail) in [("opened", 0), ("failed", 1)] {
-        let file = File::new(&format!("new-{name}"));
+        let file = File::new();
         let f = Fake {
             fail_open: AtomicUsize::new(fail),
             ..Fake::default()
@@ -464,11 +470,11 @@ async fn the_kept_new_message_goes_once_opened_or_back_in_the_pane() {
 /// The text joins the files waiting there: it is in that draft before the kept copy goes.
 #[tokio::test(start_paused = true)]
 async fn a_text_handed_to_waiting_files_is_in_their_draft() {
-    let file = File::new("new-handed");
+    let file = File::new();
     file.open().save_draft("D9", "their own draft", 1).unwrap();
     let run = file.run(Fake::default()).await;
-    attached(&run, "D9", "new-handed-there", &["old.txt"]).await;
-    attached(&run, NEW, "new-handed-here", &["new.txt"]).await;
+    let _there = attached(&run, "D9", &["old.txt"]).await;
+    let _here = attached(&run, NEW, &["new.txt"]).await;
     send_new(&run, &["U1"], "hello");
     run.until(|v| v.new_message.is_some()).await;
     run.settle().await;

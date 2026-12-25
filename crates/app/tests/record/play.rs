@@ -7,12 +7,12 @@ use rusty_slack::ui::{ClipPhase, Pane};
 use slack_core::ClipKind;
 
 /// The demo's #help-desk, with its clips, recording on a fake microphone and fake players.
-fn rig() -> (Runtime<State>, Players, PathBuf) {
+fn rig() -> (tempfile::TempDir, Runtime<State>, Players, PathBuf) {
+    let (tmp, dir) = scratch();
     let (mut rt, players) = clip_rig::rig();
-    let dir = temp_dir();
     set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     ready(&mut rt);
-    (rt, players, dir)
+    (tmp, rt, players, dir)
 }
 
 /// A recording of `seconds`, stopped: its preview shows.
@@ -36,7 +36,7 @@ fn dropped(players: &Players, n: usize) -> bool {
 
 #[test]
 fn the_preview_plays_the_local_file_without_a_load() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.5);
     click(&mut rt, PLAY);
     assert_eq!(players.borrow().len(), 1);
@@ -75,7 +75,7 @@ fn focus_moves_from_stop_to_play() {
         (Key::Enter, PhysicalKeyCode::Enter),
         (Key::Text(" ".into()), PhysicalKeyCode::Space),
     ] {
-        let (mut rt, players, _) = rig();
+        let (_tmp, mut rt, players, _) = rig();
         click(&mut rt, MIC);
         run(&mut rt, 1.0, 0.05);
         tab_to(&mut rt, STOP);
@@ -95,7 +95,7 @@ fn focus_moves_from_stop_to_play() {
 
 #[test]
 fn discard_frees_the_player_before_the_file_goes() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.0);
     click(&mut rt, PLAY);
     click(&mut rt, BIN);
@@ -107,7 +107,7 @@ fn discard_frees_the_player_before_the_file_goes() {
 
 #[test]
 fn sign_out_frees_the_player_before_the_file_goes() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.0);
     click(&mut rt, PLAY);
     let (teams, active) = rt.state.workspace_teams();
@@ -121,7 +121,7 @@ fn sign_out_frees_the_player_before_the_file_goes() {
 
 #[test]
 fn starting_a_message_clip_pauses_the_preview() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.0);
     click(&mut rt, PLAY);
     clip_rig::play(&mut rt, VOICE);
@@ -136,7 +136,7 @@ fn starting_a_message_clip_pauses_the_preview() {
 
 #[test]
 fn recording_pauses_a_clip_and_nothing_plays_meanwhile() {
-    let (mut rt, players, _) = rig();
+    let (_tmp, mut rt, players, _) = rig();
     let key = clip_rig::play(&mut rt, VOICE);
     click(&mut rt, MIC);
     assert_eq!(calls(&players, 0).last().unwrap(), "pause");
@@ -155,7 +155,7 @@ fn recording_pauses_a_clip_and_nothing_plays_meanwhile() {
 
 #[test]
 fn channel_switch_stops_preview_playback() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.0);
     click(&mut rt, PLAY);
     let other = clip_rig::other_channel(&rt);
@@ -170,7 +170,7 @@ fn channel_switch_stops_preview_playback() {
 
 #[test]
 fn a_composer_hidden_without_a_view_change_stops_preview_playback() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.0);
     click(&mut rt, PLAY);
     rt.update(|s, tx| ui::on_power(s, PowerEvent::ScreenLocked, tx));
@@ -181,7 +181,7 @@ fn a_composer_hidden_without_a_view_change_stops_preview_playback() {
 
 #[test]
 fn a_file_that_cannot_play_can_still_be_removed() {
-    let (mut rt, players, dir) = rig();
+    let (_tmp, mut rt, players, dir) = rig();
     record(&mut rt, 2.0);
     tab_to(&mut rt, PLAY);
     press(&mut rt, Key::Text(" ".into()), Mods::NONE);
@@ -198,7 +198,7 @@ fn a_file_that_cannot_play_can_still_be_removed() {
 
 #[test]
 fn a_restored_preview_takes_its_length_from_the_player() {
-    let (mut rt, _, dir) = rig();
+    let (_tmp, mut rt, _, dir) = rig();
     record(&mut rt, 2.0);
     // As after a crash: no length, no levels.
     let sidecar = files(&dir, "json").remove(0);

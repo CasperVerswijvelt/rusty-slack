@@ -85,7 +85,7 @@ fn done(run: &Run) -> bool {
 
 #[tokio::test]
 async fn open_and_reveal_run_on_the_downloaded_file() {
-    let dir = temp_dir("open");
+    let (_tmp, dir) = scratch();
     let (opener, log) = recorder();
     let run = Run::start(fake(), opts(&dir, opener)).await;
     open_channel(&run).await;
@@ -100,12 +100,11 @@ async fn open_and_reveal_run_on_the_downloaded_file() {
         *log.lock().unwrap(),
         [(OpenAction::Open, want.clone()), (OpenAction::Reveal, want)]
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn missing_file_falls_back_to_download_and_downloads_again() {
-    let dir = temp_dir("open-missing");
+    let (_tmp, dir) = scratch();
     let (opener, log) = recorder();
     let run = Run::start(fake(), opts(&dir, opener)).await;
     open_channel(&run).await;
@@ -119,12 +118,11 @@ async fn missing_file_falls_back_to_download_and_downloads_again() {
     assert!(dir.join("report.pdf").exists());
     run.core.send(open_cmd(false));
     wait_len(&log, 1).await;
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn downloaded_state_survives_restart_while_the_file_exists() {
-    let dir = temp_dir("restart");
+    let (_tmp, dir) = scratch();
     let db = dir.join("cache.db");
     let dl = dir.join("dl");
     std::fs::create_dir_all(&dl).unwrap();
@@ -158,12 +156,11 @@ async fn downloaded_state_survives_restart_while_the_file_exists() {
     let run = start().await;
     restored(&run, "F2").await;
     assert!(!done(&run), "the file is gone: Download again");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_file_from_an_earlier_folder_still_opens() {
-    let root = temp_dir("earlier");
+    let (_tmp, root) = scratch();
     let (old, new) = (root.join("old"), root.join("new"));
     std::fs::create_dir_all(&old).unwrap();
     std::fs::create_dir_all(&new).unwrap();
@@ -182,7 +179,6 @@ async fn a_file_from_an_earlier_folder_still_opens() {
     wait_len(&log, 1).await;
     assert_eq!(log.lock().unwrap()[0].1, old.join("report.pdf"));
     assert!(done(&run));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A core whose cache says F1 was saved at `path` (a file then), after `change` to the disk
@@ -205,16 +201,15 @@ async fn not_opened(dir: &Path, path: &Path, change: impl FnOnce()) -> bool {
 
 #[tokio::test]
 async fn a_relative_path_is_refused() {
-    let dir = temp_dir("relative");
+    let (_tmp, dir) = scratch();
     // A file relative to where the tests run.
     let kept = not_opened(&dir, Path::new("Cargo.toml"), || {}).await;
     assert!(!kept);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_folder_at_the_stored_path_is_refused() {
-    let dir = temp_dir("folder-there");
+    let (_tmp, dir) = scratch();
     let file = dir.join("report.pdf");
     std::fs::write(&file, b"x").unwrap();
     let kept = not_opened(&dir, &file, || {
@@ -223,13 +218,12 @@ async fn a_folder_at_the_stored_path_is_refused() {
     })
     .await;
     assert!(!kept);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_link_at_the_stored_path_is_refused() {
-    let dir = temp_dir("link-there");
+    let (_tmp, dir) = scratch();
     let (file, other) = (dir.join("report.pdf"), dir.join("secret.txt"));
     std::fs::write(&file, b"x").unwrap();
     std::fs::write(&other, b"x").unwrap();
@@ -239,17 +233,15 @@ async fn a_link_at_the_stored_path_is_refused() {
     })
     .await;
     assert!(!kept);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_file_whose_folder_is_gone_keeps_its_row() {
-    let dir = temp_dir("drive");
+    let (_tmp, dir) = scratch();
     let drive = dir.join("drive");
     std::fs::create_dir(&drive).unwrap();
     let file = drive.join("report.pdf");
     std::fs::write(&file, b"x").unwrap();
     let kept = not_opened(&dir, &file, || std::fs::remove_dir_all(&drive).unwrap()).await;
     assert!(kept, "the drive may come back");
-    let _ = std::fs::remove_dir_all(&dir);
 }

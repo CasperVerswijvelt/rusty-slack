@@ -691,9 +691,8 @@ async fn cached_sections_kept_when_list_fails() {
 
 #[tokio::test]
 async fn collapse_survives_restart() {
-    let path =
-        std::env::temp_dir().join(format!("slack-core-collapse-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         seed(&s);
@@ -706,7 +705,6 @@ async fn collapse_survives_restart() {
     assert!(v.sections[0].collapsed);
     assert!(v.sections[0].rows.iter().all(|r| r.out_of_sight));
     drop(core);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test]

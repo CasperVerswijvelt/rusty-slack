@@ -206,7 +206,7 @@ fn delete_removes_row_and_restores_on_error() {
 
 #[test]
 fn delete_writes_store_only_after_success() {
-    let (store, path) = file_store("delete-store");
+    let (_tmp, store, path) = file_store();
     let gate = Arc::new(Semaphore::new(0));
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
@@ -244,7 +244,6 @@ fn delete_writes_store_only_after_success() {
     }
     assert_eq!(cached(), [HELLO]);
     drop(core);
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 /// Search gives `thumbsup`; the reaction on the message is `+1`.
@@ -323,7 +322,7 @@ fn c2_row(v: &ViewState) -> ChannelRow {
 
 #[test]
 fn mark_read_marks_latest_and_clears_unread() {
-    let (store, path) = file_store("mark-read");
+    let (_tmp, store, path) = file_store();
     let mut f = writes_fake();
     // C2 is unread with 2 mentions (see `fake`).
     f.history.insert(
@@ -375,7 +374,6 @@ fn mark_read_marks_latest_and_clears_unread() {
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
     assert_eq!(writes.lock().unwrap().len(), 1);
     drop(core);
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 #[test]

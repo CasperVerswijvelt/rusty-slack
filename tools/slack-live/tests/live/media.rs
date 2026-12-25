@@ -42,14 +42,16 @@ async fn mount(s: &MockServer, at: &str, content_type: &str, body: Vec<u8>) {
 }
 
 /// A runner whose media requests reach the mock server, whatever host they name.
-fn media_runner(s: &MockServer) -> Runner {
+fn media_runner(s: &MockServer) -> (tempfile::TempDir, Runner) {
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(std::sync::Arc::new(ToMock(*s.address())))
         .build()
         .unwrap();
-    let pacer = Pacer::new(pace_dir()).with_gap(Duration::ZERO);
-    Runner::new(client(s).with_media_http(http), Redactor::new(b"s"), pacer)
+    let (tmp, dir) = pace_dir();
+    let pacer = Pacer::new(dir).with_gap(Duration::ZERO);
+    let client = client(s).with_media_http(http);
+    (tmp, Runner::new(client, Redactor::new(b"s"), pacer))
 }
 
 /// The self-DM message at [`TS`] with one file.
@@ -105,7 +107,7 @@ async fn media_reports_containers_and_codecs_and_no_content() {
     .await;
     mount(&s, "/hls/zelda/init.mp4", "video/mp4", mp4(&["hvc1"])).await;
 
-    let mut r = media_runner(&s);
+    let (_tmp, mut r) = media_runner(&s);
     let out = r.media(TS).await.unwrap();
 
     let file = &out["files"][0];
@@ -217,7 +219,7 @@ async fn media_stops_at_a_rate_limit_and_records_it() {
         .respond_with(ResponseTemplate::new(429))
         .mount(&s)
         .await;
-    let mut r = media_runner(&s);
+    let (_tmp, mut r) = media_runner(&s);
     assert_eq!(api_error(r.media(TS).await), "ratelimited");
     let asked: Vec<String> = s
         .received_requests()
@@ -239,7 +241,8 @@ async fn media_names_a_slack_host_only_where_the_cookie_goes() {
         "aac": at("i0.wp.com"), "vtt": at("slack-imgs.com")});
     mount_file(&s, file).await;
     mount(&s, "/x", "text/vtt", b"WEBVTT\n".to_vec()).await;
-    let out = media_runner(&s).media(TS).await.unwrap();
+    let (_tmp, mut r) = media_runner(&s);
+    let out = r.media(TS).await.unwrap();
     let hosts: Vec<(&str, bool)> = out["files"][0]["fetched"]
         .as_array()
         .unwrap()
@@ -261,7 +264,7 @@ async fn media_names_a_slack_host_only_where_the_cookie_goes() {
 async fn media_needs_a_message_of_the_self_dm() {
     let s = server().await;
     mount_dm_messages(&s).await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     assert!(refused(r.media("1700000009.000900").await).contains("self-DM"));
     for q in calls(&s, "conversations.history").await {
         assert_eq!(field(&q, "channel").as_deref(), Some(DM));

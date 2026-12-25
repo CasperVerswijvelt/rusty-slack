@@ -77,7 +77,7 @@ fn mode(dir: &Path, mode: u32) {
 
 #[test]
 fn a_restart_shows_the_preview_again() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);
     run(&mut rt, 2.5, 0.05);
     // Quit while it records.
@@ -93,23 +93,24 @@ fn a_restart_shows_the_preview_again() {
 }
 
 /// A state whose restore waits until the returned sender is dropped.
-fn stuck() -> (Runtime<State>, Sender<()>) {
+fn stuck() -> (tempfile::TempDir, Runtime<State>, Sender<()>) {
+    let (tmp, at) = scratch();
     let (hold, go) = channel();
     let mut state = demo_state();
-    state.set_recording_held(Box::new(FakeDevices::default()), temp_dir(), go);
+    state.set_recording_held(Box::new(FakeDevices::default()), at, go);
     state.set_recording_supported(true);
     let mut rt = launch(state, true);
     rt.poll = Some(ui::poll);
     wait(&mut rt, "the channel", |s| {
         !s.view_state().messages.is_empty()
     });
-    (rt, hold)
+    (tmp, rt, hold)
 }
 
 #[test]
 fn restore_runs_off_the_ui_thread() {
     // The window came up and loaded its channel while the folder is still being read.
-    let (mut rt, hold) = stuck();
+    let (_tmp, mut rt, hold) = stuck();
     assert!(!rt.state.recordings_restored());
     drop(hold);
     ready(&mut rt);
@@ -118,7 +119,7 @@ fn restore_runs_off_the_ui_thread() {
 
 #[test]
 fn recording_is_off_until_restore_is_done() {
-    let (mut rt, hold) = stuck();
+    let (_tmp, mut rt, hold) = stuck();
     assert!(disabled(&rt, MIC));
     click(&mut rt, "composer-plus");
     assert!(disabled(&rt, "record-audio"));
@@ -133,7 +134,7 @@ fn recording_is_off_until_restore_is_done() {
 #[cfg(unix)]
 #[test]
 fn a_failed_restore_says_so_and_recording_works() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     mode(&dir, 0o300);
     let mut rt = start_to_toast(demo_state(), &dir);
@@ -149,7 +150,7 @@ fn a_failed_restore_says_so_and_recording_works() {
 
 #[test]
 fn a_broken_file_shows_and_can_be_removed() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let id = leave(&dir, "TDEMO", &open_id(), 1, None);
     let mut rt = start(demo_state(), &dir);
     assert!(has_key(&rt, PREVIEW) && has_text(&rt, "0:00"));
@@ -161,7 +162,7 @@ fn a_broken_file_shows_and_can_be_removed() {
 
 #[test]
 fn one_launch_message_names_the_conversation() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     leave(&dir, "TDEMO", &open_id(), 2, Some(4.0));
     // The newest one is a thread's.
@@ -187,7 +188,7 @@ fn one_launch_message_names_the_conversation() {
 /// "Open" goes to the thread, in another workspace too.
 #[test]
 fn the_launch_message_opens_its_composer() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     leave(&dir, "TDEMO2", "CNWLGEN:1.5", 1, Some(4.0));
     let mut rt = start_to_toast(two_workspaces(), &dir);
     let name = rt.state.view_in("TDEMO2").unwrap().workspace_name.clone();
@@ -222,7 +223,7 @@ impl Devices for Full {
 
 #[test]
 fn low_disk_refuses_to_start() {
-    let (mut rt, dir) = rig(Box::new(Full));
+    let (_tmp, mut rt, dir) = rig(Box::new(Full));
     click(&mut rt, MIC);
     assert!(has_text(&rt, "Not enough free space to record"));
     assert!(!has_key(&rt, STOP) && !has_key(&rt, RETRY));
@@ -244,7 +245,7 @@ fn signed_out(rt: &Runtime<State>) -> usize {
 
 #[test]
 fn sign_out_by_the_user_deletes_that_teams_recordings() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let old = leave(&dir, "TDEMO", "CDEMOGEN", 1, Some(4.0));
     let other = leave(&dir, "TDEMO2", "CNWLGEN", 2, Some(4.0));
     let mut rt = start(two_workspaces(), &dir);
@@ -270,7 +271,7 @@ fn sign_out_by_the_user_deletes_that_teams_recordings() {
 
 #[test]
 fn the_sign_out_confirm_names_recordings_only_when_there_are_some() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     leave(&dir, "TDEMO2", "CNWLGEN", 1, Some(4.0));
     let mut rt = start(two_workspaces(), &dir);
     ask(&mut rt);
@@ -280,7 +281,7 @@ fn the_sign_out_confirm_names_recordings_only_when_there_are_some() {
 #[cfg(unix)]
 #[test]
 fn a_sign_out_that_cannot_delete_asks_again() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     let mut rt = start(two_workspaces(), &dir);
     mode(&dir, 0o500);
@@ -324,7 +325,8 @@ impl SessionStore for NoSessions {
 
 #[test]
 fn an_expired_session_keeps_them_and_sign_in_shows_them_again() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
+    let (_tmp, data) = scratch();
     let mut rt = start(two_workspaces(), &dir);
     press(&mut rt, Key::Command('2'), Mods::CMD);
     ready(&mut rt);
@@ -343,7 +345,6 @@ fn an_expired_session_keeps_them_and_sign_in_shows_them_again() {
     set(&mut rt, Status::Ready);
     assert!(has_key(&rt, PREVIEW));
     // The workspace is replaced, and leaves the rail.
-    let data = temp_dir();
     let tz = chrono_tz::Tz::UTC;
     rt.state.add_session("TDEMO2", data, NoSessions, tz);
     wait(&mut rt, "the workspace gone", |s| {
@@ -361,7 +362,7 @@ fn an_expired_session_keeps_them_and_sign_in_shows_them_again() {
 
 #[test]
 fn a_signed_out_workspaces_recordings_stay_hidden() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let id = leave(&dir, "TDEMO2", "CNWLGEN", 1, Some(4.0));
     let mut rt = start(demo_state(), &dir);
     settle(&mut rt);
@@ -378,7 +379,7 @@ fn a_signed_out_workspaces_recordings_stay_hidden() {
 
 #[test]
 fn the_next_recording_of_a_composer_shows_once_the_first_is_gone() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let first = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     let next = leave(&dir, "TDEMO", &open_id(), 2, Some(7.0));
     let mut rt = start(demo_state(), &dir);
@@ -403,7 +404,7 @@ fn the_next_recording_of_a_composer_shows_once_the_first_is_gone() {
 
 #[test]
 fn a_double_click_on_stop_keeps_the_recording() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     click(&mut rt, MIC);
     run(&mut rt, 1.0, 0.05);
     let (x, y) = rt.find(STOP).unwrap();
@@ -420,7 +421,7 @@ fn a_double_click_on_stop_keeps_the_recording() {
 #[cfg(unix)]
 #[test]
 fn a_delete_that_fails_says_so_and_keeps_the_card() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
     let mut rt = start(demo_state(), &dir);
     said(&mut rt);
@@ -439,7 +440,7 @@ fn after_a_restart_a_started_send_is_named_on_its_card() {
     const MAYBE: &str =
         "This may have been sent already. Check the conversation before you send it again.";
     for started in [false, true] {
-        let dir = temp_dir();
+        let (_tmp, dir) = scratch();
         let id = leave(&dir, "TDEMO", &open_id(), 1, Some(4.0));
         if started {
             let store = RecordingStore::new(dir.to_path_buf());
@@ -463,7 +464,7 @@ fn drafts_count(rt: &Runtime<State>) -> usize {
 
 #[test]
 fn an_unsent_recording_is_listed_in_its_workspace_and_delete_discards_it() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let old = leave(&dir, "TDEMO", "CDEMORND", 1, Some(4.0));
     let other = leave(&dir, "TDEMO2", "CNWLGEN", 2, Some(4.0));
     let mut rt = start(two_workspaces(), &dir);

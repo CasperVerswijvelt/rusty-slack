@@ -198,7 +198,7 @@ mod tests {
         };
         let offered = |form, query| {
             let data = AcData {
-                people: std::sync::Arc::new(vec![AcPerson::from_record(&u, false, form)]),
+                people: std::sync::Arc::new(vec![AcPerson::from_record(&u, false, form).into()]),
                 ..AcData::default()
             };
             let found = entries(query, &data, &[], false);

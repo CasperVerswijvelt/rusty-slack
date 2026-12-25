@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn attach_starts_upload_and_reports_progress() {
-    let dir = temp_dir("progress");
+    let (_tmp, dir) = scratch();
     let path = write(&dir, "notes.txt", &[7u8; 1000]);
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -39,7 +39,7 @@ async fn attach_starts_upload_and_reports_progress() {
 
 #[tokio::test]
 async fn send_waits_for_uploads_then_completes_once_with_all_ids_and_text() {
-    let dir = temp_dir("send");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let b = write(&dir, "b.pdf", b"bbb");
     let gate = Arc::new(Semaphore::new(0));
@@ -96,7 +96,7 @@ async fn send_waits_for_uploads_then_completes_once_with_all_ids_and_text() {
 
 #[tokio::test]
 async fn remove_pending_cancels_upload_and_drops_file() {
-    let dir = temp_dir("remove");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaaa");
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -128,7 +128,7 @@ async fn remove_pending_cancels_upload_and_drops_file() {
 
 #[tokio::test]
 async fn remove_disabled_while_completing() {
-    let dir = temp_dir("completing");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
@@ -160,7 +160,7 @@ async fn remove_disabled_while_completing() {
 
 #[tokio::test]
 async fn failed_upload_blocks_send_until_removed_or_retried() {
-    let dir = temp_dir("failed");
+    let (_tmp, dir) = scratch();
     let good = write(&dir, "good.txt", b"ggg");
     let once = write(&dir, "once.txt", b"ooo");
     let bad = write(&dir, "bad.txt", b"bbb");
@@ -234,7 +234,7 @@ async fn failed_upload_blocks_send_until_removed_or_retried() {
 
 #[tokio::test]
 async fn failed_complete_restores_text_and_keeps_files() {
-    let dir = temp_dir("complete");
+    let (_tmp, dir) = scratch();
     let a = write(&dir, "a.txt", b"aaa");
     let f = Fake {
         fail_complete: true,

@@ -574,8 +574,8 @@ mod tests {
 
     #[test]
     fn a_capture_core_no_longer_knows_is_stopped() {
-        let dir = std::env::temp_dir().join(format!("rusty-slack-orphan-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let mut state = State::new(None, None, chrono_tz::Tz::UTC);
         state.set_recording(Box::new(FakeDevices::default()), dir.clone());
         let mut rt = Runtime::new(state, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0));
@@ -604,7 +604,8 @@ mod tests {
 
     #[test]
     fn no_picture_is_kept_of_a_capture_that_ends_off_screen() {
-        let dir = std::env::temp_dir().join(format!("rusty-slack-picture-{}", std::process::id()));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         type End = fn(&mut State, &mut Tx);
         let ends: [(&str, End); 3] = [
             ("cancelled", |s, _| s.cancel_capture(|_| true, false)),

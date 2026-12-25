@@ -97,7 +97,7 @@ fn names(dir: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn load_clip_downloads_once_then_plays_from_disk() {
-    let dir = temp_dir("clip-once");
+    let (_tmp, dir) = scratch();
     let f = fake();
     let calls = f.calls.clone();
     let run = start(f, &dir, 1000).await;
@@ -114,12 +114,11 @@ async fn load_clip_downloads_once_then_plays_from_disk() {
     run.until(|_, _| first.exists()).await;
     assert_eq!(path(ended(&run, "F1").await), first);
     assert_eq!(calls.lock().unwrap().len(), 2);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn loading_another_clip_cancels_the_first() {
-    let dir = temp_dir("clip-another");
+    let (_tmp, dir) = scratch();
     let mut f = fake();
     let stalled = Arc::new(Notify::new());
     f.stall_urls = vec![URL_A.into()];
@@ -144,12 +143,11 @@ async fn loading_another_clip_cancels_the_first() {
     assert_eq!(shown.key, clip_key("F2"));
     let only = second.file_name().unwrap().to_str().unwrap();
     assert_eq!(names(&dir), [only], "the first left no part");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn cancel_removes_the_part_file() {
-    let dir = temp_dir("clip-cancel");
+    let (_tmp, dir) = scratch();
     let mut f = fake();
     let stalled = Arc::new(Notify::new());
     f.stall_urls = vec![URL_A.into()];
@@ -167,12 +165,11 @@ async fn cancel_removes_the_part_file() {
     stalled.notified().await;
     assert_eq!(names(&dir).len(), 1);
     assert_ne!(names(&dir), part);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn clip_over_the_cap_is_too_large() {
-    let dir = temp_dir("clip-large");
+    let (_tmp, dir) = scratch();
     let mut f = fake();
     // F1 says so, F2 only turns out to be.
     f.files[0].size = Some(11);
@@ -190,12 +187,11 @@ async fn clip_over_the_cap_is_too_large() {
     assert_eq!(load(&run, "F2").await, ClipLoadState::TooLarge);
     assert!(names(&dir).is_empty());
     path(load(&run, "F3").await);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_sign_in_page_is_no_clip() {
-    let dir = temp_dir("clip-html");
+    let (_tmp, dir) = scratch();
     let mut f = fake();
     let page = (b"<html>".to_vec(), Some("text/html".into()));
     f.media.insert(URL_A.into(), page);
@@ -206,5 +202,4 @@ async fn a_sign_in_page_is_no_clip() {
     assert_eq!(load(&run, "F3").await, ClipLoadState::Failed);
     assert_eq!(load(&run, "F9").await, ClipLoadState::Failed);
     assert!(names(&dir).is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -3,11 +3,11 @@
 
 use super::*;
 
-struct Cache(PathBuf);
+struct Cache(tempfile::TempDir);
 
 impl Cache {
     fn open(&self) -> Store {
-        Store::open(&self.0.join("cache.sqlite")).unwrap()
+        Store::open(&self.0.path().join("cache.sqlite")).unwrap()
     }
 
     fn outbox(&self) -> Vec<String> {
@@ -35,7 +35,7 @@ fn type_on(r: &Run, text: &str) {
 /// A Send of "report" with a file whose upload waits for the gate, then "next" typed.
 async fn sending(cache: &Cache, f: Fake) -> Run {
     let r = cache.run(f).await;
-    r.attach("C1", vec![write(&cache.0, "a.txt", b"abc")]);
+    r.attach("C1", vec![write(cache.0.path(), "a.txt", b"abc")]);
     r.until(|v| v.pending_files.contains_key("C1")).await;
     type_on(&r, "report");
     r.send(None, "report");
@@ -58,7 +58,7 @@ fn gated() -> (Fake, Arc<Semaphore>) {
 
 #[tokio::test(start_paused = true)]
 async fn a_quit_while_files_go_up_keeps_the_text_as_a_draft() {
-    let cache = Cache(temp_dir("kept-quit"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let r = sending(&cache, gated().0).await;
     assert_eq!(cache.outbox(), ["report"]);
     assert_eq!(cache.draft().as_deref(), Some("next"));
@@ -73,7 +73,7 @@ async fn a_quit_while_files_go_up_keeps_the_text_as_a_draft() {
 
 #[tokio::test(start_paused = true)]
 async fn the_kept_text_goes_once_posted() {
-    let cache = Cache(temp_dir("kept-posted"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let (f, gate) = gated();
     let r = sending(&cache, f).await;
     gate.add_permits(9);
@@ -86,7 +86,7 @@ async fn the_kept_text_goes_once_posted() {
 #[tokio::test(start_paused = true)]
 async fn a_text_handed_back_is_in_the_draft_before_its_row_goes() {
     for (name, fail) in [("upload", false), ("complete", true)] {
-        let cache = Cache(temp_dir(&format!("kept-back-{name}")));
+        let cache = Cache(tempfile::tempdir().unwrap());
         let (mut f, gate) = gated();
         f.fail_complete = fail;
         if !fail {
@@ -104,7 +104,7 @@ async fn a_text_handed_back_is_in_the_draft_before_its_row_goes() {
 
 #[tokio::test(start_paused = true)]
 async fn without_its_files_the_text_goes_alone_and_is_kept_once() {
-    let cache = Cache(temp_dir("kept-alone"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let r = sending(&cache, gated().0).await;
     let local_id = r.strip("C1").unwrap().files[0].local_id;
     r.core.send(Command::RemovePending {
@@ -119,7 +119,7 @@ async fn without_its_files_the_text_goes_alone_and_is_kept_once() {
 
 #[tokio::test(start_paused = true)]
 async fn a_send_given_up_with_its_files_leaves_no_text() {
-    let cache = Cache(temp_dir("kept-discard"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let r = sending(&cache, gated().0).await;
     r.core.send(Command::DiscardPending { key: "C1".into() });
     r.until(|v| !v.pending_files.contains_key("C1")).await;
@@ -133,7 +133,7 @@ use super::recording::{ID, NAME, recording};
 async fn recording_sent(cache: &Cache, f: Fake) -> Run {
     let r = cache.run(f).await;
     type_on(&r, "report");
-    r.record(ID, "C1", &recording(&cache.0), "report", false);
+    r.record(ID, "C1", &recording(cache.0.path()), "report", false);
     r.until(|v| v.pending_files.get("C1").is_some_and(|s| s.sending))
         .await;
     type_on(&r, "next");
@@ -148,7 +148,7 @@ fn both() -> String {
 
 #[tokio::test(start_paused = true)]
 async fn a_quit_while_a_recording_goes_up_keeps_comment_and_typing() {
-    let cache = Cache(temp_dir("kept-recording-quit"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let r = recording_sent(&cache, gated().0).await;
     drop(r);
     let r = cache.run(Fake::default()).await;
@@ -158,9 +158,9 @@ async fn a_quit_while_a_recording_goes_up_keeps_comment_and_typing() {
 /// The core never took the Send off its queue: quit writes the comment all the same.
 #[tokio::test(start_paused = true)]
 async fn a_quit_with_a_recording_send_still_queued_keeps_the_comment() {
-    let cache = Cache(temp_dir("kept-recording-queued"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let r = cache.run(gated().0).await;
-    r.record(ID, "C1", &recording(&cache.0), "report", false);
+    r.record(ID, "C1", &recording(cache.0.path()), "report", false);
     type_on(&r, "next");
     r.core.flush_drafts_within(Duration::ZERO);
     assert_eq!(
@@ -171,7 +171,7 @@ async fn a_quit_with_a_recording_send_still_queued_keeps_the_comment() {
 
 #[tokio::test(start_paused = true)]
 async fn a_sent_recording_leaves_only_what_was_typed_since() {
-    let cache = Cache(temp_dir("kept-recording-sent"));
+    let cache = Cache(tempfile::tempdir().unwrap());
     let (f, gate) = gated();
     let r = recording_sent(&cache, f).await;
     gate.add_permits(9);
@@ -184,7 +184,7 @@ async fn a_sent_recording_leaves_only_what_was_typed_since() {
 #[tokio::test(start_paused = true)]
 async fn a_failed_recording_send_keeps_the_comment_in_the_draft() {
     for name in ["upload", "post", "file", "discard"] {
-        let cache = Cache(temp_dir(&format!("kept-recording-{name}")));
+        let cache = Cache(tempfile::tempdir().unwrap());
         let (mut f, gate) = gated();
         match name {
             "upload" => {
@@ -202,10 +202,10 @@ async fn a_failed_recording_send_keeps_the_comment_in_the_draft() {
         }
         let r = cache.run(f).await;
         if name == "file" {
-            r.attach("C1", vec![write(&cache.0, "a.txt", b"abc")]);
+            r.attach("C1", vec![write(cache.0.path(), "a.txt", b"abc")]);
             r.until(|v| v.pending_files.contains_key("C1")).await;
         }
-        let file = recording(&cache.0);
+        let file = recording(cache.0.path());
         r.record(ID, "C1", &file, "report", false);
         type_on(&r, "next");
         r.core.flush_drafts();

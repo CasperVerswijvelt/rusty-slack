@@ -34,3 +34,6 @@ signin = ["dep:wry", "dep:tao"]
 name = "rusty-slack-signin"
 path = "src/bin/rusty-slack-signin.rs"
 required-features = ["signin"]
+
+[dev-dependencies]
+tempfile.workspace = true

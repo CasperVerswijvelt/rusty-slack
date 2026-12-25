@@ -129,9 +129,8 @@ async fn a_refused_status_pauses_nothing_and_a_refused_pause_keeps_the_status() 
 
 #[tokio::test(start_paused = true)]
 async fn clearing_ends_our_pause_after_a_restart() {
-    let path =
-        std::env::temp_dir().join(format!("slack-core-status-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let r = start_with(slack(), Store::open(&path).unwrap()).await;
     save(&r, "Out", ClearAfter::Hour1, true);
     r.settle().await;
@@ -145,7 +144,6 @@ async fn clearing_ends_our_pause_after_a_restart() {
     assert_eq!(r.s.writes(), ["status", "end snooze"]);
     drop(r);
     assert_eq!(Store::open(&path).unwrap().status_pause().unwrap(), None);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// The record against what `dnd.info` said (`None`: it failed).

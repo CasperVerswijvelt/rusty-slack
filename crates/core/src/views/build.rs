@@ -199,17 +199,13 @@ impl Model {
         convs
             .into_iter()
             .take(UNREAD_GROUPS)
-            .map(|c| {
-                let row = channel_row(c, &names);
-                Group {
-                    channel: c.id.clone(),
-                    title: title(&row),
-                    kind: row.kind,
-                    mentions: c.mentions,
-                    state: ViewStatus::Loading,
-                    msgs: Messages::default(),
-                    more: false,
-                }
+            .map(|c| Group {
+                channel: c.id.clone(),
+                kind: channel_row(c, &names).kind,
+                mentions: c.mentions,
+                state: ViewStatus::Loading,
+                msgs: Messages::default(),
+                more: false,
             })
             .collect()
     }
@@ -417,19 +413,19 @@ impl Model {
             .unreads
             .iter_mut()
             .filter(|g| unread.contains(&g.channel))
-            .map(|g| UnreadGroup {
-                channel: g.channel.clone(),
-                title: g.title.clone(),
-                kind: g.kind,
-                avatar: self
-                    .convs
-                    .iter()
-                    .find(|c| c.id == g.channel)
-                    .and_then(|c| channel_row(c, &names).avatar),
-                mentions: g.mentions,
-                state: g.state.clone(),
-                more: g.more,
-                rows: g.msgs.rows(&[], &names, key.clone(), ctx),
+            .filter_map(|g| {
+                let conv = self.convs.iter().find(|c| c.id == g.channel)?;
+                let row = channel_row(conv, &names);
+                Some(UnreadGroup {
+                    channel: g.channel.clone(),
+                    title: title(&row),
+                    kind: g.kind,
+                    avatar: row.avatar,
+                    mentions: g.mentions,
+                    state: g.state.clone(),
+                    more: g.more,
+                    rows: g.msgs.rows(&[], &names, key.clone(), ctx),
+                })
             })
             .collect()
     }

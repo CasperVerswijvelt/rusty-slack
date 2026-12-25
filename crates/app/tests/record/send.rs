@@ -76,7 +76,7 @@ fn voice(rows: &[Arc<MessageRow>]) -> Option<&Arc<MessageRow>> {
 
 #[test]
 fn enter_sends_a_recording_without_text() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     clear(&mut rt);
     record(&mut rt);
     assert!(!disabled(&rt, SEND), "nothing typed");
@@ -97,7 +97,7 @@ fn enter_sends_a_recording_without_text() {
     assert_eq!(sent(&rt).len(), 1, "once");
 
     // Text goes along and leaves the box. A command goes as text.
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     clear(&mut rt);
     record(&mut rt);
     write(&mut rt, INPUT, "/away");
@@ -107,7 +107,7 @@ fn enter_sends_a_recording_without_text() {
     assert_eq!(count(&rt, |c| matches!(c, Command::RunSlash { .. })), 0);
     assert_eq!(rt.state.composer_text(), "");
     // The button, from anywhere, ends in the box too.
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     record(&mut rt);
     tab_to(&mut rt, SEND);
     press(&mut rt, Key::Text(" ".into()), Mods::NONE);
@@ -118,8 +118,8 @@ fn enter_sends_a_recording_without_text() {
 
 #[test]
 fn success_reports_sent_then_the_files_are_deleted() {
+    let (_tmp, dir) = scratch();
     let (mut rt, players) = clip_rig::rig();
-    let dir = temp_dir();
     set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     ready(&mut rt);
     record(&mut rt);
@@ -143,7 +143,7 @@ fn success_reports_sent_then_the_files_are_deleted() {
 
 #[test]
 fn a_failed_send_shows_retry_and_keeps_the_file() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     clear(&mut rt);
     record(&mut rt);
     write(&mut rt, INPUT, "notes");
@@ -173,7 +173,7 @@ fn a_failed_send_shows_retry_and_keeps_the_file() {
     assert_eq!(rt.state.composer_text(), "");
 
     // The bin after a failure tells core too.
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt);
     spoil(&dir);
     click(&mut rt, SEND);
@@ -190,7 +190,7 @@ fn a_failed_send_shows_retry_and_keeps_the_file() {
 
 #[test]
 fn a_reply_goes_with_also_send_to_channel() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     click(&mut rt, "thread-composer-mic");
     run(&mut rt, 1.0, 0.05);
@@ -224,7 +224,7 @@ fn a_reply_goes_with_also_send_to_channel() {
 #[test]
 fn the_outcome_lands_on_its_recording_after_a_switch() {
     // Another channel of the workspace.
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     let home = rt.state.view_state().selected.clone().unwrap();
     let other = if home == "CDEMOGEN" {
         "CDEMOANN"
@@ -258,7 +258,6 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
     assert!(rt.state.composer_text().ends_with("notes"));
 
     // Another workspace: the files go all the same.
-    let dir = temp_dir();
     let mut rt = rig_on(two_workspaces(), Box::new(FakeDevices::default()), &dir);
     record(&mut rt);
     click(&mut rt, SEND);
@@ -273,7 +272,7 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
 
 #[test]
 fn quit_during_send_restores_the_preview() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt);
     click(&mut rt, SEND);
     assert!(has_text(&rt, SENDING));
@@ -290,7 +289,7 @@ fn quit_during_send_restores_the_preview() {
 /// Core knows it was sent, the app has not looked yet: it does not come back.
 #[test]
 fn quit_takes_a_send_that_is_done() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt);
     click(&mut rt, SEND);
     support::wait_state(&mut rt.state, "the outcome", |s| {
@@ -303,7 +302,8 @@ fn quit_takes_a_send_that_is_done() {
 
 #[test]
 fn a_replaced_core_returns_sending_to_preview() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
+    let (_tmp, at) = scratch();
     let mut rt = rig_on(two_workspaces(), Box::new(FakeDevices::default()), &dir);
     press(&mut rt, Key::Command('2'), Mods::CMD);
     ready(&mut rt);
@@ -322,7 +322,7 @@ fn a_replaced_core_returns_sending_to_preview() {
     click(&mut rt, SEND);
     assert!(has_text(&rt, SENDING));
     let tz = chrono_tz::Tz::UTC;
-    rt.state.add_session("TDEMO2", temp_dir(), NoSessions, tz);
+    rt.state.add_session("TDEMO2", at, NoSessions, tz);
     wait(&mut rt, "the workspace gone", |s| {
         s.workspace_teams().0 == ["TDEMO"]
     });
@@ -335,7 +335,7 @@ fn a_replaced_core_returns_sending_to_preview() {
 
 #[test]
 fn a_recording_goes_from_the_button_to_a_sent_message() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     clear(&mut rt);
     // With an attached image.
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();

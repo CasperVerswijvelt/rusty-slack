@@ -1,5 +1,5 @@
 use super::*;
-use crate::settings::tests::dir;
+use crate::settings::tests::scratch;
 use crate::theme::palette;
 use std::path::Path;
 
@@ -60,7 +60,7 @@ fn old_file(theme: &str, sidebar: &str) -> String {
 
 #[test]
 fn old_settings_file_keeps_its_theme() {
-    let d = dir("old-theme");
+    let (_tmp, d) = scratch();
     let blue = CustomTheme::from_sidebar_color(BLUE);
     let color = "[\n    18,\n    100,\n    163\n  ]";
     for (theme, sidebar, id, custom) in [
@@ -90,7 +90,7 @@ fn old_settings_file_keeps_its_theme() {
 
 #[test]
 fn new_file_still_has_custom_sidebar() {
-    let d = dir("custom-sidebar");
+    let (_tmp, d) = scratch();
     let mut s = Settings::default();
     s.set_theme_for("T1", chosen(four(9)));
     assert_eq!(reload(&d, &s), s);
@@ -103,7 +103,7 @@ fn new_file_still_has_custom_sidebar() {
 
 #[test]
 fn workspace_themes_are_saved_by_team_id() {
-    let d = dir("team-file");
+    let (_tmp, d) = scratch();
     let mut s = Settings {
         theme_per_workspace: true,
         ..Settings::default()
@@ -140,7 +140,7 @@ fn workspace_themes_are_saved_by_team_id() {
 
 #[test]
 fn broken_workspace_theme_is_dropped_alone() {
-    let d = dir("broken-team");
+    let (_tmp, d) = scratch();
     let s = load(
         &d,
         r#"{"theme":"jade","custom_sidebar":[18,100,163],"theme_per_workspace":true,
@@ -177,7 +177,7 @@ fn broken_workspace_theme_is_dropped_alone() {
 
 #[test]
 fn broken_custom_theme_falls_back_to_sidebar_color() {
-    let d = dir("broken-custom");
+    let (_tmp, d) = scratch();
     for bad in [
         "7",
         "null",
@@ -212,7 +212,7 @@ fn workspace_theme_is_separate() {
 
 #[test]
 fn switching_mode_loses_no_theme() {
-    let d = dir("mode");
+    let (_tmp, d) = scratch();
     let mut s = Settings::default();
     s.set_theme_for("A", chosen(four(1)));
     s.set_theme_per_workspace(true, "A");

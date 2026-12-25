@@ -27,9 +27,8 @@ fn shown(rt: &Runtime<State>) -> bool {
 
 #[test]
 fn the_switch_saves_and_relabels_every_workspace_live() {
-    let dir = std::env::temp_dir().join(format!("rs-clock-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = demo_runtime_keys();
     rt.state.set_settings_dir(dir.clone());
     rt.state.add_second_demo();
@@ -55,7 +54,6 @@ fn the_switch_saves_and_relabels_every_workspace_live() {
     wait(&mut rt, "24-hour rows again", |s| {
         teams.iter().all(|t| timed(s, t, false))
     });
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Whether workspace `team` shows someone by `name` on a message.
@@ -67,9 +65,8 @@ fn written(state: &State, team: &str, name: &str) -> bool {
 
 #[test]
 fn the_name_radio_saves_and_renames_live() {
-    let dir = std::env::temp_dir().join(format!("rs-names-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = demo_runtime_keys();
     rt.state.set_settings_dir(dir.clone());
     wait(&mut rt, "display names", |s| written(s, "TDEMO", "ada"));
@@ -89,5 +86,4 @@ fn the_name_radio_saves_and_renames_live() {
     wait(&mut rt, "display names again", |s| {
         written(s, "TDEMO", "ada")
     });
-    std::fs::remove_dir_all(&dir).unwrap();
 }

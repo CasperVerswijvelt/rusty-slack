@@ -190,9 +190,8 @@ async fn option_arrows_skip_rows_out_of_sight() {
 
 #[tokio::test(start_paused = true)]
 async fn choices_survive_a_restart_per_workspace() {
-    let path =
-        std::env::temp_dir().join(format!("slack-core-filters-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = || Store::open(&path).unwrap();
     {
         let (f, gw) = fake();
@@ -213,7 +212,6 @@ async fn choices_survive_a_restart_per_workspace() {
     let v = other.core.view();
     assert_eq!((v.show, v.hide_muted), (Show::All, false));
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 fn with_stars(store: &Store) {
@@ -286,9 +284,8 @@ async fn refresh(r: &Run) {
 /// Boot's value is cached, so a start does not flash every conversation before the sync.
 #[tokio::test(start_paused = true)]
 async fn slacks_value_holds_on_a_cached_start() {
-    let path =
-        std::env::temp_dir().join(format!("slack-core-behavior-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = || Store::open(&path).unwrap();
     {
         let (f, gw) = fake();
@@ -301,7 +298,6 @@ async fn slacks_value_holds_on_a_cached_start() {
     let core = Core::start_in_runtime(store(), f, chrono_tz::UTC, MediaOptions::default(), || {});
     assert_eq!(core.view().show, Show::Mentions);
     drop(core);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test(start_paused = true)]

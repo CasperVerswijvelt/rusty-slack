@@ -48,7 +48,7 @@ async fn upload_posts_to_the_self_dm_with_a_prefixed_comment() {
         .respond_with(ok(json!({"ok": true, "files": [{"id": "F0FILE1234"}]})))
         .mount(&s)
         .await;
-    let mut r = runner(&s);
+    let (_tmp, mut r) = runner(&s);
     r.step(&step(
         Mode::SelfDm,
         "files.upload",
@@ -84,7 +84,7 @@ async fn gateway_holds_the_lock_through_the_handshake() {
         let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
         while let Some(Ok(_)) = ws.next().await {}
     });
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     let a = Pacer::new(&dir).with_gap(Duration::ZERO);
     let b = Pacer::new(&dir).with_gap(Duration::ZERO);
     let rec = Recording {

@@ -34,7 +34,7 @@ pub fn start_demo() -> (Core, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let core = Core::start(
-        std::env::temp_dir(),
+        std::path::PathBuf::new(),
         Source::Demo {
             live: false,
             workspace: DemoWorkspace::Main,
@@ -192,17 +192,33 @@ impl slack_auth::SessionStore for ScriptedSessions {
     }
 }
 
-pub fn temp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("slack-core-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A temp folder of this test's own, removed when the guard drops: keep it bound.
+pub fn scratch() -> (CoreDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    (CoreDir(tmp), dir)
+}
+
+/// A temp dir for a core with threads of its own: one still writing its cache as the test ends
+/// makes a single removal fail, so this removes until the folder is gone.
+pub struct CoreDir(tempfile::TempDir);
+
+impl Drop for CoreDir {
+    fn drop(&mut self) {
+        let path = self.0.path();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::fs::remove_dir_all(path).is_err() && path.exists() && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+    }
 }
 
 /// A file cache in its own temp dir, so a test can read it back over a second connection.
-pub fn file_store(name: &str) -> (Store, std::path::PathBuf) {
-    let path = temp_dir(name).join("cache.sqlite");
-    (Store::open(&path).unwrap(), path)
+pub fn file_store() -> (CoreDir, Store, std::path::PathBuf) {
+    let (tmp, dir) = scratch();
+    let path = dir.join("cache.sqlite");
+    let store = Store::open(&path).unwrap();
+    (tmp, store, path)
 }
 
 /// One highlight range.

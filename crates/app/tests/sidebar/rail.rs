@@ -88,8 +88,8 @@ fn clicking_a_tile_switches_and_the_active_tile_opens_the_menu() {
 #[test]
 fn cmd_number_switches_workspace() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
-    let dir = std::env::temp_dir().join(format!("rusty-slack-rail-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = runtime();
     rt.state.set_settings_dir(dir.clone());
     press(&mut rt, Key::Command('2'), Mods::CMD);
@@ -102,7 +102,6 @@ fn cmd_number_switches_workspace() {
     // A number past the last workspace does nothing.
     press(&mut rt, Key::Command('3'), Mods::CMD);
     assert_eq!(active(&rt), 0);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -499,8 +498,8 @@ fn top(rt: &Runtime<State>, k: &str) -> f32 {
 #[test]
 fn a_hidden_tab_is_listed_under_more_and_skipped_by_the_keys() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
-    let dir = std::env::temp_dir().join(format!("rusty-slack-nav-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = runtime();
     rt.on_key = Some(ui::on_key);
     rt.state.set_settings_dir(dir.clone());
@@ -548,7 +547,6 @@ fn a_hidden_tab_is_listed_under_more_and_skipped_by_the_keys() {
     frames(&mut rt, 30);
     let side = rt.state.view_state().side.as_ref().map(|d| d.kind);
     assert_eq!(side, Some(ViewKind::Dms));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -608,8 +606,8 @@ fn menu_move(rt: &mut Runtime<State>, team: &str, way: &str) {
 #[test]
 fn a_moved_workspace_keeps_its_place_through_a_sign_out() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
-    let dir = std::env::temp_dir().join(format!("rusty-slack-order-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = runtime();
     rt.state.set_settings_dir(dir.clone());
     rt.click("workspace-tile-TDEMO");
@@ -648,5 +646,4 @@ fn a_moved_workspace_keeps_its_place_through_a_sign_out() {
     press(&mut rt, Key::Command('1'), Mods::CMD);
     menu_move(&mut rt, "TDEMO2", "down");
     assert_eq!(teams(&rt), ["TDEMO", "TDEMO2"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }

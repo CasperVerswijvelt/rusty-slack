@@ -85,11 +85,12 @@ pub fn pdf() -> Fake {
     fake(file(Some(20)), "application/pdf", b"%PDF-1.7 invented")
 }
 
-pub async fn start(f: Fake, name: &str, draw: PdfDraw) -> Run {
+pub async fn start(f: Fake, draw: PdfDraw) -> (tempfile::TempDir, Run) {
+    let (tmp, at) = scratch();
     let run = Run::start(
         f,
         MediaOptions {
-            cache_dir: Some(temp_dir(name)),
+            cache_dir: Some(at),
             pdf: draw,
             ..MediaOptions::default()
         },
@@ -97,7 +98,7 @@ pub async fn start(f: Fake, name: &str, draw: PdfDraw) -> Run {
     .await;
     run.core.send(Command::OpenChannel("C1".into()));
     run.until(|_, v| v.messages.len() == 1).await;
-    run
+    (tmp, run)
 }
 
 impl Run {
@@ -148,7 +149,7 @@ impl Run {
 #[tokio::test]
 async fn pages_change_and_stop_at_the_ends() {
     let seen = Arc::new(Seen::default());
-    let run = start(pdf(), "pdf-pages", drawer(&seen, 3)).await;
+    let (_tmp, run) = start(pdf(), drawer(&seen, 3)).await;
     assert!(run.core.view().can_view_pdf);
     assert!(run.core.view().messages[0].files[0].pdf);
     run.open_pdf();
@@ -171,7 +172,7 @@ async fn pages_change_and_stop_at_the_ends() {
 #[tokio::test]
 async fn a_page_left_before_it_was_drawn_is_dropped() {
     let seen = Arc::new(Seen::default());
-    let run = start(pdf(), "pdf-late", drawer(&seen, 5)).await;
+    let (_tmp, run) = start(pdf(), drawer(&seen, 5)).await;
     run.open_pdf();
     run.drawn(0).await;
     let (release, held) = mpsc::channel();
@@ -199,7 +200,7 @@ async fn a_page_left_before_it_was_drawn_is_dropped() {
 #[tokio::test]
 async fn only_the_shown_page_is_held_and_closing_frees_it() {
     let seen = Arc::new(Seen::default());
-    let run = start(pdf(), "pdf-free", drawer(&seen, 4)).await;
+    let (_tmp, run) = start(pdf(), drawer(&seen, 4)).await;
     run.open_pdf();
     let mut pictures = Vec::new();
     for page in 0..4 {
@@ -231,7 +232,7 @@ async fn a_pdf_is_fetched_once() {
     let seen = Arc::new(Seen::default());
     let f = pdf();
     let calls = f.calls.clone();
-    let run = start(f, "pdf-once", drawer(&seen, 2)).await;
+    let (_tmp, run) = start(f, drawer(&seen, 2)).await;
     for _ in 0..2 {
         run.open_pdf();
         run.drawn(0).await;
@@ -251,8 +252,7 @@ async fn what_is_no_pdf_never_reaches_the_drawer() {
     for (name, content_type, bytes) in cases {
         let seen = Arc::new(Seen::default());
         let f = fake(file(Some(20)), content_type, bytes);
-        let dir = format!("pdf-{name}");
-        let run = start(f, &dir, drawer(&seen, 1)).await;
+        let (_tmp, run) = start(f, drawer(&seen, 1)).await;
         run.open_pdf();
         let view = run.failed().await;
         assert_eq!(view.error.as_deref(), Some("Can't show this PDF"), "{name}");
@@ -267,7 +267,7 @@ async fn a_file_that_did_not_arrive_can_be_asked_for_again() {
     let seen = Arc::new(Seen::default());
     let f = pdf();
     f.fail_once.lock().unwrap().push(URL.into());
-    let run = start(f, "pdf-again", drawer(&seen, 2)).await;
+    let (_tmp, run) = start(f, drawer(&seen, 2)).await;
     run.open_pdf();
     let view = run.failed().await;
     assert_eq!(view.error.as_deref(), Some("Couldn't load the file"));
@@ -283,7 +283,7 @@ async fn a_file_over_50_mb_is_only_downloaded() {
     let seen = Arc::new(Seen::default());
     let f = fake(file(Some(MAX + 1)), "application/pdf", b"%PDF");
     let calls = f.calls.clone();
-    let run = start(f, "pdf-declared", drawer(&seen, 1)).await;
+    let (_tmp, run) = start(f, drawer(&seen, 1)).await;
     assert!(!run.core.view().messages[0].files[0].pdf);
     run.open_pdf();
     run.handled().await;
@@ -294,7 +294,7 @@ async fn a_file_over_50_mb_is_only_downloaded() {
     let mut bytes = b"%PDF".to_vec();
     bytes.resize(MAX as usize + 1, b' ');
     let f = fake(file(None), "application/pdf", &bytes);
-    let run = start(f, "pdf-limit", drawer(&seen, 1)).await;
+    let (_tmp, run) = start(f, drawer(&seen, 1)).await;
     run.open_pdf();
     run.failed().await;
     assert_eq!(seen.opened.load(Ordering::SeqCst), 0);
@@ -303,7 +303,7 @@ async fn a_file_over_50_mb_is_only_downloaded() {
 #[tokio::test]
 async fn a_protected_file_says_so() {
     let draw = PdfDraw::new(|_| Err(PdfError::Protected));
-    let run = start(pdf(), "pdf-protected", draw).await;
+    let (_tmp, run) = start(pdf(), draw).await;
     run.open_pdf();
     let view = run.failed().await;
     assert_eq!(view.error.as_deref(), Some("Can't show this PDF"));
@@ -317,7 +317,7 @@ async fn external_files_and_systems_without_pdf_open_nothing() {
     outside.is_external = true;
     let f = fake(outside, "application/pdf", b"%PDF");
     let calls = f.calls.clone();
-    let run = start(f, "pdf-external", drawer(&seen, 1)).await;
+    let (_tmp, run) = start(f, drawer(&seen, 1)).await;
     assert!(!run.core.view().messages[0].files[0].pdf);
     run.open_pdf();
     run.handled().await;
@@ -325,7 +325,7 @@ async fn external_files_and_systems_without_pdf_open_nothing() {
 
     let f = pdf();
     let calls = f.calls.clone();
-    let run = start(f, "pdf-none", PdfDraw::none()).await;
+    let (_tmp, run) = start(f, PdfDraw::none()).await;
     assert!(!run.core.view().can_view_pdf);
     run.open_pdf();
     run.handled().await;

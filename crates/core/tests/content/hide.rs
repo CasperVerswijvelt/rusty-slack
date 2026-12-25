@@ -270,11 +270,14 @@ impl Run {
 
 /// A core on a fake serving one message of yours in C1 with `attachments`, opened.
 async fn start(attachments: Vec<Attachment>) -> Run {
-    start_at(attachments, None).await.0
+    start_at(attachments, false).await.1
 }
 
-/// As [`start`], on a cache file `tag` names (to read back what was stored).
-async fn start_at(attachments: Vec<Attachment>, tag: Option<&str>) -> (Run, std::path::PathBuf) {
+/// As [`start`], on a cache file when `on_disk` (to read back what was stored).
+async fn start_at(
+    attachments: Vec<Attachment>,
+    on_disk: bool,
+) -> (tempfile::TempDir, Run, std::path::PathBuf) {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(Shared::default());
     *s.attachments.lock().unwrap() = attachments;
@@ -282,17 +285,11 @@ async fn start_at(attachments: Vec<Attachment>, tag: Option<&str>) -> (Run, std:
         s: s.clone(),
         realtime: Mutex::new(Some(Realtime::from_channel(rx))),
     };
-    let path = std::env::temp_dir().join(format!(
-        "rusty-slack-content-{}-{}.sqlite",
-        tag.unwrap_or("none"),
-        std::process::id()
-    ));
-    let store = match tag {
-        Some(_) => {
-            let _ = std::fs::remove_file(&path);
-            Store::open(&path).unwrap()
-        }
-        None => Store::open_in_memory().unwrap(),
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let store = match on_disk {
+        true => Store::open(&path).unwrap(),
+        false => Store::open_in_memory().unwrap(),
     };
     store
         .put_workspace(&WorkspaceRecord {
@@ -319,7 +316,7 @@ async fn start_at(attachments: Vec<Attachment>, tag: Option<&str>) -> (Run, std:
     run.core.send(Command::OpenChannel("C1".into()));
     run.until(|v| v.selected.as_deref() == Some("C1") && v.messages.len() == 1)
         .await;
-    (run, path)
+    (tmp, run, path)
 }
 
 #[tokio::test(start_paused = true)]
@@ -417,7 +414,7 @@ async fn unfurl_in_message_changed_does_not_mark_edited() {
 
 #[tokio::test(start_paused = true)]
 async fn message_replied_keeps_unfurls() {
-    let (r, path) = start_at(vec![api_unfurl(1, A_URL)], Some("replied")).await;
+    let (_tmp, r, path) = start_at(vec![api_unfurl(1, A_URL)], true).await;
     let mut replied = api_msg("see links", None);
     replied.thread_ts = Some(TS.into());
     replied.reply_count = 2;
@@ -431,5 +428,4 @@ async fn message_replied_keeps_unfurls() {
         .unwrap();
     assert_eq!(stored[0].attachments.len(), 1);
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }

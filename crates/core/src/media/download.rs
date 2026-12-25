@@ -451,9 +451,7 @@ mod tests {
 
     #[test]
     fn download_names_avoid_clash() {
-        let dir = std::env::temp_dir().join(format!("slack-core-clash-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let (_tmp, dir) = scratch();
         let names: Vec<String> = ["a.pdf", "a.pdf", "a.pdf", "README", "README", "x.tar.gz"]
             .iter()
             .map(|n| {
@@ -475,14 +473,13 @@ mod tests {
         assert_eq!(fs::read(dir.join("a (2).pdf")).unwrap(), b"data");
         // No temporary file left.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 6);
-        let _ = fs::remove_dir_all(&dir);
     }
 
-    fn temp(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("slack-core-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A temp folder of this test's own, removed when the guard drops: keep it bound.
+    fn scratch() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        (tmp, dir)
     }
 
     fn no_link(_: &Path, _: &Path) -> io::Result<()> {
@@ -530,7 +527,7 @@ mod tests {
 
     #[test]
     fn claim_falls_back_without_hard_links() {
-        let dir = temp("nolink");
+        let (_tmp, dir) = scratch();
         let part = dir.join(".a.part");
         fs::write(&part, b"data").unwrap();
         let path = claim(&part, &dir, "a.pdf", &no_link).unwrap();
@@ -540,12 +537,11 @@ mod tests {
         assert!(finish_with(&part, &dir, "b.pdf", &no_link).is_ok());
         assert!(!part.exists(), "part removed");
         assert_eq!(fs::read(dir.join("b.pdf")).unwrap(), b"data");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn download_numbering_kept_in_fallback() {
-        let dir = temp("nolink-num");
+        let (_tmp, dir) = scratch();
         fs::write(dir.join("a.pdf"), b"old").unwrap();
         let part = dir.join(".a.part");
         fs::write(&part, b"new").unwrap();
@@ -553,22 +549,18 @@ mod tests {
         assert_eq!(path, dir.join("a (1).pdf"));
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(fs::read(dir.join("a.pdf")).unwrap(), b"old");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn download_is_quarantined() {
-        let dir = std::env::temp_dir().join(format!("slack-core-qtn-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let (_tmp, dir) = scratch();
         let path = save(&dir, "a.zip", b"data").unwrap();
         let value = quarantine_value(&path).expect("quarantine flag set");
         let fields: Vec<&str> = value.split(';').collect();
         assert_eq!(fields[0], "0081");
         assert!(u64::from_str_radix(fields[1], 16).is_ok());
         assert_eq!(fields[2], "Rusty Slack");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(target_os = "macos")]
