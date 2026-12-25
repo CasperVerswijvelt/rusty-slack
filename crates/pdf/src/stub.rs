@@ -1,11 +1,11 @@
-use crate::{PdfError, Rgba};
+use crate::{Closed, PdfError, Rgba};
 use std::path::Path;
 
 /// Never opened on this system.
-pub enum Pdf {}
+pub enum Drawer {}
 
-impl Pdf {
-    pub fn open(_path: &Path) -> Result<Self, PdfError> {
+impl Drawer {
+    pub fn open(_program: &Path, _file: &Path, _closed: Closed) -> Result<Self, PdfError> {
         Err(PdfError::Unsupported)
     }
 

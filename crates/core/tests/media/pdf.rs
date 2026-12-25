@@ -81,11 +81,11 @@ fn fake(file: File, content_type: &str, bytes: &[u8]) -> Fake {
     }
 }
 
-fn pdf() -> Fake {
+pub fn pdf() -> Fake {
     fake(file(Some(20)), "application/pdf", b"%PDF-1.7 invented")
 }
 
-async fn start(f: Fake, name: &str, draw: PdfDraw) -> Run {
+pub async fn start(f: Fake, name: &str, draw: PdfDraw) -> Run {
     let run = Run::start(
         f,
         MediaOptions {
@@ -101,11 +101,11 @@ async fn start(f: Fake, name: &str, draw: PdfDraw) -> Run {
 }
 
 impl Run {
-    fn pdf(&self, cmd: PdfCommand) {
+    pub fn pdf(&self, cmd: PdfCommand) {
         self.core.send(Command::Pdf(cmd));
     }
 
-    fn open_pdf(&self) {
+    pub fn open_pdf(&self) {
         self.pdf(PdfCommand::Open {
             file_id: "F1".into(),
             message: Some(("C1".into(), TS.into())),

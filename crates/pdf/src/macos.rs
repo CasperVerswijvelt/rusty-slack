@@ -6,15 +6,14 @@
 //! classes that they "can be used from any thread as long as it is only one thread at a time" and
 //! that main thread only classes "are called out as such". Traced on macOS 26: opening and drawing
 //! stay on the calling thread and make no view or cell. The first document sets up a part of
-//! AppKit (`NSScreen`), which a running app has done long before.
+//! AppKit (`NSScreen`).
 //!
 //! Drawing carries out no action: PDFKit has no JavaScript, and links, submit actions and content
 //! kept elsewhere are not fetched. The tests cover both.
 
 use crate::{MAX_LONGEST_PX, PdfError, Rgba};
+use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::NSObject;
-use objc2::{AnyThread, msg_send};
 use objc2_core_foundation::CGRect;
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGPDFBox, CGPDFPage,
@@ -29,11 +28,6 @@ use std::path::Path;
 /// web pages saved as one long page go past it.
 const MIN_SIDE: f64 = 1.0;
 const MAX_POINTS: f64 = 1_000_000.0;
-
-/// All fonts of a page's annotations together, in points. PDFKit shrinks a value that does not fit
-/// its field point by point and keeps about 40 KB for each step until the page is drawn, so a tiny
-/// file could take all memory. This allows 1600 fields of 12 points.
-const MAX_FONT_POINTS: f64 = 20_000.0;
 
 const BYTES_PER_PIXEL: usize = 4;
 
@@ -90,9 +84,6 @@ impl Pdf {
             // SAFETY: as above.
             let content = unsafe { page.pageRef() }.ok_or(PdfError::Broken)?;
             let layout = Layout::of(&content, longest_px).ok_or(PdfError::Broken)?;
-            if !fonts_are_sane(&page) {
-                return Err(PdfError::Broken);
-            }
             draw(&page, &layout).ok_or(PdfError::Broken)
         })
     }
@@ -177,21 +168,6 @@ impl Area {
             && self.top - self.bottom >= MIN_SIDE;
         sane.then_some(self)
     }
-}
-
-/// Written so that a NaN fails.
-fn fonts_are_sane(page: &PDFPage) -> bool {
-    // SAFETY: only this thread uses the page.
-    let annotations = unsafe { page.annotations() };
-    let sizes = annotations.iter().map(|annotation| {
-        // SAFETY: `font` gives an NSFont or nil, and a font's `pointSize` is a CGFloat. Sent by
-        // name to do without the AppKit crate.
-        let font: Option<Retained<NSObject>> = unsafe { msg_send![&annotation, font] };
-        font.map_or(0.0, |font| -> f64 {
-            unsafe { msg_send![&font, pointSize] }
-        })
-    });
-    sizes.sum::<f64>() <= MAX_FONT_POINTS
 }
 
 fn draw(page: &PDFPage, layout: &Layout) -> Option<Rgba> {

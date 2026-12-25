@@ -194,6 +194,7 @@ fn a_row_of_the_files_view_downloads_where_pdfs_are_not_drawn() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_demo_pdf_draws_and_turns() {
+    slack_core::set_child_program(env!("CARGO_BIN_EXE_rusty-slack").into());
     let mut rt = files();
     let listed = (rt.state.view_state().view.as_ref())
         .and_then(|d| d.files())
@@ -224,4 +225,30 @@ fn the_demo_pdf_draws_and_turns() {
     key(&mut rt, Key::Escape);
     wait(&mut rt, "closed", |s| s.view_state().pdf_view.is_none());
     assert_eq!(focused_key(&rt), Some(row));
+}
+
+/// The app as a drawing child: it answers for the file and ends with its input, with nothing of
+/// the app started. Had it gone on, `--snap` without the demo would have ended it with an error.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_drawing_child_starts_no_part_of_the_app() {
+    use std::process::{Command, Stdio};
+    let home = std::env::temp_dir().join(format!("rusty-slack-child-{}", std::process::id()));
+    std::fs::create_dir(&home).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_rusty-slack"))
+        .args(["--rusty-slack-pdf-child", "/no.pdf", "--snap", "x.png"])
+        .env("HOME", &home)
+        .env_remove("RUSTY_SLACK_DEMO")
+        .current_dir(&home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    // One answer, that the file is broken, or none when its input ended first.
+    assert!(
+        matches!(out.stdout.len(), 0 | 12) && out.stderr.is_empty(),
+        "{out:?}"
+    );
+    assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+    std::fs::remove_dir(&home).unwrap();
 }

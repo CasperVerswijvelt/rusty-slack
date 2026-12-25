@@ -2,7 +2,7 @@
 
 use crate::files::{annotated, appearance};
 use crate::{RED, WHITE, at, open};
-use slack_pdf::{PdfError, Rgba};
+use slack_pdf::Rgba;
 use std::io::ErrorKind;
 use std::net::TcpListener;
 
@@ -52,16 +52,6 @@ fn a_stamp_is_drawn_in_its_place() {
     assert_eq!(at(&image, 1, 198), RED);
     assert_eq!(at(&image, 98, 102), RED);
     assert_eq!(at(&image, 102, 98), WHITE);
-}
-
-/// PDFKit tries every size from the asked one down, at about 40 KB each: gigabytes for this file.
-#[test]
-fn a_field_with_absurd_letters_is_broken() {
-    let field = FIELD.replace(" 12 Tf", " 100000000 Tf");
-    let result = open(&annotated("", &field, b"null"))
-        .unwrap()
-        .render(0, 200);
-    assert_eq!(result.unwrap_err(), PdfError::Broken);
 }
 
 /// Every place a script can start from by itself changes the value, and then never ends.

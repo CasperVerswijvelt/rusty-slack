@@ -238,7 +238,7 @@ pub use settings::{
 };
 pub use slack_api::SearchSort;
 pub use slack_api::{FieldKind, Gif, Presence, ProfileChange};
-pub use slack_pdf::{PdfError, Rgba};
+pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
 };

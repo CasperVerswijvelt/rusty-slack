@@ -7,4 +7,6 @@ mod downloads;
 mod loader;
 mod open;
 mod pdf;
+#[cfg(target_os = "macos")]
+mod pdf_child;
 mod texts;

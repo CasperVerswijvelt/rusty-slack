@@ -71,3 +71,8 @@ macOS only. The page is a picture (longest side 2400 px): zoom and pan as for im
 drawn pixels, no rotate. Bottom centre: Previous, "2 of 14", Next, in a box like the controls
 beside it (150 x 31.5, level with them). Left and Right, Page Up and Page Down turn the page; the
 old page stays until the new one is drawn. Failure: "Can't show this PDF" with Download.
+
+Each open PDF is drawn by a child process: the app started again with a hidden argument
+(`crates/pdf`), ended when the view closes. An answer that takes over 15 s, a child over 1 GB or a
+crash is a failure as above, for that PDF only. The child has no network, writes no files and reads
+none of the user's others.

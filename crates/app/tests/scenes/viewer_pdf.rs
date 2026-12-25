@@ -16,6 +16,7 @@ fn drawn(s: &State, page: u32) -> bool {
 }
 
 pub fn page(rt: &mut Runtime<State>) {
+    slack_core::set_child_program(env!("CARGO_BIN_EXE_rusty-slack").into());
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     rt.on_key = Some(ui::on_key);
     cards(rt);

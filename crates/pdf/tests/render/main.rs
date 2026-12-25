@@ -200,26 +200,3 @@ fn draws_on_another_thread() {
         .unwrap();
     assert_eq!(at(&image.unwrap(), 5, 5), RED);
 }
-
-/// `cargo test -p slack-pdf -- --ignored --nocapture`
-#[test]
-#[ignore = "measures memory: run alone"]
-fn memory_stays_flat_over_200_renders() {
-    let file = files::picture_book(50);
-    let pdf = Pdf::open(file.path()).unwrap();
-    let mb = |bytes: u64| bytes as f64 / 1e6;
-    let mut marks = Vec::new();
-    println!("opened: {:.1} MB", mb(files::memory()));
-    for n in 0..200 {
-        drop(pdf.render(n % pdf.page_count(), 2400).unwrap());
-        if n % 10 == 9 {
-            marks.push(files::memory());
-            println!("{:3} renders: {:.1} MB", n + 1, mb(marks[marks.len() - 1]));
-        }
-    }
-    drop(pdf);
-    println!("closed: {:.1} MB", mb(files::memory()));
-    // Neither the first time through the pages nor a later one may add up.
-    let highest = marks.iter().max().unwrap();
-    assert!(*highest < marks[0] + 30_000_000, "{marks:?}");
-}

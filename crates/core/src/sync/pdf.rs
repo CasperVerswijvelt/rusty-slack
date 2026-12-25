@@ -1,5 +1,5 @@
 //! A PDF for the large view (D13): fetched to the pinned slot of the disk cache, then drawn a
-//! page at a time on a thread of its own, which ends when the view closes.
+//! page at a time by a child process, which a thread waits on. Both end when the view closes.
 
 use super::serve::Ctx;
 use super::text_files::lookup;
@@ -202,16 +202,15 @@ async fn draw_pages<S: SlackSource + 'static>(
     path: PathBuf,
     pages: mpsc::Receiver<u32>,
 ) {
-    let Ok(slot) = draw.threads.clone().acquire_owned().await else {
-        return;
-    };
     // One answer at a time: no pictures queue up.
     let (out, mut drawn) = tokio::sync::mpsc::channel(1);
     let spawned = std::thread::Builder::new()
         .name("pdf".into())
         .spawn(move || {
-            let _slot = slot;
-            let Ok(doc) = (draw.open)(&path) else {
+            // The view closed: nobody waits for `drawn` any more.
+            let answers = out.clone();
+            let closed = Box::new(move || answers.is_closed());
+            let Ok(doc) = (draw.open)(&path, closed) else {
                 return;
             };
             let count = doc.page_count();

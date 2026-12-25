@@ -1,40 +1,36 @@
 //! A PDF in the large view (D13): which page shows, its drawn picture, and what draws it.
-//! Loading and the drawing thread are in `sync/pdf.rs`. `slack_pdf` does the drawing; tests put
-//! their own [`PdfDraw`] in [`crate::MediaOptions`].
+//! Loading and the drawing thread are in `sync/pdf.rs`. `slack_pdf` draws in a child process; tests
+//! put their own [`PdfDraw`] in [`crate::MediaOptions`].
 
-use slack_pdf::{PdfError, Rgba};
+use slack_pdf::{Closed, Drawer, PdfError, Rgba};
 use slack_store::FileRecord;
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
-use tokio::sync::Semaphore;
+use std::sync::Arc;
 
 /// The largest PDF fetched; a larger one is only downloaded.
 pub(crate) const PDF_MAX: u64 = 50 * 1024 * 1024;
 /// The longest side of a drawn page, in px.
 pub(crate) const PAGE_PX: u32 = 2400;
-/// Drawing threads at once: the open PDF's, and one still on a page of a closed one. A hostile
-/// page cannot be stopped, so a further PDF waits for a thread.
-const THREADS: usize = 2;
 
 /// The pages of an open document.
 pub trait PdfPages: Send {
     fn page_count(&self) -> usize;
-    /// Page `page` from 0, its longest side `longest_px`. May take very long.
+    /// Page `page` from 0, its longest side `longest_px`. May take seconds.
     fn render(&self, page: usize, longest_px: u32) -> Result<Rgba, PdfError>;
 }
 
-impl PdfPages for slack_pdf::Pdf {
+impl PdfPages for Drawer {
     fn page_count(&self) -> usize {
-        slack_pdf::Pdf::page_count(self)
+        Drawer::page_count(self)
     }
 
     fn render(&self, page: usize, longest_px: u32) -> Result<Rgba, PdfError> {
-        slack_pdf::Pdf::render(self, page, longest_px)
+        Drawer::render(self, page, longest_px)
     }
 }
 
-type OpenFn = dyn Fn(&Path) -> Result<Box<dyn PdfPages>, PdfError> + Send + Sync;
+type OpenFn = dyn Fn(&Path, Closed) -> Result<Box<dyn PdfPages>, PdfError> + Send + Sync;
 
 /// What opens a PDF file for drawing; the system's by default.
 #[derive(Clone)]
@@ -42,7 +38,6 @@ pub struct PdfDraw {
     pub(crate) open: Arc<OpenFn>,
     /// Whether the large view is offered for PDFs.
     pub(crate) available: bool,
-    pub(crate) threads: Arc<Semaphore>,
 }
 
 impl PdfDraw {
@@ -50,9 +45,8 @@ impl PdfDraw {
         open: impl Fn(&Path) -> Result<Box<dyn PdfPages>, PdfError> + Send + Sync + 'static,
     ) -> Self {
         PdfDraw {
-            open: Arc::new(open),
+            open: Arc::new(move |path, _| open(path)),
             available: true,
-            threads: Arc::new(Semaphore::new(THREADS)),
         }
     }
 
@@ -67,13 +61,12 @@ impl PdfDraw {
 
 impl Default for PdfDraw {
     fn default() -> Self {
-        // One bound for the whole process, however many workspaces.
-        static THREAD_SLOTS: LazyLock<Arc<Semaphore>> =
-            LazyLock::new(|| Arc::new(Semaphore::new(THREADS)));
         PdfDraw {
+            open: Arc::new(|path, closed| {
+                let program = slack_pdf::child_program().ok_or(PdfError::Broken)?;
+                Ok(Box::new(Drawer::open(program, path, closed)?))
+            }),
             available: slack_pdf::AVAILABLE,
-            threads: THREAD_SLOTS.clone(),
-            ..PdfDraw::new(|path| Ok(Box::new(slack_pdf::Pdf::open(path)?) as Box<dyn PdfPages>))
         }
     }
 }

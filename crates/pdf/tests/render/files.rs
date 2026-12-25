@@ -1,4 +1,5 @@
-//! The test files.
+//! The test files. Two test programs share them, and neither uses all.
+#![allow(dead_code)]
 
 use objc2_core_foundation::{CFDictionary, CFRetained, CFString, CFURL, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -152,6 +153,63 @@ pub fn endless_form() -> Vec<u8> {
     }])
 }
 
+/// 5 million times "save the state": PDFKit keeps gigabytes while it draws. Compressed, 10 KB do.
+pub fn memory_bomb() -> Vec<u8> {
+    one_page("", &stream("", &b"q ".repeat(5_000_000)), &[])
+}
+
+/// Forms that each draw the next one 20 times, 12 deep: no memory, and no end.
+pub fn endless_page() -> Vec<u8> {
+    let next = |number: usize| format!("/Resources << /XObject << /F {number} 0 R >> >>");
+    let twenty = b"/F Do ".repeat(20);
+    let forms: Vec<_> = (0..12)
+        .map(|depth| {
+            let form = "/Type /XObject /Subtype /Form /BBox [0 0 100 100]";
+            stream(&format!("{form} {}", next(6 + depth)), &twenty)
+        })
+        .chain([appearance("", "1 0 0 rg 0 0 50 50 re f")])
+        .collect();
+    one_page(&next(5), &stream("", &twenty), &forms)
+}
+
+/// `forms` are the objects from number 5 on.
+fn one_page(attributes: &str, content: &[u8], forms: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let head = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R";
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        format!("{head} {attributes} >>").into_bytes(),
+        content.to_vec(),
+    ];
+    write_document(&mut out, objects.into_iter().chain(forms.iter().cloned()));
+    out
+}
+
+/// One page, `depth` levels down in the page tree.
+pub fn deep_tree(depth: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let catalog = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
+    let levels = (2..2 + depth).map(|number| {
+        let (parent, kid) = (number - 1, number + 1);
+        let parent = if number == 2 {
+            String::new()
+        } else {
+            format!("/Parent {parent} 0 R")
+        };
+        format!("<< /Type /Pages /Count 1 /Kids [{kid} 0 R] {parent} >>").into_bytes()
+    });
+    let page = format!(
+        "<< /Type /Page /Parent {} 0 R /MediaBox [0 0 9 9] >>",
+        depth + 1
+    );
+    let objects = std::iter::once(catalog)
+        .chain(levels)
+        .chain([page.into_bytes()]);
+    write_document(&mut out, objects);
+    out
+}
+
 /// Every page fills up with its own 1000 x 1000 picture: 3 MB decoded.
 pub fn picture_book(count: usize) -> TestFile {
     let picture = |seed: usize| {
@@ -203,14 +261,14 @@ pub fn encrypted(password: Option<&str>) -> TestFile {
     file
 }
 
-/// The process's memory as Activity Monitor counts it, in bytes.
-pub fn memory() -> u64 {
+/// A process's memory as Activity Monitor counts it, in bytes.
+pub fn memory(process: u32) -> u64 {
     // SAFETY: plain numbers, for which zero is valid.
     let mut usage: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
     // SAFETY: `usage` is the struct the flavour asks for.
     let result = unsafe {
         libc::proc_pid_rusage(
-            std::process::id() as i32,
+            process as i32,
             libc::RUSAGE_INFO_V4,
             (&raw mut usage).cast(),
         )
