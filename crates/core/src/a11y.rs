@@ -1,7 +1,8 @@
 //! What a screen reader says for a row: built here once per row, the app only passes it on.
 
 use crate::mrkdwn::Span;
-use crate::view::{ChannelKind, ChannelRow, ReactionRow, reply_label};
+use crate::shortcuts::MessageAction;
+use crate::view::{ChannelKind, ChannelRow, MessageRow, ReactionRow, reply_label};
 use slack_api::Presence;
 
 /// A message's text is read up to this many characters.
@@ -110,7 +111,7 @@ pub(crate) fn message_label(
 }
 
 /// The spans as plain text, whitespace collapsed, cut at [`TEXT_LIMIT`].
-fn spans_text(spans: &[Span]) -> String {
+pub fn spans_text(spans: &[Span]) -> String {
     let mut raw = String::new();
     for span in spans {
         if raw.chars().count() > TEXT_LIMIT {
@@ -151,9 +152,144 @@ fn spans_text(spans: &[Span]) -> String {
     out
 }
 
+/// What the rows of a list under a field are: completions, or hits and people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListNoun {
+    Suggestions,
+    Results,
+}
+
+/// "5 suggestions", "1 result", "No matches".
+fn count_sentence(n: usize, noun: ListNoun) -> String {
+    let (one, many) = match noun {
+        ListNoun::Suggestions => ("suggestion", "suggestions"),
+        ListNoun::Results => ("result", "results"),
+    };
+    match n {
+        0 => "No matches".into(),
+        _ => plural(n as u32, one, many),
+    }
+}
+
+/// What a list under a field last said, so each settled count is said once.
+#[derive(Debug, Clone, Default)]
+pub struct ListCount {
+    said: Option<usize>,
+}
+
+impl ListCount {
+    /// What to say for the list now, if anything. `rows`: how many it has, `None` while there is
+    /// no list (the next one is said again). `pending`: a search is out, so the rows may be an
+    /// older query's and nothing is said. An empty list is only said when it had rows.
+    pub fn say(&mut self, rows: Option<usize>, pending: bool, noun: ListNoun) -> Option<String> {
+        let Some(n) = rows else {
+            self.said = None;
+            return None;
+        };
+        if pending || (n == 0 && self.said.is_none()) {
+            return None;
+        }
+        (self.said.replace(n) != Some(n)).then(|| count_sentence(n, noun))
+    }
+}
+
+/// An option of a list under a field: its name, its second line, and whether it is picked
+/// already. Said in the name: on an option "selected" means the row Enter takes.
+pub fn option_label(name: &str, detail: &str, chosen: bool) -> String {
+    let chosen = if chosen { "chosen" } else { "" };
+    let parts = [name, detail, chosen];
+    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    parts.join(", ")
+}
+
+/// An emoji's name as a screen reader says it: ":sweat_smile:" is "sweat smile".
+pub fn spoken_emoji(name: &str) -> String {
+    name.trim_matches(':').replace('_', " ")
+}
+
+/// The named actions of a sent message row, under the names the menus use: what the message
+/// keys do, and only those that apply. `live`: its conversation takes changes; `pin`: the menu's
+/// name for pinning or unpinning it.
+pub fn row_actions<'a>(
+    m: &MessageRow,
+    in_thread: bool,
+    live: bool,
+    pin: &'a str,
+) -> Vec<(MessageAction, &'a str)> {
+    use MessageAction as A;
+    let save = if m.saved {
+        "Remove from Later"
+    } else {
+        "Save for later"
+    };
+    let own = m.is_own && live;
+    [
+        (!in_thread, A::OpenThread, "Reply in thread"),
+        (live, A::React, "Add reaction"),
+        (true, A::Forward, "Forward message"),
+        (true, A::Save, save),
+        (true, A::Remind, "Remind me about this"),
+        (live, A::Pin, pin),
+        (!in_thread, A::MarkUnread, "Mark unread"),
+        (own && m.edit_doc.is_some(), A::Edit, "Edit message"),
+        (own, A::Delete, "Delete message"),
+    ]
+    .into_iter()
+    .filter_map(|(applies, action, label)| applies.then_some((action, label)))
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_is_a_sentence() {
+        use ListNoun::{Results, Suggestions};
+        assert_eq!(count_sentence(0, Suggestions), "No matches");
+        assert_eq!(count_sentence(1, Suggestions), "1 suggestion");
+        assert_eq!(count_sentence(5, Suggestions), "5 suggestions");
+        assert_eq!(count_sentence(1, Results), "1 result");
+        assert_eq!(count_sentence(5, Results), "5 results");
+    }
+
+    #[test]
+    fn a_list_says_each_settled_count_once() {
+        let mut c = ListCount::default();
+        let mut say = |rows, pending| c.say(rows, pending, ListNoun::Suggestions);
+        let five = Some("5 suggestions".to_string());
+        // Empty before it ever had a row: nothing.
+        assert_eq!(say(Some(0), false), None);
+        assert_eq!(say(Some(5), false), five);
+        assert_eq!(say(Some(5), false), None);
+        assert_eq!(say(Some(5), true), None);
+        // Another query's rows, still shown.
+        assert_eq!(say(Some(7), true), None);
+        // Emptied while a search is out: wait for its answer.
+        assert_eq!(say(Some(0), true), None);
+        assert_eq!(say(Some(5), false), None);
+        assert_eq!(say(Some(0), false).as_deref(), Some("No matches"));
+        assert_eq!(say(Some(0), false), None);
+        // Closed and opened again: said again.
+        assert_eq!(say(Some(5), false), five);
+        assert_eq!(say(None, false), None);
+        assert_eq!(say(Some(5), false), five);
+    }
+
+    #[test]
+    fn a_picked_option_says_so() {
+        assert_eq!(option_label("Ana", "", false), "Ana");
+        assert_eq!(
+            option_label("Olives", "black", true),
+            "Olives, black, chosen"
+        );
+    }
+
+    #[test]
+    fn an_emoji_is_spoken_with_spaces() {
+        assert_eq!(spoken_emoji(":sweat_smile:"), "sweat smile");
+        assert_eq!(spoken_emoji("+1"), "+1");
+    }
 
     #[test]
     fn message_label_reads_saved_and_failed_send() {

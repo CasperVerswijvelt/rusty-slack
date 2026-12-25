@@ -371,7 +371,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .radius(FIELD_RADIUS)
         .border(z(0.8), t.composer_border)
         .center_y()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(emoji_button)
         .child(field);
     let dialog = &s.view.status_dialog;

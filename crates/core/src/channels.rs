@@ -310,8 +310,12 @@ pub(crate) struct Channels {
     pub create: Option<CreateChannelState>,
     /// The people the last [`crate::Command::PeopleSearch`] found, best first.
     pub people: Vec<UserRecord>,
+    /// The query `people` answers.
+    pub people_for: String,
     /// The last [`crate::Command::AddPeopleSearch`]: the person and whether the channel has them.
     pub add_people: Vec<(UserRecord, bool)>,
+    /// The query `add_people` answers.
+    pub add_people_for: String,
     /// The cached users a people search reads, with the user generation they were read at;
     /// read again when users change, dropped when the picker opens a conversation.
     pub known: Option<(u64, Vec<UserRecord>)>,

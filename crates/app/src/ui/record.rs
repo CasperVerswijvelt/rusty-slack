@@ -151,7 +151,7 @@ fn red_dot(t: &Theme) -> El {
     el().size(DOT, DOT)
         .shrink_by(0.0)
         .radius(DOT / 2.0)
-        .fill(t.danger)
+        .fill(t.danger_fill)
 }
 
 /// Under a recording that is being sent, or was not: how that goes, and Retry.
@@ -216,7 +216,10 @@ fn preview(
     shell
         // Takes the focus where Play cannot.
         .focusable(clip.press().is_none())
-        .child(clip.tracked(play.shrink_by(0.0).press_on_return(), clip.id("play")))
+        .child(clip.tracked(
+            t.off_fill(play).shrink_by(0.0).press_on_return(),
+            clip.id("play"),
+        ))
         .child(clip.waveform(heights))
         .child(time(at.as_deref().unwrap_or(&view.time), t.text_tertiary))
 }
@@ -350,6 +353,7 @@ fn stop(t: &Theme, (pre, composer): (&str, &str), view: &RecordView) -> El {
         Color::WHITE,
     )
     .fill(t.accent_blue);
+    let b = t.off_fill(b);
     let action =
         (view.phase == RecordPhase::Recording).then(|| send(composer, &view.id, RecordEvent::Stop));
     clickable(b, t.hover_accent, action)

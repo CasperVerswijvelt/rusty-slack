@@ -5,10 +5,14 @@
 //! out over `Motion::SHORT`.
 
 use super::{
-    Pane, State, avatar,
+    Pane, State,
+    announce::say_count,
+    avatar,
     clickable::clickable,
     format_strip::Field,
-    icons, profile,
+    icons,
+    pick_list::active_option,
+    profile,
     richtext_edit::styled_replace_with_pill,
     switcher::appear_now,
     theme::{HAIRLINE, PRESENCE_DOT_LARGE, Theme},
@@ -155,6 +159,7 @@ impl State {
             tx.scroll_into_view(row_key(u.ac.selected()));
         }
         let ask = u.ac.search_request();
+        say_count(u.ac.announcement(), tx);
         if let Some(r) = ask {
             self.command(Command::AutocompleteSearch {
                 composer: r.composer,
@@ -162,6 +167,21 @@ impl State {
                 query: r.query,
                 channel,
             });
+        }
+    }
+
+    /// Says the counts of lists on screen that a new view changed.
+    pub(super) fn announce_ac_counts(&mut self, tx: &mut Tx) {
+        let shown: Vec<String> = self
+            .ac
+            .iter()
+            .filter(|(id, u)| self.ac_box_shown(id, u))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in shown {
+            if let Some(u) = self.ac.get_mut(&id) {
+                say_count(u.ac.announcement(), tx);
+            }
         }
     }
 
@@ -309,8 +329,13 @@ impl State {
 
 /// The list over the composer box, while one is open.
 pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
-    let (_, u) = s.ac_showing()?;
+    let (id, u) = s.ac_showing()?;
     let ac = &u.ac;
+    let field = match u.new {
+        true => s.new_msg.as_ref().map(|n| &n.text),
+        false => s.composers.get(id),
+    };
+    let field_focused = field.is_some_and(|e| e.focused);
     let rows = ac.rows();
     let command = ac.trigger().is_some_and(|t| t.kind == TriggerKind::Command);
     let selected = ac.selected();
@@ -347,7 +372,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
                 .children(
                     rows.iter()
                         .enumerate()
-                        .map(|(i, r)| row_view(s, t, i, r, i == selected)),
+                        .map(|(i, r)| row_view(s, t, i, r, i == selected, field_focused)),
                 ),
         );
     let surface = col()
@@ -395,7 +420,7 @@ fn help_bar(s: &State, t: &Theme) -> El {
 }
 
 /// One row; the selected one is filled and its text white.
-fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool) -> El {
+fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool, field_focused: bool) -> El {
     let (primary, secondary) = if selected {
         (t.send_text, t.send_text)
     } else {
@@ -449,7 +474,7 @@ fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool) -> El {
     let frame = row()
         .key(row_key(i))
         .role("option")
-        .label(r.primary.clone())
+        .label(r.spoken().into_owned())
         .w_full()
         .h(h)
         .px(ROW_PAD_X)
@@ -462,6 +487,7 @@ fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool) -> El {
         .child(lead)
         .child(body)
         .children(r.context.as_deref().map(note));
+    let frame = active_option(frame, selected, field_focused);
     let (frame, hover) = if selected {
         (frame.fill(t.accent_blue), rune::Color::TRANSPARENT)
     } else {
@@ -498,6 +524,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
                 },
                 away_ink: ink,
             };
+            let dot = dot.on_blue(selected, *presence, t.on_accent);
             avatar::with_presence(&format!("ac-{}", r.key), picture, AVATAR, *presence, dot, t)
         }
         AcIcon::Channel { private: true } => {

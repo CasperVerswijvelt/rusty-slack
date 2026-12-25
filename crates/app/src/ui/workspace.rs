@@ -111,6 +111,10 @@ pub struct WsUi {
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
     pub(super) control_popover: Option<super::controls::Popover>,
+    /// What the list under the focused field last said (`list_counts`).
+    pub(super) list_count: slack_core::ListCount,
+    #[cfg(feature = "test-support")]
+    pub(super) list_said: Option<String>,
     /// An app's open dialog.
     pub(super) app_dialog: super::app_dialog::DialogUi,
     /// The scheduled message being edited in place.
@@ -293,6 +297,9 @@ impl WsUi {
             confirm_mark_all: None,
             app_picker: Default::default(),
             control_popover: None,
+            list_count: Default::default(),
+            #[cfg(feature = "test-support")]
+            list_said: None,
             app_dialog: Default::default(),
             scheduled_edit: None,
             // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the

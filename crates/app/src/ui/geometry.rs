@@ -537,15 +537,14 @@ pub const GIF_TILE_GAP: f32 = z(9.6);
 pub const GIF_TILE_RADIUS: f32 = z(6.4);
 pub const GIF_TILE_HOVER_OPACITY: f32 = 0.7;
 
-/// Opacity of a pending (sending) message row (derived: Slack dims it by about half).
-pub const PENDING_OPACITY: f32 = 0.5;
+/// Opacity of a message or file being sent. Slack dims to about half; this is the faintest that
+/// keeps body and secondary text readable.
+pub const PENDING_OPACITY: f32 = 0.9;
 
 /// Opacity of a control without a working action. Slack dims a disabled control to 0.67
 /// (`.c-tabs__tab--disabled`), the same in light and dark. See `slack-ui.md`, "Disabled controls".
 pub const DISABLED_OPACITY: f32 = 0.67;
 
-/// Opacity of a muted conversation's name in the sidebar (text only).
-pub const MUTED_OPACITY: f32 = 0.5;
 /// What is dragged, in the place it leaves (rusty-slack's own).
 pub const DRAG_SOURCE_OPACITY: f32 = 0.4;
 /// The line or outline that shows where a drop lands (rusty-slack's own).

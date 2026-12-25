@@ -29,7 +29,7 @@ mod controls;
 mod pdf_view;
 mod text_view;
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
-pub(in crate::ui) use controls::{bar_hover, glyph_box};
+pub(in crate::ui) use controls::{bar_hover, dark_ring, glyph_box};
 pub(in crate::ui) use pdf_view::PdfPage;
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
@@ -333,19 +333,19 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .child(chrome(scrim(true)))
         .child(chrome(scrim(false)))
         .child(chrome(header(s, v, t)))
-        .child(chrome(close_button()))
+        .child(chrome(close_button(t)))
         // A video's bar shows with the video, not with the whole layer.
         .children(if video {
             clip_large::controls(s, v, t).map(clip_slot)
         } else {
-            (!pdf || pdf_view::has_page(s)).then(|| chrome(controls(v, room)))
+            (!pdf || pdf_view::has_page(s)).then(|| chrome(controls(v, room, t)))
         })
         .children(
-            pdf.then(|| pdf_view::pager(s, panel.0))
+            pdf.then(|| pdf_view::pager(s, panel.0, t))
                 .flatten()
                 .map(chrome),
         )
-        .child(chrome(actions(s, v)))
+        .child(chrome(actions(s, v, t)))
         .child(hairline());
     let kind = match v.kind {
         ViewerKind::Video => "Video",

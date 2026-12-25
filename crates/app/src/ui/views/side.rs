@@ -117,7 +117,7 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
             return tab;
         }
         let open = move |s: &mut State| s.open_view(kind);
-        clickable(tab, t.hover_sidebar, Some(open)).press_on_return()
+        clickable(t.on_sidebar(tab), t.hover_sidebar, Some(open)).press_on_return()
     });
     col()
         .w_full()
@@ -253,7 +253,7 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         }
         t.hover_sidebar
     };
-    clickable(out, hover, Some(action)).w_full()
+    clickable(t.sidebar_row(out, l.selected), hover, Some(action)).w_full()
 }
 
 /// The scroll container of a side list: reports its end for the next page.
@@ -305,7 +305,9 @@ fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
         .px(SIDE_ROW_PAD_X)
         .gap(SEARCH_HEADER_GAP)
         .child(copy(msg, t))
-        .child(retry_button("side-retry", t, move |s| s.open_view(kind)).press_on_return())
+        .child(t.on_sidebar(
+            retry_button("side-retry", t, move |s| s.open_view(kind)).press_on_return(),
+        ))
 }
 
 fn copy(line: &str, t: &Theme) -> El {

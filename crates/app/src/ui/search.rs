@@ -4,8 +4,8 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, motion::Motion, nav_bar, pane_info, search_controls::Controls, search_menu,
-    search_results::Paging, theme::*,
+    Pane, State, list_counts, motion::Motion, nav_bar, pane_info, search_controls::Controls,
+    search_menu, search_results::Paging, theme::*,
 };
 use rune::{
     Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
@@ -404,7 +404,7 @@ impl State {
 pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
     let placeholder = search_placeholder(&s.view.workspace_name);
     let in_menu = s.search_menu_open();
-    text_input(&s.search.field, TextStyle::new(font, 400.0))
+    let input = text_input(&s.search.field, TextStyle::new(font, 400.0))
         .key(FIELD_KEY)
         .single_line()
         .grow(1.0)
@@ -414,13 +414,6 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
         .label("Search")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
         .on_mount(|s: &mut State, tx: &mut Tx| s.blur_if_search_closed(tx))
-        .on_input_change(|s: &mut State, tx: &mut Tx| {
-            tx.animated();
-            s.search.prefilled = false;
-            s.search.sel = None;
-            s.menu_changed();
-            s.menu_show_selected(tx);
-        })
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -456,7 +449,15 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
             if focused || in_menu {
                 s.field_focus_changed(focused);
             }
-        })
+        });
+    // Chained after the handler above: the menu is open by the time its rows are counted.
+    list_counts::counted(input, |s, tx| {
+        tx.animated();
+        s.search.prefilled = false;
+        s.search.sel = None;
+        s.menu_changed();
+        s.menu_show_selected(tx);
+    })
 }
 
 /// Draws nothing. It mounts anew whenever another workspace's field takes the bar, which is the

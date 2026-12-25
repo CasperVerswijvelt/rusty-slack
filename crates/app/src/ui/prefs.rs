@@ -220,7 +220,7 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
     let label = text(section.label)
         .font(TextStyle::new(FONT + 1.0, if on { 700.0 } else { 400.0 }))
         .color(if on { Color::WHITE } else { t.text_strong });
-    clickable(
+    let tab = clickable(
         row()
             .key(section.nav)
             .role("tab")
@@ -246,7 +246,9 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
             }
             s.prefs_pane_shown();
         }),
-    )
+    );
+    // The open section is filled like the ring: the ring stands off it.
+    if on { t.off_fill(tab) } else { tab }
 }
 
 /// A section's content: it scrolls inside the modal, `gap` between its blocks.

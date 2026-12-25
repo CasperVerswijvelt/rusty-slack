@@ -65,7 +65,7 @@ fn header(s: &State, t: &Theme) -> El {
         ))
         .child(icon(&icons::CHEVRON_DOWN_14, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
     let name = clickable(
-        name,
+        t.on_sidebar(name),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| {
             let team = s.view_state().team_id.clone();
@@ -103,7 +103,11 @@ fn manage_button(s: &State, t: &Theme) -> El {
     } else if s.menu_is_keyed(MANAGE_MENU) {
         button = button.fill(t.hover_sidebar);
     }
-    clickable(button, hover, Some(|s: &mut State| s.open_manage_menu()))
+    clickable(
+        t.on_sidebar(button),
+        hover,
+        Some(|s: &mut State| s.open_manage_menu()),
+    )
 }
 
 /// An icon button of a sidebar header, with its name as the tooltip.
@@ -120,13 +124,14 @@ pub(super) fn header_button(key: &str, name: &str) -> El {
 
 /// The compose icon (Cmd+N) of the sidebar header and of a side list's header.
 pub(super) fn compose_button(t: &Theme) -> El {
+    let button = header_button("sidebar-compose", "New message")
+        .help_keys(shortcuts::keycaps(
+            Platform::here(),
+            Action::Window(WindowAction::NewMessage),
+        ))
+        .child(icon(&icons::COMPOSE_20, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread));
     clickable(
-        header_button("sidebar-compose", "New message")
-            .help_keys(shortcuts::keycaps(
-                Platform::here(),
-                Action::Window(WindowAction::NewMessage),
-            ))
-            .child(icon(&icons::COMPOSE_20, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
+        t.on_sidebar(button),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),
     )
@@ -274,7 +279,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         t.hover_sidebar
     };
     let item = clickable(
-        line,
+        t.sidebar_row(line, selected),
         hover,
         Some(move |s: &mut State, tx: &mut Tx| match kind {
             ViewKind::People => s.open_people(tx),
@@ -425,7 +430,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         line = line.fill(t.hover_sidebar);
     }
     clickable(
-        line,
+        t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(|s: &mut State| s.open_add_channels_menu()),
     )
@@ -510,7 +515,7 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let press_id = id.clone();
     let menu_id = id.clone();
     clickable(
-        line,
+        t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(move |s: &mut State| s.toggle_section(&press_id, collapsed)),
     )
@@ -560,22 +565,24 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
     };
     let weight = if r.unread { 900.0 } else { 400.0 };
     let glyph_size = z(13.0);
-    // A muted row's text is dimmed (not its avatar); a selected row keeps its white.
-    let dim = if r.muted && !selected {
-        MUTED_OPACITY
-    } else {
-        1.0
+    // A muted row's `#` and name are dimmed (not its avatar) until it is hovered or its menu is
+    // open; a selected row keeps its white.
+    let dimmed = r.muted && !selected && s.menu_target() != Some(r.id.as_str());
+    let dim = |e: El| {
+        if dimmed {
+            e.group_opacity(t.muted_opacity, 1.0)
+        } else {
+            e
+        }
     };
     let glyph = match r.kind {
-        ChannelKind::Channel => text("#")
+        ChannelKind::Channel => dim(text("#")
             .font(TextStyle::new(SIDEBAR_FONT, weight))
-            .color(color)
-            .opacity(dim),
+            .color(color)),
         // The lock's weight is low in its box: raised to sit on the row like the "#".
-        ChannelKind::PrivateChannel => icon(&icons::LOCK_16, glyph_size)
-            .color(color)
-            .opacity(dim)
-            .mb(LOCK_LIFT),
+        ChannelKind::PrivateChannel => {
+            dim(icon(&icons::LOCK_16, glyph_size).color(color)).mb(LOCK_LIFT)
+        }
         ChannelKind::Im | ChannelKind::Mpim => {
             let label = r.tile_label();
             let colors = if selected {
@@ -604,6 +611,7 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
                 ring_color: behind,
                 away_ink: color,
             };
+            let d = d.on_blue(selected, r.presence, t.selected_cut);
             avatar::with_presence(&r.id, tile, glyph_size, r.presence, d, t)
         }
     };
@@ -626,19 +634,19 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
         .child(slot)
-        .child(
-            text(r.name.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, weight))
-                .color(color)
-                .opacity(dim)
-                .truncate(),
-        )
+        .child(dim(text(r.name.clone())
+            .font(TextStyle::new(SIDEBAR_FONT, weight))
+            .color(color)
+            .truncate()))
         .children(
             r.status
                 .as_ref()
                 .map(|c| profile::name_chip(s, c, format!("status-{}", r.id), t).ml(z(3.2))),
         )
         .child(spacer());
+    if dimmed {
+        line = line.hover_group();
+    }
     // A row whose context menu is open keeps its hover fill.
     let hover = if selected {
         line = line.fill(t.sidebar_selected_bg);
@@ -650,7 +658,8 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         t.hover_sidebar
     };
     let menu_id = id.clone();
-    line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
+    let line = t.sidebar_row(line, selected);
+    let mut line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
         });

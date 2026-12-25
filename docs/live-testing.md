@@ -1369,3 +1369,31 @@ Only a real machine can confirm these. Use an installed copy.
    after a restart, and load more than one page. Send a file without text: its row names the file.
 2. Each of our sounds plays on macOS, Windows and Linux, and note what happens with Focus or Do
    not disturb on.
+
+## Screen reader and keyboard check
+
+Needs a person, about 15 minutes, on demo data: `scripts/run --demo`, VoiceOver on (Cmd+F5).
+Narrator and Orca later, with Ctrl for Cmd and their own action menus.
+
+1. In an empty message box press Shift+Up. The newest message is read (who, when, text) and a bar
+   marks it.
+2. Press Up and Down. Each message is read once and stays in view.
+3. Open the actions menu (VO+Cmd+Space). It lists what the message allows, such as "Reply in
+   thread" and "Add reaction". Choose one and it happens. This needs the app to notice the reader,
+   which no test covers.
+4. Back on a message, press Tab: the first control of its toolbar (or in the row) is read. Tab a
+   few more, then Esc and Shift+Up again. Shift+Tab from a focused message goes to the message box.
+5. In the message box type `@a`, `#g`, `:sm` and, in an empty box, `/`. Each time the count is
+   heard ("5 suggestions"), Down reads the next one, and Enter inserts the one just read.
+6. Open the emoji picker. Arrows read each emoji as words ("sweat smile") and Enter picks it.
+   Type a search: its count is heard. Before an arrow, Left and Right move the caret.
+7. In each of these, type, press Down twice and listen for the active row and the count: search
+   (Cmd+K, counted as "suggestions"), then, counted as "results": "Browse channels" under "Add
+   channels", "Forward message", a new message (Cmd+N), "Add people" in a channel's members, and
+   Preferences (Cmd+,) > VIP. Text that matches nothing says "No matches" once a list that had
+   rows empties.
+8. Note whether the counts are too chatty, and whether the reader keeps up while you hold an
+   arrow key.
+9. VoiceOver off. With Tab and F6, check that the ring is clear on the rail, the sidebar, the
+   selected row, a button and inside a dialog. Repeat in light and dark, and with Increase
+   contrast (System Settings > Accessibility > Display).

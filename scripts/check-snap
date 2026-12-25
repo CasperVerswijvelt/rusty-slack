@@ -22,7 +22,7 @@ PLATFORM_TOLERANCE = {
     "win32": {"message row, with header": 2.5},
     "linux": {"message row, with header": 1.5},
 }
-SELECTED = (0x11, 0x64, 0xA3)  # `sidebar_selected_bg`, the same in both modes
+SELECTED = ((0x11, 0x64, 0xA3), (0x12, 0x68, 0xA9))  # `sidebar_selected_bg`, light and dark
 
 # Expected values: (name, regex over docs/reference/slack-ui.md naming the row it reads).
 DOC_VALUES = [
@@ -165,6 +165,10 @@ def sidebar_name_spread(s, row_left, first_y, inset):
     return starts
 
 
+def selected_fill(p):
+    return any(near(p, c, 2) for c in SELECTED)
+
+
 def measure(path, scale, zoom, inp, doc):
     s = Snap(path, scale)
     wpt, hpt = s.w / scale, s.h / scale
@@ -181,12 +185,12 @@ def measure(path, scale, zoom, inp, doc):
     sidebar_w = x - rail_w
     pane_x = x
     # Selected row: its fill at a column right of the label and left of the badges.
-    sel = s.runs_down(pane_x - 30, lambda p, y: near(p, SELECTED, 2))
+    sel = s.runs_down(pane_x - 30, lambda p, y: selected_fill(p))
     sel = [r for r in sel if r[1] > 10]
     assert sel, "no selected sidebar row found"
     # The selected row's fill starts at the row's left edge; its name starts one inset in.
     row_left, mid_y = pane_x - 30, sel[0][0] + 5  # below the rounded corner, above the text
-    while near(s.px(row_left - step, mid_y), SELECTED, 2):
+    while selected_fill(s.px(row_left - step, mid_y)):
         row_left -= step
     name_starts = sidebar_name_spread(s, row_left, sel[0][0], inp["sidebar_inset"] * zoom)
     # The demo's rows below #firehose: #general, #design, the lock row engineering.

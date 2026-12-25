@@ -9,7 +9,7 @@ use super::{
     rows::{input_box, switch_row},
 };
 use crate::ui::{
-    State, avatar, icons, modal,
+    State, avatar, icons, list_counts, modal,
     motion::Motion,
     pick_list,
     switcher::{fade_through_slot, listed},
@@ -62,6 +62,12 @@ impl State {
     fn vip_answered(&self) -> bool {
         let asked = &self.view_state().vip.matches_for;
         (self.prefs.as_ref()).is_some_and(|p| p.vip_query.text == *asked)
+    }
+
+    pub(in crate::ui) fn vip_listed(&self) -> Option<(usize, bool)> {
+        let q = &self.prefs.as_ref()?.vip_query;
+        (q.focused && !q.text.trim().is_empty())
+            .then(|| (self.vip_matches().len(), !self.vip_answered()))
     }
 
     fn vip_move(&mut self, down: bool, tx: &mut Tx) -> bool {
@@ -178,7 +184,6 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.prefs.as_mut().map(|p| &mut p.vip_query)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.vip_search())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -202,6 +207,7 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
             }
         })
         .on_submit(|s: &mut State, _: &mut Tx| s.vip_enter());
+    let field = list_counts::counted(field, |s, _| s.vip_search());
     let boxed = input_box(false, t)
         .w_full()
         .gap(8.0)
@@ -217,7 +223,7 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
                 .child(name(m, t));
             let id = m.id.clone();
             let add = move |s: &mut State| s.vip_add(id.clone());
-            pick_list::option(line, i == at, Some(add), t)
+            pick_list::option(line, i == at, p.vip_query.focused, Some(add), t)
         });
         let list = col()
             .role("listbox")

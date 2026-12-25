@@ -104,7 +104,7 @@ pub(super) fn input_box(error: bool, t: &Theme) -> El {
             if error { t.danger } else { t.border_strong },
         )
         .center_y()
-        .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
 }
 
 /// A field's key preview: Escape closes Preferences.

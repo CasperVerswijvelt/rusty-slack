@@ -549,6 +549,7 @@ impl State {
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
+        (self.real_focus, self.focus_in_row) = (false, false);
         tx.scroll_center_unless_visible_in_instant(scope, key);
         self.msg_focus = Some((pane, id, ts.to_string()));
     }

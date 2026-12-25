@@ -167,7 +167,7 @@ fn note(s: &State, v: &ImageViewer, t: &Theme) -> El {
 
 /// Previous, "2 of 14" and Next, at the bottom centre of a panel `panel_w` wide; `None` until
 /// the pages are counted.
-pub(super) fn pager(s: &State, panel_w: f32) -> Option<El> {
+pub(super) fn pager(s: &State, panel_w: f32, t: &Theme) -> Option<El> {
     let view = shown(s)?;
     let label = view.label()?;
     let previous = view
@@ -186,6 +186,7 @@ pub(super) fn pager(s: &State, panel_w: f32) -> Option<El> {
             .center_y()
             .on_press(|_: &mut State| {})
             .child(glyph_button(
+                t,
                 "viewer-page-previous",
                 "Previous page",
                 &icons::ARROW_LEFT_16,
@@ -201,6 +202,7 @@ pub(super) fn pager(s: &State, panel_w: f32) -> Option<El> {
                 ),
             )
             .child(glyph_button(
+                t,
                 "viewer-page-next",
                 "Next page",
                 &icons::ARROW_RIGHT_16,

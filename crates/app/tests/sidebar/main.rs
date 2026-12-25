@@ -2,6 +2,7 @@
 
 mod arrange_drag;
 mod arrange_drag_rail;
+mod focus_ring;
 mod kept_row_motion;
 mod pane_widths;
 mod rail;

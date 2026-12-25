@@ -6,7 +6,7 @@
 //! and rows that go vanish at once, so two rows are never drawn over each other.
 
 use super::{
-    State, avatar, bounds, clickable::clickable, icons, motion::Motion, search,
+    State, avatar, bounds, clickable::clickable, icons, motion::Motion, pick_list, search,
     switcher::fade_in_out, theme::*,
 };
 use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
@@ -81,6 +81,11 @@ impl State {
             .sel
             .unwrap_or(m.selected)
             .min(n.saturating_sub(1))
+    }
+
+    pub(super) fn search_menu_listed(&self) -> Option<(usize, bool)> {
+        self.search_menu_open()
+            .then(|| (self.menu().rows().count(), false))
     }
 
     /// The text changed: whether the items that stay keep their order decides if they glide.
@@ -608,7 +613,6 @@ fn row_el(
         row()
             .key(format!("sm-{}", r.key))
             .role("option")
-            .a11y_selected(selected)
             .label(r.label.clone())
             .w_full()
             .h(ROW_H)
@@ -627,6 +631,7 @@ fn row_el(
             s.search.sel = Some(index);
         }
     });
+    let line = pick_list::active_option(line, selected, s.search.field.focused);
     let action = r.action.clone();
     // The tint is the selection's, so there is no hover colour of its own.
     clickable(

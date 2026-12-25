@@ -525,6 +525,41 @@ fn row_of(m: MessageRecord) -> crate::view::MessageRow {
 }
 
 #[test]
+fn a_row_offers_only_the_actions_that_apply() {
+    let names = |m: &crate::view::MessageRow, in_thread, live| -> Vec<String> {
+        let actions = crate::row_actions(m, in_thread, live, "Pin");
+        actions.into_iter().map(|(_, l)| l.to_string()).collect()
+    };
+    let mut m = row_of(rec(100, ME, "hi"));
+    m.saved = true;
+    let all = names(&m, false, true);
+    for want in [
+        "Reply in thread",
+        "Remove from Later",
+        "Pin",
+        "Edit message",
+        "Delete message",
+    ] {
+        assert!(all.iter().any(|n| n == want), "{want}: {all:?}");
+    }
+    let thread = names(&m, true, true);
+    assert!(
+        !thread
+            .iter()
+            .any(|n| n == "Reply in thread" || n == "Mark unread")
+    );
+    let archived = names(&m, false, false);
+    let changes = ["Add reaction", "Pin", "Edit message", "Delete message"];
+    assert!(!archived.iter().any(|n| changes.contains(&n.as_str())));
+    m.is_own = false;
+    assert!(
+        !names(&m, false, true)
+            .iter()
+            .any(|n| n.ends_with("message") && n != "Forward message")
+    );
+}
+
+#[test]
 fn only_emoji_messages_of_one_to_23() {
     let many = |n| ":smile: ".repeat(n);
     let table = [

@@ -13,6 +13,7 @@ use super::{
     motion::Motion,
     switcher::fade_through_slot,
     theme::*,
+    viewer::dark_ring,
 };
 use rune::{
     ClipboardContent, Color, El, FileDialogOptions, SurfaceFit, TextStyle, Tx, col, el, icon, row,
@@ -45,9 +46,6 @@ const REMOVE_FILL: u32 = 0x1d1c1dff;
 const REMOVE: f32 = 20.0;
 const REMOVE_GLYPH: f32 = 10.0;
 const BAR_H: f32 = 3.0;
-/// A thumbnail while its upload runs (slack-ui.md: 50% opacity while pending).
-const PENDING_OPACITY: f32 = 0.5;
-
 impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
     /// channel's otherwise.
@@ -335,7 +333,7 @@ fn gif_tile(s: &State, t: &Theme, pre: &str, id: &str, g: &PendingGif) -> El {
         .clip_rounded(PICTURE_RADIUS)
         .child(picture)
         .child(fill().border(1.0, t.composer_border))
-        .child(remove(pre, id, (g.local_id, alt), true, true))
+        .child(remove(t, pre, id, (g.local_id, alt), true, true))
 }
 
 /// One file: a square thumbnail for a picture, else a horizontal card. Both are `TILE` tall, with
@@ -375,7 +373,13 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     }
     if failed && picture {
         face = face.child(error_mark(t));
-        face = face.child(retry(t, pre, id, f).pin(Some(RETRY_LEFT), None, None, Some(4.0)));
+        // Over a picture: the ring of the other controls over one.
+        face = face.child(dark_ring(retry(t, pre, id, f), t).pin(
+            Some(RETRY_LEFT),
+            None,
+            None,
+            Some(RING_W + RING_GAP),
+        ));
     }
     // Over the picture, so the edge shows on a dark one too.
     let (edge, edge_w) = if failed {
@@ -403,7 +407,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
     // Hover-only, but always there on a failed file.
     let named = (f.local_id, f.name.as_str());
-    face = face.child(remove(pre, id, named, failed, !f.completing));
+    face = face.child(remove(t, pre, id, named, failed, !f.completing));
     face.key(key)
         .label(f.name.clone())
         .hover_group()
@@ -468,7 +472,7 @@ fn error_mark(t: &Theme) -> El {
         .size(14.0, 14.0)
         .radius(7.0)
         .center()
-        .fill(t.danger)
+        .fill(t.danger_fill)
         .border(1.0, t.pane_bg)
         .child(
             text("!")
@@ -479,15 +483,24 @@ fn error_mark(t: &Theme) -> El {
 
 /// The remove button at the tile's top right, shown while the pointer is over the tile or, with
 /// `always`, at all times: Slack's dark round button with a white X.
-fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enabled: bool) -> El {
+fn remove(
+    t: &Theme,
+    pre: &str,
+    id: &str,
+    (local_id, name): (u64, &str),
+    always: bool,
+    enabled: bool,
+) -> El {
     let key = id.to_string();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
+    // The tile clips: a ring that stands off needs more room.
+    let inset = (RING_W + t.ring_offset).max(4.0);
     let button = row()
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
         .label(format!("Remove {name}"))
         .help(format!("Remove {name}"))
-        .pin(None, Some(4.0), Some(4.0), None)
+        .pin(None, Some(inset), Some(inset), None)
         .size(REMOVE, REMOVE)
         .radius(REMOVE / 2.0)
         .center()
@@ -501,7 +514,7 @@ fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enab
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
     };
     clickable(
-        button,
+        dark_ring(button, t),
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
         enabled.then_some(move |s: &mut State| {
@@ -516,22 +529,23 @@ fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enab
 /// A small "Retry" button, placed by the caller where it covers nothing.
 fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
+    let button = row()
+        .key(format!("{pre}pending-retry-{local_id}"))
+        .role("button")
+        .label(format!("Retry {}", f.name))
+        .help(f.failed.clone().unwrap_or_default())
+        .px(8.0)
+        .h(20.0)
+        .radius(10.0)
+        .center()
+        .fill(t.danger_fill)
+        .child(
+            text("Retry")
+                .font(TextStyle::new(11.0, 700.0))
+                .color(Color::WHITE),
+        );
     clickable(
-        row()
-            .key(format!("{pre}pending-retry-{local_id}"))
-            .role("button")
-            .label(format!("Retry {}", f.name))
-            .help(f.failed.clone().unwrap_or_default())
-            .px(8.0)
-            .h(20.0)
-            .radius(10.0)
-            .center()
-            .fill(t.danger)
-            .child(
-                text("Retry")
-                    .font(TextStyle::new(11.0, 700.0))
-                    .color(Color::WHITE),
-            ),
+        t.off_fill(button),
         t.hover_accent,
         Some(move |s: &mut State| {
             s.command(Command::RetryPending {

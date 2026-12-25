@@ -347,6 +347,22 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     Some(group)
 }
 
+/// The row's named actions for a screen reader: what the keys do to it, under the menu's names.
+pub(super) fn reader_actions(s: &State, m: &MessageRow, pane: Pane, mut line: El) -> El {
+    let channel = s.pane_channel(pane).unwrap_or_default();
+    let pin = s.view_state().pin_label(channel, m.pinned_by.is_some());
+    let live = s.messages_change(pane);
+    for (action, label) in slack_core::row_actions(m, pane == Pane::Thread, live, pin) {
+        let ts = m.ts.clone();
+        line = line.a11y_action(
+            format!("{action:?}"),
+            label,
+            move |s: &mut State, tx: &mut Tx| s.message_action(action, pane, &ts, tx),
+        );
+    }
+    line
+}
+
 /// "Copy": the text selected when the menu opened.
 fn copy_item(text: String) -> Item {
     Item::new("menu-copy", "Copy").on(move |_: &mut State, tx: &mut Tx| tx.copy(text.clone()))

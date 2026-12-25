@@ -2,10 +2,12 @@
 //! (#design has `:demo-dance:` in text and a reaction on it).
 
 use crate::support;
+use rune::a11y::Role;
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::z};
 use slack_core::{
-    AddPhase, Command, DemoWorkspace, EmojiAddCommand, EmojiRef, MediaKey, Source, Span,
+    AddPhase, Command, CustomEmoji, DemoWorkspace, EmojiAddCommand, EmojiRef, MediaKey, Source,
+    Span,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -646,4 +648,71 @@ fn no_add_emoji_where_it_cannot_be_added() {
     click(&mut rt, "composer-emoji");
     assert!(support::has_key(&rt, "emoji-footer"));
     assert!(!support::has_key(&rt, "picker-add-emoji"));
+}
+
+// Custom emoji that change under the open picker's arrows.
+
+fn set_custom(rt: &mut Runtime<State>, names: &[&str]) {
+    let pairs = names
+        .iter()
+        .map(|n| (n.to_string(), format!("demo:emoji-{n}")));
+    let custom = Arc::new(CustomEmoji::from_pairs(pairs));
+    rt.state.edit_view(|v| v.custom_emoji = custom);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+/// The names of the selected options.
+fn selected(rt: &Runtime<State>) -> Vec<String> {
+    let nodes = rt.accessibility_tree().nodes;
+    let on = nodes
+        .iter()
+        .filter(|(_, n)| n.role() == Role::ListBoxOption && n.is_selected() == Some(true));
+    on.map(|(_, n)| n.label().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// The composer's picker searching "qqx", the second of two custom matches active.
+fn second_match_active() -> Runtime<State> {
+    let mut rt = demo();
+    click(&mut rt, "composer-emoji");
+    set_custom(&mut rt, &["qqx_b", "qqx_c"]);
+    support::type_text(&mut rt, "qqx");
+    for _ in 0..2 {
+        support::press(&mut rt, Key::Down, Mods::NONE);
+        support::press(&mut rt, Key::Right, Mods::NONE);
+    }
+    support::settle(&mut rt);
+    assert_eq!(selected(&rt), ["qqx c"]);
+    rt
+}
+
+#[test]
+fn the_active_emoji_is_followed_when_the_results_shift() {
+    let mut rt = second_match_active();
+    set_custom(&mut rt, &["qqx_a", "qqx_b", "qqx_c"]);
+    assert_eq!(selected(&rt), ["qqx c"]);
+    support::press(&mut rt, Key::Left, Mods::NONE);
+    support::settle(&mut rt);
+    assert_eq!(selected(&rt), ["qqx b"]);
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    support::settle(&mut rt);
+    assert!(draft(&rt).contains(":qqx_b:"), "{:?}", draft(&rt));
+}
+
+#[test]
+fn a_removed_active_emoji_is_dropped() {
+    let mut rt = second_match_active();
+    set_custom(&mut rt, &["qqx_b"]);
+    assert!(selected(&rt).is_empty());
+    set_custom(&mut rt, &[]);
+    for key in [Key::Down, Key::Up, Key::Left, Key::Right] {
+        support::press(&mut rt, key, Mods::NONE);
+    }
+    support::settle(&mut rt);
+    assert!(selected(&rt).is_empty());
+    set_custom(&mut rt, &["qqx_b"]);
+    support::press(&mut rt, Key::Down, Mods::NONE);
+    support::settle(&mut rt);
+    assert_eq!(selected(&rt), ["qqx b"]);
 }
