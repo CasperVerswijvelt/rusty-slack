@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, FilesCommand};
+use slack_core::{Command, FilesCommand, PdfCommand, PdfPicture};
 
-use crate::support;
+use crate::{support, viewer_pdf};
 use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
 
 /// #design opened and scrolled to an inline image: the runtime and the file id.
@@ -146,10 +146,61 @@ fn the_zoom_slider_takes_focus_and_keys() {
     );
     key(&mut rt, Key::Left);
     assert_eq!(percent(&rt), fit);
+    key(&mut rt, Key::PageUp);
+    assert!(percent(&rt) > in_one, "a page key steps further");
+    key(&mut rt, Key::PageDown);
+    assert_eq!(percent(&rt), fit);
     key(&mut rt, Key::End);
     assert!(percent(&rt) >= in_one);
     key(&mut rt, Key::Home);
     assert_eq!(percent(&rt), fit);
+}
+
+#[test]
+fn the_keys_of_a_pdf_pan_it_when_zoomed_and_turn_its_pages_otherwise() {
+    let mut rt = viewer_pdf::dm(true);
+    support::click(&mut rt, &format!("file-open-{}", viewer_pdf::PDF));
+    settle(&mut rt);
+    viewer_pdf::show(&mut rt, 1, 14, None);
+    let picture = PdfPicture {
+        page: 1,
+        width: 1600,
+        height: 2400,
+        pixels: vec![255; 1600 * 2400 * 4].into(),
+    };
+    // As a wake-up of core's brings it: the page shows.
+    let mut v = rt.state.view_state().clone();
+    let p = v.pdf_view.as_mut().unwrap();
+    (p.picture, p.loading) = (Some(picture), false);
+    rt.update(|s, tx| s.wake_with(v, tx));
+    settle(&mut rt);
+    let turns = |rt: &Runtime<State>| -> Vec<i32> {
+        let commands = viewer_pdf::pdf_commands(rt).into_iter();
+        commands
+            .filter_map(|c| match c {
+                PdfCommand::Page { step } => Some(step),
+                _ => None,
+            })
+            .collect()
+    };
+    key(&mut rt, Key::Right);
+    assert_eq!(turns(&rt), [1], "fitted: the arrow turns the page");
+    rt.click("viewer-image");
+    settle(&mut rt);
+    let zoomed = rect(&rt, "viewer-image");
+    key(&mut rt, Key::Right);
+    assert_ne!(rect(&rt, "viewer-image"), zoomed, "zoomed: the arrow pans");
+    assert_eq!(turns(&rt), [1]);
+    key(&mut rt, Key::PageDown);
+    assert_eq!(turns(&rt), [1, 1]);
+    rt.update(|_, tx| tx.focus("viewer-zoom-slider", true));
+    settle(&mut rt);
+    let size = (1200.0, 800.0);
+    let percent = rt.state.viewer_percent(size);
+    key(&mut rt, Key::PageDown);
+    key(&mut rt, Key::PageUp);
+    assert_eq!(turns(&rt), [1, 1, 1, -1], "also from the slider");
+    assert_eq!(rt.state.viewer_percent(size), percent);
 }
 
 #[test]

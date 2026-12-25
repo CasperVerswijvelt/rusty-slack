@@ -2,7 +2,7 @@
 
 use super::{
     Pane, State,
-    clickable::{roomy_inner, tall},
+    clickable::{roomy_inner, tall_below},
     compact_row, day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges, large, named},
     message_actions,
@@ -432,15 +432,16 @@ fn saved_label(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme) -> El 
 fn replies_link(m: &MessageRow, t: &Theme) -> El {
     let ts = m.ts.clone();
     roomy_inner(
-        row().key(format!("replies-{}", m.ts)).role("button"),
         row()
-            .child(
-                text(reply_label(m.reply_count))
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.link),
-            )
-            .grow(1.0),
-        tall(),
+            .key(format!("replies-{}", m.ts))
+            .role("button")
+            .self_start(),
+        row().child(
+            text(reply_label(m.reply_count))
+                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .color(t.link),
+        ),
+        tall_below(),
         z(3.0),
         t.hover_pane,
         Some(move |s: &mut State| s.open_thread(&ts)),

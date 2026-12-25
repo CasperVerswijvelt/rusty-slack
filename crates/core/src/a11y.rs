@@ -32,11 +32,11 @@ pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool
 }
 
 /// The header's button on a conversation's name: what it shows, then what it opens.
-pub fn details_label(title: &str, status: Option<&str>) -> String {
-    match status {
-        Some(status) => format!("{title}, {status}, conversation details"),
-        None => format!("{title}, conversation details"),
-    }
+/// `private`: it has the lock.
+pub fn details_label(title: &str, status: Option<&str>, private: bool) -> String {
+    let private = private.then_some("private");
+    let parts = [Some(title), private, status, Some("conversation details")];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
 /// A sidebar item above the sections: "Threads, 2 unread" for its badge, "Drafts & sent, 3"
@@ -165,6 +165,9 @@ pub fn upload_bar_label(name: &str) -> String {
     format!("Upload of {name}")
 }
 
+/// What a row that is not a button says a press does.
+pub const OPENS_CONVERSATION: &str = "Opens the conversation";
+
 /// The name of a message list: the channel's, or a thread's.
 pub fn feed_label(conversation: &str, thread: bool) -> String {
     let what = if thread { "Thread" } else { "Messages" };
@@ -234,47 +237,65 @@ pub fn spans_text(spans: &[Span]) -> String {
 
 /// [`spans_text`] without its "…", and whether there was more.
 fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
-    let mut raw = String::new();
-    let mut more = false;
+    let mut read = Reading::default();
     for span in spans {
-        if raw.chars().count() > TEXT_LIMIT {
-            more = true;
+        let (mark, text) = match span {
+            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
+                ("", text.as_str())
+            }
+            Span::UserMention { name, .. }
+            | Span::Broadcast { name, .. }
+            | Span::GroupMention { name, .. } => ("@", name.as_str()),
+            Span::ChannelMention { name, .. } => ("#", name.as_str()),
+            Span::Emoji(e) => match &e.unicode {
+                Some(u) => ("", u.as_str()),
+                None => {
+                    if !(read.push(":") && read.push(&e.name) && read.push(":")) {
+                        break;
+                    }
+                    continue;
+                }
+            },
+        };
+        if !(read.push(mark) && read.push(text)) {
             break;
         }
-        match span {
-            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
-                raw.push_str(text)
+    }
+    (read.text, read.cut)
+}
+
+/// Text taken in piece by piece, whitespace collapsed, up to [`TEXT_LIMIT`]: what lies beyond
+/// is not copied.
+#[derive(Default)]
+struct Reading {
+    text: String,
+    len: usize,
+    space: bool,
+    cut: bool,
+}
+
+impl Reading {
+    /// Adds `piece`; false once the limit is reached.
+    fn push(&mut self, piece: &str) -> bool {
+        for c in piece.chars() {
+            if c.is_whitespace() {
+                self.space = self.len > 0;
+                continue;
             }
-            Span::UserMention { name, .. } => {
-                raw.push('@');
-                raw.push_str(name);
+            let add = 1 + usize::from(self.space);
+            if self.len + add > TEXT_LIMIT {
+                self.cut = true;
+                return false;
             }
-            Span::ChannelMention { name, .. } => {
-                raw.push('#');
-                raw.push_str(name);
+            if self.space {
+                self.text.push(' ');
+                self.space = false;
             }
-            Span::Broadcast { name, .. } | Span::GroupMention { name, .. } => {
-                raw.push('@');
-                raw.push_str(name);
-            }
-            Span::Emoji(e) => match &e.unicode {
-                Some(u) => raw.push_str(u),
-                None => raw.push_str(&format!(":{}:", e.name)),
-            },
+            self.text.push(c);
+            self.len += add;
         }
+        true
     }
-    let mut out = String::new();
-    for (i, word) in raw.split_whitespace().enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    if out.chars().count() > TEXT_LIMIT {
-        out = out.chars().take(TEXT_LIMIT).collect();
-        more = true;
-    }
-    (out, more)
 }
 
 /// What the rows of a list under a field are: completions, or hits and people.
@@ -391,12 +412,16 @@ mod tests {
     #[test]
     fn a_control_says_what_it_shows_first_and_then_what_it_sets() {
         assert_eq!(
-            details_label("design", None),
+            details_label("design", None, false),
             "design, conversation details"
         );
         assert_eq!(
-            details_label("Ana", Some("Reading week")),
+            details_label("Ana", Some("Reading week"), false),
             "Ana, Reading week, conversation details"
+        );
+        assert_eq!(
+            details_label("design", None, true),
+            "design, private, conversation details"
         );
         assert_eq!(top_item_label("Threads", 2, 0), "Threads, 2 unread");
         assert_eq!(top_item_label("Drafts & sent", 0, 3), "Drafts & sent, 3");

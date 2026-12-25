@@ -5,6 +5,7 @@ use slack_core::{ClipKind, ClipRow, FileRow, ImagePreview, MediaKey, image_fold}
 fn file(name: &str, image: bool) -> FileRow {
     FileRow {
         id: format!("F{name}"),
+        alt: None,
         name: name.into(),
         size_label: String::new(),
         kind_label: String::new(),

@@ -119,6 +119,9 @@ pub struct ReactionRecord {
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FileRecord {
     pub id: String,
+    /// A picture's description (Slack's `alt_txt`).
+    #[serde(default)]
+    pub alt: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]

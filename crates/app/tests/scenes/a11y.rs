@@ -3,7 +3,8 @@
 
 use super::{SCENES, scene};
 use known::KNOWN;
-use rune::A11yAuditRule;
+use rune::{A11yAuditRule, ElementInfo, Pick, Runtime};
+use rusty_slack::ui::State;
 
 #[path = "a11y_known.rs"]
 mod known;
@@ -47,12 +48,93 @@ fn matches(pattern: &str, subject: &str) -> bool {
     rest.ends_with(last)
 }
 
+/// The part two `[x, y, w, h]` boxes share, when it is more than a rounding.
+fn overlap(a: [f32; 4], b: [f32; 4]) -> Option<[f32; 4]> {
+    let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
+    let w = (a[0] + a[2]).min(b[0] + b[2]) - x;
+    let h = (a[1] + a[3]).min(b[1] + b[3]) - y;
+    (w > 0.5 && h > 0.5).then_some([x, y, w, h])
+}
+
+fn holds([x, y, w, h]: [f32; 4], px: f32, py: f32) -> bool {
+    px >= x && px < x + w && py >= y && py < y + h
+}
+
+/// What a press area takes in beyond what is drawn: `rect` less its negative margins.
+fn drawn(e: &ElementInfo) -> [f32; 4] {
+    let [l, t, r, b] = e.margin.map(|m| (-m).max(0.0));
+    let [x, y, w, h] = e.rect;
+    [x + l, y + t, w - l - r, h - t - b]
+}
+
+/// The grown press areas that take a press from a text or another control: nothing of the two
+/// may share a point that the grown one answers, outside what it draws.
+fn covered(rt: &Runtime<State>) -> Vec<String> {
+    let all = rt.elements();
+    let name = |e: &ElementInfo| {
+        let what = e.key.clone().or(e.label.clone()).or(e.text.clone());
+        what.unwrap_or_else(|| e.role.to_string())
+    };
+    let within = |inner: &str, outer: &str| {
+        inner == outer
+            || inner
+                .strip_prefix(outer)
+                .is_some_and(|p| p.starts_with('/'))
+    };
+    let mut found = Vec::new();
+    for g in all.iter().filter(|g| g.focusable && !g.exiting) {
+        if g.margin.iter().all(|m| *m >= 0.0) {
+            continue;
+        }
+        let [x, y, w, h] = drawn(g);
+        let [gx, gy, gw, gh] = g.rect;
+        let bands = [
+            [gx, gy, gw, y - gy],
+            [gx, y + h, gw, gy + gh - y - h],
+            [gx, y, x - gx, h],
+            [x + w, y, gx + gw - x - w, h],
+        ];
+        for o in all.iter().filter(|o| !o.exiting && o.opacity > 0.0) {
+            let content = o.text.as_ref().is_some_and(|t| !t.trim().is_empty()) || o.focusable;
+            if !content || within(&g.path, &o.path) || within(&o.path, &g.path) {
+                continue;
+            }
+            let Some(of) = overlap(o.visible, drawn(o)) else {
+                continue;
+            };
+            let taken = bands.iter().filter_map(|b| overlap(*b, g.visible));
+            for [x, y, w, h] in taken.filter_map(|b| overlap(b, of)) {
+                let (px, py) = (x + w / 2.0, y + h / 2.0);
+                // Behind a surface the grown area lies on (a modal, a list over the pane).
+                let surface = |a: &&ElementInfo| {
+                    within(&g.path, &a.path)
+                        && !within(&o.path, &a.path)
+                        && a.effective_fill.is_some_and(|c| c.a >= 0.99)
+                };
+                if all.iter().filter(surface).any(|a| holds(a.visible, px, py)) {
+                    continue;
+                }
+                let pick = Pick::new().interactive(true);
+                let hit = rt.element_at_with(px, py, pick);
+                if hit.is_some_and(|hit| within(hit.path(), &g.path)) {
+                    let (a, b) = (name(g), name(o));
+                    let at = format!("{:?} over {:?}", g.rect, o.visible);
+                    found.push(format!("{a} covers {b} by {w:.1} x {h:.1}: {at}"));
+                    break;
+                }
+            }
+        }
+    }
+    found
+}
+
 fn audit(part: usize) {
     let mut failures = Vec::new();
     for (name, setup) in SCENES.iter().skip(part).step_by(PARTS) {
         // Shown with a failure: a setup that panics does not name its scene.
         eprintln!("scene {name}");
         let rt = scene(name, *setup, false);
+        failures.extend(covered(&rt).into_iter().map(|c| format!("{name}: {c}")));
         let issues = rt.a11y_audit();
         let mut used = Vec::new();
         for issue in &issues {
@@ -86,6 +168,26 @@ fn audit(part: usize) {
         }
     }
     assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
+}
+
+#[test]
+fn a_row_that_is_read_and_pressed_says_what_the_press_does() {
+    for scene_name in ["compact-unreads", "compact-threads"] {
+        let (_, setup) = SCENES.iter().find(|(n, _)| *n == scene_name).unwrap();
+        let rt = scene(scene_name, *setup, false);
+        let rows: Vec<ElementInfo> = (rt.elements().into_iter())
+            .filter(|e| e.role == "listitem" && e.focusable && !e.exiting)
+            .collect();
+        assert!(!rows.is_empty(), "{scene_name}");
+        for row in rows {
+            assert_eq!(
+                row.description.as_deref(),
+                Some("Opens the conversation"),
+                "{scene_name}: {:?}",
+                row.key
+            );
+        }
+    }
 }
 
 #[test]

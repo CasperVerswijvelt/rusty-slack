@@ -148,7 +148,7 @@ impl ImageViewer {
             file_id: f.id.clone(),
             sender: sender.to_string(),
             name: f.name.clone(),
-            alt: None,
+            alt: f.alt.clone(),
             key: full.key.clone(),
             loaded: (full.w, full.h),
             original: full.original.clone(),
@@ -408,6 +408,8 @@ pub const CLICK_SLOP: f32 = 4.0;
 const PAN_STEP: f32 = 80.0;
 /// One press of a zoom button.
 const STEP: f32 = 1.25;
+/// The zoom steps of one Page Up or Page Down on the slider.
+const PAGE_STEPS: i32 = 3;
 /// Closer to fit than this is fit.
 const EPS: f32 = 1e-3;
 
@@ -554,6 +556,13 @@ impl Zoom {
     /// Zoom in (`1`) or out (`-1`) one step around the centre.
     pub fn step(&mut self, dir: i32, avail: (f32, f32)) {
         self.zoom_by(STEP.powi(dir), (0.0, 0.0), avail);
+    }
+
+    /// A key on the slider: `delta` is the system's, one step for an arrow and more than one
+    /// for Page Up and Page Down, which zoom three steps.
+    pub fn step_key(&mut self, delta: i32, avail: (f32, f32)) {
+        let steps = if delta.abs() > 1 { PAGE_STEPS } else { 1 };
+        self.step(delta.signum() * steps, avail);
     }
 
     /// Fit and the limit as percentages: the ends of the zoom slider.

@@ -12,7 +12,7 @@ pub(super) use full::{edit_dialog, pane};
 use super::{
     Pane, State,
     avatar::{self, Dot, Place},
-    clickable::{clickable, roomy_inner},
+    clickable::{Grow, clickable, roomy_inner},
     emoji_picker, fit, icons,
     theme::*,
     tooltip,
@@ -99,7 +99,13 @@ pub(super) fn opener(e: El, s: &State, user_id: String, key: String) -> El {
 }
 
 /// [`opener`] pressed on `grow` px around `e`, for one lower or narrower than 24 pt.
-pub(super) fn roomy_opener(e: El, grow: (f32, f32), s: &State, user_id: String, key: String) -> El {
+pub(super) fn roomy_opener(
+    e: El,
+    grow: impl Into<Grow>,
+    s: &State,
+    user_id: String,
+    key: String,
+) -> El {
     let anchor = key.clone();
     let drawn = fit::fit(row().child(e)).grow(1.0);
     roomy_inner(
@@ -112,8 +118,8 @@ pub(super) fn roomy_opener(e: El, grow: (f32, f32), s: &State, user_id: String, 
     )
 }
 
-/// What an author's name is pressed on above and below, to make 24 pt without reaching far into
-/// the text under it.
+/// Half of what an author's name is pressed on above it, to make 24 pt without reaching into the
+/// text under it.
 const NAME_GROW: f32 = z(1.5);
 
 /// The avatar of a message row; a press opens the author's profile. The name does the same for
@@ -157,7 +163,13 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, quiet: bool, t:
     let name = match m.author_id.clone() {
         Some(id) => {
             let key = author_key("author", pane, &m.ts);
-            let open = roomy_opener(name, (0.0, NAME_GROW), s, id, key);
+            let grow = Grow {
+                left: 0.0,
+                right: 0.0,
+                top: 2.0 * NAME_GROW,
+                bottom: 0.0,
+            };
+            let open = roomy_opener(name, grow, s, id, key);
             fit::fit(if quiet {
                 open.label(m.author.clone())
             } else {

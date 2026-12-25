@@ -142,12 +142,8 @@ pub fn upload_strip(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOGEN");
     rt.state
         .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
-    // Beside the shots, or a temp folder for a run that shoots none.
-    let dir = std::env::var_os("RUSTY_SLACK_SCENES").map_or_else(
-        || std::env::temp_dir().join(format!("rusty-slack-scenes-{}", std::process::id())),
-        std::path::PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir).unwrap();
+    // Read only while the files are dropped and read: gone with this function.
+    let (_tmp, dir) = crate::support::scratch();
     let pdf = dir.join("Q3 planning.pdf");
     std::fs::write(&pdf, vec![0u8; 12 * 1024]).unwrap();
     let image =

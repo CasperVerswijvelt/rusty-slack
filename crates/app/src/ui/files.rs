@@ -7,7 +7,7 @@ use super::{
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use slack_core::{
     Command, DownloadState, FILES_FOLD_ID, FileRow, FilesCommand, ImagePreview, ImageViewer,
-    MessageRow, SendState, image_fold,
+    MessageRow, SendState, image_fold, picture_name,
 };
 use std::time::Duration;
 
@@ -122,7 +122,7 @@ fn preview(
         .mt(z(if after_image { 7.0 } else { 4.0 }))
         .child(super::picture::openable(
             b,
-            format!("Open {}", f.name),
+            format!("Open {}", picture_name(f.alt.as_deref(), Some(&f.name))),
             open,
         ))
         .child(

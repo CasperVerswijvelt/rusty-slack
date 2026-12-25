@@ -7,7 +7,7 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
     Pane, State,
-    clickable::roomy_inner,
+    clickable::{Grow, roomy_inner},
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
@@ -506,7 +506,7 @@ fn remove(
 ) -> El {
     let key = id.to_string();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
-    // The tile clips: a ring that stands off needs more room.
+    // The tile clips: the ring is drawn on the circle, not on the larger target around it.
     let inset = (RING_W + t.ring_offset).max(4.0);
     let target = row()
         .key(format!("{pre}pending-remove-{local_id}"))
@@ -526,10 +526,17 @@ fn remove(
             .group_opacity(0.0, 1.0)
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
     };
+    // Up and to the right only: the name is right under the circle.
+    let grow = Grow {
+        left: 0.0,
+        right: 2.0 * REMOVE_GROW,
+        top: 2.0 * REMOVE_GROW,
+        bottom: 0.0,
+    };
     roomy_inner(
-        dark_ring(target, t),
-        drawn,
-        (REMOVE_GROW, REMOVE_GROW),
+        target,
+        dark_ring(drawn, t),
+        grow,
         REMOVE / 2.0,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
@@ -556,8 +563,8 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
             .color(Color::WHITE),
     );
     roomy_inner(
-        t.off_fill(target),
-        button,
+        target,
+        t.off_fill(button),
         (0.0, RETRY_GROW),
         10.0,
         t.hover_accent,

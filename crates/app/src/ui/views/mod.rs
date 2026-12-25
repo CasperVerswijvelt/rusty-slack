@@ -366,10 +366,16 @@ fn error_line(key: &'static str, msg: &str, kind: ViewKind, t: &Theme) -> El {
         .child(retry_button("view-retry", t, move |s| s.open_view(kind)))
 }
 
-/// A row that opens on a press. One whose text stays readable (links in it, or in Compact the
-/// name in front of it) is a list item: a button's name would have to start with that text.
-pub(in crate::ui) fn row_role(readable: bool) -> &'static str {
-    if readable { "listitem" } else { "button" }
+/// Names a row that opens on a press. One whose text stays readable (links in it, or in Compact
+/// the name in front of it) is a list item, which says what a press does: a button's name would
+/// have to start with that text.
+pub(in crate::ui) fn opening_row(e: El, readable: bool) -> El {
+    if readable {
+        e.role("listitem")
+            .description(slack_core::OPENS_CONVERSATION)
+    } else {
+        e.role("button")
+    }
 }
 
 /// "Try again": `action` asks once more.

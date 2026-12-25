@@ -5,7 +5,7 @@
 use super::edit_flow::Return;
 use super::{
     Pane, State, checkbox,
-    clickable::{DISABLED, clickable, roomy_inner, tall},
+    clickable::{DISABLED, clickable, roomy_line, tall},
     emoji_picker::Target,
     enter_key,
     fit::measured,
@@ -429,26 +429,19 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) ->
     let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
     let boxed = checkbox::checkbox(checked, CHECKBOX, t);
     // The hover covers the box and the label only, not the row.
-    let target = roomy_inner(
+    let target = roomy_line(
         row()
             .key("thread-broadcast")
             .role("checkbox")
             .label(full.clone())
             .checked(checked)
             .max_w_full(),
-        row()
-            .gap(CHECKBOX_GAP)
-            .center_y()
-            .child(boxed)
-            .child(
-                rich(full, bold.into_iter().collect())
-                    .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
-                    .color(t.text_secondary)
-                    .truncate(),
-            )
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0),
+        row().gap(CHECKBOX_GAP).center_y().child(boxed).child(
+            rich(full, bold.into_iter().collect())
+                .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
+                .color(t.text_secondary)
+                .truncate(),
+        ),
         tall(),
         CHECKBOX_RADIUS,
         t.hover_pane,

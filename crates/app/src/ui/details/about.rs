@@ -5,7 +5,7 @@
 use super::{CARD_RADIUS, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
 use crate::ui::{
     State,
-    clickable::{clickable, roomy_inner, tall},
+    clickable::{clickable, roomy_inner, tall_above},
     form_modal, icons, modal,
     theme::*,
 };
@@ -162,7 +162,7 @@ pub(super) fn edit_link(
             .role("button")
             .label(format!("Edit {}", label.to_lowercase())),
         row().child(link("Edit", t)),
-        tall(),
+        tall_above(),
         0.0,
         rune::Color::TRANSPARENT,
         action,

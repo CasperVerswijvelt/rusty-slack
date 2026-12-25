@@ -171,6 +171,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
             s.edit_viewer(tx, true, |v| v.zoom.step(1, room));
         });
     let travel = SLIDER_W - KNOB;
+    let pdf = v.kind == ViewerKind::Pdf;
     let knob = el()
         .key("viewer-zoom-knob")
         .absolute(v.zoom.fraction(room) * travel, (BUTTON - KNOB) / 2.0)
@@ -185,8 +186,13 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
         .size(SLIDER_W, BUTTON)
         .range_value(v.zoom.percent(room).into(), min.into(), max.into())
         .a11y_value(v.zoom.percent_text(room))
+        // On a PDF Page Up and Page Down turn the page, here as anywhere in the view.
         .on_step(move |s: &mut State, delta, tx| {
-            s.edit_viewer(tx, true, |v| v.zoom.step(delta.signum(), room));
+            if pdf && delta.abs() > 1 {
+                s.turn_pdf(-delta.signum());
+            } else {
+                s.edit_viewer(tx, true, |v| v.zoom.step_key(delta, room));
+            }
         })
         .on_step_limit(move |s: &mut State, to_end, tx| {
             let end = if to_end { 1.0 } else { 0.0 };
@@ -210,7 +216,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
         .key("viewer-controls")
         .pin(Some(EDGE), None, None, Some(BOTTOM))
         .gap(BOX_GAP)
-        .children((v.kind != ViewerKind::Pdf).then(|| {
+        .children((!pdf).then(|| {
             boxed("viewer-rotate-box", ROTATE_W)
                 .center()
                 .child(glyph_button(

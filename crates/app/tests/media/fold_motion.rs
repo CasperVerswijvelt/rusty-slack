@@ -133,6 +133,7 @@ fn assert_kept(f: &[[f32; 5]], image: f32, scrolled: bool, what: &str) {
 fn big_image(id: &str) -> FileRow {
     FileRow {
         id: id.into(),
+        alt: None,
         name: format!("{id}.png"),
         size_label: String::new(),
         kind_label: "PNG".into(),

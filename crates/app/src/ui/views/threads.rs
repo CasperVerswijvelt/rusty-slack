@@ -118,13 +118,11 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
         );
     }
     let (channel, ts) = (item.channel.clone(), item.thread_ts.clone());
-    let card = col()
-        .role(super::row_role(
-            s.settings.layout == MessageLayout::Compact
-                || std::iter::once(&item.root)
-                    .chain(&item.replies)
-                    .any(|m| has_links(&m.spans)),
-        ))
+    let readable = s.settings.layout == MessageLayout::Compact
+        || std::iter::once(&item.root)
+            .chain(&item.replies)
+            .any(|m| has_links(&m.spans));
+    let card = super::opening_row(col(), readable)
         .label(item.a11y_label(recording))
         .w_full()
         .pb(CARD_BOTTOM_PAD)

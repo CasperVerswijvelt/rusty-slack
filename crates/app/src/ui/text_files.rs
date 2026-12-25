@@ -5,7 +5,7 @@
 use super::{
     Pane, State,
     attachments::CARD_MAX_W,
-    clickable::{clickable, roomy, waiting},
+    clickable::{clickable, grown, roomy, waiting},
     files::{CARD_GAP, CARD_RADIUS, head, text_viewer},
     theme::*,
     thread,
@@ -124,7 +124,7 @@ fn controls(
         let key = format!("{prefix}text-more-{}", f.id);
         if p.loading {
             let (target, drawn) = button(key, "Loading…".into());
-            return waiting(target.px(GROW).py(GROW).mx(-GROW).my(-GROW).child(drawn));
+            return waiting(grown(target, drawn, (GROW, GROW)));
         }
         let label = if p.error.is_some() {
             "Retry".into()
@@ -293,6 +293,7 @@ mod tests {
         let mut m = base.clone();
         m.ts = ts.to_string();
         m.files = Vec::from_iter(lines.map(|n| FileRow {
+            alt: None,
             id: format!("F{ts}"),
             name: "notes.txt".into(),
             size_label: String::new(),

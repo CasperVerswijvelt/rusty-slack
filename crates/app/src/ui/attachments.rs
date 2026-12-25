@@ -6,7 +6,7 @@
 use super::{
     Pane, State,
     blocks::Owner,
-    clickable::{clickable, roomy_inner, tall},
+    clickable::{clickable, roomy_line, tall},
     icons,
     inline::{NO_HITS, content},
     motion::Motion,
@@ -127,19 +127,15 @@ fn link(
     (weight, size, lined): (f32, f32, bool),
     t: &Theme,
 ) -> El {
-    roomy_inner(
+    roomy_line(
         row().key(key).role("button"),
-        row()
-            .child(
-                words(label, lined.then_some(t.link))
-                    .font(TextStyle::new(size, weight))
-                    .color(t.link)
-                    .wrap_anywhere()
-                    .shrink(),
-            )
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0),
+        row().child(
+            words(label, lined.then_some(t.link))
+                .font(TextStyle::new(size, weight))
+                .color(t.link)
+                .wrap_anywhere()
+                .shrink(),
+        ),
         tall(),
         z(3.0),
         t.hover_pane,
@@ -320,17 +316,13 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) ->
     let view = match (&f.channel_id, &f.ts, &f.link) {
         (Some(channel), Some(ts), _) => {
             let (channel, ts) = (channel.clone(), ts.clone());
-            Some(roomy_inner(
+            Some(roomy_line(
                 row().key(key).role("button"),
-                row()
-                    .child(
-                        text("View message")
-                            .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                            .color(t.link),
-                    )
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0),
+                row().child(
+                    text("View message")
+                        .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                        .color(t.link),
+                ),
                 tall(),
                 z(3.0),
                 t.hover_pane,

@@ -181,11 +181,11 @@ fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
             let thread = m.thread_ts.clone().filter(|root| *root != m.ts);
             // Opens its conversation on the message, as a search result does.
             clickable(
-                messages::view_message(s, m, t)
-                    .role(super::row_role(
-                        has_links(&m.spans) || s.settings.layout == MessageLayout::Compact,
-                    ))
-                    .label(m.a11y_label()),
+                super::opening_row(
+                    messages::view_message(s, m, t),
+                    has_links(&m.spans) || s.settings.layout == MessageLayout::Compact,
+                )
+                .label(m.a11y_label()),
                 t.row_hover,
                 Some(move |s: &mut State| {
                     s.jump_to_message(channel.clone(), ts.clone(), thread.clone())

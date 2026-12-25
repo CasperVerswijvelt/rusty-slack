@@ -151,13 +151,27 @@ fn a_thread_card_says_its_messages() {
         kind: ChannelKind::Channel,
         avatar: None,
         root: message("Ana", "Release?"),
-        replies: vec![message("Bo", "Friday.")],
+        replies: vec![message("Bo", "Friday."), message("Cy", "Ok.")],
         unread: 1,
     };
+    // Without the root's count only the newest replies are known: no count is said.
     assert_eq!(
         item.a11y_label(false),
-        "Thread in #dev, 1 unread reply. Ana, 10:42, Release?. Bo, 10:42, Friday. 1 reply"
+        "Thread in #dev, 1 unread reply. Ana, 10:42, Release?. Bo, 10:42, Friday. Cy, 10:42, Ok"
     );
+}
+
+#[test]
+fn a_long_draft_that_cannot_be_sent_is_cut_as_a_message_is() {
+    let row = DraftRow {
+        full: Some(format!("line one\n{}", "word ".repeat(200))),
+        files: 0,
+        ..draft("#general")
+    };
+    let said = row.a11y_label();
+    assert!(said.starts_with("#general, 12:03, line one word"), "{said}");
+    assert!(said.ends_with("… message continues"), "{said}");
+    assert!(said.len() < 360, "{}", said.len());
 }
 
 fn draft(title: &str) -> DraftRow {

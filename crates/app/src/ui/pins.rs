@@ -174,11 +174,11 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     Some(appear_now(placed))
 }
 
-/// One pinned message: sender and time, then its text on one line. A press jumps to it.
 /// What a row's picture and name are pressed on beyond what is drawn, to make 24 pt.
 const AVATAR_GROW: f32 = z(2.0);
 const NAME_GROW: f32 = z(3.0);
 
+/// One pinned message: sender and time, then its text on one line. A press jumps to it.
 fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
     // The sender's picture and name open their card over the list, as in the message list.

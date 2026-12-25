@@ -16,6 +16,7 @@ pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
     let (t360, t480, t720) = (thumb(360), thumb(480), thumb(720));
     let clip = f.clip;
     slack_api::File {
+        alt_txt: f.alt,
         subtype: clip.subtype,
         mp4: clip.mp4,
         mp4_low: clip.mp4_low,

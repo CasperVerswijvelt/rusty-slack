@@ -171,6 +171,18 @@ fn an_enlarged_small_image_zooms_by_the_buttons_and_the_slider() {
 }
 
 #[test]
+fn a_page_key_on_the_slider_steps_further_than_an_arrow() {
+    let mut v = viewer_of(NAT);
+    v.zoom.step_key(1, AVAIL);
+    let arrow = v.zoom.percent(AVAIL);
+    v.zoom.step_key(-1, AVAIL);
+    v.zoom.step_key(10, AVAIL);
+    assert!(v.zoom.percent(AVAIL) > arrow);
+    v.zoom.step_key(-10, AVAIL);
+    assert_eq!(v.zoom.percent(AVAIL), 50);
+}
+
+#[test]
 fn the_buttons_step_around_the_centre_and_fit_resets() {
     let mut v = viewer_of(NAT);
     v.zoom.step(1, AVAIL);
@@ -282,6 +294,7 @@ fn the_age_of_a_message_reads_in_the_largest_whole_unit() {
 fn file(full: Option<FullImage>) -> FileRow {
     FileRow {
         id: "F1".into(),
+        alt: None,
         name: "cat.png".into(),
         size_label: String::new(),
         kind_label: String::new(),

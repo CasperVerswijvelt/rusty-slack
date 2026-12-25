@@ -277,6 +277,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
                 .label(slack_core::details_label(
                     &h.title,
                     h.status.as_ref().map(|c| c.label.as_str()),
+                    h.private,
                 ))
                 .help("Conversation details")
                 .help_keys(shortcuts::keycaps(

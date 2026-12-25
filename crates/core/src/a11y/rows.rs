@@ -1,7 +1,7 @@
 //! The sentence of a row in the side views and the views of the message pane: everything the row
 //! shows, so its texts need not be read one by one. Built for drawn rows only.
 
-use super::{plural, read_text, spoken_emoji};
+use super::{Reading, plural, read_text, spoken_emoji};
 use crate::activity::{ActivityItem, ActivityKind};
 use crate::channels::{BrowserRow, PersonRow};
 use crate::drafts_view::DraftRow;
@@ -13,7 +13,7 @@ use crate::scheduled::ScheduledRow;
 use crate::search_menu::MenuRow;
 use crate::search_state::rows::SearchRow;
 use crate::search_tabs::TabState;
-use crate::view::{ChannelKind, reply_label};
+use crate::view::ChannelKind;
 use crate::views::{DmRow, ThreadItem, UnreadGroup};
 use slack_api::Presence;
 
@@ -36,6 +36,10 @@ fn sentence<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> String {
 /// The words of `spans`, saying so when there is more.
 fn words<'a>(spans: impl IntoIterator<Item = &'a Span>) -> String {
     let (text, cut) = read_text(spans);
+    continued(text, cut)
+}
+
+fn continued(text: String, cut: bool) -> String {
     if cut {
         format!("{}… message continues", text.trim_end())
     } else {
@@ -163,11 +167,6 @@ impl ThreadItem {
             out.push_str(". ");
             out.push_str(&m.a11y_label());
         }
-        // The count of all replies, when the card shows fewer and the root does not say it.
-        if self.root.reply_count == 0 && !self.replies.is_empty() {
-            out.push_str(". ");
-            out.push_str(&reply_label(self.replies.len() as u32));
-        }
         out
     }
 }
@@ -191,11 +190,16 @@ fn draft_place(title: &str) -> String {
 impl DraftRow {
     /// "#general, 12:03, the text, 1 file"; a failed message says "not sent" after its place.
     pub fn a11y_label(&self) -> String {
+        let full = self.full.as_deref().map(|full| {
+            let mut read = Reading::default();
+            read.push(full);
+            continued(read.text, read.cut)
+        });
         sentence([
             self.title.as_str(),
             flag(self.failed.is_some(), "not sent"),
             &self.time,
-            self.full.as_deref().unwrap_or(&self.text),
+            full.as_deref().unwrap_or(&self.text),
             self.recording.as_ref().map_or("", |r| r.label.as_str()),
             &self.files_label().unwrap_or_default(),
             self.note.as_deref().unwrap_or_default(),

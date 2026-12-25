@@ -18,6 +18,28 @@ pub const DISABLED: Option<fn(&mut State)> = None;
 /// What [`tall`] adds above and below.
 const TALL_PAD: f32 = 4.0;
 
+/// How far a press area reaches beyond what is drawn, on each side. It only grows into empty
+/// space, never over a text or another control.
+#[derive(Clone, Copy)]
+pub struct Grow {
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+}
+
+impl From<(f32, f32)> for Grow {
+    /// The same at both sides, and the same above as below.
+    fn from((x, y): (f32, f32)) -> Grow {
+        Grow {
+            left: x,
+            right: x,
+            top: y,
+            bottom: y,
+        }
+    }
+}
+
 /// Makes `e` clickable: `action` runs on press, `hover` is a translucent colour drawn over the
 /// element's own fill. The action takes `&mut State`, or `&mut State` and the transaction (focus,
 /// scroll). `None` renders the disabled state instead. A control that is already the current
@@ -37,13 +59,13 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
     }
 }
 
-/// [`clickable`] with a press area that reaches `(x, y)` px around what is drawn. `target` carries
+/// [`clickable`] with a press area that reaches `grow` px around what is drawn. `target` carries
 /// the key, role and label; it takes no room of its own, so the layout stays that of `drawn`,
 /// which shows the hover while the pointer or the focus is anywhere on the target.
 pub fn roomy<M>(
     target: El,
     drawn: El,
-    grow: (f32, f32),
+    grow: impl Into<Grow>,
     hover: Color,
     action: Option<impl IntoPressHandler<M>>,
 ) -> El {
@@ -61,7 +83,7 @@ pub fn roomy<M>(
 pub fn roomy_inner<M>(
     target: El,
     drawn: El,
-    grow: (f32, f32),
+    grow: impl Into<Grow>,
     radius: f32,
     hover: Color,
     action: Option<impl IntoPressHandler<M>>,
@@ -74,16 +96,63 @@ pub fn roomy_inner<M>(
 fn press_area<M>(
     target: El,
     drawn: El,
-    (x, y): (f32, f32),
+    grow: impl Into<Grow>,
     action: Option<impl IntoPressHandler<M>>,
 ) -> El {
-    let target = target.px(x).py(y).mx(-x).my(-y).child(drawn);
-    clickable(target, Color::TRANSPARENT, action)
+    clickable(grown(target, drawn, grow), Color::TRANSPARENT, action)
+}
+
+/// `target` around `drawn`, `grow` px larger, taking no room of its own.
+pub fn grown(target: El, drawn: El, grow: impl Into<Grow>) -> El {
+    let g: Grow = grow.into();
+    target
+        .pl(g.left)
+        .pr(g.right)
+        .pt(g.top)
+        .pb(g.bottom)
+        .ml(-g.left)
+        .mr(-g.right)
+        .mt(-g.top)
+        .mb(-g.bottom)
+        .child(drawn)
+}
+
+/// [`roomy_inner`] where `drawn` takes the target's width and shrinks with it.
+pub fn roomy_line<M>(
+    target: El,
+    drawn: El,
+    grow: impl Into<Grow>,
+    radius: f32,
+    hover: Color,
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let drawn = drawn.grow(1.0).shrink().min_w(0.0);
+    roomy_inner(target, drawn, grow, radius, hover, action)
 }
 
 /// The [`roomy`] reach that makes a line of secondary text 24 pt high.
-pub fn tall() -> (f32, f32) {
-    (0.0, z(TALL_PAD))
+pub fn tall() -> Grow {
+    (0.0, z(TALL_PAD)).into()
+}
+
+/// [`tall`] all downwards, for a line with a text or a control above it.
+pub fn tall_below() -> Grow {
+    Grow {
+        left: 0.0,
+        right: 0.0,
+        top: 0.0,
+        bottom: z(2.0 * TALL_PAD),
+    }
+}
+
+/// [`tall`] all upwards, for a line with a text or a control below it.
+pub fn tall_above() -> Grow {
+    Grow {
+        left: 0.0,
+        right: 0.0,
+        top: z(2.0 * TALL_PAD),
+        bottom: 0.0,
+    }
 }
 
 /// A control that waits for its app: it keeps its place in the Tab order and the focus, is read

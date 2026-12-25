@@ -506,7 +506,7 @@ fn result_row(s: &State, r: &SearchRow, name: Option<String>, t: &Theme) -> El {
                 .child(col().grow(1.0).shrink().child(hush(who)).child(body)),
         );
     let line = match name {
-        Some(name) => line.role(super::views::row_role(links)).label(name),
+        Some(name) => super::views::opening_row(line, links).label(name),
         None => line,
     };
     clickable(

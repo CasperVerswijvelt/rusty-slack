@@ -14,7 +14,7 @@ use support::{
 };
 
 /// The demo's 50 page handbook, in the DM with Grace.
-const PDF: &str = "FDEMOPDF1";
+pub(crate) const PDF: &str = "FDEMOPDF1";
 /// A 14 page PDF of #design, on the first page of the Files view.
 const LISTED: &str = "FDEMO280F";
 
@@ -36,7 +36,7 @@ fn files() -> Runtime<State> {
 }
 
 /// The DM with the handbook open, PDFs drawn here or not.
-fn dm(can_view: bool) -> Runtime<State> {
+pub(crate) fn dm(can_view: bool) -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     click(&mut rt, "DDEMO2");
     wait(&mut rt, "the DM", |s| {
@@ -49,7 +49,7 @@ fn dm(can_view: bool) -> Runtime<State> {
 }
 
 /// Sets what core says of the open PDF.
-fn show(rt: &mut Runtime<State>, page: u32, pages: u32, error: Option<&str>) {
+pub(crate) fn show(rt: &mut Runtime<State>, page: u32, pages: u32, error: Option<&str>) {
     let view = PdfView {
         file_id: PDF.into(),
         page,
@@ -64,7 +64,7 @@ fn show(rt: &mut Runtime<State>, page: u32, pages: u32, error: Option<&str>) {
     settle(rt);
 }
 
-fn pdf_commands(rt: &Runtime<State>) -> Vec<PdfCommand> {
+pub(crate) fn pdf_commands(rt: &Runtime<State>) -> Vec<PdfCommand> {
     (rt.state.sent_commands().iter())
         .filter_map(|c| match c {
             Command::Pdf(c) => Some(c.clone()),
