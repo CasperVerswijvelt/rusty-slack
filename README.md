@@ -119,7 +119,7 @@ This is an early version, developed on macOS. It signs in with the session of Sl
 | Measured on one Mac | Rusty Slack | Slack desktop |
 |---|---|---|
 | App size on disk | 51 MB | 312 MB |
-| Memory | 180 MB (demo data, headless) | 674 MB (normal use) |
+| Memory | 206 MB (demo data, headless) | 674 MB (normal use) |
 | Time to first frame | 112 ms (demo data, no cache) | not measured |
 
 The memory figures are not like for like. See [how these were measured](docs/measurements.md).
