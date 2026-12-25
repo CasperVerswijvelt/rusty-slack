@@ -73,7 +73,7 @@ fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, draft: Snippet
     };
     let refused = if !m.status.signed_in() {
         Some(SIGNED_OUT)
-    } else if !known || m.composer_bar(&channel).is_some() {
+    } else if !known || m.refuses_sends(&channel) || m.composer_bar(&channel).is_some() {
         Some(NO_CONVERSATION)
     } else {
         snippet_problem(&draft.text).map(SnippetProblem::text)
@@ -102,6 +102,8 @@ enum Failure {
     /// Nothing was posted now: this message holds an earlier version.
     Earlier(Box<Message>),
     Unknown,
+    /// Nothing was posted: the channel was archived while the bytes went up.
+    Archived,
     /// It does not run any more.
     Gone,
 }
@@ -133,6 +135,7 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job) {
             fatal = auth.then_some(e);
             SnippetPhase::Failed(why)
         }
+        Err(Failure::Archived) => SnippetPhase::Failed(NO_CONVERSATION.into()),
         Err(Failure::Unknown) => SnippetPhase::Unknown,
         Err(Failure::Gone) => return,
     };
@@ -187,8 +190,12 @@ async fn deliver<S: SlackSource + 'static>(
     // From here on a cancel comes too late.
     {
         let mut m = ctx.model.lock().unwrap();
+        let archived = m.refuses_sends(&job.channel);
         let slot = m.snippets.running(&job.key, job.seq).ok_or(Failure::Gone)?;
         slot.uploaded = Some(uploaded.clone());
+        if archived {
+            return Err(Failure::Archived);
+        }
         if let Some(send) = &mut slot.send {
             send.phase = SnippetPhase::Sending { can_cancel: false };
         }

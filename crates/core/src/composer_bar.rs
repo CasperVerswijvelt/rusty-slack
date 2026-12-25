@@ -61,8 +61,16 @@ impl Model {
         archived.or_else(|| self.join_bar(channel).map(ComposerBar::Join))
     }
 
+    /// Whether nothing can be sent to `channel`: it is archived. Every send asks this.
+    pub(crate) fn refuses_sends(&self, channel: &str) -> bool {
+        self.details.facts.get(channel).is_some_and(|f| f.archived)
+    }
+
     fn archived_bar(&self, channel: &str) -> Option<ArchivedBar> {
-        let facts = self.details.facts.get(channel).filter(|f| f.archived)?;
+        if !self.refuses_sends(channel) {
+            return None;
+        }
+        let facts = self.details.facts.get(channel)?;
         let conv = self.details_conv(channel)?;
         // A repeat jump knows it is archived before the name: no bar that shows the id.
         if conv.kind != ConversationKind::Channel || conv.name == channel {

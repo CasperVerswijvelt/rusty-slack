@@ -3,6 +3,7 @@
 
 use super::Ctx;
 use super::outgoing::send_local;
+use super::recording::NO_CONVERSATION;
 use super::serve::open_recorded;
 use super::uploads::{advance, too_many_files};
 use crate::compose::Outgoing;
@@ -42,7 +43,10 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
     let key = composer_key(&id, None);
     let delivery = {
         let mut m = ctx.model.lock().unwrap();
-        let delivery = m.uploads.move_pane(&key, &id, &out);
+        let delivery = match m.refuses_sends(&id) {
+            true => Delivery::Refused(NO_CONVERSATION.into()),
+            false => m.uploads.move_pane(&key, &id, &out),
+        };
         // In one lock with the text handed over: the view that ends the Send holds it.
         let refused = matches!(delivery, Delivery::Refused(_));
         m.uploads

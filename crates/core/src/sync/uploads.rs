@@ -409,6 +409,8 @@ pub(super) fn send<S: SlackSource + 'static>(
 /// is one more file, the last.
 pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     let mut m = ctx.model.lock().unwrap();
+    // It may have been archived since the Send, while the bytes went up.
+    let archived = m.refuses_sends(drafts::split_composer_key(key).0);
     let up = &mut m.uploads;
     let Some(c) = up.composers.get_mut(key) else {
         return;
@@ -440,6 +442,19 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         m.uploads.restore(key, job.out);
         drop(m);
         return ctx.toast(format!("Couldn't upload {name}"), None);
+    }
+    let mut all = c.files.iter().chain(recorded);
+    if archived && all.all(|f| matches!(f.state, UploadState::Uploaded { .. })) {
+        let recorded = job.recording.is_some();
+        let job = c.send.take().expect("checked above");
+        if recorded {
+            recording::report(ctx, key, job, Err(recording::NO_CONVERSATION.into()));
+            up.tidy(key);
+        } else {
+            up.restore(key, job.out);
+        }
+        drop(m);
+        return ctx.toast(recording::NO_CONVERSATION, None);
     }
     if c.files.is_empty() && recorded.is_none() {
         let job = c.send.take().expect("checked above");

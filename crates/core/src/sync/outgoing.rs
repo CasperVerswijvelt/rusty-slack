@@ -27,6 +27,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             broadcast,
         } => send_composer(ctx, conversation, thread, Outgoing::Doc(doc), broadcast),
         Command::RetrySend { local_id } => {
+            let channel = {
+                let mut m = ctx.model.lock().unwrap();
+                m.local_mut(local_id).map(|l| l.rec.channel.clone())
+            };
+            if channel.is_some_and(|c| ctx.refused_send(&c)) {
+                return;
+            }
             let retry = ctx
                 .model
                 .lock()
@@ -63,6 +70,12 @@ fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
+    // Files and GIFs stay attached; the text goes back.
+    if ctx.refused_send(&channel) {
+        let key = composer_key(&channel, thread_ts.as_deref());
+        ctx.model.lock().unwrap().uploads.restore(&key, out);
+        return ctx.publish();
+    }
     if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
         && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
     {
