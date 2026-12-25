@@ -1,11 +1,14 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
 //! all but the [`KEPT`] tables. A change to any of those needs a real migration. An index can be
 //! added without a bump, as [`THREAD_INDEX`].
+//!
+//! A new table is listed in `KEPT` or in `DISPOSABLE`: what Slack can give back may drop, what
+//! only this computer knows may not. A test fails for a table in neither.
 
 pub const VERSION: i32 = 22;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 7] = [
+pub const KEPT: [(&str, &str); 11] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
     (OUTBOX_TABLE, OUTBOX_SQL),
     (DOWNLOADS_TABLE, DOWNLOADS_SQL),
@@ -13,6 +16,10 @@ pub const KEPT: [(&str, &str); 7] = [
     (STATUS_RECENTS_TABLE, STATUS_RECENTS_SQL),
     (STATUS_PAUSE_TABLE, STATUS_PAUSE_SQL),
     (SIDEBAR_LOCAL_TABLE, SIDEBAR_LOCAL_SQL),
+    (PREFS_TABLE, PREFS_SQL),
+    (COLLAPSED_TABLE, COLLAPSED_SQL),
+    (RECENTS_TABLE, RECENTS_SQL),
+    (SEARCHES_TABLE, SEARCHES_SQL),
 ];
 
 /// Kept across a version change: drafts are user-authored (docs/decisions.md). Runs on every
@@ -93,6 +100,69 @@ CREATE TABLE IF NOT EXISTS sidebar_local (
 );
 ";
 
+/// Choices made here and never sent to Slack: the sidebar filters and hide muted, the filters of
+/// DMs and Activity, the VIP switch, the closed DMs. Slack's own values in it (`channel_sort`,
+/// `vip_users`, `sidebar_behavior`) are only for the start: a sync writes over them. A sort or
+/// VIP list that Slack's answer leaves out stays as it was, as after any restart.
+const PREFS_TABLE: &str = "prefs";
+const PREFS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS prefs (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+";
+
+/// The sections folded here: Slack is not told. An id it no longer lists folds nothing.
+const COLLAPSED_TABLE: &str = "collapsed";
+const COLLAPSED_SQL: &str = "
+CREATE TABLE IF NOT EXISTS collapsed (
+    section_id TEXT PRIMARY KEY
+);
+";
+
+/// The conversations opened here, which order "Jump to". One you are no longer in is skipped.
+const RECENTS_TABLE: &str = "recents";
+const RECENTS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS recents (
+    channel TEXT PRIMARY KEY,
+    opened_at INTEGER NOT NULL
+);
+";
+
+/// The searches typed here. Private: never log them.
+const SEARCHES_TABLE: &str = "searches";
+const SEARCHES_SQL: &str = "
+CREATE TABLE IF NOT EXISTS searches (
+    text TEXT PRIMARY KEY,
+    searched_at INTEGER NOT NULL
+);
+";
+
+/// The tables a version change drops, each with where its rows come from again.
+#[cfg(test)]
+const DISPOSABLE: [(&str, &str); 8] = [
+    ("workspace", "client.userBoot, at each sync"),
+    (
+        "conversations",
+        "client.userBoot and client.counts, at each sync",
+    ),
+    ("users", "users.info, when a name is needed"),
+    (
+        "messages",
+        "the history, when a conversation opens; what Slack does not have is in outbox",
+    ),
+    ("custom_emoji", "emoji.list, once a launch"),
+    (
+        "muted",
+        "Slack's mute prefs, at each sync; a mute is always written there",
+    ),
+    (
+        "sections",
+        "users.channelSections.list, at each sync; the local order is in sidebar_local",
+    ),
+    ("section_channels", "as sections, the stars from stars.list"),
+];
+
 /// Finds a thread's replies without reading the whole channel. Made on every open, so a cache
 /// from before it keeps its rows. Only messages in a thread are in it.
 pub const THREAD_INDEX: &str = "
@@ -167,14 +237,6 @@ CREATE TABLE custom_emoji (
 CREATE TABLE muted (
     id TEXT PRIMARY KEY
 );
-CREATE TABLE recents (
-    channel TEXT PRIMARY KEY,
-    opened_at INTEGER NOT NULL
-);
-CREATE TABLE searches (
-    text TEXT PRIMARY KEY,
-    searched_at INTEGER NOT NULL
-);
 CREATE TABLE sections (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -188,13 +250,6 @@ CREATE TABLE section_channels (
     channel_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     PRIMARY KEY (section_id, channel_id)
-);
-CREATE TABLE prefs (
-    name TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-CREATE TABLE collapsed (
-    section_id TEXT PRIMARY KEY
 );
 CREATE INDEX messages_order ON messages (channel, ts_key);
 ";

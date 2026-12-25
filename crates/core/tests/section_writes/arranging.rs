@@ -251,6 +251,37 @@ async fn pending_leftovers_are_dropped_at_load() {
     assert!(!file.kept().contains("pending:"));
 }
 
+/// The numbers of pending sections start over at each start, and what is kept outlives them.
+#[tokio::test(start_paused = true)]
+async fn a_new_section_takes_no_choice_of_an_older_pending_one() {
+    let file = File::new();
+    {
+        let s = file.open();
+        let ids = (0..1000).map(|n| format!("pending:{n}"));
+        let show: Vec<String> = ids
+            .clone()
+            .map(|id| format!("\"{id}\":\"unreads\""))
+            .collect();
+        for id in ids {
+            s.set_collapsed(&id, true).unwrap();
+        }
+        let show = format!("{{{}}}", show.join(","));
+        s.set_pref("sidebar_section_show", &show).unwrap();
+    }
+    let (mut f, gw) = fake();
+    f.gate = Some(Arc::new(Semaphore::new(0)));
+    let r = start_on(file.open(), f, gw).await;
+    r.send(Command::CreateSection {
+        name: "Later".into(),
+        emoji: String::new(),
+        channels: Vec::new(),
+    });
+    let v = r.until(|v| titles(v).contains(&"Later")).await;
+    let new = v.sections.iter().find(|s| s.title == "Later").unwrap();
+    assert!(new.id.starts_with("pending:"));
+    assert_eq!((new.collapsed, new.show), (false, None));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_deleted_section_is_forgotten_and_a_failed_delete_puts_it_back() {
     let (f, gw) = fake();

@@ -141,9 +141,9 @@ fn with_files() -> OutboxRecord {
     }
 }
 
-/// Drafts and messages not sent are user-authored: a schema version change drops the cache but keeps them.
+/// What the user wrote or chose here survives a schema version change; Slack's data is dropped.
 #[test]
-fn drafts_survive_schema_bump() {
+fn what_only_this_computer_knows_survives_a_schema_bump() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("cache.sqlite");
     {
@@ -161,10 +161,11 @@ fn drafts_survive_schema_bump() {
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
         s.touch_recent("C1", 10).unwrap();
+        s.touch_search("budget", 10).unwrap();
         s.replace_sections(&[section("L1", "standard", None, &["C1"])])
             .unwrap();
         s.set_collapsed("L1", true).unwrap();
-        s.set_pref("channel_sort", "recent").unwrap();
+        s.set_pref("sidebar_show", "unreads").unwrap();
         s.set_sidebar_local("order", "old").unwrap();
         s.set_sidebar_local("order", "[]").unwrap();
     }
@@ -174,14 +175,12 @@ fn drafts_survive_schema_bump() {
     }
     let s = Store::open(&path).unwrap();
     assert!(s.latest_messages("C1", 10).unwrap().is_empty());
-    assert!(s.recents().unwrap().is_empty(), "recents are cache");
     assert!(s.sections().unwrap().is_empty(), "sections are cache");
-    assert!(
-        s.collapsed().unwrap().is_empty(),
-        "collapse resets (logged cost)"
-    );
+    assert_eq!(s.recents().unwrap(), ["C1"]);
+    assert_eq!(s.searches().unwrap(), ["budget"]);
+    assert_eq!(s.collapsed().unwrap(), ["L1"]);
     assert_eq!(s.sidebar_local("order").unwrap().as_deref(), Some("[]"));
-    assert_eq!(s.pref("channel_sort").unwrap(), None);
+    assert_eq!(s.pref("sidebar_show").unwrap().as_deref(), Some("unreads"));
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     let texts = |s: &Store| {
         let drafts = s.drafts_timed().unwrap().into_iter();

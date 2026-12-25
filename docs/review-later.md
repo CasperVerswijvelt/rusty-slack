@@ -426,7 +426,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A rate limited catch-up retries once, then gives up quietly · alt: show offline.
 - A rate limited call retries once if the wait is 60 s or less.
 - Opening Unreads can cost 25 history calls, DM previews 30, the browser 15 · alt: lazy loads.
-- Recents (50) are in the disposable cache.
+- Recent conversations (50) and searches (10) survive a cache reset · alt: start empty.
 - Mutes survive a sync race; new or closed group DMs trigger a sync; a closed DM hides until listed open.
 - `pinned_to` is not optional; bookmarks sort by rank with folder children kept.
 - Rows rebuild on any change to their message, with no content counter.
