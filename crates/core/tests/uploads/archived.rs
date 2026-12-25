@@ -34,14 +34,20 @@ async fn files_stay_attached() {
     run.until(|v| uploaded_all(&v.pending_files.get("C1").cloned(), 1))
         .await;
     archive(&run, &tx, "C1").await;
-    for broadcast in [false, true] {
-        run.send_with(None, "with a file", broadcast);
-        run.until(refused).await;
+    let mut toast = 0;
+    for (broadcast, text) in [(false, "with a file"), (true, "to the channel too")] {
+        run.send_with(None, text, broadcast);
+        let own = |v: &ViewState| {
+            let back = v.composer_restores.last();
+            refused(v)
+                && v.toast.as_ref().is_some_and(|t| t.seq > toast)
+                && back.is_some_and(|r| r.text == text)
+        };
+        run.until(own).await;
+        toast = run.core.view().toast.as_ref().unwrap().seq;
         run.settle().await;
         assert!(completed.lock().unwrap().is_empty() && shared.lock().unwrap().is_empty());
         assert!(uploaded_all(&run.strip("C1"), 1));
-        let v = run.core.view();
-        assert_eq!(v.composer_restores.last().unwrap().text, "with a file");
     }
 }
 

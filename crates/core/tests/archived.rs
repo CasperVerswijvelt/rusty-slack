@@ -77,6 +77,34 @@ async fn typed_sends_are_refused_and_the_text_goes_back() {
     }
 }
 
+/// The app has cleared the box by then: a channel archived before it was ever opened.
+#[tokio::test(start_paused = true)]
+async fn a_send_to_a_conversation_no_longer_known_gives_the_text_back() {
+    let r = start(Shared::plain()).await;
+    let text = Command::Send {
+        channel: "C404".into(),
+        thread_ts: None,
+        text: "keep me".into(),
+        broadcast: false,
+    };
+    let doc = Command::SendDoc {
+        conversation: "C404".into(),
+        thread: Some(T1.into()),
+        doc: Doc::from_mrkdwn("keep me"),
+        broadcast: false,
+    };
+    let cases = [
+        (text, "C404".to_string()),
+        (doc, composer_key("C404", Some(T1))),
+    ];
+    for (cmd, key) in cases {
+        let v = refuses(&r, cmd).await;
+        let back = v.composer_restores.last().unwrap();
+        assert_eq!(back.key, key);
+        assert!(back.text.ends_with("keep me"), "{:?}", back.text);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_failed_message_stays_failed() {
     let r = start(Shared::plain()).await;
