@@ -41,6 +41,8 @@ pub(super) struct SearchUi {
     /// now keeps the items that stay in their order: only then do they glide.
     pub(super) shown: Vec<String>,
     pub(super) glide: bool,
+    /// The menu as last built.
+    pub(super) menus: search_menu::MenuCache,
     /// The menu closed where nothing could blur its input, which still holds Rune's focus: the
     /// next of the workspace's mark and the input to mount blurs it.
     closing: bool,
@@ -68,6 +70,7 @@ impl SearchUi {
         SearchUi {
             field: single_line(),
             open: MenuOpen::Click,
+            menus: Default::default(),
             sel: None,
             from: Return::Composer(Pane::Channel),
             live: false,

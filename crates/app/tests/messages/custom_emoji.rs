@@ -715,3 +715,33 @@ fn a_removed_active_emoji_is_dropped() {
     support::settle(&mut rt);
     assert_eq!(selected(&rt), ["qqx b"]);
 }
+
+/// As core would publish it: the open picker takes the change.
+fn publish_custom(rt: &mut Runtime<State>, names: &[&str]) {
+    let mut view = rt.state.view_state().clone();
+    let pairs = names
+        .iter()
+        .map(|n| (n.to_string(), format!("demo:emoji-{n}")));
+    view.custom_emoji = Arc::new(CustomEmoji::from_pairs(pairs));
+    rt.state.publish_view(Arc::new(view));
+    rt.invalidate();
+    support::settle(rt);
+}
+
+#[test]
+fn an_emoji_removed_under_the_open_picker_cannot_be_picked() {
+    let mut rt = demo();
+    publish_custom(&mut rt, &["qqx_b", "qqx_c"]);
+    // The custom section is the first one on show.
+    click(&mut rt, "composer-emoji");
+    support::press(&mut rt, Key::Down, Mods::NONE);
+    support::settle(&mut rt);
+    assert_eq!(selected(&rt), ["qqx b"]);
+    publish_custom(&mut rt, &["qqx_c"]);
+    assert!(!support::has_key(&rt, "emoji-qqx_b"));
+    assert!(support::has_key(&rt, "emoji-qqx_c"));
+    assert!(selected(&rt).is_empty());
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    support::settle(&mut rt);
+    assert!(!draft(&rt).contains("qqx_b"), "{:?}", draft(&rt));
+}
