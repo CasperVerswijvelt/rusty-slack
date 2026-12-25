@@ -60,7 +60,8 @@ fn a_tray_that_goes_away_reopens_only_a_closed_window() {
     assert!(!s.tray_lost_window(true, false), "macOS has the Dock");
 }
 
-/// Writes the icon bitmaps for the preview sheet: `TRAY_PREVIEW_DIR=<dir> cargo test -- --ignored`.
+/// Writes the icon bitmaps for the preview sheet: `TRAY_PREVIEW_DIR=<dir> cargo nextest run -p rusty-slack
+/// --test system tray:: --run-ignored only`.
 #[test]
 #[ignore]
 fn dump_icons() {

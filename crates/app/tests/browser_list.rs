@@ -181,7 +181,7 @@ fn timed(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) -> (f64, f64) {
 }
 
 /// Timing, for humans:
-/// `cargo test --release -p rusty-slack --test browser_list -- --ignored --nocapture`
+/// `cargo nextest run --release -p rusty-slack --test browser_list --run-ignored only --no-capture`
 #[test]
 #[ignore]
 fn browser_timing() {

@@ -1,6 +1,6 @@
 //! Headless memory benchmark on demo data. `#[ignore]`d: numbers for humans, not the gate.
 //!
-//! Run: `cargo test --release -p rusty-slack --test bench memory_bench:: -- --ignored --nocapture`
+//! Run: `cargo nextest run --release -p rusty-slack --test bench memory_bench:: --run-ignored only --no-capture`
 //! `LAYOUT=compact` in front measures the Compact layout.
 //!
 //! The long-session tests (`long_session`, `rebuild_growth`, `image_block_sizes`) also print
@@ -319,7 +319,7 @@ fn has(rt: &Runtime<State>, k: &str) -> bool {
 /// every cycle. `CYCLES` (default 8), `SCALE` (screen scale, default 1), `RUSTY_SLACK_DEMO_TICK_MS` (demo event period, default 5000), `HOLD_SECS`
 /// (pause at the end with the pid printed, for `heap`, `vmmap` and `malloc_history`).
 ///
-/// `cargo test --release -p rusty-slack --test bench long_session -- --ignored --nocapture`
+/// `cargo nextest run --release -p rusty-slack --test bench long_session --run-ignored only --no-capture`
 #[test]
 #[ignore]
 fn long_session() {

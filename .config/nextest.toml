@@ -1,4 +1,4 @@
-# Used by `scripts/gate full` when cargo-nextest is installed (CI installs a pinned release).
+# Used by `scripts/gate full`, which requires cargo-nextest (CI installs a pinned release).
 # Test binaries run side by side, one process per test.
 
 [profile.default]

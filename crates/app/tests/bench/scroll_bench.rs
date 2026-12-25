@@ -1,6 +1,6 @@
 //! Headless scroll benchmark on demo data. `#[ignore]`d: timing is for humans, not the gate.
 //!
-//! Run: `cargo test --release -p rusty-slack --test bench scroll_bench:: -- --ignored --nocapture`
+//! Run: `cargo nextest run --release -p rusty-slack --test bench scroll_bench:: --run-ignored only --no-capture`
 //! `LAYOUT=compact` in front measures the Compact layout.
 //!
 //! `rt.frame` covers the view build (when state changed), layout and the scroll animation step.

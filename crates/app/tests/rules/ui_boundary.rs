@@ -161,18 +161,85 @@ const OWN_PROGRAM: &[&str] = &[
     "search_menu_reduced.rs",
 ];
 
+/// The folders whose `main.rs` is a test program.
+const GROUPS: &[&str] = &[
+    "bench", "channels", "composer", "layout", "media", "messages", "reading", "record", "rules",
+    "search", "settings", "sidebar", "system",
+];
+
+/// Adds `file` and every file its `mod` lines reach to `seen`. `root` is a program's own file or a
+/// `mod.rs`: its modules are beside it.
+fn reach(file: &std::path::Path, root: bool, seen: &mut HashSet<std::path::PathBuf>) {
+    if !seen.insert(file.canonicalize().unwrap()) {
+        return;
+    }
+    let dir = file.parent().unwrap();
+    let mut path = None;
+    for line in std::fs::read_to_string(file).unwrap().lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("#[path = \"") {
+            path = rest.strip_suffix("\"]").map(str::to_string);
+            continue;
+        }
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        let Some(name) = line.strip_prefix("mod ").and_then(|l| l.strip_suffix(';')) else {
+            continue;
+        };
+        if let Some(path) = path.take() {
+            let child = dir.join(path);
+            let root = child.ends_with("mod.rs");
+            reach(&child, root, seen);
+            continue;
+        }
+        let base = if root {
+            dir.to_path_buf()
+        } else {
+            file.with_extension("")
+        };
+        let child = base.join(format!("{name}.rs"));
+        if child.is_file() {
+            reach(&child, false, seen);
+        } else {
+            reach(&base.join(name).join("mod.rs"), true, seen);
+        }
+    }
+}
+
 #[test]
 fn app_tests_join_a_group() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let new: Vec<String> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".rs") && !OWN_PROGRAM.contains(&name.as_str()))
-        .collect();
-    assert!(
-        new.is_empty(),
-        "move {new:?} into crates/app/tests/<area>/ and add its `mod` line to that main.rs"
-    );
+    let mut problems = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name.ends_with(".rs") {
+            if !OWN_PROGRAM.contains(&name.as_str()) {
+                problems.push(format!(
+                    "{name}: move it into crates/app/tests/<area>/ and add its `mod` line to that main.rs"
+                ));
+            }
+            reach(&path, true, &mut seen);
+        } else if path.join("main.rs").is_file() {
+            if !GROUPS.contains(&name.as_str()) {
+                problems.push(format!(
+                    "{name}/main.rs: a new test program. Use an existing group, or add it to GROUPS"
+                ));
+            }
+            reach(&path.join("main.rs"), true, &mut seen);
+        }
+    }
+    let mut files = Vec::new();
+    test_files(&dir, &mut files);
+    for file in files {
+        if !seen.contains(&file.canonicalize().unwrap()) {
+            problems.push(format!(
+                "{}: no `mod` line reaches it, so its tests never run",
+                file.display()
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 /// The one file that may reach the microphone and the camera, their permission and System Settings.

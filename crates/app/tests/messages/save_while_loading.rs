@@ -1,5 +1,5 @@
 //! A message saved while its channel still loads: when the save and the bookmarks bar land in one
-//! commit, the list stays at its bottom. Its own test binary: the demo latency is process wide.
+//! commit, the list stays at its bottom. The demo latency is process wide: nextest gives each test its own process.
 
 use crate::support;
 use rune::{Runtime, Tx};

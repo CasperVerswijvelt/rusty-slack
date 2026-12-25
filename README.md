@@ -127,6 +127,8 @@ scripts/run          # build and start with your account
 scripts/run --demo   # generated data, no account
 ```
 
+Tests run with [cargo-nextest](https://nexte.st): use `cargo nextest run`, not `cargo test`, because app tests set process-wide state and need one process each.
+
 | Folder | Contents |
 |---|---|
 | `crates/slack-api` | Slack web API client and realtime socket |
