@@ -3,7 +3,7 @@
 //! own test binary: the demo hold is process wide.
 
 mod support;
-use rune::{Env, Runtime, Tx};
+use rune::{Env, ImageCache, Runtime, Tx};
 use rusty_slack::ui::{self, State};
 use slack_core::{BookmarkKind, BookmarkRow, Command};
 use std::sync::Arc;
@@ -116,6 +116,10 @@ fn late_bar_under_a_covering_thread_keeps_the_rows() {
     let (ts, _) = before.last().unwrap().clone();
     hover(&mut rt, &ts);
     press(&mut rt, &format!("reply-{ts}"));
+    // The bar has to land while the thread covers the channel.
+    wake_until(&mut rt, "the thread opens", |rt| {
+        rt.state.view_state().thread.is_some()
+    });
     release();
     let deadline = Instant::now() + Duration::from_secs(20);
     while rt.state.view_state().bookmarks.is_empty() {
@@ -143,13 +147,14 @@ fn late_bar_under_a_covering_thread_keeps_the_rows() {
 fn no_bookmarks_leaves_no_gap() {
     let mut rt = open_general(false);
     let top = info(&rt, LIST).unwrap().rect[1];
+    // `shell_settled` waits for the pictures too, which need somewhere to decode.
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     rt.click("CDEMOFIRE");
     release();
-    // Longer than the demo takes to answer.
-    let until = Instant::now() + Duration::from_millis(3500);
-    while Instant::now() < until {
-        wake(&mut rt);
-    }
+    // Every load of the open has ended and is in the view, the bookmarks among them.
+    wake_until(&mut rt, "#fire and its loads", |rt| {
+        rt.state.view_state().selected.as_deref() == Some("CDEMOFIRE") && rt.state.shell_settled()
+    });
     settle(&mut rt);
     assert_eq!(rt.state.view_state().selected.as_deref(), Some("CDEMOFIRE"));
     assert!(rt.state.view_state().bookmarks.is_empty());

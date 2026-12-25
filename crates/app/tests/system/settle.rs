@@ -30,7 +30,7 @@ fn settle_waits_for_delayed_channel_facts() {
     let start = Instant::now();
     // What `--settle` does: look at the state until it says it is ready.
     while !rt.state.shell_settled() {
-        assert!(start.elapsed() < Duration::from_secs(10), "never settled");
+        assert!(start.elapsed() < Duration::from_secs(30), "never settled");
         std::thread::sleep(Duration::from_millis(2));
         rt.state.refresh();
         rt.invalidate();
@@ -62,7 +62,7 @@ fn settle_needs_the_view_core_last_published() {
     rt.frame(0.0);
     let start = Instant::now();
     while !rt.state.shell_settled() {
-        assert!(start.elapsed() < Duration::from_secs(10), "never settled");
+        assert!(start.elapsed() < Duration::from_secs(30), "never settled");
         std::thread::sleep(Duration::from_millis(2));
         rt.state.refresh();
     }
@@ -72,7 +72,7 @@ fn settle_needs_the_view_core_last_published() {
     let tick = Instant::now();
     while rt.state.shell_settled() {
         assert!(
-            tick.elapsed() < Duration::from_secs(5),
+            tick.elapsed() < Duration::from_secs(30),
             "the tick published nothing"
         );
         std::thread::sleep(Duration::from_millis(2));

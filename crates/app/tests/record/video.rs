@@ -575,6 +575,7 @@ fn quit_waits_for_the_video_with_a_deadline() {
     rt.state.demo_media = Some(media);
     let start = Instant::now();
     rt.update(ui::on_quit);
+    // Two limits would take 10 s. The limit is the product's, so the gap cannot grow.
     assert!(start.elapsed() < Duration::from_secs(9), "one limit in all");
     assert!(!kept(&dir) && files(&dir, "json").len() == 1);
     drop(rt);

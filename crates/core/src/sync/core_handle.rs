@@ -8,6 +8,7 @@ use crate::seq_list::SeqList;
 use crate::uploads::RecordingOutcome;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 pub(super) struct Shared {
@@ -234,6 +235,13 @@ impl Core {
     /// answered (busy or gone), the drafts it has not written go to the cache file directly.
     /// Must not run on the core's own runtime.
     pub fn flush_drafts(&self) {
+        self.flush_drafts_within(FLUSH_WAIT);
+    }
+
+    /// [`Core::flush_drafts`] with the wait for the core thread given. True when it answered
+    /// in that time, which tests cannot tell from the drafts on disk.
+    #[doc(hidden)]
+    pub fn flush_drafts_within(&self, wait: Duration) -> bool {
         let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
         let answered = self
             .tx
@@ -242,13 +250,12 @@ impl Core {
             && {
                 let (done, cv) = &self.shared.flushed;
                 let guard = done.lock().unwrap();
-                let (done, _) = cv
-                    .wait_timeout_while(guard, FLUSH_WAIT, |d| *d < ticket)
-                    .unwrap();
+                let (done, _) = cv.wait_timeout_while(guard, wait, |d| *d < ticket).unwrap();
                 *done >= ticket
             };
         if !answered {
             self.shared.write_unsaved();
         }
+        answered
     }
 }

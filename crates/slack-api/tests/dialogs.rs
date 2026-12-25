@@ -100,8 +100,8 @@ async fn request_forms() {
 #[tokio::test]
 async fn a_rate_limited_submit_or_close_is_sent_once() {
     for response in [ResponseTemplate::new(429), slack_error("ratelimited")] {
-        let s = server(response.insert_header("Retry-After", "1")).await;
-        let c = client(&s).with_max_retry_wait(Duration::from_secs(5));
+        let s = server(response.insert_header("Retry-After", "30")).await;
+        let c = client(&s).with_max_retry_wait(Duration::from_secs(60));
         let started = Instant::now();
         for e in [
             c.view_submit(&submit()).await.unwrap_err(),
@@ -109,7 +109,7 @@ async fn a_rate_limited_submit_or_close_is_sent_once() {
         ] {
             assert!(matches!(e, Error::RateLimited { .. }), "{e:?}");
         }
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(15), "waited");
         assert_eq!(requests(&s, "views.submit").await.len(), 1);
         assert_eq!(requests(&s, "views.close").await.len(), 1);
     }

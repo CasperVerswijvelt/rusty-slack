@@ -48,10 +48,10 @@ pub struct Fake {
     pub users: HashMap<String, User>,
     /// `client.userBoot` answers with a reply that does not decode.
     pub boot_undecodable: bool,
-    /// When set, `client.userBoot` blocks its thread this long (not an async wait), so the
-    /// core thread serves nothing meanwhile.
-    pub boot_block: Option<Duration>,
-    /// Told when `client.userBoot` starts.
+    /// When set, `client.userBoot` blocks its thread (not an async wait) until this hears
+    /// from the test, so the core thread serves nothing meanwhile.
+    pub boot_block: Option<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>,
+    /// Told when `client.userBoot` starts, and again when `boot_block` let it go.
     pub boot_entered: Option<std::sync::mpsc::Sender<()>>,
     /// When set, `auth_test` waits for a permit.
     pub auth_gate: Option<Arc<Semaphore>>,
@@ -281,8 +281,12 @@ impl SlackSource for Fake {
         if let Some(tx) = &self.boot_entered {
             let _ = tx.send(());
         }
-        if let Some(d) = self.boot_block {
-            std::thread::sleep(d);
+        // Holds the core thread until the test lets go (30 s at most), then says it is over.
+        if let Some(gate) = &self.boot_block {
+            let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(30));
+            if let Some(tx) = &self.boot_entered {
+                let _ = tx.send(());
+            }
         }
         if self.boot_undecodable {
             let e = serde_json::from_str::<UserBoot>(r#"{"self":1}"#).unwrap_err();
