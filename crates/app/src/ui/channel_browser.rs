@@ -544,33 +544,39 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
         None
     } else if r.joined {
         let (id, name, private) = (id.clone(), r.name.clone(), r.private);
-        Some(modal::button(
-            &format!("browse-leave-{}", r.id),
-            "Leave",
-            Kind::Outline,
-            modal::SMALL,
-            t,
-            move |s: &mut State, tx: &mut Tx| match private {
-                true => s.ask_alone(Confirm::Leave, &id, &name, tx),
-                false => s.command(Command::Leave {
-                    channel: id.clone(),
-                }),
-            },
-        ))
+        Some(
+            modal::button(
+                &format!("browse-leave-{}", r.id),
+                "Leave",
+                Kind::Outline,
+                modal::SMALL,
+                t,
+                move |s: &mut State, tx: &mut Tx| match private {
+                    true => s.ask_alone(Confirm::Leave, &id, &name, tx),
+                    false => s.command(Command::Leave {
+                        channel: id.clone(),
+                    }),
+                },
+            )
+            .label(r.action_label("Leave")),
+        )
     } else {
         let id = id.clone();
-        Some(modal::button(
-            &format!("browse-join-{}", r.id),
-            "Join",
-            Kind::Primary,
-            modal::SMALL,
-            t,
-            move |s: &mut State, _: &mut Tx| {
-                s.command(Command::Join {
-                    channel: id.clone(),
-                })
-            },
-        ))
+        Some(
+            modal::button(
+                &format!("browse-join-{}", r.id),
+                "Join",
+                Kind::Primary,
+                modal::SMALL,
+                t,
+                move |s: &mut State, _: &mut Tx| {
+                    s.command(Command::Join {
+                        channel: id.clone(),
+                    })
+                },
+            )
+            .label(r.action_label("Join")),
+        )
     };
     // One highlighted row, by keyboard or pointer: only it shows its button. The others keep
     // the slot (the text wraps the same on every row) and fade it in when they get the row.

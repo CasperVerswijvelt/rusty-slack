@@ -127,6 +127,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("upload-strip", upload_strip),
     ("upload-strip-failed", upload_strip_failed),
     ("failed-send", failed_send),
+    ("dm-notice", dm_notice),
+    ("channel-preview", channels::preview),
     ("hover-toolbar", hover_toolbar),
     ("more-menu", more_menu),
     ("inline-edit", inline_edit),

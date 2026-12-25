@@ -41,12 +41,13 @@ fn line(s: &State, n: &DmNotice, t: &Theme) -> El {
         .center_y()
         .role("note")
         .label(n.text.clone())
-        .child(glyph)
+        .child(glyph.a11y_hidden())
         .child(
             text(n.text.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_secondary)
-                .truncate(),
+                .truncate()
+                .a11y_hidden(),
         );
     tooltip::tip(line, n.text.clone(), Vec::new())
 }

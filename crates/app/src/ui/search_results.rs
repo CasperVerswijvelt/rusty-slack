@@ -526,16 +526,16 @@ fn channel_row(r: &BrowserRow, t: &Theme) -> El {
     let mut line = row()
         .key(format!("sr-channel-{}", r.id))
         .role("button")
-        .label(if joined { r.name.clone() } else { r.spoken() })
+        .label(r.a11y_label())
         .w_full()
         .h(FILE_ROW_H)
         .px(GUTTER)
         .gap(z(12.0))
         .center_y()
-        .child(channel_info(r, t));
+        .child(channel_info(r, t).a11y_hidden());
     if !joined {
         let id = r.id.clone();
-        line = line.child(modal::button(
+        let join = modal::button(
             &format!("sr-join-{}", r.id),
             "Join",
             Kind::Primary,
@@ -546,7 +546,8 @@ fn channel_row(r: &BrowserRow, t: &Theme) -> El {
                     channel: id.clone(),
                 })
             },
-        ));
+        );
+        line = line.child(join.label(r.action_label("Join")));
     }
     let id = r.id.clone();
     clickable(

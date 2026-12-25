@@ -330,7 +330,10 @@ fn a_channel_result_you_are_not_in_previews() {
 
     let mut rt = channels();
     let label = support::info(&rt, &row).expect("the row").label;
-    assert_eq!(label.as_deref(), Some("book-club, opens a preview"));
+    let label = label.expect("a name");
+    assert!(label.starts_with("book-club, opens a preview, "), "{label}");
+    let name = support::info(&rt, &join).expect("Join").label;
+    assert_eq!(name.as_deref(), Some("Join #book-club"));
     rt.click(&row);
     wait(&mut rt, "the preview", |s| {
         let v = s.view_state();

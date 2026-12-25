@@ -27,6 +27,13 @@ pub struct ArchivedBar {
     pub unarchiving: bool,
 }
 
+impl ArchivedBar {
+    pub fn a11y_label(&self) -> String {
+        let line = crate::join_bar::viewing_sentence(&self.name, self.private);
+        format!("{line}, an archived channel")
+    }
+}
+
 impl ComposerBar {
     pub fn join(&self) -> Option<&JoinBar> {
         match self {
@@ -92,6 +99,7 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    use super::ArchivedBar;
     use crate::model::Model;
 
     #[test]
@@ -101,5 +109,20 @@ mod tests {
         assert!(m.refuses_sends("C1"));
         m.settle_archived("C1", false);
         assert!(!m.refuses_sends("C1"));
+    }
+
+    #[test]
+    fn a_bar_says_where_you_are_and_what_the_lock_and_the_suffix_show() {
+        let bar = ArchivedBar {
+            channel: "C1".into(),
+            name: "old".into(),
+            private: true,
+            can_unarchive: false,
+            unarchiving: false,
+        };
+        assert_eq!(
+            bar.a11y_label(),
+            "You are viewing private channel old, an archived channel"
+        );
     }
 }

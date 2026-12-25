@@ -15,6 +15,20 @@ pub struct JoinBar {
     pub button_label: String,
 }
 
+/// The line of a bar in place of a composer, as one sentence.
+pub(crate) fn viewing_sentence(name: &str, private: bool) -> String {
+    match private {
+        true => format!("You are viewing private channel {name}"),
+        false => format!("You are viewing #{name}"),
+    }
+}
+
+impl JoinBar {
+    pub fn a11y_label(&self) -> String {
+        viewing_sentence(&self.name, self.private)
+    }
+}
+
 impl Model {
     /// The bar of `channel`: only for a visited channel Slack said you are not in, and that
     /// is not archived. While that is unknown the composer stays.

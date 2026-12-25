@@ -71,6 +71,12 @@ impl BrowserRow {
         let words: Vec<&str> = name.chain(marks).chain(press).collect();
         words.join(", ")
     }
+
+    /// The name of the row's button: "Join #music".
+    pub fn action_label(&self, verb: &str) -> String {
+        let hash = if self.private { "" } else { "#" };
+        format!("{verb} {hash}{}", self.name)
+    }
 }
 
 /// The create channel modal's core state: the last refusal and whether a create runs.
@@ -471,6 +477,9 @@ mod tests {
         assert_eq!(row.spoken(), "music, archived, opens a preview");
         (row.archived, row.joined) = (false, true);
         assert_eq!(row.spoken(), "music, joined");
+        assert_eq!(row.action_label("Leave"), "Leave #music");
+        row.private = true;
+        assert_eq!(row.action_label("Join"), "Join music");
     }
 
     #[test]
