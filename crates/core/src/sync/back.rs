@@ -22,6 +22,12 @@ pub(super) fn step<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, forward: bool) {
         m.history = history;
         place
     };
+    let looked_up = matches!(&place, Some(Place { target: NavTarget::Conversation(id), .. })
+        if !ctx.has_conversation(id));
+    if !looked_up {
+        // With nowhere to step, a lookup still running is dropped.
+        ctx.model.lock().unwrap().history.settle(place.is_some());
+    }
     match place {
         Some(place) => restore(ctx, place),
         None => ctx.publish(),

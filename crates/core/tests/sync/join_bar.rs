@@ -451,3 +451,38 @@ fn back_and_forward_reopen_a_preview() {
     core.send(Command::Forward);
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
 }
+
+/// Back to a preview that cannot be had leaves you where you are, in the history too.
+#[test]
+fn a_failed_back_to_a_preview_keeps_the_place_shown() {
+    let f = elsewhere(|_| {});
+    let down = f.info_down.clone();
+    let (core, rx) = visit(f);
+    open_and_wait(&core, &rx, "C2");
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    core.send(Command::Back);
+    wait_for(&core, &rx, |v| v.toast.is_some());
+    open_and_wait(&core, &rx, "C1");
+    core.send(Command::Back);
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+}
+
+#[test]
+fn a_dropped_back_to_a_preview_keeps_the_place_shown() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(1));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = visit(f);
+    open_and_wait(&core, &rx, "C2");
+    core.send(Command::Back);
+    open_and_wait(&core, &rx, "C1");
+    gate.add_permits(1);
+    settle_quiet(&core, &rx);
+    core.send(Command::Back);
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+}
+
+fn open_and_wait(core: &Core, rx: &Receiver<()>, channel: &str) {
+    core.send(Command::OpenChannel(channel.into()));
+    wait_for(core, rx, |v| v.selected.as_deref() == Some(channel));
+}
