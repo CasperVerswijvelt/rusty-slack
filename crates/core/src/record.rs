@@ -371,6 +371,13 @@ impl Records {
                 id: r.id.clone(),
                 seconds: r.elapsed as u32,
                 busy: matches!(r.phase, P::Finishing | P::Sending),
+                label: {
+                    let clip = match r.kind {
+                        RecordKind::Voice => "Voice clip",
+                        RecordKind::Video => "Video clip",
+                    };
+                    format!("{clip}, {}", crate::clip::time_label(r.elapsed))
+                },
             })
             .collect()
     }

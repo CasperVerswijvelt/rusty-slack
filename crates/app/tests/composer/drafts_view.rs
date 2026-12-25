@@ -3,7 +3,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, DraftsTab, ViewKind};
+use slack_core::{Command, DraftsTab, Status, ViewKind};
 use support::{
     channel, click, count, demo_runtime, demo_runtime_keys, has_key, has_text, hover, press,
     settle, type_text, wait, wait_synced,
@@ -144,6 +144,140 @@ fn going_elsewhere_before_it_shows_sends_nothing() {
     go(&mut rt, DM);
     assert_eq!(sends(&rt), 0);
     assert_eq!(rt.state.composer_text(), LUNCH);
+}
+
+/// Presses Send on the draft `key` and holds it: nothing follows it until the poll is back.
+fn hold_send(rt: &mut Runtime<State>, key: &str) {
+    hover(rt, &format!("draft-open-{key}"));
+    settle(rt);
+    rt.poll = None;
+    click(rt, &format!("draft-send-{key}"));
+}
+
+fn release(rt: &mut Runtime<State>) {
+    rt.poll = Some(ui::poll);
+    settle(rt);
+}
+
+#[test]
+fn a_failed_load_of_its_conversation_drops_the_send() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    hold_send(&mut rt, &key);
+    rt.state
+        .edit_view(|v| v.failed_load = Some((DM.into(), u64::MAX)));
+    release(&mut rt);
+    shows(&mut rt, DM);
+    assert_eq!(sends(&rt), 0);
+    assert_eq!(rt.state.composer_text(), LUNCH);
+}
+
+#[test]
+fn another_error_keeps_the_send_waiting() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    hold_send(&mut rt, &key);
+    rt.state
+        .edit_view(|v| v.status = Status::Error("Could not set your status".into()));
+    release(&mut rt);
+    shows(&mut rt, DM);
+    wait(&mut rt, "the send", |s| {
+        let mut sent = s.sent_commands().iter();
+        sent.any(|c| matches!(c, Command::SendDoc { .. }))
+    });
+    assert_eq!(sends(&rt), 1);
+}
+
+#[test]
+fn an_edit_of_the_waiting_composer_drops_the_send() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    hold_send(&mut rt, &key);
+    shows(&mut rt, DM);
+    type_text(&mut rt, "!");
+    release(&mut rt);
+    assert_eq!(sends(&rt), 0);
+    assert_eq!(rt.state.composer_text(), format!("{LUNCH}!"));
+}
+
+#[test]
+fn a_workspace_switch_drops_the_send() {
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    hold_send(&mut rt, &key);
+    let first = rt.state.view_state().team_id.clone();
+    click(&mut rt, "workspace-tile-TDEMO2");
+    release(&mut rt);
+    wait(&mut rt, "the other workspace", |s| {
+        s.view_state().team_id != first
+    });
+    click(&mut rt, "workspace-tile-TDEMO");
+    wait(&mut rt, "the first workspace", |s| {
+        s.view_state().team_id == first
+    });
+    shows(&mut rt, DM);
+    assert_eq!(sends(&rt), 0);
+    assert_eq!(rt.state.composer_text(), LUNCH);
+}
+
+#[test]
+fn send_of_a_thread_draft_sends_once_into_the_thread() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "I can take");
+    act(&mut rt, "send", &key);
+    wait(&mut rt, "the thread", |s| {
+        let thread = s.view_state().thread.as_ref();
+        s.view_state().view.is_none() && thread.is_some_and(|t| !t.rows.is_empty())
+    });
+    assert_eq!(sends(&rt), 1);
+    let threaded = count(&rt, |c| {
+        matches!(c, Command::SendDoc { conversation, thread: Some(ts), .. }
+            if key == format!("{conversation}:{ts}"))
+    });
+    assert_eq!(threaded, 1);
+    assert_eq!(rt.state.thread_composer_text(), "");
+}
+
+#[test]
+fn waiting_files_show_on_the_row_and_delete_takes_them() {
+    let mut rt = runtime();
+    go(&mut rt, DM);
+    // Per process: tests run side by side.
+    let file = std::env::temp_dir().join(format!("draft-file-{}.txt", std::process::id()));
+    std::fs::write(&file, "x").unwrap();
+    rt.drop_files(vec![file.clone()], Some((700.0, 400.0)));
+    rt.frame(1.0 / 60.0);
+    wait(&mut rt, "the file", |s| {
+        s.view_state().pending_files.contains_key(DM)
+    });
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    wait(&mut rt, "the count", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.drafts().iter().any(|r| r.files == 1))
+    });
+    assert!(has_text(&rt, "1 file"));
+    act(&mut rt, "delete", &key);
+    assert!(has_text(
+        &rt,
+        "Its file is deleted too. This cannot be undone."
+    ));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the file to go", |s| {
+        !s.view_state().pending_files.contains_key(DM)
+    });
+    std::fs::remove_file(file).unwrap();
 }
 
 /// Puts `typed`, with its mention taken from the list, after #general's draft.

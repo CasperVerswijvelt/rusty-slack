@@ -149,16 +149,16 @@ impl State {
         let Some((data, list)) = shown(self) else {
             return;
         };
-        let rows = list.rows.len();
+        let answers = list.answers as usize;
         if data.state == ViewStatus::Ready
             && self.view_ui.at_end
             && list.more
             && !list.loading_more
             && list.more_error.is_none()
-            && self.view_ui.asked != Some(rows)
+            && self.view_ui.asked != Some(answers)
             && matches!(data.kind, ViewKind::Drafts(_))
         {
-            self.view_ui.asked = Some(rows);
+            self.view_ui.asked = Some(answers);
             self.command(Command::Drafts(DraftsCommand::LoadMoreSent));
         }
     }

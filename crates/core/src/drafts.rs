@@ -286,6 +286,15 @@ pub(crate) fn flush<S>(ctx: &Ctx<S>) {
     }
 }
 
+/// Composer `key` submitted its text: its draft is listed no more. Returns the draft's
+/// generation, for [`sent`].
+pub(crate) fn submit<S>(ctx: &Ctx<S>, key: &str) -> u64 {
+    // Lock order: drafts before the model.
+    let generation = ctx.drafts.lock().unwrap().generation(key);
+    ctx.model.lock().unwrap().draft_submitted(key);
+    generation
+}
+
 /// A message from composer `key` was posted: its draft goes, unless the composer was edited
 /// after the send (`generation` is [`Drafts::generation`] at send time).
 pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::Result<()> {
@@ -317,6 +326,11 @@ pub(crate) fn opened<S>(ctx: &Ctx<S>, id: &str) {
 mod tests {
     use super::*;
 
+    fn texts(store: &Store) -> Vec<(String, String)> {
+        let timed = store.drafts_timed().unwrap();
+        timed.into_iter().map(|(k, text, _)| (k, text)).collect()
+    }
+
     /// After a direct quit write, a late core write of an older text is skipped.
     #[test]
     fn late_core_write_of_older_text_skipped() {
@@ -333,7 +347,7 @@ mod tests {
             })
             .unwrap();
         assert!(!wrote, "the stale write is skipped");
-        assert_eq!(store.drafts().unwrap(), [("C1".into(), "abc".into())]);
+        assert_eq!(texts(&store), [("C1".into(), "abc".into())]);
     }
 
     /// The same text typed again after a post, before the core saw it, is kept.
@@ -347,6 +361,6 @@ mod tests {
         unsaved.edited("C1", "ok");
         unsaved.posted("C1");
         unsaved.write_into(&store);
-        assert_eq!(store.drafts().unwrap(), [("C1".into(), "ok".into())]);
+        assert_eq!(texts(&store), [("C1".into(), "ok".into())]);
     }
 }

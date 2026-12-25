@@ -295,6 +295,7 @@ fn jump_to_conversation_not_in_sidebar() {
         ("lunch".into(), 1),
         search_page(
             vec![slack_api::SearchMatch {
+                files: Vec::new(),
                 channel_name: Some("random".into()),
                 ..search_match("C9", &ts_at(4), "U1", "lunch")
             }],

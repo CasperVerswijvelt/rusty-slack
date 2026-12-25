@@ -38,6 +38,8 @@ struct Intent {
     channel: String,
     pane: Pane,
     send: bool,
+    /// The failed loads core had counted when this was asked.
+    failed: u64,
     /// Its box has shown and has the focus: leaving it now drops the rest.
     arrived: bool,
 }
@@ -149,6 +151,7 @@ impl State {
             channel,
             pane,
             send,
+            failed: self.view.failed_load.as_ref().map_or(0, |f| f.1),
             arrived: false,
         });
     }
@@ -166,15 +169,17 @@ impl State {
         let Some(mut i) = self.drafts.intent.borrow().clone() else {
             return false;
         };
-        let loading = match self.view.status {
-            Status::Ready => false,
-            Status::Loading => true,
-            // The load failed, or the session ended.
-            _ => {
-                self.drafts.drop_intent();
-                return false;
-            }
-        };
+        let failed = (self.view.failed_load.as_ref())
+            .is_some_and(|(key, count)| *key == i.key && *count > i.failed);
+        let over = matches!(
+            self.view.status,
+            Status::SignedOut { .. } | Status::NoSession
+        );
+        if over || (failed && i.team == self.view.team_id) {
+            self.drafts.drop_intent();
+            return false;
+        }
+        let loading = self.view.status == Status::Loading;
         let shows = i.team == self.view.team_id
             && self.view.view.is_none()
             && pane_info(&self.view, i.pane).is_some_and(|p| p.id == i.key);
@@ -248,13 +253,18 @@ impl State {
         let Some(key) = self.drafts.confirm.take() else {
             return;
         };
-        let recording = self.draft_row(&key).and_then(|r| r.recording.clone());
+        let row = self.draft_row(&key);
+        let files = row.is_some_and(|r| r.files > 0);
+        let recording = row.and_then(|r| r.recording.clone());
         if recording.as_ref().is_some_and(|r| r.busy) {
             return;
         }
         // A blank save also when no composer was built for it.
         self.composers.insert(key.clone(), empty_edit());
         self.draft_edited(&key);
+        if files {
+            self.command(Command::DiscardPending { key: key.clone() });
+        }
         if let Some(r) = recording {
             self.record_press(&key, &r.id, RecordEvent::Discard, tx);
         }
@@ -268,9 +278,12 @@ impl State {
 /// The delete-draft confirm and its scrim, while one is asked.
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     let row = s.draft_row(s.drafts.confirm.as_deref()?)?;
-    let line = match &row.recording {
-        Some(_) => "Its recording is deleted too. This cannot be undone.",
-        None => "This cannot be undone.",
+    let line = match (row.files, &row.recording) {
+        (0, None) => "This cannot be undone.",
+        (0, Some(_)) => "Its recording is deleted too. This cannot be undone.",
+        (1, None) => "Its file is deleted too. This cannot be undone.",
+        (_, None) => "Its files are deleted too. This cannot be undone.",
+        (_, Some(_)) => "Its files and recording are deleted too. This cannot be undone.",
     };
     let busy = row.recording.as_ref().is_some_and(|r| r.busy);
     let ok = (!busy).then_some(|s: &mut State, tx: &mut Tx| s.draft_delete_confirmed(tx));

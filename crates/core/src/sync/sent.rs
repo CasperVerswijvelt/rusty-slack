@@ -29,6 +29,10 @@ pub(crate) struct Sent {
     pub more_error: Option<String>,
     /// Numbers first-page loads: an answer to an older one is dropped.
     seq: u64,
+    /// Page 1 is on its way: no later page is asked for meanwhile.
+    reloading: bool,
+    /// Counts the answers taken.
+    pub answers: u64,
 }
 
 fn same(a: &SearchMatch, b: &SearchMatch) -> bool {
@@ -41,6 +45,7 @@ impl Sent {
         self.seq += 1;
         self.loading_more = false;
         self.more_error = None;
+        self.reloading = true;
         if self.state != ViewStatus::Ready {
             self.state = ViewStatus::Loading;
         }
@@ -53,7 +58,8 @@ impl Sent {
 
     /// Marks the next page loading: (load, page). `None` while one loads or none is left.
     fn next(&mut self) -> Option<(u64, u32)> {
-        if self.state != ViewStatus::Ready || self.loading_more || !self.has_more() {
+        let busy = self.reloading || self.loading_more;
+        if self.state != ViewStatus::Ready || busy || !self.has_more() {
             return None;
         }
         self.loading_more = true;
@@ -67,6 +73,8 @@ impl Sent {
             return false;
         }
         self.loading_more = false;
+        self.reloading = false;
+        self.answers += 1;
         match r {
             Ok(found) => {
                 if page == 1 {
@@ -111,6 +119,9 @@ impl Sent {
             return;
         }
         self.new.push(SearchMatch {
+            files: (rec.files.iter())
+                .filter_map(|f| f.name.clone().or_else(|| f.title.clone()))
+                .collect(),
             ts: rec.ts.clone(),
             channel_id: rec.channel.clone(),
             channel_name: None,
@@ -121,6 +132,17 @@ impl Sent {
             text: rec.text.clone(),
             thread_ts: rec.thread_ts.clone(),
         });
+    }
+
+    /// A message's text changed: its row follows. Whether it was one.
+    pub fn changed(&mut self, channel: &str, ts: &str, text: &str) -> bool {
+        let rows = self.listed.iter_mut().chain(&mut self.new);
+        let mut here = false;
+        for m in rows.filter(|m| m.channel_id == channel && m.ts == ts) {
+            m.text = text.into();
+            here = true;
+        }
+        here
     }
 
     /// A message was deleted: it leaves. Whether it was a row here.
@@ -236,6 +258,7 @@ mod tests {
 
     fn found(ts: &str) -> SearchMatch {
         SearchMatch {
+            files: Vec::new(),
             ts: ts.into(),
             channel_id: "C1".into(),
             channel_name: None,
@@ -283,6 +306,35 @@ mod tests {
 
     fn rows(s: &Sent) -> Vec<&str> {
         s.matches().iter().map(|m| m.ts.as_str()).collect()
+    }
+
+    #[test]
+    fn an_edit_updates_listed_rows() {
+        let mut s = Sent::default();
+        s.posted(&mine("9.0", None));
+        let seq = s.begin();
+        s.answer(seq, 1, page(&["5.0"], 1));
+        assert!(s.changed("C1", "5.0", "edited"));
+        assert!(s.changed("C1", "9.0", "edited too"));
+        assert!(!s.changed("C2", "9.0", "elsewhere"));
+        let texts: Vec<&str> = s.matches().iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["edited too", "edited"]);
+    }
+
+    #[test]
+    fn a_reload_waits_for_page_one_and_every_page_counts() {
+        let mut s = Sent::default();
+        let seq = s.begin();
+        s.answer(seq, 1, page(&["5.0"], 3));
+        assert_eq!(s.answers, 1);
+        let again = s.begin();
+        assert_eq!(s.next(), None, "page 1 of the reload comes first");
+        s.answer(again, 1, page(&["5.0"], 3));
+        // A page of nothing new counts too, so the next can be asked for.
+        let (seq, next) = s.next().unwrap();
+        s.answer(seq, next, page(&["5.0"], 3));
+        assert_eq!((rows(&s), s.answers), (vec!["5.0"], 3));
+        assert_eq!(s.next(), Some((seq, 3)));
     }
 
     #[test]

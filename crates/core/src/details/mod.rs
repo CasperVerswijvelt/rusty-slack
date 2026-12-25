@@ -167,6 +167,8 @@ pub(crate) struct Open {
 
 #[derive(Default)]
 pub(crate) struct Details {
+    /// Channels whose `conversations.info` failed: no member list is on its way for them.
+    pub info_failed: std::collections::HashSet<String>,
     pub facts: HashMap<String, Facts>,
     /// What changed here since the start, which an older read does not know.
     pub settled: HashMap<String, Settled>,

@@ -397,6 +397,7 @@ pub(super) fn send<S: SlackSource + 'static>(
                 completing: false,
                 recording: None,
             });
+            m.draft_submitted(&key);
         }
     }
     ctx.publish();

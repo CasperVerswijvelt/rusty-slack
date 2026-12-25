@@ -212,6 +212,7 @@ pub fn one(start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
 
 pub fn search_match(channel: &str, ts: &str, user: &str, text: &str) -> slack_api::SearchMatch {
     slack_api::SearchMatch {
+        files: Vec::new(),
         ts: ts.into(),
         channel_id: channel.into(),
         channel_name: Some("general".into()),

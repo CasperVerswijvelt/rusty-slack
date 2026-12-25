@@ -9,6 +9,7 @@ const LINKS: &str = "links has:link in:#general|1";
 
 fn found(channel: &str, at: i64, text: &str) -> SearchMatch {
     SearchMatch {
+        files: Vec::new(),
         ts: format!("{at}.000000"),
         channel_id: channel.into(),
         channel_name: None,

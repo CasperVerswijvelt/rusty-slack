@@ -135,7 +135,7 @@ pub(super) struct BuildKey {
     /// The DMs and Activity lists' filters.
     pub(super) choices: SideChoices,
     /// The Drafts tab only: [`crate::model::Model::drafts_key`].
-    pub(super) drafts: (u64, Vec<(bool, bool)>),
+    pub(super) drafts: (u64, Vec<(crate::drafts_view::Destination, u32)>),
     /// Side lists, Scheduled and "Drafts & sent": the minute, for their time and due labels.
     pub(super) minute: i64,
     /// Rows show the saved state.

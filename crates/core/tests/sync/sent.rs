@@ -138,3 +138,15 @@ fn a_message_sent_now_is_in_front_once() {
     let v = wait_for(&core, &rx, |v| ready_state(v) && texts_of(v).len() >= 2);
     assert_eq!(texts_of(&v), ["just now", "one"]);
 }
+
+#[test]
+fn a_file_without_text_is_named() {
+    let mut f = fake(AuthResult::Ok);
+    let mut file = found(OLD, "");
+    file.files = vec!["plan_v2.pdf".into(), "notes.txt".into()];
+    f.search_pages
+        .insert((MINE_QUERY.into(), 1), search_page(vec![file], 1, 1));
+    let (core, rx) = open_sent(f);
+    let v = wait_for(&core, &rx, ready_state);
+    assert_eq!(texts_of(&v), ["plan_v2.pdf, notes.txt"]);
+}

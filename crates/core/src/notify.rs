@@ -21,11 +21,17 @@ pub enum NotifyKind {
     Other,
 }
 
-/// The one sound of ours to play for notifications posted together: that of the one that
-/// matters most.
-pub fn batch_sound(notes: &[Notification]) -> Option<Sound> {
-    let own = notes.iter().filter(|n| n.sound.is_own());
-    own.min_by_key(|n| n.kind).map(|n| n.sound)
+/// Notifications posted together make one sound, chosen by the one that matters most. Silences
+/// what must not ask the system for its sound, and returns the sound of ours to play.
+pub fn batch_sounds(notes: &mut [Notification]) -> Option<Sound> {
+    let first = (0..notes.len()).min_by_key(|&i| notes[i].kind)?;
+    let sound = notes[first].sound;
+    for (i, n) in notes.iter_mut().enumerate() {
+        if i != first || sound.is_own() {
+            n.sound = Sound::None;
+        }
+    }
+    sound.is_own().then_some(sound)
 }
 
 /// A notification for the app to post.
@@ -664,13 +670,13 @@ mod tests {
         }
         // Posted together: one sound, that of the direct message.
         all.reverse();
-        assert_eq!(batch_sound(&all), Some(Sound::Ping));
-        assert_eq!(batch_sound(&all[..1]), Some(Sound::Knock));
+        assert_eq!(batch_sounds(&mut all.clone()), Some(Sound::Ping));
+        assert_eq!(batch_sounds(&mut all[..1].to_vec()), Some(Sound::Knock));
         a.prefs.mute_sounds = true;
         for (conv, m, _) in &cases {
             let n = should_ask(conv, m, &a).unwrap();
             assert_eq!(n.sound, Sound::None);
-            assert_eq!(batch_sound(&[n]), None);
+            assert_eq!(batch_sounds(&mut [n]), None);
         }
     }
 

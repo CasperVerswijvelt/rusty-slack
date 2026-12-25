@@ -129,13 +129,14 @@ fn words(channel: &str, absent: &Absent) -> AbsentWords {
 }
 
 impl Model {
-    /// Whether a fresh list of `channel` may still arrive.
+    /// Whether a fresh list of `channel` may still arrive: its size is on the way, or the
+    /// list can be read and the last read did not fail.
     pub(crate) fn check_pending(&self, channel: &str) -> bool {
         let Some(f) = self.details.facts.get(channel) else {
-            return true;
+            return !self.details.info_failed.contains(channel);
         };
         let fresh = f.complete_at.is_some_and(|at| at.elapsed() < FRESH);
-        !fresh && f.count <= CHECK_UP_TO && !f.check_failed
+        !fresh && (1..=CHECK_UP_TO).contains(&f.count) && !f.check_failed
     }
 
     /// What the member check knows of `channel`: nothing unless its list is complete.

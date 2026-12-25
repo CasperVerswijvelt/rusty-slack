@@ -136,6 +136,12 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             .font(line_font)
             .color(t.text_secondary)
     }));
+    lines = lines.children(
+        [r.files_label(), r.note.clone()]
+            .into_iter()
+            .flatten()
+            .map(|line| text(line).font(line_font).color(t.text_secondary)),
+    );
     let known = r.channel.is_some();
     let open = known.then(|| {
         let key = key.clone();

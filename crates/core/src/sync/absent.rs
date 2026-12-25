@@ -102,9 +102,10 @@ async fn load<S: SlackSource + 'static>(
     let crossed = changes(ctx, conversation) != before;
     let mut m = ctx.model.lock().unwrap();
     if crossed {
-        // The next mention asks again.
+        // The next mention asks again; a send waiting for this load goes without it.
         if let Some(f) = m.details.facts.get_mut(conversation) {
             f.asked_at = None;
+            f.check_failed = true;
         }
     } else if all {
         m.details.set_members(conversation, ids, true);

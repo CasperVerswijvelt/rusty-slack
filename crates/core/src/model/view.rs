@@ -295,6 +295,7 @@ impl Model {
             channel_tab: self.channel_files.tab,
             channel_files,
             absent_invite: self.details.invite.clone(),
+            failed_load: self.failed_load.clone(),
             status: self.status.clone(),
             team_id: self.team_key(),
             workspace_name: self.workspace_name.clone(),

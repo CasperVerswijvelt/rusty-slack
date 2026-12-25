@@ -388,10 +388,12 @@ impl State {
         self.deliver_notifications(&notes);
     }
 
-    /// Posts `notes`, taken together: one sound of ours plays for all of them.
+    /// Posts `notes`, taken together: they make one sound.
     pub fn deliver_notifications(&self, notes: &[slack_core::Notification]) {
+        let mut notes = notes.to_vec();
+        let sound = slack_core::batch_sounds(&mut notes);
         notes.iter().for_each(|n| self.notifier.post(n));
-        if let Some(sound) = slack_core::batch_sound(notes) {
+        if let Some(sound) = sound {
             self.sound_player.play(sound);
         }
     }

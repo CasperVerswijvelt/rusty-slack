@@ -408,6 +408,10 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
             r.rich_text.clear();
         }
     };
+    let sent_row = !new.text.is_empty() && m.views.sent.changed(channel, &new.ts, &new.text);
+    if sent_row {
+        m.views.touch();
+    }
     m.uses.update(channel, &new.ts, apply);
     m.update(channel, &new.ts, |r| {
         apply(r);
@@ -418,7 +422,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
-        return Ok(lifted);
+        return Ok(lifted || sent_row);
     };
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));

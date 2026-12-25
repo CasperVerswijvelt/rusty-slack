@@ -102,6 +102,20 @@ fn ours_posts_silent_and_plays_once_for_a_burst() {
     // What each asks of the system: its sound only for the system default.
     let asked: Vec<bool> = notes.posted().iter().map(|n| n.system_sound()).collect();
     assert_eq!(asked, [true, false, false, false, false, false]);
+
+    // The one that matters most decides: the system's sound alone, or none at all.
+    s.deliver_notifications(&[
+        note(NotifyKind::Mention, Sound::Pop),
+        note(NotifyKind::Direct, Sound::System),
+        note(NotifyKind::Direct, Sound::System),
+    ]);
+    s.deliver_notifications(&[
+        note(NotifyKind::Other, Sound::System),
+        note(NotifyKind::Direct, Sound::None),
+    ]);
+    assert_eq!(sounds.played(), [Sound::Pop, Sound::Ping]);
+    let asked: Vec<bool> = notes.posted().iter().map(|n| n.system_sound()).collect();
+    assert_eq!(asked[6..], [false, true, false, false, false]);
 }
 
 /// The demo with its open conversation in sight.

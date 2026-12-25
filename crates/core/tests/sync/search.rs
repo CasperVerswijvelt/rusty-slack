@@ -21,6 +21,7 @@ fn search_rows_resolve_channel_author_and_highlights() {
         },
     );
     let dm = slack_api::SearchMatch {
+        files: Vec::new(),
         channel_name: Some("U1".into()),
         is_im: true,
         thread_ts: Some("1699999000.000100".into()),
@@ -32,10 +33,12 @@ fn search_rows_resolve_channel_author_and_highlights() {
         )
     };
     let elsewhere = slack_api::SearchMatch {
+        files: Vec::new(),
         channel_name: Some("secret".into()),
         ..search_match("C9", "1700000200.000100", "U1", "a \u{E000}deploy\u{E001}")
     };
     let group = slack_api::SearchMatch {
+        files: Vec::new(),
         channel_name: Some("mpdm-ann--bob-1".into()),
         is_mpim: true,
         ..search_match("G9", "1700000300.000100", "U2", "\u{E000}deploy\u{E001}")

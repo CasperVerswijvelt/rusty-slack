@@ -236,6 +236,9 @@ pub struct ViewState {
     pub audiences: HashMap<String, crate::send_check::Audience>,
     /// The invite the member check's question started.
     pub absent_invite: crate::AbsentInvite,
+    /// The conversation or thread whose load failed last, by composer key, and a count that
+    /// tells a new failure from a seen one.
+    pub failed_load: Option<(String, u64)>,
     /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
     pub channel_title: String,
     /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier

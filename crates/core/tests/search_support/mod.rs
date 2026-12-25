@@ -228,6 +228,7 @@ impl SlackSource for Fake {
     async fn search(&self, query: &str, page: u32) -> slack_api::Result<SearchPage> {
         self.0.call(format!("messages {query}|{page}")).await?;
         let matches = (0..2).map(|i| SearchMatch {
+            files: Vec::new(),
             ts: format!("{}.000100", 1_700_000_000 - page * 10 - i),
             channel_id: "C1".into(),
             channel_name: Some("general".into()),
@@ -260,6 +261,7 @@ impl SlackSource for Fake {
             .call(format!("messages {query}|{page} {order}"))
             .await?;
         let matches = (0..2).map(|i| SearchMatch {
+            files: Vec::new(),
             ts: format!("{}.000100", 1_600_000_000 - page * 10 - i),
             channel_id: "C1".into(),
             channel_name: Some("general".into()),

@@ -217,7 +217,7 @@ fn run<S: SlackSource + 'static>(
     };
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
-    let generation = ctx.drafts.lock().unwrap().generation(&key);
+    let generation = drafts::submit(ctx, &key);
     let place = Place {
         draft: (key, generation),
         conversation,

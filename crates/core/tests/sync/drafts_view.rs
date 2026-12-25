@@ -117,6 +117,7 @@ fn a_recording_merges_with_a_draft_and_makes_its_own_row() {
         key: key.into(),
         id: id.into(),
         seconds: 12,
+        label: "Voice clip, 0:12".into(),
         busy: false,
     };
     let list = vec![
@@ -172,4 +173,86 @@ fn the_tabs_are_one_step_of_history_and_the_row_keeps_the_last() {
     assert_eq!(v.selected.as_deref(), Some("C1"));
     core.send(Command::Forward);
     wait_for(&core, &rx, |v| shown(v) == Some(SENT));
+}
+
+#[test]
+fn a_submitted_draft_leaves_until_it_is_edited() {
+    let (store, path) = file_store("drafts-view-submitted");
+    store.save_draft("C1", "going out", 1_000).unwrap();
+    let f = writes_fake();
+    f.write_errors.lock().unwrap().insert("post");
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenView(DRAFTS));
+    wait_for(&core, &rx, |v| rows(v).len() == 1 && count(v) == 1);
+    core.send(send("C1", "going out"));
+    // The post fails: the message stays a failed row, the draft stays stored, unlisted.
+    wait_for(&core, &rx, |v| rows(v).is_empty() && count(v) == 0);
+    // Settled, with the view opened again: still unlisted.
+    settle(&core, &rx);
+    core.send(Command::OpenView(DRAFTS));
+    let v = wait_for(&core, &rx, |v| v.view.is_some());
+    assert!(rows(&v).is_empty());
+    assert_eq!(Store::open(&path).unwrap().drafts_timed().unwrap().len(), 1);
+    // The same text, as its composer saves it when it comes back.
+    core.send(save("C1", "going out"));
+    wait_for(&core, &rx, |v| rows(v).len() == 1 && count(v) == 1);
+    core.flush_drafts();
+}
+
+#[test]
+fn a_submitted_draft_is_listed_again_after_a_restart() {
+    let (store, path) = file_store("drafts-view-restart");
+    store.save_draft("C1", "going out", 1_000).unwrap();
+    let f = writes_fake();
+    f.write_errors.lock().unwrap().insert("post");
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(send("C1", "going out"));
+    wait_for(&core, &rx, |v| count(v) == 0);
+    drop(core);
+    let (core, rx) = start(Store::open(&path).unwrap(), writes_fake());
+    wait_for(&core, &rx, |v| count(v) == 1);
+}
+
+#[test]
+fn discarding_the_failed_message_drops_its_unedited_draft() {
+    let (store, path) = file_store("drafts-view-discard");
+    store.save_draft("C1", "going out", 1_000).unwrap();
+    let f = writes_fake();
+    f.write_errors.lock().unwrap().insert("post");
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenChannel("C1".into()));
+    core.send(send("C1", "going out"));
+    let failed = |m: &MessageRow| m.send_state == SendState::Failed;
+    let v = wait_for(&core, &rx, |v| v.messages.iter().any(|m| failed(m)));
+    let local_id = v.messages.iter().find(|m| failed(m)).unwrap().local_id;
+    core.send(Command::DiscardFailed {
+        local_id: local_id.unwrap(),
+    });
+    wait_for(&core, &rx, |v| v.drafts.is_empty());
+    assert!(
+        Store::open(&path)
+            .unwrap()
+            .drafts_timed()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_failed_load_names_its_conversation() {
+    let mut f = writes_fake();
+    f.history_errors.insert("C1".into(), "boom".into());
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenChannel("C1".into()));
+    let failed = |v: &ViewState| v.failed_load.clone().filter(|f| f.0 == "C1");
+    let first = failed(&wait_for(&core, &rx, |v| failed(v).is_some()))
+        .unwrap()
+        .1;
+    core.send(Command::OpenChannel("C2".into()));
+    core.send(Command::OpenChannel("C1".into()));
+    wait_for(&core, &rx, |v| failed(v).is_some_and(|f| f.1 > first));
 }

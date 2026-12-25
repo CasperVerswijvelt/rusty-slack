@@ -221,6 +221,8 @@ pub(crate) struct Model {
     pub deleted_files: Arc<HashSet<String>>,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
+    /// [`crate::ViewState::failed_load`].
+    pub failed_load: Option<(String, u64)>,
     /// Edits on their way.
     pub pending_edits: crate::pending_edits::PendingEdits,
     /// The user whose profile popover is open.

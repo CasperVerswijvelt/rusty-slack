@@ -47,6 +47,7 @@ pub(super) fn show_cached<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str)
     match cached {
         Ok(()) => ctx.publish(),
         Err(e) => {
+            load_failed(ctx, id, None);
             ctx.fail(e);
             return false;
         }
@@ -202,6 +203,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
                         m.open_mark_page(false);
                     }
                 }
+                load_failed(ctx, &id, None);
                 ctx.fail(e);
                 Ok(false)
             }
@@ -319,6 +321,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         Err(e) => {
             // The highlight of this open must not stay stuck.
             window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
+            load_failed(&ctx, &channel, Some(&ts));
             return ctx.fail(e);
         }
     }
@@ -328,8 +331,18 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
     match fetched {
         Ok(()) => ctx.publish(),
-        Err(e) => thread_fetch_failed(&ctx, e),
+        Err(e) => {
+            load_failed(&ctx, &channel, Some(&ts));
+            thread_fetch_failed(&ctx, e)
+        }
     }
+}
+
+/// Notes that conversation `id`, or its thread `ts`, failed to load.
+fn load_failed<S>(ctx: &Ctx<S>, id: &str, ts: Option<&str>) {
+    let mut m = ctx.model.lock().unwrap();
+    let count = m.failed_load.as_ref().map_or(0, |f| f.1) + 1;
+    m.failed_load = Some((crate::composer_key(id, ts), count));
 }
 
 /// Says why a thread could not be fetched. A deleted one is not an error of the workspace.

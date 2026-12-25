@@ -22,10 +22,11 @@ fn unsent_of_lists_the_finished_recordings_of_one_team() {
     finish(&mut records, "b");
     start(&mut records, "T1", "C2", "c");
     records.step("c", RecordEvent::Stop);
-    let recording = |key: &str, id: &str, seconds, busy| UnsentRecording {
+    let recording = |key: &str, id: &str, seconds: u32, busy| UnsentRecording {
         key: key.into(),
         id: id.into(),
         seconds,
+        label: format!("Voice clip, 0:{seconds:02}"),
         busy,
     };
     // One still being written is busy.
