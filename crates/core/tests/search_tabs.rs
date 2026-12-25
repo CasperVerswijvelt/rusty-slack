@@ -638,7 +638,41 @@ async fn a_failed_page_asked_again_is_still_asked() {
     }
 }
 
-/// The page on its way fails: the one before it is asked again, then it.
+/// Slack made page 3 after the delete, and the event comes after its answer.
+async fn delete_heard_after_the_answer(n: usize) {
+    let (r, tx) = paged_files(n).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    let second = r.search("plan", SearchTab::Files, 2).await;
+    let asked = Some(second.tabs.files.state.answered);
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    r.s.files.lock().unwrap().as_mut().unwrap().remove(0);
+    gate.add_permits(1);
+    r.found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    delete(&r, &tx, &["F0"]).await;
+    let s = r.found(|_| true).await;
+    all_listed_once(&r, s, asked).await;
+    let want: Vec<String> = (2..=(n - 1).div_ceil(20))
+        .map(|p| format!("files plan|{p}"))
+        .collect();
+    assert_eq!(r.s.take(), want, "{n} files");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_after_a_middle_page_skips_no_file() {
+    delete_heard_after_the_answer(100).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_after_the_last_page_skips_no_file() {
+    delete_heard_after_the_answer(60).await;
+}
+
+/// The page on its way fails: the page before the last listed one is asked again, and so on.
 #[tokio::test(start_paused = true)]
 async fn a_delete_while_a_failing_page_loads_skips_no_file() {
     let (r, tx) = paged_files(60).await;
@@ -659,5 +693,5 @@ async fn a_delete_while_a_failing_page_loads_skips_no_file() {
         .search("plan", SearchTab::Files, s.tabs.files.state.page + 1)
         .await;
     all_listed_once(&r, s, None).await;
-    assert_eq!(r.s.take(), ["files plan|2", "files plan|3"]);
+    assert_eq!(r.s.take(), ["files plan|1", "files plan|2", "files plan|3"]);
 }

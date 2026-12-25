@@ -39,6 +39,9 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Unreads, Threads, Activity, Later (with reminders) and Files views.
 - New DM and group DM; Option+Up/Down, Cmd+[ and Cmd+], Cmd+J.
 - Search with modifiers, and jump to a result far back.
+- Zoom and theme survive a restart.
+- Cmd+K.
+- Emoji picker sections.
 - Scheduling, scheduled list and editing an older scheduled message (waits for #69).
 
 ## What it may do

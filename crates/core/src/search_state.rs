@@ -84,8 +84,11 @@ struct Tab<D, T> {
     /// Those deleted while the last page asked was on its way, not counted in `gone`: that page
     /// may have been made before.
     unlisted: HashSet<(String, String)>,
-    /// A listed result was deleted while the last page asked was on its way.
+    /// A listed result was deleted and the page before the last one is not asked again yet: the
+    /// last one may have been made after the delete, with the result that moved up off it.
     shifted: bool,
+    /// One was deleted since the last page was asked.
+    shifted_since: bool,
     /// Rows and what they were built from; `None` once `data` changed.
     rows: Option<(RowsKey, Arc<Vec<T>>)>,
 }
@@ -101,6 +104,7 @@ impl<D, T> Default for Tab<D, T> {
             deleted: HashSet::new(),
             unlisted: HashSet::new(),
             shifted: false,
+            shifted_since: false,
             rows: None,
         }
     }
@@ -140,14 +144,13 @@ impl<D: Hit, T> Tab<D, T> {
                 .filter(|d| !deleted.contains(&d.key()) && seen.insert(d.key())),
         );
         self.rows = None;
-        // Whether this page was made before or after a delete during its load is unknown:
-        // count from the page before it, which is then asked again, and so on from there.
-        let shifted = std::mem::take(&mut self.shifted);
+        // A delete since this page was asked leaves the one before it to ask again.
+        self.shifted = self.shifted_since;
         self.state = TabState {
             status: SearchStatus::Done,
             total: a.total,
-            has_more: a.has_more || shifted,
-            page: if shifted { (page - 1).max(1) } else { page },
+            has_more: a.has_more || self.shifted,
+            page,
             answered: self.seq,
             partial: false,
         };
@@ -226,16 +229,14 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
             return None;
         }
         // Deletions moved unseen results onto pages already loaded: those are asked again,
-        // as [`crate::files::step_back`] does for the Files list. Only files are deleted.
-        let gone = match (tab, m.search.as_ref()) {
-            (SearchTab::Files, Some(s)) => s.files.gone,
-            _ => 0,
+        // as [`crate::files::step_back`] does for the Files list, and one more for a page made
+        // after a delete that was heard later. Only files are deleted.
+        let (gone, extra) = match (tab, m.search.as_ref()) {
+            (SearchTab::Files, Some(s)) => (s.files.gone, u32::from(s.files.shifted)),
+            _ => (0, 0),
         };
-        let load = start(
-            m,
-            tab,
-            page.saturating_sub(gone.div_ceil(SEARCH_PAGE)).max(1),
-        );
+        let back = gone.div_ceil(SEARCH_PAGE) + extra;
+        let load = start(m, tab, page.saturating_sub(back).max(1));
         if let Some(s) = m.search.as_mut().filter(|_| gone > 0) {
             s.files.covering = gone;
         }
@@ -286,7 +287,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
     if tab == SearchTab::Files {
         s.files.covering = 0;
         s.files.unlisted.clear();
-        s.files.shifted = false;
+        s.files.shifted_since = false;
     }
     let by_words = matches!(tab, SearchTab::Channels | SearchTab::People);
     let query = if by_words {
@@ -690,7 +691,9 @@ impl SearchState {
         }
         t.rows = None;
         t.gone += 1;
-        t.shifted |= t.state.status == SearchStatus::Loading;
+        t.shifted = true;
+        t.shifted_since = true;
+        t.state.has_more = true;
         t.state.total = t.state.total.map(|n| n.saturating_sub(1));
     }
 
