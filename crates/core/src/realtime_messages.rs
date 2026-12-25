@@ -121,10 +121,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
     }
     {
         let store = ctx.store.lock().unwrap();
-        store.put_messages(channel, &to_store)?;
-        if let Some(conv) = &conv {
-            store.put_conversations(std::slice::from_ref(conv))?;
-        }
+        store.put_arrival(channel, &to_store, conv.as_ref())?;
     }
     if !unknown.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), unknown));

@@ -515,9 +515,22 @@ impl Store {
 
     /// Upserts by (channel, ts). The `channel` argument wins over each record's field.
     pub fn put_messages(&self, channel: &str, m: &[MessageRecord]) -> Result<()> {
+        self.put_arrival(channel, m, None)
+    }
+
+    /// [`Store::put_messages`] and the conversation's new read state in one commit.
+    pub fn put_arrival(
+        &self,
+        channel: &str,
+        m: &[MessageRecord],
+        conv: Option<&ConversationRecord>,
+    ) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
         insert_messages(&tx, channel, m, &keys)?;
+        if let Some(conv) = conv {
+            insert_conversations(&tx, std::slice::from_ref(conv))?;
+        }
         tx.commit()?;
         Ok(())
     }
