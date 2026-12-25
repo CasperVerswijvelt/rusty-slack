@@ -19,4 +19,5 @@ mod search;
 mod start;
 mod thread_open;
 mod vip;
+mod vip_section;
 mod writes;

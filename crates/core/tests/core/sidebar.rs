@@ -58,6 +58,7 @@ fn rail_badge_counts_unread_and_mentions() {
         home: SectionKind::Channels,
         vip: false,
         vip_can_change: false,
+        lifted_from: None,
         status: None,
     };
     let view = |rows: Vec<ChannelRow>| ViewState {
@@ -156,6 +157,7 @@ fn dm_row_uses_display_name() {
             home: SectionKind::DirectMessages,
             vip: false,
             vip_can_change: false,
+            lifted_from: None,
             status: None,
         }
     );

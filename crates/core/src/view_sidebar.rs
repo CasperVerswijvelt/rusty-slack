@@ -92,6 +92,9 @@ pub fn out_of_sight(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectionKind {
+    /// "VIP unreads", made here: rows lifted out of their sections
+    /// ([`ChannelRow::lifted_from`]). It does not fold, move, rename, sort or take drops.
+    Vip,
     /// `stars`.
     Starred,
     /// `standard`: made by the user.
@@ -294,7 +297,7 @@ fn title(s: &Slot) -> String {
         SectionKind::Channels => "Channels".into(),
         SectionKind::DirectMessages => "Direct messages".into(),
         SectionKind::Apps => "Apps".into(),
-        SectionKind::Custom | SectionKind::Other => {
+        SectionKind::Vip | SectionKind::Custom | SectionKind::Other => {
             let words = s.wire.replace('_', " ");
             let mut chars = words.chars();
             chars
@@ -382,6 +385,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         home: home(c, names),
         vip: false,
         vip_can_change: false,
+        lifted_from: None,
     };
     match c.kind {
         ConversationKind::Channel if c.is_private => {

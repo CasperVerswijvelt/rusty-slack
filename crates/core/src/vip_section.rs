@@ -1,0 +1,168 @@
+//! The sidebar's "VIP unreads": which rows leave their section for it, and for how long.
+
+use crate::view::{ChannelKind, ChannelRow, SidebarSection, ts_key, ts_num};
+use crate::view_sidebar::{SectionKind, Show, Sort};
+use crate::vip::Vips;
+use slack_store::ConversationRecord;
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+/// The id of the section.
+pub(crate) const VIP_SECTION: &str = "vip_unreads";
+
+/// How many conversations keep who wrote to them.
+const SEEN_KEPT: usize = 256;
+
+/// The section a lifted row belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RealSection {
+    pub id: String,
+    pub kind: SectionKind,
+}
+
+impl ChannelRow {
+    /// The id and kind of the section this row belongs to, drawn in `drawn`.
+    pub fn real_section<'a>(&'a self, drawn: &'a SidebarSection) -> (&'a str, SectionKind) {
+        match &self.lifted_from {
+            Some(real) => (&real.id, real.kind),
+            None => (&drawn.id, drawn.kind),
+        }
+    }
+}
+
+/// The newest unread mention or group DM message of a conversation.
+#[derive(Debug)]
+pub(crate) struct Seen {
+    user: String,
+    ts: String,
+}
+
+/// What the section remembers between two views.
+#[derive(Debug, Default)]
+pub(crate) struct VipSection {
+    /// By conversation. Slack's counts do not say who wrote, so only what arrived live.
+    seen: HashMap<String, Seen>,
+    /// The sidebar is held: no row leaves the section for being read.
+    pub held: bool,
+    /// The rows of the last view, each with the VIP that put it there.
+    shown: HashMap<String, String>,
+    /// The open conversation of the last view.
+    open: Option<String>,
+    /// The open conversation was in the section when it opened.
+    open_stays: bool,
+}
+
+impl VipSection {
+    pub fn saw(&mut self, channel: &str, user: &str, ts: &str) {
+        let older = |s: &Seen| ts_num(&s.ts) > ts_num(ts);
+        if self.seen.get(channel).is_some_and(older) {
+            return;
+        }
+        if self.seen.len() >= SEEN_KEPT && !self.seen.contains_key(channel) {
+            let oldest = self.seen.iter().min_by_key(|(_, s)| ts_num(&s.ts));
+            if let Some(oldest) = oldest.map(|(c, _)| c.clone()) {
+                self.seen.remove(&oldest);
+            }
+        }
+        let (user, ts) = (user.into(), ts.into());
+        self.seen.insert(channel.into(), Seen { user, ts });
+    }
+
+    /// Message `ts` was deleted. Whether it was the one kept.
+    pub fn deleted(&mut self, channel: &str, ts: &str) -> bool {
+        let it = self.seen.get(channel).is_some_and(|s| s.ts == ts);
+        if it {
+            self.seen.remove(channel);
+        }
+        it
+    }
+}
+
+impl Vips {
+    /// Moves the VIP rows out of their sections into a first one, newest activity first.
+    /// Runs after the sections are built, so an emptied one stays as it was.
+    pub(crate) fn lift(
+        &mut self,
+        sections: &mut Vec<SidebarSection>,
+        convs: &[ConversationRecord],
+        selected: Option<&str>,
+    ) {
+        let convs: HashMap<&str, &ConversationRecord> =
+            convs.iter().map(|c| (c.id.as_str(), c)).collect();
+        self.section.seen.retain(|id, seen| {
+            convs.get(id.as_str()).is_some_and(|c| {
+                let read = c.last_read.as_deref();
+                (c.unread || c.mentions > 0) && read.is_none_or(|r| ts_num(r) < ts_num(&seen.ts))
+            })
+        });
+        if self.section.open.as_deref() != selected {
+            self.section.open_stays =
+                selected.is_some_and(|id| self.section.shown.contains_key(id));
+            self.section.open = selected.map(Into::into);
+        }
+        let mut shown = HashMap::new();
+        let mut rows = Vec::new();
+        for s in sections.iter_mut() {
+            for mut r in std::mem::take(&mut s.rows) {
+                let peer = convs.get(r.id.as_str()).and_then(|c| c.dm_peer.as_deref());
+                let Some(vip) = self.lifts(&r, peer, selected) else {
+                    s.rows.push(r);
+                    continue;
+                };
+                shown.insert(r.id.clone(), vip);
+                r.lifted_from = Some(RealSection {
+                    id: s.id.clone(),
+                    kind: s.kind,
+                });
+                r.out_of_sight = false;
+                rows.push(r);
+            }
+        }
+        self.section.shown = shown;
+        if rows.is_empty() {
+            return;
+        }
+        let latest = |id: &str| convs.get(id).map(|c| ts_key(&c.latest_ts));
+        rows.sort_by_key(|r| Reverse(latest(&r.id)));
+        sections.insert(0, section(rows));
+    }
+
+    /// The VIP that has `r` in the section.
+    fn lifts(&self, r: &ChannelRow, peer: Option<&str>, selected: Option<&str>) -> Option<String> {
+        let vip = |user: &&str| self.has(user);
+        let id = r.id.as_str();
+        let unread = !r.muted && (r.unread || r.mentions > 0);
+        let fresh = match r.kind {
+            ChannelKind::Im => peer,
+            _ => self.section.seen.get(id).map(|s| s.user.as_str()),
+        };
+        let kept = self.section.held || (self.section.open_stays && selected == Some(id));
+        fresh
+            .filter(|_| unread)
+            .filter(vip)
+            .or_else(|| {
+                let was = self.section.shown.get(id).map(String::as_str);
+                was.filter(|_| kept).filter(vip)
+            })
+            .map(Into::into)
+    }
+}
+
+fn section(rows: Vec<ChannelRow>) -> SidebarSection {
+    SidebarSection {
+        title: "VIP unreads".into(),
+        rows,
+        id: VIP_SECTION.into(),
+        kind: SectionKind::Vip,
+        collapsed: false,
+        show: None,
+        effective_show: Show::All,
+        can_rename: false,
+        can_delete: false,
+        emoji: None,
+        sort: None,
+        effective_sort: Sort::Recent,
+        can_move_up: false,
+        can_move_down: false,
+    }
+}

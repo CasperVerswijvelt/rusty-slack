@@ -304,6 +304,10 @@ pub enum Command {
     },
     /// "Always allow notifications from VIPs"; kept on this computer.
     SetVipAlwaysNotify(bool),
+    /// The pointer is over the sidebar, or a menu or drag of it is open (`true`), or neither
+    /// any more. While held a read row stays in "VIP unreads". Send it on change only, and to
+    /// the workspace whose sidebar it is.
+    SetSidebarHeld(bool),
     /// The people the VIP add field offers for `query`, in [`crate::VipView::matches`].
     VipSearch {
         query: String,

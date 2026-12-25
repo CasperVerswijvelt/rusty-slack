@@ -81,7 +81,7 @@ answer is still taken; a refused first write does not undo a second; a change on
 
 Acceptance: each new test of a broken case fails on the old code (say which did), all core tests green.
 
-### [ ] 2. VIP rules in core
+### [x] 2. VIP rules in core
 
 Files: new `core/src/vip.rs`, `notify.rs`, `realtime_messages.rs`, `notify_prefs/`, `view_sidebar.rs`, `activity.rs` and its view,
 `settings.rs`, `sync/` (command, serve, notify or a new file), `demo/`, `slack-api/src/types/prefs.rs` (`vip_users`).

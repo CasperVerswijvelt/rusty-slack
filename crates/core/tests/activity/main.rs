@@ -54,6 +54,8 @@ struct Shared {
     /// Pages in place of the usual ones, with cursors `p1`, `p2` and on.
     pages: Vec<Vec<ApiItem>>,
     feed_entered: Notify,
+    /// Boot's `vip_users`.
+    vips: &'static str,
 }
 
 struct Fake {
@@ -199,7 +201,9 @@ impl SlackSource for Fake {
             channel_sort: None,
             sidebar_behavior: None,
             enterprise_id: None,
-            notify_prefs: Default::default(),
+            notify_prefs: [("vip_users".to_string(), self.s.vips.into())]
+                .into_iter()
+                .collect(),
         })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {

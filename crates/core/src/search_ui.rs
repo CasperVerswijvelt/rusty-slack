@@ -362,6 +362,7 @@ mod tests {
             home: crate::SectionKind::Channels,
             vip: false,
             vip_can_change: false,
+            lifted_from: None,
         }
     }
 

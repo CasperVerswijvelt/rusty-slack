@@ -121,6 +121,7 @@ mod tests {
             home: crate::SectionKind::Channels,
             vip: false,
             vip_can_change: false,
+            lifted_from: None,
         };
         row.a11y_label = row.read_label();
         assert_eq!(row.spoken_label(false), "general, draft");

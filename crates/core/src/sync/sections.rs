@@ -235,7 +235,10 @@ pub(crate) fn set_collapsed<S: SlackSource + 'static>(
     section: String,
     collapsed: bool,
 ) {
-    collapse(ctx, &[section], collapsed);
+    // "VIP unreads" never folds.
+    if section != crate::vip_section::VIP_SECTION {
+        collapse(ctx, &[section], collapsed);
+    }
 }
 
 /// [`crate::Command::SetAllCollapsed`]: every section the sidebar can show.

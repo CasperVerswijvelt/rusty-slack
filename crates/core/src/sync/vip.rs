@@ -28,6 +28,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             drop(store);
             ctx.publish();
         }
+        Command::SetSidebarHeld(held) => {
+            let was = std::mem::replace(&mut ctx.model.lock().unwrap().vip.section.held, held);
+            // Taking hold moves nothing.
+            if was && !held {
+                ctx.publish();
+            }
+        }
         Command::VipSearch { query } => channels::people(ctx, &query, true, |m, found| {
             m.vip.matches = found;
         }),

@@ -347,14 +347,14 @@ fn the_demo_has_vips_it_can_change() {
     let vips = |v: &ViewState| -> Vec<String> { v.vip.rows.iter().map(|r| r.id.clone()).collect() };
     let v = core.view();
     assert!(v.vip.writable);
-    assert_eq!(vips(&v), ["UDEMO1", "UDEMO4"]);
+    assert_eq!(vips(&v), ["UDEMO2", "UDEMO4"]);
     let mut rows = v.sections.iter().flat_map(|s| &s.rows);
-    assert!(rows.any(|r| r.id == "DDEMO1" && r.vip));
+    assert!(rows.any(|r| r.id == "DDEMO2" && r.vip));
     core.send(Command::SetVip {
         user: "UDEMO4".into(),
         vip: false,
     });
-    while vips(&core.view()) != ["UDEMO1"] {
+    while vips(&core.view()) != ["UDEMO2"] {
         published
             .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the list changes");

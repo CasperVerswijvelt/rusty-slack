@@ -156,7 +156,8 @@ pub(crate) const MAIN: Profile = Profile {
     draft: Some(DRAFT),
     // Unread with mentions: the row is not bold and keeps its badge.
     muted: &["CDEMORND"],
-    vips: &["UDEMO1", "UDEMO4"],
+    // Neither has an unread DM at start, so the opening sidebar has no "VIP unreads".
+    vips: &["UDEMO2", "UDEMO4"],
     pins: &[(GENERAL, 3), ("CDEMOENG", 1)],
 };
 

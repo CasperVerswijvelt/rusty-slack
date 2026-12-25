@@ -297,7 +297,8 @@ fn rows(entries: Rc<[BulkEntry]>, t: &Theme) -> El {
 /// The row of `e` and its section's name.
 fn at(s: &State, e: BulkEntry) -> Option<(&ChannelRow, &str)> {
     let section = s.view.sections.get(e.section)?;
-    Some((section.rows.get(e.row)?, section.title.as_str()))
+    let home = s.view.sections.get(e.home)?;
+    Some((section.rows.get(e.row)?, home.title.as_str()))
 }
 
 fn line(s: &State, r: &ChannelRow, section: &str, t: &Theme) -> El {

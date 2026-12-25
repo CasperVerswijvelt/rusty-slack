@@ -232,6 +232,7 @@ mod tests {
             home: SectionKind::Channels,
             vip: false,
             vip_can_change: false,
+            lifted_from: None,
         }
     }
 

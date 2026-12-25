@@ -27,6 +27,13 @@ impl Model {
             if dm || me.as_deref().is_some_and(|me| mentions(&rec.text, me)) {
                 c.mentions += 1;
             }
+            // A DM needs no record: its peer is who wrote.
+            let named = c.kind == ConversationKind::Mpim
+                || (c.kind == ConversationKind::Channel
+                    && me.as_deref().is_some_and(|me| mentions_user(&rec.text, me)));
+            if named && let Some(user) = &rec.user {
+                self.vip.section.saw(&rec.channel, user, &rec.ts);
+            }
         }
         (*c != before).then(|| c.clone())
     }

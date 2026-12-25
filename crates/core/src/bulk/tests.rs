@@ -26,6 +26,7 @@ fn row(id: &str, name: &str, starred: bool) -> ChannelRow {
         home: SectionKind::Channels,
         vip: false,
         vip_can_change: false,
+        lifted_from: None,
     }
 }
 

@@ -69,6 +69,7 @@ fn chosen(s: &State, c: SideChoice) -> bool {
         SideChoice::ActivityKind { kind, on } => {
             d.activity().is_some_and(|l| l.kinds.has(kind) == on)
         }
+        SideChoice::ActivityVipOnly(on) => d.activity().is_some_and(|l| l.vip_only == on),
     }
 }
 

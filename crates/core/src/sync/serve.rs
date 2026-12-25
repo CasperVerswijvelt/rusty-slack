@@ -345,9 +345,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::SetSectionShow { .. }
             | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
             Command::SetSideChoice(choice) => side_choices::set(&ctx, choice),
-            Command::SetVip { .. } | Command::SetVipAlwaysNotify(_) | Command::VipSearch { .. } => {
-                vip::handle(&ctx, cmd)
-            }
+            Command::SetVip { .. }
+            | Command::SetVipAlwaysNotify(_)
+            | Command::SetSidebarHeld(_)
+            | Command::VipSearch { .. } => vip::handle(&ctx, cmd),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

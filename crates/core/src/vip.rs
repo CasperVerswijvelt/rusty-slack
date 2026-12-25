@@ -50,6 +50,8 @@ pub(crate) struct Vips {
     pub writable: bool,
     /// The people the last [`crate::Command::VipSearch`] found, best first.
     pub matches: Vec<UserRecord>,
+    /// The sidebar's "VIP unreads".
+    pub section: crate::vip_section::VipSection,
 }
 
 impl Vips {

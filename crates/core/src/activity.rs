@@ -9,6 +9,7 @@ use crate::rows::EntryRows;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{ActivityFilter, ActivityKinds, SideChoices, ViewStatus};
+use crate::vip::Vips;
 use chrono::TimeZone;
 use slack_store::MessageRecord;
 use std::collections::{HashMap, HashSet};
@@ -65,6 +66,8 @@ pub struct ActivityItem {
     pub out_of_sight: bool,
     /// Who acted: the author, or for a reaction who reacted.
     pub actor: Option<String>,
+    /// The actor is a VIP.
+    pub by_vip: bool,
     /// Their name; empty while unknown.
     pub actor_name: String,
     pub actor_avatar: Option<MediaKey>,
@@ -142,6 +145,8 @@ pub struct ActivityList {
     pub unreads: bool,
     /// What the kinds menu of the All tab has ticked.
     pub kinds: ActivityKinds,
+    /// The "VIP" check of that menu.
+    pub vip_only: bool,
     pub items: Vec<ActivityItem>,
     /// [`crate::Command::LoadMoreActivity`] has a page to load.
     pub has_more: bool,
@@ -245,6 +250,15 @@ impl Entry {
         let body = self.msg.as_ref().map(|m| &m.ts);
         Some((self.item.channel.as_ref()?, self.item.ts.as_ref().or(body)?))
     }
+
+    /// Who acted: the author, or for a reaction who reacted.
+    pub fn actor(&self) -> Option<&str> {
+        match self.kind {
+            ActivityKind::Reaction => self.item.reactor.as_deref(),
+            _ => (self.item.author.as_deref())
+                .or_else(|| self.msg.as_ref().and_then(|m| m.user.as_deref())),
+        }
+    }
 }
 
 impl Feed {
@@ -255,6 +269,7 @@ impl Feed {
         filter: ActivityFilter,
         choices: SideChoices,
         cleared: &HashSet<String>,
+        vips: &Vips,
     ) -> Option<String> {
         if self.loading_more || self.loading_first || self.state != ViewStatus::Ready {
             return None;
@@ -262,8 +277,10 @@ impl Feed {
         let cursor = self.cursor.clone()?;
         let listed = self.entries.iter();
         let listed = listed.filter(|e| e.place().is_some() && !cleared.contains(&e.item.key));
-        let (hidden, in_sight): (Vec<_>, Vec<_>) =
-            listed.partition(|e| choices.hides(filter, e.kind, e.item.is_unread));
+        let (hidden, in_sight): (Vec<_>, Vec<_>) = listed.partition(|e| {
+            let by_vip = e.actor().is_some_and(|a| vips.has(a));
+            choices.hides(filter, e.kind, e.item.is_unread, by_vip)
+        });
         let short = !hidden.is_empty() && in_sight.len() < ENOUGH_IN_SIGHT;
         if !self.wanted && (self.budget == 0 || !short) {
             return None;
@@ -392,6 +409,7 @@ impl Model {
         let SideChoices {
             activity_unreads: unreads,
             kinds,
+            vip_only,
             ..
         } = self.side_choices;
         let key = self.row_parts(tz);
@@ -423,6 +441,7 @@ impl Model {
                 filter,
                 unreads,
                 kinds,
+                vip_only,
                 items: Vec::new(),
                 has_more: false,
                 loading_more: false,
@@ -434,7 +453,9 @@ impl Model {
             .filter(|e| !a.hidden.contains(&e.item.key))
             .filter_map(|e| {
                 let mut item = self.activity_item(e, &names, ctx, (now, tz), &mut cache)?;
-                item.out_of_sight = self.side_choices.hides(filter, item.kind, item.unread);
+                item.out_of_sight =
+                    self.side_choices
+                        .hides(filter, item.kind, item.unread, item.by_vip);
                 Some(item)
             })
             .collect();
@@ -447,6 +468,7 @@ impl Model {
             filter,
             unreads,
             kinds,
+            vip_only,
             items,
             has_more,
             loading_more,
@@ -469,13 +491,7 @@ impl Model {
         let i = &e.item;
         let (channel, ts) = e.place()?;
         let (channel, ts) = (channel.to_string(), ts.to_string());
-        let actor = match e.kind {
-            ActivityKind::Reaction => i.reactor.clone(),
-            _ => i
-                .author
-                .clone()
-                .or_else(|| e.msg.as_ref().and_then(|m| m.user.clone())),
-        };
+        let actor = e.actor().map(str::to_string);
         let title = match self.convs.iter().find(|c| c.id == channel) {
             Some(c) => title(&channel_row(c, names)),
             None => names
@@ -492,6 +508,7 @@ impl Model {
             kind: e.kind,
             unread: i.is_unread,
             out_of_sight: false,
+            by_vip: actor.as_deref().is_some_and(|a| self.vip.has(a)),
             actor_name: actor
                 .as_deref()
                 .map(|a| names.user(a).unwrap_or_default())
@@ -532,6 +549,7 @@ mod tests {
             unread: true,
             out_of_sight: false,
             actor: None,
+            by_vip: false,
             actor_name: actor.into(),
             actor_avatar: None,
             channel: "C1".into(),

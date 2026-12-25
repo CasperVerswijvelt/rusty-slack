@@ -379,7 +379,7 @@ impl State {
             }
             items.push(item);
         }
-        let all = view.sections.iter().all(|s| s.collapsed);
+        let all = view.all_collapsed();
         let label = if all {
             "Expand all sections"
         } else {

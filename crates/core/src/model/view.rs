@@ -90,6 +90,7 @@ impl Model {
                 r.a11y_label = r.read_label();
             }
         }
+        self.vip.lift(&mut sections, &self.convs, selected);
         // The open conversation when the sidebar lacks it.
         let visiting = self
             .window
