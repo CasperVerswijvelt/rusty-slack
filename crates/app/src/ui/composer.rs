@@ -308,7 +308,7 @@ fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
 /// picture flying to the viewer and back takes this clip (Rune blends it over the flight), so the
 /// part under the box comes in with the flight instead of jumping over the box.
 pub(super) fn under_box(list: El, above: f32) -> El {
-    let cut = (COMPOSER_OVERLAP - above).max(0.0);
+    let cut = hidden_under_box(above);
     col()
         .w_full()
         .grow(1.0)
@@ -318,6 +318,12 @@ pub(super) fn under_box(list: El, above: f32) -> El {
         // With the composer growing under it, on the same curve.
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(list.mb(-cut))
+}
+
+/// How much of the end of a list the composer block hides, its box starting `above` points into
+/// the block.
+pub(super) fn hidden_under_box(above: f32) -> f32 {
+    (COMPOSER_OVERLAP - above).max(0.0)
 }
 
 /// The height of the scheduled note above the box.

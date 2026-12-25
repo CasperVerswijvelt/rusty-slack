@@ -1,11 +1,22 @@
-//! Jumping to a message from a search result: scrolling the message to the middle of its list,
-//! the tint that holds and fades, and loading newer messages at the end of a jumped window.
-//! What is highlighted, and whether newer messages exist, is `slack_core` (`ViewState::highlight`,
-//! `thread_highlight`, `has_newer`); this scrolls, draws and reports the flash's end.
+//! Jumping to a message from a search result: scrolling the message to the middle of what shows of
+//! its list, the tint that holds and fades, and loading newer messages at the end of a jumped
+//! window. What is highlighted, and whether newer messages exist, is `slack_core`
+//! (`ViewState::highlight`, `thread_highlight`, `has_newer`); this scrolls, draws and reports the
+//! flash's end.
 
-use super::{Pane, State, motion::Motion, theme::Theme};
+use super::{
+    Pane, State, composer,
+    motion::Motion,
+    theme::{THREAD_COMPOSER_MARGIN_TOP, Theme},
+};
 use rune::{El, Tx, el};
 use slack_core::{Command, HighlightPane};
+
+/// The key of the box the jump centres in row `row` ([`anchor`]). Rune's "row/mark" form mounts
+/// the row first when it is not in the list's window.
+fn anchor_key(row: &str) -> String {
+    format!("{row}/jump-anchor")
+}
 
 /// The tint's animation tokens: which pane's fade finished.
 const TOKEN_CHANNEL: u64 = 1;
@@ -100,7 +111,15 @@ impl State {
         }
     }
 
-    /// Scrolls `pane`'s highlighted row to the middle of its list.
+    /// How much of the end of `pane`'s list lies under the composer block.
+    fn hidden_end(&self, pane: Pane) -> f32 {
+        composer::hidden_under_box(match pane {
+            Pane::Channel => composer::note_height(self.view.scheduled_in_channel),
+            Pane::Thread => THREAD_COMPOSER_MARGIN_TOP,
+        })
+    }
+
+    /// Scrolls `pane`'s highlighted row to the middle of what shows of its list.
     fn centre(&mut self, pane: Pane, tx: &mut Tx) {
         let Some(ts) = self.flash_row(pane).map(str::to_string) else {
             return;
@@ -110,7 +129,7 @@ impl State {
         self.flash.panes[slot(pane)].centred = true;
         // A list that sticks to its end would take the row back down.
         tx.release_stick_bottom(key.clone());
-        tx.scroll_center_in_instant(scope, key);
+        tx.scroll_center_in_instant(scope, anchor_key(&key));
     }
 
     /// The tint of `pane` ended its fade: core drops that pane's highlight.
@@ -156,6 +175,22 @@ impl State {
         });
         self.command(Command::CloseSearch);
     }
+}
+
+/// What the jump centres, in the highlighted row of `pane`: the row and, below it, as much as
+/// the composer block hides of the list. Rune centres in the whole list, so the row itself then
+/// sits in the middle of the part that shows. Nothing is drawn.
+pub(super) fn anchor(s: &State, pane: Pane, ts: &str) -> Option<El> {
+    let p = &s.flash.panes[slot(pane)];
+    (p.ts.as_deref() == Some(ts) && !p.done).then(|| {
+        let channel = s.view.selected.as_deref().unwrap_or_default();
+        el().key(anchor_key(&row_target(pane, channel, ts).1)).pin(
+            Some(0.0),
+            Some(0.0),
+            Some(0.0),
+            Some(-s.hidden_end(pane)),
+        )
+    })
 }
 
 /// The tint under message `ts` of `pane` while it is the highlighted one: Slack's yellow, drawn
