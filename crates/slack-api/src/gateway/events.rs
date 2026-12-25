@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::types::{
-    Conversation, DndInfo, Message, SectionKind, User, ViewOpened, ViewUpdated,
+    Conversation, DndInfo, EmojiValue, Message, SectionKind, User, ViewOpened, ViewUpdated,
     conversation_from_event, int_at, str_at as text_at, strs_at, ts_at,
 };
 
@@ -217,8 +217,54 @@ pub enum Event {
     ViewOpened(Box<ViewOpened>),
     /// An app changed a dialog (`view_updated`).
     ViewUpdated(Box<ViewUpdated>),
+    /// `emoji_changed`: the team's custom emoji changed.
+    EmojiChanged(EmojiChange),
     /// Any other event type.
     Unknown,
+}
+
+/// What `emoji_changed` says, by its `subtype`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmojiChange {
+    Add {
+        name: String,
+        value: EmojiValue,
+    },
+    Remove {
+        names: Vec<String>,
+    },
+    Rename {
+        old_name: String,
+        new_name: String,
+        /// What the new name stands for, when the event says it.
+        value: Option<EmojiValue>,
+    },
+    /// No subtype, an unknown one or a missing field: the list has to be read again.
+    Reload,
+}
+
+impl EmojiChange {
+    fn parse(v: &Value) -> Self {
+        let value = || text_at(v, "value").map(EmojiValue::from);
+        let change =
+            match v.get("subtype").and_then(Value::as_str) {
+                Some("add") => text_at(v, "name")
+                    .zip(value())
+                    .map(|(name, value)| Self::Add { name, value }),
+                Some("remove") => Some(strs_at(v, "names"))
+                    .filter(|names| !names.is_empty())
+                    .map(|names| Self::Remove { names }),
+                Some("rename") => text_at(v, "old_name").zip(text_at(v, "new_name")).map(
+                    |(old_name, new_name)| Self::Rename {
+                        old_name,
+                        new_name,
+                        value: value(),
+                    },
+                ),
+                _ => None,
+            };
+        change.unwrap_or(Self::Reload)
+    }
 }
 
 /// A user's presence. Other values Slack may send are not modelled.
@@ -481,6 +527,7 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 Event::MemberLeft { channel, user }
             }
         }
+        "emoji_changed" => Event::EmojiChanged(EmojiChange::parse(v)),
         "view_opened" => Event::ViewOpened(Box::new(ViewOpened::from_value(v)?)),
         "view_updated" => Event::ViewUpdated(Box::new(ViewUpdated::from_value(v)?)),
         kind if kind.starts_with("subteam_") => Event::SubteamChanged,

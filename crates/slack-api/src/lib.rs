@@ -23,7 +23,8 @@ pub use error::{Error, MediaError, Result};
 #[doc(hidden)]
 pub use gateway::tls_config as gateway_tls_config;
 pub use gateway::{
-    Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence, connect,
+    EmojiChange, Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence,
+    connect,
 };
 pub use methods::{EDGE_SEARCH_COUNT, EdgeFilter};
 pub use releases::{Release, Releases};

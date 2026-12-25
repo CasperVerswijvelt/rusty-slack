@@ -1,0 +1,18 @@
+//! Fitting the window, and what floats over it: overflow, small windows, zoom, menus, modals and app dialogs.
+
+mod app_controls;
+mod app_dialog;
+mod app_dialog_controls;
+mod app_dialog_motion;
+mod menus;
+mod min_window;
+mod modal_motion;
+mod overflow;
+mod overflow_lists;
+mod popover_bounds;
+mod small_window;
+#[path = "../support/mod.rs"]
+mod support;
+mod toast_dialog;
+mod wrap_overflow;
+mod zoom;

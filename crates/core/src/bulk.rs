@@ -7,11 +7,13 @@ use crate::view_sidebar::SectionKind;
 use crate::views::name_matches;
 use std::collections::HashSet;
 
-/// A listed conversation: its section's and its row's place in the sidebar.
+/// A listed conversation: where its row is in the sidebar, and the section it belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BulkEntry {
     pub section: usize,
     pub row: usize,
+    /// `section`, except for a row of "VIP unreads".
+    pub home: usize,
 }
 
 /// Where "Move to…" sends the checked conversations.
@@ -24,17 +26,22 @@ pub enum BulkTarget {
     Home,
 }
 
-/// The conversations matching `query`, in sidebar order, hidden ones too, each once.
+/// The conversations matching `query`, by the sections they belong to in sidebar order,
+/// hidden ones too, each once.
 pub fn bulk_entries(sections: &[SidebarSection], query: &str) -> Vec<BulkEntry> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for (section, s) in sections.iter().enumerate() {
         for (row, r) in s.rows.iter().enumerate() {
             if seen.insert(r.id.as_str()) && matches(r, query) {
-                out.push(BulkEntry { section, row });
+                let (home, _) = r.real_section(s);
+                let home = sections.iter().position(|s| s.id == home);
+                let home = home.unwrap_or(section);
+                out.push(BulkEntry { section, row, home });
             }
         }
     }
+    out.sort_by_key(|e| e.home);
     out
 }
 
@@ -88,18 +95,18 @@ impl BulkSelection {
         let mut channels = self.ids(sections);
         channels.retain(|id| {
             let listed = || {
-                sections
+                let rows = sections
                     .iter()
-                    .filter(|s| s.rows.iter().any(|r| r.id == *id))
+                    .flat_map(|s| s.rows.iter().map(move |r| (s, r)));
+                rows.filter(|(_, r)| r.id == *id)
             };
             match target {
-                BulkTarget::Starred => !listed()
-                    .flat_map(|s| &s.rows)
-                    .any(|r| r.id == *id && r.starred),
-                BulkTarget::Section(to) => !listed().any(|s| s.id == *to),
-                BulkTarget::Home => {
-                    listed().any(|s| matches!(s.kind, SectionKind::Starred | SectionKind::Custom))
-                }
+                BulkTarget::Starred => !listed().any(|(_, r)| r.starred),
+                BulkTarget::Section(to) => !listed().any(|(s, r)| r.real_section(s).0 == to),
+                BulkTarget::Home => listed().any(|(s, r)| {
+                    let kind = r.real_section(s).1;
+                    matches!(kind, SectionKind::Starred | SectionKind::Custom)
+                }),
             }
         });
         if channels.is_empty() {

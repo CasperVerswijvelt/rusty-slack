@@ -29,6 +29,9 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
         last_message: String::new(),
         aliases: Vec::new(),
         home: SectionKind::Channels,
+        vip: false,
+        vip_can_change: false,
+        lifted_from: None,
         status: None,
     }
 }

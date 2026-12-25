@@ -25,6 +25,7 @@ mod drafts;
 mod drafts_view;
 pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
 mod due;
+mod emoji_add;
 mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
@@ -104,6 +105,10 @@ mod user_refresh;
 mod view;
 mod view_rows;
 mod view_sidebar;
+mod vip;
+mod vip_section;
+pub use vip::{VIP_MAX, VIP_WRITES_AVAILABLE, VipRow, VipView, vip_writable};
+pub use vip_section::RealSection;
 mod viewer;
 mod views;
 mod window;
@@ -158,6 +163,11 @@ pub use details::{
 pub use display::{Display, HourClock, NameForm};
 pub use drafts::{composer_key, split_composer_key};
 pub use due::{due_label, remind_options, remind_options_now};
+pub use emoji_add::{
+    AddPhase, AddSource, ChosenPicture, EMOJI_ADD_AVAILABLE, EMOJI_FRAMES_MAX, EMOJI_NAME_MAX,
+    EMOJI_PICTURE_MAX, EmojiAddView, EmojiPicture, NameProblem, NewEmoji, PickedFile, PictureKind,
+    PictureProblem, check_name, check_picture, emoji_addable, typed_name,
+};
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem, LargeView};
@@ -274,9 +284,9 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, FilesCommand, ForwardTarget,
-    PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status, TextFilesCommand, Toast,
-    ViewState,
+    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, EmojiAddCommand,
+    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status,
+    TextFilesCommand, Toast, ViewState, VipCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{

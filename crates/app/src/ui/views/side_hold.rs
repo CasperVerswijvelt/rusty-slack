@@ -59,7 +59,7 @@ pub(super) fn unreads(d: &ViewData) -> Option<bool> {
 /// The same list and tab under the same choices.
 fn same_list(a: &ViewData, b: &ViewData) -> bool {
     let dms = |d: &ViewData| d.dm_list().map(|l| l.unreads);
-    let activity = |d: &ViewData| d.activity().map(|l| (l.unreads, l.kinds));
+    let activity = |d: &ViewData| d.activity().map(|l| (l.unreads, l.kinds, l.vip_only));
     a.kind == b.kind && dms(a) == dms(b) && activity(a) == activity(b)
 }
 

@@ -33,11 +33,15 @@ More detail is in [docs/release.md](docs/release.md) and [docs/platforms.md](doc
 
 Channels and direct messages update live, with threads, reactions, mentions and custom emoji. The composer has a formatting toolbar, autocomplete, slash commands and the system's spell check, and keeps a draft per channel and thread. A typed `:)` becomes its emoji, which one undo takes back and Preferences turns off. An edit you navigate away from is kept until you save or cancel it, or quit. A channel you are reading without being in it has a Join button in place of the message box. It asks before `@channel`, `@everyone` or `@here` goes to a channel with six or more people. You can edit, delete, forward, pin and save messages, or ask to be reminded of one. Right-click opens a message's menu. A mention opens the person or the channel, and a Slack message link of a signed-in workspace opens in the app. Hovering a reaction says who reacted. When the first unread message is above what you see, a bar says how many are new and since when, goes there on a click and marks the conversation as read.
 
+The emoji picker's "Add emoji" turns a picture into a custom emoji, or gives an emoji a second name. It works in the demo only and waits for a check on real accounts: until then, add them in Slack.
+
 Preferences chooses the layout: Clean, or Compact without profile photos and with less space. It also chooses whether a channel opens at the newest message or where you left off, and whether viewing it marks it as read; marking everything as read can ask first. Messages of only emoji show them larger. The one-click reactions on a message are your most used, three of your own or none, and you can set a default skin tone. These choices are kept on this computer.
 
 ### Sidebar
 
 Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only or mentions only, and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
+
+Unread direct messages from your VIPs, and mentions by them that arrive while the app runs, gather in "VIP unreads" at the top of the sidebar.
 
 Drag a conversation onto a section to move it there, onto Starred to star it, or back onto Channels or Direct messages to take it out. With nothing starred there is no Starred section: use Star in the menu. Drag a section's header to move the section. The menus do the same: "Move to" and "Remove from section" on a conversation, "Move section up" and "down" on a header. A section can have an emoji, set when you create or rename it, and its own sort: alphabetical or by recent activity. "Manage my sidebar" sorts the whole sidebar, and "Bulk manage conversations" there moves several at once. Section order and each section's own sort are kept on this computer, per workspace: other Slack clients keep theirs.
 
@@ -64,6 +68,8 @@ Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and
 
 Click a person's name or photo for their profile card, and "View full profile" for the rest, in the pane on the right: how to reach them, their local time and the workspace's own fields. Edit your own full name, display name, title and phone there; custom fields are changed in Slack. Cmd+Shift+E, or People in the sidebar, lists the people you have come across and the user groups, and finds anyone in the workspace. A group mention opens the group and its members. Before you mention someone who is not in the channel, it offers to invite them (in channels of up to 500 people).
 
+VIPs are the people whose messages should always reach you. The list is your Slack one, under Preferences > VIP, and Activity can show only what they did. Changing the list from the app waits for a check on a real account: until then, add or remove VIPs in Slack.
+
 ### Pictures, GIFs and files
 
 Images and GIFs show in the conversation, can be folded away one by one or all at once with `/collapse` and `/expand`, and open in a viewer with zoom and rotate. With animations off, GIFs play only under the pointer and custom emoji stand still. Find a GIF to send in the emoji picker's GIFs tab or with `/gif`. Upload files with Cmd+O, drag and drop or paste, and download the files others send. Text files and snippets show their first lines in the message and open large. On macOS, PDFs up to 50 MB open large too, a page at a time. Create a text snippet of your own, with a title and a type, from the + menu or with Cmd+Shift+Enter in a message box. Links get previews, and you can hide the ones on your own messages. Videos, voice clips and audio files play in the message or the thread, with seek; videos have a sound switch and open large, audio has speed. On macOS you can record a voice message in a channel or thread, play it back, and send it as an audio file; a microphone marks where one is still unsent.
@@ -79,7 +85,7 @@ The Files view lists the files you can see, with search and filters by type and 
 
 ### Notifications and tray
 
-System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. A reply in a thread you follow notifies you too, as far as the app knows that you follow it, and `@channel`, `@here` and `@everyone` in a thread reach only its followers. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
+System notifications follow your global and per-channel levels, keywords, pause and schedule, which stay in sync with other Slack clients. A reply in a thread you follow notifies you too, as far as the app knows that you follow it, and `@channel`, `@here` and `@everyone` in a thread reach only its followers. Direct messages and mentions from VIPs come through a pause or the schedule unless you turn that off. Closing the window leaves the app running, with a tray icon (in the menu bar on macOS) that shows unread messages and mentions, pauses notifications and quits the app. The Dock icon shows a count, and so does the taskbar button while the window is open. The Dock icon, the tray or a notification brings the window back. Preferences has a switch for the tray icon. On Windows and Linux, closing the window quits when the tray icon is off or the desktop cannot show it.
 
 ### Status and availability
 
@@ -126,6 +132,8 @@ The toolchain is pinned in `rust-toolchain.toml`. On Linux, install the [system 
 scripts/run          # build and start with your account
 scripts/run --demo   # generated data, no account
 ```
+
+Tests run with [cargo-nextest](https://nexte.st): use `cargo nextest run`, not `cargo test`, because app tests set process-wide state and need one process each.
 
 | Folder | Contents |
 |---|---|

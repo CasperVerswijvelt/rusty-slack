@@ -11,8 +11,8 @@ use super::{State, footer_line, not_ready};
 use crate::ui::{avatar, icons, reactions, theme::*};
 use rune::{El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, text};
 use slack_core::{
-    ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, SideEmpty, ViewData,
-    ViewKind, emoji_ref, initial,
+    ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, SideChoice, SideEmpty,
+    ViewData, ViewKind, emoji_ref, initial,
 };
 use std::borrow::Cow;
 
@@ -103,13 +103,19 @@ fn nothing(list: &ActivityList, filter: ActivityFilter, why: SideEmpty, t: &Them
     let line = match filter {
         _ if kinds => "Nothing of the chosen kinds",
         _ if why == SideEmpty::UnreadsOfKinds => "No unread activity of the chosen kinds",
+        _ if why == SideEmpty::Vips => "No activity from your VIPs",
+        _ if why == SideEmpty::UnreadsOfVips => "No unread activity from your VIPs",
         ActivityFilter::All => "No unread activity",
         ActivityFilter::Mentions => "No unread mentions",
         ActivityFilter::Threads => "No unread thread replies",
         ActivityFilter::Reactions => "No unread reactions",
     };
+    let vips = why == SideEmpty::Vips;
     let clear = move |s: &mut State| {
-        if kinds {
+        if vips {
+            let everyone = SideChoice::ActivityVipOnly(false);
+            s.command(Command::SetSideChoice(everyone));
+        } else if kinds {
             s.show_all_kinds();
         } else {
             s.set_side_unreads(false, false);
@@ -117,6 +123,8 @@ fn nothing(list: &ActivityList, filter: ActivityFilter, why: SideEmpty, t: &Them
     };
     let button = if kinds {
         "Show all kinds"
+    } else if vips {
+        "Show everyone"
     } else {
         "Show read activity too"
     };

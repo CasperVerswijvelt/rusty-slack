@@ -69,7 +69,9 @@ fn unreads_switch(s: &State, data: &ViewData, t: &Theme) -> El {
 /// The All tab's kinds menu button, marked while a kind is off.
 fn kinds_button(data: &ViewData, t: &Theme) -> El {
     let kinds = data.activity().map(|l| l.kinds);
-    let on = kinds.is_some_and(|k| ActivityKind::ALL.iter().any(|a| !k.has(*a)));
+    let vips = data.activity().is_some_and(|l| l.vip_only);
+    let some = kinds.is_some_and(|k| ActivityKind::ALL.iter().any(|a| !k.has(*a)));
+    let on = some || vips;
     let (color, fill, hover) = if on {
         (
             t.sidebar_selected_text,
@@ -79,8 +81,10 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
     } else {
         (t.sidebar_text_unread, Color::TRANSPARENT, t.hover_sidebar)
     };
-    let name = if on {
+    let name = if some {
         "Choose what Activity shows, some kinds are hidden"
+    } else if vips {
+        "Choose what Activity shows, only your VIPs"
     } else {
         "Choose what Activity shows"
     };
@@ -255,12 +259,13 @@ impl State {
         }
     }
 
-    /// Mentions, Threads and Reactions, ticked while shown. The last one cannot go.
+    /// Mentions, Threads and Reactions, ticked while shown (the last one cannot go), then
+    /// "VIP".
     fn open_kinds_menu(&mut self) {
-        let Some(kinds) = self.activity_list().map(|l| l.kinds) else {
+        let Some((kinds, vips)) = self.activity_list().map(|l| (l.kinds, l.vip_only)) else {
             return;
         };
-        let items = KINDS
+        let mut items: Vec<Item> = KINDS
             .iter()
             .map(|&(slug, label, kind)| {
                 let on = kinds.has(kind);
@@ -274,6 +279,11 @@ impl State {
                 })
             })
             .collect();
+        items.push(Item::separator());
+        items.push(Item::new("kind-vip", "VIP").checked(vips).on(move |s, _| {
+            let choice = SideChoice::ActivityVipOnly(!vips);
+            s.command(Command::SetSideChoice(choice));
+        }));
         let anchor = Anchor::Element {
             key: KINDS_KEY.into(),
             placement: Placement::BottomEnd,

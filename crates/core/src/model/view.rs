@@ -83,10 +83,14 @@ impl Model {
                     .get(r.id.as_str())
                     .and_then(|p| self.presence.get(*p))
                     .copied();
+                if let Some(peer) = peers.get(r.id.as_str()) {
+                    (r.vip, r.vip_can_change) = self.vip_marks(peer);
+                }
                 self.mark_general(r);
                 r.a11y_label = r.read_label();
             }
         }
+        self.vip.lift(&mut sections, &self.convs, selected);
         // The open conversation when the sidebar lacks it.
         let visiting = self
             .window
@@ -368,6 +372,7 @@ impl Model {
             add_people,
             pending_files: self.uploads.view(),
             snippets: self.snippets.view(),
+            emoji_add: self.emoji_add.view.clone(),
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
             deleted_files: self.deleted_files.clone(),
@@ -422,6 +427,7 @@ impl Model {
                 .as_deref()
                 .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
             notify_pane: self.notify_pane(),
+            vip: self.vip_view(),
             dnd_menu: self.dnd.menu(now, self_tz, self.display.clock),
             dnd_badge,
         }
@@ -447,6 +453,7 @@ impl Model {
         );
         p.presence = self.presence.get(id).copied();
         p.is_self = self.self_id.as_deref() == Some(id);
+        (p.vip, p.vip_can_change) = self.vip_marks(id);
         p.dm_channel = self
             .convs
             .iter()

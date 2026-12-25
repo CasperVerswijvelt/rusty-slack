@@ -1282,6 +1282,39 @@ flipping a constant alone does nothing useful. Only then set it to `true`:
 
 Record the answers in docs/reference/slack-web-api.md with the date.
 
+## VIPs and custom emoji
+
+Casper records these from the official web client with the browser's developer tools, as for
+channel admin above. Note no token or cookie.
+
+VIPs:
+
+1. Add a VIP and remove one: the request (method, parameters, values) and the answer.
+2. Whether `client.userBoot` carries `vip_users`, its exact shape, and the event on the socket
+   after a change.
+3. The preference name and default of "Always allow notifications from VIPs".
+4. With notifications paused: does a plain channel message by a VIP break through?
+5. Whether adding a VIP needs a paid plan.
+
+If the write is `users.prefs.set` of `vip_users` as a csv, set `VIP_WRITES_AVAILABLE`
+(`crates/core/src/vip.rs`) to `true`. Else change `prefs_set` in `crates/core/src/sync/vip.rs`
+to the recorded request first, with mock server tests. A change made in Slack must show in the
+app, as Preferences promises.
+
+Custom emoji, in a workspace where Casper may add them (remove them afterwards):
+
+1. Add a picture and an alias: the request, the answer and the errors (name taken, too large,
+   not allowed).
+2. The real limits: bytes, dimensions, which characters a name takes and how long it may be.
+3. `emoji_changed` as it arrives on the gateway.
+
+Then write the request in `crates/slack-api`, with mock server tests, implement
+`SlackSource::emoji_add` for the real client, and match `check_name` and `check_picture`
+(`crates/core/src/emoji_add.rs`) to the limits. Only then set `EMOJI_ADD_AVAILABLE` there to
+`true`: flipping it alone only shows a button that is refused.
+
+Record the answers in docs/reference/slack-web-api.md with the date.
+
 ## System options
 
 Only a real machine can confirm these. Use an installed copy.

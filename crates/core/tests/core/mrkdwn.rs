@@ -146,3 +146,32 @@ fn mrkdwn_emoji_shortcodes_aliases_and_unknown() {
         )]
     );
 }
+
+/// The parser does not know the custom emoji: a name in another script, unknown to it, is one
+/// only where words end.
+#[test]
+fn text_in_another_script_between_colons_stays_text() {
+    let emoji = |text: &str| {
+        let blocks = slack_core::Doc::from_mrkdwn(text).to_blocks(&Default::default());
+        let json = serde_json::to_string(&blocks).unwrap();
+        json.matches(r#""type":"emoji""#).count()
+    };
+    for text in [
+        "時間:重要:内容",
+        "時間:重要: 内容",
+        "時間 :重要:内容",
+        "a_:重要:",
+    ] {
+        assert_eq!(emoji(text), 0, "{text}");
+    }
+    for (text, count) in [
+        (":重要:", 1),
+        ("よし :優勝: です", 1),
+        ("(:優勝:)。", 1),
+        (":優勝::重要:", 2),
+        ("好:thumbsup:好", 1),
+        ("時間:abc:内容", 1),
+    ] {
+        assert_eq!(emoji(text), count, "{text}");
+    }
+}

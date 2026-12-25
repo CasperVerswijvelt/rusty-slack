@@ -3,6 +3,7 @@
 //! Slack's defaults. Read only.
 
 use crate::custom_emoji::CustomEmoji;
+use crate::emoji_add::name_char;
 use crate::emoji_names::{in_tone, standard};
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
 use serde::{Deserialize, Serialize};
@@ -99,10 +100,8 @@ fn json(v: &Value) -> Option<Value> {
 }
 
 fn valid(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_+-'".contains(c))
+    // `+` and `'` are in standard names.
+    !name.is_empty() && name.chars().all(|c| name_char(c) || "+'".contains(c))
 }
 
 /// `frecency`: entries `{id: "E<name>", count, visits[]}`, in a list or under `emoji`.
@@ -207,6 +206,13 @@ mod tests {
             names(&at(own(["fire", "fire", "gone"]))),
             ["fire", "tada", "heart"]
         );
+    }
+
+    #[test]
+    fn custom_names_in_any_script_count_as_used() {
+        let prefs = serde_json::json!({ "emoji_use": { "優勝": 5, "Not a name": 9 } });
+        let most = from_prefs(prefs.as_object().unwrap());
+        assert_eq!(most, ["優勝", "slightly_smiling_face", "heart"]);
     }
 
     #[test]

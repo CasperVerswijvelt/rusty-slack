@@ -1,5 +1,5 @@
-//! Scene snaps for critique (D24). `RUSTY_SLACK_SCENES=<dir> cargo test -p rusty-slack --test
-//! scenes -- --ignored` writes `<name>-light.png` and `<name>-dark.png` of the message pane for
+//! Scene snaps for critique (D24). `RUSTY_SLACK_SCENES=<dir> cargo nextest run -p rusty-slack
+//! --test scenes --run-ignored only` writes `<name>-light.png` and `<name>-dark.png` of the message pane for
 //! each scene below. To add a scene: write a function that sets the state up and add it to
 //! `SCENES`.
 
@@ -11,6 +11,8 @@ use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/add_emoji.rs"]
+mod add_emoji;
 #[path = "scenes/arrange.rs"]
 mod arrange;
 #[path = "scenes/autocomplete.rs"]
@@ -67,10 +69,18 @@ mod support;
 mod viewer_pdf;
 #[path = "scenes/viewer_text.rs"]
 mod viewer_text;
+#[path = "scenes/vip.rs"]
+mod vip;
 
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("emoji-add-footer", add_emoji::footer),
+    ("emoji-add-empty", add_emoji::empty),
+    ("emoji-add-filled", add_emoji::filled),
+    ("emoji-add-error", add_emoji::error),
+    ("emoji-add-alias", add_emoji::alias),
+    ("emoji-add-small", add_emoji::small),
     ("arrange-emoji", arrange::emoji),
     ("bulk-checked", bulk_manage::checked),
     ("bulk-menu", bulk_manage::menu),
@@ -350,6 +360,19 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-controls-filters-set", search_controls::filters_set),
     ("search-controls-narrow", search_controls::narrow),
     ("search-controls-no-results", search_controls::no_results),
+    ("vip-prefs", vip::prefs),
+    ("vip-prefs-search", vip::prefs_search),
+    ("vip-prefs-no-match", vip::prefs_no_match),
+    ("vip-prefs-locked", vip::prefs_locked),
+    ("vip-prefs-small", vip::prefs_small),
+    ("vip-card", vip::card),
+    ("vip-card-small", vip::card_small),
+    ("vip-full", vip::full),
+    ("vip-full-small", vip::full_small),
+    ("vip-row-menu", vip::row_menu),
+    ("vip-sidebar", vip::sidebar),
+    ("vip-sidebar-small", vip::sidebar_small),
+    ("vip-activity-menu", vip::activity_menu),
 ];
 
 /// Scenes shot in a 700 px wide window.
@@ -367,6 +390,25 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "emoji-add-footer",
+    "emoji-add-empty",
+    "emoji-add-filled",
+    "emoji-add-error",
+    "emoji-add-alias",
+    "emoji-add-small",
+    "vip-prefs",
+    "vip-prefs-search",
+    "vip-prefs-no-match",
+    "vip-prefs-locked",
+    "vip-prefs-small",
+    "vip-card",
+    "vip-card-small",
+    "vip-full",
+    "vip-full-small",
+    "vip-row-menu",
+    "vip-sidebar",
+    "vip-sidebar-small",
+    "vip-activity-menu",
     "navigation-pane",
     "navigation-rail",
     "navigation-more",

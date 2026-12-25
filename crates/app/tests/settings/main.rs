@@ -1,0 +1,11 @@
+//! Preferences, themes and appearance.
+
+mod appearance;
+mod clock;
+mod contrast;
+mod custom_theme;
+mod emoji_choices;
+mod prefs;
+#[path = "../support/mod.rs"]
+mod support;
+mod theme_message;

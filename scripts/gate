@@ -17,21 +17,22 @@ fast() {
   cargo clippy -p slack-auth --all-targets --features signin -- -D warnings
 }
 
-# Every failing test in one run, not just the first. cargo-nextest, when installed, runs the test
-# binaries side by side (.config/nextest.toml); cargo alone runs them one after another.
-run_tests() {
-  local nextest
-  if ! nextest="$(cargo nextest --version 2>/dev/null)"; then
-    # CI installs it: missing there means a broken install, not a slower run.
-    if [ "${CI:-}" = "true" ]; then
-      echo "scripts/gate: cargo-nextest is missing on CI" >&2
-      exit 1
-    fi
-    echo "scripts/gate: tests run with cargo test (no cargo-nextest)"
-    cargo test --workspace --no-fail-fast
-    return
+# The app tests need one process per test (they set process-wide state), so there is no
+# `cargo test` fallback.
+need_nextest() {
+  if ! cargo nextest --version >/dev/null 2>&1; then
+    echo "scripts/gate: cargo-nextest is required. Install it with" >&2
+    echo "  brew install cargo-nextest, or: cargo install cargo-nextest --locked" >&2
+    exit 1
   fi
-  echo "scripts/gate: tests run with ${nextest%%$'\n'*}"
+}
+
+# Every failing test in one run, not just the first. cargo-nextest runs the test binaries side by
+# side (.config/nextest.toml).
+run_tests() {
+  local version
+  version="$(cargo nextest --version)"
+  echo "scripts/gate: tests run with ${version%%$'\n'*}"
   local failed=""
   cargo nextest run --workspace --no-fail-fast || failed=1
   # nextest runs no doctests.
@@ -43,6 +44,7 @@ run_tests() {
 case "${1:-}" in
   fast) fast ;;
   full)
+    need_nextest
     fast
     run_tests
     if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then

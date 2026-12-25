@@ -61,7 +61,7 @@ fn next_page(m: &mut Model) -> Option<Page> {
     };
     let a = &mut m.views.activity;
     let f = a.feeds.get_mut(&filter)?;
-    let cursor = f.take_next(filter, m.side_choices, &a.hidden)?;
+    let cursor = f.take_next(filter, m.side_choices, &a.hidden, &m.vip)?;
     let page = Page {
         filter,
         seq: f.seq,

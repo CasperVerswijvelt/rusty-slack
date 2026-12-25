@@ -3,43 +3,17 @@
 //! `users.prefs.set` (`mute_sounds`), a refusal puts the control back with a toast, and a
 //! success reads the prefs again.
 
-use super::Command;
 use super::serve::Ctx;
-use crate::notify_prefs::{Level, NotifyPrefs, parse_keywords};
+use super::{Command, pref_writes};
+use crate::model::Change;
+use crate::notify_prefs::parse_keywords;
 use crate::source::SlackSource;
 use serde_json::{Map, Value};
 use slack_api::NotifyTarget;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 
 const REFUSED: &str = "Couldn't change your notification preferences. Try again.";
-
-/// One control's value in [`NotifyPrefs`]; applying one gives the change that undoes it.
-enum Change {
-    Channel(String, Option<Level>),
-    TempMute(String, Option<i64>),
-    Global(Level),
-    /// `global_keywords`; `None` follows `highlight_words`.
-    Keywords(Option<Vec<String>>),
-    MuteSounds(bool),
-}
-
-impl Change {
-    fn apply(self, p: &mut NotifyPrefs) -> Change {
-        match self {
-            Change::Channel(id, level) => {
-                let c = p.channels.entry(id.clone()).or_default();
-                Change::Channel(id, std::mem::replace(&mut c.desktop, level))
-            }
-            Change::TempMute(id, until) => {
-                let c = p.channels.entry(id.clone()).or_default();
-                Change::TempMute(id, std::mem::replace(&mut c.temp_mute_until, until))
-            }
-            Change::Global(level) => Change::Global(std::mem::replace(&mut p.global, level)),
-            Change::Keywords(k) => Change::Keywords(p.replace_keywords(k)),
-            Change::MuteSounds(m) => Change::MuteSounds(std::mem::replace(&mut p.mute_sounds, m)),
-        }
-    }
-}
 
 /// The write that stores a [`Change`] on Slack.
 enum Wire {
@@ -47,6 +21,19 @@ enum Wire {
     Notification(&'static str, String, NotifyTarget, bool),
     /// `users.prefs.set`: name, value.
     Pref(&'static str, String),
+}
+
+impl Wire {
+    async fn send<S: SlackSource>(self, ctx: Arc<Ctx<S>>) -> slack_api::Result<()> {
+        match self {
+            Wire::Notification(name, value, target, sync) => {
+                ctx.source
+                    .prefs_set_notification(name, &value, &target, sync)
+                    .await
+            }
+            Wire::Pref(name, value) => ctx.source.prefs_set(name, &value).await,
+        }
+    }
 }
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
@@ -84,7 +71,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 .is_none_or(|m| m == level);
             let target = NotifyTarget::Channel(channel.clone());
             (
-                Change::Channel(channel, Some(level)),
+                Change::Level(channel, level),
                 Wire::Notification("desktop", level.as_str().into(), target, sync),
             )
         }
@@ -132,7 +119,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             let keywords = parse_keywords(&text);
             let csv = keywords.join(",");
             (
-                Change::Keywords(Some(keywords)),
+                Change::Keywords(keywords),
                 Wire::Notification("global_keywords", csv, NotifyTarget::Global, false),
             )
         }
@@ -142,56 +129,51 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         ),
         _ => return,
     };
-    write(ctx, change, wire);
+    drop(write(ctx, change, REFUSED, wire.send(ctx.clone())));
 }
 
-fn write<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, change: Change, wire: Wire) {
-    let undo = {
-        let mut m = ctx.model.lock().unwrap();
-        m.notify_gen += 1;
-        change.apply(&mut m.notify)
-    };
-    ctx.publish();
+/// Shows and sends `change` ([`pref_writes::write`]), and reads the prefs again once Slack took
+/// it. The handle answers whether it did.
+pub(super) fn write<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    change: Change,
+    refused: &'static str,
+    call: impl Future<Output = slack_api::Result<()>> + Send + 'static,
+) -> JoinHandle<bool> {
+    let written = pref_writes::write(ctx, change, refused, call);
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let r = match &wire {
-            Wire::Notification(name, value, target, sync) => {
-                ctx.source
-                    .prefs_set_notification(name, value, target, *sync)
-                    .await
-            }
-            Wire::Pref(name, value) => ctx.source.prefs_set(name, value).await,
-        };
-        match r {
-            Ok(()) => reread(ctx).await,
-            Err(e) => {
-                {
-                    let mut m = ctx.model.lock().unwrap();
-                    m.notify_gen += 1;
-                    undo.apply(&mut m.notify);
-                }
-                ctx.write_failed(e, Some(REFUSED));
-            }
+        let taken = written.await;
+        if taken {
+            reread(ctx).await;
         }
-    });
+        taken
+    })
 }
 
-/// Takes the notification prefs of a `users.prefs.get` answer. Returns whether anything shown
+/// Takes the notification prefs of a `users.prefs.get` asked for at `since`
+/// ([`LocalChanges::now`](crate::model::LocalChanges::now)). Returns whether anything shown
 /// changed.
-pub(super) fn take<S>(ctx: &Ctx<S>, prefs: &Map<String, Value>) -> bool {
-    let (changed, muted) = ctx.model.lock().unwrap().take_notify_prefs(prefs);
-    if muted {
-        super::mute::persist(ctx);
+pub(super) fn take<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    prefs: &Map<String, Value>,
+    since: u64,
+) -> bool {
+    let changed = ctx.model.lock().unwrap().take_prefs(prefs, since);
+    if changed {
+        let _ = pref_writes::store_shown(ctx);
+        super::vip::name_people(ctx);
     }
-    changed || muted
+    changed
 }
 
 /// Reads the notification prefs again after a write (D9); a failure keeps what is shown.
-pub(super) async fn reread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+async fn reread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    let since = ctx.model.lock().unwrap().changes.now();
     let Ok(prefs) = ctx.source.users_prefs_get(&slack_api::NOTIFY_PREFS).await else {
         return;
     };
-    if take(&ctx, &prefs) {
+    if take(&ctx, &prefs, since) {
         ctx.publish();
     }
 }

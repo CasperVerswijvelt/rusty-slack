@@ -1,13 +1,14 @@
 //! Where data comes from: a signed-in session or generated demo data.
 
+use crate::emoji_add::NewEmoji;
 use crate::realtime::Realtime;
 use slack_api::{
     ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelListing, ChannelsPage,
-    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FileEntry, FilePage,
-    FilesPage, FilesQuery, FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget,
-    OwnPresence, PeoplePage, PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter,
-    SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage,
-    StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
+    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, EmojiValue,
+    FileEntry, FilePage, FilesPage, FilesQuery, FilesShare, Gif, HistoryPage, Media, MediaError,
+    Message, NotifyTarget, OwnPresence, PeoplePage, PinnedItem, PostedMessage, Result,
+    RichTextBlock, SavedFilter, SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage,
+    SearchSort, SectionsPage, StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
 };
 use std::collections::HashMap;
 use std::future::Future;
@@ -166,6 +167,15 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     /// The team's custom emoji. The default has none.
     fn emoji_list(&self) -> impl Future<Output = Result<EmojiList>> + Send {
         async { Ok(EmojiList::default()) }
+    }
+    /// Adds custom emoji `name`, returning its `emoji.list` value. The default refuses without
+    /// sending anything, and the real client keeps it: no upload call is documented (D6).
+    fn emoji_add(
+        &self,
+        _name: &str,
+        _what: &NewEmoji,
+    ) -> impl Future<Output = Result<EmojiValue>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
     }
     /// One page of the sidebar sections (`users.channelSections.list`), after `cursor`. The
     /// default has none: the sidebar uses its fallback sections.

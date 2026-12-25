@@ -20,6 +20,7 @@ pub(crate) mod dialogs;
 mod display;
 mod dnd;
 mod element_records;
+mod emoji;
 mod files;
 mod full;
 mod gifs;
@@ -37,6 +38,7 @@ mod outgoing;
 mod people;
 mod pins;
 mod posted;
+mod pref_writes;
 mod presence;
 mod profile;
 mod profile_full;
@@ -67,6 +69,8 @@ mod uploads;
 mod user_store;
 mod users;
 mod views;
+mod vip;
+pub(crate) use vip::name_people as name_vips;
 mod writes;
 
 use crate::custom_emoji::CustomEmoji;
@@ -103,6 +107,7 @@ pub use interact::APP_ACTIONS_AVAILABLE;
 pub use launch::team_media_dir;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
+pub(crate) use pref_writes::store_shown;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use profile_full::changed as full_profile_changed;
 pub(crate) use read_marks::send_wishes;
@@ -111,6 +116,8 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use sent::Sent;
 mod files_command;
+pub use emoji::EmojiAddCommand;
+pub(crate) use emoji::changed as emoji_changed;
 pub use files_command::FilesCommand;
 pub use pdf::PdfCommand;
 pub(crate) use pdf::Pdfs;
@@ -137,6 +144,7 @@ pub(crate) use uploads::local_media;
 pub(crate) use users::{
     authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
 };
+pub use vip::VipCommand;
 pub(crate) use writes::{spelled, toggle};
 
 /// Messages fetched and shown per conversation.
@@ -260,6 +268,8 @@ pub struct ViewState {
     pub can_download: bool,
     /// The team's custom emoji, for the picker.
     pub custom_emoji: Arc<CustomEmoji>,
+    /// The "Add emoji" dialog's data.
+    pub emoji_add: crate::EmojiAddView,
     /// Composer drafts by [`composer_key`], as last edited. Shared until a draft changes.
     pub drafts: Arc<HashMap<String, String>>,
     /// What mention pills in the composer say. The same `Arc` until a name changes.
@@ -446,6 +456,8 @@ pub struct ViewState {
     pub bell: Option<crate::ChannelBell>,
     /// Preferences > Notifications.
     pub notify_pane: crate::NotifyPane,
+    /// Preferences > VIP.
+    pub vip: crate::VipView,
     /// The profile menu's Pause notifications rows, and Resume while snoozed.
     pub dnd_menu: crate::DndMenu,
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on

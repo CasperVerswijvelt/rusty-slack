@@ -154,15 +154,15 @@ async fn opened_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
     let since = {
         let mut m = ctx.model.lock().unwrap();
         m.settle_archived(channel, false);
-        m.member_gen
+        m.changes.now()
     };
     ctx.publish();
     let read = ctx.source.conversation_info(channel).await;
     let (row, unknown) = {
         let mut m = ctx.model.lock().unwrap();
-        let left = |id: &str| matches!(m.member_changes.get(id), Some(c) if c.0 > since && !c.1);
+        let left = m.changes.member_since(channel, since) == Some(false);
         // Archived again, or left, while Slack answered.
-        if m.archived_since(channel, since) == Some(true) || left(channel) {
+        if m.archived_since(channel, since) == Some(true) || left {
             return;
         }
         let failed = read.is_err();
@@ -190,7 +190,7 @@ async fn opened_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
         let unknown = failed && row.is_none();
         let there = m.convs.iter().any(|c| c.id == channel);
         if there && row.is_some() {
-            m.member_changed(channel, true);
+            m.changes.heard_member(channel, true);
         }
         let row = row.filter(|_| !there);
         (row.map(|row| add_channel(&mut m, &row)), unknown)
@@ -237,7 +237,7 @@ pub(super) fn ask_rights<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &
     });
 }
 
-/// Slack's `permissions.info` answer and the [`Model::member_gen`] it was asked at.
+/// Slack's `permissions.info` answer and when it was asked.
 pub(super) type RightsAnswer = (u64, Option<Slack>);
 
 /// Fails only when the session ended.
@@ -246,8 +246,8 @@ pub(super) async fn read_rights<S: SlackSource + 'static>(
     channel: &str,
 ) -> Result<RightsAnswer, Error> {
     let (me, since) = {
-        let m = ctx.model.lock().unwrap();
-        (m.self_id.clone().unwrap_or_default(), m.member_gen)
+        let mut m = ctx.model.lock().unwrap();
+        (m.self_id.clone().unwrap_or_default(), m.changes.now())
     };
     let ask = ctx
         .source
@@ -291,8 +291,7 @@ fn make_private<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
         let answer = ctx.source.conversation_make_private(&channel).await;
         {
             let mut m = ctx.model.lock().unwrap();
-            m.member_gen += 1;
-            let at = m.member_gen;
+            let at = m.changes.now();
             m.settle_private(&channel, answer.is_ok(), at);
         }
         if let Err(e) = answer {

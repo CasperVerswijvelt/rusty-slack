@@ -73,6 +73,12 @@ pub struct ChannelRow {
     /// The built-in section the conversation is in when no other lists it: Channels, Direct
     /// messages or Apps.
     pub home: crate::view_sidebar::SectionKind,
+    /// A direct message with a VIP.
+    pub vip: bool,
+    /// A direct message's row offers to add or remove them as a VIP.
+    pub vip_can_change: bool,
+    /// Set in "VIP unreads": the section the row belongs to ([`ChannelRow::real_section`]).
+    pub lifted_from: Option<crate::RealSection>,
 }
 
 /// Whether channel `id` named `name` is #general: the channel Slack's `is_general` flag marks

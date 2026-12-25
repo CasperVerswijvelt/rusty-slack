@@ -1,7 +1,10 @@
 //! One test binary for the sync suite.
 
+#[path = "../notify_support/mod.rs"]
+mod notify_support;
 mod sync_support;
 
+mod crossed_reads;
 mod demo;
 mod display;
 mod drafts;
@@ -17,4 +20,6 @@ mod search;
 mod sent;
 mod start;
 mod thread_open;
+mod vip;
+mod vip_section;
 mod writes;

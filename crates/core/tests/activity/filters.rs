@@ -254,3 +254,52 @@ async fn an_empty_list_says_when_unreads_and_kinds_both_filter() {
     let v = sent(&r, show(ActivityFilter::Mentions)).await;
     assert_eq!(drawn(&v, &[]).1, Some(SideEmpty::Unreads));
 }
+
+#[tokio::test(start_paused = true)]
+async fn only_vips_flags_the_others_on_the_all_tab() {
+    let r = start_with(Shared {
+        vips: "U1,U2",
+        ..Shared::default()
+    })
+    .await;
+    r.activity(ActivityFilter::All, 3).await;
+    let only = |on| Command::SetSideChoice(SideChoice::ActivityVipOnly(on));
+    let v = sent(&r, only(true)).await;
+    assert!(list(&v).unwrap().vip_only);
+    // The thread is by Ann's reply, the reaction by the one who reacted.
+    assert_eq!(drawn(&v, &[]).0, [KEY_T, KEY_R, KEY_M2]);
+    // Someone else's is never held.
+    assert_eq!(drawn(&v, &[KEY_M]).0, [KEY_T, KEY_R, KEY_M2]);
+    let v = sent(&r, unreads(true)).await;
+    assert_eq!(drawn(&v, &[]).0, [KEY_T]);
+    let v = sent(&r, kind(ActivityKind::Thread, false)).await;
+    assert_eq!(drawn(&v, &[]), (vec![], Some(SideEmpty::UnreadsOfVips)));
+    let v = sent(&r, unreads(false)).await;
+    assert_eq!(drawn(&v, &[]).0, [KEY_R, KEY_M2]);
+    // The other tabs ignore the check.
+    let v = sent(&r, show(ActivityFilter::Mentions)).await;
+    assert_eq!(drawn(&v, &[]).0[0], KEY_M);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_vips_loads_older_pages_and_has_its_own_empty_line() {
+    let r = start_with(Shared {
+        vips: "U1",
+        ..pages(vec![
+            page(0, "at_user", 2, 0),
+            page(1, "at_user", 2, 0),
+            page(2, "at_user", 2, 0),
+            page(3, "at_user", 2, 0),
+        ])
+    })
+    .await;
+    sent(&r, show(ActivityFilter::All)).await;
+    asked(&r);
+    let v = sent(
+        &r,
+        Command::SetSideChoice(SideChoice::ActivityVipOnly(true)),
+    )
+    .await;
+    assert_eq!(asked(&r), cursors(&["p1", "p2", "p3"]));
+    assert_eq!(drawn(&v, &[]), (vec![], Some(SideEmpty::Vips)));
+}

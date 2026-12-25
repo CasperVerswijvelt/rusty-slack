@@ -51,7 +51,7 @@ and search; the menu always stays. A control that does not fit is not built, so 
 Tab order. Reading order is unchanged at every size. The same holds for the tabs row: from the right,
 "+" and Pins are left out when they do not fit, and the menu then lists "Pins" and "Add a bookmark"
 (the Pins popover hangs from the menu button, inside the pane). Pinned by
-`scripts/check-header-snap --narrow` on a 900 wide window and `tests/small_window.rs`.
+`scripts/check-header-snap --narrow` on a 900 wide window and `tests/layout/small_window.rs`.
 
 ## Tabs row
 

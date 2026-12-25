@@ -238,6 +238,7 @@ fn notification(
         groups: &m.groups,
         now,
         dnd: crate::notify_prefs::dnd_active(m, now, tz),
+        vip: m.vip.breaks_through(rec.user.as_deref()),
         followed,
     };
     let note = should_notify(rec, &ctx)?;
@@ -340,6 +341,9 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     };
     let mut updated: Option<MessageRecord> = None;
     let mut m = ctx.model.lock().unwrap();
+    // A deleted thread parent stays as a tombstone.
+    let lifted =
+        new.subtype.as_deref() == Some("tombstone") && m.vip.section.deleted(channel, &new.ts);
     let rich = has_blocks.then_some(new.rich_text.as_slice());
     m.pending_edits
         .received(channel, &new.ts, &new.text, new.edited, rich);
@@ -412,7 +416,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
-        return Ok(false);
+        return Ok(lifted);
     };
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));

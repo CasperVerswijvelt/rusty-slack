@@ -1,8 +1,9 @@
-//! Rereads of the lists another client can change: the stars and the saved messages (#77).
-//! Live events of unconfirmed shape and reconnects only trigger one. One limiter for both.
+//! Rereads of the lists another client can change: the stars, the saved messages (#77) and the
+//! custom emoji. Live events of unconfirmed shape and reconnects only trigger one. One limiter
+//! for all.
 
 use super::serve::Ctx;
-use super::{later, sections};
+use super::{emoji, later, sections};
 use crate::source::SlackSource;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,6 +20,7 @@ const EVERY: Duration = Duration::from_secs(60);
 pub(crate) enum List {
     Stars,
     Saved,
+    Emoji,
 }
 
 /// How a read of a list ended.
@@ -35,9 +37,10 @@ pub(super) enum Outcome {
 pub(crate) struct Rereads {
     pub stars: Arc<Reread>,
     pub saved: Arc<Reread>,
+    pub emoji: Arc<Reread>,
     /// The section list: read by the syncs, again when one crossed a write.
     pub sections: Arc<Reread>,
-    /// The first connect came: launch reads both lists itself.
+    /// The first connect came: launch reads the lists itself.
     connected: AtomicBool,
 }
 
@@ -46,6 +49,7 @@ impl Rereads {
         match list {
             List::Stars => &self.stars,
             List::Saved => &self.saved,
+            List::Emoji => &self.emoji,
         }
     }
 }
@@ -131,12 +135,13 @@ impl Drop for Write {
     }
 }
 
-/// The gateway connected. After the first time a gap may hide changes: both lists again, and an
+/// The gateway connected. After the first time a gap may hide changes: the lists again, and an
 /// open "Files and links" tab.
 pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     if ctx.rereads.connected.swap(true, Ordering::SeqCst) {
         trigger(ctx, List::Stars);
         trigger(ctx, List::Saved);
+        trigger(ctx, List::Emoji);
         let open = ctx.model.lock().unwrap().selected.clone();
         if let Some(c) = open {
             super::channel_files::changed(ctx, &c);
@@ -184,6 +189,7 @@ async fn run<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, list: List) {
         let outcome = match list {
             List::Stars => sections::read_starred(ctx).await,
             List::Saved => later::reread(ctx).await,
+            List::Emoji => emoji::read(ctx).await,
         };
         let mut s = reread.state.lock().unwrap();
         s.again |= outcome == Outcome::Crossed;

@@ -11,6 +11,7 @@ use std::sync::Arc;
 const DMS_UNREADS_PREF: &str = "dms_unreads";
 const ACTIVITY_UNREADS_PREF: &str = "activity_unreads";
 const ACTIVITY_KINDS_PREF: &str = "activity_kinds";
+const ACTIVITY_VIP_PREF: &str = "activity_vip_only";
 
 /// The cached choices. A value that cannot be read is the default.
 pub(super) fn load(store: &Store, m: &mut Model) {
@@ -22,6 +23,7 @@ pub(super) fn load(store: &Store, m: &mut Model) {
         kinds: pref(ACTIVITY_KINDS_PREF)
             .and_then(|v| ActivityKinds::from_pref(&v))
             .unwrap_or_default(),
+        vip_only: on(ACTIVITY_VIP_PREF),
     };
 }
 
@@ -36,6 +38,7 @@ pub(super) fn set<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, choice: SideChoic
         SideChoice::DmsUnreads(_) => (DMS_UNREADS_PREF, now.dms_unreads.to_string()),
         SideChoice::ActivityUnreads(_) => (ACTIVITY_UNREADS_PREF, now.activity_unreads.to_string()),
         SideChoice::ActivityKind { .. } => (ACTIVITY_KINDS_PREF, now.kinds.pref()),
+        SideChoice::ActivityVipOnly(_) => (ACTIVITY_VIP_PREF, now.vip_only.to_string()),
     };
     // A cache that cannot be written only loses the choice across a restart.
     let _ = ctx.store.lock().unwrap().set_pref(name, &value);

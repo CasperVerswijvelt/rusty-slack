@@ -3,7 +3,7 @@
 use crate::emoji_names::standard;
 use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Alias hops followed before a name counts as unresolvable (cycles end here).
 const MAX_ALIAS_HOPS: usize = 5;
@@ -80,6 +80,72 @@ impl CustomEmoji {
         None
     }
 
+    /// The set as [`CustomEmoji::from_pairs`] takes it.
+    pub(crate) fn pairs(&self) -> Vec<(String, String)> {
+        let value = |e: &Entry| match e {
+            Entry::Url(url) => url.clone(),
+            Entry::Alias(target) => format!("alias:{target}"),
+        };
+        self.entries
+            .iter()
+            .map(|(name, e)| (name.clone(), value(e)))
+            .collect()
+    }
+
+    /// With `name` standing for `value`.
+    pub(crate) fn with(&self, name: &str, value: String) -> Self {
+        let others = self.pairs().into_iter().filter(|(n, _)| n != name);
+        Self::from_pairs(others.chain([(name.to_string(), value)]))
+    }
+
+    /// Without `names`, and without every alias that pointed at one of them, however far.
+    pub(crate) fn without(&self, names: &[String]) -> Self {
+        let mut gone: HashSet<&str> = names.iter().map(String::as_str).collect();
+        loop {
+            let before = gone.len();
+            for (name, e) in &self.entries {
+                if matches!(e, Entry::Alias(target) if gone.contains(target.as_str())) {
+                    gone.insert(name);
+                }
+            }
+            if gone.len() == before {
+                break;
+            }
+        }
+        let kept = self.pairs().into_iter();
+        Self::from_pairs(kept.filter(|(n, _)| !gone.contains(n.as_str())))
+    }
+
+    /// `old` under the name `new`, with `value` when given, and the aliases of `old` following.
+    /// `None` when neither `value` nor `old` says what it stands for.
+    pub(crate) fn renamed(&self, old: &str, new: &str, value: Option<String>) -> Option<Self> {
+        let pairs = self.pairs();
+        let kept = pairs.iter().find(|(n, _)| n == old).map(|(_, v)| v.clone());
+        let value = value.or(kept)?;
+        let (from, to) = (format!("alias:{old}"), format!("alias:{new}"));
+        let others = pairs
+            .into_iter()
+            .filter(|(n, _)| n != old && n != new)
+            .map(|(n, v)| (n, if v == from { to.clone() } else { v }));
+        Some(Self::from_pairs(others.chain([(new.to_string(), value)])))
+    }
+
+    /// The emoji a new alias of `typed` should name: the end of its alias chain, so an alias of
+    /// an alias resolves as far as its target. `None` when there is no such emoji.
+    pub(crate) fn alias_target(&self, typed: &str) -> Option<String> {
+        let mut cur = crate::emoji_add::bare_name(typed);
+        self.resolve(cur)
+            .or_else(|| standard(cur).map(|_| CustomTarget::Standard(cur.into())))?;
+        // A standard name can also be a custom alias cycle: the same hop limit.
+        for _ in 0..=MAX_ALIAS_HOPS {
+            match self.entries.get(cur) {
+                Some(Entry::Alias(next)) => cur = next,
+                _ => return Some(cur.to_string()),
+            }
+        }
+        None
+    }
+
     /// Resolvable names containing `query` (lower case), alphabetical.
     pub(crate) fn search(&self, query: &str) -> Vec<(&str, EmojiRef)> {
         self.lower
@@ -116,5 +182,16 @@ mod tests {
         for unknown in ["", "no-such-emoji", "dead"] {
             assert_eq!(c.named(unknown), None, "{unknown}");
         }
+    }
+
+    #[test]
+    fn an_alias_cycle_is_no_target() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let c = CustomEmoji::from_pairs([("smile".into(), "alias:smile".into())]);
+            tx.send(c.alias_target("smile"))
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(20));
+        assert_eq!(got, Ok(None));
     }
 }

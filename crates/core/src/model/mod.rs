@@ -4,6 +4,7 @@ mod ac;
 mod channel_admin;
 mod dialog;
 mod fetch;
+mod local_changes;
 mod menu;
 mod messages;
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod unread;
 mod view;
 
 pub(crate) use channel_admin::Settled;
+pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
@@ -156,18 +158,14 @@ pub(crate) struct Model {
     pub typing: Vec<Typing>,
     /// When our last `typing` frame went out, by (channel, thread).
     pub typing_sent: HashMap<(String, Option<String>), Instant>,
+    /// What Slack last said of the mutes, notification prefs, schedule, pause and sort, with
+    /// the changes made here. It sets `muted`, `notify`, `layout.sort`, and `dnd`'s schedule
+    /// and snooze: nothing else does.
+    pub changes: LocalChanges,
     /// Muted conversations (#14) by the pref that lists them (`muted_channels`,
-    /// `all_notifications_prefs`; [`CACHED_MUTE`] before the first sync). Muted when any
+    /// `all_notifications_prefs`; one from the cache before the first sync). Muted when any
     /// lists it: never notifies, not bold for plain unreads.
     pub muted: BTreeMap<String, HashSet<String>>,
-    /// Counts mute `pref_change`s: a sync that started before one keeps the newer lists.
-    pub mute_gen: u64,
-    /// Joins and leaves since the start: the count, and per channel the count at its last one
-    /// and whether it joined. A sync begun before it has an older list. The count is
-    /// `u64::MAX` while a leave of ours is unanswered. Archiving, unarchiving and making private
-    /// count too ([`Settled`]).
-    pub member_gen: u64,
-    pub member_changes: HashMap<String, (u64, bool)>,
     /// DMs and group DMs closed here or elsewhere: hidden from the sidebar until a newer
     /// message, or until they are opened.
     pub closed: crate::sync::ClosedDms,
@@ -181,8 +179,6 @@ pub(crate) struct Model {
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.
     pub(crate) side_choices: crate::views::SideChoices,
-    /// Counts sort changes (ours and `pref_change`): a sync that started before one keeps it.
-    pub sort_gen: u64,
     /// The shown toast (P1).
     pub toast: crate::sync::ToastState,
     /// The open search.
@@ -280,22 +276,19 @@ pub(crate) struct Model {
     pub dialog_view: Option<Arc<crate::dialogs::view_data::DialogView>>,
     /// Notification levels, keywords and sound (T10a).
     pub notify: crate::notify_prefs::NotifyPrefs,
-    /// Counts notification pref reads and changes: a sync that started before one keeps them.
-    pub notify_gen: u64,
-    /// Counts pause and resume commands: an answer to an older one is dropped.
+    /// Counts pause and resume commands: only the newest one's answer says whose the pause is.
     pub snooze_gen: u64,
     /// Counts `dnd_updated` events: a `dnd.info` answer asked for before one is dropped.
     pub dnd_events: u64,
     /// Do Not Disturb: the snooze and the schedule (T10b).
     pub dnd: crate::notify_prefs::DndState,
+    pub vip: crate::vip::Vips,
+    pub emoji_add: crate::emoji_add::EmojiAdd,
     /// The DND badge as last published, so the minute tick publishes when it turns.
     pub dnd_badge_shown: bool,
     /// Your recent statuses, and the pause that is your status's.
     pub status_kept: crate::status_dialog::Kept,
 }
-
-/// The [`Model::muted`] key of the list the cache gives before the first sync.
-pub(crate) const CACHED_MUTE: &str = "cache";
 
 /// A latest-page (`thread`: `None`) or thread refetch in flight. Messages that arrive while it
 /// runs are kept, whatever the fetched page holds.

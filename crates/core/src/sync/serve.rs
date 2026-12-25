@@ -8,10 +8,10 @@ use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
     absent, ac, activity, availability, back, bookmarks, channel_admin, channel_files, channels,
-    closed_dms, details, dialogs, dnd, files, gifs, groups, interact, later, link_open, notify,
-    options, outgoing, pdf, people, pins, profile, profile_full, read_marks, recording, scheduled,
-    section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter, slash,
-    snippet, status, text_files, unfurl, uploads, views,
+    closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, later, link_open,
+    notify, options, outgoing, pdf, people, pins, profile, profile_full, read_marks, recording,
+    scheduled, section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter,
+    slash, snippet, status, text_files, unfurl, uploads, views, vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -162,6 +162,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 recording::handle(&ctx, cmd)
             }
             Command::Snippet(cmd) => snippet::handle(&ctx, cmd),
+            Command::EmojiAdd(_) => emoji::handle(&ctx, cmd),
             Command::TextFiles(cmd) => text_files::handle(&ctx, cmd),
             Command::Pdf(cmd) => pdf::handle(&ctx, cmd),
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
@@ -355,6 +356,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::SetSectionShow { .. }
             | Command::SetHideMuted { .. } => sidebar_filter::handle(&ctx, cmd),
             Command::SetSideChoice(choice) => side_choices::set(&ctx, choice),
+            Command::Vip(_) => vip::handle(&ctx, cmd),
             Command::HighlightSeen { pane } => {
                 if window::seen(&mut ctx.model.lock().unwrap(), pane) {
                     ctx.publish();

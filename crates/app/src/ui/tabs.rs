@@ -14,6 +14,19 @@ pub(super) fn tab<M>(
     act: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
+    tab_opt(key, name, on, h, label, Some(act), t)
+}
+
+/// [`tab`] that may be off: `None` disables it.
+pub(super) fn tab_opt<M>(
+    key: String,
+    name: &'static str,
+    on: bool,
+    h: f32,
+    label: El,
+    act: Option<impl IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
     // The underline stays in the tree and fades in and out.
     let underline = el()
         .h(SEARCH_TAB_UNDERLINE)
@@ -29,5 +42,5 @@ pub(super) fn tab<M>(
         .h(h)
         .child(label)
         .child(underline);
-    clickable(tab, t.hover_pane, Some(act))
+    clickable(tab, t.hover_pane, act)
 }

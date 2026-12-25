@@ -68,6 +68,8 @@ pub struct WsUi {
     pub(super) edit_within: Option<super::format_strip::Field>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
+    /// The "Add emoji" dialog, while open.
+    pub(super) emoji_add: Option<super::emoji_add::EmojiAddUi>,
     /// The reaction pill under the pointer, for its tooltip.
     pub(super) reaction_tip: Option<super::reaction_tip::Hovered>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -270,6 +272,7 @@ impl WsUi {
             composer_within: None,
             edit_within: None,
             picker: None,
+            emoji_add: None,
             reaction_tip: None,
             menu: None,
             form: None,
@@ -435,6 +438,8 @@ pub struct State {
     /// The `Typing` frames, kept apart for the same reason: every edit sends one.
     pub(super) sent_typing: Vec<Command>,
     pub(super) sent_seen: Vec<Command>,
+    /// The sidebar's holds as told, kept apart: the pointer alone sends them.
+    pub(super) sent_held: Vec<bool>,
     /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is the active one. Rune reports changes; until it does, it counts as focused.
@@ -641,6 +646,7 @@ impl State {
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
             sent_seen: Vec::new(),
+            sent_held: Vec::new(),
             focus_sent: RefCell::new(None),
             window_focused: true,
             closed: false,

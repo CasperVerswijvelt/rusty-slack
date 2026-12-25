@@ -1,6 +1,7 @@
 //! Demo workspaces and the demo loop.
 
 use crate::sync_support::*;
+use slack_core::autocomplete::{Autocomplete, FieldText, trigger};
 use slack_core::*;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -343,4 +344,121 @@ fn demo_scheduled_seed_can_be_edited() {
     }));
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
     assert_eq!(v.toast.as_ref().unwrap().text, "Scheduled message updated");
+}
+
+#[test]
+fn the_demo_has_vips_it_can_change() {
+    let (core, published) = demo_core(DemoWorkspace::Main);
+    let vips = |v: &ViewState| -> Vec<String> { v.vip.rows.iter().map(|r| r.id.clone()).collect() };
+    let v = core.view();
+    assert!(v.vip.writable);
+    assert_eq!(vips(&v), ["UDEMO2", "UDEMO4"]);
+    let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+    assert!(rows.any(|r| r.id == "DDEMO2" && r.vip));
+    core.send(Command::Vip(VipCommand::Set {
+        user: "UDEMO4".into(),
+        vip: false,
+    }));
+    while vips(&core.view()) != ["UDEMO2"] {
+        published
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the list changes");
+    }
+}
+
+fn add(name: &str, what: NewEmoji) -> Command {
+    Command::EmojiAdd(EmojiAddCommand::Add {
+        name: name.into(),
+        what,
+    })
+}
+
+#[test]
+fn demo_adds_a_picked_picture_that_the_picker_autocomplete_and_messages_show() {
+    let (core, rx) = demo_core(DemoWorkspace::Main);
+    let choose = |path: std::path::PathBuf| {
+        let file = PickedFile(path);
+        core.send(Command::EmojiAdd(EmojiAddCommand::Choose(file)));
+    };
+    core.send(Command::EmojiAdd(EmojiAddCommand::Open));
+    let dir = temp_dir("emoji-add");
+    choose(dir.join("missing.png"));
+    wait_for(&core, &rx, |v| {
+        v.emoji_add.picture_problem == Some(PictureProblem::Unreadable)
+    });
+
+    let mut png = Vec::new();
+    let mut enc = png::Encoder::new(&mut png, 1, 1);
+    enc.set_color(png::ColorType::Rgba);
+    let mut w = enc.write_header().unwrap();
+    w.write_image_data(&[9; 4]).unwrap();
+    w.finish().unwrap();
+    std::fs::write(dir.join("blob.bin"), &png).unwrap();
+    choose(dir.join("blob.bin"));
+    let v = wait_for(&core, &rx, |v| v.emoji_add.picture.is_some());
+    assert_eq!(v.emoji_add.picture_problem, None);
+    let chosen = v.emoji_add.picture.clone().unwrap();
+    let bytes_of = |key: &MediaKey| {
+        core.send(Command::LoadMedia(key.clone()));
+        wait_for(&core, &rx, |_| {
+            matches!(core.media(key), Some(MediaState::Ready(_)))
+        });
+        match core.media(key) {
+            Some(MediaState::Ready(bytes)) => bytes,
+            _ => unreachable!(),
+        }
+    };
+    assert_eq!(&*bytes_of(&chosen.preview), png.as_slice());
+
+    core.send(add("blob", NewEmoji::Picture(chosen.picture)));
+    let v = wait_for(&core, &rx, |v| {
+        v.emoji_add.phase == AddPhase::Done("blob".into())
+    });
+    let added = v.custom_emoji.named("blob").unwrap();
+    assert_eq!(&*bytes_of(added.custom.as_ref().unwrap()), png.as_slice());
+    let picker = search_emoji("blo", 20, &v.custom_emoji);
+    assert!(picker.iter().any(|e| e.name == "blob"));
+    let mut ac = Autocomplete::new("C1");
+    let field = FieldText {
+        text: ":blo".into(),
+        caret: 4,
+        in_code: false,
+    };
+    ac.update(trigger(&field), &v.autocomplete);
+    assert!(ac.rows().iter().any(|r| format!("{r:?}").contains("blob")));
+
+    let channel = v.selected.clone().unwrap();
+    core.send(Command::Send {
+        channel,
+        thread_ts: None,
+        text: "new :blob:".into(),
+        broadcast: false,
+    });
+    wait_for(&core, &rx, |v| {
+        v.messages.last().is_some_and(|m| {
+            let custom = |s: &Span| matches!(s, Span::Emoji(e) if e.custom == added.custom);
+            m.spans.iter().any(custom)
+        })
+    });
+
+    // Opening again forgets the last one; the demo refuses one name, to show that.
+    core.send(Command::EmojiAdd(EmojiAddCommand::Open));
+    core.send(add("demo-refused", NewEmoji::Alias("blob".into())));
+    let v = wait_for(&core, &rx, |v| {
+        matches!(v.emoji_add.phase, AddPhase::Refused(_))
+    });
+    assert!(v.custom_emoji.named("demo-refused").is_none());
+}
+
+/// The real client has no upload call: it refuses without sending.
+#[tokio::test]
+async fn the_real_client_refuses_to_add_without_sending() {
+    let client = slack_api::Client::new(
+        slack_api::Session::new("t", "d"),
+        "http://127.0.0.1:1/api/".parse().unwrap(),
+        "test",
+    );
+    let what = NewEmoji::Alias("thumbsup".into());
+    let err = SlackSource::emoji_add(&client, "yes", &what).await;
+    assert!(matches!(err, Err(slack_api::Error::Unsupported)), "{err:?}");
 }
