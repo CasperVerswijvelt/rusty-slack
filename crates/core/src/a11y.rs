@@ -111,7 +111,7 @@ pub(crate) fn message_label(
 }
 
 /// The spans as plain text, whitespace collapsed, cut at [`TEXT_LIMIT`].
-fn spans_text(spans: &[Span]) -> String {
+pub fn spans_text(spans: &[Span]) -> String {
     let mut raw = String::new();
     for span in spans {
         if raw.chars().count() > TEXT_LIMIT {
@@ -152,12 +152,22 @@ fn spans_text(spans: &[Span]) -> String {
     out
 }
 
-/// "5 suggestions", "1 suggestion", "No matches".
-pub fn count_sentence(n: usize) -> String {
+/// What the rows of a list under a field are: completions, or hits and people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListNoun {
+    Suggestions,
+    Results,
+}
+
+/// "5 suggestions", "1 result", "No matches".
+pub fn count_sentence(n: usize, noun: ListNoun) -> String {
+    let (one, many) = match noun {
+        ListNoun::Suggestions => ("suggestion", "suggestions"),
+        ListNoun::Results => ("result", "results"),
+    };
     match n {
         0 => "No matches".into(),
-        1 => "1 suggestion".into(),
-        _ => format!("{n} suggestions"),
+        _ => plural(n as u32, one, many),
     }
 }
 
@@ -171,7 +181,7 @@ impl ListCount {
     /// What to say for the list now, if anything. `rows`: how many it has, `None` while there is
     /// no list (the next one is said again). `pending`: a search may still bring rows. An empty
     /// list is only said when it had rows and none are on the way.
-    pub fn say(&mut self, rows: Option<usize>, pending: bool) -> Option<String> {
+    pub fn say(&mut self, rows: Option<usize>, pending: bool, noun: ListNoun) -> Option<String> {
         let Some(n) = rows else {
             self.said = None;
             return None;
@@ -179,8 +189,17 @@ impl ListCount {
         if n == 0 && (pending || self.said.is_none()) {
             return None;
         }
-        (self.said.replace(n) != Some(n)).then(|| count_sentence(n))
+        (self.said.replace(n) != Some(n)).then(|| count_sentence(n, noun))
     }
+}
+
+/// An option of a list under a field: its name, its second line, and whether it is picked
+/// already. Said in the name: on an option "selected" means the row Enter takes.
+pub fn option_label(name: &str, detail: &str, chosen: bool) -> String {
+    let chosen = if chosen { "chosen" } else { "" };
+    let parts = [name, detail, chosen];
+    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    parts.join(", ")
 }
 
 /// An emoji's name as a screen reader says it: ":sweat_smile:" is "sweat smile".
@@ -226,29 +245,42 @@ mod tests {
 
     #[test]
     fn a_count_is_a_sentence() {
-        assert_eq!(count_sentence(0), "No matches");
-        assert_eq!(count_sentence(1), "1 suggestion");
-        assert_eq!(count_sentence(5), "5 suggestions");
+        use ListNoun::{Results, Suggestions};
+        assert_eq!(count_sentence(0, Suggestions), "No matches");
+        assert_eq!(count_sentence(1, Suggestions), "1 suggestion");
+        assert_eq!(count_sentence(5, Suggestions), "5 suggestions");
+        assert_eq!(count_sentence(1, Results), "1 result");
+        assert_eq!(count_sentence(5, Results), "5 results");
     }
 
     #[test]
     fn a_list_says_each_settled_count_once() {
         let mut c = ListCount::default();
+        let mut say = |rows, pending| c.say(rows, pending, ListNoun::Suggestions);
         let five = Some("5 suggestions".to_string());
         // Empty before it ever had a row: nothing.
-        assert_eq!(c.say(Some(0), false), None);
-        assert_eq!(c.say(Some(5), false), five);
-        assert_eq!(c.say(Some(5), false), None);
-        assert_eq!(c.say(Some(5), true), None);
+        assert_eq!(say(Some(0), false), None);
+        assert_eq!(say(Some(5), false), five);
+        assert_eq!(say(Some(5), false), None);
+        assert_eq!(say(Some(5), true), None);
         // Emptied while a search is out: wait for its answer.
-        assert_eq!(c.say(Some(0), true), None);
-        assert_eq!(c.say(Some(5), false), None);
-        assert_eq!(c.say(Some(0), false).as_deref(), Some("No matches"));
-        assert_eq!(c.say(Some(0), false), None);
+        assert_eq!(say(Some(0), true), None);
+        assert_eq!(say(Some(5), false), None);
+        assert_eq!(say(Some(0), false).as_deref(), Some("No matches"));
+        assert_eq!(say(Some(0), false), None);
         // Closed and opened again: said again.
-        assert_eq!(c.say(Some(5), false), five);
-        assert_eq!(c.say(None, false), None);
-        assert_eq!(c.say(Some(5), false), five);
+        assert_eq!(say(Some(5), false), five);
+        assert_eq!(say(None, false), None);
+        assert_eq!(say(Some(5), false), five);
+    }
+
+    #[test]
+    fn a_picked_option_says_so() {
+        assert_eq!(option_label("Ana", "", false), "Ana");
+        assert_eq!(
+            option_label("Olives", "black", true),
+            "Olives, black, chosen"
+        );
     }
 
     #[test]

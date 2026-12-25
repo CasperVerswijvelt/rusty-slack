@@ -420,7 +420,9 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
             s.search.sel = None;
             s.menu_changed();
             s.menu_show_selected(tx);
+            s.say_list_count(tx);
         })
+        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| s.list_focused(focused, tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;

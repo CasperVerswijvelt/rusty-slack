@@ -8,7 +8,7 @@ use crate::ui::{
     theme::{PICKER_COLUMNS, PICKER_LIMIT, PICKER_ROW_H},
 };
 use rune::{Key, KeyEvent, Mods, Tx};
-use slack_core::{EmojiRef, GridAt, GridKey, grid_first, grid_step, search_emoji};
+use slack_core::{EmojiRef, GridAt, GridKey, ListNoun, grid_first, grid_step, search_emoji};
 
 /// The active cell.
 pub(super) struct Active {
@@ -112,7 +112,7 @@ impl State {
         p.active = None;
         p.scroll_y = 0.0;
         let found = (!q.is_empty()).then(|| search_emoji(q, PICKER_LIMIT, &custom).len());
-        say_count(p.count.say(found, false), tx);
+        say_count(p.count.say(found, false, ListNoun::Suggestions), tx);
     }
 
     /// Enter in the search field: the active cell, else the first match.

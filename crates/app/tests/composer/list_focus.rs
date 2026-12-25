@@ -2,22 +2,15 @@
 //! the suggestions and the emoji picker.
 
 use crate::support;
-use rune::a11y::{Node, Role};
+use rune::a11y::Role;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::autocomplete::{AcIcon, AcKind};
-use support::{demo_runtime, has_key, hover, info, press, settle, type_text};
+use support::{demo_runtime, has_key, hover, info, press, reader, settle, type_text};
 
 fn key(rt: &mut Runtime<State>, key: Key) {
     press(rt, key, Mods::NONE);
     settle(rt);
-}
-
-/// The node the screen reader is on.
-fn reader(rt: &Runtime<State>) -> Node {
-    let tree = rt.accessibility_tree();
-    let found = tree.nodes.into_iter().find(|(id, _)| *id == tree.focus);
-    found.expect("the reader focus").1
 }
 
 fn selected_options(rt: &Runtime<State>) -> usize {

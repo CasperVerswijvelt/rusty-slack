@@ -4,7 +4,8 @@
 
 use super::{State, error_line, loading, message_line};
 use crate::ui::{
-    avatar, clickable::clickable, fit, icons, profile, search::single_line, tabs, theme::*,
+    avatar, clickable::clickable, fit, icons, pick_list, profile, search::single_line, tabs,
+    theme::*,
 };
 use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
@@ -114,6 +115,12 @@ impl State {
         self.people.at = Some(id);
     }
 
+    pub(in crate::ui) fn people_listed(&self) -> Option<(usize, bool)> {
+        let field = &self.people.field;
+        let p = shown(self).filter(|_| field.focused)?;
+        Some((len(p), p.query != field.text))
+    }
+
     /// Enter: opens the highlighted row.
     pub(super) fn people_enter(&mut self, tx: &mut Tx) {
         let Some(p) = shown(self) else { return };
@@ -196,7 +203,11 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
         .label(hint)
         .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(INPUT_KEY, true))
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.people.field)))
-        .on_input_change(|s: &mut State, tx: &mut Tx| s.people_find_changed(tx))
+        .on_focus_change(|s: &mut State, focused: bool, tx: &mut Tx| s.list_focused(focused, tx))
+        .on_input_change(|s: &mut State, tx: &mut Tx| {
+            s.people_find_changed(tx);
+            s.say_list_count(tx);
+        })
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -289,7 +300,7 @@ pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static s
             },
             move |s: &State, i| {
                 let Some(p) = shown(s) else { return el() };
-                let on = highlighted(s, p) == i;
+                let on = (highlighted(s, p) == i, s.people.field.focused);
                 match p.tab {
                     PeopleTab::People => p.people.get(i).map(|h| person_row(s, h, on, &t)),
                     PeopleTab::Groups => p.groups.get(i).map(|g| group_row(g, on, &t)),
@@ -321,13 +332,20 @@ fn soft_text(words: &str, color: Color) -> El {
 }
 
 /// The frame both kinds of row share; the highlight follows a moving pointer and the keys.
-fn frame(id: &str, label: &str, tile: El, lines: El, on: bool, tab: PeopleTab, t: &Theme) -> El {
+fn frame(
+    id: &str,
+    label: &str,
+    tile: El,
+    lines: El,
+    (on, field_focused): (bool, bool),
+    tab: PeopleTab,
+    t: &Theme,
+) -> El {
     let hovered = id.to_string();
     let mut line = row()
         .key(row_key(id))
         .role("button")
         .label(label.to_string())
-        .a11y_selected(on)
         .w_full()
         .h(ROW_H)
         .px(GUTTER)
@@ -336,6 +354,7 @@ fn frame(id: &str, label: &str, tile: El, lines: El, on: bool, tab: PeopleTab, t
         .child(tile)
         .child(lines)
         .on_pointer_move(move |s: &mut State, _| s.people.at = Some(hovered.clone()));
+    line = pick_list::active_option(line, on, field_focused);
     if on {
         line = line.fill(t.hover_pane);
     }
@@ -359,7 +378,7 @@ fn lines(first: El, second: Option<El>) -> El {
         .children(second)
 }
 
-fn person_row(s: &State, h: &PersonHit, on: bool, t: &Theme) -> El {
+fn person_row(s: &State, h: &PersonHit, on: (bool, bool), t: &Theme) -> El {
     let p = &h.person;
     let tile = avatar::tile(
         s,
@@ -407,7 +426,7 @@ fn person_row(s: &State, h: &PersonHit, on: bool, t: &Theme) -> El {
     )
 }
 
-fn group_row(g: &GroupRow, on: bool, t: &Theme) -> El {
+fn group_row(g: &GroupRow, on: (bool, bool), t: &Theme) -> El {
     let tile = row()
         .size(AVATAR, AVATAR)
         .radius(AVATAR_RADIUS)

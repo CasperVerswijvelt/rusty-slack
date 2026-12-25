@@ -7,7 +7,7 @@ use super::{PendingOwner, PendingUse, close_menu as close};
 use crate::ui::{
     Pane, State, WsUi,
     attachments::spans,
-    bounds, icons,
+    bounds, icons, list_counts,
     menu::{self, heading},
     modal, pick_list,
     switcher::{appear_now, fade_through},
@@ -21,7 +21,7 @@ use rune_kit::{FloatingPlacement, Placement};
 use slack_core::interact::Stamp;
 use slack_core::interact::control::{Control, Kind};
 use slack_core::interact::menu::{MenuKey, MenuRow, MenuState, OpenMenu};
-use slack_core::{Command, ViewState};
+use slack_core::{Command, ViewState, option_label, spans_text};
 
 /// Key of the search field: focused on open.
 const FIELD_KEY: &str = "control-pop-field";
@@ -193,6 +193,23 @@ impl State {
         }
     }
 
+    pub(in crate::ui) fn control_popover_listed(&self) -> Option<(usize, bool)> {
+        let p = self.control_popover.as_ref().filter(|p| !p.closing)?;
+        if !p.query.focused {
+            return None;
+        }
+        let Some(menu) = p.menu(&self.view) else {
+            return Some((0, true));
+        };
+        let stale = menu.query.0 != p.query.text;
+        match &menu.state {
+            MenuState::Loading => Some((0, true)),
+            MenuState::Empty => Some((0, stale)),
+            MenuState::Ready(_) => Some((rows(menu).len(), stale)),
+            MenuState::TooShort(_) | MenuState::Failed => None,
+        }
+    }
+
     /// Return: picks the highlighted row of what was typed, or searches again after a failure.
     fn control_popover_enter(&mut self) {
         let Some(p) = &self.control_popover else {
@@ -281,9 +298,9 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.control_popover.as_mut().map(|p| &mut p.query)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.control_popover_search())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.control_popover_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| s.control_popover_enter());
+    let input = list_counts::counted(input, |s, _| s.control_popover_search());
     let picked = menu.map_or(&[][..], |m| &m.picked);
     let chips = picked.iter().enumerate().map(|(i, pick)| {
         let key = pick.key.clone();
@@ -311,7 +328,7 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
         .children(chips)
         .child(input);
     let state = menu.map(|m| &m.state);
-    let body = body(s, state, p.highlight, t);
+    let body = body(s, state, p.highlight, p.query.focused, t);
     let surface = menu::surface("control-pop", t)
         .role("dialog")
         .label(p.control.label.clone())
@@ -350,7 +367,13 @@ fn body_id(state: Option<&MenuState>) -> &'static str {
 }
 
 /// The rows, or the line that says why there are none.
-fn body(s: &State, state: Option<&MenuState>, highlight: usize, t: &Theme) -> El {
+fn body(
+    s: &State,
+    state: Option<&MenuState>,
+    highlight: usize,
+    field_focused: bool,
+    t: &Theme,
+) -> El {
     let line = |words: String| {
         row()
             .w_full()
@@ -399,14 +422,21 @@ fn body(s: &State, state: Option<&MenuState>, highlight: usize, t: &Theme) -> El
             list = list.child(heading(words, t));
         }
         for r in &g.rows {
-            list = list.child(option_row(s, r, i, current == Some(i), t));
+            list = list.child(option_row(s, r, i, current == Some(i), field_focused, t));
             i += 1;
         }
     }
     col().w_full().min_h(0.0).child(bounds::scrolling(list))
 }
 
-fn option_row(s: &State, r: &MenuRow, i: usize, current: bool, t: &Theme) -> El {
+fn option_row(
+    s: &State,
+    r: &MenuRow,
+    i: usize,
+    current: bool,
+    field_focused: bool,
+    t: &Theme,
+) -> El {
     let one_line = |list: &[slack_core::Span], size: f32, weight: f32, color| {
         let lines = spans(s, list, t).into_iter();
         lines.map(move |e| {
@@ -469,7 +499,13 @@ fn option_row(s: &State, r: &MenuRow, i: usize, current: bool, t: &Theme) -> El 
         let r = r.clone();
         move |s: &mut State| s.control_popover_pick(&r)
     });
-    pick_list::option(line, current, action, t).on_hover_change(
+    let detail = r
+        .description
+        .as_deref()
+        .map_or_else(String::new, spans_text);
+    let label = option_label(&spans_text(&r.label), &detail, r.selected);
+    line = line.label(label);
+    pick_list::option(line, current, field_focused, action, t).on_hover_change(
         move |s: &mut State, inside: bool, _: &mut Tx| {
             if let Some(p) = s.control_popover.as_mut().filter(|_| inside) {
                 p.highlight = i;

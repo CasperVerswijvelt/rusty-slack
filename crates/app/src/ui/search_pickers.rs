@@ -2,7 +2,8 @@
 //! calendar of "On", "Before" and "After". Who and where they list is `slack_core`.
 
 use super::{
-    State, avatar, day_jump, filter_chips, menu, pick_list, search_controls::chip_key, theme::*,
+    State, avatar, day_jump, filter_chips, list_counts, menu, pick_list, search_controls::chip_key,
+    theme::*,
 };
 use chrono::NaiveDate;
 use rune::{El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, edit_access_opt, text};
@@ -83,6 +84,20 @@ impl State {
             .and_then(|v| v.people_options.as_ref())
             .filter(|p| !typed || p.text == field.text)
             .map_or_else(Arc::default, |p| p.options.clone())
+    }
+
+    pub(super) fn search_pick_listed(&self) -> Option<(usize, bool)> {
+        let Some(Open::Pick { kind, field, .. }) = &self.search.controls.open else {
+            return None;
+        };
+        let pending = *kind == FilterKind::From && !self.people_answered(&field.text);
+        (field.focused).then(|| (self.search_options(false).len(), pending))
+    }
+
+    fn people_answered(&self, text: &str) -> bool {
+        (self.view.search.as_ref())
+            .and_then(|v| v.people_options.as_ref())
+            .is_some_and(|p| p.text == text)
     }
 
     fn search_pick_typed(&mut self) {
@@ -216,26 +231,23 @@ fn pick(s: &State, kind: FilterKind, field: &TextEdit, sel: usize, t: &Theme) ->
                 _ => None,
             }
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.search_pick_typed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.search_pick_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| s.search_pick_enter());
+    let input = list_counts::counted(input, |s, _| s.search_pick_typed());
     let options = s.search_options(false);
     let rows: Vec<El> = options
         .iter()
         .enumerate()
-        .map(|(i, o)| option(s, kind, o, i == sel, t))
+        .map(|(i, o)| option(s, kind, o, (i == sel, field.focused), t))
         .collect();
     // People not answered yet show nothing rather than "No matches".
-    let answered = kind == FilterKind::In
-        || (s.view_state().search.as_ref())
-            .and_then(|v| v.people_options.as_ref())
-            .is_some_and(|p| p.text == field.text);
+    let answered = kind == FilterKind::In || s.people_answered(&field.text);
     let none = options.is_empty() && answered;
     let keys = ("search-picker", "search-pick-list");
     filter_chips::picker(keys, label, input, rows, none, t)
 }
 
-fn option(s: &State, kind: FilterKind, o: &PickOption, current: bool, t: &Theme) -> El {
+fn option(s: &State, kind: FilterKind, o: &PickOption, at: (bool, bool), t: &Theme) -> El {
     let mark_kind = match (o.prefix, o.private) {
         ("#", _) => JumpKind::Channel,
         (_, true) => JumpKind::PrivateChannel,
@@ -268,7 +280,7 @@ fn option(s: &State, kind: FilterKind, o: &PickOption, current: bool, t: &Theme)
         &o.name,
         lead,
         o.checked,
-        current,
+        at,
         move |s: &mut State| s.search_edit(edit.clone()),
         t,
     )

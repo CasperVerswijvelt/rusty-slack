@@ -15,10 +15,11 @@ use super::{
     clickable::clickable,
     empty,
     form_modal::{self, Spec},
-    icons,
+    icons, list_counts,
     menu::{Anchor, Item, Menu},
     modal::{self, Kind},
     motion::Motion,
+    pick_list,
     switcher::fade_through,
     theme::*,
 };
@@ -154,6 +155,18 @@ impl State {
         self.browser
             .as_ref()
             .map_or(String::new(), |b| b.query.text.clone())
+    }
+
+    pub(super) fn browser_listed(&self) -> Option<(usize, bool)> {
+        let query = &self.browser.as_ref()?.query;
+        if !query.focused {
+            return None;
+        }
+        let Some(v) = self.view.browser.as_deref() else {
+            return Some((0, true));
+        };
+        let pending = v.loading || v.query != query.text;
+        v.error.is_none().then_some((v.rows.len(), pending))
     }
 
     /// Up or Down: moves the selection, wrapping, and keeps the row in view.
@@ -323,7 +336,6 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.browser.as_mut().map(|b| &mut b.query)
         }))
-        .on_input_change(|s: &mut State, tx: &mut Tx| s.browser_query_changed(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
@@ -337,6 +349,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             true
         })
         .on_submit(|s: &mut State, _: &mut Tx| s.browser_enter());
+    let field = list_counts::counted(field, |s, tx| s.browser_query_changed(tx));
     let search = row()
         .grow(1.0)
         .h(FIELD_H)
@@ -516,16 +529,18 @@ fn channel_list(len: usize, t: &Theme) -> El {
             },
             move |s: &State, i| match s.browser_rows().get(i) {
                 Some(r) => {
-                    let selected = s.browser.as_ref().map_or(0, |b| b.selected);
+                    let browser = s.browser.as_ref();
+                    let selected = browser.map_or(0, |b| b.selected);
                     let last = s.browser_rows().len() - 1;
-                    channel_row(i, r, i == selected.min(last), &t)
+                    let focused = browser.is_some_and(|b| b.query.focused);
+                    channel_row(i, r, (i == selected.min(last), focused), &t)
                 }
                 None => el(),
             },
         )
 }
 
-fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
+fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool), t: &Theme) -> El {
     let info = channel_info(r, t);
     let id = r.id.clone();
     let archived = r.archived;
@@ -583,6 +598,7 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
         .children(button)
         // Only a moving pointer chooses a row: a still one under changing rows does not.
         .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));
+    line = pick_list::active_option(line, selected, field_focused);
     if selected {
         line = line.fill(t.hover_pane);
     }

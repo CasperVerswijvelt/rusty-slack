@@ -467,6 +467,7 @@ impl State {
         self.take_recording_outcomes(tx);
         self.announce_messages(tx);
         self.announce_ac_counts(tx);
+        self.say_list_count(tx);
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);

@@ -189,19 +189,19 @@ pub(super) fn picker(
         .child(bounds::scrolling(list))
 }
 
-/// A row of a picker: `current` is the one the arrows are on.
+/// A row of a picker: `current` is the one the arrows are on, `field_focused` whether the
+/// search box has the keys.
 pub(super) fn pick_row<M>(
     key: String,
     name: &str,
     lead: El,
     checked: bool,
-    current: bool,
+    (current, field_focused): (bool, bool),
     action: impl IntoPressHandler<M>,
     t: &Theme,
 ) -> El {
     let line = pick_list::row_line(key)
-        .label(name.to_string())
-        .checked(checked)
+        .label(slack_core::option_label(name, "", checked))
         .child(lead)
         .child(
             text(name.to_string())
@@ -213,7 +213,7 @@ pub(super) fn pick_row<M>(
         )
         .child(spacer())
         .children(checked.then(|| icon(&icons::CHECK, z(12.0)).color(t.text_strong)));
-    pick_list::option(line, current, Some(action), t)
+    pick_list::option(line, current, field_focused, Some(action), t)
 }
 
 /// The row the arrows move to from `sel` of `len` (not 0), wrapping.

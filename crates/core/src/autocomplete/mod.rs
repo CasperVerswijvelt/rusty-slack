@@ -13,7 +13,7 @@ pub use commands::{AcCommand, CommandSource, NoCommands, all_commands, builtin_c
 pub use emoji::parse_skin_tone;
 pub use people::{AcGroup, AcPerson};
 
-use crate::a11y::{ListCount, spoken_emoji};
+use crate::a11y::{ListCount, ListNoun, spoken_emoji};
 use crate::custom_emoji::CustomEmoji;
 use crate::media::MediaKey;
 use crate::status::StatusChip;
@@ -503,7 +503,8 @@ impl Autocomplete {
     /// every change, once any search is sent.
     pub fn announcement(&mut self) -> Option<String> {
         let rows = self.trigger.is_some().then_some(self.rows.len());
-        self.count.say(rows, self.in_flight.is_some())
+        self.count
+            .say(rows, self.in_flight.is_some(), ListNoun::Suggestions)
     }
 
     /// The people search to send now, if one is wanted: an `@` query not yet asked and none

@@ -58,6 +58,7 @@ mod jump;
 mod keys;
 mod link_dialog;
 mod links;
+mod list_counts;
 mod login;
 mod mark_all_confirm;
 mod media;

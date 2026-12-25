@@ -5,8 +5,8 @@
 
 use super::PendingOwner;
 use crate::ui::{
-    State, bounds, clickable::clickable, day_jump, icons, menu, modal, switcher::appear_now,
-    theme::*,
+    State, bounds, clickable::clickable, day_jump, icons, menu, modal, pick_list,
+    switcher::appear_now, theme::*,
 };
 use chrono::Timelike;
 use rune::{
@@ -57,6 +57,13 @@ fn field(text: String) -> TextEdit {
     let mut e = TextEdit::new(text);
     e.set_caret(e.text.len());
     e
+}
+
+/// Puts `text` in the field being typed in, which keeps the keys.
+fn refill(edit: &mut TextEdit, text: String) {
+    let focused = edit.focused;
+    *edit = field(text);
+    edit.focused = focused;
 }
 
 fn time_key(i: usize) -> String {
@@ -160,7 +167,7 @@ impl State {
         let Some(p) = &mut self.app_picker.open else {
             return;
         };
-        p.time = field(label.to_string());
+        refill(&mut p.time, label.to_string());
         p.error = None;
         if !p.has_date() {
             self.app_picker_send();
@@ -177,7 +184,7 @@ impl State {
                 let clock = self.settings.clock;
                 if let Some(p) = &mut self.app_picker.open {
                     let (i, label) = step_time(&p.time.text, ev.key == Key::Down, clock);
-                    p.time = field(label);
+                    refill(&mut p.time, label);
                     p.error = None;
                     tx.scroll_into_view(time_key(i));
                 }
@@ -211,7 +218,7 @@ pub(crate) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
         body = body.child(calendar.build(&day_jump::kit(t, dark)));
     }
     if p.has_time() {
-        body = body.child(times(&p.time.text, s.settings.clock, t));
+        body = body.child(times(&p.time, s.settings.clock, t));
     }
     let mut surface = menu::surface("app-picker", t)
         .role("dialog")
@@ -282,8 +289,8 @@ fn input(edit: &TextEdit, time: bool, clock: HourClock, t: &Theme) -> El {
 }
 
 /// The quarter hours, the typed one checked.
-fn times(typed: &str, clock: HourClock, t: &Theme) -> El {
-    let typed = typed_time(typed).ok();
+fn times(field: &TextEdit, clock: HourClock, t: &Theme) -> El {
+    let typed = typed_time(&field.text).ok();
     let hours = quarter_hours(clock);
     let at = |h: u32, m: u32| typed.is_some_and(|t| (t.hour(), t.minute()) == (h, m));
     let shown = hours
@@ -308,7 +315,7 @@ fn times(typed: &str, clock: HourClock, t: &Theme) -> El {
             .child(spacer())
             .children(at(h, m).then(|| icon(&icons::CHECK, z(12.0)).color(t.text_strong)));
         let line = clickable(
-            line,
+            pick_list::active_option(line, at(h, m), field.focused),
             t.hover_pane,
             Some(move |s: &mut State| s.app_picker_time(&label)),
         )

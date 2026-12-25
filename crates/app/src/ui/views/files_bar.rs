@@ -5,6 +5,7 @@ use super::{files::NEAR_END, side_controls::field_box};
 use crate::ui::{
     State, avatar,
     filter_chips::{self, Chip},
+    list_counts,
     menu::{Anchor, Item, Menu},
     theme::*,
 };
@@ -166,6 +167,18 @@ impl State {
             .map_or_else(Arc::default, |p| p.options.clone())
     }
 
+    pub(in crate::ui) fn files_pick_listed(&self) -> Option<(usize, bool)> {
+        let pick = self.files_ui.picker.as_ref()?;
+        (pick.field.focused && self.files_picker_open()).then(|| {
+            let pending = !self.files_people_answered(&pick.field.text);
+            (self.files_people(false).len(), pending)
+        })
+    }
+
+    fn files_people_answered(&self, text: &str) -> bool {
+        (self.view.files_bar.people.as_ref()).is_some_and(|p| p.text == text)
+    }
+
     fn files_pick_typed(&mut self) {
         let Some(pick) = &mut self.files_ui.picker else {
             return;
@@ -313,9 +326,9 @@ pub(in crate::ui) fn picker(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.files_ui.picker.as_mut().map(|p| &mut p.field)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.files_pick_typed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.files_pick_key(ev, tx))
         .on_submit(|s: &mut State, tx: &mut Tx| s.files_pick_enter(tx));
+    let input = list_counts::counted(input, |s, _| s.files_pick_typed());
     let chosen = s.files_ui.filter.person.as_deref();
     let people = s.files_people(false);
     let rows: Vec<El> = people
@@ -337,15 +350,14 @@ pub(in crate::ui) fn picker(s: &State, t: &Theme) -> Option<El> {
                 &o.name,
                 lead,
                 chosen == Some(o.id.as_str()),
-                i == pick.sel,
+                (i == pick.sel, pick.field.focused),
                 move |s: &mut State, tx: &mut Tx| s.files_set_person(Some(id.clone()), tx),
                 t,
             )
         })
         .collect();
     // People not answered yet show nothing rather than "No matches".
-    let answered =
-        (s.view_state().files_bar.people.as_ref()).is_some_and(|p| p.text == pick.field.text);
+    let answered = s.files_people_answered(&pick.field.text);
     let none = people.is_empty() && answered;
     let keys = ("files-picker", "files-pick-list");
     let surface = filter_chips::picker(keys, "From filter", input, rows, none, t);

@@ -42,11 +42,13 @@ pub(super) fn active_option(el: El, active: bool, field_focused: bool) -> El {
 
 /// A row under the list's field: `current` is the highlighted one, `None` disables it.
 pub(super) fn option<M>(
-    mut line: El,
+    line: El,
     current: bool,
+    field_focused: bool,
     action: Option<impl IntoPressHandler<M>>,
     t: &Theme,
 ) -> El {
+    let mut line = active_option(line, current, field_focused);
     if current {
         line = line.fill(t.hover_pane);
     }

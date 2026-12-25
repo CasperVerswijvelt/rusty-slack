@@ -117,7 +117,10 @@ mod window;
 mod words;
 mod workspaces;
 
-pub use a11y::{ListCount, count_sentence, rail_tile_label, row_actions, spoken_emoji};
+pub use a11y::{
+    ListCount, ListNoun, count_sentence, option_label, rail_tile_label, row_actions, spans_text,
+    spoken_emoji,
+};
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
 };
