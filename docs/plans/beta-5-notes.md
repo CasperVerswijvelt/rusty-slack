@@ -63,6 +63,11 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Accessibility: underline links, reduce motion, and have new messages in the open conversation announced to a screen reader.
 - Also open it from the workspace menu, the tray menu or, on macOS, the app menu.
 
+**Accessibility**
+- Screen readers hear the message you are on with its actions, and the chosen entry in suggestions, search, people lists and the emoji picker.
+- Arrow keys in the emoji picker, and a clear ring around whatever has the keyboard focus.
+- Better contrast for quiet rows, borders, stars and warnings, in every theme.
+
 **Arranging things**
 - Drag a conversation to another section, and drag sections into the order you want.
 - Give a section an emoji and its own sort order.
@@ -117,6 +122,9 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Scrolling past pictures is smoother.
 - New messages in a very long channel no longer slow the app down, and search and the emoji picker open faster.
 - Sending to a channel that was archived in the meantime is refused and keeps what you wrote.
+- A forward that is refused keeps the note you typed with it.
+- Switching workspace with Cmd or Ctrl+1 to 9 works on French and Belgian keyboards.
+- Jumping to a message puts it exactly in the middle.
 - A new section no longer shows twice for a moment.
 - Thin lines in menus no longer disappear on screens without Retina.
 - Selected message text is now visible in light mode.
