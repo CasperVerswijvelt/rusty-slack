@@ -112,11 +112,16 @@ pub(super) fn derive(c: &CustomTheme) -> Palette {
         p.count_bg = Some(badge.rgba(255));
         p.count_text = Some(text_on(badge).rgba(255));
     }
-    // A dot that would not show on its ground is drawn lighter or darker, the app's green too.
+    correct_dots(p, c.presence)
+}
+
+/// `p` with the presence dots of `picked` (else the app's green). A dot that would not show on
+/// its ground is drawn lighter or darker, the app's green too.
+pub(super) fn correct_dots(mut p: Palette, picked: Option<Rgb>) -> Palette {
     let on = |default: Rgb, bg: u32| {
         let shows = |dot: Rgb| dot.contrast(opaque(bg)) >= SHAPE_CONTRAST;
-        let dot = closest_lightness(c.presence.unwrap_or(default), shows);
-        (c.presence.is_some() || dot != default).then(|| dot.rgba(255))
+        let dot = closest_lightness(picked.unwrap_or(default), shows);
+        (picked.is_some() || dot != default).then(|| dot.rgba(255))
     };
     p.presence = on(APP_PRESENCE, p.sidebar_bg);
     p.presence_dark = on(APP_PRESENCE_DARK, p.sidebar_bg_dark);

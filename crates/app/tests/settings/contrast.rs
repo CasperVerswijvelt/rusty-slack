@@ -199,6 +199,9 @@ fn table(t: &Theme) -> Vec<Line> {
     let text = encoded(t.sidebar_selected_text);
     add("selected row text".into(), text, selected, 4.5);
     add("presence dot".into(), encoded(t.nav_presence), side, 3.0);
+    // The rail's dot is cut out with a gutter in the frame colour, so that is what it touches.
+    let (fg, bg) = (encoded(t.rail_presence), encoded(t.frame));
+    add("presence dot on rail".into(), fg, bg, 3.0);
     // Focus rings, each on what it lies on. The message's focus bar takes the pane's colour.
     for (name, base, under) in [
         ("pane", t.pane_bg, vec![]),
@@ -258,8 +261,7 @@ fn table(t: &Theme) -> Vec<Line> {
     out
 }
 
-/// A custom theme's dot reads on the rail too, picked or not. The presets' green does not on
-/// their rails: they are not asked here.
+/// A custom theme's dot reads on the rail too, picked or not.
 #[test]
 fn a_custom_theme_dot_reads_on_rail_and_sidebar() {
     let custom = |navigation, presence, sidebar_filled| CustomTheme {
