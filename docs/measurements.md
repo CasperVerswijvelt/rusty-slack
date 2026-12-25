@@ -12,7 +12,7 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 
 ## Speed and memory over time
 
-2026-12-25. "12-22" is `e5863af5`, "before" is `249f3aca` (an earlier run with the same benches), "after" is `249f3aca..HEAD` of the speed work. Apple M2 Pro, 32 GB, release, demo or invented data, headless, median of 3. Other builds ran on the Mac (load 4 to 19), so read differences under about 30% as noise. "ui" is UI thread CPU, "proc" the whole process.
+2026-12-25. "12-22" is `e5863af5`, "before" is `249f3aca` (an earlier run with the same benches), "after" is `6058fd5a`: the speed work from `249f3aca` on, with main merged. Apple M2 Pro, 32 GB, release, demo or invented data, headless, median of 3. Other builds ran on the Mac (load 4 to 19), so read differences under about 30% as noise. "ui" is UI thread CPU, "proc" the whole process.
 
 | Measurement (ms unless said) | 12-22 | before | after |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Measured on one Mac. Sizes come from `du -sh` and a release build. Slack's memor
 | Scroll p50 / p95, #design | 0.3 / 5.1 | | 0.4 / 0.8 |
 | Demo start, proc | 261 | | 439 (298 with an empty temp folder) |
 | Idle, 20 s still: frames / proc | 0 / 2 | | 0 / 3 |
-| Footprint, start / after 20 conversations (MB) | 66 / 82 | | 80 / 53 |
+| Footprint, start / after 20 conversations (MB) | 66 / 82 | | 72 to 111 / 50 to 99 |
 | Live heap, start / after 20 conversations (MB) | 41 / 33 | | 46 / 37 |
 | Peak RSS of the app, one snapshot (MB) | 182 | | 206 |
 
@@ -40,8 +40,8 @@ Core CPU per event, at 500 channels and 3,000 users (M) and 5,000 and 30,000 (L)
 | M / L (ms) | 12-22 | before | after |
 |---|---|---|---|
 | Publish after a message in the open channel | 2.5 / 54 | 3.11 / 45.1 | 0.45 / 4.5 |
-| Publish with nothing changed | 0.25 / 3.6 | 0.44 / 4.22 | 0.41 / 6.7 |
-| Keystroke in @ autocomplete | 1.4 / 22 | | 1.5 / 28 |
+| Publish with nothing changed | 0.25 / 3.6 | 0.44 / 4.22 | 0.40 / 4.2 |
+| Keystroke in @ autocomplete | 1.4 / 22 | | 1.4 / 19 |
 | Read cursor pass of a full sync | | 0.38 / 30.8 | under 0.01 / 0.02 |
 | Handling a message | 0.55 / 1.4 | 0.49 / 0.87 | 0.32 / 0.70 |
 
@@ -59,6 +59,9 @@ Idle: with nothing animating, or the window hidden, the app draws no frames; an 
 
 Known costs left:
 
+- Peak RSS of a demo start is 24 MB over 12-22. The gap follows what is drawn (footprint: 13 MB more on a DM in a 700x500 window, 20 MB at full size). The binary is 9.5 MB larger and holds one more font weight; the rest is dirty memory not yet traced (release symbols are stripped).
+- Footprint differs by about 30 MB between runs of one build, while the live heap stays the same.
+- With "Drafts & sent" open beside a thread, a key that changes the draft's shown line builds every draft row again.
 - The whole view is built for every event and grows with channels and loaded rows: 0.4 ms at 500 channels, 4 to 7 ms at 5,000. Goes with the planned move of the open conversation out of the model.
 - One changed user rebuilds all rows and people: 8 ms at 3,000 users, 100 to 170 ms at 30,000.
 - All cached users are read before the first view: about 4 ms at 3,000.
