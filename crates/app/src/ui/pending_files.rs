@@ -373,7 +373,8 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     }
     if failed && picture {
         face = face.child(error_mark(t));
-        face = face.child(retry(t, pre, id, f).pin(
+        // Over a picture: the ring of the other controls over one.
+        face = face.child(dark_ring(retry(t, pre, id, f), t).pin(
             Some(RETRY_LEFT),
             None,
             None,

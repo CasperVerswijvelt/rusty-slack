@@ -233,6 +233,9 @@ tokens! {
     row_hover: Tok { light: 0x1d1c1d0f, dark: 0xf8f8f80f },
     /// The same over a saved or pinned row: weaker in light, darkening in dark.
     row_hover_tinted: Tok { light: 0x1d1c1d08, dark: 0x00000033 },
+    /// The hover drawn over the jump tint: the tint is opaque in dark, so it darkens. In light a
+    /// darkening one costs the words their contrast, so it pales the yellow.
+    row_hover_flash: Tok { light: 0xffffff99, dark: 0x00000033 },
     /// The 4 px halo around a focused edit field: `accent_blue` at 30%.
     accent_halo: Tok { light: 0x1264a34d, dark: 0x0a77a74d },
     /// The pale band behind a saved message and its "Saved for later" line. Memory only, not

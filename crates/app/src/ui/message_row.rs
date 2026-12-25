@@ -177,25 +177,33 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else {
         t.row_hover
     };
-    let backdrop = if editing.is_some() {
-        backdrop.fill(t.row_editing)
-    } else if tint.is_some() {
-        // The jump's tint alone: a hover under it would cost its text the contrast.
-        backdrop
-    } else if list.is_some()
+    // The pointer is on the open menu, or the row has the keyboard focus: the row keeps its
+    // hover fill itself.
+    let held = list.is_some()
         && (s.menu_is_for(pane, &m.ts)
             || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
-            || s.is_message_focused(pane, &m.ts))
-    {
-        // The pointer is on the open menu, or the row has the keyboard focus: the row keeps
-        // its hover fill itself.
-        backdrop.fill(row_hover)
+            || s.is_message_focused(pane, &m.ts));
+    let lit = |e: El, c: Color| if held { e.fill(c) } else { e.group_fill(c) };
+    let backdrop = if editing.is_some() {
+        backdrop.fill(t.row_editing)
     } else if list.is_some() {
-        backdrop.group_fill(row_hover)
+        lit(backdrop, row_hover)
     } else {
         // A view row sits in a press target that draws the hover.
         backdrop
     };
+    // Under the jump's tint the hover above hardly shows: the tint carries one of its own, which
+    // fades out with it and leaves the row's.
+    let tint = tint.map(|tint| {
+        if editing.is_some() {
+            return tint;
+        }
+        let over = el()
+            .key("flash-hover")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .fill(Color::TRANSPARENT);
+        tint.child(lit(over, t.row_hover_flash))
+    });
     // The slot keeps its place so the label fades and the row eases its height on one start and
     // one curve; a view row has no animated commit, so it just shows or not.
     let saved_slot = saved_slot(m, list, inset, t, glide);

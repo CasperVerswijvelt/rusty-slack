@@ -162,22 +162,24 @@ fn table(t: &Theme) -> Vec<Line> {
             let (fg, bg) = on(*base, &layers, fg, 1.0);
             add(format!("{name} on {row}"), fg, bg, 4.5);
         }
-        // The jump's tint, under which a row draws no hover.
-        if !row.starts_with("hovered") {
-            let tint = (t.row_flash, 1.0);
-            for (name, layers, fg) in [
-                ("link", vec![tint], t.link_flash),
-                ("code", vec![tint, (t.code_fill, 1.0)], t.code_text),
-                ("danger text", vec![tint], t.danger),
-                (
-                    "mention",
-                    vec![tint, (t.mention_flash, 1.0)],
-                    t.mention_text,
-                ),
-            ] {
-                let (fg, bg) = on(*base, &layers, fg, 1.0);
-                add(format!("{name} flashing on {row}"), fg, bg, 4.5);
-            }
+        // The jump's tint. A hovered row draws its hover under it and another over it.
+        let mut tint = with(t.row_flash);
+        if row.starts_with("hovered") {
+            tint.push((t.row_hover_flash, 1.0));
+        }
+        let over_tint = |top: Color| {
+            let mut l = tint.clone();
+            l.push((top, 1.0));
+            l
+        };
+        for (name, layers, fg) in [
+            ("link", tint.clone(), t.link_flash),
+            ("code", over_tint(t.code_fill), t.code_text),
+            ("danger text", tint.clone(), t.danger),
+            ("mention", over_tint(t.mention_flash), t.mention_text),
+        ] {
+            let (fg, bg) = on(*base, &layers, fg, 1.0);
+            add(format!("{name} flashing on {row}"), fg, bg, 4.5);
         }
     }
     let (fg, bg) = on(t.highlight_yellow, &[], t.mention_text, 1.0);
@@ -269,6 +271,11 @@ fn table(t: &Theme) -> Vec<Line> {
             t.saved_row,
             vec![(t.row_hover_tinted, 1.0)],
         ),
+        (
+            "hovered pinned row",
+            t.pinned_row,
+            vec![(t.row_hover_tinted, 1.0)],
+        ),
         ("mention", t.highlight_yellow, vec![]),
     ] {
         let (fg, bg) = on(base, &under, t.focus_ring, 1.0);
@@ -276,6 +283,9 @@ fn table(t: &Theme) -> Vec<Line> {
         // The same, flashing from a jump.
         let mut flash = under.clone();
         flash.push((t.row_flash, 1.0));
+        if name.starts_with("hovered ") && name.ends_with(" row") && !name.contains("popup") {
+            flash.push((t.row_hover_flash, 1.0));
+        }
         let (fg, bg) = on(base, &flash, t.focus_ring, 1.0);
         add(format!("ring on flashing {name}"), fg, bg, 3.0);
     }
