@@ -814,3 +814,4 @@ Agents never touched your workspace, so everything live below is unverified agai
 - A login switch waiting for the system's approval is disabled · alt: let it remove the item · cost: one condition.
 - A bot message with neither text nor file is not announced · alt: read its attachments or blocks · cost: a text summary.
 - A portable Windows or Linux copy moved after switching on still shows on but does not start; switch it off and on · alt: compare the entry's path · cost: reading the entry ourselves or a Rune change.
+- A second launch with `--background` while the app runs brings its window forward · alt: leave the window as it is · cost: telling the launches apart in the single instance hand off.
