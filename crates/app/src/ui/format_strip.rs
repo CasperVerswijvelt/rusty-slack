@@ -5,7 +5,7 @@
 use super::keys;
 use super::{
     Pane, State,
-    clickable::clickable,
+    clickable::roomy_inner,
     composer::separator,
     fit::measured,
     icons,
@@ -129,6 +129,9 @@ pub(super) fn scope(pane: Pane, field: &Field) -> &'static str {
     }
 }
 
+/// What a button is pressed on beyond its glyph, to make 24 pt.
+const STRIP_GROW: f32 = z(1.5);
+
 /// The strip's id among the folds on the move (`folds.rs`).
 pub(super) const FOLD: &str = "strip";
 
@@ -172,10 +175,12 @@ pub(super) fn strip(
                     let (name_, label) = (*label, format!("{label} ({chord})"));
                     let key = format!("{pre}format-{name}");
                     let on = format.active(edit);
-                    let b = row()
+                    let target = row()
                         .key(key.clone())
                         .role("button")
                         .label(label)
+                        .checked(on);
+                    let drawn = row()
                         .center_y()
                         // The active fill reaches past the glyph without changing the layout.
                         .child(
@@ -191,11 +196,14 @@ pub(super) fn strip(
                         } else {
                             t.text_secondary
                         }));
-                    let b = tooltip::tip(b, name_, keys);
+                    let target = tooltip::tip(target, name_, keys);
                     let field = field.clone();
                     let f = *format;
-                    let b = clickable(
-                        b,
+                    let b = roomy_inner(
+                        target,
+                        drawn,
+                        (STRIP_GROW, STRIP_GROW),
+                        0.0,
                         t.hover_pane,
                         Some(move |s: &mut State, tx: &mut Tx| {
                             s.format_clicked(pane, &field, f, tx)

@@ -12,7 +12,7 @@ pub(super) use full::{edit_dialog, pane};
 use super::{
     Pane, State,
     avatar::{self, Dot, Place},
-    clickable::clickable,
+    clickable::{clickable, roomy_inner},
     emoji_picker, fit, icons,
     theme::*,
     tooltip,
@@ -95,13 +95,26 @@ pub(super) fn track(e: El, s: &State, key: &str) -> El {
 
 /// `e` as a button that opens `user_id`'s card beside it, keyed `key`.
 pub(super) fn opener(e: El, s: &State, user_id: String, key: String) -> El {
+    roomy_opener(e, (0.0, 0.0), s, user_id, key)
+}
+
+/// [`opener`] pressed on `grow` px around `e`, for one lower or narrower than 24 pt.
+pub(super) fn roomy_opener(e: El, grow: (f32, f32), s: &State, user_id: String, key: String) -> El {
     let anchor = key.clone();
-    clickable(
-        track(row().key(key.clone()).role("button").child(e), s, &key),
+    let drawn = fit::fit(row().child(e)).grow(1.0);
+    roomy_inner(
+        track(row().key(key.clone()).role("button"), s, &key),
+        drawn,
+        grow,
+        0.0,
         Color::TRANSPARENT,
         Some(move |s: &mut State| s.open_profile(&user_id, anchor.clone())),
     )
 }
+
+/// What an author's name is pressed on above and below, to make 24 pt without reaching far into
+/// the text under it.
+const NAME_GROW: f32 = z(1.5);
 
 /// The avatar of a message row; a press opens the author's profile. The name does the same for
 /// the keyboard and a screen reader, so the avatar is neither a Tab stop nor in the tree.
@@ -143,7 +156,8 @@ pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, quiet: bool, t:
     let name = if quiet { name.a11y_hidden() } else { name };
     let name = match m.author_id.clone() {
         Some(id) => {
-            let open = opener(name, s, id, author_key("author", pane, &m.ts));
+            let key = author_key("author", pane, &m.ts);
+            let open = roomy_opener(name, (0.0, NAME_GROW), s, id, key);
             fit::fit(if quiet {
                 open.label(m.author.clone())
             } else {

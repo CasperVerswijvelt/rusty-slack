@@ -35,19 +35,6 @@ const Q4: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q5: &[Known] = &[
-    known(SmallTarget, "author-*", "arrange-custom-emoji"),
-    known(SmallTarget, "replies-*", "compact-day-line"),
-    known(SmallTarget, "thread-broadcast", "emoji-only-thread"),
-    known(SmallTarget, "format-*", "arrange-custom-emoji"),
-    known(SmallTarget, "edit-format-*", "compact-edit"),
-    known(SmallTarget, "thread-format-*", "emoji-only-thread"),
-    known(SmallTarget, "scheduled-edit-format-*", "scheduled-edit"),
-    known(SmallTarget, "details-edit-*", "channel-admin-settings-off"),
-    known(SmallTarget, "pending-remove-*", "gif-picked"),
-    known(LabelInNameMismatch, "composer-aa", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "edit-aa", "compact-edit"),
-    known(LabelInNameMismatch, "thread-composer-aa", "emoji-only-thread"),
-    known(LabelInNameMismatch, "scheduled-edit-aa", "scheduled-edit"),
     known(LabelInNameMismatch, "ac-row-*", "autocomplete_commands"),
     known(LabelInNameMismatch, "header-avatar-button", "jump-mention"),
     known(LabelInNameMismatch, "header-name", "arrange-custom-emoji"),
@@ -55,9 +42,6 @@ const Q5: &[Known] = &[
     known(LabelInNameMismatch, "GDEMO*", "arrange-custom-emoji"),
     known(LabelInNameMismatch, "top-drafts", "arrange-custom-emoji"),
     known(LabelInNameMismatch, "top-scheduled", "scheduled-edit"),
-    known(SmallTarget, "pin-avatar-*", "t10-pins"),
-    known(SmallTarget, "pin-author-*", "t10-pins"),
-    known(SmallTarget, "pending-retry-*", "upload-strip-failed"),
 ];
 
 #[rustfmt::skip]

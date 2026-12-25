@@ -95,6 +95,30 @@ impl ChannelRow {
 /// What a send that failed is announced as.
 pub const SEND_FAILED: &str = "Message not sent";
 
+/// An upload tile: "plan.pdf, uploading, 40%", "plan.pdf, sending", "plan.pdf, uploaded",
+/// "plan.pdf, upload failed". `progress` is 0 to 1 while bytes are still to go.
+pub fn upload_label(
+    name: &str,
+    progress: Option<f32>,
+    failed: bool,
+    completing: bool,
+    sending: bool,
+) -> String {
+    let state = match progress {
+        _ if failed => "upload failed".to_owned(),
+        // Rounded down and held under 100: it is not done yet.
+        Some(p) => format!("uploading, {}%", (p.clamp(0.0, 0.99) * 100.0) as u32),
+        None if completing || sending => "sending".to_owned(),
+        None => "uploaded".to_owned(),
+    };
+    format!("{name}, {state}")
+}
+
+/// The name of an upload's progress bar; its number is the progress.
+pub fn upload_bar_label(name: &str) -> String {
+    format!("Upload of {name}")
+}
+
 /// The name of a message list: the channel's, or a thread's.
 pub fn feed_label(conversation: &str, thread: bool) -> String {
     let what = if thread { "Thread" } else { "Messages" };
@@ -297,6 +321,26 @@ pub fn row_actions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_upload_says_its_state() {
+        let said = |progress, failed, completing, sending| {
+            upload_label("plan.pdf", progress, failed, completing, sending)
+        };
+        assert_eq!(
+            said(Some(0.0), false, false, false),
+            "plan.pdf, uploading, 0%"
+        );
+        // Never 100% while bytes are still going.
+        assert_eq!(
+            said(Some(0.999), false, false, true),
+            "plan.pdf, uploading, 99%"
+        );
+        assert_eq!(said(None, false, false, false), "plan.pdf, uploaded");
+        assert_eq!(said(None, false, false, true), "plan.pdf, sending");
+        assert_eq!(said(None, false, true, false), "plan.pdf, sending");
+        assert_eq!(said(None, true, false, false), "plan.pdf, upload failed");
+    }
 
     #[test]
     fn a_picture_is_its_alt_text_else_its_name() {

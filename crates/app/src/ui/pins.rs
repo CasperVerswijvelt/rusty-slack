@@ -175,11 +175,15 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
 }
 
 /// One pinned message: sender and time, then its text on one line. A press jumps to it.
+/// What a row's picture and name are pressed on beyond what is drawn, to make 24 pt.
+const AVATAR_GROW: f32 = z(2.0);
+const NAME_GROW: f32 = z(3.0);
+
 fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
     // The sender's picture and name open their card over the list, as in the message list.
-    let opens = |what: &str, e: El| match m.author_id.clone() {
-        Some(id) => profile::opener(e, s, id, format!("pin-{what}-{}", m.ts)),
+    let opens = |what: &str, grow: (f32, f32), e: El| match m.author_id.clone() {
+        Some(id) => profile::roomy_opener(e, grow, s, id, format!("pin-{what}-{}", m.ts)),
         None => e,
     };
     let avatar = avatar::of_message(s, m, ROW_AVATAR, AVATAR_RADIUS, TIME_FONT, t);
@@ -205,12 +209,18 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                     .h(ROW_HEADER_H)
                     .gap(8.0)
                     .center_y()
-                    .child(opens("avatar", avatar.a11y_hidden()).label(m.author.clone()))
+                    .child(
+                        opens("avatar", (AVATAR_GROW, AVATAR_GROW), avatar.a11y_hidden())
+                            .label(m.author.clone()),
+                    )
                     .child(
                         // The row's name says the author; the name stays a button.
                         profile::with_status(
                             s,
-                            fit::fit(opens("author", name.a11y_hidden()).label(m.author.clone())),
+                            fit::fit(
+                                opens("author", (0.0, NAME_GROW), name.a11y_hidden())
+                                    .label(m.author.clone()),
+                            ),
                             None,
                             format!("pin-status-{}", m.ts),
                             t,

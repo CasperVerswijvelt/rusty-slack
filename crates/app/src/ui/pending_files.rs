@@ -7,7 +7,7 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
     Pane, State,
-    clickable::clickable,
+    clickable::roomy_inner,
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
@@ -41,10 +41,14 @@ const CARD_PAD: f32 = 12.0;
 const CARD_GAP: f32 = 10.0;
 /// A thumbnail's Retry button: left offset that centres it.
 const RETRY_LEFT: f32 = 14.0;
+/// What Retry is pressed on above and below: 24 pt, and no further up than the name above it.
+const RETRY_GROW: f32 = 2.0;
 /// Slack's dark round remove button.
 const REMOVE_FILL: u32 = 0x1d1c1dff;
 const REMOVE: f32 = 20.0;
 const REMOVE_GLYPH: f32 = 10.0;
+/// What Remove is pressed on beyond its circle, to make 24 pt.
+const REMOVE_GROW: f32 = 2.0;
 const BAR_H: f32 = 3.0;
 impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
@@ -401,7 +405,10 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
                 .w(w * fraction)
                 .h(BAR_H)
                 .radius(BAR_H / 2.0)
-                .fill(t.accent_blue),
+                .fill(t.accent_blue)
+                .role("progressbar")
+                .label(slack_core::upload_bar_label(&f.name))
+                .range_value(f64::from(fraction), 0.0, 1.0),
         );
     }
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
@@ -409,7 +416,13 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     let named = (f.local_id, f.name.as_str());
     face = face.child(remove(t, pre, id, named, failed, !f.completing));
     face.key(key)
-        .label(f.name.clone())
+        .label(slack_core::upload_label(
+            &f.name,
+            f.progress,
+            failed,
+            f.completing,
+            sending,
+        ))
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
 }
@@ -495,26 +508,29 @@ fn remove(
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
     // The tile clips: a ring that stands off needs more room.
     let inset = (RING_W + t.ring_offset).max(4.0);
-    let button = row()
+    let target = row()
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
         .label(format!("Remove {name}"))
         .help(format!("Remove {name}"))
-        .pin(None, Some(inset), Some(inset), None)
+        .pin(None, Some(inset), Some(inset), None);
+    let drawn = row()
         .size(REMOVE, REMOVE)
-        .radius(REMOVE / 2.0)
         .center()
         .fill(Color::srgba(REMOVE_FILL))
         .child(icon(&icons::CLOSE_11, REMOVE_GLYPH).color(Color::WHITE));
-    let button = if always {
-        button
+    let target = if always {
+        target
     } else {
-        button
+        target
             .group_opacity(0.0, 1.0)
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
     };
-    clickable(
-        dark_ring(button, t),
+    roomy_inner(
+        dark_ring(target, t),
+        drawn,
+        (REMOVE_GROW, REMOVE_GROW),
+        REMOVE / 2.0,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
         enabled.then_some(move |s: &mut State| {
@@ -529,23 +545,21 @@ fn remove(
 /// A small "Retry" button, placed by the caller where it covers nothing.
 fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
-    let button = row()
+    let target = row()
         .key(format!("{pre}pending-retry-{local_id}"))
         .role("button")
         .label(format!("Retry {}", f.name))
-        .help(f.failed.clone().unwrap_or_default())
-        .px(8.0)
-        .h(20.0)
-        .radius(10.0)
-        .center()
-        .fill(t.danger_fill)
-        .child(
-            text("Retry")
-                .font(TextStyle::new(11.0, 700.0))
-                .color(Color::WHITE),
-        );
-    clickable(
-        t.off_fill(button),
+        .help(f.failed.clone().unwrap_or_default());
+    let button = row().px(8.0).h(20.0).center().fill(t.danger_fill).child(
+        text("Retry")
+            .font(TextStyle::new(11.0, 700.0))
+            .color(Color::WHITE),
+    );
+    roomy_inner(
+        t.off_fill(target),
+        button,
+        (0.0, RETRY_GROW),
+        10.0,
         t.hover_accent,
         Some(move |s: &mut State| {
             s.command(Command::RetryPending {
