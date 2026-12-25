@@ -57,7 +57,7 @@ pub(super) fn wait_without_session(
                 refuse_signed_out(shared, cmd)
             }
             // Kept for the next start: nothing opens a conversation here.
-            Some(Command::OpenDmAndSendDoc { .. }) => write(),
+            Some(Command::OpenDmAndSendDoc { .. } | Command::KeepNewMessage { .. }) => write(),
             Some(Command::DiscardPending { key }) if key == NEW_MESSAGE_KEY => {
                 if let Some(store) = store {
                     let _disk = shared.unsaved.lock_disk();

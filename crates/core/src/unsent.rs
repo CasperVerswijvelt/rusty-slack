@@ -37,8 +37,12 @@ pub struct KeptNewMessage {
     pub doc: Doc,
 }
 
-/// The stored form of a New message Send; `None` when it cannot be written.
+/// The stored form of the New message pane's people and text; `None` when it cannot be written.
+/// Empty when there is neither: nothing is kept.
 pub(crate) fn message_value(users: &[String], doc: &Doc) -> Option<String> {
+    if users.is_empty() && doc.is_empty() {
+        return Some(String::new());
+    }
     serde_json::to_string(&SavedMessage {
         users: users.to_vec(),
         text: doc.to_draft(),
@@ -47,7 +51,40 @@ pub(crate) fn message_value(users: &[String], doc: &Doc) -> Option<String> {
 }
 
 pub(crate) fn write_message(store: &Store, value: &str) -> slack_store::Result<()> {
-    store.set_unsent(NEW_MESSAGE, Some(value))
+    store.set_unsent(NEW_MESSAGE, (!value.is_empty()).then_some(value))
+}
+
+/// Runs `write`; with `moved`, it takes over the kept New message, which goes with it in one
+/// transaction.
+pub(crate) fn moving<T>(
+    store: &Store,
+    moved: bool,
+    write: impl FnOnce() -> slack_store::Result<T>,
+) -> slack_store::Result<T> {
+    match moved {
+        true => store.moving_unsent(NEW_MESSAGE, write),
+        false => write(),
+    }
+}
+
+/// Writes the New message pane's people and text still waiting, if any.
+pub(crate) fn write_waiting<S>(ctx: &Ctx<S>) {
+    let _disk = ctx.unsaved().lock_disk();
+    if !ctx.signed_out() {
+        ctx.unsaved().write_new_message(&ctx.store.lock().unwrap());
+    }
+}
+
+/// The restored pane changed: written after the pause a draft waits, at once when emptied.
+pub(crate) fn edited<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, emptied: bool) {
+    if emptied {
+        return write_waiting(ctx);
+    }
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(crate::drafts::DEBOUNCE).await;
+        write_waiting(&ctx);
+    });
 }
 
 /// Writes the New message Send that just reached the core.

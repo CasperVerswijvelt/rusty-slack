@@ -79,6 +79,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     open_recorded(&ctx, id);
                 }
             }
+            Command::KeepNewMessage { users, doc } => {
+                crate::unsent::edited(&ctx, users.is_empty() && doc.is_empty())
+            }
             Command::Back | Command::Forward => back::step(&ctx, cmd == Command::Forward),
             Command::OpenView(_)
             | Command::MarkGroupRead { .. }
@@ -282,6 +285,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
+                crate::unsent::write_waiting(&ctx);
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }

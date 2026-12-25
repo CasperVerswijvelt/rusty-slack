@@ -662,6 +662,12 @@ pub enum Command {
     DiscardPending {
         key: String,
     },
+    /// The New message pane an earlier run left ([`super::ViewState::new_message_kept`]) holds
+    /// this now: kept for the next start. Both empty: nothing is.
+    KeepNewMessage {
+        users: Vec<String>,
+        doc: Doc,
+    },
     /// Drops a pending GIF or file, cancelling its upload. Ignored while its message is being posted.
     RemovePending {
         key: String,

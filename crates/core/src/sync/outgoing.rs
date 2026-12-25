@@ -132,9 +132,10 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     thread_ts: Option<String>,
     out: Outgoing,
     broadcast: bool,
-    draft: Option<u64>,
+    held: impl Into<outbox::Held>,
     gifs: Vec<slack_api::Gif>,
 ) {
+    let held = held.into();
     let emoji = ctx.model.lock().unwrap().emoji.clone();
     let text = out.wire_text(&emoji);
     if text.is_none() && gifs.is_empty() {
@@ -151,13 +152,21 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     let id = {
         let mut m = ctx.model.lock().unwrap();
         let text = text.unwrap_or_default();
-        let id = m.add_local(channel, thread_ts, text, broadcast, now_ts(), draft, rich);
+        let id = m.add_local(
+            channel,
+            thread_ts,
+            text,
+            broadcast,
+            now_ts(),
+            held.draft(),
+            rich,
+        );
         if let Some(local) = m.local_mut(id) {
             local.out = Some(out);
         }
         id
     };
-    outbox::keep(ctx, id, draft);
+    outbox::keep(ctx, id, held);
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
 }

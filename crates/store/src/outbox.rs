@@ -61,6 +61,16 @@ impl Store {
         Ok(())
     }
 
+    /// Runs `write` and deletes `name` of the `unsent` table in one transaction: a quit leaves
+    /// what `name` held in one place, never in both.
+    pub fn moving_unsent<T>(&self, name: &str, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        let out = write()?;
+        self.set_unsent(name, None)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
     /// Every `(name, value)` of [`Store::set_unsent`].
     pub fn unsent(&self) -> Result<Vec<(String, String)>> {
         let mut st = self.conn.prepare("SELECT name, value FROM unsent")?;

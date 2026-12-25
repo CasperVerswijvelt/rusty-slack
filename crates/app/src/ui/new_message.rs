@@ -60,6 +60,8 @@ pub(super) struct NewMessage {
     held: bool,
     /// The To field's width in window points, as laid out: the dropdown is as wide.
     field_w: f32,
+    /// An earlier run's pane: the people and text core was last told to keep.
+    kept: Option<(Vec<String>, Doc)>,
 }
 
 impl NewMessage {
@@ -72,6 +74,7 @@ impl NewMessage {
             sent: None,
             held: false,
             field_w: 0.0,
+            kept: None,
         }
     }
 
@@ -214,6 +217,7 @@ impl State {
         if self.new_msg.is_some() || self.new_msg_stash.is_some() {
             return;
         }
+        let ids = kept.people.iter().map(|p| p.id.clone()).collect();
         let chips = kept.people.iter().map(|p| Chip {
             id: p.id.clone(),
             name: p.name.clone(),
@@ -222,6 +226,7 @@ impl State {
         let mut text = richtext_edit::edit_from_doc(&kept.doc, &view.pill_names);
         text.focused = true;
         self.new_msg = Some(NewMessage {
+            kept: Some((ids, richtext_edit::doc_from_edit(&text))),
             chips: chips.collect(),
             text,
             ..NewMessage::empty()
@@ -229,6 +234,25 @@ impl State {
         for c in self.composers.values_mut() {
             c.focused = false;
         }
+    }
+
+    /// Tells core what a restored pane holds now, so the next start brings that back and not
+    /// the older text. Nothing while its Send waits.
+    pub(super) fn keep_restored_new_message(&mut self) {
+        let ws = &mut **self;
+        let Some(n) = ws.new_msg.as_mut().or(ws.new_msg_stash.as_mut()) else {
+            return;
+        };
+        let Some(kept) = n.kept.as_mut().filter(|_| n.sent.is_none()) else {
+            return;
+        };
+        let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
+        let doc = richtext_edit::doc_from_edit(&n.text);
+        if kept.0 == users && kept.1 == doc {
+            return;
+        }
+        *kept = (users.clone(), doc.clone());
+        self.command(Command::KeepNewMessage { users, doc });
     }
 
     /// Core ended the pane's Send. Sent: the pane goes; returns the conversation and what was
@@ -389,6 +413,10 @@ impl State {
             return;
         }
         n.sent = Some(doc.clone());
+        // Core drops its copy: a pane that gets the Send back is told anew.
+        if let Some(kept) = &mut n.kept {
+            *kept = Default::default();
+        }
         let focused = n.text.focused;
         n.text = richtext_edit::empty_edit();
         n.text.focused = focused;

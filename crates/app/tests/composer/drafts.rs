@@ -96,6 +96,47 @@ fn a_kept_new_message_opens_in_the_pane_and_is_not_sent() {
     assert_eq!(rt.state.new_message_text(), None);
 }
 
+/// Only a restored pane's changes are kept: its record would else go stale.
+#[test]
+fn a_restored_new_message_keeps_what_is_typed_on() {
+    let mut rt = demo_runtime();
+    rt.poll = Some(rusty_slack::ui::poll);
+    let mut v = rt.state.view_state().clone();
+    v.new_message_kept = Some(Arc::new(slack_core::KeptNewMessage {
+        people: vec![person("U1", "Ada")],
+        doc: Doc::from_mrkdwn("half"),
+    }));
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    rt.frame(1.0);
+    assert_eq!(kept_edits(&rt), []);
+    type_text(&mut rt, " a hello");
+    rt.frame(2.0);
+    let typed = (vec!["U1".to_string()], Doc::from_mrkdwn("half a hello"));
+    assert_eq!(kept_edits(&rt).last(), Some(&typed));
+}
+
+#[test]
+fn a_new_message_typed_in_this_run_is_not_kept() {
+    let mut rt = demo_runtime();
+    rt.poll = Some(rusty_slack::ui::poll);
+    rt.click("sidebar-compose");
+    rt.click("composer-input");
+    type_text(&mut rt, "hello");
+    rt.frame(1.0);
+    assert_eq!(rt.state.new_message_text(), Some("hello"));
+    assert_eq!(kept_edits(&rt), []);
+}
+
+fn kept_edits(rt: &rune::Runtime<rusty_slack::ui::State>) -> Vec<(Vec<String>, Doc)> {
+    let sent = rt.state.sent_commands().iter();
+    sent.filter_map(|c| match c {
+        Command::KeepNewMessage { users, doc } => Some((users.clone(), doc.clone())),
+        _ => None,
+    })
+    .collect()
+}
+
 fn person(id: &str, name: &str) -> slack_core::PersonRow {
     slack_core::PersonRow {
         id: id.into(),

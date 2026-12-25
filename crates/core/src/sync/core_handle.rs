@@ -210,7 +210,7 @@ impl Core {
             Command::SendRecording { key, doc, .. } if !doc.is_empty() => {
                 unsaved.sending(key, doc.to_draft())
             }
-            Command::OpenDmAndSendDoc { users, doc } => {
+            Command::OpenDmAndSendDoc { users, doc } | Command::KeepNewMessage { users, doc } => {
                 if let Some(value) = crate::unsent::message_value(users, doc) {
                     unsaved.sending_new_message(value)
                 }

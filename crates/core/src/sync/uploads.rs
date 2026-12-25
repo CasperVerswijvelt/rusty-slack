@@ -423,7 +423,7 @@ pub(super) fn send<S: SlackSource + 'static>(
         });
         m.draft_submitted(&key);
     }
-    outbox::keep_files(ctx, &key);
+    outbox::keep_files(ctx, &key, false);
     ctx.publish();
     advance(ctx, &key);
     true

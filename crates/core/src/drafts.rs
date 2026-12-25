@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// How long a draft waits after its last edit before it is written.
-const DEBOUNCE: Duration = Duration::from_millis(400);
+pub(crate) const DEBOUNCE: Duration = Duration::from_millis(400);
 
 /// The key of a composer's text and draft: the channel id, or `<channel>:<root ts>` for a
 /// thread's reply composer. No channel id holds a colon.
@@ -108,7 +108,8 @@ impl Unsaved {
         e.messages.push((text, e.sent));
     }
 
-    /// A New message Send, stored as `value`, is on its way to the core.
+    /// The New message pane, stored as `value`, is on its way to the core: a Send, or a change
+    /// of a restored pane.
     pub fn sending_new_message(&self, value: String) {
         *self.new_message.lock().unwrap() = Some(value);
     }
@@ -407,6 +408,16 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
 /// saves the box. The shown draft stays as it is: the app joins the two itself, and its save
 /// replaces this one.
 pub(crate) fn restored<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
+    take_over(ctx, key, text, false)
+}
+
+/// [`restored`]; `kept`: the text is the kept New message's, which goes in the same write.
+pub(crate) fn take_over<S>(
+    ctx: &Ctx<S>,
+    key: &str,
+    text: &str,
+    kept: bool,
+) -> slack_store::Result<()> {
     let mut d = ctx.drafts.lock().unwrap();
     let _disk = ctx.unsaved().lock_disk();
     let store = ctx.store.lock().unwrap();
@@ -419,7 +430,8 @@ pub(crate) fn restored<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::R
                 .map_or_else(String::new, |d| d.1)
         }
     };
-    put(&store, key, &joined(&held, text))?;
+    let text = joined(&held, text);
+    crate::unsent::moving(&store, kept, || put(&store, key, &text))?;
     ctx.unsaved().covered(key);
     d.pending.remove(key);
     // A send from before no longer deletes it.

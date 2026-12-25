@@ -170,7 +170,7 @@ fn send<S: SlackSource + 'static>(
         local_id
     };
     // What is typed from now on overwrites the draft.
-    outbox::keep_files(ctx, &key);
+    outbox::keep_files(ctx, &key, false);
     if let Some(local_id) = upload {
         start(ctx, local_id);
     }

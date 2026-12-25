@@ -481,3 +481,77 @@ async fn a_text_handed_to_waiting_files_is_in_their_draft() {
     let both = Doc::from_draft("their own draft\n\nhello").to_draft();
     assert_eq!(file.draft("D9"), Some(both));
 }
+
+fn keep_edit(run: &Run, users: &[&str], text: &str) {
+    run.core.send(Command::KeepNewMessage {
+        users: users.iter().map(|u| u.to_string()).collect(),
+        doc: Doc::from_mrkdwn(text),
+    });
+}
+
+/// A New message kept from a quit, then changed in its pane.
+#[tokio::test(start_paused = true)]
+async fn a_restored_panes_text_and_people_stay_kept() {
+    let file = File::new();
+    let run = file.run(opening()).await;
+    send_new(&run, &["U1"], "hello");
+    run.settle().await;
+    run.core.flush_drafts();
+    drop(run);
+
+    let run = file.run(Fake::default()).await;
+    keep_edit(&run, &["U1", "U2"], "hello again");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    drop(run);
+    let want = |text: &str| {
+        let people = vec!["U1".to_string(), "U2".into()];
+        Some((people, Doc::from_mrkdwn(text)))
+    };
+    let run = file.run(Fake::default()).await;
+    assert_eq!(kept(&run), want("hello again"));
+    // A quit inside the delay.
+    keep_edit(&run, &["U1", "U2"], "and more");
+    run.core.flush_drafts_within(Duration::ZERO);
+    drop(run);
+    let run = file.run(Fake::default()).await;
+    assert_eq!(kept(&run), want("and more"));
+    // Emptied: nothing is kept.
+    keep_edit(&run, &[], "");
+    run.settle().await;
+    drop(run);
+    assert_eq!(kept(&file.run(Fake::default()).await), None);
+}
+
+/// The kept copy goes in the same write that stores the text elsewhere: a quit between two
+/// writes would show it twice.
+#[tokio::test(start_paused = true)]
+async fn a_delivered_new_message_is_never_stored_twice() {
+    for case in ["text", "files", "handed"] {
+        let file = File::new();
+        let run = file.run(Fake::default()).await;
+        let _there = match case {
+            "handed" => Some(attached(&run, "D9", &["old.txt"]).await),
+            _ => None,
+        };
+        let _here = match case {
+            "text" => None,
+            _ => Some(attached(&run, NEW, &["new.txt"]).await),
+        };
+        // The kept copy cannot be removed, and a stored message stays stored.
+        let db = rusqlite::Connection::open(file.0.path().join("cache.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER t1 BEFORE DELETE ON unsent WHEN old.name = 'new-message'
+                 BEGIN SELECT RAISE(ABORT, 'no'); END;
+             CREATE TRIGGER t2 BEFORE DELETE ON outbox BEGIN SELECT RAISE(ABORT, 'no'); END;",
+        )
+        .unwrap();
+        send_new(&run, &["U1"], "hello");
+        run.until(|v| v.new_message.is_some()).await;
+        run.settle().await;
+        let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, u32>(0)).unwrap();
+        let kept = count("SELECT count(*) FROM unsent WHERE name = 'new-message'");
+        let stored = count("SELECT count(*) FROM outbox WHERE text = 'hello'")
+            + count("SELECT count(*) FROM drafts WHERE text LIKE '%hello%'");
+        assert_eq!((kept, stored), (1, 0), "{case}");
+    }
+}

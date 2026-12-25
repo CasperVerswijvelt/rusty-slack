@@ -8,6 +8,7 @@ use super::serve::open_recorded;
 use super::uploads::{advance, too_many_files};
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
+use crate::outbox::Held;
 use crate::source::SlackSource;
 use crate::unsent;
 use crate::uploads::{Composer, MAX_FILES, NEW_MESSAGE_KEY, SendJob, Uploads};
@@ -66,7 +67,7 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
     if matches!(delivery, Delivery::HandedOver) {
         let text = out.typed();
         if !text.trim().is_empty()
-            && let Err(e) = drafts::restored(ctx, &key, &text)
+            && let Err(e) = drafts::take_over(ctx, &key, &text, true)
         {
             return ctx.fail(e.into());
         }
@@ -75,10 +76,11 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
     unsent::keep_gifs(ctx, &key);
     open_recorded(ctx, id.clone());
     ctx.publish();
-    // The stored copy goes once the outbox or the draft holds the text.
+    // The stored copy goes in the write that puts the text in the outbox or the draft; this
+    // takes the rest of it, when there was no text.
     match delivery {
         Delivery::Files => {
-            crate::outbox::keep_files(ctx, &key);
+            crate::outbox::keep_files(ctx, &key, true);
             unsent::drop_new_message(ctx);
             advance(ctx, &key)
         }
@@ -88,7 +90,7 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
         }
         // The conversation's own draft was not typed in the pane: it stays.
         Delivery::Text => {
-            send_local(ctx, id, None, out, false, None, Vec::new());
+            send_local(ctx, id, None, out, false, Held::NewMessage, Vec::new());
             unsent::drop_new_message(ctx);
         }
         Delivery::Refused(_) => {}

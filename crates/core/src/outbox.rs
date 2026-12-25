@@ -8,10 +8,33 @@ use crate::model::{Local, Model, RichSend};
 use crate::sync::{Ctx, now_ts};
 use slack_store::{OutboxRecord, Store};
 
-/// Stores local message `id`, sent from the composer whose draft has generation `draft`; the
-/// outbox holds the text then, so that draft goes. When a write fails the draft stays, until
-/// the post succeeds.
-pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, draft: Option<u64>) {
+/// What held a message's text before the outbox does.
+#[derive(Clone, Copy)]
+pub(crate) enum Held {
+    /// The draft of this generation, or nothing.
+    Draft(Option<u64>),
+    /// The kept New message ([`crate::unsent`]).
+    NewMessage,
+}
+
+impl From<Option<u64>> for Held {
+    fn from(draft: Option<u64>) -> Held {
+        Held::Draft(draft)
+    }
+}
+
+impl Held {
+    pub(crate) fn draft(self) -> Option<u64> {
+        match self {
+            Held::Draft(draft) => draft,
+            Held::NewMessage => None,
+        }
+    }
+}
+
+/// Stores local message `id`; the outbox holds the text then, so what `held` it goes. When a
+/// write fails that stays, until the post succeeds.
+pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     let rec = ctx
         .model
         .lock()
@@ -19,9 +42,10 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, draft: Option<u64>) {
         .local_mut(id)
         .and_then(|l| record(l));
     let Some(rec) = rec else { return };
-    let Ok(row) = ctx.store.lock().unwrap().put_outbox(&rec) else {
+    let Ok(row) = put(ctx, &rec, matches!(held, Held::NewMessage)) else {
         return;
     };
+    let draft = held.draft();
     let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, &key, draft).is_ok());
     if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
@@ -30,6 +54,11 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, draft: Option<u64>) {
             l.draft = None;
         }
     }
+}
+
+fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: bool) -> slack_store::Result<i64> {
+    let store = ctx.store.lock().unwrap();
+    crate::unsent::moving(&store, kept, || store.put_outbox(rec))
 }
 
 /// `None` when its document cannot be written.
@@ -50,8 +79,9 @@ fn record(l: &Local) -> Option<OutboxRecord> {
     })
 }
 
-/// [`keep`] for the text of the Send that composer `key` just began with its files.
-pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str) {
+/// [`keep`] for the text of the Send that composer `key` just began with its files; `kept`:
+/// the text is the kept New message's.
+pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
     let found = {
         let m = ctx.model.lock().unwrap();
         let job = m.uploads.composers.get(key).and_then(|c| c.send.as_ref());
@@ -72,7 +102,7 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str) {
     let Some((rec, draft)) = found.filter(|(rec, _)| !rec.text.trim().is_empty()) else {
         return;
     };
-    let Ok(row) = ctx.store.lock().unwrap().put_outbox(&rec) else {
+    let Ok(row) = put(ctx, &rec, kept) else {
         return;
     };
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, key, draft).is_ok());
