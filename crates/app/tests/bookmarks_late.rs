@@ -161,7 +161,6 @@ fn with_bar(from_end: f64) -> Runtime<State> {
             kind: BookmarkKind::Other,
             children: Vec::new(),
             editable: false,
-            pending: false,
         }]);
     });
     rt.invalidate();

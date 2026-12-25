@@ -82,9 +82,7 @@ async fn refused(r: &Run, words: &str) {
     assert_eq!(titles(&v), ["Dir", "One", "Two"]);
     assert_eq!(inside(&v), ["In", "Also"]);
     refetched().await;
-    let v = r.core.view();
-    assert_eq!(titles(&v), ["Dir", "One", "Two"]);
-    assert!(v.bookmarks.iter().all(|b| !b.pending));
+    assert_eq!(titles(&r.core.view()), ["Dir", "One", "Two"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -312,7 +310,7 @@ async fn each_refused_change_goes_back_with_the_reason() {
     let gate = r.s.hold_bookmark_write();
     edit(&r, "Bk1", "Uno", Some(":books:"));
     let v = r.until(|v| titles(v) == ["Dir", "Uno", "Two"]).await;
-    assert!(v.bookmarks[1].pending && v.bookmarks[1].icon.is_some());
+    assert!(v.bookmarks[1].icon.is_some());
     assert_eq!(v.bookmark_add.as_ref().unwrap().error, None);
     gate.send(Err("permission_denied")).unwrap();
     refused(
@@ -510,6 +508,73 @@ async fn a_new_folder_takes_links_before_slack_answers() {
     assert_eq!(titles(&v), ["Dir", "One", "Two", "Papers"]);
     assert_eq!(v.bookmarks[3].children[0].title, "Spec");
     assert_eq!(log(&r), ["folder Specs", "edit BkDir Papers"]);
+}
+
+/// The picker gives the bare name, a skin tone and a custom emoji included.
+#[tokio::test(start_paused = true)]
+async fn a_picked_emoji_goes_out_as_slack_writes_it() {
+    let r = opened().await;
+    r.send(Command::Bookmark(BookmarkCommand::Add {
+        channel: "C1".into(),
+        folder: None,
+        title: Some("Wave".into()),
+        link: "https://example.com/wave".into(),
+        emoji: Some("wave::skin-tone-3".into()),
+    }));
+    r.send(Command::Bookmark(BookmarkCommand::AddFolder {
+        channel: "C1".into(),
+        title: "Specs".into(),
+        emoji: Some("party_parrot".into()),
+    }));
+    edit(&r, "Bk1", "One", Some("books"));
+    r.until(|v| v.bookmarks[1].icon.is_some()).await;
+    refetched().await;
+    let held = |title: &str| {
+        let list = r.s.bookmarks.lock().unwrap();
+        let b = list.iter().find(|b| b.title == title).unwrap();
+        b.emoji.clone()
+    };
+    assert_eq!(held("Wave").as_deref(), Some(":wave::skin-tone-3:"));
+    assert_eq!(held("Specs").as_deref(), Some(":party_parrot:"));
+    assert_eq!(held("One").as_deref(), Some(":books:"));
+    // Picked again it is no change; cleared it is.
+    let sent = log(&r).len();
+    edit(&r, "Bk1", "One", Some("books"));
+    refetched().await;
+    assert_eq!(log(&r).len(), sent);
+    edit(&r, "Bk1", "One", Some(""));
+    refetched().await;
+    assert_eq!(held("One").as_deref(), Some(""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_folder_takes_every_write_on_its_links_along() {
+    let r = opened().await;
+    let gate = r.s.hold_bookmark_write();
+    r.send(Command::Bookmark(BookmarkCommand::AddFolder {
+        channel: "C1".into(),
+        title: "Specs".into(),
+        emoji: None,
+    }));
+    let v = r.until(|v| v.bookmarks.len() == 4).await;
+    r.send(Command::Bookmark(BookmarkCommand::Add {
+        channel: "C1".into(),
+        folder: Some(v.bookmarks[3].id.clone()),
+        title: Some("Spec".into()),
+        link: "https://example.com/spec".into(),
+        emoji: None,
+    }));
+    let v = r.until(|v| v.bookmarks[3].children.len() == 1).await;
+    let link = v.bookmarks[3].children[0].id.clone();
+    edit(&r, &link, "Draft", None);
+    remove(&r, &link);
+    r.until(|v| v.bookmarks[3].children.is_empty()).await;
+    gate.send(Err("internal_error")).unwrap();
+    refused(&r, "Could not add the folder.").await;
+    let toast = r.core.view().toast.clone();
+    assert!(toast.is_none_or(|t| t.text == "Could not add the folder."));
+    assert_eq!(log(&r), ["folder Specs"]);
+    assert!(r.s.bookmark_writes.lock().unwrap().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

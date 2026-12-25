@@ -6,6 +6,7 @@
 use super::{BookmarkRow, FOLDER, LINK, folder_of, rows};
 use crate::arrange::{Side, moved};
 use crate::custom_emoji::CustomTarget;
+use crate::mrkdwn::emoji_code;
 use slack_api::{Bookmark, BookmarkChange};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -310,7 +311,7 @@ impl Bookmarks {
             id: format!("{LOCAL}{}", self.tick()),
             title,
             link,
-            emoji: emoji.filter(|e| !e.is_empty()),
+            emoji: emoji.map(|e| emoji_code(&e)).filter(|e| !e.is_empty()),
             icon_url: None,
             kind: kind.into(),
             rank: LAST_RANK.into(),
@@ -425,15 +426,22 @@ impl Bookmarks {
         e.refresh();
     }
 
-    /// Slack refused `job`: its change goes, and with a new bookmark what was done to it.
+    /// Slack refused `job`: its change goes, and with a new bookmark what was done to it. A folder
+    /// takes its new links along, and what was done to those.
     pub fn refused(&mut self, channel: &str, job: &Job) {
         let Some(e) = self.map.get_mut(channel) else {
             return;
         };
         e.writes.retain(|w| w.seq != job.seq);
         if let Call::Add(new) = &job.call {
-            e.writes
-                .retain_mut(|w| !w.change.ids_mut().into_iter().any(|id| *id == new.id));
+            let mut gone = vec![new.id.clone()];
+            e.writes.retain_mut(|w| {
+                let drop = (w.change.ids_mut().iter()).any(|id| gone.contains(id));
+                if drop && let Change::Add { new, .. } = &w.change {
+                    gone.push(new.id.clone());
+                }
+                !drop
+            });
         }
         e.refresh();
     }
@@ -451,14 +459,7 @@ impl Bookmarks {
         match &e.built {
             Some((g, rows)) if *g == emoji_gen => rows.clone(),
             _ => {
-                let open = |w: &&Write| !matches!(w.stage, Stage::Done(_));
-                let pending: Vec<&str> = e
-                    .writes
-                    .iter()
-                    .filter(open)
-                    .map(|w| w.change.id())
-                    .collect();
-                let built = Arc::new(rows(&e.shown, &pending, &custom));
+                let built = Arc::new(rows(&e.shown, &custom));
                 e.built = Some((emoji_gen, built.clone()));
                 built
             }

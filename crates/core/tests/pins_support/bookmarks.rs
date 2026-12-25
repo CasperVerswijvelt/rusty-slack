@@ -62,11 +62,12 @@ impl ChannelAdminSource for Fake {
         &self,
         _: &str,
         title: &str,
-        _: Option<&str>,
+        emoji: Option<&str>,
     ) -> slack_api::Result<Option<Bookmark>> {
         self.bookmark_write(format!("folder {title}")).await?;
         let mut b = bookmark("BkDir", title, "zz", None);
         b.link = None;
+        b.emoji = emoji.map(Into::into);
         b.kind = "local_folder".into();
         self.s.bookmarks.lock().unwrap().push(b.clone());
         Ok(Some(b))

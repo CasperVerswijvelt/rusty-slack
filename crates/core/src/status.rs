@@ -322,11 +322,9 @@ fn until_label(end: i64, now: i64, tz: Tz, clock: HourClock) -> String {
 /// `:name:`, and the web client's `:speech_balloon:` for a text without an emoji.
 pub(crate) fn wire(text: &str, emoji: &str) -> (String, String) {
     let text: String = text.trim().chars().take(MAX_TEXT).collect();
-    let name = emoji.trim().trim_matches(':');
-    let emoji = match (name.is_empty(), text.is_empty()) {
-        (false, _) => format!(":{name}:"),
-        (true, false) => ":speech_balloon:".into(),
-        (true, true) => String::new(),
-    };
+    let mut emoji = crate::mrkdwn::emoji_code(emoji);
+    if emoji.is_empty() && !text.is_empty() {
+        emoji = ":speech_balloon:".into();
+    }
     (text, emoji)
 }

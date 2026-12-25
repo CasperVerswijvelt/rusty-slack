@@ -9,7 +9,7 @@ pub(crate) use lists::{Bookmarks, Call, Change, Job, Patch};
 use crate::arrange::{Side, stepped};
 use crate::custom_emoji::CustomTarget;
 use crate::media::MediaKey;
-use crate::mrkdwn::{EmojiRef, emoji_ref_with};
+use crate::mrkdwn::{EmojiRef, emoji_code, emoji_ref_with};
 use crate::sync::ViewState;
 use slack_api::{Bookmark, BookmarkChange};
 
@@ -48,8 +48,6 @@ pub struct BookmarkRow {
     pub children: Vec<BookmarkRow>,
     /// Takes [`BookmarkCommand::Edit`](crate::BookmarkCommand::Edit): a folder its name only.
     pub editable: bool,
-    /// A change to it waits for Slack's answer.
-    pub pending: bool,
 }
 
 /// The result of the last add, add folder or edit ([`BookmarkCommand`](crate::BookmarkCommand)):
@@ -87,7 +85,7 @@ pub fn bookmark_find<'a>(rows: &'a [BookmarkRow], id: &str) -> Option<&'a Bookma
 }
 
 /// Whether a menu built from `a` still says what `b` holds: the same bookmarks in the same
-/// places with the same names and links. A write that starts or ends does not count.
+/// places with the same names and links.
 pub fn same_bookmarks(a: &[BookmarkRow], b: &[BookmarkRow]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
@@ -161,7 +159,7 @@ pub(crate) fn check_edit(b: &Bookmark, change: &BookmarkChange) -> Result<Option
             Patch {
                 title: Some(title),
                 link: Some(link),
-                emoji: change.emoji.clone(),
+                emoji: change.emoji.as_deref().map(emoji_code),
             }
         }
     };
@@ -170,7 +168,7 @@ pub(crate) fn check_edit(b: &Bookmark, change: &BookmarkChange) -> Result<Option
         link: patch.link.filter(|l| b.link.as_ref() != Some(l)),
         emoji: patch
             .emoji
-            .filter(|e| e.as_str() != b.emoji.as_deref().unwrap_or_default()),
+            .filter(|e| *e != emoji_code(b.emoji.as_deref().unwrap_or_default())),
     };
     Ok((patch != Patch::default()).then_some(patch))
 }
@@ -191,13 +189,8 @@ fn folder_of<'a>(list: &'a [Bookmark], b: &Bookmark) -> Option<&'a str> {
     (!nested).then_some(parent.id.as_str())
 }
 
-/// The bar's chips in the order given (rank order), each folder with its bookmarks. `pending`:
-/// the ids with a change under way.
-fn rows(
-    list: &[Bookmark],
-    pending: &[&str],
-    custom: &impl Fn(&str) -> Option<CustomTarget>,
-) -> Vec<BookmarkRow> {
+/// The bar's chips in the order given (rank order), each folder with its bookmarks.
+fn rows(list: &[Bookmark], custom: &impl Fn(&str) -> Option<CustomTarget>) -> Vec<BookmarkRow> {
     let level = |folder: Option<&str>| {
         let here = list.iter().filter(move |b| folder_of(list, b) == folder);
         here.map(|b| {
@@ -210,7 +203,6 @@ fn rows(
                 kind,
                 children: Vec::new(),
                 editable: kind != BookmarkKind::Other,
-                pending: pending.contains(&b.id.as_str()),
             }
         })
         .collect::<Vec<_>>()
@@ -278,17 +270,14 @@ mod tests {
             kind,
             children,
             editable: true,
-            pending: false,
         }
     }
 
     #[test]
-    fn a_pending_write_leaves_a_menu_current_and_a_change_does_not() {
+    fn a_changed_bookmark_makes_a_menu_stale() {
         let link = || row("a", BookmarkKind::Link, Vec::new());
         let was = [row("f", BookmarkKind::Folder, vec![link()])];
         let mut now = was.clone();
-        now[0].pending = true;
-        now[0].children[0].pending = true;
         assert!(same_bookmarks(&was, &now));
         now[0].children[0].title = "b".into();
         assert!(!same_bookmarks(&was, &now));

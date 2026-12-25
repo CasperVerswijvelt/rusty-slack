@@ -83,6 +83,15 @@ pub fn emoji_ref(name: &str) -> EmojiRef {
     emoji_ref_with(name, |_| None)
 }
 
+/// Emoji `name`, with or without its colons, as Slack's writes take it: `:name:`, `:name::skin-tone-3:`.
+/// Empty stays empty.
+pub(crate) fn emoji_code(name: &str) -> String {
+    match name.trim().trim_matches(':') {
+        "" => String::new(),
+        name => format!(":{name}:"),
+    }
+}
+
 /// The emoji for `name`; `custom` looks up the name without skin tone among custom emoji,
 /// which win over standard ones.
 pub(crate) fn emoji_ref_with(
