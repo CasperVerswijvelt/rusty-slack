@@ -1,5 +1,6 @@
 //! Schema and version. Bump `VERSION` on any change: the cache is disposable and is reset,
-//! all but the [`KEPT`] tables. A change to any of those needs a real migration.
+//! all but the [`KEPT`] tables. A change to any of those needs a real migration. An index can be
+//! added without a bump, as [`THREAD_INDEX`].
 
 pub const VERSION: i32 = 22;
 
@@ -102,6 +103,13 @@ CREATE TABLE IF NOT EXISTS sidebar_local (
 );
 ";
 
+/// Finds a thread's replies without reading the whole channel. Made on every open, so a cache
+/// from before it keeps its rows. Only messages in a thread are in it.
+pub const THREAD_INDEX: &str = "
+CREATE INDEX IF NOT EXISTS messages_thread ON messages (channel, thread_ts)
+WHERE thread_ts IS NOT NULL;
+";
+
 pub const SQL: &str = "
 CREATE TABLE workspace (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -200,3 +208,6 @@ CREATE TABLE collapsed (
 );
 CREATE INDEX messages_order ON messages (channel, ts_key);
 ";
+
+#[cfg(test)]
+mod tests;

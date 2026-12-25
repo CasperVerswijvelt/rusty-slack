@@ -47,6 +47,9 @@ pub const MAX_RECENTS: usize = 50;
 /// Searches kept per workspace.
 pub const MAX_SEARCHES: usize = 10;
 
+/// How long a read or write waits for another process that has the file locked.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+
 pub struct Store {
     conn: Connection,
 }
@@ -75,6 +78,23 @@ const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thre
 const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
                             thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text, \
                             bot, bot_id, app_id";
+
+/// The message `?2` of channel `?1` and its replies. Not an OR of the two: SQLite would read
+/// the whole channel for it.
+fn thread_sql() -> String {
+    format!(
+        "SELECT {MESSAGE_COLS} FROM messages
+         WHERE rowid IN (
+             SELECT rowid FROM messages WHERE channel = ?1 AND ts = ?2
+             UNION ALL
+             SELECT rowid FROM messages WHERE channel = ?1 AND thread_ts = ?2
+         ) ORDER BY ts_key"
+    )
+}
+
+/// Broadcast replies stay: the channel history owns them.
+const DROP_REPLIES: &str = "DELETE FROM messages WHERE channel = ?1 AND thread_ts = ?2
+     AND ts != ?2 AND (subtype IS NULL OR subtype != 'thread_broadcast')";
 
 /// Column `i` read as JSON.
 fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusqlite::Result<T> {
@@ -166,7 +186,7 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Store> {
-        conn.busy_timeout(Duration::from_secs(2))?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != schema::VERSION {
             let tables: Vec<String> = conn
@@ -185,6 +205,10 @@ impl Store {
         for (_, sql) in schema::KEPT {
             conn.execute_batch(sql)?;
         }
+        // Only speed: when another process has the file locked, the next open makes it.
+        conn.busy_timeout(Duration::ZERO)?;
+        let _ = conn.execute_batch(schema::THREAD_INDEX);
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         Ok(Store { conn })
     }
 
@@ -587,10 +611,7 @@ impl Store {
 
     /// A thread: the parent, then its replies, oldest first.
     pub fn thread_messages(&self, channel: &str, thread_ts: &str) -> Result<Vec<MessageRecord>> {
-        let mut st = self.conn.prepare(&format!(
-            "SELECT {MESSAGE_COLS} FROM messages
-             WHERE channel = ?1 AND (ts = ?2 OR thread_ts = ?2) ORDER BY ts_key"
-        ))?;
+        let mut st = self.conn.prepare(&thread_sql())?;
         let rows = st.query_map(params![channel, thread_ts], message_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -657,11 +678,7 @@ impl Store {
     ) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute(
-            "DELETE FROM messages WHERE channel = ?1 AND thread_ts = ?2 AND ts != ?2
-             AND (subtype IS NULL OR subtype != 'thread_broadcast')",
-            params![channel, thread_ts],
-        )?;
+        tx.execute(DROP_REPLIES, params![channel, thread_ts])?;
         insert_messages(&tx, channel, m, &keys)?;
         tx.commit()?;
         Ok(())

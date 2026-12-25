@@ -39,13 +39,58 @@ fn store_queries() {
         pragma("journal_mode"),
         pragma("synchronous")
     );
+    // Without the thread index, then with it.
+    for indexed in [false, true] {
+        println!("-- thread index: {indexed}");
+        if indexed {
+            let used = || -> i64 {
+                let sql = "SELECT (page_count - freelist_count) * page_size FROM \
+                           pragma_page_count, pragma_freelist_count, pragma_page_size";
+                db.query_row(sql, [], |r| r.get(0)).unwrap()
+            };
+            let before = used();
+            bench("sql", "open, building the index", |_, t| {
+                db.execute_batch(DROP).unwrap();
+                drop(t.run(|| Store::open(&path).unwrap()));
+            });
+            println!("file: {before} bytes, with the index {}", used());
+            bench("sql", "open, the index is there", |_, t| {
+                drop(t.run(|| Store::open(&path).unwrap()));
+            });
+        } else {
+            db.execute_batch(DROP).unwrap();
+        }
+        queries(&store, &db);
+        for (what, replies) in [("messages", false), ("replies", true)] {
+            // New rows each time, in a channel of its own.
+            let id = format!("C9{}{}", u8::from(indexed), u8::from(replies));
+            bench("sql", &format!("put_messages, 100 {what}"), |n, t| {
+                let page: Vec<_> = (0..100)
+                    .map(|i| {
+                        let mut r = message(&id, n * 100 + i, 100);
+                        r.thread_ts = replies.then(|| ts(n * 100));
+                        r
+                    })
+                    .collect();
+                t.run(|| store.put_messages(&id, &page).unwrap());
+            });
+        }
+    }
+    drop((store, db));
+}
+
+const DROP: &str = "DROP INDEX IF EXISTS messages_thread";
+
+fn queries(store: &Store, db: &rusqlite::Connection) {
     let top = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thread_broadcast')";
     for sql in [
         format!(
             "SELECT * FROM messages WHERE channel = 'C000000' AND ts_key < 9e18 AND {top} \
              ORDER BY ts_key DESC LIMIT 100"
         ),
-        "SELECT * FROM messages WHERE channel = 'C000000' AND (ts = '1' OR thread_ts = '1') \
+        "SELECT * FROM messages WHERE rowid IN (\
+         SELECT rowid FROM messages WHERE channel = 'C000000' AND ts = '1' UNION ALL \
+         SELECT rowid FROM messages WHERE channel = 'C000000' AND thread_ts = '1') \
          ORDER BY ts_key"
             .into(),
         "SELECT * FROM messages WHERE channel = 'C000000' AND ts = '1'".into(),
@@ -71,5 +116,8 @@ fn store_queries() {
     bench("sql", "message(ts)", |_, t| {
         drop(t.run(|| store.message("C000000", &ts(20_000)).unwrap()));
     });
-    drop((store, db));
+    let page = store.thread_messages("C000000", &ts(20_000)).unwrap();
+    bench("sql", "replace_thread in a 50,000 channel", |_, t| {
+        t.run(|| store.replace_thread("C000000", &ts(20_000), &page).unwrap());
+    });
 }
