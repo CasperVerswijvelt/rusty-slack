@@ -221,7 +221,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - While newer pages exist: the list does not stick to the end, loads within 400 px, live messages wait, Esc reads to what is loaded · alt: refreshes end the jump.
 - Centring relies on Rune's scroll, under 1 px off · alt: our own correction.
 - Cmd+J centres the "New" divider unless visible, with no flash · alt: top align.
-- A jumped-to message sits 20 px below the visible middle, since the list also counts the strip behind the composer · alt: centre in the visible part · cost: our own centring instead of Rune's.
 
 ## Files, media and downloads
 
