@@ -1,6 +1,6 @@
 //! A channel's bookmarks can land after its messages, or all be removed: the bar takes its room
 //! from (or gives it back to) the top of the list and the rows stay where they are on screen. Its
-//! own test binary: the demo latency is process wide.
+//! own test binary: the demo hold is process wide.
 
 mod support;
 use rune::{Env, Runtime, Tx};
@@ -17,12 +17,18 @@ fn wake(rt: &mut Runtime<State>) {
     rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
 }
 
-/// #general with its messages drawn and still, its bookmarks not yet landed.
+/// Lets the held bookmarks land.
+fn release() {
+    slack_core::set_demo_hold(false);
+}
+
+/// #general with its messages drawn and still, its bookmarks held back.
 fn open_general(scrolled: bool) -> Runtime<State> {
     open_in(demo_runtime(), scrolled)
 }
 
 fn open_in(mut rt: Runtime<State>, scrolled: bool) -> Runtime<State> {
+    slack_core::set_demo_hold(true);
     rt.click("CDEMOGEN");
     let mut quiet = 0;
     let mut last = (0, String::new());
@@ -70,6 +76,7 @@ fn late_bar_keeps_the_rows(scrolled: bool) {
     // Rows under where the bar will be are covered by it.
     let before = rows(&rt, list[1] + 44.0);
     assert!(before.len() > 2);
+    release();
     let deadline = Instant::now() + Duration::from_secs(20);
     while rt.state.view_state().bookmarks.is_empty() {
         assert!(Instant::now() < deadline, "the bookmarks never landed");
@@ -109,6 +116,7 @@ fn late_bar_under_a_covering_thread_keeps_the_rows() {
     let (ts, _) = before.last().unwrap().clone();
     hover(&mut rt, &ts);
     press(&mut rt, &format!("reply-{ts}"));
+    release();
     let deadline = Instant::now() + Duration::from_secs(20);
     while rt.state.view_state().bookmarks.is_empty() {
         assert!(Instant::now() < deadline, "the bookmarks never landed");
@@ -136,6 +144,7 @@ fn no_bookmarks_leaves_no_gap() {
     let mut rt = open_general(false);
     let top = info(&rt, LIST).unwrap().rect[1];
     rt.click("CDEMOFIRE");
+    release();
     // Longer than the demo takes to answer.
     let until = Instant::now() + Duration::from_millis(3500);
     while Instant::now() < until {
@@ -248,6 +257,7 @@ fn a_day_jump_with_a_late_bar_lands_on_its_day() {
     press(&mut rt, &chip);
     settle(&mut rt);
     press(&mut rt, "day-jump-beginning");
+    release();
     // Both answers are in before the UI wakes.
     std::thread::sleep(Duration::from_millis(3500));
     wake(&mut rt);
@@ -272,7 +282,6 @@ fn press(rt: &mut Runtime<State>, key: &str) {
 
 #[test]
 fn a_late_bookmarks_bar_keeps_the_rows_in_place() {
-    slack_core::set_demo_latency(Duration::from_millis(3000));
     late_bar_keeps_the_rows(false);
     late_bar_keeps_the_rows(true);
     late_bar_under_a_covering_thread_keeps_the_rows();

@@ -55,6 +55,16 @@ pub fn set_latency(d: Duration) {
     LATENCY_MS.store(d.as_millis() as u64, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// While set, those loads stay unanswered.
+#[cfg(feature = "test-support")]
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Keeps those loads back until released, so a test's setup races no clock.
+#[cfg(feature = "test-support")]
+pub fn set_hold(held: bool) {
+    HELD.store(held, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Older Activity pages the demo has after its first. Zero outside tests.
 #[cfg(feature = "test-support")]
 static OLDER_ACTIVITY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -72,13 +82,16 @@ fn older_activity() -> usize {
     0
 }
 
-/// Waits the test latency; nothing without `test-support`.
+/// Waits the test latency and hold; nothing without `test-support`.
 async fn lag() {
     #[cfg(feature = "test-support")]
     {
         let ms = LATENCY_MS.load(std::sync::atomic::Ordering::SeqCst);
         if ms > 0 {
             tokio::time::sleep(Duration::from_millis(ms)).await;
+        }
+        while HELD.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 }

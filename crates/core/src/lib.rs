@@ -156,6 +156,8 @@ pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
 #[cfg(feature = "test-support")]
+pub use demo::set_hold as set_demo_hold;
+#[cfg(feature = "test-support")]
 pub use demo::set_latency as set_demo_latency;
 #[cfg(feature = "test-support")]
 pub use demo::set_older_activity as set_demo_older_activity;
