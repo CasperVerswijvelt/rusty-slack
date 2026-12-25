@@ -382,11 +382,7 @@ fn suggestions_left_in_a_reply_box_do_not_take_the_profiles_escape() {
     rt.click("profile-full");
     loaded(&mut rt);
     assert!(!has_key(&rt, "autocomplete"));
-    let reads = rt.state.sent_reads().len();
-    press(&mut rt, Key::Escape, Mods::NONE);
-    closed(&mut rt);
-    let marked = |c: &Command| matches!(c, Command::MarkRead { .. });
-    assert!(!rt.state.sent_reads()[reads..].iter().any(marked));
+    escape_closes_it(&mut rt);
 }
 
 /// With a profile in the pane the details give their focus back to the message box when a member
@@ -458,11 +454,14 @@ fn suggest(rt: &mut Runtime<State>) {
 
 /// Esc with `composer-input` empty or not the focus: the profile's to take, not a hidden list's.
 fn escape_closes_it(rt: &mut Runtime<State>) {
-    let reads = rt.state.sent_reads().len();
+    rt.state.record_commands();
     press(rt, Key::Escape, Mods::NONE);
-    closed(rt);
     let marked = |c: &Command| matches!(c, Command::MarkRead { .. });
-    assert!(!rt.state.sent_reads()[reads..].iter().any(marked));
+    assert!(
+        !rt.state.sent_commands().iter().any(marked),
+        "Esc fell through to the channel"
+    );
+    closed(rt);
 }
 
 #[test]

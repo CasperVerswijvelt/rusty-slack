@@ -136,15 +136,6 @@ fn a_dm_and_a_group_dm_offer_close_not_leave() {
 fn a_muted_row_offers_unmute() {
     let mut rt = ready();
     right_click(&mut rt, RANDOM);
-    eprintln!(
-        "DBG {:?}",
-        rt.elements()
-            .into_iter()
-            .filter(|e| e.key.as_deref().is_some_and(|k| k.contains("menu"))
-                || e.text.as_deref().is_some_and(|t| t.contains("ute")))
-            .map(|e| (e.key, e.text, e.label, e.exiting))
-            .collect::<Vec<_>>()
-    );
     assert!(has_text(&rt, "Unmute channel"));
     rt.click("row-menu-mute");
     assert_eq!(
