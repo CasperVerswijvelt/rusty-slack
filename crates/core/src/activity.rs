@@ -420,7 +420,6 @@ impl Model {
             .get_mut(&filter)
             .map(|f| std::mem::take(&mut f.rows))
             .unwrap_or_default();
-        cache.start(&key);
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -429,6 +428,7 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         );
+        cache.start(&key, &names);
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
             read_cursor: None,

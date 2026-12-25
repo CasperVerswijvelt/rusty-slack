@@ -211,6 +211,9 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
 
 pub(crate) const FIREHOSE: &str = "CDEMOFIRE";
 const FIREHOSE_COUNT: usize = 10_000;
+/// The newest messages per channel the Activity, Later and Threads feeds look at. All three load
+/// at start, and reading #firehose whole for them added about 18 MB to the peak memory.
+const FEED_SCAN: usize = 500;
 /// The newest #firehose messages carry no reactions: the first screen stays as it was.
 const FIREHOSE_PLAIN_TAIL: usize = 40;
 const SELF: &str = "UDEMO0";

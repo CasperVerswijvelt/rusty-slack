@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 /// The child says it opened one page, notes its id and then hangs.
 #[tokio::test]
 async fn closing_ends_a_child_that_never_answers() {
-    let dir = temp_dir("pdf-child-program");
+    let (_tmp, dir) = scratch();
     std::fs::create_dir_all(&dir).unwrap();
     let (program, note) = (dir.join("child"), dir.join("id"));
     let opened = r"\002\000\000\000\001\000\000\000\000\000\000\000";
@@ -20,7 +20,7 @@ async fn closing_ends_a_child_that_never_answers() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     slack_core::set_child_program(program);
 
-    let run = start(pdf(), "pdf-child", PdfDraw::default()).await;
+    let (_tmp, run) = start(pdf(), PdfDraw::default()).await;
     run.open_pdf();
     // Both waits send something, as `until` looks again only after a change.
     let again = || run.core.send(Command::ShowToast { text: "x".into() });

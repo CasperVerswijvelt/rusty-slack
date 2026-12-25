@@ -687,10 +687,8 @@ async fn a_kept_edit_goes_when_dropped_or_saved_again() {
 /// the row's `client_msg_id`.
 #[tokio::test(start_paused = true)]
 async fn a_message_found_in_history_after_a_restart_is_no_failed_row() {
-    let dir = std::env::temp_dir().join(format!("slack-core-outbox-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("cache.sqlite");
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let r = start_with(Shared::plain(), Store::open(&path).unwrap()).await;
     r.open("C1").await;
     r.send(send_doc(hello()));
@@ -727,5 +725,4 @@ async fn a_message_found_in_history_after_a_restart_is_no_failed_row() {
     assert_eq!(posts[0].blocks, blocks_of(&para(vec![text("lost")])));
     assert!(Store::open(&path).unwrap().outbox().unwrap().is_empty());
     drop(r);
-    let _ = std::fs::remove_dir_all(&dir);
 }

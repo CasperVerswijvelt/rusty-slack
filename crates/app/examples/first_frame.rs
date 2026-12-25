@@ -217,11 +217,13 @@ fn run() -> Result<(), String> {
     let data_dir = slack_auth::data_dir().map_err(|e| e.to_string())?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     check_args(&args, &data_dir)?;
-    let name = format!("rusty-slack-first-frame-{}", std::process::id());
     let temp = std::env::temp_dir();
-    let dir = in_temp(&temp.join(name), &temp, &data_dir)?;
-    // Fails on an existing folder, so it only ever fills and removes its own.
-    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    // A new folder, so it only ever fills and removes its own, also when a step fails.
+    let folder = tempfile::Builder::new()
+        .prefix("rusty-slack-first-frame-")
+        .tempdir_in(&temp)
+        .map_err(|e| e.to_string())?;
+    let dir = in_temp(folder.path(), &temp, &data_dir)?;
     fill(&dir).map_err(|e| e.to_string())?;
     let size = std::fs::metadata(dir.join(format!("cache-{TEAM}.sqlite")))
         .map_err(|e| e.to_string())?
@@ -260,7 +262,7 @@ fn run() -> Result<(), String> {
         state
     })
     .run();
-    std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
+    folder.close().map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -275,17 +277,17 @@ mod tests {
     use super::*;
 
     /// A stand-in for the app's data dir inside a temp root of its own.
-    fn roots(test: &str) -> (PathBuf, PathBuf) {
-        let name = format!("rusty-slack-guard-{test}-{}", std::process::id());
-        let root = std::env::temp_dir().join(name);
-        let data = root.join("support").join("rusty-slack");
+    fn roots() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("support").join("rusty-slack");
         std::fs::create_dir_all(&data).unwrap();
-        (root.canonicalize().unwrap(), data)
+        let root = tmp.path().canonicalize().unwrap();
+        (tmp, root, data)
     }
 
     #[test]
     fn the_data_dir_and_anything_in_it_is_refused() {
-        let (root, data) = roots("inside");
+        let (_tmp, root, data) = roots();
         for path in [data.clone(), data.join("scratch"), data.join("a.png")] {
             assert!(outside(&path, &data).is_err(), "{}", path.display());
         }
@@ -294,23 +296,21 @@ mod tests {
         assert!(outside(&cased, &data).is_err(), "case");
         let dots = root.join("support").join("..").join("support");
         assert!(outside(&dots.join("rusty-slack").join("x"), &data).is_err());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
     fn a_link_into_the_data_dir_is_refused() {
-        let (root, data) = roots("link");
+        let (_tmp, root, data) = roots();
         let link = root.join("link");
         std::os::unix::fs::symlink(&data, &link).unwrap();
         assert!(outside(&link.join("scratch"), &data).is_err());
         assert!(outside(&link, &data).is_err(), "the link itself");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_folder_beside_it_is_allowed() {
-        let (root, data) = roots("beside");
+        let (_tmp, root, data) = roots();
         let beside = root.join("support").join("rusty-slack-bench");
         assert_eq!(outside(&beside, &data), Ok(beside.clone()));
         assert!(check_args(&["--first-pixels".into()], &data).is_ok());
@@ -318,12 +318,11 @@ mod tests {
         assert!(check_args(&["--snap".into(), snap], &data).is_err());
         assert!(check_args(&["--data-dir".into(), "x".into()], &data).is_err());
         assert!(check_args(&[], &data).is_err(), "it would open a window");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn only_a_path_in_the_temp_dir_is_allowed() {
-        let (root, data) = roots("temp");
+        let (_tmp, root, data) = roots();
         let temp = std::env::temp_dir();
         assert!(in_temp(&root.join("a.png"), &temp, &data).is_ok());
         // Outside temp, whatever it is called: the data dir by another name, or the real one
@@ -335,19 +334,17 @@ mod tests {
             let snap = vec!["--snap".into(), path.display().to_string()];
             assert!(check_args(&snap, &data).is_err(), "{}", path.display());
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
     fn the_temp_dir_itself_is_checked() {
-        let (root, data) = roots("tmpdir");
+        let (_tmp, root, data) = roots();
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(in_temp(&manifest.join("a.png"), manifest, &data).is_err());
         assert!(in_temp(&data.join("a.png"), &data, &data).is_err());
         let link = root.join("link");
         std::os::unix::fs::symlink(manifest, &link).unwrap();
         assert!(in_temp(&link.join("a.png"), &std::env::temp_dir(), &data).is_err());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

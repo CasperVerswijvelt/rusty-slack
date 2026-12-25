@@ -5,6 +5,7 @@ use crate::autocomplete::{AcData, AcPerson};
 use crate::jump::{JumpItem, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::sync::ViewState;
+use std::sync::Arc;
 
 /// Hints a dropdown lists at most.
 pub const HINT_LIMIT: usize = 8;
@@ -178,7 +179,7 @@ pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known:
                 && (is(&i.label) || is(written(i)))
         })
     };
-    let named = |p: &AcPerson| is(&p.name) || is(&p.handle) || is(&p.real_name);
+    let named = |p: &Arc<AcPerson>| is(&p.name) || is(&p.handle) || is(&p.real_name);
     let person = || {
         mark != Some('#')
             && (listed(true)
@@ -548,8 +549,8 @@ mod tests {
             ..AcPerson::default()
         };
         v.autocomplete = std::sync::Arc::new(AcData {
-            people: std::sync::Arc::new(vec![person("U1", "Bob", "Robert Ray", "bray")]),
-            former_people: std::sync::Arc::new(vec![person("U2", "Jam", "Jam Old", "jold")]),
+            people: Arc::new(vec![person("U1", "Bob", "Robert Ray", "bray").into()]),
+            former_people: Arc::new(vec![person("U2", "Jam", "Jam Old", "jold").into()]),
             channels: vec![AcChannel {
                 name: "dev".into(),
                 ..AcChannel::default()

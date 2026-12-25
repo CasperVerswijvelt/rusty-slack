@@ -51,7 +51,7 @@ fn failed(v: &ViewState) -> bool {
 
 #[test]
 fn a_failed_message_survives_typing_on_and_a_restart() {
-    let (store, path) = file_store("outbox-typed-on");
+    let (_tmp, store, path) = file_store();
     drop(store);
     let (core, rx) = restart(&path, false, 2);
     core.send(save_draft("C1", "first"));
@@ -69,7 +69,7 @@ fn a_failed_message_survives_typing_on_and_a_restart() {
 
 #[test]
 fn a_failed_reply_survives_typing_on_and_a_restart() {
-    let (store, path) = file_store("outbox-thread");
+    let (_tmp, store, path) = file_store();
     drop(store);
     let thread = composer_key("C1", Some(HELLO));
     let open_thread = Command::OpenThread {
@@ -98,7 +98,7 @@ fn a_failed_reply_survives_typing_on_and_a_restart() {
 
 #[test]
 fn a_message_in_flight_at_quit_is_a_failed_row_after_a_restart() {
-    let (store, path) = file_store("outbox-in-flight");
+    let (_tmp, store, path) = file_store();
     let mut f = writes_fake();
     f.write_gate = Some(Arc::new(Semaphore::new(0)));
     let (core, rx) = ready_on(store, f, "C1", 2);
@@ -117,7 +117,7 @@ fn a_message_in_flight_at_quit_is_a_failed_row_after_a_restart() {
 
 #[test]
 fn a_retry_after_a_restart_posts_once_and_clears_the_row() {
-    let (store, path) = file_store("outbox-retry");
+    let (_tmp, store, path) = file_store();
     drop(store);
     let (core, rx) = restart(&path, false, 2);
     core.send(send("C1", "same"));
@@ -159,7 +159,7 @@ fn a_retry_after_a_restart_posts_once_and_clears_the_row() {
 
 #[test]
 fn a_message_the_outbox_cannot_take_keeps_its_draft() {
-    let (store, path) = file_store("outbox-blocked");
+    let (_tmp, store, path) = file_store();
     let block = rusqlite::Connection::open(&path).unwrap();
     block
         .execute_batch(
@@ -180,7 +180,7 @@ fn a_message_the_outbox_cannot_take_keeps_its_draft() {
 /// The core never took the message off its queue: quit writes it with what was typed since.
 #[test]
 fn a_message_queued_for_a_busy_core_at_quit_is_in_the_draft() {
-    let (store, path) = file_store("outbox-busy");
+    let (_tmp, store, path) = file_store();
     let mut f = writes_fake();
     let (entered, blocking) = channel();
     f.write_block = Some(("react", Duration::from_secs(4), entered));
@@ -208,7 +208,7 @@ fn a_message_queued_for_a_busy_core_at_quit_is_in_the_draft() {
 /// Nothing opens its conversation, so no failed row would show it.
 #[test]
 fn a_message_of_an_unknown_conversation_joins_the_drafts() {
-    let (store, path) = file_store("outbox-unknown");
+    let (_tmp, store, path) = file_store();
     let (core, rx) = ready_on(store, writes_fake(), "C1", 2);
     core.flush_drafts();
     drop((core, rx));
@@ -224,7 +224,7 @@ fn a_message_of_an_unknown_conversation_joins_the_drafts() {
 /// No box holds its GIF after a restart, so it stays a failed row, which the Drafts list shows.
 #[test]
 fn a_message_with_a_gif_of_an_unknown_conversation_keeps_both() {
-    let (store, path) = file_store("outbox-unknown-gif");
+    let (_tmp, store, path) = file_store();
     let (core, rx) = ready_on(store, writes_fake(), "C1", 2);
     core.flush_drafts();
     drop((core, rx));
@@ -259,7 +259,7 @@ fn a_message_with_a_gif_of_an_unknown_conversation_keeps_both() {
 /// The files cannot come back, so the text is a draft again, never a row to send without them.
 #[test]
 fn the_text_of_a_send_with_files_joins_the_draft_after_a_restart() {
-    let (store, path) = file_store("outbox-files");
+    let (_tmp, store, path) = file_store();
     let message = |channel: &str| OutboxRecord {
         files: true,
         ..unsent(channel, "with a file")
@@ -291,7 +291,7 @@ fn unsent(channel: &str, text: &str) -> OutboxRecord {
 
 #[test]
 fn a_message_sent_without_a_session_goes_back_and_sign_out_clears_all() {
-    let dir = temp_dir("outbox-no-session");
+    let (_tmp, dir) = scratch();
     let path = dir.join("cache-T1.sqlite");
     Store::open(&path)
         .unwrap()
@@ -318,5 +318,4 @@ fn a_message_sent_without_a_session_goes_back_and_sign_out_clears_all() {
     });
     assert!(!path.exists(), "the outbox goes with the cache file");
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }

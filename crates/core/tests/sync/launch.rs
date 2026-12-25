@@ -5,16 +5,14 @@ use slack_core::*;
 use slack_store::{ConversationKind, ConversationRecord, Store};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
 #[test]
 fn cached_state_shows_before_session_loads() {
-    let dir = std::env::temp_dir().join(format!("slack-core-launch-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let (_tmp, dir) = scratch();
     let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
     cache
         .put_conversations(&[ConversationRecord {
@@ -55,7 +53,6 @@ fn cached_state_shows_before_session_loads() {
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     assert_eq!(v.status, Status::NoSession);
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 pub(crate) fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core, Receiver<()>) {
@@ -77,7 +74,7 @@ pub(crate) fn launch(dir: &std::path::Path, sessions: ScriptedSessions) -> (Core
 /// could overwrite a session that still exists). "Try again" reads the Keychain again.
 #[test]
 fn keychain_read_failure_is_an_error_not_sign_in() {
-    let dir = temp_dir("keychain-fail");
+    let (_tmp, dir) = scratch();
     let calls = Arc::new(AtomicUsize::new(0));
     let sessions = ScriptedSessions {
         teams: vec![],
@@ -107,13 +104,12 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     assert_eq!(v.status, Status::NoSession);
     assert_eq!(calls.load(Ordering::SeqCst), 2, "retried the Keychain read");
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The cached rows show, so a clip can be pressed: it fails at once, each press anew.
 #[test]
 fn a_clip_asked_for_while_the_keychain_is_unreadable_fails() {
-    let dir = temp_dir("keychain-fail-clip");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "T1", "C1", "general");
     let failing = |teams: Vec<String>| ScriptedSessions {
         teams,
@@ -159,13 +155,12 @@ fn a_clip_asked_for_while_the_keychain_is_unreadable_fails() {
     wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
     ask(&core, &rx);
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A number the app has seen would read as the old answer, and the ring would stay.
 #[test]
 fn clip_load_numbers_go_on_after_a_keychain_retry() {
-    let dir = temp_dir("keychain-retry-clip");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "T1", "C1", "general");
     let closed: url::Url = "http://127.0.0.1:9/".parse().unwrap();
     let secrets = FakeSessions::new(&["T1"], &["T1"]);
@@ -201,14 +196,13 @@ fn clip_load_numbers_go_on_after_a_keychain_retry() {
     wait_for(&core, &rx, |v| v.clip_load.is_none());
     assert!(ask("F2") > refused);
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// "Sign out" on the Keychain error screen forgets the previewed team: its cache file and its
 /// saved session. Nothing reads the Keychain again.
 #[test]
 fn launch_sign_out_while_keychain_unreadable_forgets_team() {
-    let dir = temp_dir("keychain-fail-sign-out");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "T1", "C1", "general");
     let calls = Arc::new(AtomicUsize::new(0));
     let deleted: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -229,13 +223,12 @@ fn launch_sign_out_while_keychain_unreadable_forgets_team() {
     assert!(!dir.join("cache-T1.sqlite").exists(), "cache file deleted");
     assert_eq!(calls.load(Ordering::SeqCst), 1, "no second Keychain read");
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Recent searches live in the team's cache file: signing out deletes them with it.
 #[test]
 fn launch_sign_out_removes_recent_searches() {
-    let dir = temp_dir("sign-out-searches");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "T1", "C1", "general");
     let path = dir.join("cache-T1.sqlite");
     Store::open(&path)
@@ -258,7 +251,6 @@ fn launch_sign_out_removes_recent_searches() {
     });
     assert!(!path.exists(), "the cache file, searches included, is gone");
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
@@ -283,7 +275,7 @@ fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
 /// before B syncs, and a channel of A opened during the preview never reaches B's Core.
 #[test]
 fn launch_switches_to_the_team_whose_session_loads() {
-    let dir = temp_dir("launch-switch");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "TA", "CA1", "alpha-room");
     cache_with(&dir, "TB", "CB1", "beta-room");
     let session_b = slack_auth::StoredSession {
@@ -336,7 +328,6 @@ fn launch_switches_to_the_team_whose_session_loads() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(core.view().selected, None, "A's channel never opened in B");
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A session store whose clones share state. `secrets` holds the teams with a saved session.
@@ -410,13 +401,26 @@ fn launch_all(dir: &std::path::Path, sessions: FakeSessions) -> (Vec<Core>, Rece
     (cores, rx)
 }
 
+/// Drops the cores and waits until their threads let go of the change callback: one still
+/// opening its cache would make the data folder again after the test removed it.
+fn stop(cores: Vec<Core>, rx: Receiver<()>) {
+    drop(cores);
+    loop {
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(()) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => panic!("a core never stopped"),
+        }
+    }
+}
+
 fn team_ids(cores: &[Core]) -> Vec<String> {
     cores.iter().map(|c| c.view().team_id.clone()).collect()
 }
 
 #[test]
 fn launch_all_one_core_per_session_in_order() {
-    let dir = temp_dir("launch-all");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "TA", "CA1", "alpha-room");
     cache_with(&dir, "TB", "CB1", "beta-room");
     let sessions = FakeSessions::new(&["TA", "TB"], &["TA", "TB"]);
@@ -436,12 +440,11 @@ fn launch_all_one_core_per_session_in_order() {
     let teams: Vec<_> = loads.iter().map(|l| l.0.as_str()).collect();
     assert_eq!(teams, ["TA", "TB"], "each core read its own team once");
     drop(cores);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn launch_all_team_without_secret_is_no_session() {
-    let dir = temp_dir("launch-all-nosecret");
+    let (_tmp, dir) = scratch();
     let sessions = FakeSessions::new(&["TA", "TB"], &["TB"]);
     let (cores, rx) = launch_all(&dir, sessions.clone());
     let v = wait_for(&cores[0], &rx, |v| v.status != Status::Loading);
@@ -462,12 +465,11 @@ fn launch_all_team_without_secret_is_no_session() {
     });
     assert_eq!(*sessions.deleted.lock().unwrap(), ["TA"]);
     drop(cores);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn sign_out_deletes_session_and_cache_file() {
-    let dir = temp_dir("sign-out");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "TA", "CA1", "alpha-room");
     let cache = dir.join("cache-TA.sqlite");
     let sidecars = [
@@ -501,12 +503,11 @@ fn sign_out_deletes_session_and_cache_file() {
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(cores[0].view().status, Status::SignedOut { by_user: true });
     drop(cores);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn sign_out_deletes_team_media_only() {
-    let dir = temp_dir("sign-out-media");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "TA", "CA1", "alpha-room");
     cache_with(&dir, "TB", "CB1", "beta-room");
     let (media_a, media_b) = (dir.join("media").join("TA"), dir.join("media").join("TB"));
@@ -527,7 +528,6 @@ fn sign_out_deletes_team_media_only() {
         "other workspace's media kept"
     );
     drop(cores);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A local server: `/done.mp4` answers in full, `/slow.mp4` sends half, reports on the returned
@@ -571,7 +571,7 @@ fn clip_server() -> (url::Url, Receiver<()>, std::sync::mpsc::Sender<()>) {
 
 #[test]
 fn sign_out_removes_clips_and_writes_none_after() {
-    let dir = temp_dir("sign-out-clips");
+    let (_tmp, dir) = scratch();
     cache_with(&dir, "TA", "CA1", "alpha-room");
     let (base, halfway, finish) = clip_server();
     let mut m = cached_msg("CA1", "1.000100", "clips");
@@ -625,42 +625,39 @@ fn sign_out_removes_clips_and_writes_none_after() {
     drop(core);
     while rx.recv().is_ok() {}
     assert_eq!(left(), 0, "and stays gone");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// What a crash left of a signed-out team's folder goes at the next launch.
 #[test]
 fn half_deleted_media_removed_at_launch() {
-    let dir = temp_dir("gone-media");
+    let (_tmp, dir) = scratch();
     let media = dir.join("media");
     for team in ["TA", "TB.gone"] {
         std::fs::create_dir_all(media.join(team)).unwrap();
         std::fs::write(media.join(team).join("0a1b"), b"x").unwrap();
     }
-    let (cores, _rx) = launch_all(&dir, FakeSessions::new(&["TA"], &[]));
+    let (cores, rx) = launch_all(&dir, FakeSessions::new(&["TA"], &[]));
     assert!(!media.join("TB.gone").exists());
     assert!(media.join("TA").join("0a1b").exists());
-    drop(cores);
-    let _ = std::fs::remove_dir_all(&dir);
+    stop(cores, rx);
 }
 
 /// Earlier builds kept every team's media flat in `<data dir>/media/`: those files go once at
 /// launch, the team folders stay.
 #[test]
 fn legacy_flat_media_removed_at_launch() {
-    let dir = temp_dir("legacy-media");
+    let (_tmp, dir) = scratch();
     let media = dir.join("media");
     std::fs::create_dir_all(media.join("TA")).unwrap();
     std::fs::write(media.join("0a1b"), b"old").unwrap();
     std::fs::write(media.join("0a1c.part"), b"old").unwrap();
     std::fs::write(media.join("TA").join("0a1d"), b"new").unwrap();
     let sessions = FakeSessions::new(&["TA"], &[]);
-    let (cores, _rx) = launch_all(&dir, sessions);
+    let (cores, rx) = launch_all(&dir, sessions);
     assert!(!media.join("0a1b").exists(), "flat file deleted");
     assert!(!media.join("0a1c.part").exists(), "flat part file deleted");
     assert!(media.join("TA").join("0a1d").exists(), "team folder kept");
-    drop(cores);
-    let _ = std::fs::remove_dir_all(&dir);
+    stop(cores, rx);
 }
 
 /// A sync still in flight at sign-out finishes later: its publish keeps the signed-out status.
@@ -701,7 +698,7 @@ async fn late_task_after_sign_out_does_not_republish() {
 
 #[test]
 fn sign_out_in_demo_touches_nothing_on_disk() {
-    let dir = temp_dir("demo-sign-out");
+    let (_tmp, dir) = scratch();
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let core = Core::start(
@@ -725,14 +722,13 @@ fn sign_out_in_demo_touches_nothing_on_disk() {
     let files: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
     assert!(files.is_empty(), "{files:?}");
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// After a restart only the people the sidebar needs are loaded. A full name of anyone else in
 /// the cache must still search on Enter, not complete to a longer name that starts with it.
 #[test]
 fn a_name_only_the_cache_holds_searches_on_enter() {
-    let dir = temp_dir("cached-name");
+    let (_tmp, dir) = scratch();
     let cache = Store::open(&dir.join("cache-T1.sqlite")).unwrap();
     let user = |id: &str, name: &str| slack_store::UserRecord {
         id: id.into(),
@@ -774,5 +770,4 @@ fn a_name_only_the_cache_holds_searches_on_enter() {
     let selected = menu.rows().nth(menu.selected).expect("a row");
     assert_eq!(selected.action, MenuAction::Search(text.into()));
     drop(core);
-    let _ = std::fs::remove_dir_all(&dir);
 }

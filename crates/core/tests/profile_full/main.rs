@@ -502,8 +502,8 @@ async fn opening_closes_the_card_and_the_details() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_private_is_stored_or_printed() {
-    let dir = std::env::temp_dir().join(format!("people-t2-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let path = dir.join("cache.sqlite");
     let r = start_with(Shared::default(), Store::open(&path).unwrap()).await;
     r.loaded("U1").await;

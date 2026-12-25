@@ -24,7 +24,7 @@ fn detail(file: &Path, key: &str) -> String {
 
 #[test]
 fn only_a_hardened_binary_without_entitlements_passes() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     std::fs::create_dir_all(&dir).unwrap();
     let built = Path::new(env!("CARGO_BIN_EXE_slack-live"));
     let tool = dir.join("slack-live.new.1");
@@ -73,13 +73,11 @@ fn only_a_hardened_binary_without_entitlements_passes() {
         .unwrap();
     assert!(weak.success());
     refused("entitlements");
-
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn an_unsigned_binary_is_refused_with_a_message() {
-    let dir = pace_dir();
+    let (_tmp, dir) = pace_dir();
     std::fs::create_dir_all(&dir).unwrap();
     let tool = dir.join("slack-live.new.1");
     std::fs::copy(env!("CARGO_BIN_EXE_slack-live"), &tool).unwrap();
@@ -102,6 +100,4 @@ fn an_unsigned_binary_is_refused_with_a_message() {
             "{args:?}: {err}"
         );
     }
-
-    std::fs::remove_dir_all(&dir).unwrap();
 }

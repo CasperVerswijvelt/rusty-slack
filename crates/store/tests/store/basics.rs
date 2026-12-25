@@ -4,8 +4,8 @@ use crate::support::*;
 
 #[test]
 fn schema_version_mismatch_resets_cache() {
-    let path = std::env::temp_dir().join(format!("slack-store-test-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let s = Store::open(&path).unwrap();
         s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
@@ -24,7 +24,6 @@ fn schema_version_mismatch_resets_cache() {
     s.put_messages("C1", &[msg("2.000001", "again")]).unwrap();
     assert_eq!(s.latest_messages("C1", 10).unwrap().len(), 1);
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -241,8 +240,8 @@ fn replace_conversations_drops_ids_not_given() {
 
 #[test]
 fn old_schema_cache_resets() {
-    let path = std::env::temp_dir().join(format!("slack-store-v2-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     {
         let c = rusqlite::Connection::open(&path).unwrap();
         c.execute_batch(
@@ -263,14 +262,13 @@ fn old_schema_cache_resets() {
         .unwrap();
     assert_eq!(v, 22);
     drop(c);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Version 19 kept controls in another shape: its rows are dropped, never read.
 #[test]
 fn a_version_19_cache_is_dropped() {
-    let path = std::env::temp_dir().join(format!("slack-store-v19-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     drop(Store::open(&path).unwrap());
     let c = rusqlite::Connection::open(&path).unwrap();
     c.execute(
@@ -288,5 +286,4 @@ fn a_version_19_cache_is_dropped() {
     let s = Store::open(&path).unwrap();
     assert!(s.latest_messages("C1", 10).unwrap().is_empty());
     drop(s);
-    let _ = std::fs::remove_file(&path);
 }

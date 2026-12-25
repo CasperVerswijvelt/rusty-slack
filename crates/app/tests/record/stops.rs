@@ -15,10 +15,10 @@ const CMD_SHIFT: Mods = Mods {
 };
 
 /// The fake microphone, recording in the channel for a second.
-fn recording() -> (Runtime<State>, PathBuf) {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+fn recording() -> (tempfile::TempDir, Runtime<State>, PathBuf) {
+    let (tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt, MIC);
-    (rt, dir)
+    (tmp, rt, dir)
 }
 
 fn record(rt: &mut Runtime<State>, mic: &str) {
@@ -61,7 +61,7 @@ fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
 
 #[test]
 fn channel_switch_stops_and_keeps() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     let first = support::channel(&rt);
     open_channel(&mut rt, "CDEMOGEN");
     kept(&rt, &dir, "another channel");
@@ -75,7 +75,7 @@ fn channel_switch_stops_and_keeps() {
 
 #[test]
 fn workspace_switch_stops_and_keeps() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     let mut rt = rig_on(state, Box::new(FakeDevices::default()), &dir);
     record(&mut rt, MIC);
@@ -89,7 +89,7 @@ fn workspace_switch_stops_and_keeps() {
 
 #[test]
 fn closing_the_thread_stops_and_keeps() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     record(&mut rt, "thread-composer-mic");
     // A view beside the thread leaves its message box.
@@ -106,7 +106,7 @@ fn closing_the_thread_stops_and_keeps() {
 /// recording.
 #[test]
 fn suggestions_of_a_closed_thread_do_not_take_esc() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     settle(&mut rt);
     rt.click("thread-composer-input");
@@ -127,14 +127,14 @@ fn suggestions_of_a_closed_thread_do_not_take_esc() {
 
 #[test]
 fn a_thread_that_covers_the_channel_stops_the_channels_only() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     record(&mut rt, MIC);
     rt.set_viewport((1000.0, 800.0), 1.0);
     settle(&mut rt);
     kept(&rt, &dir, "the covered channel");
     // The thread's card is drawn anew where it covers: its recording goes on.
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     record(&mut rt, "thread-composer-mic");
     for width in [1000.0, 1200.0] {
@@ -155,12 +155,12 @@ fn a_thread_that_covers_the_channel_stops_the_channels_only() {
 
 #[test]
 fn a_view_or_search_stops_and_keeps() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     cmd(&mut rt, 'a', CMD_SHIFT);
     wait(&mut rt, "unreads", |s| s.view_state().view.is_some());
     kept(&rt, &dir, "a view");
 
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     cmd(&mut rt, 'g', Mods::CMD);
     type_text(&mut rt, "engine");
     settle(&mut rt);
@@ -172,7 +172,7 @@ fn a_view_or_search_stops_and_keeps() {
 
 #[test]
 fn the_new_message_pane_stops_and_keeps() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     cmd(&mut rt, 'n', Mods::CMD);
     assert!(has_key(&rt, "new-message-to"));
     kept(&rt, &dir, "New message");
@@ -181,7 +181,7 @@ fn the_new_message_pane_stops_and_keeps() {
 #[test]
 fn the_sign_in_screen_stops_and_keeps() {
     for status in [Status::NoSession, Status::SignedOut { by_user: false }] {
-        let (mut rt, dir) = recording();
+        let (_tmp, mut rt, dir) = recording();
         rt.state.edit_view(|v| v.status = status.clone());
         rt.state.edit_view_in("TDEMO", |v| v.status = status);
         rt.invalidate();
@@ -192,8 +192,11 @@ fn the_sign_in_screen_stops_and_keeps() {
 }
 
 /// Runs `hook` on a recording: it is kept before the next frame.
-fn at_once(what: &str, hook: impl FnOnce(&mut State, &mut rune::Tx)) -> Runtime<State> {
-    let (mut rt, dir) = recording();
+fn at_once(
+    what: &str,
+    hook: impl FnOnce(&mut State, &mut rune::Tx),
+) -> (tempfile::TempDir, Runtime<State>) {
+    let (tmp, mut rt, dir) = recording();
     // Without the poll the hook alone must do it.
     rt.poll = None;
     rt.update(hook);
@@ -201,12 +204,12 @@ fn at_once(what: &str, hook: impl FnOnce(&mut State, &mut rune::Tx)) -> Runtime<
     settle(&mut rt);
     kept(&rt, &dir, what);
     rt.poll = Some(ui::poll);
-    rt
+    (tmp, rt)
 }
 
 #[test]
 fn closing_the_window_stops_and_keeps() {
-    let mut rt = at_once("closed", ui::on_close);
+    let (_tmp, mut rt) = at_once("closed", ui::on_close);
     // The app stays: the preview is there when the window is back.
     rt.update(|s, tx| ui::on_visibility(s, true, tx));
     settle(&mut rt);
@@ -215,9 +218,9 @@ fn closing_the_window_stops_and_keeps() {
 
 #[test]
 fn a_hidden_window_stops_and_keeps() {
-    at_once("hidden", |s, tx| ui::on_visibility(s, false, tx));
+    let (_tmp, _rt) = at_once("hidden", |s, tx| ui::on_visibility(s, false, tx));
     // As the system reports it, with the poll alone.
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     rt.set_live_visible(false);
     settle(&mut rt);
     kept(&rt, &dir, "hidden, by the poll");
@@ -230,7 +233,7 @@ fn sleep_lock_and_user_switch_stop_and_keep() {
         PowerEvent::ScreenLocked,
         PowerEvent::SessionInactive,
     ] {
-        let mut rt = at_once(&format!("{event:?}"), |s, tx| ui::on_power(s, event, tx));
+        let (_tmp, mut rt) = at_once(&format!("{event:?}"), |s, tx| ui::on_power(s, event, tx));
         // Whatever comes back, or nothing: the next recording works.
         click(&mut rt, BIN);
         click(&mut rt, MIC);
@@ -244,7 +247,7 @@ fn sleep_lock_and_user_switch_stop_and_keep() {
 
 #[test]
 fn a_dialog_on_top_keeps_recording() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     // The status dialog leaves the card in sight in a large window, not in this one.
     rt.set_viewport((1600.0, 1100.0), 1.0);
     cmd(&mut rt, 'y', CMD_SHIFT);
@@ -266,12 +269,12 @@ fn a_dialog_on_top_keeps_recording() {
 
 #[test]
 fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     cmd(&mut rt, 'l', CMD_SHIFT);
     assert!(has_key(&rt, "channel-browser"));
     kept(&rt, &dir, "the channel browser");
 
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     click(&mut rt, "sidebar-manage");
     click(&mut rt, "manage-bulk");
     assert!(has_key(&rt, "bulk-manage"));
@@ -279,7 +282,7 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     kept(&rt, &dir, "bulk manage");
 
     // Preferences leave the card in sight in a large window, not in the smallest.
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     rt.set_viewport((1600.0, 1100.0), 1.0);
     cmd(&mut rt, ',', Mods::CMD);
     run(&mut rt, 2.0, 0.05);
@@ -289,7 +292,7 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
     kept(&rt, &dir, "preferences in a small window");
 
     // At the usual size the status dialog covers the recorder.
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     rt.set_viewport((1200.0, 800.0), 1.0);
     cmd(&mut rt, 'y', CMD_SHIFT);
     assert!(rt.state.status_modal_fields().is_some());
@@ -299,7 +302,7 @@ fn a_dialog_that_hides_the_whole_card_stops_and_keeps() {
 
 #[test]
 fn a_zoomed_card_is_in_sight() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     for _ in 0..3 {
         cmd(&mut rt, '=', Mods::CMD);
     }
@@ -309,7 +312,7 @@ fn a_zoomed_card_is_in_sight() {
 
 #[test]
 fn the_image_viewer_stops_and_keeps() {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_channel(&mut rt, "CDEMODSN");
     let (ts, id) = {
         let messages = &rt.state.view_state().messages;
@@ -329,8 +332,8 @@ fn the_image_viewer_stops_and_keeps() {
 
 #[test]
 fn the_large_clip_view_stops_and_keeps() {
+    let (_tmp, dir) = scratch();
     let (mut rt, _players) = clip_rig::tall();
-    let dir = temp_dir();
     set_recording(&mut rt.state, Box::new(FakeDevices::default()), &dir);
     rt.poll = Some(ui::poll);
     ready(&mut rt);
@@ -345,14 +348,14 @@ fn the_large_clip_view_stops_and_keeps() {
 
 #[test]
 fn the_composers_picker_stops_and_keeps() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     click(&mut rt, "composer-emoji");
     assert!(has_key(&rt, "emoji-search"));
     kept(&rt, &dir, "the emoji picker");
     esc(&mut rt);
     assert!(has_key(&rt, PLAY));
 
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
     record(&mut rt, MIC);
     click(&mut rt, "composer-plus");
@@ -360,7 +363,7 @@ fn the_composers_picker_stops_and_keeps() {
     kept(&rt, &dir, "the GIF picker");
 
     // The answer to `/gif` opens it as a click does.
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     let mut view = rt.state.view_state().clone();
     view.gif_open = Some(GifOpen {
         seq: 1,
@@ -373,7 +376,7 @@ fn the_composers_picker_stops_and_keeps() {
     kept(&rt, &dir, "/gif");
 
     // The other message box's picker leaves the card in sight.
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open_thread(&mut rt);
     record(&mut rt, "thread-composer-mic");
     click(&mut rt, "composer-emoji");
@@ -385,7 +388,7 @@ fn the_composers_picker_stops_and_keeps() {
 /// No flag says so: the card is just not drawn, as under a surface nobody thought of.
 #[test]
 fn a_card_that_is_not_drawn_stops_and_keeps() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     rt.set_viewport((1200.0, 60.0), 1.0);
     settle(&mut rt);
     kept(&rt, &dir, "no room for the card");
@@ -396,7 +399,7 @@ fn a_card_that_is_not_drawn_stops_and_keeps() {
 
 #[test]
 fn a_recording_right_after_the_bin_goes_on() {
-    let (mut rt, dir) = recording();
+    let (_tmp, mut rt, dir) = recording();
     rt.click(BIN);
     step(&mut rt, 1.0 / 60.0);
     rt.click(MIC);
@@ -416,7 +419,7 @@ fn a_hidden_prompt_is_dropped_and_its_late_yes_starts_nothing() {
     for (what, hide) in ways {
         let answer = Rc::new(RefCell::new(None::<Answer>));
         let mics = Rc::new(RefCell::new(0));
-        let (mut rt, dir) = rig(Box::new(Prompt {
+        let (_tmp, mut rt, dir) = rig(Box::new(Prompt {
             answer: answer.clone(),
             mics: mics.clone(),
         }));
@@ -435,7 +438,7 @@ fn a_hidden_prompt_is_dropped_and_its_late_yes_starts_nothing() {
 #[test]
 fn a_start_that_is_hidden_is_cancelled() {
     let mic = ByHand::new();
-    let (mut rt, dir) = rig(Box::new(mic.clone()));
+    let (_tmp, mut rt, dir) = rig(Box::new(mic.clone()));
     click(&mut rt, MIC);
     assert_eq!(files(&dir, "json").len(), 1);
     rt.update(|s, tx| ui::on_visibility(s, false, tx));
@@ -457,7 +460,7 @@ fn a_stop_that_fails_keeps_the_recording_and_its_length() {
     ];
     for (file, note) in files_and_notes {
         let mic = ByHand::new();
-        let (mut rt, dir) = rig(Box::new(mic.clone()));
+        let (_tmp, mut rt, dir) = rig(Box::new(mic.clone()));
         click(&mut rt, MIC);
         mic.becomes(RecorderState::Recording);
         settle(&mut rt);
@@ -524,10 +527,10 @@ impl Devices for WatchedDevices {
 
 #[test]
 fn quit_finalizes_the_file_before_demo_media_goes() {
-    let media = temp_dir();
+    let (_tmp, media) = scratch();
     fs::create_dir_all(&media).unwrap();
     let seen = Rc::new(RefCell::new(Vec::new()));
-    let (mut rt, dir) = rig(Box::new(WatchedDevices(seen.clone(), media.clone())));
+    let (_tmp, mut rt, dir) = rig(Box::new(WatchedDevices(seen.clone(), media.clone())));
     rt.state.demo_media = Some(media.clone());
     record(&mut rt, MIC);
     rt.poll = None;

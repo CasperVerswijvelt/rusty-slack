@@ -489,8 +489,8 @@ fn a_session_that_expires_under_the_menu_and_recovers_gives_the_composer_the_foc
 
 #[test]
 fn cmd_k_scrolls_a_start_selection_below_the_fold_into_view() {
-    let dir = std::env::temp_dir().join(format!("rs-menu-zoom-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut state = demo_state();
     state.set_settings_dir(dir);
     let mut rt = Runtime::new(state, ui::view, MIN_WINDOW, Env::new(true, 1.0));

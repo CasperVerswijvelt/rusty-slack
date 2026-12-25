@@ -29,6 +29,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 objc2-local-authentication = { version = "=0.3.2", default-features = false, features = ["std", "LAContext", "block2"] }
 
 [dev-dependencies]
+tempfile.workspace = true
 reqwest.workspace = true
 slack-api = { workspace = true, features = ["test-support"] }
 wiremock.workspace = true

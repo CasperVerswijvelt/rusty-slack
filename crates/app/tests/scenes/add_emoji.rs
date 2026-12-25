@@ -74,7 +74,8 @@ pub fn filled(rt: &mut Runtime<State>) {
 
 pub fn error(rt: &mut Runtime<State>) {
     empty(rt);
-    let large = std::env::temp_dir().join(format!("emoji-scene-{}.png", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let large = tmp.path().join("large.png");
     std::fs::write(&large, vec![0; 129 * 1024]).unwrap();
     choose(rt, large);
     type_text(rt, "demo-dance");

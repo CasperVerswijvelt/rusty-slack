@@ -2,7 +2,7 @@
 //! platform's.
 #![allow(dead_code)]
 
-use crate::support::{count, info, settle, step, wait};
+use crate::support::{clean_demo_media, count, info, settle, step, wait};
 use rune::{Env, PlayerState, Runtime};
 use rusty_slack::ui::{self, ClipPhase, ClipPlayer, ClipView, Pane, State};
 use slack_core::{ClipKey, ClipKind, ClipLoad, ClipLoadState, Command, MessageRow, ViewState};
@@ -102,7 +102,7 @@ pub fn rig() -> (Runtime<State>, Players) {
 
 pub fn rig_sized(size: (f32, f32)) -> (Runtime<State>, Players) {
     // Download is disabled without a downloads folder; nothing is saved there.
-    let downloads = std::env::temp_dir().join("rusty-slack-clips-test");
+    let downloads = std::path::PathBuf::from("/nonexistent/clips-downloads");
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, Some(downloads));
     let players = fake_players(&mut state);
     (start(state, size), players)
@@ -134,6 +134,7 @@ pub fn fake_players(state: &mut State) -> Players {
 
 /// The rig with `state`'s own players.
 pub fn start(mut state: State, size: (f32, f32)) -> Runtime<State> {
+    clean_demo_media();
     state.record_commands();
     let mut rt = Runtime::new(state, ui::view, size, Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);

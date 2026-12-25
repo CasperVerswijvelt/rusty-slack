@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 const TZ: chrono_tz::Tz = chrono_tz::UTC;
 
-fn later_model(texts: &[&str]) -> Model {
+pub(super) fn later_model(texts: &[&str]) -> Model {
     let mut m = Model {
         self_id: Some(ME.into()),
         convs: vec![conv(CH, "general")],
@@ -65,7 +65,7 @@ fn feed_entry(key: &str, msg: Option<MessageRecord>) -> FeedEntry {
     }
 }
 
-fn activity_model(texts: &[&str]) -> Model {
+pub(super) fn activity_model(texts: &[&str]) -> Model {
     let mut m = later_model(&[]);
     let entries = texts
         .iter()

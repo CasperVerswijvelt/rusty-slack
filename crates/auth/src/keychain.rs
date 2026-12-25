@@ -199,11 +199,11 @@ fn file_error(path: &Path, err: impl std::fmt::Display) -> Error {
 mod tests {
     use super::*;
 
-    fn temp_store(name: &str) -> KeychainStore {
-        let dir =
-            std::env::temp_dir().join(format!("slack-auth-test-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        KeychainStore::with_data_dir(dir)
+    /// The guard removes the store's folder when it drops: keep it bound.
+    fn temp_store() -> (tempfile::TempDir, KeychainStore) {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = KeychainStore::with_data_dir(tmp.path().join("data"));
+        (tmp, store)
     }
 
     fn index_entry(id: &str, name: &str) -> IndexEntry {
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn sessions_index_upserts_in_place_and_keeps_order() {
-        let store = temp_store("index");
+        let (_tmp, store) = temp_store();
         assert!(store.read_index().unwrap().is_empty());
 
         store.upsert_index(index_entry("T1", "One")).unwrap();
@@ -235,13 +235,12 @@ mod tests {
 
         let raw = fs::read_to_string(store.index_path()).unwrap();
         assert!(!raw.contains("token") && !raw.contains("cookie"), "{raw}");
-        fs::remove_dir_all(store.data_dir()).unwrap();
     }
 
     /// Two workspaces signed out at once: both removals land and no temp file is left.
     #[test]
     fn concurrent_index_updates_keep_both() {
-        let store = temp_store("concurrent");
+        let (_tmp, store) = temp_store();
         let ids: Vec<String> = (0..40).map(|i| format!("T{i}")).collect();
         for id in &ids {
             store.upsert_index(index_entry(id, "Team")).unwrap();
@@ -268,6 +267,5 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(files, [SESSIONS_FILE]);
-        fs::remove_dir_all(store.data_dir()).unwrap();
     }
 }

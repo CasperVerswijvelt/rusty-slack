@@ -27,10 +27,8 @@ async fn files_view_rows() {
 
 #[tokio::test(start_paused = true)]
 async fn download_view_file_uses_view_record() {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("slack-core-later-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let r = start_with(
         Shared::default(),
         MediaOptions {
@@ -54,5 +52,4 @@ async fn download_view_file_uses_view_record() {
         .await;
     assert_eq!(*r.s.downloads.lock().unwrap(), [URL]);
     assert_eq!(std::fs::read(dir.join("report.pdf")).unwrap(), b"%PDF");
-    let _ = std::fs::remove_dir_all(&dir);
 }

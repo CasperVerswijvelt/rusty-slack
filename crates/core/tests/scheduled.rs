@@ -551,8 +551,8 @@ async fn scheduled_list_pages_and_counts_per_channel() {
 #[tokio::test(start_paused = true)]
 #[ignore = "scheduling is off (#70)"]
 async fn scheduled_reply_keeps_thread_after_reload() {
-    let path = std::env::temp_dir().join(format!("slack-core-sched-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let thread = "1700000000.000100";
     let listed = {
         let r = start_with(Shared::plain(), slack_store::Store::open(&path).unwrap()).await;
@@ -583,7 +583,6 @@ async fn scheduled_reply_keeps_thread_after_reload() {
         *r.s.sched_threads.lock().unwrap(),
         [Some(thread.to_string())]
     );
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Schedules a reply in `thread`, then a load answers with a list that lacks it (Slack's list

@@ -453,3 +453,30 @@ fn a_cached_name_its_person_lost_means_them_no_more() {
     messages.status = SearchStatus::Error("no".into());
     assert_eq!(sent(press(&mut m, SearchTab::Messages)), "from:@Sam x");
 }
+
+/// Names given, taken over and dropped one user at a time are found as if all users were new.
+#[test]
+fn a_changed_name_is_found_as_from_scratch() {
+    let names = ["sam", "Sam", "kim", ""];
+    let mut m = model(&[], &[], &[]);
+    let form = m.display.names;
+    // Each step gives one of three users another mix of the names, over all the mixes.
+    for step in 0..200usize {
+        let name = |i: usize| names[(step * 7 / i + step) % 4];
+        let id = format!("U{}", step % 3);
+        m.users
+            .insert(id.clone(), person(&id, name(1), name(3), name(5)));
+        let mut fresh = Model::default();
+        for u in m.users.values() {
+            fresh.users.insert(u.id.clone(), u.clone());
+        }
+        for n in ["sam", "SAM", "kim", ""] {
+            let found = |m: &Model| m.users.find_by_name(n);
+            assert_eq!(found(&m), found(&fresh), "step {step}, {n:?}");
+        }
+        for id in ["U0", "U1", "U2"] {
+            let write = |m: &Model| m.users.search_name(id, form);
+            assert_eq!(write(&m), write(&fresh), "step {step}, {id}");
+        }
+    }
+}

@@ -510,20 +510,17 @@ fn mention(ts: &str) -> Message {
 
 /// A cache file whose conversation writes fail while `fail` is set, through a trigger
 /// added by a second connection. Its folder goes on drop.
-struct FailingStore(std::path::PathBuf);
+struct FailingStore(tempfile::TempDir);
 
 impl FailingStore {
-    fn new(name: &str) -> (FailingStore, Store) {
-        let dir =
-            std::env::temp_dir().join(format!("rusty-slack-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = with_workspace(Store::open(&dir.join("cache.sqlite")).unwrap());
-        (FailingStore(dir), store)
+    fn new() -> (FailingStore, Store) {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = with_workspace(Store::open(&tmp.path().join("cache.sqlite")).unwrap());
+        (FailingStore(tmp), store)
     }
 
     fn fail(&self, on: bool) {
-        let conn = rusqlite::Connection::open(self.0.join("cache.sqlite")).unwrap();
+        let conn = rusqlite::Connection::open(self.0.path().join("cache.sqlite")).unwrap();
         let sql = if on {
             "CREATE TRIGGER fail_convs BEFORE INSERT ON conversations \
              BEGIN SELECT RAISE(ABORT, 'test'); END"
@@ -534,16 +531,10 @@ impl FailingStore {
     }
 }
 
-impl Drop for FailingStore {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// Mark all read, then a full sync in which another device read C40 to `t4` fails on its
 /// store write.
-async fn mark_all_then_failed_sync(name: &str, t4: &str) -> (Run, FailingStore) {
-    let (fs, store) = FailingStore::new(name);
+async fn mark_all_then_failed_sync(t4: &str) -> (FailingStore, Run) {
+    let (fs, store) = FailingStore::new();
     let r = start_on(store, 80).await;
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
@@ -557,7 +548,7 @@ async fn mark_all_then_failed_sync(name: &str, t4: &str) -> (Run, FailingStore) 
     r.send(Command::Refresh);
     r.until(|v| matches!(v.status, Status::Error(_))).await;
     assert_eq!(r.s.boots.load(Ordering::SeqCst), boots + 1);
-    (r, fs)
+    (fs, r)
 }
 
 /// Opens C1 and holds `counts` from now on; each call takes its answer when it starts.

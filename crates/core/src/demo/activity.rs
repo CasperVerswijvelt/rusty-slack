@@ -118,7 +118,7 @@ fn all(store: &Store, people: &People) -> slack_store::Result<Vec<ActivityItem>>
     let mut top: Vec<MessageRecord> = Vec::new();
     for c in store.conversations()? {
         if c.kind == ConversationKind::Channel {
-            top.extend(store.latest_messages(&c.id, usize::MAX)?);
+            top.extend(store.latest_messages(&c.id, super::FEED_SCAN)?);
         }
     }
     top.sort_by_key(|m| std::cmp::Reverse(ts_num(&m.ts)));

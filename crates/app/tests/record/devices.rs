@@ -44,7 +44,7 @@ impl Devices for Prompt {
 fn asking_shows_only_the_bin() {
     let answer = Rc::new(RefCell::new(None::<Answer>));
     let mics = Rc::new(RefCell::new(0));
-    let (mut rt, dir) = rig(Box::new(Prompt {
+    let (_tmp, mut rt, dir) = rig(Box::new(Prompt {
         answer: answer.clone(),
         mics: mics.clone(),
     }));
@@ -75,7 +75,7 @@ fn asking_shows_only_the_bin() {
 fn a_late_yes_after_the_bin_never_starts_capture() {
     let answer = Rc::new(RefCell::new(None::<Answer>));
     let mics = Rc::new(RefCell::new(0));
-    let (mut rt, dir) = rig(Box::new(Prompt {
+    let (_tmp, mut rt, dir) = rig(Box::new(Prompt {
         answer: answer.clone(),
         mics: mics.clone(),
     }));
@@ -116,7 +116,7 @@ impl Devices for Broken {
 
 #[test]
 fn a_start_that_fails_says_couldnt_start_and_leaves_no_files() {
-    let (mut rt, dir) = rig(Box::new(Broken));
+    let (_tmp, mut rt, dir) = rig(Box::new(Broken));
     click(&mut rt, MIC);
     assert!(has_text(&rt, "Couldn't start the microphone"));
     assert!(has_key(&rt, RETRY) && !has_key(&rt, STOP) && !has_key(&rt, PLAY));
@@ -200,6 +200,7 @@ impl Devices for ByHand {
 
 #[test]
 fn an_interruption_is_heard_without_a_poll() {
+    let (_tmp, at) = scratch();
     let mic = ByHand::new();
     let app = App::new(AppSpec::without_init("record", (1200.0, 800.0), ui::view));
     let (handle, devices) = (app.handle(), mic.clone());
@@ -207,7 +208,7 @@ fn an_interruption_is_heard_without_a_poll() {
     let mut rt = app
         .init(move || {
             let mut state = State::demo(Some(handle), false, chrono_tz::Tz::UTC, None);
-            set_recording(&mut state, Box::new(devices), &temp_dir());
+            set_recording(&mut state, Box::new(devices), &at);
             state
         })
         .headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
@@ -224,7 +225,7 @@ fn an_interruption_is_heard_without_a_poll() {
 #[test]
 fn a_dropped_capture_stops_the_device() {
     let mic = ByHand::new();
-    let (mut rt, _) = rig(Box::new(mic.clone()));
+    let (_tmp, mut rt, _) = rig(Box::new(mic.clone()));
     click(&mut rt, MIC);
     assert!(has_text(&rt, "Starting"), "no permission is waited for");
     mic.becomes(RecorderState::Recording);
@@ -255,7 +256,7 @@ impl Devices for Denied {
 #[test]
 fn a_denied_microphone_shows_the_card_and_opens_settings() {
     let opened = Rc::new(RefCell::new(0));
-    let (mut rt, dir) = rig(Box::new(Denied(opened.clone())));
+    let (_tmp, mut rt, dir) = rig(Box::new(Denied(opened.clone())));
     click(&mut rt, MIC);
     assert!(has_text(&rt, DENIED));
     assert!(has_text(
@@ -292,7 +293,7 @@ impl Devices for Allowed {
 
 #[test]
 fn a_microphone_allowed_in_settings_records_at_the_next_press() {
-    let (mut rt, dir) = rig(Box::new(Allowed(Rc::new(Cell::new(MicPermission::Denied)))));
+    let (_tmp, mut rt, dir) = rig(Box::new(Allowed(Rc::new(Cell::new(MicPermission::Denied)))));
     click(&mut rt, MIC);
     click(&mut rt, SETTINGS);
     assert!(has_text(&rt, DENIED) && files(&dir, "json").is_empty());
@@ -303,7 +304,7 @@ fn a_microphone_allowed_in_settings_records_at_the_next_press() {
 #[test]
 fn esc_leaves_a_prompt_waiting() {
     let answer = Rc::new(RefCell::new(None::<Answer>));
-    let (mut rt, dir) = rig(Box::new(Prompt {
+    let (_tmp, mut rt, dir) = rig(Box::new(Prompt {
         answer,
         mics: Rc::default(),
     }));

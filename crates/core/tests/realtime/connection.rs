@@ -158,8 +158,8 @@ async fn auth_failure_signs_out() {
 
 #[tokio::test(start_paused = true)]
 async fn events_are_written_to_store() {
-    let path = std::env::temp_dir().join(format!("rusty-slack-rt-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = Store::open(&path).unwrap();
     store
         .put_workspace(&WorkspaceRecord {
@@ -222,13 +222,12 @@ async fn events_are_written_to_store() {
     assert_eq!(conv("C3").name, "design");
     assert_eq!(conv("D1").last_read.as_deref(), Some(C));
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test(start_paused = true)]
 async fn user_change_updates_name() {
-    let path = std::env::temp_dir().join(format!("rusty-slack-uc-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = Store::open(&path).unwrap();
     store
         .put_workspace(&WorkspaceRecord {
@@ -260,14 +259,12 @@ async fn user_change_updates_name() {
         Some("https://avatars.example/U1.png")
     );
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
-/// A store file holding the workspace, under a name unique to `tag` and this process.
-fn file_store(tag: &str) -> (std::path::PathBuf, Store) {
-    let path =
-        std::env::temp_dir().join(format!("rusty-slack-{tag}-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+/// A store file holding the workspace, in a temp folder of its own.
+fn file_store() -> (tempfile::TempDir, std::path::PathBuf, Store) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let store = Store::open(&path).unwrap();
     store
         .put_workspace(&WorkspaceRecord {
@@ -278,7 +275,7 @@ fn file_store(tag: &str) -> (std::path::PathBuf, Store) {
             icon_url: None,
         })
         .unwrap();
-    (path, store)
+    (tmp, path, store)
 }
 
 /// Sends a known user's change and waits for it to show: every event sent before is handled.
@@ -290,7 +287,7 @@ async fn barrier(r: &Run) {
 
 #[tokio::test]
 async fn user_change_without_handle_keeps_cached_name() {
-    let (path, store) = file_store("uc-bare");
+    let (_tmp, path, store) = file_store();
     let (f, gw) = fake();
     let r = start_on(store, f, gw).await;
     r.open("C1", 2).await;
@@ -309,12 +306,11 @@ async fn user_change_without_handle_keeps_cached_name() {
         .unwrap();
     assert_eq!(u[0].display_name, "Peer U1");
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test]
 async fn user_change_of_unknown_user_not_stored() {
-    let (path, store) = file_store("uc-unknown");
+    let (_tmp, path, store) = file_store();
     let (f, gw) = fake();
     let r = start_on(store, f, gw).await;
     r.open("C1", 2).await;
@@ -326,7 +322,6 @@ async fn user_change_of_unknown_user_not_stored() {
     let check = Store::open(&path).unwrap();
     assert!(check.users(&["U9".to_string()]).unwrap().is_empty());
     drop(r);
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Waits until the fake recorded `want`.

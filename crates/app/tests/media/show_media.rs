@@ -39,7 +39,8 @@ fn gif(rt: &Runtime<State>) -> (String, String) {
 
 #[test]
 fn off_starts_pictures_folded_and_a_caret_or_expand_opens_them() {
-    let dir = std::env::temp_dir().join(format!("rs-show-media-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut rt = demo_runtime_keys();
     rt.state.set_settings_dir(dir.clone());
     open(&mut rt, LINKS);

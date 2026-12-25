@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test(start_paused = true)]
 async fn failed_store_write_still_raises_mark_all_wish_and_row() {
     let t4 = "1700000400.000000";
-    let (r, _fs) = mark_all_then_failed_sync("failed-write-raise", t4).await;
+    let (_fs, r) = mark_all_then_failed_sync(t4).await;
     // The failed sync raised row and wish together: Undo leaves C40 at the other device's
     // read, and its queued mark goes out at that newer read.
     r.send(Command::UndoMarkAllRead);
@@ -17,7 +17,7 @@ async fn failed_store_write_still_raises_mark_all_wish_and_row() {
 async fn failed_store_write_keeps_mark_all_row_and_wish_in_step() {
     let t4 = "1700000400.000000";
     // The next good sync agrees with the raise: Undo still leaves C40 alone.
-    let (r, fs) = mark_all_then_failed_sync("failed-write-next", t4).await;
+    let (fs, r) = mark_all_then_failed_sync(t4).await;
     fs.fail(false);
     r.send(Command::Refresh);
     r.until(|v| v.status == Status::Ready).await;

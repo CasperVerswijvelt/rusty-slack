@@ -14,8 +14,8 @@ const TEAM: &str = "TRUSTYSLACKROUNDTRIP";
 #[test]
 #[ignore = "writes to the real platform secret store"]
 fn platform_store_round_trip() {
-    let dir = std::env::temp_dir().join(format!("slack-auth-platform-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let store = KeychainStore::with_data_dir(&dir);
     let session = StoredSession {
         team_id: TEAM.into(),
@@ -36,5 +36,4 @@ fn platform_store_round_trip() {
     assert!(store.load_all().unwrap().is_empty());
     // A second delete finds no item and still succeeds.
     store.delete(TEAM).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }

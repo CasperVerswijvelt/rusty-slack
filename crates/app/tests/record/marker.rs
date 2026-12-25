@@ -29,17 +29,17 @@ fn row_label(rt: &Runtime<State>, id: &str) -> String {
 }
 
 /// [`fake`] on #general with an empty box.
-fn on_general() -> (Runtime<State>, PathBuf) {
-    let (mut rt, dir) = fake(FakeMicrophone::default());
+fn on_general() -> (tempfile::TempDir, Runtime<State>, PathBuf) {
+    let (tmp, mut rt, dir) = fake(FakeMicrophone::default());
     open(&mut rt, HERE);
     rt.update(|s, _| s.set_composer_doc(&slack_core::Doc::default()));
     settle(&mut rt);
-    (rt, dir)
+    (tmp, rt, dir)
 }
 
 #[test]
 fn the_row_shows_the_mic_from_stop_until_the_recording_goes() {
-    let (mut rt, _) = on_general();
+    let (_tmp, mut rt, _) = on_general();
     click(&mut rt, MIC);
     run(&mut rt, 1.0, 0.05);
     assert!(!mic(&rt, HERE), "still recording");
@@ -57,7 +57,7 @@ fn the_row_shows_the_mic_from_stop_until_the_recording_goes() {
 
 #[test]
 fn the_mic_stays_while_sending_and_goes_once_sent() {
-    let (mut rt, _) = on_general();
+    let (_tmp, mut rt, _) = on_general();
     click(&mut rt, MIC);
     run(&mut rt, 1.0, 0.05);
     click(&mut rt, STOP);
@@ -72,7 +72,7 @@ fn the_mic_stays_while_sending_and_goes_once_sent() {
 
 #[test]
 fn the_mic_takes_the_pencils_place() {
-    let (mut rt, _) = on_general();
+    let (_tmp, mut rt, _) = on_general();
     write(&mut rt, INPUT, "half a thought");
     open(&mut rt, THERE);
     assert!(pencil(&rt, HERE));
@@ -87,7 +87,7 @@ fn the_mic_takes_the_pencils_place() {
 
 #[test]
 fn a_recording_of_an_earlier_run_marks_its_own_workspaces_row() {
-    let dir = temp_dir();
+    let (_tmp, dir) = scratch();
     leave(&dir, "TDEMO", THERE, 1, Some(3.0));
     leave(&dir, "TOTHER", HERE, 2, Some(3.0));
     let mut rt = rig_on(demo_state(), Box::new(FakeDevices::default()), &dir);
@@ -110,7 +110,7 @@ fn threads(rt: &mut Runtime<State>) {
 
 #[test]
 fn a_threads_recording_marks_the_threads_list_and_not_the_channel() {
-    let (mut rt, _) = fake(FakeMicrophone::default());
+    let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
     threads(&mut rt);
     let data = rt.state.view_state().view.clone().unwrap();
     let item = &data.threads().unwrap().items[0];

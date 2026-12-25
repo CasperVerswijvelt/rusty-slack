@@ -130,31 +130,29 @@ async fn a_change_from_slack_counts_as_confirmed() {
 /// The cache holds confirmed text only, also while a later save is on its way.
 #[tokio::test(start_paused = true)]
 async fn the_cache_never_takes_text_slack_did_not() {
-    let (r, path) = opened_on_disk("edits").await;
+    let (_tmp, r, path) = opened_on_disk().await;
     let one = edit(&r, "one").await;
     let two = edit(&r, "two").await;
     answer(&r, one, true).await;
     assert_eq!(cached(&path), said("one"));
     answer(&r, two, false).await;
     assert_eq!(cached(&path), said("one"));
-    let _ = std::fs::remove_file(&path);
 }
 
 /// [`opened`] on a cache file, to read what it holds.
-async fn opened_on_disk(name: &str) -> (Run, PathBuf) {
-    on_disk(name, own("before")).await
+async fn opened_on_disk() -> (tempfile::TempDir, Run, PathBuf) {
+    on_disk(own("before")).await
 }
 
 /// [`opened_on_disk`] with `t4` as your message.
-async fn on_disk(name: &str, t4: Message) -> (Run, PathBuf) {
-    let file = format!("slack-core-{name}-{}.sqlite", std::process::id());
-    let path = std::env::temp_dir().join(file);
-    let _ = std::fs::remove_file(&path);
+async fn on_disk(t4: Message) -> (tempfile::TempDir, Run, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let s = Shared::plain();
     s.history.lock().unwrap()[3] = t4;
     let r = start_with(s, Store::open(&path).unwrap()).await;
     r.open("C1").await;
-    (r, path)
+    (tmp, r, path)
 }
 
 fn cached(path: &Path) -> Option<String> {
@@ -169,7 +167,7 @@ fn cached_at(path: &Path, ts: &str) -> Option<String> {
 /// A reaction of yours and one from Slack, during an edit: neither caches its text.
 #[tokio::test(start_paused = true)]
 async fn a_reaction_during_an_edit_keeps_its_text_out_of_the_cache() {
-    let (r, path) = opened_on_disk("reactions").await;
+    let (_tmp, r, path) = opened_on_disk().await;
     let one = edit(&r, "one").await;
     r.send(Command::ToggleReaction {
         channel: "C1".into(),
@@ -188,7 +186,6 @@ async fn a_reaction_during_an_edit_keeps_its_text_out_of_the_cache() {
     assert_eq!(cached(&path), said("before"));
     assert_eq!(text(&r.core.view()), said("one"));
     answer(&r, one, false).await;
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Sends a delete; answer it through the returned sender.
@@ -221,13 +218,12 @@ async fn a_refused_delete_does_not_bring_back_a_refused_edit() {
 /// An edit Slack took while the message was deleted is on the row and in the cache.
 #[tokio::test(start_paused = true)]
 async fn a_refused_delete_brings_back_a_taken_edit() {
-    let (r, path) = opened_on_disk("deletes").await;
+    let (_tmp, r, path) = opened_on_disk().await;
     let one = edit(&r, "one").await;
     let gone = delete(&r).await;
     answer(&r, one, true).await;
     assert_eq!(answer(&r, gone, false).await, said("one"));
     assert_eq!(cached(&path), said("one"));
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test(start_paused = true)]
@@ -315,7 +311,7 @@ async fn writes_during_an_edit_keep_its_text_out_of_the_cache() {
             attachments: Some(vec![preview]),
             ..own("before")
         };
-        let (r, path) = on_disk(name, t4).await;
+        let (_tmp, r, path) = on_disk(t4).await;
         let _one = edit(&r, "one").await;
         for step in steps {
             match step {
@@ -327,7 +323,6 @@ async fn writes_during_an_edit_keep_its_text_out_of_the_cache() {
         if cached(&path) != said("before") {
             leaked.push(name);
         }
-        let _ = std::fs::remove_file(&path);
     }
     assert_eq!(leaked, Vec::<&str>::new());
 }
@@ -347,7 +342,7 @@ async fn a_refetch_keeps_the_text_of_an_edit_out_of_the_cache() {
     ];
     let mut leaked = Vec::new();
     for (name, open, thread_ts) in cases {
-        let (r, path) = opened_on_disk(name).await;
+        let (_tmp, r, path) = opened_on_disk().await;
         if thread_ts.is_none() {
             r.send(Command::OpenChannel("C2".into()));
             r.settle().await;
@@ -380,7 +375,6 @@ async fn a_refetch_keeps_the_text_of_an_edit_out_of_the_cache() {
             leaked.push(name);
         }
         drop(answer);
-        let _ = std::fs::remove_file(&path);
     }
     assert_eq!(leaked, Vec::<&str>::new());
 }

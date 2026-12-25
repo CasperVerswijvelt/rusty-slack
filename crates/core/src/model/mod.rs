@@ -7,6 +7,7 @@ mod fetch;
 mod local_changes;
 mod menu;
 mod messages;
+mod names;
 #[cfg(test)]
 mod names_tests;
 mod owners;
@@ -16,11 +17,12 @@ mod view;
 pub(crate) use channel_admin::Settled;
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
+pub(crate) use names::Names;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::compose::Outgoing;
-use crate::custom_emoji::{CustomEmoji, CustomTarget};
-use crate::display::{Display, HourClock, NameForm};
+use crate::custom_emoji::CustomEmoji;
+use crate::display::{Display, NameForm};
 use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::NameLookup;
@@ -490,18 +492,21 @@ pub(crate) fn local_rows<'a>(
         .collect()
 }
 
+/// Changed users remembered: after more, what shows users is built again whole.
+const RECENT_CHANGES: usize = 64;
+
 /// Known users by id. Counts its changes, so rows showing names know when to build again.
 #[derive(Default)]
 pub(crate) struct Users {
     map: HashMap<String, UserRecord>,
-    /// Who each name means (lower case), built when first asked after a change.
-    by_name: std::sync::OnceLock<HashMap<String, String>>,
-    /// Who carries each name, built when first asked after a change.
+    /// Who carries each name, built when first asked, then kept up to date.
     owners: std::sync::OnceLock<Owners>,
     /// The same among the cached users, loaded or not ([`Users::set_cached`]).
     cached_owners: Owners,
     /// Bumped by every insert that changed a user.
     pub generation: u64,
+    /// Who the last [`RECENT_CHANGES`] of those inserts changed, newest last.
+    recent: VecDeque<String>,
     /// Bumped when a status ends (D10), so rows showing its emoji are built again.
     pub expired: u64,
     /// The computer's zone, for labels while your Slack zone is not known.
@@ -524,31 +529,27 @@ impl Users {
     /// The id of the user `name` means (any case): the one with that handle, else the lowest
     /// id with that display or real name.
     pub fn find_by_name(&self, name: &str) -> Option<String> {
-        let index = self.by_name.get_or_init(|| {
-            let mut users: Vec<&UserRecord> = self.map.values().collect();
-            users.sort_by(|a, b| a.id.cmp(&b.id));
-            let mut index = HashMap::new();
-            // Handles go first: unique in a workspace, though not across organisations.
-            let handles = users.iter().map(|u| (&u.name, &u.id));
-            let others = users
-                .iter()
-                .flat_map(|u| [(&u.display_name, &u.id), (&u.real_name, &u.id)]);
-            for (n, id) in handles.chain(others).filter(|(n, _)| !n.is_empty()) {
-                index
-                    .entry(n.to_ascii_lowercase())
-                    .or_insert_with(|| id.clone());
-            }
-            index
-        });
-        index.get(&name.to_ascii_lowercase()).cloned()
+        let handle = |id: &str| {
+            let u = self.map.get(id);
+            u.is_some_and(|u| u.name.eq_ignore_ascii_case(name))
+        };
+        // Handles go first: unique in a workspace, though not across organisations.
+        let ids = self.owners().of_name(name);
+        ids.min_by_key(|id| (!handle(id), *id)).cloned()
+    }
+
+    fn owners(&self) -> &Owners {
+        let of_all = || Owners::of(self.map.values());
+        self.owners.get_or_init(of_all)
     }
 
     /// What to write into a search to mean `id`: the name shown, else their id
     /// ([`search_write`]). `None` for a user not loaded.
     pub fn search_name(&self, id: &str, form: NameForm) -> Option<String> {
         let u = self.map.get(id)?;
-        let owners = self.owners.get_or_init(|| Owners::of(self.map.values()));
-        let means = |n: &str| self.find_by_name(n).as_deref() == Some(id);
+        let owners = self.owners();
+        // A name no one shares means them.
+        let means = |n: &str| !n.is_empty();
         Some(search_write(u, form, &[owners, &self.cached_owners], means).to_string())
     }
 
@@ -567,12 +568,25 @@ impl Users {
     }
 
     pub fn insert(&mut self, id: String, u: UserRecord) {
-        if self.map.get(&id) != Some(&u) {
+        let old = self.map.get(&id);
+        if old != Some(&u) {
+            if let Some(owners) = self.owners.get_mut() {
+                owners.change(old, &u);
+            }
+            if self.recent.len() == RECENT_CHANGES {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(id.clone());
             self.map.insert(id, u);
-            self.by_name.take();
-            self.owners.take();
             self.generation += 1;
         }
+    }
+
+    /// Who changed since `generation`; `None` after more changes than are worth following.
+    pub fn changed_since(&self, generation: u64) -> Option<Vec<&str>> {
+        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
+        let from = self.recent.len().checked_sub(n)?;
+        Some(self.recent.range(from..).map(String::as_str).collect())
     }
 }
 
@@ -605,19 +619,6 @@ pub(crate) fn insert_sorted(rows: &mut Messages, rec: MessageRecord) -> bool {
     true
 }
 
-/// Names from cached users and conversations. A user shows by [`NameForm`]; `None` when
-/// nothing is known.
-pub(crate) struct Names<'a> {
-    users: &'a Users,
-    convs: &'a [ConversationRecord],
-    groups: &'a [slack_api::UserGroup],
-    channels: HashMap<&'a str, &'a str>,
-    emoji: &'a CustomEmoji,
-    me: Option<&'a str>,
-    pins: Option<&'a Pins>,
-    display: Display,
-}
-
 impl Model {
     /// Changes whenever a status ends, and with the day in your zone: labels say "Until 15:30"
     /// only on the day itself.
@@ -643,115 +644,6 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         )
-    }
-}
-
-impl<'a> Names<'a> {
-    /// The status of `u`, loaded or not, as you see it now.
-    pub(crate) fn status_of(&self, u: &UserRecord) -> Option<crate::StatusChip> {
-        let fallback = self.users.tz.unwrap_or(chrono_tz::Tz::UTC);
-        let me = self.me.and_then(|me| self.users.get(me));
-        let tz = me.map_or(fallback, |me| crate::status::user_tz(me, fallback));
-        let now = crate::saved::now_secs();
-        crate::status::chip(u, now, tz, self.display.clock, |n| self.emoji.resolve(n))
-    }
-
-    pub fn new(
-        users: &'a Users,
-        convs: &'a [ConversationRecord],
-        groups: &'a [slack_api::UserGroup],
-        emoji: &'a CustomEmoji,
-        me: Option<&'a str>,
-        display: Display,
-    ) -> Self {
-        let channels = convs
-            .iter()
-            .filter(|c| !c.name.is_empty())
-            .map(|c| (c.id.as_str(), c.name.as_str()))
-            .collect();
-        Self {
-            users,
-            convs,
-            groups,
-            channels,
-            emoji,
-            me,
-            pins: None,
-            display,
-        }
-    }
-
-    /// Which name people are called by.
-    pub fn form(&self) -> NameForm {
-        self.display.names
-    }
-
-    /// Rows then say who pinned a message.
-    pub fn with_pins(mut self, pins: &'a Pins) -> Self {
-        self.pins = Some(pins);
-        self
-    }
-}
-
-impl NameLookup for Names<'_> {
-    fn clock(&self) -> HourClock {
-        self.display.clock
-    }
-    fn group(&self, id: &str) -> Option<(String, bool)> {
-        let g = self
-            .groups
-            .iter()
-            .find(|g| g.id == id && !g.handle.is_empty())?;
-        let mine = self.me.is_some_and(|me| g.users.iter().any(|u| u == me));
-        Some((g.handle.clone(), mine))
-    }
-    fn me(&self) -> Option<&str> {
-        self.me
-    }
-    fn user(&self, id: &str) -> Option<String> {
-        let name = self.display.names.of(self.users.get(id)?);
-        Some(name.to_string()).filter(|s| !s.is_empty())
-    }
-    fn channel(&self, id: &str) -> Option<String> {
-        self.channels.get(id).map(|s| s.to_string())
-    }
-    fn conversation(&self, id: &str) -> Option<String> {
-        let c = self.convs.iter().find(|c| c.id == id)?;
-        Some(crate::view::conversation_name(c, self)).filter(|n| !n.is_empty())
-    }
-    fn second_name(&self, id: &str) -> Option<String> {
-        let u = self.users.get(id)?;
-        let second = crate::display::second_name(u, self.display.names.of(u));
-        Some(second.to_string()).filter(|s| !s.is_empty())
-    }
-    fn search_name(&self, id: &str) -> Option<String> {
-        self.users.search_name(id, self.display.names)
-    }
-    fn aliases(&self, id: &str) -> Vec<String> {
-        let Some(u) = self.users.get(id) else {
-            return Vec::new();
-        };
-        let shown = self.display.names.of(u);
-        [&u.display_name, &u.real_name, &u.name]
-            .into_iter()
-            .filter(|n| !n.is_empty() && *n != shown)
-            .cloned()
-            .collect()
-    }
-    fn avatar(&self, id: &str) -> Option<String> {
-        self.users.get(id)?.avatar_url.clone()
-    }
-    fn is_bot(&self, id: &str) -> bool {
-        self.users.get(id).is_some_and(|u| u.is_bot)
-    }
-    fn status(&self, id: &str) -> Option<crate::StatusChip> {
-        self.status_of(self.users.get(id)?)
-    }
-    fn custom_emoji(&self, name: &str) -> Option<CustomTarget> {
-        self.emoji.resolve(name)
-    }
-    fn pinner(&self, channel: &str, ts: &str) -> Option<String> {
-        self.pins?.pinner(channel, ts).map(str::to_string)
     }
 }
 

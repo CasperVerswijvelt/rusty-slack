@@ -41,7 +41,7 @@ fn names(dir: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn download_writes_to_given_dir() {
-    let dir = temp_dir("downloads");
+    let (_tmp, dir) = scratch();
     std::fs::write(dir.join("report.pdf"), b"older").unwrap();
     let url = "https://files.slack.com/files-pri/T1-F1/download/report.pdf";
     let f = Fake {
@@ -71,12 +71,11 @@ async fn download_writes_to_given_dir() {
     // Not on a loaded message.
     assert_eq!(download(&run, "F9").await, DownloadState::Failed);
     assert_eq!(names(&dir), ["report (1).pdf", "report.pdf"]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn download_finds_stored_message() {
-    let dir = temp_dir("stored");
+    let (_tmp, dir) = scratch();
     let url = "https://files.slack.com/files-pri/T1-F1/download/notes.txt";
     let s = store();
     s.put_messages(
@@ -126,7 +125,6 @@ async fn download_finds_stored_message() {
     // The conversation is not open: the file is found in the cache.
     assert_eq!(download(&run, "F1").await, DownloadState::Done);
     assert_eq!(std::fs::read(dir.join("notes.txt")).unwrap(), b"notes");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -164,7 +162,7 @@ async fn download_without_dir_fails() {
 
 #[tokio::test]
 async fn download_rejects_login_page() {
-    let dir = temp_dir("login-page");
+    let (_tmp, dir) = scratch();
     let url = "https://files.slack.com/f.pdf";
     let f = Fake {
         media: [(
@@ -187,7 +185,6 @@ async fn download_rejects_login_page() {
     run.until(|_, v| v.messages.len() == 1).await;
     assert_eq!(download(&run, "F1").await, DownloadState::Failed);
     assert!(names(&dir).is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -216,7 +213,7 @@ fn demo_media_is_served_in_memory() {
 
 #[test]
 fn dropping_core_mid_download_removes_part_file() {
-    let dir = temp_dir("drop-part");
+    let (_tmp, dir) = scratch();
     let url = "https://files.slack.com/f.pdf";
     let f = Fake {
         files: vec![file("F1", "f.pdf", url)],
@@ -254,7 +251,6 @@ fn dropping_core_mid_download_removes_part_file() {
     assert!(names(&dir)[0].ends_with(".part"), "streaming into a part");
     drop(core);
     wait(&|| names(&dir).is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// F1 and F2, both `report.pdf` on Slack.
@@ -280,11 +276,11 @@ async fn saving_to(folder: &DownloadFolder) -> Run {
 }
 
 /// A default and a chosen folder under a fresh temp dir; only the default exists.
-fn folders(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let root = temp_dir(name);
+fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let (tmp, root) = scratch();
     let (default, chosen) = (root.join("Downloads"), root.join("Chosen"));
     std::fs::create_dir_all(&default).unwrap();
-    (root, default, chosen)
+    (tmp, default, chosen)
 }
 
 fn toast(run: &Run) -> Option<String> {
@@ -293,7 +289,7 @@ fn toast(run: &Run) -> Option<String> {
 
 #[tokio::test]
 async fn a_download_goes_to_the_chosen_folder() {
-    let (root, default, chosen) = folders("chosen");
+    let (_tmp, default, chosen) = folders();
     std::fs::create_dir_all(&chosen).unwrap();
     let folder = DownloadFolder::new(Some(default.clone()));
     folder.set_chosen(Some(chosen.clone()));
@@ -303,12 +299,11 @@ async fn a_download_goes_to_the_chosen_folder() {
     assert_eq!(names(&chosen), ["one.pdf"]);
     assert!(names(&default).is_empty());
     assert_eq!(toast(&run), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_change_applies_to_the_next_download() {
-    let (root, default, chosen) = folders("change");
+    let (_tmp, default, chosen) = folders();
     std::fs::create_dir_all(&chosen).unwrap();
     let folder = DownloadFolder::new(Some(default.clone()));
     let run = saving_to(&folder).await;
@@ -317,12 +312,11 @@ async fn a_change_applies_to_the_next_download() {
     assert_eq!(download(&run, "F2").await, DownloadState::Done);
     assert_eq!(names(&default), ["one.pdf"]);
     assert_eq!(names(&chosen), ["two.pdf"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_missing_chosen_folder_falls_back_and_says_so() {
-    let (root, default, chosen) = folders("missing");
+    let (_tmp, default, chosen) = folders();
     let folder = DownloadFolder::new(Some(default.clone()));
     folder.set_chosen(Some(chosen.clone()));
     let run = saving_to(&folder).await;
@@ -335,14 +329,13 @@ async fn a_missing_chosen_folder_falls_back_and_says_so() {
         said.contains("Chosen") && said.contains("Downloads"),
         "{said}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn a_read_only_chosen_folder_falls_back() {
     use std::os::unix::fs::PermissionsExt;
-    let (root, default, chosen) = folders("read-only");
+    let (_tmp, default, chosen) = folders();
     std::fs::create_dir_all(&chosen).unwrap();
     let mode = |m| std::fs::set_permissions(&chosen, std::fs::Permissions::from_mode(m)).unwrap();
     mode(0o500);
@@ -355,12 +348,11 @@ async fn a_read_only_chosen_folder_falls_back() {
         assert_eq!(names(&default), ["one.pdf"]);
     }
     mode(0o700);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn the_folder_is_used_again_when_it_is_back() {
-    let (root, default, chosen) = folders("back");
+    let (_tmp, default, chosen) = folders();
     let folder = DownloadFolder::new(Some(default.clone()));
     folder.set_chosen(Some(chosen.clone()));
     let run = saving_to(&folder).await;
@@ -369,18 +361,16 @@ async fn the_folder_is_used_again_when_it_is_back() {
     assert_eq!(download(&run, "F2").await, DownloadState::Done);
     assert_eq!(names(&default), ["one.pdf"]);
     assert_eq!(names(&chosen), ["two.pdf"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn two_bad_folders_fail() {
-    let root = temp_dir("both-bad");
+    let (_tmp, root) = scratch();
     let folder = DownloadFolder::new(Some(root.join("Downloads")));
     folder.set_chosen(Some(root.join("Chosen")));
     let run = saving_to(&folder).await;
     assert_eq!(download(&run, "F1").await, DownloadState::Failed);
     assert_eq!(toast(&run), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// With no folder at start, a pick makes Download work at once.

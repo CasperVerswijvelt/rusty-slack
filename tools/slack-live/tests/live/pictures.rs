@@ -70,8 +70,9 @@ fn edge_runner(s: &MockServer, pacer: Pacer) -> Runner {
     Runner::new(c, Redactor::new(b"test-salt"), pacer)
 }
 
-fn pacer() -> Pacer {
-    Pacer::new(pace_dir()).with_gap(Duration::ZERO)
+fn pacer() -> (tempfile::TempDir, Pacer) {
+    let (tmp, dir) = pace_dir();
+    (tmp, Pacer::new(dir).with_gap(Duration::ZERO))
 }
 
 async fn edge_requests(s: &MockServer) -> Vec<Request> {
@@ -135,7 +136,7 @@ async fn picture_fields_are_counted_and_nothing_else_is_printed() {
         (json!([]), n(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
     ] {
         let s = edge_server(ok(json!({"ok": true, "results": results}))).await;
-        let p = pacer();
+        let (_tmp, p) = pacer();
         let out = edge_runner(&s, p.clone())
             .edge_pictures(&letter())
             .await
@@ -163,7 +164,8 @@ async fn the_signed_in_user_without_an_avatar_is_counted() {
         .with_priority(1)
         .mount(&s)
         .await;
-    let out = edge_runner(&s, pacer())
+    let (_tmp, paced) = pacer();
+    let out = edge_runner(&s, paced)
         .edge_pictures(&letter())
         .await
         .unwrap();
@@ -191,7 +193,8 @@ async fn urls_the_app_would_not_load_are_counted_per_size() {
         user(4, json!({"image_72": "zelda, not a url"})),
     ]);
     let s = edge_server(ok(json!({"ok": true, "results": results}))).await;
-    let out = edge_runner(&s, pacer())
+    let (_tmp, paced) = pacer();
+    let out = edge_runner(&s, paced)
         .edge_pictures(&letter())
         .await
         .unwrap();
@@ -211,7 +214,8 @@ async fn urls_the_app_would_not_load_are_counted_per_size() {
 #[tokio::test]
 async fn the_search_is_the_apps_own_request() {
     let s = edge_server(ok(json!({"ok": true, "results": []}))).await;
-    edge_runner(&s, pacer())
+    let (_tmp, paced) = pacer();
+    edge_runner(&s, paced)
         .edge_pictures(&letter())
         .await
         .unwrap();
@@ -251,7 +255,8 @@ async fn failures_print_a_code_only() {
         ),
     ] {
         let s = edge_server(reply).await;
-        let f = edge_runner(&s, pacer())
+        let (_tmp, paced) = pacer();
+        let f = edge_runner(&s, paced)
             .edge_pictures(&letter())
             .await
             .unwrap_err();
@@ -274,7 +279,8 @@ async fn a_redirect_is_not_followed() {
             .insert_header("Location", format!("{}/elsewhere", other.uri()))
             .set_body_json(json!({"ok": true, "results": [full(1)]}));
         let s = edge_server(reply).await;
-        let r = edge_runner(&s, pacer()).edge_pictures(&letter()).await;
+        let (_tmp, paced) = pacer();
+        let r = edge_runner(&s, paced).edge_pictures(&letter()).await;
         assert_eq!(api_error(r), format!("http_status_{status}"));
         assert_eq!(edge_requests(&s).await.len(), 1);
     }
@@ -292,7 +298,8 @@ async fn another_edge_host_is_refused() {
         "https://edgeapi.slack.com.evil.example/",
     ] {
         let c = client(&s).with_edge_base(Url::parse(base).unwrap());
-        let mut r = Runner::new(c, Redactor::new(b"test-salt"), pacer());
+        let (_tmp, paced) = pacer();
+        let mut r = Runner::new(c, Redactor::new(b"test-salt"), paced);
         assert_eq!(api_error(r.edge_pictures(&letter()).await), "unsupported");
     }
     assert!(edge_requests(&s).await.is_empty());

@@ -117,9 +117,8 @@ fn back(v: &ViewState) -> Vec<(&str, &str)> {
 /// with what the box had, and its outbox row is gone.
 #[tokio::test(start_paused = true)]
 async fn a_message_handed_back_is_in_the_stored_draft_before_its_row_goes() {
-    let name = format!("slack-core-handed-back-{}.sqlite", std::process::id());
-    let path = std::env::temp_dir().join(name);
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let r = start_with(Shared::plain(), Store::open(&path).unwrap()).await;
     r.open("C1").await;
     refusing(&r);
@@ -145,7 +144,6 @@ async fn a_message_handed_back_is_in_the_stored_draft_before_its_row_goes() {
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     assert_eq!(stored(), [("C1".to_string(), all)]);
     drop((r, store));
-    let _ = std::fs::remove_file(&path);
 }
 
 fn failed_id(v: &ViewState) -> Option<u64> {

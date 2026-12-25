@@ -233,11 +233,11 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    fn temp(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("slack-core-disk-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir
+    /// A folder that is not there yet, inside a temp folder the guard removes: keep it bound.
+    fn scratch() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("media");
+        (tmp, dir)
     }
 
     fn set_mtime(path: &Path, secs_ago: u64) {
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn cache_evicts_oldest_over_cap() {
-        let dir = temp("evict");
+        let (_tmp, dir) = scratch();
         let cache = DiskCache::new(dir.clone(), 250);
         cache.write("a", &[1; 100]).unwrap();
         cache.write("b", &[2; 100]).unwrap();
@@ -264,7 +264,6 @@ mod tests {
         cache.write("d", &[4; 300]).unwrap();
         assert!(cache.read("d").is_none());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     fn keep(cache: &DiskCache, seq: u64, name: &str, len: usize) -> Option<PathBuf> {
@@ -276,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_trim_spares_the_pinned_clip() {
-        let dir = temp("pin");
+        let (_tmp, dir) = scratch();
         let cache = DiskCache::new(dir.clone(), 250);
         let old = keep(&cache, 1, "old.mp4", 60).unwrap();
         let older = keep(&cache, 2, "older.mp3", 60).unwrap();
@@ -303,13 +302,12 @@ mod tests {
         cache.start(Pinned::Clip, 4);
         cache.write("d", &[4; 60]).unwrap();
         assert!(!pinned.exists());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Pictures written while clips load: whatever is ready stays on disk.
     #[test]
     fn concurrent_picture_writes_never_take_the_ready_clip() {
-        let dir = temp("race");
+        let (_tmp, dir) = scratch();
         let cache = DiskCache::new(dir.clone(), 250);
         std::thread::scope(|s| {
             let cache = &cache;
@@ -334,12 +332,11 @@ mod tests {
                 }
             });
         });
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_superseded_or_closed_load_keeps_nothing() {
-        let dir = temp("superseded");
+        let (_tmp, dir) = scratch();
         let cache = DiskCache::new(dir.clone(), 250);
         cache.start(Pinned::Clip, 1);
         let first = cache.part(Pinned::Clip, 1, "a.mp4").unwrap();
@@ -366,7 +363,7 @@ mod tests {
 
     #[test]
     fn old_parts_go_when_the_cache_opens() {
-        let dir = temp("parts");
+        let (_tmp, dir) = scratch();
         fs::create_dir_all(&dir).unwrap();
         for name in ["old.mp4.1-0.part", "0a1b.part", "clip.mp4"] {
             fs::write(dir.join(name), b"x").unwrap();
@@ -379,6 +376,5 @@ mod tests {
         cache.remove_old_parts();
         assert!(new.exists() && dir.join("clip.mp4").exists());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-        let _ = fs::remove_dir_all(&dir);
     }
 }

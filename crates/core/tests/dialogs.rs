@@ -597,9 +597,8 @@ async fn menus_in_a_dialog_choose_what_they_found() {
 
 #[test]
 fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
-    let dir = std::env::temp_dir().join(format!("slack-core-dialogs-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let store = slack_store::Store::open(&dir.join("cache.db")).unwrap();
     // A runtime of its own: dropping it ends the core's tasks, which closes the store.
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -640,7 +639,6 @@ fn nothing_of_a_dialog_reaches_the_cache_or_a_debug_print() {
     for t in ["VSECRET", "my secret", "Order lunch", token.0.as_str()] {
         assert!(!has(t), "{t}");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The app never got the choice, so the same one can be sent again.

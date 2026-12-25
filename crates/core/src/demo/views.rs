@@ -36,7 +36,7 @@ impl DemoViews {
             if c.kind != ConversationKind::Channel {
                 continue;
             }
-            let msgs = store.latest_messages(&c.id, usize::MAX)?;
+            let msgs = store.latest_messages(&c.id, super::FEED_SCAN)?;
             roots.extend(
                 msgs.into_iter()
                     .filter(|m| m.reply_count > 0 && m.latest_reply.is_some()),

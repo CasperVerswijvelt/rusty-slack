@@ -38,7 +38,7 @@ fn person(id: &str, name: &str, real: &str, handle: &str, member: bool) -> AcPer
 
 fn data(people: Vec<AcPerson>) -> AcData {
     AcData {
-        people: Arc::new(people),
+        people: Arc::new(people.into_iter().map(Arc::new).collect()),
         members_known: true,
         ..AcData::default()
     }
@@ -315,9 +315,9 @@ fn remote_results_merge_without_duplicates_and_keep_selection() {
     assert_eq!(ac.selected_row().unwrap().key, "user:U2");
     let mut with_head = d.clone();
     with_head.people = Arc::new(vec![
-        person("U0", "bo head", "", "bhead", true),
-        person("U1", "bob", "", "bob", true),
-        person("U2", "bobby", "", "bobby", true),
+        person("U0", "bo head", "", "bhead", true).into(),
+        person("U1", "bob", "", "bob", true).into(),
+        person("U2", "bobby", "", "bobby", true).into(),
     ]);
     ac.refresh(&with_head);
     assert_eq!(ac.selected_row().unwrap().key, "user:U2");

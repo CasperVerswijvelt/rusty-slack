@@ -9,9 +9,8 @@ const RELEASES: &str = "CDEMOREL";
 
 #[test]
 fn theme_applies_only_on_click() {
-    let dir = std::env::temp_dir().join(format!("rs-theme-message-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let mut state = demo_state();
     state.set_settings_dir(dir.clone());
     state.open_channel(RELEASES);
@@ -52,13 +51,13 @@ fn theme_applies_only_on_click() {
         settle(&mut rt);
         assert!(dir.join("settings.json").exists());
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_failed_save_does_not_say_applied() {
     // A file where the settings directory should be.
-    let file = std::env::temp_dir().join(format!("rs-theme-unsaved-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("settings");
     std::fs::write(&file, "").unwrap();
     let mut state = demo_state();
     state.set_settings_dir(file.clone());
@@ -73,7 +72,6 @@ fn a_failed_save_does_not_say_applied() {
     wait(&mut rt, "the save error", |s| {
         format!("{:?}", s.view_state().toast).contains("save your settings")
     });
-    std::fs::remove_file(&file).unwrap();
 }
 
 fn space() -> Key {

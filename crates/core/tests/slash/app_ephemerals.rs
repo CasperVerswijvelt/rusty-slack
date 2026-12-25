@@ -395,8 +395,8 @@ async fn press_sends_the_button_that_shows_it() {
 /// as received.
 #[tokio::test(start_paused = true)]
 async fn button_of_a_normal_message_cannot_be_pressed_and_is_cached_whole() {
-    let path = std::env::temp_dir().join(format!("slack-core-raw-{}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
     let r = start_with(Shared::plain(), slack_store::Store::open(&path).unwrap()).await;
     r.open("C1").await;
     let mut m = serde_json::to_value(json!({
@@ -433,7 +433,6 @@ async fn button_of_a_normal_message_cannot_be_pressed_and_is_cached_whole() {
         .unwrap();
     let cached = serde_json::to_string(&(&cached[0].blocks, &cached[0].attachments)).unwrap();
     assert_eq!(cached.matches("raw-marker").count(), 2, "{cached}");
-    let _ = std::fs::remove_file(&path);
 }
 
 #[tokio::test(start_paused = true)]

@@ -88,7 +88,7 @@ fn drafts_are_titled_by_destination() {
 
 #[test]
 fn a_blank_save_during_the_debounce_stays_gone() {
-    let (store, path) = file_store("drafts-view-blank");
+    let (_tmp, store, path) = file_store();
     store.save_draft("C2", "keeps", 1_000).unwrap();
     let (core, rx) = start(store, fake(AuthResult::Ok));
     wait_for(&core, &rx, |v| v.status == Status::Ready);
@@ -177,7 +177,7 @@ fn the_tabs_are_one_step_of_history_and_the_row_keeps_the_last() {
 
 #[test]
 fn a_submitted_draft_leaves_until_it_is_edited() {
-    let (store, path) = file_store("drafts-view-submitted");
+    let (_tmp, store, path) = file_store();
     store.save_draft("C1", "going out", 1_000).unwrap();
     let f = writes_fake();
     f.write_errors.lock().unwrap().insert("post");
@@ -203,7 +203,7 @@ fn a_submitted_draft_leaves_until_it_is_edited() {
 
 #[test]
 fn a_failed_message_is_listed_as_not_sent_after_a_restart() {
-    let (store, path) = file_store("drafts-view-restart");
+    let (_tmp, store, path) = file_store();
     let thread = composer_key("C1", Some(HELLO));
     let f = writes_fake();
     f.write_errors.lock().unwrap().insert("post");
@@ -247,7 +247,7 @@ fn a_failed_message_is_listed_as_not_sent_after_a_restart() {
 
 #[test]
 fn discarding_the_failed_message_drops_its_unedited_draft() {
-    let (store, path) = file_store("drafts-view-discard");
+    let (_tmp, store, path) = file_store();
     store.save_draft("C1", "going out", 1_000).unwrap();
     let f = writes_fake();
     f.write_errors.lock().unwrap().insert("post");

@@ -343,7 +343,6 @@ impl Model {
     pub(crate) fn later_rows(&mut self, tab: LaterTab, now: i64, tz: chrono_tz::Tz) -> LaterList {
         let key = self.row_parts(tz);
         let mut cache = std::mem::take(&mut self.views.saved.rows);
-        cache.start(&key);
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -352,6 +351,7 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         );
+        cache.start(&key, &names);
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
             read_cursor: None,

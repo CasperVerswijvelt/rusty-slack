@@ -17,7 +17,8 @@ fn fake(answers: &[Answer]) -> Fake {
 async fn retry_reuses_the_upload_and_never_posts_twice() {
     // The reply is lost and Slack cannot be asked: it was posted, or not.
     for (name, first, calls) in [("posted", Answer::LostPosted, 1), ("lost", Answer::Lost, 2)] {
-        let path = recording(&temp_dir(&format!("record-retry-{name}")));
+        let (_tmp, at) = scratch();
+        let path = recording(&at);
         let f = fake(&[first, Answer::Posted]);
         let (slots, completed) = (f.slots.clone(), f.completed.clone());
         let (posts, offline) = (f.posts.clone(), f.offline.clone());
@@ -46,7 +47,7 @@ async fn retry_reuses_the_upload_and_never_posts_twice() {
 /// The first attempt was sent after all: what was typed or attached since stays.
 #[tokio::test(start_paused = true)]
 async fn text_and_files_added_after_a_lost_reply_stay() {
-    let dir = temp_dir("record-retry-more");
+    let (_tmp, dir) = scratch();
     let (path, a, b) = (
         recording(&dir),
         write(&dir, "a.txt", b"aaa"),
@@ -73,12 +74,13 @@ async fn text_and_files_added_after_a_lost_reply_stay() {
 
 #[tokio::test(start_paused = true)]
 async fn an_accepted_post_is_sent_only_once_its_message_is_found() {
+    let (_tmp, at) = scratch();
     for (name, answer) in [
         ("unnamed", Answer::Unnamed),
         ("lost", Answer::LostPosted),
         ("nowhere", Answer::Nowhere),
     ] {
-        let path = recording(&temp_dir(&format!("record-find-{name}")));
+        let path = recording(&at);
         let run = Run::start(fake(&[answer])).await;
         run.record(ID, "C1", &path, "", false);
         let o = run.outcome(0).await;
@@ -95,7 +97,8 @@ async fn an_accepted_post_is_sent_only_once_its_message_is_found() {
 /// Slack refused it, so nothing was posted: a retry uploads again, in case the upload expired.
 #[tokio::test]
 async fn a_refused_post_uploads_again_on_retry() {
-    let path = recording(&temp_dir("record-expired"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let f = fake(&[Answer::Refused("file_not_found"), Answer::Posted]);
     let (slots, posts) = (f.slots.clone(), f.posts.clone());
     let run = Run::start(f).await;
@@ -110,7 +113,8 @@ async fn a_refused_post_uploads_again_on_retry() {
 
 #[tokio::test(start_paused = true)]
 async fn a_reply_also_sent_to_channel_reports_sent_only_when_shared() {
-    let path = recording(&temp_dir("record-broadcast"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let key = composer_key("C1", Some(ROOT));
     let f = fake(&[
         Answer::Refused("not_in_channel"),
@@ -144,7 +148,8 @@ async fn a_reply_also_sent_to_channel_reports_sent_only_when_shared() {
 /// The lost first attempt went to the thread alone; asked for the channel too, it is not sent.
 #[tokio::test(start_paused = true)]
 async fn a_reply_found_in_the_thread_alone_is_not_sent_to_the_channel() {
-    let path = recording(&temp_dir("record-thread-only"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let key = composer_key("C1", Some(ROOT));
     let f = fake(&[Answer::LostPosted]);
     let (offline, posts) = (f.offline.clone(), f.posts.clone());
@@ -167,12 +172,13 @@ async fn a_reply_found_in_the_thread_alone_is_not_sent_to_the_channel() {
 /// A discard deletes the private file a refused share left, never one a message may hold.
 #[tokio::test(start_paused = true)]
 async fn a_discard_deletes_only_a_file_no_message_holds() {
+    let (_tmp, at) = scratch();
     for (name, answer, gone) in [
         ("refused", Answer::Refused("not_in_channel"), vec!["F1"]),
         ("unclear", Answer::Refused("internal_error"), vec![]),
         ("lost", Answer::LostPosted, vec![]),
     ] {
-        let path = recording(&temp_dir(&format!("record-discard-{name}")));
+        let path = recording(&at);
         let f = fake(&[answer]);
         let (deleted, offline) = (f.deleted.clone(), f.offline.clone());
         let run = Run::start(f).await;
@@ -189,7 +195,8 @@ async fn a_discard_deletes_only_a_file_no_message_holds() {
 /// A failed connect posted nothing: a plain failure, and Retry posts at once.
 #[tokio::test]
 async fn a_post_that_never_reached_slack_is_a_plain_failure() {
-    let path = recording(&temp_dir("record-unreached"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let f = fake(&[Answer::Unreached, Answer::Posted]);
     let (completed, slots) = (f.completed.clone(), f.slots.clone());
     let run = Run::start(f).await;
@@ -239,8 +246,9 @@ async fn a_look_pages_back_to_the_send_and_no_further() {
             cases.push(("no cursor", vec![no_cursor.clone()], 1, Some(CHECK)));
         }
         for (name, pages, calls, why) in cases {
+            let (_tmp, at) = scratch();
             let name = format!("{name} of {key}");
-            let path = recording(&temp_dir("record-pages"));
+            let path = recording(&at);
             let f = fake(&[Answer::LostPosted, Answer::Posted]);
             let (completed, offline) = (f.completed.clone(), f.offline.clone());
             let (left, befores) = (f.pages.clone(), f.befores.clone());
@@ -274,7 +282,8 @@ async fn a_look_pages_back_to_the_send_and_no_further() {
 /// posts.
 #[tokio::test(start_paused = true)]
 async fn a_look_that_cannot_reach_the_send_asks_to_check_once() {
-    let path = recording(&temp_dir("record-far"));
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
     let recent = format!("{}.000100", chrono::Utc::now().timestamp());
     let f = fake(&[Answer::Lost, Answer::Posted]);
     let (completed, offline) = (f.completed.clone(), f.offline.clone());
@@ -299,11 +308,12 @@ async fn a_look_that_cannot_reach_the_send_asks_to_check_once() {
 /// Retry after that uploads it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flush_deletes_only_what_no_message_holds_and_retry_uploads_again() {
+    let (_tmp, at) = scratch();
     for (name, code, gone) in [
         ("refused", "not_in_channel", vec!["F1"]),
         ("in doubt", "internal_error", vec![]),
     ] {
-        let path = recording(&temp_dir(&format!("record-flush-{code}")));
+        let path = recording(&at);
         let key = composer_key("C1", Some(ROOT));
         let f = fake(&[Answer::Refused(code), Answer::Posted]);
         let (deleted, offline, slots) = (f.deleted.clone(), f.offline.clone(), f.slots.clone());
@@ -347,7 +357,8 @@ fn marked(store: &RecordingStore) -> bool {
 /// Quitting now, the message may still arrive: the disk says so before the call leaves.
 #[tokio::test]
 async fn the_disk_says_a_send_started_before_the_call_that_posts() {
-    let (path, store) = kept(&temp_dir("record-mark-pending"), false);
+    let (_tmp, at) = scratch();
+    let (path, store) = kept(&at, false);
     let gate = Arc::new(Semaphore::new(0));
     let f = Fake {
         complete_gate: Some(gate.clone()),
@@ -378,7 +389,8 @@ async fn a_failure_clears_only_a_mark_the_attempt_made() {
         ("unreached", Answer::Unreached, false),
     ] {
         for before in [false, true] {
-            let (path, store) = kept(&temp_dir(&format!("record-mark-{name}-{before}")), before);
+            let (_tmp, at) = scratch();
+            let (path, store) = kept(&at, before);
             let f = fake(&[answer]);
             f.offline.store(true, Ordering::SeqCst);
             let run = Run::start(f).await;
@@ -393,7 +405,8 @@ async fn a_failure_clears_only_a_mark_the_attempt_made() {
 /// mark of an earlier run.
 #[tokio::test]
 async fn a_failure_before_the_post_keeps_an_earlier_mark() {
-    let (path, store) = kept(&temp_dir("record-mark-upload"), true);
+    let (_tmp, at) = scratch();
+    let (path, store) = kept(&at, true);
     let f = Fake {
         fail_once: Mutex::new(["Audio clip 2025-12-20 at 14.03.22.m4a".to_string()].into()),
         ..Fake::default()
@@ -413,7 +426,8 @@ async fn a_failure_before_the_post_keeps_an_earlier_mark() {
 #[tokio::test(start_paused = true)]
 async fn a_retry_that_finds_nothing_clears_only_this_runs_mark() {
     for before in [false, true] {
-        let (path, store) = kept(&temp_dir(&format!("record-mark-look-{before}")), before);
+        let (_tmp, at) = scratch();
+        let (path, store) = kept(&at, before);
         let f = fake(&[Answer::Lost, Answer::Refused("not_in_channel")]);
         let (offline, completed) = (f.offline.clone(), f.completed.clone());
         let run = Run::start(f).await;
@@ -433,7 +447,8 @@ async fn a_retry_that_finds_nothing_clears_only_this_runs_mark() {
 /// While an attempt's answer is open, a later one that fails early proves nothing.
 #[tokio::test(start_paused = true)]
 async fn a_later_refusal_keeps_the_mark_of_an_open_attempt() {
-    let (path, store) = kept(&temp_dir("record-mark-open"), false);
+    let (_tmp, at) = scratch();
+    let (path, store) = kept(&at, false);
     let f = fake(&[Answer::LostPosted]);
     f.offline.store(true, Ordering::SeqCst);
     let run = Run::start(f).await;
@@ -446,7 +461,7 @@ async fn a_later_refusal_keeps_the_mark_of_an_open_attempt() {
 
 #[tokio::test(start_paused = true)]
 async fn a_videos_send_is_marked_and_a_refusal_clears_it() {
-    let dir = temp_dir("record-mark-video");
+    let (_tmp, dir) = scratch();
     let (path, store) = kept_as(&dir, RecordKind::Video, "mov", false);
     let run = Run::start(fake(&[Answer::Refused("not_in_channel"), Answer::Posted])).await;
     run.record(ID, "C1", &path, "", false);

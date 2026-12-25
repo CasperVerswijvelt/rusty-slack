@@ -140,8 +140,8 @@ async fn a_list_read_begun_before_an_event_does_not_undo_it() {
 
 #[tokio::test(start_paused = true)]
 async fn the_cache_follows_an_event() {
-    let dir = std::env::temp_dir().join(format!("slack-core-emoji-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
     let path = dir.join("cache.sqlite");
     let store = Store::open(&path).unwrap();
     store
