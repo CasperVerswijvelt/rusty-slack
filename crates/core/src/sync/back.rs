@@ -4,6 +4,7 @@ use super::history::{refresh_channel, show_cached};
 use super::link_open;
 use super::serve::{Ctx, uncover};
 use super::views;
+use crate::model::Model;
 use crate::nav::{NavTarget, Place};
 use crate::search_state;
 use crate::source::SlackSource;
@@ -31,6 +32,15 @@ pub(super) fn step<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, forward: bool) {
     match place {
         Some(place) => restore(ctx, place),
         None => ctx.publish(),
+    }
+}
+
+/// The conversation on screen goes (closed or left) while a step still looks its preview up:
+/// history is back on that conversation, and the late answer opens nothing.
+pub(super) fn abandon(m: &mut Model) {
+    if m.history.stepping() {
+        m.history.settle(false);
+        m.linking = None;
     }
 }
 

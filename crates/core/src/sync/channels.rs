@@ -385,6 +385,9 @@ pub(super) fn leave<S: SlackSource + 'static>(
         let rec = m.convs[at].clone();
         let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
         let next = open.then(|| neighbour(&order, &channel)).flatten();
+        if open {
+            super::back::abandon(&mut m);
+        }
         m.left(&channel);
         let id = m.changes.begin(Change::Member(channel.clone(), false));
         (rec, at, next, id)

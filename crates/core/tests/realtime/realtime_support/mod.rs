@@ -60,6 +60,9 @@ pub struct Fake {
     pub user_gate: Gate,
     /// When set, `conversations_close` waits for a permit before Slack closes it.
     pub close_gate: Gate,
+    /// When set, `conversations.info` answers for any id, after a permit: a channel outside the
+    /// sidebar.
+    pub info_gate: Gate,
     /// When set, `leave` waits for a permit after it is recorded.
     pub leave_gate: Gate,
     /// `leave` fails.
@@ -182,6 +185,38 @@ impl SlackSource for Fake {
         let boot = self.boot.lock().unwrap().clone();
         pass(&self.boot_gate).await;
         Ok(boot)
+    }
+    async fn conversation_info(
+        &self,
+        channel: &str,
+    ) -> slack_api::Result<slack_api::ConversationInfo> {
+        if self.info_gate.lock().unwrap().is_none() {
+            return Err(slack_api::Error::Unsupported);
+        }
+        pass(&self.info_gate).await;
+        let note = || slack_api::ConversationNote {
+            value: String::new(),
+            creator: None,
+            last_set: None,
+        };
+        Ok(slack_api::ConversationInfo {
+            id: channel.into(),
+            name: "elsewhere".into(),
+            is_private: false,
+            is_general: false,
+            is_archived: false,
+            is_member: Some(false),
+            is_im: false,
+            is_mpim: false,
+            is_org_mandatory: false,
+            is_starred: false,
+            creator: None,
+            user: None,
+            created: None,
+            topic: note(),
+            purpose: note(),
+            num_members: None,
+        })
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         self.call("counts".into());
@@ -568,6 +603,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         boot_gate: Arc::default(),
         user_gate: Arc::default(),
         close_gate: Arc::default(),
+        info_gate: Arc::default(),
         leave_gate: Arc::default(),
         leave_fails: Arc::default(),
         close_fails: Arc::default(),

@@ -2,6 +2,7 @@
 //! brings one back (a newer message, Slack listing it open, opening it here). The set is kept
 //! in the cache, so a restart does not show a closed DM again for its old unread messages.
 
+use super::back;
 use super::channels::neighbour;
 use super::full::sync_fresh;
 use super::serve::{Ctx, open_recorded};
@@ -137,6 +138,9 @@ pub(super) fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             return None;
         }
         let open = m.selected.as_deref() == Some(&id) && m.views.shown.is_none();
+        if open {
+            back::abandon(m);
+        }
         m.close_dm(&id);
         m.put_away(&id);
         Some(open.then(|| neighbour(&order, &id)).flatten())
@@ -248,6 +252,9 @@ pub(crate) fn closed_elsewhere<S>(ctx: &Ctx<S>, id: &str) -> bool {
         let echo = sent.is_some_and(|at| at.elapsed() < ECHO_WAIT);
         if echo || m.closed.sending.contains(id) {
             return false;
+        }
+        if m.selected.as_deref() == Some(id) && m.views.shown.is_none() {
+            back::abandon(m);
         }
         m.close_dm(id)
     })

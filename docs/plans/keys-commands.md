@@ -7,7 +7,7 @@ Slack's lists as plain text (scratchpad): `keys-commands-help-202395258.txt` (un
 ## Tasks
 - [x] 1A Text loss, each reproduced in a test first:
   a) text typed on while a recording is sending survives a quit; b) text in a New message box whose conversation is still opening survives a quit; c) a GIF chosen in a box survives a restart.
-- [ ] 1B d) a search hit in a public channel not joined shows the Join bar from the first frame, never the box; e) closing a DM while Back still loads a preview keeps every history entry but the closed one.
+- [x] 1B d) a search hit in a public channel not joined shows the Join bar from the first frame, never the box; e) closing a DM while Back still loads a preview keeps every history entry but the closed one.
 - [ ] 2 Take back a message (Model: opus, can lose text or delete a wrong message).
 - [ ] 3 Shortcuts.
 - [ ] 4 Slash commands.
@@ -48,6 +48,8 @@ A core table: name, aliases, hint, description, action. Each maps to an existing
 
 ## Defaults
 (add here, then to docs/review-later.md)
+- A restored New message pane is forgotten once it has neither text nor people.
+- Join bar: a public channel missing from the joined list counts as unjoined until Slack says member, also when its answer leaves membership out. A jump with no name for the channel keeps the box.
 
 Rulings after preflight (facts with file:line are in the task prompts):
 1. 1b: people and text go to a store pref when Send is pressed and leave it when the conversation has opened (then it is that DM's draft or outbox) or failed back into the pane. At the next start the New message pane opens with both; nothing is sent by itself. An existing draft of that DM is never overwritten.
