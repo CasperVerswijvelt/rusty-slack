@@ -19,12 +19,9 @@ struct AcKey {
     status: (u64, i64),
     browse: u64,
     selected: Option<String>,
-    /// How many messages the open conversation and thread hold: new authors are new members.
-    messages: (usize, usize),
+    member_set: MemberSet,
     skin_tone: Option<u8>,
     frequent: Vec<String>,
-    /// People lists of channels read by the details.
-    members: u64,
     /// The open channel is the workspace's general channel (known once its facts load).
     general: bool,
 }
@@ -35,10 +32,24 @@ struct PeopleKey {
     display: u64,
     users: u64,
     selected: Option<String>,
-    messages: (usize, usize),
-    members: u64,
+    member_set: MemberSet,
     emoji: u64,
     status: (u64, i64),
+}
+
+/// [`Model::ac_members`], owned.
+type MemberSet = Option<Arc<HashSet<String>>>;
+
+/// What the member set is read from; while it stays, the set is not read again.
+#[derive(PartialEq)]
+struct MembersOf {
+    selected: Option<String>,
+    /// How many messages the open conversation and thread hold: new authors are new members.
+    messages: (usize, usize),
+    /// People lists of channels read by the details.
+    details: u64,
+    users: u64,
+    names: u64,
 }
 
 type People = Arc<Vec<AcPerson>>;
@@ -48,6 +59,7 @@ type Statuses = Arc<HashMap<String, StatusChip>>;
 pub(crate) struct AcCache {
     key: Option<AcKey>,
     data: Arc<AcData>,
+    members: Option<(MembersOf, MemberSet)>,
     people: Option<(PeopleKey, People, People, Statuses)>,
 }
 
@@ -57,10 +69,34 @@ impl Model {
         self.gifs_allowed && crate::slash::find(&self.slash.commands, "gif").is_none()
     }
 
+    /// Who is in the open conversation; the same `Arc` while the people are the same.
+    fn member_set(&mut self) -> MemberSet {
+        let of = MembersOf {
+            selected: self.selected.clone(),
+            messages: (
+                self.messages.len(),
+                self.thread.as_ref().map_or(0, |t| t.messages.len()),
+            ),
+            details: self.details.members_gen,
+            users: self.users.generation,
+            names: self.channel_names.1,
+        };
+        let was = match &self.ac_cache.members {
+            // No set yet: the conversation may have its row by now.
+            Some((k, set)) if *k == of && set.is_some() => return set.clone(),
+            was => was.as_ref().and_then(|(_, set)| set.clone()),
+        };
+        let set = self.ac_members().map(|now| match was {
+            Some(was) if was.len() == now.len() && now.iter().all(|u| was.contains(*u)) => was,
+            _ => Arc::new(now.into_iter().map(String::from).collect()),
+        });
+        self.ac_cache.members = Some((of, set.clone()));
+        set
+    }
+
     /// The lists' data, built again only when what it holds changed.
     pub fn ac_data(&mut self) -> Arc<AcData> {
-        let thread_len = self.thread.as_ref().map_or(0, |t| t.messages.len());
-        let messages = (self.messages.len(), thread_len);
+        let member_set = self.member_set();
         let frequent = if self.quick_reactions.is_empty() {
             crate::quick_reactions::DEFAULTS
                 .iter()
@@ -85,22 +121,20 @@ impl Model {
             status: self.status_key(self.users.tz.unwrap_or(chrono_tz::Tz::UTC)),
             browse: self.channels.generation(),
             selected: self.selected.clone(),
-            messages,
+            member_set,
             skin_tone: self.tone(),
             frequent: frequent.clone(),
-            members: self.details.members_gen,
             general: in_general,
         };
         if self.ac_cache.key.as_ref() == Some(&key) {
             return self.ac_cache.data.clone();
         }
-        let members = self.ac_members();
+        let members = key.member_set.clone();
         let people_key = PeopleKey {
             display: key.display,
             users: key.users,
             selected: key.selected.clone(),
-            messages,
-            members: self.details.members_gen,
+            member_set: members.clone(),
             emoji: key.emoji,
             status: key.status,
         };
@@ -169,13 +203,13 @@ impl Model {
     /// Who is in the open conversation as far as the client knows: a DM's two, a group DM's
     /// members, and for a channel you and everyone who posted in what is loaded. `None` when
     /// the conversation is not one of the sidebar's.
-    fn ac_members(&self) -> Option<HashSet<String>> {
+    fn ac_members(&self) -> Option<HashSet<&str>> {
         let id = self.selected.as_deref()?;
         let conv = self.convs.iter().find(|c| c.id == id)?;
-        let mut set: HashSet<String> = self.self_id.iter().cloned().collect();
+        let mut set: HashSet<&str> = self.self_id.as_deref().into_iter().collect();
         match conv.kind {
-            ConversationKind::Im => set.extend(conv.dm_peer.clone()),
-            ConversationKind::Mpim => set.extend(conv.mpim_members.iter().cloned()),
+            ConversationKind::Im => set.extend(conv.dm_peer.as_deref()),
+            ConversationKind::Mpim => set.extend(conv.mpim_members.iter().map(String::as_str)),
             ConversationKind::Channel => {
                 let thread = self.thread.iter().filter(|t| t.channel == id);
                 let thread = thread.flat_map(|t| t.messages.iter());
@@ -183,11 +217,11 @@ impl Model {
                     self.messages
                         .iter()
                         .chain(thread)
-                        .filter_map(|m| m.user.clone()),
+                        .filter_map(|m| m.user.as_deref()),
                 );
                 // The people the details loaded count too, though nobody posted.
                 if let Some(list) = self.details.facts.get(id).and_then(|f| f.members.as_ref()) {
-                    set.extend(list.iter().cloned());
+                    set.extend(list.iter().map(String::as_str));
                 }
             }
         }
@@ -224,5 +258,80 @@ impl Model {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Thread, insert_sorted};
+
+    fn rec(n: u32, user: &str) -> MessageRecord {
+        let message = slack_api::Message {
+            ts: format!("{n}.000100"),
+            user: Some(user.into()),
+            ..Default::default()
+        };
+        crate::sync::records("C1", vec![message]).remove(0)
+    }
+
+    fn open_channel() -> Model {
+        let mut m = Model::default();
+        for id in ["U1", "U2", "U3"] {
+            let user = UserRecord {
+                id: id.into(),
+                name: id.into(),
+                ..Default::default()
+            };
+            m.users.insert(id.into(), user);
+        }
+        m.convs = vec![ConversationRecord {
+            id: "C1".into(),
+            name: "general".into(),
+            kind: ConversationKind::Channel,
+            is_private: false,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: Vec::new(),
+            last_read: None,
+        }];
+        m.open("C1".into(), vec![rec(1, "U1")], false);
+        m
+    }
+
+    fn members(data: &AcData) -> Vec<&str> {
+        let people = data.people.iter().filter(|p| p.member);
+        people.map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn only_a_new_author_builds_the_lists_again() {
+        let mut m = open_channel();
+        let first = m.ac_data();
+        insert_sorted(&mut m.messages, rec(2, "U1"));
+        assert!(Arc::ptr_eq(&first, &m.ac_data()));
+        insert_sorted(&mut m.messages, rec(3, "U2"));
+        let next = m.ac_data();
+        assert!(!Arc::ptr_eq(&first, &next));
+        assert_eq!(members(&next), ["U1", "U2"]);
+    }
+
+    #[test]
+    fn a_thread_reply_counts_as_a_message() {
+        let mut m = open_channel();
+        m.thread = Some(Thread {
+            channel: "C1".into(),
+            root_ts: "1.000100".into(),
+            messages: Default::default(),
+        });
+        let first = m.ac_data();
+        let thread = m.thread.as_mut().unwrap();
+        insert_sorted(&mut thread.messages, rec(2, "U1"));
+        assert!(Arc::ptr_eq(&first, &m.ac_data()));
+        let thread = m.thread.as_mut().unwrap();
+        insert_sorted(&mut thread.messages, rec(3, "U3"));
+        assert_eq!(members(&m.ac_data()), ["U1", "U3"]);
     }
 }
