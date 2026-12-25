@@ -61,6 +61,6 @@ Demo shows each case with invented names. Snaps light and dark. docs/live-testin
   docs/live-testing.md. Announce with `tx.announce(.., Polite)` from the app keyed by (team, channel, notice), not `ctx.announce`.
   First `Connected` at startup causes no second read. Away status without text: "Vacationing", "Out sick" or "Out of office" by emoji. Pause on another day: the day
   logic of `paused_label`. Slackbot counts as an app. Order above the box: scheduled note, then notice.
-- Task 3: links and Cmd+K do not join today, so nothing changes there. The preview goes through `Command::OpenLinked`, which knows membership before its first
+- [x] Task 3: links and Cmd+K do not join today, so nothing changes there. The preview goes through `Command::OpenLinked`, which knows membership before its first
   publish. `BrowserRow::spoken` says what the press does. Pressing Join never also previews. A search message hit in a channel you are not in shows
   the box until membership is known: fix when small, else note it.

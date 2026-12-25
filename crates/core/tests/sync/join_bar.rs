@@ -125,6 +125,32 @@ fn no_snippet_goes_to_an_archived_channel() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// A preview is a read: nothing anybody else sees, no sidebar row, and the bar from the first
+/// view that shows the channel.
+#[test]
+fn opening_a_preview_joins_and_marks_nothing() {
+    let f = elsewhere(|_| {});
+    let joins = f.join_calls.clone();
+    let writes = f.writes.clone();
+    let (core, rx) = ready(f);
+    core.send(Command::OpenLinked {
+        channel: "C9".into(),
+        ts: None,
+        thread_ts: None,
+    });
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+    assert!(bar(&v).is_some(), "no message box first");
+    wait_for(&core, &rx, |v| !v.messages.is_empty());
+    // Esc asks to mark it read.
+    core.send(Command::MarkRead {
+        channel: "C9".into(),
+    });
+    settle_quiet(&core, &rx);
+    assert!(joins.lock().unwrap().is_empty());
+    assert!(writes.lock().unwrap().is_empty());
+    assert!(!listed(&core.view()));
+}
+
 #[test]
 fn a_private_channel_says_so() {
     let (core, _rx) = visit(elsewhere(|i| i.is_private = true));

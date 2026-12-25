@@ -1,6 +1,7 @@
 //! The channel browser (Cmd+Shift+L): a "Channels" modal with a search field, a "Create channel"
 //! button, the filters ([`filters`]) and the team's channels, as `slack_core::Browser` ordered
-//! and filtered them. Enter or Join joins (D14), Leave leaves, an archived channel only opens. The create channel form and the Add channels menu
+//! and filtered them. A press or Enter opens a channel you are not in as a preview; only Join
+//! joins (D14), Leave leaves. The create channel form and the Add channels menu
 //! live here too. The modal shows at once and fades out over `Motion::SHORT`.
 //!
 //! Core owns what is open: a query makes the browser, a join closes it (`ViewState.browser` goes
@@ -190,15 +191,15 @@ impl State {
         let at = self.browser.as_ref().map_or(0, |b| b.selected);
         let rows = self.browser_rows();
         if let Some(r) = rows.get(at.min(rows.len().saturating_sub(1))) {
-            let (channel, archived) = (r.id.clone(), r.archived);
-            self.browser_pick(channel, archived);
+            let (channel, joined) = (r.id.clone(), r.joined);
+            self.browser_pick(channel, joined);
         }
     }
 
-    /// Joins `channel` (a joined one just opens). An archived one cannot be joined: the
-    /// browser closes and it opens to be read.
-    fn browser_pick(&mut self, channel: String, archived: bool) {
-        if !archived {
+    /// A press on a row: a joined channel opens (core's join does no more for it). Any other,
+    /// archived ones too, closes the browser and opens as a preview, which joins nothing.
+    fn browser_pick(&mut self, channel: String, joined: bool) {
+        if joined {
             return self.command(Command::Join { channel });
         }
         self.close_browser();
@@ -543,8 +544,8 @@ fn channel_list(len: usize, t: &Theme) -> El {
 fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool), t: &Theme) -> El {
     let info = channel_info(r, t);
     let id = r.id.clone();
-    let archived = r.archived;
-    let button = if archived {
+    let joined = r.joined;
+    let button = if r.archived {
         None
     } else if r.joined {
         let (id, name, private) = (id.clone(), r.name.clone(), r.private);
@@ -606,7 +607,7 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
     clickable(
         line,
         Color::TRANSPARENT,
-        Some(move |s: &mut State| s.browser_pick(id.clone(), archived)),
+        Some(move |s: &mut State| s.browser_pick(id.clone(), joined)),
     )
 }
 

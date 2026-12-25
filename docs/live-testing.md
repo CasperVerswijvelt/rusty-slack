@@ -33,6 +33,7 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Rich text and @, # and : popovers, compared in Slack's own client.
 - Slash commands, including /remind and a workspace command.
 - Channel details: edits and members; browse, join, leave, create a private channel.
+- A public channel you are not in, opened from the browser or search: its messages load, and no join notice appears for anyone else.
 - Bell levels, pause, schedule and keywords, checked on the phone.
 - Profile popover and your own status; presence dots, typing, a muted channel.
 - Sections and sorting, compared with the phone and web client.

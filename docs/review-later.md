@@ -273,7 +273,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The browser loads up to 15 pages (30 with archived), filters locally and says when the list is partial · alt: edge channel search; a Retry.
 - No "Recommended" sort, opens A to Z, archived only under Archived · alt: none known.
 - A browser row shows topic, else purpose · alt: purpose first.
-- A row press joins and opens; no view without joining · alt: preview first.
+- A press on a browser or search row of a channel you are not in opens a preview; only Join joins · alt: the press joins.
+- A search message hit in a channel you are not in shows the message box until Slack says you are not a member · alt: ask before the jump · cost: a failed or overtaken `conversations.info` then loses the jump.
 - Browser modal is 640 wide at a fixed height, selection swaps instantly under hover · alt: height by content.
 - A public channel is left at once (a private one asks first); leaving from the browser keeps it open; DMs are closed, not left.
 - Create channel: lowercased with `-` as you type, Unicode letters kept, a "Make private" checkbox, no invite step · alt: Slack's multi-step flow.

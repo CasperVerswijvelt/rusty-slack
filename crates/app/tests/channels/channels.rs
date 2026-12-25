@@ -90,11 +90,68 @@ fn browser_query_sends_browse() {
     assert!(!has_key(&rt, "browse-CDEMOMUS"));
 }
 
+/// The book club is one to join: asks the browser for it alone.
+fn only_book_club(rt: &mut Runtime<State>) {
+    open_browser(rt);
+    type_text(rt, "book");
+    wait(rt, "the match", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+}
+
+fn joins(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::Join { .. }))
+}
+
+fn previews(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::OpenLinked { .. }))
+}
+
+/// The preview of the book club: the Join bar for the box, no sidebar row, no join.
+fn assert_previewed(rt: &mut Runtime<State>) {
+    wait(rt, "the preview", |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some(BOOK_CLUB) && !v.messages.is_empty() && v.browser.is_none()
+    });
+    settle(rt);
+    assert!(!has_key(rt, "channel-browser"));
+    assert!(has_key(rt, "join-bar"));
+    assert!(!has_key(rt, "composer-input"));
+    let rows = rt.state.view_state().sections.iter().flat_map(|x| &x.rows);
+    assert!(!rows.into_iter().any(|r| r.id == BOOK_CLUB));
+    assert_eq!((joins(rt), previews(rt)), (0, 1));
+    // The box that had the focus is gone: typing reaches nothing.
+    let drafts = rt.state.sent_drafts().len();
+    type_text(rt, "hello");
+    press(rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.sent_drafts().len(), drafts);
+    assert_eq!(count(rt, |c| matches!(c, Command::Send { .. })), 0);
+}
+
 #[test]
-fn browser_enter_joins() {
+fn browser_enter_previews() {
+    let mut rt = ready();
+    only_book_club(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_previewed(&mut rt);
+}
+
+#[test]
+fn a_press_on_a_browser_row_previews() {
+    let mut rt = ready();
+    only_book_club(&mut rt);
+    rt.click(&format!("browse-{BOOK_CLUB}"));
+    assert_previewed(&mut rt);
+}
+
+#[test]
+fn browser_enter_on_a_joined_row_opens_it() {
     let mut rt = ready();
     open_browser(&mut rt);
-    type_text(&mut rt, "book");
+    type_text(&mut rt, "announcements");
     wait(&mut rt, "the match", |s| {
         s.view_state()
             .browser
@@ -102,36 +159,55 @@ fn browser_enter_joins() {
             .is_some_and(|b| b.rows.len() == 1)
     });
     press(&mut rt, Key::Enter, Mods::NONE);
-    assert_eq!(
-        count(
-            &rt,
-            |c| matches!(c, Command::Join { channel } if channel == BOOK_CLUB)
-        ),
-        1
-    );
-    wait(&mut rt, "the joined channel", |s| {
-        s.view_state().selected.as_deref() == Some(BOOK_CLUB) && s.view_state().browser.is_none()
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some(ANNOUNCEMENTS)
+            && s.view_state().browser.is_none()
     });
-    assert!(
-        !has_key(&rt, "channel-browser"),
-        "joining closes the browser"
-    );
+    assert_eq!((joins(&rt), previews(&rt)), (1, 0));
+    assert!(!has_key(&rt, "join-bar"));
 }
 
+/// The row's Join button joins and opens, and never previews on the way.
 #[test]
 fn browser_join_button_and_arrows() {
     let mut rt = ready();
     open_browser(&mut rt);
     // Down moves the selection off the first row; the Join button of a row joins that row.
     press(&mut rt, Key::Down, Mods::NONE);
+    // The button shows, and takes a press, on the selected row only.
+    support::hover(&mut rt, &format!("browse-{BOOK_CLUB}"));
+    settle(&mut rt);
     rt.click(&format!("browse-join-{BOOK_CLUB}"));
-    assert_eq!(
-        count(
-            &rt,
-            |c| matches!(c, Command::Join { channel } if channel == BOOK_CLUB)
-        ),
-        1
+    assert_joined(&mut rt);
+}
+
+#[test]
+fn enter_on_the_browser_join_button_joins() {
+    let mut rt = ready();
+    only_book_club(&mut rt);
+    let button = format!("browse-join-{BOOK_CLUB}");
+    for _ in 0..30 {
+        if focused_key(&rt).as_deref() == Some(button.as_str()) {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some(button.as_str()));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_joined(&mut rt);
+}
+
+fn assert_joined(rt: &mut Runtime<State>) {
+    wait(rt, "the joined channel", |s| {
+        s.view_state().selected.as_deref() == Some(BOOK_CLUB) && s.view_state().browser.is_none()
+    });
+    settle(rt);
+    assert!(
+        !has_key(rt, "channel-browser"),
+        "joining closes the browser"
     );
+    assert!(!has_key(rt, "join-bar"));
+    assert_eq!((joins(rt), previews(rt)), (1, 0));
 }
 
 /// The browser's one highlighted row (its Join or Leave button shows): hovering a row takes it
@@ -194,12 +270,12 @@ fn browser_still_pointer_keeps_the_first_match() {
     let matches = ids(&rt);
     assert!(matches.len() > 1, "a row lands under the pointer");
     press(&mut rt, Key::Enter, Mods::NONE);
-    assert_eq!(
-        rt.state.sent_commands().last(),
-        Some(&Command::Join {
-            channel: matches[0].clone()
-        })
-    );
+    // Enter picks the first match, whether that opens it or previews it.
+    let picked = rt.state.sent_commands().iter().rev().find_map(|c| match c {
+        Command::Join { channel } | Command::OpenLinked { channel, .. } => Some(channel.clone()),
+        _ => None,
+    });
+    assert_eq!(picked.as_ref(), Some(&matches[0]));
 }
 
 /// A row that survives a filter glides to its new place.

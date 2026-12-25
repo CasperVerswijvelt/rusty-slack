@@ -49,7 +49,7 @@ Drag a conversation onto a section to move it there, onto Starred to star it, or
 
 ### Channels
 
-The channel browser (Cmd+Shift+L) sorts by name, age or number of members, shows public, private or archived channels, and can hide yours. Above a channel's messages, its bookmarks: add links and folders, then open, edit or remove them. A channel's settings rename it, set its notifications, leave it, and archive or unarchive it, as far as Slack allows you. An archived channel leaves the sidebar and can still be read, with Unarchive in place of the message box.
+The channel browser (Cmd+Shift+L) sorts by name, age or number of members, shows public, private or archived channels, and can hide yours. A channel you are not in opens as a preview, there and from search results: you read it without joining, and only Join joins. Above a channel's messages, its bookmarks: add links and folders, then open, edit or remove them. A channel's settings rename it, set its notifications, leave it, and archive or unarchive it, as far as Slack allows you. An archived channel leaves the sidebar and can still be read, with Unarchive in place of the message box.
 
 ### Direct messages, Activity and Later
 

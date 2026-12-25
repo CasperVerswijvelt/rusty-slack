@@ -305,3 +305,53 @@ fn back_from_a_result_returns_to_its_tab() {
     assert_eq!(v.tabs.channels.rows.len(), rows);
     assert!(has_key(&rt, &format!("sr-channel-{channel}")));
 }
+
+/// A channel you are not in: the row opens a preview, the Join button only joins.
+#[test]
+fn a_channel_result_you_are_not_in_previews() {
+    const BOOK_CLUB: &str = "CDEMOBOOK";
+    let row = format!("sr-channel-{BOOK_CLUB}");
+    let join = format!("sr-join-{BOOK_CLUB}");
+    let channels = || {
+        let mut rt = runtime();
+        search_for(&mut rt, "book");
+        rt.click("search-tab-Channels");
+        wait(&mut rt, "channels", |s| tab_is(s, SearchTab::Channels));
+        settle(&mut rt);
+        rt
+    };
+    let sent = |rt: &Runtime<State>| {
+        let count = |pick: fn(&Command) -> bool| support::count(rt, pick);
+        (
+            count(|c| matches!(c, Command::Join { .. })),
+            count(|c| matches!(c, Command::OpenLinked { .. })),
+        )
+    };
+
+    let mut rt = channels();
+    let label = support::info(&rt, &row).expect("the row").label;
+    assert_eq!(label.as_deref(), Some("book-club, opens a preview"));
+    rt.click(&row);
+    wait(&mut rt, "the preview", |s| {
+        let v = s.view_state();
+        v.search.is_none() && v.selected.as_deref() == Some(BOOK_CLUB)
+    });
+    settle(&mut rt);
+    assert!(has_key(&rt, "join-bar") && !has_key(&rt, "composer-input"));
+    assert_eq!(sent(&rt), (0, 1));
+
+    let mut rt = channels();
+    rt.click(&join);
+    assert_eq!(sent(&rt), (1, 0), "a press on Join");
+
+    let mut rt = channels();
+    for _ in 0..40 {
+        if focused_key(&rt).as_deref() == Some(join.as_str()) {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some(join.as_str()));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(sent(&rt), (1, 0), "Enter on Join");
+}
