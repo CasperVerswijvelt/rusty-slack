@@ -107,6 +107,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - The message list stays at the bottom when a message is saved while its channel loads.
 - Sidebar rows no longer jump while a section is folding.
 - Scrolling past pictures is smoother.
+- Sending to a channel that was archived in the meantime is refused and keeps what you wrote.
+- A new section no longer shows twice for a moment.
 - Thin lines in menus no longer disappear on screens without Retina.
 - Selected message text is now visible in light mode.
 - The file picker for uploads now opens.
