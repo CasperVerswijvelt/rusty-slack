@@ -113,7 +113,7 @@ mod window;
 mod words;
 mod workspaces;
 
-pub use a11y::rail_tile_label;
+pub use a11y::{rail_tile_label, row_actions};
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
 };

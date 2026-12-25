@@ -1,7 +1,8 @@
 //! What a screen reader says for a row: built here once per row, the app only passes it on.
 
 use crate::mrkdwn::Span;
-use crate::view::{ChannelKind, ChannelRow, ReactionRow, reply_label};
+use crate::shortcuts::MessageAction;
+use crate::view::{ChannelKind, ChannelRow, MessageRow, ReactionRow, reply_label};
 use slack_api::Presence;
 
 /// A message's text is read up to this many characters.
@@ -149,6 +150,38 @@ fn spans_text(spans: &[Span]) -> String {
         out = out.chars().take(TEXT_LIMIT).collect::<String>() + "…";
     }
     out
+}
+
+/// The named actions of a sent message row, under the names the menus use: what the message
+/// keys do, and only those that apply. `live`: its conversation takes changes; `pin`: the menu's
+/// name for pinning or unpinning it.
+pub fn row_actions<'a>(
+    m: &MessageRow,
+    in_thread: bool,
+    live: bool,
+    pin: &'a str,
+) -> Vec<(MessageAction, &'a str)> {
+    use MessageAction as A;
+    let save = if m.saved {
+        "Remove from Later"
+    } else {
+        "Save for later"
+    };
+    let own = m.is_own && live;
+    [
+        (!in_thread, A::OpenThread, "Reply in thread"),
+        (live, A::React, "Add reaction"),
+        (true, A::Forward, "Forward message"),
+        (true, A::Save, save),
+        (true, A::Remind, "Remind me about this"),
+        (live, A::Pin, pin),
+        (!in_thread, A::MarkUnread, "Mark unread"),
+        (own && m.edit_doc.is_some(), A::Edit, "Edit message"),
+        (own, A::Delete, "Delete message"),
+    ]
+    .into_iter()
+    .filter_map(|(applies, action, label)| applies.then_some((action, label)))
+    .collect()
 }
 
 #[cfg(test)]

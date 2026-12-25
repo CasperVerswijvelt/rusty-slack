@@ -153,6 +153,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.zoom(zoom);
     motion::Motion::sync(cx, s.settings.reduce_motion);
     s.hoverless.set(cx.hover_none());
+    s.reader_on.set(cx.a11y_active() || s.reader_listening);
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
@@ -172,6 +173,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
     };
     window
+        .on_focus_within_change(State::window_focus_within)
         .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
         // The window in view points: it changes with the window's size and with the zoom.
         .on_layout(|s: &mut State, r: [f32; 4]| s.view_resized([r[2], r[3]]))

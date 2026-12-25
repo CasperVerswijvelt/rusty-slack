@@ -207,6 +207,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
+    let focused = list.is_some() && s.is_message_focused(pane, &m.ts);
     // A compact toolbar follows its row, which reports where it is also while it is out of
     // sight and has none. Below the row it lies over the next one: this row is raised for it,
     // the hovered or focused one only, so that a fading one takes no pointer from the next.
@@ -230,12 +231,24 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(saved_band(m, list, t))
         .child(backdrop)
         .children(tint)
+        .children(focused.then(|| focus_bar(t)))
         .children(pinned_label)
         .child(saved_slot)
         .child(eased(message_line, glide))
         .children(toolbar);
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
+    }
+    // A screen reader is on the message only while no element has the real focus.
+    if focused && !s.real_focus {
+        line = line.a11y_focused();
+    }
+    if list.is_some() && (s.msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts)
+    {
+        line = line.on_focus_within_change(State::row_focus_within);
+    }
+    if let Some(pane) = menu.filter(|_| focused || s.reader_on.get()) {
+        line = message_actions::reader_actions(s, m, pane, line);
     }
     if follows {
         let ts = m.ts.clone();
@@ -272,6 +285,17 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
 }
+
+/// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.
+fn focus_bar(t: &Theme) -> El {
+    el().key("focus-bar")
+        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+        .w(FOCUS_BAR_W)
+        .fill(t.accent_blue)
+}
+
+/// Width of [`focus_bar`].
+const FOCUS_BAR_W: f32 = 3.0;
 
 /// Paint order of the hovered row whose toolbar reaches into the next row: over the other rows,
 /// under the day chips.

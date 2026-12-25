@@ -125,6 +125,14 @@ pub struct State {
     pub(super) recordings: super::recorder::Recordings,
     /// The primary pointer cannot hover, as the last build of the window saw.
     pub(super) hoverless: std::cell::Cell<bool>,
+    /// A screen reader listens, as the last build of the window saw.
+    pub(super) reader_on: std::cell::Cell<bool>,
+    /// Draws as if a screen reader listened. Tests set it.
+    pub reader_listening: bool,
+    /// Some element has the real keyboard focus (`message_focus.rs`).
+    pub(super) real_focus: bool,
+    /// The real focus is inside the focused message's row.
+    pub(super) focus_in_row: bool,
     /// The daily release check: `None` in the demo, tests and with the check off.
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
@@ -237,6 +245,10 @@ impl State {
             clips: Default::default(),
             recordings: Default::default(),
             hoverless: Default::default(),
+            reader_on: Default::default(),
+            reader_listening: false,
+            real_focus: false,
+            focus_in_row: false,
             updates: None,
             force_contrast: false,
             right_click_picks_word: cfg!(target_os = "macos"),

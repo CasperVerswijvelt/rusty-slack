@@ -84,16 +84,32 @@ impl State {
         let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
             return false;
         };
-        let Some(p) = pane_info(&self.view, pane) else {
-            return false;
-        };
-        let (prev, next) = slack_core::message_neighbours(p.rows, &ts);
-        let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
-        let channel = p.channel.to_string();
-        let own = self.message_in(pane, &ts).is_some_and(|m| m.is_own);
+        if self.message_tab(pane, &ts, ev, tx) {
+            return true;
+        }
         let Some(Action::Message(action)) = find(ev, Scope::Message) else {
             return false;
         };
+        self.message_action(action, pane, &ts, tx);
+        true
+    }
+
+    /// What `action` does to message `ts` of `pane`: its key and the row's named action.
+    pub(super) fn message_action(
+        &mut self,
+        action: MessageAction,
+        pane: Pane,
+        ts: &str,
+        tx: &mut Tx,
+    ) {
+        let Some(p) = pane_info(&self.view, pane) else {
+            return;
+        };
+        let (prev, next) = slack_core::message_neighbours(p.rows, ts);
+        let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
+        let channel = p.channel.to_string();
+        let own = self.message_in(pane, ts).is_some_and(|m| m.is_own);
+        let ts = ts.to_string();
         match action {
             MessageAction::Previous => {
                 if let Some(prev) = prev {
@@ -150,7 +166,6 @@ impl State {
                 }
             }
         }
-        true
     }
 }
 
