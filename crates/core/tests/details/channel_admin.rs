@@ -186,6 +186,29 @@ async fn an_unarchive_or_a_join_during_a_sync_wins_over_an_archive_it_missed() {
     }
 }
 
+/// The same when you are not in it any more: it can be joined.
+#[tokio::test(start_paused = true)]
+async fn an_unarchive_during_a_sync_wins_for_a_channel_you_are_out_of() {
+    let r = start(Shared::plain()).await;
+    show(&r, "C2").await;
+    r.settle().await;
+    r.s.set_archived("C2", true);
+    r.s.hold_boot.store(true, Ordering::SeqCst);
+    r.send(Command::Refresh);
+    r.settle().await;
+    r.s.set_archived("C2", false);
+    r.s.info_mut("C2", |i| i.is_member = Some(false));
+    live(&r, "C2", false);
+    r.settle().await;
+    r.s.hold_boot.store(false, Ordering::SeqCst);
+    r.s.release_boot.notify_one();
+    r.settle().await;
+    let v = r.core.view();
+    assert!(row(&v, "C2").is_none());
+    assert_eq!(bar(&v), None);
+    assert!(matches!(v.composer_bar, Some(ComposerBar::Join(_))));
+}
+
 /// Archived while the connection was down: only the sync tells.
 #[tokio::test(start_paused = true)]
 async fn a_sync_that_finds_the_open_channel_archived_keeps_it_open() {

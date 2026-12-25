@@ -226,8 +226,10 @@ impl Model {
             return None;
         }
         self.visit(row);
+        let read = boot.iter().any(|c| c.id == open && c.is_archived);
+        let archived = self.archived_since(&open, since).unwrap_or(read);
         let f = self.details.facts.entry(open.clone()).or_default();
-        match boot.iter().any(|c| c.id == open && c.is_archived) {
+        match archived {
             true => f.archived = true,
             // Left or gone: asked again.
             false => f.member = None,
