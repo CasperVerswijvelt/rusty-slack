@@ -72,6 +72,9 @@ pub fn recent_items(items: &[JumpItem], recents: &[String], limit: usize) -> Vec
         .collect()
 }
 
+/// A match to rank: another name's, score, recency, sidebar order, item, matched chars.
+type Hit<'a> = (bool, i32, usize, usize, &'a JumpItem, Vec<usize>);
+
 /// At most `limit` rows. An empty query lists the first [`JUMP_RECENTS`] of `recents` (ids,
 /// most recent first) that exist, padded with the other `items` in their order up to that many.
 pub fn jump_results(
@@ -103,7 +106,7 @@ pub fn jump_results(
         return list.into_iter().map(plain).collect();
     }
     // Matches of the shown label come first, then those of another name alone.
-    let mut hits: Vec<(bool, i32, usize, usize, JumpRow)> = items
+    let mut hits: Vec<Hit> = items
         .iter()
         .enumerate()
         .filter_map(|(order, item)| {
@@ -116,18 +119,19 @@ pub fn jump_results(
             };
             let recent = rank(&item.id);
             let boost = recent.map_or(0, |r| (RECENT_BOOST - r as i32).max(1));
-            let row = JumpRow {
-                item: item.clone(),
-                matched,
-            };
             let recent = recent.unwrap_or(usize::MAX);
-            Some((other, score + boost, recent, order, row))
+            Some((other, score + boost, recent, order, item, matched))
         })
         .collect();
-    hits.sort_by_key(|(other, score, recent, order, _)| {
+    hits.sort_by_key(|(other, score, recent, order, ..)| {
         (*other, std::cmp::Reverse(*score), *recent, *order)
     });
-    hits.into_iter().take(limit).map(|h| h.4).collect()
+    // Only the rows returned are cloned.
+    let row = |(.., item, matched): Hit| JumpRow {
+        item: item.clone(),
+        matched,
+    };
+    hits.into_iter().take(limit).map(row).collect()
 }
 
 /// The best score of `query` (lower case) as a subsequence of `label`, and the matched char
