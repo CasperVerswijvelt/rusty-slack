@@ -119,8 +119,9 @@ mod workspaces;
 
 pub use a11y::rows::has_links;
 pub use a11y::{
-    ListCount, ListNoun, SEND_FAILED, feed_label, option_label, picture_name, rail_item_label,
-    rail_self_label, rail_tile_label, row_actions, spans_text, spoken_emoji,
+    ListCount, ListNoun, SEND_FAILED, bell_label, details_label, feed_label, menu_value_label,
+    option_label, picture_name, rail_item_label, rail_self_label, rail_tile_label, row_actions,
+    schedule_time_name, spans_text, spoken_emoji, top_item_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,

@@ -142,6 +142,8 @@ fn rows(s: &State, t: &Theme) -> El {
     let v = s.view_state();
     let list = col()
         .key("sidebar-rows")
+        .role("list")
+        .label("Conversations")
         .w_full()
         .grow(1.0)
         .scroll(ScrollSpec::default());
@@ -238,7 +240,11 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     let mut line = row()
         .key(format!("top-{slug}"))
         .role("button")
-        .label(item.title.clone())
+        .label(slack_core::top_item_label(
+            &item.title,
+            item.count,
+            item.plain,
+        ))
         .w_full()
         .h(SIDEBAR_ROW_H)
         .center_y()
@@ -262,14 +268,15 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         )
         .child(spacer());
     if item.count > 0 {
-        line = line.child(count_badge(item.count, t));
+        line = line.child(count_badge(item.count, t).a11y_hidden());
     }
     if item.plain > 0 {
         line = line.child(
             text(item.plain.to_string())
                 .key(format!("top-{slug}-count"))
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                .color(color),
+                .color(color)
+                .a11y_hidden(),
         );
     }
     let hover = if selected {
@@ -332,6 +339,8 @@ fn section(s: &State, sec: &SidebarSection, selected: Option<&str>, there: bool,
     let id = s.drawn_as(&sec.id);
     let content = col()
         .key(format!("section-{team}-{id}"))
+        .role("group")
+        .label(sec.title.clone())
         .w_full()
         .child(arrange_drag::header_source(
             s,
@@ -633,7 +642,7 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         .pl(CHANNEL_TEXT_INSET - GLYPH_W)
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(slot)
+        .child(slot.a11y_hidden())
         .child(dim(text(r.name.clone())
             .font(TextStyle::new(SIDEBAR_FONT, weight))
             .color(color)
@@ -641,7 +650,8 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         .children(
             r.status
                 .as_ref()
-                .map(|c| profile::name_chip(s, c, format!("status-{}", r.id), t).ml(z(3.2))),
+                .map(|c| profile::name_chip(s, c, format!("status-{}", r.id), t).ml(z(3.2)))
+                .map(El::a11y_hidden),
         )
         .child(spacer());
     if dimmed {
@@ -680,7 +690,7 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         );
     }
     if r.mentions > 0 {
-        line = line.child(count_badge(r.mentions, t));
+        line = line.child(count_badge(r.mentions, t).a11y_hidden());
     }
     line
 }

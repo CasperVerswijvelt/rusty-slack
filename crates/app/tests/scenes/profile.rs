@@ -291,6 +291,7 @@ pub fn status_narrow_sidebar(rt: &mut Runtime<State>) {
         for row in v.sections.iter_mut().flat_map(|s| s.rows.iter_mut()) {
             if row.id == "DDEMO4" {
                 row.name = "Somebody With A Very Long Name".into();
+                row.a11y_label = row.read_label();
             }
         }
     });
