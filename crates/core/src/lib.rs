@@ -22,6 +22,7 @@ pub mod dialogs;
 mod display;
 mod drafts;
 mod due;
+mod emoji_add;
 mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
@@ -158,6 +159,11 @@ pub use details::{
 pub use display::{Display, HourClock, NameForm};
 pub use drafts::{composer_key, split_composer_key};
 pub use due::{due_label, remind_options, remind_options_now};
+pub use emoji_add::{
+    AddPhase, ChosenPicture, EMOJI_ADD_AVAILABLE, EMOJI_FRAMES_MAX, EMOJI_NAME_MAX,
+    EMOJI_PICTURE_MAX, EmojiAddView, EmojiPicture, NameProblem, NewEmoji, PickedFile, PictureKind,
+    PictureProblem, check_name, check_picture, emoji_addable,
+};
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
 pub use files::{FileClass, FileItem, LargeView};
@@ -269,9 +275,9 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, FilesCommand, ForwardTarget,
-    PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status, TextFilesCommand, Toast,
-    ViewState,
+    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, EmojiAddCommand,
+    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status,
+    TextFilesCommand, Toast, ViewState,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{

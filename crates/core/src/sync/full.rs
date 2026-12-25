@@ -1,13 +1,13 @@
 //! The full sync: [`sync`] and what it fetches, run on launch, on refresh and after events.
 
 use super::history::fetch_history;
+use super::reread::{self, Outcome};
 use super::serve::{Ctx, SyncError, start_realtime};
 use super::users::{
     drop_token, fetch_users, has_picture, keep_last_read, merge, peers, user_record,
 };
 use super::{MEMORY_CACHE, Status};
-use super::{activity, closed_dms, later};
-use crate::custom_emoji::CustomEmoji;
+use super::{activity, closed_dms, emoji, later};
 use crate::presence;
 use crate::source::{SlackSource, api_base};
 use slack_store::WorkspaceRecord;
@@ -235,23 +235,10 @@ async fn refresh_emoji<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if ctx.emoji_fetched.swap(true, Ordering::SeqCst) {
         return;
     }
-    let Ok(list) = ctx.source.emoji_list().await else {
-        ctx.emoji_fetched.store(false, Ordering::SeqCst);
-        return;
-    };
-    let pairs: Vec<(String, String)> = list
-        .emoji
-        .into_iter()
-        .map(|(name, v)| match v {
-            slack_api::EmojiValue::Url(url) => (name, drop_token(url)),
-            slack_api::EmojiValue::Alias(target) => (name, format!("alias:{target}")),
-        })
-        .collect();
-    // A cache that cannot be written still gives this launch its emoji.
-    let _ = ctx.store.lock().unwrap().replace_custom_emoji(&pairs);
-    ctx.model
-        .lock()
-        .unwrap()
-        .set_emoji(CustomEmoji::from_pairs(pairs));
-    ctx.publish();
+    match emoji::read(&ctx).await {
+        Outcome::Applied => {}
+        Outcome::Failed => ctx.emoji_fetched.store(false, Ordering::SeqCst),
+        // An event came meanwhile.
+        Outcome::Crossed => reread::trigger(&ctx, reread::List::Emoji),
+    }
 }

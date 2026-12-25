@@ -79,11 +79,24 @@ pub struct Fake {
     pub posted: AtomicUsize,
     /// Handed out once, at the first `realtime` call.
     pub realtime: Mutex<Option<Realtime>>,
+    /// What `emoji.list` answers, read as the call comes in; `None` fails it.
+    pub emoji: Arc<Mutex<EmojiAnswer>>,
+    /// When set, `emoji.list` waits for a permit after it read its answer.
+    pub emoji_gate: Gate,
+    /// Emoji can be added, as in the demo.
+    pub emoji_addable: bool,
+    /// When set, `emoji_add` waits for a permit after it is recorded.
+    pub emoji_add_gate: Gate,
+    /// `emoji_add` fails with this Slack code; read after the gate.
+    pub emoji_add_fails: Arc<Mutex<Option<String>>>,
     /// Team ids `realtime` was asked for.
     pub realtime_teams: Arc<Mutex<Vec<String>>>,
     /// Frames the core sent over the gateway.
     pub out: Arc<Mutex<UnboundedReceiver<OutFrame>>>,
 }
+
+/// (name, `emoji.list` value) pairs, or a failure.
+pub type EmojiAnswer = Option<Vec<(String, String)>>;
 
 /// A gate a test can put up after start: calls wait for a permit while it is set.
 pub type Gate = Arc<Mutex<Option<Arc<Semaphore>>>>;
@@ -125,6 +138,35 @@ impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
+    fn demo_dialogs(&self) -> bool {
+        self.emoji_addable
+    }
+    async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
+        self.call("emoji.list".into());
+        let list = self.emoji.lock().unwrap().clone();
+        pass(&self.emoji_gate).await;
+        let list = list.ok_or(slack_api::Error::Unsupported)?;
+        Ok(slack_api::EmojiList {
+            emoji: list.into_iter().map(|(n, v)| (n, v.into())).collect(),
+        })
+    }
+    async fn emoji_add(
+        &self,
+        name: &str,
+        what: &NewEmoji,
+    ) -> slack_api::Result<slack_api::EmojiValue> {
+        self.call(format!("emoji_add {name} {what:?}"));
+        pass(&self.emoji_add_gate).await;
+        if let Some(code) = self.emoji_add_fails.lock().unwrap().clone() {
+            return Err(slack_api::Error::Slack { code });
+        }
+        Ok(match what {
+            NewEmoji::Alias(target) => slack_api::EmojiValue::Alias(target.clone()),
+            NewEmoji::Picture(_) => slack_api::EmojiValue::Url(format!(
+                "https://emoji.slack-edge.com/T1/{name}/1.png?t=file-token"
+            )),
+        })
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: ME.into(),
@@ -536,6 +578,11 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         user_calls: Arc::default(),
         posted: AtomicUsize::new(0),
         realtime: Mutex::new(Some(Realtime::from_channel(rx).with_sender(sender))),
+        emoji: Arc::new(Mutex::new(Some(Vec::new()))),
+        emoji_gate: Arc::default(),
+        emoji_addable: false,
+        emoji_add_gate: Arc::default(),
+        emoji_add_fails: Arc::default(),
         realtime_teams: Arc::default(),
         out: Arc::new(Mutex::new(out)),
     };

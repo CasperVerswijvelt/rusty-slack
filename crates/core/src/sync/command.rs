@@ -8,8 +8,8 @@ use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
-    BookmarkCommand, ChannelAdminCommand, FilesCommand, PdfCommand, ScheduledCommand,
-    SnippetCommand, TextFilesCommand,
+    BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
+    ScheduledCommand, SnippetCommand, TextFilesCommand,
 };
 use crate::window;
 use std::path::PathBuf;
@@ -702,6 +702,7 @@ pub enum Command {
     },
     /// Creating a snippet.
     Snippet(SnippetCommand),
+    EmojiAdd(EmojiAddCommand),
     TextFiles(TextFilesCommand),
     Pdf(PdfCommand),
     /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
@@ -784,9 +785,8 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
-    /// left in the strips (once each), then acknowledges the ticket.
-    /// Only the core can make a ticket.
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files left
+    /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).

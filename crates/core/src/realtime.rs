@@ -411,6 +411,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             crate::sync::reread(ctx, List::Saved);
             Ok(false)
         }
+        Event::EmojiChanged(change) => Ok(crate::sync::emoji_changed(ctx, change)),
         // Section events go to `realtime_sections`.
         Event::SectionUpserted { .. }
         | Event::SectionDeleted { .. }

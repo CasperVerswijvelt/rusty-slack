@@ -486,8 +486,7 @@ fn emoji(rest: &[Ch], mode: Mode, style: Style) -> Option<(Inline, usize)> {
     let name_len = rest[1..]
         .iter()
         .take_while(|(c, e)| {
-            !e && (c.is_ascii_lowercase()
-                || c.is_ascii_digit()
+            !e && ((c.is_alphanumeric() && !c.is_uppercase())
                 || matches!(c, '_' | '+' | '-' | '\''))
         })
         .count();
@@ -495,7 +494,7 @@ fn emoji(rest: &[Ch], mode: Mode, style: Style) -> Option<(Inline, usize)> {
         return None;
     }
     let name: String = rest[1..=name_len].iter().map(|c| c.0).collect();
-    let known = standard(&name).is_some() || name.bytes().any(|b| b.is_ascii_lowercase());
+    let known = standard(&name).is_some() || name.chars().any(char::is_alphabetic);
     if mode == Mode::Mrkdwn && !known {
         return None;
     }

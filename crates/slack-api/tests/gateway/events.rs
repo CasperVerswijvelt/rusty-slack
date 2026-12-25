@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use slack_api::{Event, GatewayEvent, OutFrame, Presence, User};
+use slack_api::{EmojiChange, EmojiValue, Event, GatewayEvent, OutFrame, Presence, User};
 
 use crate::support::*;
 
@@ -377,4 +377,57 @@ async fn sender_after_shutdown_returns_false() {
         channel: "C1".into(),
         thread_ts: None
     }));
+}
+
+#[tokio::test]
+async fn emoji_changed_by_subtype() {
+    let (_server, mut gateway, mut conn) = connected().await;
+    let url = "https://emoji.slack-edge.com/T/a/1.png";
+    let mut seen = Vec::new();
+    for event in [
+        json!({"subtype": "add", "name": "a", "value": url}),
+        json!({"subtype": "add", "name": "b", "value": "alias:a"}),
+        json!({"subtype": "remove", "names": ["a", "b"]}),
+        json!({"subtype": "rename", "old_name": "a", "new_name": "c", "value": url}),
+        json!({"subtype": "rename", "old_name": "a", "new_name": "c"}),
+        // Read again: no subtype, an unknown one, a field missing.
+        json!({}),
+        json!({"subtype": "recoloured", "name": "a"}),
+        json!({"subtype": "add", "name": "a"}),
+        json!({"subtype": "remove", "names": []}),
+    ] {
+        let mut event = event;
+        event["type"] = "emoji_changed".into();
+        conn.send(event).await;
+        let Event::EmojiChanged(change) = next_event(&mut gateway).await else {
+            panic!("not an emoji change");
+        };
+        seen.push(change);
+    }
+    let image = EmojiValue::Url(url.into());
+    let rename = |value| EmojiChange::Rename {
+        old_name: "a".into(),
+        new_name: "c".into(),
+        value,
+    };
+    let add = |name: &str, value| EmojiChange::Add {
+        name: name.into(),
+        value,
+    };
+    assert_eq!(
+        seen,
+        [
+            add("a", image.clone()),
+            add("b", EmojiValue::Alias("a".into())),
+            EmojiChange::Remove {
+                names: vec!["a".into(), "b".into()]
+            },
+            rename(Some(image)),
+            rename(None),
+            EmojiChange::Reload,
+            EmojiChange::Reload,
+            EmojiChange::Reload,
+            EmojiChange::Reload,
+        ]
+    );
 }

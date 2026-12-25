@@ -372,6 +372,7 @@ impl Model {
             add_people,
             pending_files: self.uploads.view(),
             snippets: self.snippets.view(),
+            emoji_add: self.emoji_add.view.clone(),
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
             deleted_files: self.deleted_files.clone(),

@@ -20,6 +20,7 @@ pub(crate) mod dialogs;
 mod display;
 mod dnd;
 mod element_records;
+mod emoji;
 mod files;
 mod full;
 mod gifs;
@@ -113,6 +114,8 @@ pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 mod files_command;
+pub use emoji::EmojiAddCommand;
+pub(crate) use emoji::changed as emoji_changed;
 pub use files_command::FilesCommand;
 pub use pdf::PdfCommand;
 pub(crate) use pdf::Pdfs;
@@ -257,6 +260,8 @@ pub struct ViewState {
     pub can_download: bool,
     /// The team's custom emoji, for the picker.
     pub custom_emoji: Arc<CustomEmoji>,
+    /// The "Add emoji" dialog's data.
+    pub emoji_add: crate::EmojiAddView,
     /// Composer drafts by [`composer_key`], as last edited. Shared until a draft changes.
     pub drafts: Arc<HashMap<String, String>>,
     /// What mention pills in the composer say. The same `Arc` until a name changes.

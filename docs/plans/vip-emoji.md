@@ -111,7 +111,7 @@ Shared parts: `clickable`, `modal::button`, `Menu`, `switch.rs`, existing list a
 Tests in existing files (`prefs.rs`, `profile.rs`, `section_menus.rs`): add and remove from each place in the demo; no control without
 writes. Snaps, light and dark: pane, card, full profile, sidebar with the section.
 
-### [ ] 4. Custom emoji in core
+### [x] 4. Custom emoji in core
 
 Files: `custom_emoji.rs`, new `core/src/emoji_add.rs`, `realtime.rs` (event), `sync/` (new file), `source.rs`, `source/{client,session}.rs`, `demo/`, `slack-api` event types.
 

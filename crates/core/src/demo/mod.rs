@@ -9,6 +9,7 @@ mod clips;
 mod decorate;
 mod details;
 mod dialogs;
+mod emoji;
 mod links;
 mod media;
 mod notify;
