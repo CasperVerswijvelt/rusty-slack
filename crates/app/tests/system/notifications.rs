@@ -1,7 +1,7 @@
 //! Notifications: drained on a wake, clicks open the conversation. A recording notifier only:
 //! nothing here can reach the system.
 
-mod support;
+use crate::support;
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
