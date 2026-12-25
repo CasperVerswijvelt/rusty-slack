@@ -93,15 +93,11 @@ pub(crate) fn on_archived<S: SlackSource + 'static>(
     if archive {
         return archived(ctx, channel);
     }
-    {
-        let m = ctx.model.lock().unwrap();
-        let live = |id: &str| m.details.facts.get(id).is_none_or(|f| !f.archived);
-        // Our own unarchive reads it itself.
-        if m.channels.unarchiving.contains(channel)
-            || (m.convs.iter().any(|c| c.id == channel) && live(channel))
-        {
-            return;
-        }
+    // Our own unarchive reads it itself. One that looks live is read too: a sync under way may
+    // still say it is archived.
+    let ours = |m: &Model| m.channels.unarchiving.contains(channel);
+    if ours(&ctx.model.lock().unwrap()) {
+        return;
     }
     let task = ctx.clone();
     let channel = channel.to_string();
@@ -192,7 +188,11 @@ async fn opened_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
             Err(_) => None,
         };
         let unknown = failed && row.is_none();
-        let row = row.filter(|_| !m.convs.iter().any(|c| c.id == channel));
+        let there = m.convs.iter().any(|c| c.id == channel);
+        if there && row.is_some() {
+            m.member_changed(channel, true);
+        }
+        let row = row.filter(|_| !there);
         (row.map(|row| add_channel(&mut m, &row)), unknown)
     };
     if let Some(row) = row {

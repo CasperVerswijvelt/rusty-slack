@@ -156,7 +156,7 @@ impl Model {
         self.convs.len() != before
     }
 
-    pub(super) fn member_changed(&mut self, channel: &str, joined: bool) {
+    pub(crate) fn member_changed(&mut self, channel: &str, joined: bool) {
         self.member_gen += 1;
         let change = (self.member_gen, joined);
         self.member_changes.insert(channel.into(), change);

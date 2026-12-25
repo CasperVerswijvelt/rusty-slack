@@ -20,7 +20,7 @@ use super::{
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Command, MessageLayout, MessageRow, VSpan, emoji_base};
+use slack_core::{Command, ComposerBar, MessageLayout, MessageRow, VSpan, emoji_base};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -418,10 +418,16 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
 }
 
 impl State {
-    /// Slack takes reactions, pins, edits and deletes in the conversation of `pane`.
+    /// Slack takes reactions, pins, edits and deletes in the conversation of `pane`. A thread
+    /// pane that is closing still goes by its own.
     pub(super) fn messages_change(&self, pane: Pane) -> bool {
-        let channel = self.pane_channel(pane);
-        channel.is_some_and(|c| !self.view.is_archived(c))
+        match pane {
+            Pane::Channel => (self.pane_channel(pane)).is_some_and(|c| !self.view.is_archived(c)),
+            Pane::Thread => self.thread_shown().is_some_and(|t| {
+                let bar = t.composer_bar.as_ref();
+                bar.and_then(ComposerBar::archived).is_none()
+            }),
+        }
     }
 
     /// Opens the More menu of message `ts` of `pane`; `copy` is the selected text it offers to

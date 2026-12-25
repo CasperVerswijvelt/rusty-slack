@@ -341,3 +341,35 @@ fn messages_of_an_archived_channel_take_no_change() {
         assert!(!off(&rt, key), "{key}");
     }
 }
+
+/// A thread pane that closes is drawn as it was: what its channel takes does not change with it.
+#[test]
+fn a_closing_thread_keeps_its_reactions_as_they_were() {
+    for archived in [false, true] {
+        let mut rt = demo_runtime_keys();
+        wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+        let channel = rt.state.view_state().selected.clone().unwrap();
+        let mut newest = rt.state.view_state().messages.iter().rev();
+        let root = newest.find(|m| !m.reactions.is_empty());
+        let root = root.expect("one with reactions").ts.clone();
+        rt.state.notification_clicked(&channel, Some(&root));
+        woken(&mut rt, "the thread", |s| {
+            let thread = s.view_state().thread.as_ref();
+            thread.is_some_and(|t| t.rows.iter().any(|m| m.ts == root))
+        });
+        if archived {
+            archive(&mut rt);
+        }
+        let add = format!("thread-add-reaction-{root}");
+        assert_eq!(info(&rt, &add).expect("the pill").disabled, archived);
+        // Its channel closes with it.
+        let mut next = rt.state.view_state().clone();
+        next.thread = None;
+        next.composer_bar = None;
+        rt.state.publish_view(std::sync::Arc::new(next));
+        rt.invalidate();
+        rt.frame(0.0);
+        assert!(rt.state.view_state().thread.is_none());
+        assert_eq!(info(&rt, &add).expect("still drawn").disabled, archived);
+    }
+}

@@ -206,8 +206,12 @@ impl Model {
         since: u64,
     ) -> Option<String> {
         for c in boot {
-            self.settle_read(&c.id, c.is_archived, c.is_private, since);
-            let archived = self.archived_since(&c.id, since).unwrap_or(c.is_archived);
+            // Joined since: not archived any more, also when no archive was known here.
+            let changed = self.member_changes.get(&c.id);
+            let joined = changed.is_some_and(|(at, joined)| *at > since && *joined);
+            let read = c.is_archived && !joined;
+            self.settle_read(&c.id, read, c.is_private, since);
+            let archived = self.archived_since(&c.id, since).unwrap_or(read);
             if let Some(f) = self.details.facts.get_mut(&c.id)
                 && f.archived != archived
             {
