@@ -277,8 +277,7 @@ fn what_does_not_show_the_user_is_kept() {
     }
 }
 
-/// A row naming a DM that is not known yet, or not whose it is, tells it once that arrives with
-/// its people.
+/// A row naming a DM that is not known yet, or not whose it is, tells it once that arrives.
 #[test]
 fn a_conversation_known_later_gets_its_name() {
     let group = |members: &[&str]| ConversationRecord {
@@ -294,18 +293,28 @@ fn a_conversation_known_later_gets_its_name() {
         (Some(group(&[])), group(&["U1", "U9"])),
     ];
     for (i, (before, after)) in cases.into_iter().enumerate() {
-        let mut m = everywhere(None, None);
-        m.convs.extend(before);
-        m.open(CH.into(), vec![chosen("D9")], false);
-        let text = format!("{:?}", m.view(TZ).messages);
-        assert!(text.contains("Unknown conversation"), "{i}: {text}");
-        m.convs.retain(|c| c.id != "D9");
-        m.convs.push(after);
-        m.users.insert("U9".into(), user("U9", "Zelda"));
-        let got = m.view(TZ);
-        let text = format!("{:?}", got.messages);
-        assert!(text.contains("Zelda"), "{i}: {text}");
-        assert!(got == from_scratch(&mut m), "{i}");
+        // Its person comes with it, or was known before.
+        for known in [false, true] {
+            let case = format!("{i}, known {known}");
+            let mut m = everywhere(None, None);
+            let zelda = || user("U9", "Zelda");
+            if known {
+                m.users.insert("U9".into(), zelda());
+            }
+            m.convs.extend(before.clone());
+            m.open(CH.into(), vec![chosen("D9")], false);
+            let text = format!("{:?}", m.view(TZ).messages);
+            assert!(text.contains("Unknown conversation"), "{case}: {text}");
+            m.convs.retain(|c| c.id != "D9");
+            m.convs.push(after.clone());
+            if !known {
+                m.users.insert("U9".into(), zelda());
+            }
+            let got = m.view(TZ);
+            let text = format!("{:?}", got.messages);
+            assert!(text.contains("Zelda"), "{case}: {text}");
+            assert!(got == from_scratch(&mut m), "{case}");
+        }
     }
 }
 
