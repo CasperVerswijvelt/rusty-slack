@@ -97,6 +97,8 @@ pub(crate) struct Ctx<S> {
     pub(crate) rereads: reread::Rereads,
     /// Ends with the last section write in the queue ([`super::section_queue`]).
     pub(super) section_queue: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    /// Held by the pref or pause write whose turn it is ([`super::pref_writes`]).
+    pub(super) pref_turn: tokio::sync::Mutex<()>,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
     /// The cache is in memory (its file could not be opened) and that was not shown yet.
@@ -189,6 +191,7 @@ impl<S> Ctx<S> {
             starred_fetched: AtomicBool::new(false),
             rereads: reread::Rereads::default(),
             section_queue: Mutex::default(),
+            pref_turn: Default::default(),
             stop: watch::Sender::new(false),
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),

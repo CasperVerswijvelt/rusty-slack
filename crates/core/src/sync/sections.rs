@@ -1,10 +1,12 @@
 //! Sidebar sections and the sort pref: loaded with each sync (D1, D3), the stars, and the
 //! commands that collapse and sort. The writes are in `section_writes`.
 
+use super::pref_writes::write;
 use super::reread::{List, Outcome, trigger};
 use super::section_list::{STARS, builtin, listing, place};
 use super::{Ctx, SyncError};
 use super::{section_layout, sidebar_filter};
+use crate::model::Change;
 use crate::section_rules::{BUILT_INS, all_sections};
 use crate::source::SlackSource;
 use crate::view_sidebar::Sort;
@@ -65,23 +67,15 @@ pub(crate) fn record(s: ChannelSection) -> SectionRecord {
     }
 }
 
-/// Stores a fetched section list and the boot's sort pref. A failed or empty list keeps the
-/// cached sections (fallback mode when there are none); no sort pref, or a sort change since
-/// the sync began (`sort_gen`), keeps the current one. A list that crossed a write of ours is
-/// dropped and read again.
+/// Stores a fetched section list. A failed or empty list keeps the cached sections (fallback
+/// mode when there are none). A list that crossed a write of ours is dropped and read again.
 pub(super) fn apply<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     fetched: Fetched,
-    channel_sort: Option<&str>,
-    sort_gen: u64,
 ) -> Result<(), SyncError> {
     let mut sections = fetched.list.ok().filter(|s| !s.is_empty());
-    let (sort, collapsed, chosen) = {
+    let (collapsed, chosen) = {
         let mut m = ctx.model.lock().unwrap();
-        let sort = channel_sort.filter(|_| m.sort_gen == sort_gen);
-        if let Some(sort) = sort {
-            m.layout.sort = Sort::from_pref(sort);
-        }
         let mut collapsed = Vec::new();
         let mut chosen = false;
         if sections.is_some() && !ctx.rereads.sections.unchanged(fetched.started) {
@@ -103,7 +97,7 @@ pub(super) fn apply<S: SlackSource + 'static>(
             }
             m.layout.sections = Some(list.clone());
         }
-        (sort, collapsed, chosen)
+        (collapsed, chosen)
     };
     if chosen {
         sidebar_filter::save_sections(ctx);
@@ -113,9 +107,6 @@ pub(super) fn apply<S: SlackSource + 'static>(
         store_list(ctx)?;
     }
     let store = ctx.store.lock().unwrap();
-    if let Some(sort) = sort {
-        store.set_pref(SORT_PREF, sort)?;
-    }
     for (kind, id) in collapsed {
         store.set_collapsed(kind, false)?;
         store.set_collapsed(&id, true)?;
@@ -129,7 +120,7 @@ async fn read_again<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let fetched = fetch_sections(&ctx).await;
     if !*ctx.stop.borrow() {
         // A cache that cannot be written only has the older list until the next sync.
-        let _ = apply(&ctx, fetched, None, 0);
+        let _ = apply(&ctx, fetched);
         ctx.publish();
     }
 }
@@ -292,32 +283,11 @@ fn collapse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: &[String], collaps
 
 /// [`crate::Command::SetSort`]: the `channel_sort` pref (D3). Works in fallback mode too.
 pub(crate) fn set_sort<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sort: Sort) {
-    let old = {
-        let mut m = ctx.model.lock().unwrap();
-        m.sort_gen += 1;
-        std::mem::replace(&mut m.layout.sort, sort)
-    };
-    if old == sort {
+    if ctx.model.lock().unwrap().layout.sort == sort {
         return;
     }
-    let _ = ctx.store.lock().unwrap().set_pref(SORT_PREF, sort.pref());
-    ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let Err(e) = ctx.source.prefs_set(SORT_PREF, sort.pref()).await else {
-            return;
-        };
-        let back = {
-            let mut m = ctx.model.lock().unwrap();
-            let ours = m.layout.sort == sort;
-            if ours {
-                m.layout.sort = old;
-            }
-            ours
-        };
-        if back {
-            let _ = ctx.store.lock().unwrap().set_pref(SORT_PREF, old.pref());
-        }
-        ctx.write_failed(e, Some("Couldn't change the sort. Try again."));
-    });
+    let c = ctx.clone();
+    let call = async move { c.source.prefs_set(SORT_PREF, sort.pref()).await };
+    let refused = "Couldn't change the sort. Try again.";
+    tokio::spawn(write(ctx, Change::Sort(sort), refused, call));
 }

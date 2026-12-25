@@ -8,11 +8,11 @@ mod levels;
 mod schedule;
 mod schedule_view;
 
-pub(crate) use dnd::dnd_active;
 pub use dnd::{
     DndMenu, DndState, PauseFor, PauseOption, TempMuteFor, TempMuteOption, pause_options,
     snooze_minutes,
 };
+pub(crate) use dnd::{dnd_active, snooze_of};
 pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
 pub use schedule_view::{
     Choice, DayFrom, DayRowView, HoursView, ScheduleView, TimeSelect, time_label,
@@ -170,18 +170,10 @@ impl NotifyPrefs {
         true
     }
 
-    /// Sets `global_keywords` as a write of it does (`None`: back to `highlight_words`) and
-    /// returns the previous value.
-    pub(crate) fn replace_keywords(
-        &mut self,
-        keywords: Option<Vec<String>>,
-    ) -> Option<Vec<String>> {
-        let old = std::mem::replace(&mut self.global_keywords, keywords);
-        self.keywords = self
-            .global_keywords
-            .clone()
-            .unwrap_or_else(|| self.highlight_words.clone());
-        old
+    /// Sets `global_keywords` as a write of it does.
+    pub(crate) fn set_keywords(&mut self, keywords: Vec<String>) {
+        self.keywords = keywords.clone();
+        self.global_keywords = Some(keywords);
     }
 
     /// The level of a conversation: its own, else the group DM level for a group DM, else the
@@ -345,41 +337,6 @@ impl Model {
             mute_sounds: self.notify.mute_sounds,
             schedule,
         }
-    }
-
-    /// Takes the notification prefs of a `users.prefs.get` answer, a `pref_change` or boot:
-    /// levels, keywords and sound, the schedule, and the mute lists. Returns (prefs changed,
-    /// mute lists changed). Bumps the generations of what changed, so an older boot does not
-    /// overwrite it.
-    pub(crate) fn take_notify_prefs(&mut self, prefs: &Map<String, Value>) -> (bool, bool) {
-        let mut notify = self.notify.clone();
-        let mut schedule = self.dnd.schedule.clone();
-        let mut read = false;
-        let mut muted = false;
-        for (name, value) in prefs {
-            read |= notify.apply(name, value);
-            if name.starts_with("dnd_") {
-                let mut s = schedule.clone().unwrap_or_default();
-                if s.apply(name, value) {
-                    schedule = Some(s);
-                    read = true;
-                }
-            }
-            if let Some(ids) = slack_api::muted_in_pref(name, value) {
-                self.muted.insert(name.clone(), ids.into_iter().collect());
-                muted = true;
-            }
-        }
-        if read {
-            self.notify_gen += 1;
-        }
-        if muted {
-            self.mute_gen += 1;
-        }
-        let changed = notify != self.notify || schedule != self.dnd.schedule;
-        self.notify = notify;
-        self.dnd.schedule = schedule;
-        (changed, muted)
     }
 }
 

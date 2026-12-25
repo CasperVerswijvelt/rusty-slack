@@ -13,6 +13,7 @@ use crate::channels::{
     validate_channel_name,
 };
 use crate::compose::Outgoing;
+use crate::model::Change;
 use crate::nav::{NavDir, NavTarget, next_row};
 use crate::source::SlackSource;
 use slack_api::{ChannelInfo, Conversation, ConversationKind as Kind};
@@ -321,7 +322,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
     channel: String,
 ) -> Option<JoinHandle<bool>> {
     let order = ctx.shared.view.lock().unwrap().sidebar_order();
-    let (rec, at, next) = {
+    let (rec, at, next, id) = {
         let mut m = ctx.model.lock().unwrap();
         let at = m.convs.iter().position(|c| c.id == channel)?;
         if m.convs[at].kind != ConversationKind::Channel {
@@ -331,8 +332,8 @@ pub(super) fn leave<S: SlackSource + 'static>(
         let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
         let next = open.then(|| neighbour(&order, &channel)).flatten();
         m.left(&channel);
-        m.member_changes.insert(channel.clone(), (u64::MAX, false));
-        (rec, at, next)
+        let id = m.changes.begin(Change::Member(channel.clone(), false));
+        (rec, at, next, id)
     };
     persist(ctx);
     ctx.publish();
@@ -342,12 +343,12 @@ pub(super) fn leave<S: SlackSource + 'static>(
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
         let Err(e) = ctx.source.leave(&channel).await else {
-            ctx.model.lock().unwrap().leave_taken(&channel);
+            ctx.model.lock().unwrap().changes.settle(id, true);
             return true;
         };
         {
             let mut m = ctx.model.lock().unwrap();
-            m.member_changes.remove(&channel);
+            m.changes.settle(id, false);
             if !m.convs.iter().any(|c| c.id == channel) {
                 let at = at.min(m.convs.len());
                 m.convs.insert(at, rec.clone());

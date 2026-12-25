@@ -3,10 +3,9 @@
 
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, SORT_PREF, SyncError, forget_section, insert_section, place, remove_section, section_gone,
+    Ctx, SyncError, forget_section, insert_section, place, remove_section, section_gone,
     section_heard, section_name_heard, sections_seen, starred, store_sections,
 };
-use crate::view_sidebar::Sort;
 use slack_api::{Event, SectionKind};
 use slack_store::SectionRecord;
 
@@ -131,24 +130,4 @@ fn upsert(
     };
     insert_section(list, rec, next_id);
     true
-}
-
-/// `channel_sort` from a `pref_change`: the sort follows (P2). `None` for another pref.
-pub(crate) fn on_sort_pref<S>(
-    ctx: &Ctx<S>,
-    name: &str,
-    value: &serde_json::Value,
-) -> Option<Result<bool, SyncError>> {
-    if name != SORT_PREF {
-        return None;
-    }
-    let value = value.as_str()?;
-    let sort = Sort::from_pref(value);
-    let old = {
-        let mut m = ctx.model.lock().unwrap();
-        m.sort_gen += 1;
-        std::mem::replace(&mut m.layout.sort, sort)
-    };
-    let stored = ctx.store.lock().unwrap().set_pref(SORT_PREF, value);
-    Some(stored.map(|()| old != sort).map_err(SyncError::from))
 }

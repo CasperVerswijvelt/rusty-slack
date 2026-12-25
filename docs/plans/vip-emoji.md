@@ -60,7 +60,7 @@ emoji packs, VIP sound, workflows as VIPs, a marker icon beside names (undocumen
 
 ## Tasks
 
-### [ ] 1. One guard for changes a slower read would undo. Model: opus
+### [x] 1. One guard for changes a slower read would undo. Model: opus
 
 Files: new `core/src/model/local_changes.rs` (or similar), `core/src/model/{mod,unread}.rs`,
 `core/src/sync/{full,mute,notify,dnd,share,sections}.rs`, `core/src/notify_prefs/mod.rs`, tests under `core/tests/sync/`.
@@ -147,3 +147,37 @@ an emoji and an alias and the real limits), references. README features. Delete 
 Sizes and spacing from neighbouring parts, key names, private helper names. Look: Slack's own.
 
 ## Log
+
+### Plan review (these win over the text above)
+
+Task 1
+- P1 `dnd.info` begun before the click is already guarded (`sync/dnd.rs`), as is boot begun before a mute, level or sort. The gap: a
+  read begun after the click, answered before Slack takes the write. Test both orders per key; some pass on the old code. Say which failed.
+- P2 Events and applied reads also advance a key's generation (as `take_notify_prefs` does now), so an older boot cannot undo them.
+  `all_notifications_prefs` arrives whole: a whole-pref stamp.
+- P3 Keep Slack's last known value per key, updated by events and reads also while a write is pending; a refusal restores that, not a value
+  Slack never had (as `Held` in `sync/section_queue.rs`).
+- P4 Writes of the same key go out one after the other; the last wins.
+- P5 `snooze_gen`, `dnd_events`, `link_gen` and pause ownership stay; add only "pending", which also covers a `DndUpdated` event.
+- P6 Sections and stars keep `Reread` and the queue. Tests only, fix only if one fails.
+- P7 More files: `realtime.rs` (`on_pref`, `DndUpdated`), `realtime_sections.rs`. Tests live in `core/tests/{dnd,notify_prefs,sections}.rs`,
+  `section_writes/`, `sync/`; near 800 lines, put new ones in a module of `tests/sync/`.
+
+VIP
+- P8 A conversation's own Nothing is read as Mentions in this app: only a global Nothing silences VIPs.
+- P9 The app tells core while the sidebar is held; core keeps a read row in "VIP unreads" until release. The open conversation stays there until another
+  opens. So no row moves under the pointer and Option+Shift+Down skips none.
+- P10 The section does not fold and its header has no menu (an unfoldable list of unread rows needs neither). It is inserted after the local sort, stays out of
+  `step`, `can_move_*`, `full_order`, header drag and drop anchors; ignores the sidebar filter; newest activity first.
+- P11 A row carries its real section's id and kind; row menu, drag, bulk manage and `starred` use that. Whether a section is empty is decided before rows are lifted
+  out.
+- P12 Seen mentions: author and ts kept per conversation in memory, VIP decided when drawn, cleared by read or delete. Thread-only replies do not count.
+- P13 `vip_users` is cached as mutes are, for an offline start. Read leniently; "Changes show up here" is on the probe list. The switch is per workspace.
+- P14 Activity: a separate `vip_only` flag, off by default, by the item's actor, with its own empty text.
+
+Emoji
+- P15 `SlackSource::emoji_add(name, Picture | Alias) -> Result<EmojiValue>`, default refused; the real client keeps the default.
+- P16 The demo's emoji list becomes stateful, picture bytes served through the uploads map `media_bytes` checks first, a new URL per add.
+- P17 "Memory only" is about the unsent picture (preview through the local key path); a sent emoji is cached like any other.
+- P18 Unknown events and reconnects read the list again through a `Reread`; a crossed read is dropped and repeated.
+- P19 JPG: header check only, no new dependency. PNG and GIF with the crates core has.

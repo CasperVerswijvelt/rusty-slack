@@ -14,14 +14,14 @@ use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::MediaOptions;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
-use crate::model::{CACHED_MUTE, Model};
+use crate::model::Model;
 use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
 use chrono_tz::Tz;
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{Store, UserRecord};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -645,13 +645,11 @@ fn load_cache(store: &Store) -> Model {
     m.status_kept.recents = store.status_recents().unwrap_or_default();
     m.status_kept.pause = store.status_pause().unwrap_or_default();
     crate::media::restore_downloads(&mut m, store);
-    let cached = store.muted().unwrap_or_default().into_iter().collect();
-    m.muted = BTreeMap::from([(CACHED_MUTE.to_owned(), cached)]);
+    let sort = store.pref(SORT_PREF).unwrap_or_default();
+    let sort = sort.map_or(Sort::default(), |s| Sort::from_pref(&s));
+    m.start_changes(store.muted().unwrap_or_default(), sort);
     let sections = store.sections().unwrap_or_default();
     m.layout.sections = (!sections.is_empty()).then_some(sections);
-    if let Ok(Some(sort)) = store.pref(SORT_PREF) {
-        m.layout.sort = Sort::from_pref(&sort);
-    }
     m.closed = ClosedDms::load(store);
     m.layout.collapsed = store.collapsed().unwrap_or_default().into_iter().collect();
     super::sidebar_filter::load(store, &mut m);

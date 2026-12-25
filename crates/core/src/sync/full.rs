@@ -89,21 +89,17 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     if let Some(api) = &accepted {
         src.set_api_base(api.clone());
     }
+    // Before the prefs read below: that one is newer.
+    let began = ctx.model.lock().unwrap().changes.now();
     // Off the critical path: the sidebar does not wait for it, a failed sync does not drop it.
     tokio::spawn(refresh_emoji(ctx.clone()));
     tokio::spawn(super::share::refresh_quick_reactions(ctx.clone()));
     tokio::spawn(super::ac::refresh_groups(ctx.clone()));
     tokio::spawn(super::slash::refresh_commands(ctx.clone()));
     tokio::spawn(super::dnd::refresh(ctx.clone()));
-    let (mute_gen, closed_gen, sort_gen, since, notify_gen, member_gen) = {
+    let (closed_gen, since) = {
         let m = ctx.model.lock().unwrap();
-        let gens = (
-            m.mute_gen,
-            m.closed.generation(),
-            m.sort_gen,
-            m.reads.generation,
-        );
-        (gens.0, gens.1, gens.2, gens.3, m.notify_gen, m.member_gen)
+        (m.closed.generation(), m.reads.generation)
     };
     // Sections load alongside; their failure never fails the sync.
     let (boot_counts, sections) = tokio::join!(
@@ -124,7 +120,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     // rows whose read state changed in between are written again.
     let kept_at = {
         let m = ctx.model.lock().unwrap();
-        m.keep_membership(&mut convs, member_gen);
+        m.keep_membership(&mut convs, began);
         keep_last_read(&mut convs, &m, since);
         m.reads.generation
     };
@@ -155,7 +151,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         }
     };
     let peers = peers(&convs).into_iter().collect();
-    let (muted, rewrite) = {
+    let rewrite = {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
         m.workspace_url = team_url;
@@ -165,7 +161,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         m.edge_scope = Some(boot.edge_scope_id().to_string());
         m.workspace_icon = icon;
         // Again: a join or leave may have come while the cache was written.
-        m.keep_membership(&mut convs, member_gen);
+        m.keep_membership(&mut convs, began);
         keep_last_read(&mut convs, &m, since);
         for c in &convs {
             m.read_elsewhere(&c.id, c.last_read.as_deref());
@@ -187,33 +183,16 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             .find(|c| c.is_general == Some(true))
             .map(|c| c.id.clone());
         m.views.set_thread_counts(counts.threads);
-        // A prefs read or pref_change since this sync began is newer than boot's (D9).
-        if m.notify_gen == notify_gen {
-            m.notify = crate::notify_prefs::NotifyPrefs::from_prefs(&boot.notify_prefs);
-            if let Some(s) = crate::notify_prefs::DndSchedule::from_prefs(&boot.notify_prefs) {
-                m.dnd.schedule = Some(s);
-            }
-        }
-        // A mute pref_change since this sync began is newer than boot's lists.
-        let muted = (m.mute_gen == mute_gen).then(|| {
-            m.muted = boot
-                .muted
-                .iter()
-                .map(|(pref, ids)| (pref.clone(), ids.iter().cloned().collect()))
-                .collect();
-            m.muted_ids()
-        });
-        (muted, rewrite)
+        m.take_boot_prefs(&boot, began);
+        rewrite
     };
     closed_dms::synced(ctx, &boot, &counts, closed_gen);
     if !rewrite.is_empty() {
         ctx.store.lock().unwrap().put_conversations(&rewrite)?;
     }
-    if let Some(ids) = muted {
-        ctx.store.lock().unwrap().replace_muted(&ids)?;
-    }
+    super::pref_writes::store_shown(ctx)?;
     super::sidebar_filter::boot(ctx, boot.sidebar_behavior.as_deref());
-    super::sections::apply(ctx, sections, boot.channel_sort.as_deref(), sort_gen)?;
+    super::sections::apply(ctx, sections)?;
     ctx.spawn_pending(super::sections::refresh_starred(ctx.clone()));
     presence::subscribe(ctx);
     // Boot's `self.profile` carries no picture URLs (only `avatar_hash`), so the signed-in

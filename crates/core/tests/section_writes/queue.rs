@@ -280,6 +280,46 @@ async fn an_older_section_list_does_not_undo_a_write() {
     assert!(!titles(&v).contains(&"Later"));
 }
 
+/// A list asked for after a star, an unstar or a move, and answered before Slack took it. It
+/// arrives while the write is on its way, or after.
+#[tokio::test(start_paused = true)]
+async fn a_section_list_from_during_a_write_does_not_undo_it() {
+    let cases = [
+        (star(&["C2"], true), "C2", 1, 0),
+        (star(&["D1"], false), "D1", 0, 5),
+        (move_to(&["C2"], "LTM"), "C2", 1, 2),
+    ];
+    for (cmd, id, from, to) in cases {
+        for list_first in [true, false] {
+            let (f, gw, gate) = gated();
+            let mut list = f.sections.clone();
+            let home = list[to].id.clone();
+            let (later, sections_gate) = (f.later_sections.clone(), f.sections_gate.clone());
+            let r = start(f, gw).await;
+            let answer = Arc::new(Semaphore::new(0));
+            *sections_gate.lock().unwrap() = Some(answer.clone());
+            r.send(cmd.clone());
+            r.until(|v| section_of(v, id).as_ref() == Some(&home)).await;
+            r.send(Command::Refresh);
+            r.settle().await;
+            // What Slack has once it took the write, with a section another client made.
+            list[from].channel_ids.retain(|c| c != id);
+            list[to].channel_ids.push(id.into());
+            list[3].name = "Extra".into();
+            *later.lock().unwrap() = Some(list);
+            let steps = [&answer, &gate];
+            for i in if list_first { [0, 1] } else { [1, 0] } {
+                steps[i].add_permits(if i == 0 { 1 } else { 5 });
+                r.settle().await;
+                assert_eq!(place_of(&r, id), home, "{cmd:?}, list first: {list_first}");
+            }
+            answer.add_permits(1);
+            r.until(|v| titles(v).contains(&"Extra")).await;
+            assert_eq!(place_of(&r, id), home, "{cmd:?}, list first: {list_first}");
+        }
+    }
+}
+
 fn rename(name: &str, emoji: &str) -> Command {
     Command::RenameSection {
         id: "LPR".into(),
