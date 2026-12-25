@@ -1,6 +1,6 @@
 //! The sidebar's section emoji and arranging menus.
 
-use super::shell::{hover_key, right_click, sections_ready, wait};
+use super::shell::{hover_key, right_click, sections_ready, settle_images, wait};
 use super::type_text;
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
@@ -39,12 +39,6 @@ fn with_emoji(rt: &mut Runtime<State>, emoji: &'static str) {
         let sections = &s.view_state().sections;
         sections.iter().any(|x| x.emoji.as_deref() == Some(emoji))
     });
-    // A custom image decodes off the frame.
-    for _ in 0..30 {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        rt.invalidate();
-        rt.frame(1.0 / 60.0);
-    }
 }
 
 pub fn emoji(rt: &mut Runtime<State>) {
@@ -55,6 +49,8 @@ pub fn custom_emoji(rt: &mut Runtime<State>) {
     // Snap runtimes have no image cache of their own.
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     with_emoji(rt, "demo-dance");
+    // The pictures decode off the frame: until then a tile still reads as its initial.
+    settle_images(rt);
 }
 
 pub fn header_sort(rt: &mut Runtime<State>) {
