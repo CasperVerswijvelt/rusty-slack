@@ -26,8 +26,13 @@ pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
 
 use super::{
-    Pane, State, avatar, clickable::tall_button, compact_row, empty, fit, icons, messages, modal,
-    motion::Motion, pane_info, switcher, theme::*, toast,
+    Pane, State, avatar,
+    clickable::{roomy_inner, tall},
+    compact_row, empty, fit, icons, messages, modal,
+    motion::Motion,
+    pane_info, switcher,
+    theme::*,
+    toast,
 };
 use rune::{
     El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
@@ -382,11 +387,12 @@ pub(in crate::ui) fn retry_button(
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
                 .color(t.text_strong),
         );
-    tall_button(
+    roomy_inner(
         row().key(key.to_string()).role("button"),
         outline,
-        t.hover_pane,
+        tall(),
         SEARCH_RETRY_RADIUS,
+        t.hover_pane,
         Some(action),
     )
 }

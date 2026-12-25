@@ -151,7 +151,7 @@ fn controls(
         roomy(
             target,
             drawn,
-            GROW,
+            (GROW, GROW),
             t.hover_pane,
             Some(move |s: &mut State| s.command(command.clone())),
         )
@@ -163,7 +163,7 @@ fn controls(
             move |s: &mut State, tx: &mut Tx| s.open_listed_viewer(v.clone(), back.clone(), tx)
         });
         let (target, drawn) = button(key, label);
-        roomy(target, drawn, GROW, t.hover_pane, open)
+        roomy(target, drawn, (GROW, GROW), t.hover_pane, open)
     });
     let error = p.error.clone().map(|why| words(why, t.danger));
     Some(

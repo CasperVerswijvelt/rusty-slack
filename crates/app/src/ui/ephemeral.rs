@@ -5,7 +5,7 @@
 
 use super::{
     Pane, State, attachments,
-    clickable::tall_clickable,
+    clickable::{roomy_inner, tall},
     compact_row, icons,
     inline::{NO_HITS, named},
     profile,
@@ -50,18 +50,23 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
                 .font(TextStyle::new(z(10.4), 400.0))
                 .color(t.text_secondary),
         );
-    let dismiss = tall_clickable(
+    let dismiss = roomy_inner(
         row()
             .key(format!("{pre}ephemeral-dismiss-{id}"))
             .role("button")
             .label("Dismiss message"),
-        row().child(
-            text("Dismiss message")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.link),
-        ),
-        t.hover_pane,
+        row()
+            .child(
+                text("Dismiss message")
+                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                    .color(t.link),
+            )
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0),
+        tall(),
         z(3.0),
+        t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| {
             s.dismiss_ephemeral(id);
             tx.instant();

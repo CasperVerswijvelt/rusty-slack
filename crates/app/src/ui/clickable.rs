@@ -15,7 +15,7 @@ use std::time::Duration;
 /// The action of a control that does not work yet: it renders disabled.
 pub const DISABLED: Option<fn(&mut State)> = None;
 
-/// What a [`tall_clickable`] adds above and below: a line of secondary text becomes 24 pt.
+/// What [`tall`] adds above and below.
 const TALL_PAD: f32 = 4.0;
 
 /// Makes `e` clickable: `action` runs on press, `hover` is a translucent colour drawn over the
@@ -37,42 +37,13 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
     }
 }
 
-/// [`clickable`] for a one line control lower than 24 pt: `outer` (the key and role) takes the
-/// press over a taller area, `inner` is drawn and hovered as before, and nothing moves.
-pub fn tall_clickable<M>(
-    outer: El,
-    inner: El,
-    hover: Color,
-    radius: f32,
-    action: Option<impl IntoPressHandler<M>>,
-) -> El {
-    let inner = inner.grow(1.0).shrink().min_w(0.0);
-    tall_button(outer, inner, hover, radius, action)
-}
-
-/// [`tall_clickable`] for a button that keeps its own width: in a centred column an `inner` that
-/// may shrink is squeezed to its padding.
-pub fn tall_button<M>(
-    outer: El,
-    inner: El,
-    hover: Color,
-    radius: f32,
-    action: Option<impl IntoPressHandler<M>>,
-) -> El {
-    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    let pad = z(TALL_PAD);
-    let inner = inner.radius(radius).hover(hover).hover_motion(fade, fade);
-    let outer = outer.py(pad).my(-pad).radius(radius).child(inner);
-    clickable(outer, Color::TRANSPARENT, action)
-}
-
-/// [`clickable`] with a press area that reaches `grow` px around what is drawn. `target` carries
+/// [`clickable`] with a press area that reaches `(x, y)` px around what is drawn. `target` carries
 /// the key, role and label; it takes no room of its own, so the layout stays that of `drawn`,
-/// which shows the hover.
+/// which shows the hover while the pointer or the focus is anywhere on the target.
 pub fn roomy<M>(
     target: El,
     drawn: El,
-    grow: f32,
+    grow: (f32, f32),
     hover: Color,
     action: Option<impl IntoPressHandler<M>>,
 ) -> El {
@@ -82,14 +53,37 @@ pub fn roomy<M>(
     } else {
         drawn
     };
-    let target = target
-        .px(grow)
-        .py(grow)
-        .mx(-grow)
-        .my(-grow)
-        .hover_group()
-        .child(drawn);
+    press_area(target.hover_group(), drawn, grow, action)
+}
+
+/// [`roomy`] where only `drawn` itself lights under the pointer, not on focus, and `target` opens
+/// no hover group: what is inside keeps following the row around it.
+pub fn roomy_inner<M>(
+    target: El,
+    drawn: El,
+    grow: (f32, f32),
+    radius: f32,
+    hover: Color,
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let drawn = drawn.radius(radius).hover(hover).hover_motion(fade, fade);
+    press_area(target.radius(radius), drawn, grow, action)
+}
+
+fn press_area<M>(
+    target: El,
+    drawn: El,
+    (x, y): (f32, f32),
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let target = target.px(x).py(y).mx(-x).my(-y).child(drawn);
     clickable(target, Color::TRANSPARENT, action)
+}
+
+/// The [`roomy`] reach that makes a line of secondary text 24 pt high.
+pub fn tall() -> (f32, f32) {
+    (0.0, z(TALL_PAD))
 }
 
 /// A control that waits for its app: it keeps its place in the Tab order and the focus, is read

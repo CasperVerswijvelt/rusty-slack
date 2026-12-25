@@ -5,7 +5,7 @@ use super::{
     State, error_line, files_bar::clear_filters, footer_line, loading, message_line, not_ready,
 };
 use crate::ui::{
-    clickable::{clickable, tall_button},
+    clickable::{clickable, roomy_inner, tall},
     empty,
     file_actions::{Listed, item_key, joined, row_with_actions},
     files::{REVEAL_LABEL, card_button},
@@ -121,11 +121,12 @@ pub(in crate::ui) fn more_error(
         );
     let load = again.map(|again| move |s: &mut State| s.command(again.clone()));
     let enabled = load.is_some();
-    let retry = tall_button(
+    let retry = roomy_inner(
         row().key(retry_key).role("button").label("Retry"),
         outline,
-        t.hover_pane,
+        tall(),
         SEARCH_RETRY_RADIUS,
+        t.hover_pane,
         load,
     );
     let retry = match enabled {

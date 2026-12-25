@@ -131,7 +131,7 @@ pub(super) fn with_caret(
                     })
                     .rotate_motion(Motion::size(Motion::SHORT)),
             ),
-        CARET_GROW,
+        (CARET_GROW, CARET_GROW),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_fold(&fold, pane, tx)),
     );

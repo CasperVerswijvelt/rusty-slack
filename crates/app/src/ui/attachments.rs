@@ -6,7 +6,7 @@
 use super::{
     Pane, State,
     blocks::Owner,
-    clickable::{clickable, tall_clickable},
+    clickable::{clickable, roomy_inner, tall},
     icons,
     inline::{NO_HITS, content},
     motion::Motion,
@@ -127,17 +127,22 @@ fn link(
     (weight, size, lined): (f32, f32, bool),
     t: &Theme,
 ) -> El {
-    tall_clickable(
+    roomy_inner(
         row().key(key).role("button"),
-        row().child(
-            words(label, lined.then_some(t.link))
-                .font(TextStyle::new(size, weight))
-                .color(t.link)
-                .wrap_anywhere()
-                .shrink(),
-        ),
-        t.hover_pane,
+        row()
+            .child(
+                words(label, lined.then_some(t.link))
+                    .font(TextStyle::new(size, weight))
+                    .color(t.link)
+                    .wrap_anywhere()
+                    .shrink(),
+            )
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0),
+        tall(),
         z(3.0),
+        t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&url, tx)),
     )
 }
@@ -315,15 +320,20 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) ->
     let view = match (&f.channel_id, &f.ts, &f.link) {
         (Some(channel), Some(ts), _) => {
             let (channel, ts) = (channel.clone(), ts.clone());
-            Some(tall_clickable(
+            Some(roomy_inner(
                 row().key(key).role("button"),
-                row().child(
-                    text("View message")
-                        .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                        .color(t.link),
-                ),
-                t.hover_pane,
+                row()
+                    .child(
+                        text("View message")
+                            .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                            .color(t.link),
+                    )
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+                tall(),
                 z(3.0),
+                t.hover_pane,
                 Some(move |s: &mut State| {
                     s.command(Command::JumpToMessage {
                         channel: channel.clone(),
