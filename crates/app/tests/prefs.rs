@@ -4,7 +4,9 @@ mod support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::login::LoginItems;
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Days, Level, LoginState, Settings, ThemeId, TrayCommand, not_installed};
+use slack_core::{
+    Command, Days, DownloadFolder, Level, LoginState, Settings, ThemeId, TrayCommand, not_installed,
+};
 use std::sync::{Arc, Mutex};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
@@ -383,6 +385,11 @@ fn wait_key(rt: &mut Runtime<State>, key: &str) {
     }
 }
 
+/// `path` as the pane writes it: under the home folder (Windows keeps temp there) it starts `~`.
+fn shown(path: &std::path::Path) -> String {
+    DownloadFolder::new(Some(path.into())).row(false).path
+}
+
 #[test]
 fn picking_a_download_folder_shows_and_saves_it() {
     let dir = temp_dir("folder-pick");
@@ -392,7 +399,7 @@ fn picking_a_download_folder_shows_and_saves_it() {
     std::fs::create_dir_all(&chosen).unwrap();
     pick_folder(&mut rt, Some(chosen.clone()));
     assert_eq!(Settings::load(&dir).download_dir, Some(chosen.clone()));
-    assert!(has_text(&rt, &chosen.display().to_string()));
+    assert!(has_text(&rt, &shown(&chosen)));
     assert!(has_key(&rt, "prefs-download-reset"));
     assert!(!has_key(&rt, "prefs-download-note"));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -404,7 +411,7 @@ fn cancelling_the_folder_dialog_changes_nothing() {
     let mut rt = download_prefs(&dir);
     pick_folder(&mut rt, None);
     assert_eq!(Settings::load(&dir).download_dir, None);
-    assert!(has_text(&rt, &dir.join("Downloads").display().to_string()));
+    assert!(has_text(&rt, &shown(&dir.join("Downloads"))));
     assert!(!has_key(&rt, "prefs-download-reset"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -417,7 +424,7 @@ fn the_download_folder_goes_back_to_the_default() {
     rt.click("prefs-download-reset");
     settle(&mut rt);
     assert_eq!(Settings::load(&dir).download_dir, None);
-    assert!(has_text(&rt, &dir.join("Downloads").display().to_string()));
+    assert!(has_text(&rt, &shown(&dir.join("Downloads"))));
     assert!(!has_key(&rt, "prefs-download-reset"));
     std::fs::remove_dir_all(&dir).unwrap();
 }

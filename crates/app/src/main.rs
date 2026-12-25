@@ -41,10 +41,10 @@ fn main() {
         return;
     }
     let budget = Cell::new(startup::SettleBudget::new(ui::motion::Motion::SNAP_SETTLE));
-    // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
-    // frees the graphics memory until it is brought back.
     // Started at login on Windows or Linux: no window until the tray or the person asks.
     let background = startup::background_start(std::env::consts::OS, &args, mode);
+    // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
+    // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
         poll: Some(ui::poll),

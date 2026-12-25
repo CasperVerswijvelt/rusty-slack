@@ -382,3 +382,14 @@ async fn two_bad_folders_fail() {
     assert_eq!(toast(&run), None);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// With no folder at start, a pick makes Download work at once.
+#[tokio::test]
+async fn picking_a_folder_offers_downloads_at_once() {
+    let folder = DownloadFolder::new(None);
+    let run = saving_to(&folder).await;
+    assert!(!run.core.view().can_download);
+    folder.set_chosen(Some("/d/Work".into()));
+    run.core.downloads_folder_changed();
+    assert!(run.core.view().can_download);
+}

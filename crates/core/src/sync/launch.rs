@@ -654,7 +654,6 @@ fn load_cache(store: &Store) -> Model {
     m.searches = store.searches().unwrap_or_default();
     m.status_kept.recents = store.status_recents().unwrap_or_default();
     m.status_kept.pause = store.status_pause().unwrap_or_default();
-    crate::media::restore_downloads(&mut m, store);
     let cached = store.muted().unwrap_or_default().into_iter().collect();
     m.muted = BTreeMap::from([(CACHED_MUTE.to_owned(), cached)]);
     let sections = store.sections().unwrap_or_default();

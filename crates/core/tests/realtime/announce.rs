@@ -96,3 +96,55 @@ async fn a_thread_reply_is_announced_in_the_open_thread_only() {
     r.event(new_message("C1", reply(G, A, "U1", "open")));
     assert_eq!(said(&r).await.as_deref(), Some("Peer U1: open"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn joins_leaves_and_topic_changes_say_nothing() {
+    let r = looking().await;
+    for (ts, subtype) in [
+        (C, "channel_join"),
+        (D, "channel_leave"),
+        (E, "channel_topic"),
+    ] {
+        let mut m = msg(ts, "U1", "<@U1> did something");
+        m.subtype = Some(subtype.into());
+        r.event(new_message("C1", m));
+    }
+    assert_eq!(said(&r).await, None);
+    let mut bot = msg(F, "U1", "built");
+    bot.subtype = Some("bot_message".into());
+    r.event(new_message("C1", bot));
+    assert_eq!(said(&r).await.as_deref(), Some("Peer U1: built"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_the_sidebar_lacks_says_nothing() {
+    let r = looking().await;
+    r.send(Command::ConversationSeen(Some("C9".into())));
+    r.event(new_message("C9", msg(C, "U1", "no row")));
+    assert_eq!(said(&r).await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_jumped_window_with_newer_messages_says_nothing() {
+    let (mut f, gw) = fake();
+    *f.counts.lock().unwrap() = counts(&[("C1", true, 0, D, A)]);
+    f.history.lock().unwrap().insert(
+        "C1".into(),
+        page(&[(C, ME, "mine"), (D, "U2", "four")], true),
+    );
+    f.older
+        .insert(("C1".into(), A.into()), page(&[(A, "U1", "one")], false));
+    f.older.insert(
+        ("C1".into(), String::new()),
+        page(&[(B, "U1", "two")], true),
+    );
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(Command::ConversationSeen(Some("C1".into())));
+    r.send(Command::JumpToUnread {
+        channel: "C1".into(),
+    });
+    r.until(|v| v.has_newer).await;
+    r.event(new_message("C1", msg(F, "U1", "below the window")));
+    assert_eq!(said(&r).await, None);
+}

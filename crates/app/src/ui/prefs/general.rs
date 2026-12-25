@@ -50,6 +50,9 @@ impl State {
     fn set_download_folder(&mut self, chosen: Option<PathBuf>) {
         self.change_settings(|s: &mut Settings| s.download_dir = chosen.clone());
         self.downloads.set_chosen(chosen);
+        for w in &self.workspaces {
+            w.core.downloads_folder_changed();
+        }
         self.downloads.check(self.wake());
     }
 }

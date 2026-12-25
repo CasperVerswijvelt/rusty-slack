@@ -73,6 +73,12 @@ fn open_cmd(reveal: bool) -> Command {
     })
 }
 
+/// The stored downloads are looked at beside the start: waits for `id`.
+async fn restored(run: &Run, id: &str) {
+    run.until(|_, v| v.downloads.get(id) == Some(&DownloadState::Done))
+        .await;
+}
+
 fn done(run: &Run) -> bool {
     run.core.view().downloads.get("F1") == Some(&DownloadState::Done)
 }
@@ -137,10 +143,18 @@ async fn downloaded_state_survives_restart_while_the_file_exists() {
     download(&run).await;
     drop(run);
     let run = start().await;
-    assert!(done(&run), "restored");
+    restored(&run, "F1").await;
     drop(run);
+    // A second saved file says when the restore is in.
+    std::fs::write(dl.join("other"), b"x").unwrap();
+    let other = dl.join("other");
+    Store::open(&db)
+        .unwrap()
+        .put_download("F2", other.to_str().unwrap())
+        .unwrap();
     std::fs::remove_file(dl.join("report.pdf")).unwrap();
     let run = start().await;
+    restored(&run, "F2").await;
     assert!(!done(&run), "the file is gone: Download again");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -178,7 +192,7 @@ async fn not_opened(dir: &Path, path: &Path, change: impl FnOnce()) -> bool {
     s.put_download("F1", path.to_str().unwrap()).unwrap();
     let (opener, log) = recorder();
     let run = Run::start_on(s, Fake::default(), opts(dir, opener)).await;
-    assert!(done(&run));
+    restored(&run, "F1").await;
     change();
     run.core.send(open_cmd(false));
     run.until(|_, v| !v.downloads.contains_key("F1")).await;

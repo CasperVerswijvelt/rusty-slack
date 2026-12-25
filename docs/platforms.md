@@ -32,7 +32,7 @@ Status words:
 
 Same session format everywhere: service `rusty-slack`, account = team id, secret = JSON `{token, d_cookie}`; team names and urls in `<data dir>/sessions.json`. Data dir: `~/Library/Application Support/rusty-slack` (macOS), `%APPDATA%\rusty-slack\data` (Windows), `~/.local/share/rusty-slack` (Linux).
 
-With `--background` (Windows and Linux) the app starts without a window, behind the tray. The window opens when the tray icon is off, nobody is signed in, or no tray icon came within 30 s.
+With `--background` (Windows and Linux) the app starts without a window, behind the tray. The window opens when the tray icon is off, nobody is signed in, a saved session cannot be read (a locked keyring), or no tray icon came within 30 s.
 
 Any other OS fails to build `slack-auth` on purpose: keyring would fall back to an in-memory mock and lose every session on exit.
 

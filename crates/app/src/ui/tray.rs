@@ -62,12 +62,20 @@ impl State {
         self.background = Background::default();
     }
 
+    fn start_wants_window(&self) -> bool {
+        let unreadable = self
+            .workspaces
+            .iter()
+            .any(|w| w.view.status.session_unreadable());
+        start_needs_window(self.settings.tray_icon, self.signed_in(), unreadable)
+    }
+
     /// Puts the tray on screen, updates it or takes it away, when what it shows changed.
     pub fn update_tray(&mut self) {
         // The app menu follows the same sign-in changes.
         #[cfg(target_os = "macos")]
         self.update_app_menu();
-        if self.background.hidden && start_needs_window(self.settings.tray_icon, self.signed_in()) {
+        if self.background.hidden && self.start_wants_window() {
             self.window_reopened();
             if let Some(app) = &self.app {
                 app.open();

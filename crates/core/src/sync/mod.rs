@@ -189,6 +189,11 @@ impl Status {
         *self == Status::SignedOut { by_user: false }
     }
 
+    /// The saved session could not be read: nothing tries again by itself.
+    pub fn session_unreadable(&self) -> bool {
+        matches!(self, Status::Error(e) if e == KEYCHAIN_UNREADABLE)
+    }
+
     /// There is a session, as far as known.
     pub fn signed_in(&self) -> bool {
         !matches!(self, Status::SignedOut { .. } | Status::NoSession)
@@ -695,6 +700,11 @@ impl Core {
     /// Call it on every wake.
     pub fn take_announcement(&self) -> Option<String> {
         self.shared.announcements.lock().unwrap().take()
+    }
+
+    /// The chosen download folder changed: publishes [`ViewState::can_download`] anew.
+    pub fn downloads_folder_changed(&self) {
+        self.shared.republish(|_| {});
     }
 
     pub fn send(&self, cmd: Command) {

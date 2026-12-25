@@ -2,8 +2,7 @@
 
 use crate::announce::{AnnounceCtx, announcement};
 use crate::model::{Model, Names, insert_sorted, mentions_user};
-use crate::mrkdwn::NameLookup;
-use crate::notify::{Notification, NotifyCtx, should_notify};
+use crate::notify::{Notification, NotifyCtx, author, should_notify};
 use crate::reactors::NAMED_MAX;
 use crate::source::SlackSource;
 use crate::sync::{
@@ -53,9 +52,8 @@ pub(super) fn on_message<S: SlackSource + 'static>(
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
             let demo = ctx.source.demo_live();
-            let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz(), |t| {
-                ctx.announce(t)
-            });
+            // No row is added here, so nothing is said.
+            let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz(), |_| {});
             let now = tokio::time::Instant::now();
             m.unknown_synced
                 .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
@@ -209,7 +207,7 @@ fn notification(
     let looking = AnnounceCtx {
         me,
         focused: !m.unfocused,
-        seen: m.seen.as_deref(),
+        seen: m.seen.as_deref().filter(|c| m.shows_latest(c)),
         thread: m.thread.as_ref(),
         names: &names,
     };
@@ -258,12 +256,7 @@ fn notification(
 /// DM, `G` a group DM, anything else a channel. A DM is named for its author.
 fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::ConversationRecord {
     use slack_store::ConversationKind as K;
-    let author = rec
-        .user
-        .as_deref()
-        .and_then(|u| names.user(u))
-        .or_else(|| rec.author_name.clone())
-        .unwrap_or_else(|| "Someone".into());
+    let author = author(rec, names);
     let (kind, name) = match rec.channel.chars().next() {
         Some('D') => (K::Im, author),
         Some('G') => (K::Mpim, author),

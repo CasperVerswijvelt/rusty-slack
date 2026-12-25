@@ -1,9 +1,8 @@
 //! Which live messages are said aloud to a screen reader, and as what. Only one that needs no
 //! notification: it lands where the user is looking.
 
-use crate::model::{Names, Thread};
-use crate::mrkdwn::NameLookup;
-use crate::notify::{plain, truncate};
+use crate::model::{Names, Thread, written};
+use crate::notify::{author, plain, truncate};
 use slack_store::MessageRecord;
 
 /// What [`announcement`] needs to know besides the message.
@@ -11,7 +10,7 @@ pub(crate) struct AnnounceCtx<'a> {
     pub me: &'a str,
     /// The window has focus.
     pub focused: bool,
-    /// The conversation in the user's sight.
+    /// The conversation in the user's sight, when a new message joins its rows.
     pub seen: Option<&'a str>,
     /// The open thread.
     pub thread: Option<&'a Thread>,
@@ -20,7 +19,10 @@ pub(crate) struct AnnounceCtx<'a> {
 
 /// "Name: message" for someone else's `msg` in the conversation or thread on screen.
 pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<String> {
-    if !ctx.focused || msg.user.as_deref() == Some(ctx.me) {
+    // An app's post is chat too.
+    let subtype = msg.subtype.as_deref();
+    let chat = written(subtype) || subtype == Some("bot_message");
+    if !chat || !ctx.focused || msg.user.as_deref() == Some(ctx.me) {
         return None;
     }
     let root = msg.thread_ts.as_deref().filter(|t| *t != msg.ts);
@@ -30,12 +32,7 @@ pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<Str
     if !shown {
         return None;
     }
-    let author = msg
-        .user
-        .as_deref()
-        .and_then(|u| ctx.names.user(u))
-        .or_else(|| msg.author_name.clone())
-        .unwrap_or_else(|| "Someone".into());
+    let author = author(msg, ctx.names);
     let text = plain(&msg.text, ctx.names);
     if !text.is_empty() {
         return Some(truncate(&format!("{author}: {text}")));

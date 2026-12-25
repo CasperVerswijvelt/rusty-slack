@@ -25,9 +25,10 @@ pub enum LoginState {
 pub const TRAY_START_GRACE: Duration = Duration::from_secs(30);
 
 /// Whether a start in the background has to open its window after all: without a tray icon or
-/// without anyone signed in there is nothing to run behind.
-pub fn start_needs_window(tray_on: bool, signed_in: bool) -> bool {
-    !tray_on || !signed_in
+/// without anyone signed in there is nothing to run behind, and a session that could not be read
+/// (a locked keyring) is only read again from the window.
+pub fn start_needs_window(tray_on: bool, signed_in: bool, unreadable: bool) -> bool {
+    !tray_on || !signed_in || unreadable
 }
 
 /// The "Start at login" row of Preferences.

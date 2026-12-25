@@ -46,7 +46,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             Some(move |s: &mut State| {
                 s.change_settings(|s: &mut Settings| s.announce_messages = !said)
             }),
-            None,
+            Some("Read aloud by a screen reader."),
             t,
         ))
 }
