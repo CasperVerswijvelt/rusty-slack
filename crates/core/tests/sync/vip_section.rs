@@ -104,9 +104,43 @@ async fn mentions_and_group_messages_by_a_vip_that_arrive_are_lifted() {
     let v = r.core.view();
     assert_eq!(titles(&v), [VIP, "Channels", "Direct messages"]);
     assert!(rows(&v, "Direct messages").is_empty());
-    // The newest mention is someone else's.
-    r.say("C1", "U2", "<@U0>");
-    lifted(&r, &["D1", "G1"]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_later_mention_by_someone_else_leaves_the_vips() {
+    let r = ann().await;
+    let mention = |ts: &str, user: &str| Event::Message {
+        channel: "C1".into(),
+        message: Message {
+            ts: ts.into(),
+            user: Some(user.into()),
+            text: "<@U0>".into(),
+            ..Default::default()
+        },
+    };
+    let delete = |ts: &str| Event::MessageDeleted {
+        channel: "C1".into(),
+        ts: ts.into(),
+    };
+    r.event(mention("1700000900.000100", "U1"));
+    lifted(&r, &["C1"]).await;
+    r.event(mention("1700000901.000100", "U2"));
+    r.say("G1", "U1", "group");
+    r.say("G1", "U2", "after");
+    // C1's messages are the newer ones.
+    lifted(&r, &["C1", "G1"]).await;
+    // Deleting the other one's changes nothing; deleting the VIP's takes the row out.
+    r.event(delete("1700000901.000100"));
+    r.settle().await;
+    assert_eq!(rows(&r.core.view(), VIP), ["C1", "G1"]);
+    r.event(delete("1700000900.000100"));
+    lifted(&r, &["G1"]).await;
+    // Reading clears every author's.
+    read(&r, "G1");
+    lifted(&r, &[]).await;
+    r.say("G1", "U2", "new");
+    r.settle().await;
+    assert!(rows(&r.core.view(), VIP).is_empty());
 }
 
 #[tokio::test(start_paused = true)]

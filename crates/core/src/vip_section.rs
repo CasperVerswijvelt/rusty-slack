@@ -10,8 +10,8 @@ use std::collections::HashMap;
 /// The id of the section.
 pub(crate) const VIP_SECTION: &str = "vip_unreads";
 
-/// How many conversations keep who wrote to them.
-const SEEN_KEPT: usize = 256;
+/// How many mentions are kept, one per author and conversation.
+const SEEN_KEPT: usize = 1024;
 
 /// The section a lifted row belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +30,7 @@ impl ChannelRow {
     }
 }
 
-/// The newest unread mention or group DM message of a conversation.
+/// An author's newest unread mention or group DM message in a conversation.
 #[derive(Debug)]
 pub(crate) struct Seen {
     user: String,
@@ -41,7 +41,7 @@ pub(crate) struct Seen {
 #[derive(Debug, Default)]
 pub(crate) struct VipSection {
     /// By conversation. Slack's counts do not say who wrote, so only what arrived live.
-    seen: HashMap<String, Seen>,
+    seen: HashMap<String, Vec<Seen>>,
     /// The sidebar is held: no row leaves the section for being read.
     pub held: bool,
     /// The rows of the last view, each with the VIP that put it there.
@@ -54,27 +54,40 @@ pub(crate) struct VipSection {
 
 impl VipSection {
     pub fn saw(&mut self, channel: &str, user: &str, ts: &str) {
-        let older = |s: &Seen| ts_num(&s.ts) > ts_num(ts);
-        if self.seen.get(channel).is_some_and(older) {
-            return;
+        let of_channel = self.seen.entry(channel.into()).or_default();
+        match of_channel.iter_mut().find(|s| s.user == user) {
+            Some(s) if ts_num(&s.ts) > ts_num(ts) => return,
+            Some(s) => s.ts = ts.into(),
+            None => of_channel.push(Seen {
+                user: user.into(),
+                ts: ts.into(),
+            }),
         }
-        if self.seen.len() >= SEEN_KEPT && !self.seen.contains_key(channel) {
-            let oldest = self.seen.iter().min_by_key(|(_, s)| ts_num(&s.ts));
-            if let Some(oldest) = oldest.map(|(c, _)| c.clone()) {
-                self.seen.remove(&oldest);
+        if self.seen.values().map(Vec::len).sum::<usize>() > SEEN_KEPT {
+            let all = self.seen.values().flatten();
+            if let Some(oldest) = all.map(|s| &s.ts).min_by_key(|ts| ts_num(ts)).cloned() {
+                self.forget(|_, s| s.ts == oldest);
             }
         }
-        let (user, ts) = (user.into(), ts.into());
-        self.seen.insert(channel.into(), Seen { user, ts });
     }
 
-    /// Message `ts` was deleted. Whether it was the one kept.
+    /// Message `ts` was deleted. Whether it was one kept.
     pub fn deleted(&mut self, channel: &str, ts: &str) -> bool {
-        let it = self.seen.get(channel).is_some_and(|s| s.ts == ts);
-        if it {
-            self.seen.remove(channel);
-        }
-        it
+        self.forget(|c, s| c == channel && s.ts == ts)
+    }
+
+    /// Drops what `gone` picks. Whether it picked any.
+    fn forget(&mut self, gone: impl Fn(&str, &Seen) -> bool) -> bool {
+        let mut any = false;
+        self.seen.retain(|channel, of_channel| {
+            of_channel.retain(|s| {
+                let drop = gone(channel, s);
+                any |= drop;
+                !drop
+            });
+            !of_channel.is_empty()
+        });
+        any
     }
 }
 
@@ -89,8 +102,8 @@ impl Vips {
     ) {
         let convs: HashMap<&str, &ConversationRecord> =
             convs.iter().map(|c| (c.id.as_str(), c)).collect();
-        self.section.seen.retain(|id, seen| {
-            convs.get(id.as_str()).is_some_and(|c| {
+        self.section.forget(|id, seen| {
+            !convs.get(id).is_some_and(|c| {
                 let read = c.last_read.as_deref();
                 (c.unread || c.mentions > 0) && read.is_none_or(|r| ts_num(r) < ts_num(&seen.ts))
             })
@@ -134,7 +147,9 @@ impl Vips {
         let unread = !r.muted && (r.unread || r.mentions > 0);
         let fresh = match r.kind {
             ChannelKind::Im => peer,
-            _ => self.section.seen.get(id).map(|s| s.user.as_str()),
+            _ => (self.section.seen.get(id))
+                .and_then(|all| all.iter().find(|s| self.has(&s.user)))
+                .map(|s| s.user.as_str()),
         };
         let kept = self.section.held || (self.section.open_stays && selected == Some(id));
         fresh
