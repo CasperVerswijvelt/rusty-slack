@@ -59,6 +59,7 @@ pub(super) async fn minute_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             let new_day = day.replace(today).is_some_and(|d| d != today);
             new_day
                 || m.views.side.is_some()
+                || m.views.shown.is_some_and(ViewKind::is_drafts)
                 || m.profile.is_some()
                 || m.full_profile.open.is_some()
                 || dnd != m.dnd_badge_shown

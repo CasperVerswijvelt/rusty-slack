@@ -11,7 +11,8 @@ use tokio::sync::Semaphore;
 // Drafts and recents (T5a).
 
 fn stored_drafts(path: &std::path::Path) -> Vec<(String, String)> {
-    Store::open(path).unwrap().drafts().unwrap()
+    let drafts = Store::open(path).unwrap().drafts_timed().unwrap();
+    drafts.into_iter().map(|d| (d.0, d.1)).collect()
 }
 
 fn save_draft(key: &str, text: &str) -> Command {

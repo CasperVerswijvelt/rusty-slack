@@ -1362,3 +1362,10 @@ Only a real machine can confirm these. Use an installed copy.
 3. With a screen reader on and the window focused, a message arriving in the open conversation is spoken.
 4. Choose a download folder on a drive, unplug it and download: the file lands in Downloads and a
    toast says so. Plug it in again: the next download goes to the drive.
+
+## Drafts & sent and notification sounds
+
+1. Sent on a real account: rows are in time order, note how soon a message just sent is listed
+   after a restart, and load more than one page. Send a file without text: its row names the file.
+2. Each of our sounds plays on macOS, Windows and Linux, and note what happens with Focus or Do
+   not disturb on.

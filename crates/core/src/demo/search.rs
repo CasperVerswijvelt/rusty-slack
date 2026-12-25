@@ -209,6 +209,7 @@ fn matching(
                 continue;
             }
             found.push(SearchMatch {
+                files: Vec::new(),
                 ts: m.ts.clone(),
                 channel_id: c.id.clone(),
                 // Slack names a DM by its person's id.

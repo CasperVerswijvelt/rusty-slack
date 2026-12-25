@@ -96,6 +96,7 @@ pub struct WsUi {
     pub(super) confirm_section: Option<String>,
     /// The scheduled message the delete confirm asks about: `(channel, id)`.
     pub(super) confirm_scheduled: Option<(String, String)>,
+    pub(super) drafts: super::draft_intent::DraftsUi,
     /// A use of an app's control that waits for the app's confirm.
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
@@ -283,6 +284,7 @@ impl WsUi {
             confirm_delete: None,
             confirm_section: None,
             confirm_scheduled: None,
+            drafts: Default::default(),
             confirm_use: None,
             confirm_broadcast: None,
             confirm_absent: None,

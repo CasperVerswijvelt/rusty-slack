@@ -73,7 +73,7 @@ fn choice<M>(
             .label(label)
             .checked(checked)
             .w_full()
-            .h(ROW_H)
+            .min_h(ROW_H)
             .px(8.0)
             .gap(12.0)
             .center_y()
@@ -82,7 +82,10 @@ fn choice<M>(
             .child(
                 text(label)
                     .font(TextStyle::new(FONT, 400.0))
-                    .color(t.text_strong),
+                    .color(t.text_strong)
+                    .wrap()
+                    .min_w(0.0)
+                    .grow(1.0),
             ),
         t.hover_pane,
         action,

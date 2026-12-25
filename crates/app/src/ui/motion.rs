@@ -61,6 +61,10 @@ impl Motion {
 
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
+    /// How often the sound thread looks whether its sound ended, and how long past the sound's
+    /// own length it waits for that. Not durations of movement.
+    pub const SOUND_POLL: Duration = Duration::from_millis(20);
+    pub const SOUND_GRACE: Duration = Duration::from_secs(1);
 
     /// A dialog's panel grows from this scale while its scrim fades in, and shrinks back to it on
     /// exit. A scale, not a duration: the spring below times it over `SHORT`.

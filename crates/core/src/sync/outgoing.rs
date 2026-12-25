@@ -5,7 +5,7 @@ use super::serve::Ctx;
 use super::writes::{now_ts, post};
 use super::{gifs, uploads};
 use crate::compose::{Outgoing, new_client_msg_id};
-use crate::drafts::composer_key;
+use crate::drafts::{self, composer_key};
 use crate::model::RichSend;
 use crate::source::SlackSource;
 use std::sync::Arc;
@@ -47,12 +47,16 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         }
         Command::DiscardFailed { local_id } => {
             let mut m = ctx.model.lock().unwrap();
-            let before = m.local.len();
-            m.local.retain(|l| l.id != local_id || !l.failed);
-            let changed = m.local.len() != before;
+            let at = (m.local.iter()).position(|l| l.id == local_id && l.failed);
+            let Some(gone) = at.map(|at| m.local.remove(at)) else {
+                return;
+            };
             drop(m);
-            if changed {
-                ctx.publish();
+            // The draft was kept for it: it goes too, unless edited since.
+            let key = composer_key(&gone.rec.channel, gone.rec.thread_ts.as_deref());
+            match gone.draft.map(|draft| drafts::sent(ctx, &key, draft)) {
+                Some(Err(e)) => ctx.fail(e.into()),
+                _ => ctx.publish(),
             }
         }
         _ => {}
@@ -95,11 +99,7 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
-    let draft = ctx
-        .drafts
-        .lock()
-        .unwrap()
-        .generation(&composer_key(&channel, thread_ts.as_deref()));
+    let draft = drafts::submit(ctx, &composer_key(&channel, thread_ts.as_deref()));
     send_local(
         ctx,
         channel,

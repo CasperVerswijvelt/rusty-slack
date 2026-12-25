@@ -222,9 +222,9 @@ fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
                 .color(t.text_tertiary),
         )
         .child(super::retry_button(
-            format!("unread-retry-{channel}"),
-            ViewKind::Unreads,
+            &format!("unread-retry-{channel}"),
             t,
+            |s| s.open_view(ViewKind::Unreads),
         ))
 }
 

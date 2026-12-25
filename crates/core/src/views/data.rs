@@ -23,6 +23,13 @@ pub enum LaterTab {
     Completed,
 }
 
+/// The tabs of the "Drafts & sent" view but Scheduled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DraftsTab {
+    Drafts,
+    Sent,
+}
+
 /// A place to show. `Home` is the channel sidebar and the selected conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViewKind {
@@ -37,6 +44,8 @@ pub enum ViewKind {
     Scheduled,
     /// Find people and user groups.
     People,
+    /// "Drafts & sent"; [`ViewKind::Scheduled`] is its third tab.
+    Drafts(DraftsTab),
 }
 
 impl ViewKind {
@@ -44,6 +53,11 @@ impl ViewKind {
     /// but `Home` cover the message pane.
     pub fn is_side_list(self) -> bool {
         matches!(self, Self::Dms | Self::Activity(_) | Self::Later(_))
+    }
+
+    /// A tab of "Drafts & sent": one sidebar row and one step of history.
+    pub fn is_drafts(self) -> bool {
+        matches!(self, Self::Drafts(_) | Self::Scheduled)
     }
 }
 
@@ -77,9 +91,25 @@ pub enum ViewBody {
     Files(Vec<crate::files::FileItem>),
     Scheduled(crate::scheduled::ScheduledView),
     People(crate::people_view::PeopleView),
+    Drafts(Vec<crate::drafts_view::DraftRow>),
+    Sent(crate::drafts_view::SentList),
 }
 
 impl ViewData {
+    pub fn drafts(&self) -> &[crate::drafts_view::DraftRow] {
+        match &self.body {
+            ViewBody::Drafts(rows) => rows,
+            _ => &[],
+        }
+    }
+
+    pub fn sent(&self) -> Option<&crate::drafts_view::SentList> {
+        match &self.body {
+            ViewBody::Sent(s) => Some(s),
+            _ => None,
+        }
+    }
+
     pub fn scheduled(&self) -> Option<&crate::scheduled::ScheduledView> {
         match &self.body {
             ViewBody::Scheduled(s) => Some(s),

@@ -5,6 +5,7 @@
 use crate::RailTab;
 use crate::arrange::{Newcomer, remembered};
 use crate::display::{Display, HourClock, NameForm};
+use crate::notify_sound::NotifyChoices;
 use crate::on_view::{Choices, OnView, Prefs};
 use crate::quick_reactions::OneClick;
 use serde::{Deserialize, Serialize};
@@ -139,6 +140,8 @@ pub struct Settings {
     pub rail_hidden: Vec<RailTab>,
     /// Team ids in the rail's order; empty until the first move. A signed out team keeps its place.
     pub workspace_order: Vec<String>,
+    /// What notifies on this computer, what it shows and how it sounds.
+    pub notifications: NotifyChoices,
 }
 
 /// The file: the settings, and the one custom colour older versions read.
@@ -180,6 +183,7 @@ impl Default for Settings {
             rail_order: RailTab::ALL.to_vec(),
             rail_hidden: Vec::new(),
             workspace_order: Vec::new(),
+            notifications: NotifyChoices::default(),
         }
     }
 }
@@ -272,6 +276,7 @@ impl Settings {
             ),
             rail_hidden: entries(field("rail_hidden")),
             workspace_order: entries(field("workspace_order")),
+            notifications: NotifyChoices::read(file.get("notifications")),
         };
         s.rail_hidden = remembered(&[], &s.rail_hidden, Newcomer::Last);
         s.rail_hidden.retain(|t| *t != RailTab::Home);
@@ -297,6 +302,7 @@ impl Settings {
             on_view: self.on_view,
             one_click: self.one_click.clone(),
             skin_tone: self.skin_tone,
+            notifications: self.notifications.clone(),
         }
     }
 

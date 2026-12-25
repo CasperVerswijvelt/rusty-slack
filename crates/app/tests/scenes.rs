@@ -25,6 +25,8 @@ mod channels;
 mod compact;
 #[path = "scenes/details.rs"]
 mod details;
+#[path = "scenes/drafts.rs"]
+mod drafts;
 #[path = "scenes/emoji.rs"]
 mod emoji;
 #[path = "scenes/files.rs"]
@@ -360,6 +362,12 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-controls-filters-set", search_controls::filters_set),
     ("search-controls-narrow", search_controls::narrow),
     ("search-controls-no-results", search_controls::no_results),
+    ("drafts-list", drafts::list),
+    ("drafts-hover", drafts::hover),
+    ("drafts-delete", drafts::delete),
+    ("drafts-narrow", drafts::list),
+    ("drafts-sent", drafts::sent),
+    ("drafts-sent-narrow", drafts::sent),
     ("vip-prefs", vip::prefs),
     ("vip-prefs-search", vip::prefs_search),
     ("vip-prefs-no-match", vip::prefs_no_match),
@@ -382,6 +390,8 @@ const NARROW: &[&str] = &[
     "files-narrow",
     "tab-files-narrow",
     "text-viewer-narrow",
+    "drafts-narrow",
+    "drafts-sent-narrow",
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -396,6 +406,12 @@ const WHOLE_WINDOW: &[&str] = &[
     "emoji-add-error",
     "emoji-add-alias",
     "emoji-add-small",
+    "drafts-list",
+    "drafts-hover",
+    "drafts-delete",
+    "drafts-narrow",
+    "drafts-sent",
+    "drafts-sent-narrow",
     "vip-prefs",
     "vip-prefs-search",
     "vip-prefs-no-match",

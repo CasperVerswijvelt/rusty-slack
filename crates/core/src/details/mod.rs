@@ -143,6 +143,8 @@ pub(crate) struct Facts {
     pub complete_at: Option<tokio::time::Instant>,
     /// When the member check last asked for the list.
     pub asked_at: Option<tokio::time::Instant>,
+    /// The last member check could not read the list.
+    pub check_failed: bool,
     /// Moves with every change of membership: a load it crosses is not whole.
     pub changes: u64,
 }
@@ -165,6 +167,8 @@ pub(crate) struct Open {
 
 #[derive(Default)]
 pub(crate) struct Details {
+    /// Channels whose `conversations.info` failed: no member list is on its way for them.
+    pub info_failed: std::collections::HashSet<String>,
     pub facts: HashMap<String, Facts>,
     /// What changed here since the start, which an older read does not know.
     pub settled: HashMap<String, Settled>,

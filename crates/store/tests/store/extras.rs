@@ -214,8 +214,12 @@ fn drafts_survive_schema_bump() {
     assert_eq!(s.sidebar_local("order").unwrap().as_deref(), Some("[]"));
     assert_eq!(s.pref("channel_sort").unwrap(), None);
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let texts = |s: &Store| {
+        let drafts = s.drafts_timed().unwrap().into_iter();
+        drafts.map(|d| (d.0, d.1)).collect::<Vec<_>>()
+    };
     assert_eq!(
-        s.drafts().unwrap(),
+        texts(&s),
         vec![pair("C1", "half a thought"), pair("C1:1.000001", "a reply")]
     );
     assert_eq!(
@@ -227,7 +231,7 @@ fn drafts_survive_schema_bump() {
     s.put_status_pause(None).unwrap();
     assert_eq!(s.status_pause().unwrap(), None);
     s.save_draft("C1", "edited", 13).unwrap();
-    assert_eq!(s.drafts().unwrap()[0], pair("C1", "edited"));
+    assert_eq!(texts(&s)[0], pair("C1", "edited"));
     drop(s);
     let _ = std::fs::remove_file(&path);
 }
@@ -509,4 +513,19 @@ fn searches_are_per_cache_file_and_survive_reopening() {
     assert_eq!(Store::open(&a).unwrap().searches().unwrap(), ["launch"]);
     assert_eq!(Store::open(&b).unwrap().searches().unwrap(), ["other"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn drafts_come_with_the_time_of_their_last_save() {
+    let s = Store::open_in_memory().unwrap();
+    s.save_draft("C2", "b", 7).unwrap();
+    s.save_draft("C1", "a", 5).unwrap();
+    s.save_draft("C2", "b again", 9).unwrap();
+    assert_eq!(
+        s.drafts_timed().unwrap(),
+        [
+            ("C1".into(), "a".into(), 5),
+            ("C2".into(), "b again".into(), 9)
+        ]
+    );
 }

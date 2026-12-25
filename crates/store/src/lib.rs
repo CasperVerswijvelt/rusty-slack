@@ -334,12 +334,12 @@ impl Store {
         Ok(())
     }
 
-    /// Every draft as (key, text), by key.
-    pub fn drafts(&self) -> Result<Vec<(String, String)>> {
+    /// Every draft as (key, text, `updated_at`), by key.
+    pub fn drafts_timed(&self) -> Result<Vec<(String, String, i64)>> {
         let mut st = self
             .conn
-            .prepare("SELECT key, text FROM drafts ORDER BY key")?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            .prepare("SELECT key, text, updated_at FROM drafts ORDER BY key")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

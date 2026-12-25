@@ -8,6 +8,7 @@ pub mod login;
 pub mod microphone;
 pub mod notify;
 pub mod old_copy;
+pub mod sound;
 pub mod startup;
 pub mod tray;
 pub mod tray_icon;

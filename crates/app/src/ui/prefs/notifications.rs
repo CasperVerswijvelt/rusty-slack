@@ -4,7 +4,7 @@
 //! write is reverted and toasted by core.
 
 use super::{
-    FIELD_H, FONT, Prefs, Section, heading, page,
+    FIELD_H, FONT, Prefs, Section, heading, notify_here, page,
     rows::{escape_closes_prefs, input_box, radio_row, switch_row},
 };
 use crate::ui::{
@@ -35,7 +35,7 @@ const KEYWORDS_KEY: &str = "prefs-keywords";
 const SCHEDULE_KEY: &str = "notif-schedule";
 const SOUND_KEY: &str = "notif-sound";
 
-const SELECT_W: f32 = 150.0;
+pub(super) const SELECT_W: f32 = 150.0;
 const TIME_W: f32 = 110.0;
 const DAY_W: f32 = 120.0;
 const DAY_ROW_H: f32 = 36.0;
@@ -83,13 +83,14 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
     let pane = &s.view_state().notify_pane;
     page(22.0)
         .child(note(
-            "These settings are saved to Slack, for the active workspace only.",
+            "Saved to Slack for the active workspace only, except under \"On this computer\".",
             t,
         ))
         .child(level_section(pane.global, t))
         .child(keywords_section(p, t))
         .child(schedule_section(&pane.schedule_view, t))
         .child(sound_section(pane.mute_sounds, p.show_schedule, t))
+        .child(notify_here::view(s, t))
 }
 
 pub(super) fn section(title: &str, t: &Theme) -> El {
@@ -103,7 +104,7 @@ pub(super) fn note(label: &str, t: &Theme) -> El {
         .wrap()
 }
 
-fn body_text(label: &str, t: &Theme) -> El {
+pub(super) fn body_text(label: &str, t: &Theme) -> El {
     text(label.to_string())
         .font(TextStyle::new(FONT, 400.0))
         .color(t.text_strong)
@@ -150,10 +151,11 @@ fn keywords_section(p: &Prefs, t: &Theme) -> El {
 // Notification schedule.
 
 /// A box that shows `label` and opens `items` as a menu under it.
-fn select(
+pub(super) fn select(
     key: &str,
     label: &str,
     w: f32,
+    enabled: bool,
     t: &Theme,
     items: impl Fn() -> Vec<Item> + 'static,
 ) -> El {
@@ -177,7 +179,7 @@ fn select(
             .child(spacer())
             .child(icon(&icons::CHEVRON_DOWN_14, 14.0).color(t.toolbar_glyph)),
         t.hover_pane,
-        Some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State| {
             let anchor = Anchor::Element {
                 key: anchor.clone(),
                 placement: Placement::BottomStart,
@@ -218,7 +220,7 @@ fn time_select(
     pick: fn(&mut DndSchedule, (u32, u32)),
 ) -> El {
     let (k, options) = (key.to_string(), sel.options.clone());
-    select(key, &sel.label, TIME_W, t, move || {
+    select(key, &sel.label, TIME_W, true, t, move || {
         time_items(&k, &options, pick)
     })
 }
@@ -226,7 +228,7 @@ fn time_select(
 fn schedule_section(v: &ScheduleView, t: &Theme) -> El {
     let days = {
         let options = v.days_options.clone();
-        select("notif-days", &v.days_label, SELECT_W, t, move || {
+        select("notif-days", &v.days_label, SELECT_W, true, t, move || {
             let keys = ["any", "every", "weekdays", "custom"];
             options
                 .iter()
@@ -301,7 +303,7 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
         let key = format!("{key}-from");
         let k = key.clone();
         let options = day.from_options.clone();
-        select(&key, &day.from_label, TIME_W, t, move || {
+        select(&key, &day.from_label, TIME_W, true, t, move || {
             options
                 .iter()
                 .map(|c| {
@@ -338,13 +340,18 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
     if let Some(to) = &day.to {
         let key = format!("{key}-to");
         let (k, options) = (key.clone(), to.options.clone());
-        r = r
-            .child(body_text("to", t))
-            .child(select(&key, &to.label, TIME_W, t, move || {
+        r = r.child(body_text("to", t)).child(select(
+            &key,
+            &to.label,
+            TIME_W,
+            true,
+            t,
+            move || {
                 time_items(&k, &options, move |sc, at| {
                     sc.week[i].start = at;
                 })
-            }));
+            },
+        ));
     }
     r
 }

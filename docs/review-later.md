@@ -436,3 +436,16 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Never checked live: `files.getUploadURLExternal`, `files.share` (file reply also sent to the channel), `chat.deleteAttachment`, `users.profile.set`, `chat.shareMessage`, `pins.list` and `bookmarks.list` items; scheduling calls are refused (#69).
 - Unprobed or unclear: `users.channelSections.*` writes, `users.prefs.set`, `messages.list`.
 - On a non-Retina display check the 0.5 pt menu separators: 1x snaps drop some.
+
+## Drafts & sent and notification choices defaults
+
+- "Drafts & sent" is a pane like Threads · alt: a side list · cost: a side list layout.
+- Send opens the conversation and sends from its message box, so the usual questions come · alt: send from the list · cost: the questions without a pane.
+- Scheduled is a tab only where scheduling is on (off everywhere now) · alt: always there · cost: one condition.
+- The sounds are four short tones made in code, under the repo's licence · alt: bundled files · cost: files and their licences.
+- Our sounds also play during the system's Do not disturb, or with notifications for the app switched off there · alt: stay quiet then · cost: asking each system.
+- Choosing "System default" plays nothing · alt: post a test notification · cost: small.
+- Hidden text reads "New message from Ada" or "New reply from Ada" · alt: only the name · cost: copy.
+- A reply in the open thread on screen is quiet · alt: notify · cost: one condition.
+- The drafts tabs are one step in the history · alt: a step per tab · cost: small.
+- An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition.

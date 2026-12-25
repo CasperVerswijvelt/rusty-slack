@@ -2,6 +2,7 @@
 
 use super::FlushTicket;
 use crate::dialogs::view_data::Typed;
+use crate::drafts_view::DraftsCommand;
 use crate::interact::menu::{MenuKey, MenuQuery};
 use crate::interact::{Choice, ControlId, Stamp};
 use crate::media::{ClipKey, MediaKey};
@@ -622,6 +623,8 @@ pub enum Command {
     OpenForward,
     /// Scheduling and the Scheduled list.
     Scheduled(ScheduledCommand),
+    /// The "Drafts & sent" view.
+    Drafts(DraftsCommand),
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,
@@ -653,7 +656,9 @@ pub enum Command {
         mime: String,
     },
     /// Drops every pending file of composer `key`, cancelling the uploads: the New message
-    /// pane closed. Ignored while its Send waits for the conversation to open.
+    /// pane closed, or its draft was deleted. A file left on Slack by a refused share is
+    /// deleted. Ignored while its Send waits for the conversation to open, or a recording is
+    /// being posted from it.
     DiscardPending {
         key: String,
     },

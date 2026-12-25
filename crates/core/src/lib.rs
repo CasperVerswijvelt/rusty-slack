@@ -22,6 +22,8 @@ mod details;
 pub mod dialogs;
 mod display;
 mod drafts;
+mod drafts_view;
+pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
 mod due;
 mod emoji_add;
 mod emoji_names;
@@ -49,6 +51,7 @@ mod nav;
 mod nav_prefs;
 mod notify;
 mod notify_prefs;
+mod notify_sound;
 mod on_view;
 mod pane_width;
 mod pdf;
@@ -202,13 +205,14 @@ pub use nav_prefs::{
     NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
     shown_tabs, step_tab,
 };
-pub use notify::Notification;
+pub use notify::{Notification, NotifyKind, batch_sounds};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
     DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
+pub use notify_sound::{NotifyChoices, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
@@ -316,9 +320,9 @@ pub use view::{
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};
 pub use views::{
-    ActivityFilter, ActivityKinds, DmList, DmRow, LaterTab, SideChoice, SideEmpty, ThreadItem,
-    ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
-    name_matches,
+    ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
+    ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus,
+    Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use words::word_at;

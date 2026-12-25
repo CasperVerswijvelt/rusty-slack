@@ -141,6 +141,8 @@ async fn a_parent_fetched_with_the_replies_tells() {
         ts: ROOT.into(),
     });
     r.settle().await;
+    // Its pane open, the reply would be on screen and stay quiet.
+    r.send(Command::CloseThread);
     r.event(new_message("C2", answer(D, "U1", "answer")));
     assert_eq!(bodies(&r).await, ["Peer U2: answer"]);
 }
@@ -353,4 +355,25 @@ async fn channel_wide_mentions_in_a_thread_need_following() {
     both.subtype = Some("thread_broadcast".into());
     r.event(new_message("C2", both));
     assert_eq!(bodies(&r).await, ["Peer U2: @channel all"]);
+}
+
+/// The choices of this computer reach the notifications, and so does the thread in the pane.
+#[tokio::test(start_paused = true)]
+async fn the_local_switch_and_the_open_thread_keep_a_follow_quiet() {
+    let mut off = Choices::default();
+    off.notifications.thread_replies = false;
+    let r = run().await;
+    r.event(subscribed(true));
+    r.send(Command::SetChoices(off));
+    r.settle().await;
+    r.event(new_message("C2", answer(D, "U1", "switched off")));
+    assert_eq!(bodies(&r).await, [""; 0]);
+    r.send(Command::SetChoices(Choices::default()));
+    r.send(Command::OpenThread {
+        channel: "C2".into(),
+        ts: ROOT.into(),
+    });
+    r.settle().await;
+    r.event(new_message("C2", answer(E, "U1", "on screen")));
+    assert_eq!(bodies(&r).await, [""; 0]);
 }

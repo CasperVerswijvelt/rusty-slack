@@ -133,7 +133,7 @@ pub(super) fn send<S: SlackSource + 'static>(
             Doc::from_mrkdwn(&out.wire_text(&custom).unwrap_or_default())
         }
     };
-    let draft = ctx.drafts.lock().unwrap().generation(&key);
+    let draft = crate::drafts::submit(ctx, &key);
     let gifs = gifs.into_iter().map(|g| g.tile.gif).collect();
     let out = Outgoing::Doc(doc);
     send_local(

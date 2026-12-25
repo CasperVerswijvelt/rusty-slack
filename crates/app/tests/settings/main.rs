@@ -5,6 +5,7 @@ mod clock;
 mod contrast;
 mod custom_theme;
 mod emoji_choices;
+mod notify_here;
 mod prefs;
 #[path = "../support/mod.rs"]
 mod support;

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ThreadView, ViewBody, ViewData, ViewKind, ViewState, ViewStatus};
 
+mod unsent;
 mod video;
 
 fn target(composer: &str) -> RecordTarget {

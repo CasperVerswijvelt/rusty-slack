@@ -101,11 +101,61 @@ pub(super) fn add_custom_emoji(top: &mut [MessageRecord]) {
 }
 
 pub(super) const GENERAL: &str = "CDEMOGEN";
-/// The demo's one draft, so the sidebar shows its pencil: (composer key, text).
-pub(super) const DRAFT: (&str, &str) = (
-    GENERAL,
-    "Notes for Friday's demo: start with the scroll bench",
-);
+/// A draft of the demo.
+pub(crate) struct DemoDraft {
+    pub channel: &'static str,
+    /// In the oldest thread of `channel`.
+    pub thread: bool,
+    pub text: &'static str,
+    /// How long before the channel's newest message it was last edited.
+    pub minutes: i64,
+}
+
+pub(super) const DRAFTS: [DemoDraft; 3] = [
+    // The sidebar shows its pencil.
+    DemoDraft {
+        channel: GENERAL,
+        thread: false,
+        text: "Notes for Friday's demo: start with the scroll bench",
+        minutes: 0,
+    },
+    DemoDraft {
+        channel: "DDEMO4",
+        thread: false,
+        text: "Lunch on Thursday? I can book a table",
+        minutes: 45,
+    },
+    // Not in #general: tests of the app type into its thread boxes.
+    DemoDraft {
+        channel: "CDEMODSN",
+        thread: true,
+        text: "I can take this one, will report back tomorrow",
+        minutes: 180,
+    },
+];
+
+/// The demo's drafts as (composer key, text, edited at in milliseconds).
+pub(crate) fn drafts(data: &Data) -> Vec<(String, &'static str, i64)> {
+    let ts = |ts: &str| crate::view::ts_num(ts).0;
+    data.profile
+        .drafts
+        .iter()
+        .filter_map(|d| {
+            let here = data.messages.iter().filter(|m| m.channel == d.channel);
+            let newest = here.clone().map(|m| ts(&m.ts)).max()?;
+            let root = match d.thread {
+                true => Some(
+                    here.filter(|m| m.reply_count > 0)
+                        .min_by_key(|m| ts(&m.ts))?,
+                ),
+                false => None,
+            };
+            let key = crate::drafts::composer_key(d.channel, root.map(|m| m.ts.as_str()));
+            Some((key, d.text, (newest - d.minutes * 60) * 1000))
+        })
+        .collect()
+}
+
 /// #general holds a few pages of history, so older pages load in the demo.
 pub(super) const GENERAL_COUNT: usize = 260;
 

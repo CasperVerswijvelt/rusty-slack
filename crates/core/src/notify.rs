@@ -3,18 +3,43 @@
 use crate::model::{Names, mentions, mentions_user};
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
+use crate::notify_sound::{NotifyChoices, Sound};
 use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 
 /// The longest body, in chars, ellipsis included.
 const BODY_MAX: usize = 150;
 
+/// Why a message notifies, which picks its sound. The order is the one that matters most first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NotifyKind {
+    /// A direct or group message, whatever it says.
+    Direct,
+    /// A channel message naming you, your group, a broadcast or a keyword.
+    Mention,
+    /// A followed thread, or every message.
+    Other,
+}
+
+/// Notifications posted together make one sound, chosen by the one that matters most. Silences
+/// what must not ask the system for its sound, and returns the sound of ours to play.
+pub fn batch_sounds(notes: &mut [Notification]) -> Option<Sound> {
+    let first = (0..notes.len()).min_by_key(|&i| notes[i].kind)?;
+    let sound = notes[first].sound;
+    for (i, n) in notes.iter_mut().enumerate() {
+        if i != first || sound.is_own() {
+            n.sound = Sound::None;
+        }
+    }
+    sound.is_own().then_some(sound)
+}
+
 /// A notification for the app to post.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
     /// The person, the group's people, or `#channel`.
     pub title: String,
-    /// `Author: text` in plain text.
+    /// `Author: text` in plain text, or only who wrote when the text is hidden.
     pub body: String,
     pub channel: String,
     /// The thread's root when the message is a reply: a click opens it.
@@ -24,8 +49,9 @@ pub struct Notification {
     /// The workspace name, set only when several workspaces are signed in
     /// ([`Notification::named_for`]).
     pub subtitle: Option<String>,
-    /// Play the system sound: off with "Mute all sounds from Slack" (D12).
-    pub sound: bool,
+    pub kind: NotifyKind,
+    /// [`Sound::None`] with "Mute all sounds from Slack" (D12).
+    pub sound: Sound,
 }
 
 impl Notification {
@@ -33,6 +59,11 @@ impl Notification {
     pub fn named_for(mut self, workspace: &str, workspaces: usize) -> Self {
         self.subtitle = (workspaces > 1 && !workspace.is_empty()).then(|| workspace.to_string());
         self
+    }
+
+    /// Whether the system plays its own sound with it.
+    pub fn system_sound(&self) -> bool {
+        self.sound == Sound::System
     }
 
     /// The body as shown: `rune-notify` has no subtitle, so the workspace name leads the body.
@@ -53,6 +84,10 @@ pub(crate) struct NotifyCtx<'a> {
     pub focused: bool,
     /// The open conversation.
     pub open: Option<&'a str>,
+    /// The channel and root of the thread in the pane.
+    pub open_thread: Option<(&'a str, &'a str)>,
+    /// This computer's own choices.
+    pub local: &'a NotifyChoices,
     pub conv: &'a ConversationRecord,
     /// The conversation is muted (#14).
     pub muted: bool,
@@ -91,10 +126,12 @@ fn mentions_you(text: &str, everyone: bool, ctx: &NotifyCtx) -> bool {
 /// broadcast, or holding a keyword (whole word, any case); Nothing never notifies, direct
 /// messages included (D10). A reply only in its thread also notifies when you follow the thread
 /// (not at the Nothing level), and `@channel`, `@here` and `@everyone` in one count only then
-/// (https://slack.com/help/articles/202009646). With `threads_everything` off, following is
+/// (https://slack.com/help/articles/202009646). With `threads_everything` or the local thread
+/// switch off, following is
 /// no reason. An explicit unfollow also silences replies in direct and group messages, except a
 /// direct mention. Never your own, never the open conversation while the window has
-/// focus, never a muted or temporarily muted conversation. Do Not Disturb holds all but a
+/// focus, nor a reply in the thread open beside it, never a muted or temporarily muted
+/// conversation. Do Not Disturb holds all but a
 /// VIP's direct or group message or mention of you, and at the global Nothing those too.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
     if ctx.muted || msg.user.as_deref() == Some(ctx.me) {
@@ -104,6 +141,10 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         return None;
     }
     if ctx.focused && ctx.open == Some(msg.channel.as_str()) {
+        return None;
+    }
+    let root = msg.thread_ts.as_deref().filter(|t| *t != msg.ts);
+    if ctx.focused && root.is_some_and(|r| ctx.open_thread == Some((msg.channel.as_str(), r))) {
         return None;
     }
     let kind = ctx.conv.kind;
@@ -118,8 +159,11 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     {
         return None;
     }
-    // `threads_everything` off takes following as a reason.
-    let follows = reply && ctx.followed == Some(true) && ctx.prefs.followed_threads;
+    // `threads_everything` or the local switch off takes following as a reason.
+    let follows = reply
+        && ctx.followed == Some(true)
+        && ctx.prefs.followed_threads
+        && ctx.local.thread_replies;
     let named = || {
         mentions_you(&msg.text, !reply || follows, ctx)
             || !keyword_ranges(&text, &ctx.prefs.keywords).is_empty()
@@ -148,15 +192,41 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     if ctx.dnd && !breaks_through {
         return None;
     }
+    let why = if kind != ConversationKind::Channel {
+        NotifyKind::Direct
+    } else if named() {
+        NotifyKind::Mention
+    } else {
+        NotifyKind::Other
+    };
     let author = author(msg, ctx.names);
+    let body = if ctx.local.show_text {
+        truncate(&format!("{author}: {text}"))
+    } else {
+        let new = if root.is_some() {
+            "New reply"
+        } else {
+            "New message"
+        };
+        match kind {
+            // The title is the person.
+            ConversationKind::Im => new.to_string(),
+            _ => format!("{new} from {author}"),
+        }
+    };
     Some(Notification {
         title: title(ctx.conv, ctx.names),
-        body: truncate(&format!("{author}: {text}")),
+        body,
         channel: msg.channel.clone(),
-        thread_ts: msg.thread_ts.clone().filter(|t| *t != msg.ts),
+        thread_ts: root.map(str::to_string),
         team_id: ctx.team_id.to_string(),
         subtitle: None,
-        sound: ctx.prefs.sound(),
+        kind: why,
+        sound: if ctx.prefs.sound() {
+            ctx.local.sounds.of(why)
+        } else {
+            Sound::None
+        },
     })
 }
 
@@ -311,6 +381,8 @@ mod tests {
                 team_id: "T1",
                 focused,
                 open,
+                open_thread: None,
+                local: &NotifyChoices::default(),
                 conv,
                 muted: false,
                 names: &names,
@@ -329,7 +401,7 @@ mod tests {
         let dm = conv("D1", "", ConversationKind::Im);
         let n = run(&dm, &msg("D1", "U1", "hi"), true, None).unwrap();
         assert_eq!((n.title.as_str(), n.body.as_str()), ("Ann", "Ann: hi"));
-        assert!(n.sound, "sounds are on by default");
+        assert_eq!(n.sound, Sound::System, "the system's sound by default");
         assert_eq!((n.channel.as_str(), n.thread_ts), ("D1", None));
         assert!(run(&dm, &msg("D1", "U0", "mine"), true, None).is_none());
         let mut group = conv("G1", "x", ConversationKind::Mpim);
@@ -366,6 +438,8 @@ mod tests {
                     team_id: "T1",
                     focused: false,
                     open: None,
+                    open_thread: None,
+                    local: &NotifyChoices::default(),
                     conv: &convs[0],
                     muted: false,
                     names: &names,
@@ -470,6 +544,163 @@ mod tests {
         silent.global = Level::Nothing;
         assert!(!held(&dm, "hi", true, &silent));
         assert!(!held(&group, "hi", true, &silent));
+    }
+
+    /// What [`should_ask`] changes from a plain unfocused window.
+    #[derive(Default)]
+    struct Ask<'a> {
+        local: NotifyChoices,
+        prefs: NotifyPrefs,
+        followed: Option<bool>,
+        open_thread: Option<(&'a str, &'a str)>,
+        focused: bool,
+    }
+
+    fn should_ask(conv: &ConversationRecord, msg: &MessageRecord, a: &Ask) -> Option<Notification> {
+        let mut users = Users::default();
+        users.insert("U1".into(), user("U1", "Ann"));
+        let emoji = CustomEmoji::default();
+        let convs = [conv.clone()];
+        let names = Names::new(&users, &convs, &[], &emoji, None, Default::default());
+        let ctx = NotifyCtx {
+            me: "U0",
+            team_id: "T1",
+            focused: a.focused,
+            open: None,
+            open_thread: a.open_thread,
+            local: &a.local,
+            conv,
+            muted: false,
+            names: &names,
+            prefs: &a.prefs,
+            groups: &[],
+            now: 0,
+            dnd: false,
+            vip: false,
+            followed: a.followed,
+        };
+        should_notify(msg, &ctx)
+    }
+
+    fn reply(channel: &str, text: &str) -> MessageRecord {
+        let mut r = msg(channel, "U1", text);
+        r.thread_ts = Some("5.000100".into());
+        r
+    }
+
+    #[test]
+    fn a_follow_notifies_only_with_both_thread_switches_on() {
+        let c = conv("C1", "general", ConversationKind::Channel);
+        let dm = conv("D1", "", ConversationKind::Im);
+        for (local, slack) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut a = Ask {
+                followed: Some(true),
+                ..Ask::default()
+            };
+            a.local.thread_replies = local;
+            a.prefs.followed_threads = slack;
+            let plain = should_ask(&c, &reply("C1", "plain"), &a);
+            assert_eq!(plain.is_some(), local && slack, "{local} {slack}");
+            let named = should_ask(&c, &reply("C1", "<@U0>"), &a);
+            assert!(named.is_some(), "named: {local} {slack}");
+            assert!(should_ask(&dm, &reply("D1", "plain"), &a).is_some());
+        }
+    }
+
+    #[test]
+    fn hidden_text_says_only_who_wrote_and_where() {
+        let c = conv("C1", "general", ConversationKind::Channel);
+        let dm = conv("D1", "", ConversationKind::Im);
+        let mut group = conv("G1", "x", ConversationKind::Mpim);
+        group.mpim_members = vec!["U1".into()];
+        let mut a = Ask {
+            followed: Some(true),
+            ..Ask::default()
+        };
+        a.local.show_text = false;
+        let cases = [
+            (&c, msg("C1", "U1", "<@U0> secret"), "New message from Ann"),
+            (&c, reply("C1", "secret"), "New reply from Ann"),
+            (&dm, msg("D1", "U1", "secret"), "New message"),
+            (&dm, reply("D1", "secret"), "New reply"),
+            (&group, msg("G1", "U1", "secret"), "New message from Ann"),
+            (&group, reply("G1", "secret"), "New reply from Ann"),
+        ];
+        for (conv, m, body) in cases {
+            let n = should_ask(conv, &m, &a).unwrap().named_for("Acme", 2);
+            assert_eq!(n.body, body);
+            assert_eq!(n.shown_body(), format!("Acme: {body}"));
+            assert!(!format!("{n:?}").contains("secret"), "{n:?}");
+        }
+    }
+
+    #[test]
+    fn each_kind_takes_its_own_sound_and_mute_takes_all() {
+        let c = conv("C1", "general", ConversationKind::Channel);
+        let dm = conv("D1", "", ConversationKind::Im);
+        let mut group = conv("G1", "x", ConversationKind::Mpim);
+        group.mpim_members = vec!["U1".into()];
+        let mut a = Ask {
+            followed: Some(true),
+            ..Ask::default()
+        };
+        a.local.sounds = crate::notify_sound::SoundChoices {
+            direct: Sound::Ping,
+            mention: Sound::Chime,
+            other: Sound::Knock,
+        };
+        a.prefs.set_keywords(vec!["release".into()]);
+        let direct = (NotifyKind::Direct, Sound::Ping);
+        let mention = (NotifyKind::Mention, Sound::Chime);
+        let other = (NotifyKind::Other, Sound::Knock);
+        let cases = [
+            (&dm, msg("D1", "U1", "hi"), direct),
+            (&dm, msg("D1", "U1", "<@U0>"), direct),
+            (&group, msg("G1", "U1", "<!here>"), direct),
+            (&c, msg("C1", "U1", "<@U0>"), mention),
+            (&c, msg("C1", "U1", "<!channel>"), mention),
+            (&c, msg("C1", "U1", "the release"), mention),
+            (&c, reply("C1", "plain"), other),
+        ];
+        let mut all = Vec::new();
+        for (conv, m, want) in &cases {
+            let n = should_ask(conv, m, &a).unwrap();
+            assert_eq!((n.kind, n.sound), *want, "{}", m.text);
+            all.push(n);
+        }
+        // Posted together: one sound, that of the direct message.
+        all.reverse();
+        assert_eq!(batch_sounds(&mut all.clone()), Some(Sound::Ping));
+        assert_eq!(batch_sounds(&mut all[..1].to_vec()), Some(Sound::Knock));
+        a.prefs.mute_sounds = true;
+        for (conv, m, _) in &cases {
+            let n = should_ask(conv, m, &a).unwrap();
+            assert_eq!(n.sound, Sound::None);
+            assert_eq!(batch_sounds(&mut [n]), None);
+        }
+    }
+
+    #[test]
+    fn a_reply_in_the_thread_on_screen_is_quiet() {
+        let dm = conv("D1", "", ConversationKind::Im);
+        let mut a = Ask {
+            focused: true,
+            open_thread: Some(("D1", "5.000100")),
+            ..Ask::default()
+        };
+        assert!(should_ask(&dm, &reply("D1", "re"), &a).is_none());
+        // Its conversation's other messages and other threads still notify.
+        assert!(should_ask(&dm, &msg("D1", "U1", "hi"), &a).is_some());
+        for other in [("D1", "6.000100"), ("D2", "5.000100")] {
+            a.open_thread = Some(other);
+            assert!(
+                should_ask(&dm, &reply("D1", "re"), &a).is_some(),
+                "{other:?}"
+            );
+        }
+        a.open_thread = Some(("D1", "5.000100"));
+        a.focused = false;
+        assert!(should_ask(&dm, &reply("D1", "re"), &a).is_some());
     }
 
     #[test]

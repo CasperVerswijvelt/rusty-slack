@@ -269,9 +269,13 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::MessageDeleted { channel, ts } => {
             let removed = {
                 let mut m = ctx.model.lock().unwrap();
+                let sent = m.views.sent.deleted(&channel, &ts);
+                if sent {
+                    m.views.touch();
+                }
                 let lifted = m.vip.section.deleted(&channel, &ts);
                 let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
-                gone || lifted
+                gone || lifted || sent
             };
             ctx.store
                 .lock()

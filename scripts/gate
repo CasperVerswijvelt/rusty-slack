@@ -81,7 +81,8 @@ case "${1:-}" in
       echo '[]' > "$snaps/none.json"
       # One appearance's snaps, in turn. The two appearances run side by side.
       shots() { # theme
-        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/demo-$1.png" --theme "$1" --settle
+        # Taller than the default window: the sidebar check needs three DM rows above the fold.
+        RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/demo-$1.png" --theme "$1" --settle --size 1200x900
         # The header: a channel with a topic, the starred default channel, a DM.
         RUSTY_SLACK_DEMO_OPEN=CDEMOANN RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-channel-$1.png" --theme "$1" --settle
         RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 "$target_dir/debug/rusty-slack$exe" --snap "$snaps/header-starred-$1.png" --theme "$1" --settle

@@ -24,6 +24,36 @@ fn layout_roundtrips_and_bad_value_is_clean() {
 }
 
 #[test]
+fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
+    use crate::notify_sound::{NotifyChoices, Sound, SoundChoices};
+    let d = dir("notifications");
+    assert_eq!(Settings::load(&d).notifications, NotifyChoices::default());
+    let s = Settings {
+        notifications: NotifyChoices {
+            thread_replies: false,
+            show_text: false,
+            sounds: SoundChoices {
+                direct: Sound::Ping,
+                mention: Sound::None,
+                other: Sound::Pop,
+            },
+        },
+        ..Settings::default()
+    };
+    s.save(&d).unwrap();
+    assert_eq!(Settings::load(&d).notifications, s.notifications);
+    let file = r#"{"notifications":{"thread_replies":"no","show_text":false,
+        "sounds":{"direct":"gong","mention":"knock","other":3}}}"#;
+    std::fs::write(d.join(FILE), file).unwrap();
+    let got = Settings::load(&d).notifications;
+    assert_eq!((got.thread_replies, got.show_text), (true, false));
+    assert_eq!(
+        (got.sounds.direct, got.sounds.mention, got.sounds.other),
+        (Sound::System, Sound::Knock, Sound::System)
+    );
+}
+
+#[test]
 fn a_bad_on_view_is_the_newest_message() {
     let d = dir("on-view");
     assert_eq!(Settings::load(&d).on_view, OnView::Newest);
@@ -105,6 +135,10 @@ fn settings_roundtrip() {
         ],
         rail_hidden: vec![RailTab::Later],
         workspace_order: vec!["T2".into(), "T1".into()],
+        notifications: crate::notify_sound::NotifyChoices {
+            show_text: false,
+            ..Default::default()
+        },
     };
     s.save(&d).unwrap();
     assert_eq!(Settings::load(&d), s);

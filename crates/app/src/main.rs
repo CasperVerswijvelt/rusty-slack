@@ -4,7 +4,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use rune::{App, AppSpec};
-use rusty_slack::{badge, lifecycle, login, microphone, notify, startup, system_tz, tray, ui};
+use rusty_slack::{
+    badge, lifecycle, login, microphone, notify, sound, startup, system_tz, tray, ui,
+};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
 use std::cell::Cell;
@@ -113,6 +115,8 @@ fn main() {
             }));
         }
         state.set_notifier(notifier);
+        // The only place our sounds can reach the speakers from.
+        state.set_sound_player(sound::player_for(|k| std::env::var_os(k), mode));
         // The only place the real login item can come from.
         state.set_login_items(login::items_for(|k| std::env::var_os(k), mode));
         // The real badge only in a run a person started (never the demo, a snap or a test).

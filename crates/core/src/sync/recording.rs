@@ -150,7 +150,8 @@ fn send<S: SlackSource + 'static>(
             local_id
         });
         ctx.shared.forget(&id);
-        up.composers.entry(key.clone()).or_default().send = Some(SendJob {
+        m.draft_submitted(&key);
+        m.uploads.composers.entry(key.clone()).or_default().send = Some(SendJob {
             channel,
             thread_ts,
             broadcast,
