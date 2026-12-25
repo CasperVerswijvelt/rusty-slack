@@ -1,0 +1,78 @@
+//! Spell check in the message boxes. A stand-in checker marks every "zzz", so no dictionary of
+//! the machine is involved. Headless, on demo data.
+
+use crate::support;
+use rune::runtime::paint::build::snapshot::types::PaintCommand;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use support::{demo_runtime, info, press, settle, type_text};
+
+fn every_zzz(text: &str) -> Vec<(usize, usize)> {
+    text.match_indices("zzz")
+        .map(|(at, w)| (at, at + w.len()))
+        .collect()
+}
+
+/// The red lines drawn under field `key`.
+fn marks(rt: &mut Runtime<State>, key: &str) -> usize {
+    let frame = rt.frame_snapshot(1.0 / 60.0);
+    frame
+        .snapshot
+        .commands
+        .iter()
+        .filter(|c| {
+            matches!(c, PaintCommand::Fill { role: "spelling", key: Some(k), .. } if k.as_ref() == key)
+        })
+        .count()
+}
+
+#[test]
+fn composer_marks_words_but_not_code_or_addresses() {
+    let _checker = rune::spell::with_test_misspelled(every_zzz);
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "one zzz see https://a.example/zzz ");
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "composer-input"), 1);
+    // The whole text as code: nothing is checked.
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    rt.click("format-code");
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "composer-input"), 0, "inline code");
+    rt.click("format-code");
+    rt.click("format-code-block");
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "composer-input"), 0, "code block");
+}
+
+#[test]
+fn right_click_on_a_marked_word_offers_the_dictionary() {
+    let _checker = rune::spell::with_test_misspelled(every_zzz);
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "zzz and more");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Command('b'), Mods::CMD);
+    press(&mut rt, Key::End, Mods::NONE);
+    settle(&mut rt);
+    let r = info(&rt, "composer-input").expect("the field").rect;
+    let (x, y) = (r[0] + 6.0, r[1] + r[3] / 2.0);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(1.0 / 60.0);
+    let menu = rt.popup_menu().expect("the field menu");
+    assert!(menu.find("learn-spelling").is_some(), "{menu:?}");
+}
+
+#[test]
+fn message_edit_marks_words() {
+    let _checker = rune::spell::with_test_misspelled(every_zzz);
+    let mut rt = demo_runtime();
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert!(
+        rt.state.editing().is_some(),
+        "Up edits the last own message"
+    );
+    type_text(&mut rt, " zzz now ");
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "edit-input"), 1);
+}

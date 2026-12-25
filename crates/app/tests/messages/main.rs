@@ -1,0 +1,24 @@
+//! Messages in a channel or thread: rows, the toolbar, editing, reactions and threads.
+
+mod compact;
+mod custom_emoji;
+mod day_chip;
+mod day_menu;
+mod edit_focus_return;
+mod edit_layout;
+mod edit_motion;
+mod editing;
+mod editing_parked;
+mod forward;
+mod group;
+mod lost_text;
+mod message_links;
+mod reactions;
+mod reply_in_thread;
+mod save_while_loading;
+mod saved_motion;
+mod show_more_motion;
+#[path = "../support/mod.rs"]
+mod support;
+mod thread;
+mod thread_layout;
