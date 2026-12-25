@@ -174,6 +174,7 @@ fn build(
                     }
                     Some(BoxAction::FocusNewest) => empty && s.focus_newest_message(pane, tx),
                     Some(BoxAction::EditLast) => empty && s.edit_last_own(pane, tx),
+                    Some(BoxAction::TakeBack) => s.take_back(&key, tx),
                 }
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))

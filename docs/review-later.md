@@ -125,6 +125,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Drafts save 400 ms after the last edit and at quit (3 s wait); a send moves the text from the draft to the outbox (it stays a draft when that cannot be written); without a session each edit writes at once.
 - A busy core at quit: drafts, and messages it has not taken yet, are written as drafts through a second SQLite connection (not possible before the cache path is known).
 - A failed send's text is added after what you typed since, never over it · alt: ask.
+- Cmd+Z in the empty box deletes the message sent in the last 15 s and gives its text back, with no question (Slack asks, until told not to) · alt: ask once · cost: a dialog and a preference.
+- Messages with files, GIFs, snippets or recordings cannot be taken back that way, nor a retried message or the first one of the New message pane; any other send from the box, or leaving the conversation, ends it · alt: offer them · cost: the files would have to come back too.
+- The text comes back only once Slack has deleted the message. Quit before its answer, and the text is a draft at the next start even if the message stayed · alt: risk losing it.
+- A reply also sent to the channel is taken back from both, and "Also send to channel" is off again · alt: tick it again.
 - The confirm before `@channel`, `@everyone`, `@here` covers composer sends only; scheduling needs it before it is switched on.
 - People loaded in channel details rank first in `@` · alt: posters only.
 - Built-in slash commands (`/me`, `/shrug`, `/away`, `/status`, `/dnd` up to 24 h, `/mute`, `/leave`, `/invite`, `/topic`) run here; a bad use shows `Usage:` without a call.

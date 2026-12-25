@@ -11,7 +11,7 @@ use super::{
     closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, later, link_open,
     notify, options, outgoing, pdf, people, pins, profile, profile_full, read_marks, recording,
     scheduled, section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter,
-    slash, snippet, status, text_files, unfurl, uploads, views, vip,
+    slash, snippet, status, take_back, text_files, unfurl, uploads, views, vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -64,6 +64,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 m.history.settle(false);
             }
         }
+        take_back::before(&ctx, &cmd);
         match cmd {
             Command::OpenLinked {
                 channel,
@@ -239,6 +240,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ctx.publish();
             }
             Command::Delete { channel, ts } => delete(&ctx, channel, ts),
+            Command::TakeBack(key) => take_back::press(&ctx, &key),
             Command::HideUnfurl {
                 channel,
                 ts,

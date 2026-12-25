@@ -249,7 +249,7 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             });
         }
         SlashAction::PostDoc(doc) => {
-            send_outgoing(ctx, at.conversation, at.thread, Outgoing::Doc(doc), false)
+            send_outgoing(ctx, at.conversation, at.thread, Outgoing::Doc(doc), false);
         }
         SlashAction::OpenStatus => {
             ctx.model.lock().unwrap().slash.open_status_seq += 1;

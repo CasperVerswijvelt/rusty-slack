@@ -187,7 +187,7 @@ fn old_message(m: M, key: Key) -> Option<MessageAction> {
 }
 
 fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
-    use BoxAction::{EditLast, FocusNewest, MarkRead, Send, Snippet};
+    use BoxAction::{EditLast, FocusNewest, MarkRead, Send, Snippet, TakeBack};
     use FormatKey::*;
     if key == Key::Esc {
         return m.none().then_some(MarkRead);
@@ -205,6 +205,9 @@ fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
     let Key::Char(c) = key else {
         return None;
     };
+    if c == 'z' && m.primary(p) && !m.shift {
+        return Some(TakeBack);
+    }
     if !m.cmd || !m.shift {
         return None;
     }
@@ -278,6 +281,8 @@ fn no_chord_twice_in_a_scope() {
             .iter()
             .flat_map(|b| b.chords(p).iter().map(|c| (b.scope, b.action, *c)))
             .filter(|(_, _, c)| c.key != Key::Click)
+            // One key with Undo: the box takes a message back only with nothing to undo.
+            .filter(|(_, a, _)| *a != Action::Box(BoxAction::TakeBack))
             .collect();
         for (i, (scope, action, chord)) in all.iter().enumerate() {
             for (other_scope, other, c) in &all[i + 1..] {

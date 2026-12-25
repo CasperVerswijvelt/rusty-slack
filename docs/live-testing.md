@@ -1187,6 +1187,9 @@ what a real keyboard layout sends.
    does not start a numbered list.
 3. Press Cmd+Shift+\ (the backslash key, or the key that types it): the emoji picker opens for
    the newest message. Close it: the focus is back in the message box.
+4. In the self-DM send `[rusty-slack test] take back` and press Cmd+Z at once: the message goes,
+   here and in the official client, and its text is in the box. Send it again and choose Edit >
+   Undo in the menu bar: the same.
 
 ## Reading and layout
 

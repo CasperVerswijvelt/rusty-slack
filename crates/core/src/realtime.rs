@@ -268,6 +268,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::Message { channel, message } => on_message(ctx, &channel, message),
         Event::MessageChanged { channel, message } => on_changed(ctx, &channel, message),
         Event::MessageDeleted { channel, ts } => {
+            let back = crate::sync::take_back::deleted(ctx, &channel, &ts);
             let removed = {
                 let mut m = ctx.model.lock().unwrap();
                 let sent = m.views.sent.deleted(&channel, &ts);
@@ -276,7 +277,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 }
                 let lifted = m.vip.section.deleted(&channel, &ts);
                 let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
-                gone || lifted || sent
+                gone || lifted || sent || back
             };
             ctx.store
                 .lock()

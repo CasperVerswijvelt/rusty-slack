@@ -3,12 +3,13 @@
 use super::Command;
 use super::serve::Ctx;
 use super::writes::{now_ts, post};
-use super::{gifs, uploads};
+use super::{gifs, take_back, uploads};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::model::RichSend;
 use crate::outbox;
 use crate::source::SlackSource;
+use crate::take_back::Sent;
 use std::sync::Arc;
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
@@ -82,7 +83,18 @@ fn send_composer<S: SlackSource + 'static>(
     if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
         && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
     {
-        send_outgoing(ctx, channel, thread_ts, out, broadcast)
+        let at = take_back::now_ms();
+        let (to, thread, text) = (channel.clone(), thread_ts.clone(), out.clone());
+        if let Some(local) = send_outgoing(ctx, to, thread, text, broadcast) {
+            ctx.model.lock().unwrap().take_back.sent(Sent {
+                local,
+                channel,
+                thread: thread_ts,
+                out,
+                at,
+                ts: None,
+            });
+        }
     }
 }
 
@@ -103,14 +115,14 @@ pub(super) fn give_back<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, 
 
 /// A send without files: the local message shows at once and posts in the background. A
 /// document gets its blocks and a new `client_msg_id` here, kept for a retry. Blank is
-/// ignored.
+/// ignored. Returns the local message's id.
 pub(super) fn send_outgoing<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     thread_ts: Option<String>,
     out: Outgoing,
     broadcast: bool,
-) {
+) -> Option<u64> {
     let draft = drafts::submit(ctx, &composer_key(&channel, thread_ts.as_deref()));
     send_local(
         ctx,
@@ -134,12 +146,12 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     broadcast: bool,
     held: impl Into<outbox::Held>,
     gifs: Vec<slack_api::Gif>,
-) {
+) -> Option<u64> {
     let held = held.into();
     let emoji = ctx.model.lock().unwrap().emoji.clone();
     let text = out.wire_text(&emoji);
     if text.is_none() && gifs.is_empty() {
-        return;
+        return None;
     }
     let rich = out.doc().map(|doc| RichSend {
         blocks: match text {
@@ -169,4 +181,5 @@ pub(super) fn send_local<S: SlackSource + 'static>(
     outbox::keep(ctx, id, held);
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
+    Some(id)
 }

@@ -89,6 +89,7 @@ pub(crate) struct Model {
     pub next_local: u64,
     /// Outbox rows of messages no longer in `local`, to delete ([`crate::outbox::clear`]).
     pub outbox_gone: Vec<i64>,
+    pub take_back: crate::take_back::TakeBack,
     /// The mark waiting out the viewing delay (D9): (channel, ts).
     pub pending_mark: Option<(String, String)>,
     /// What viewing does, and a count bumped when it changes: a mark waiting out the delay

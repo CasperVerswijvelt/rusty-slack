@@ -144,6 +144,11 @@ async fn a_gif_goes_with_or_without_text() {
         *r.s.gif_posts.lock().unwrap(),
         [vec![gif(1)], vec![gif(1), gif(2)]]
     );
+    // Taking it back would lose the GIFs.
+    r.send(Command::TakeBack("C1".into()));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!((v.taken_back, v.composer_restores.len()), (0, 0));
 }
 
 #[tokio::test(start_paused = true)]

@@ -26,6 +26,10 @@ pub(super) fn on_message<S: SlackSource + 'static>(
     if message.is_ephemeral {
         return Ok(on_ephemeral(ctx, channel, message));
     }
+    // The late echo of a message taken back.
+    if (ctx.model.lock().unwrap().take_back).is_taken(channel, &message.ts) {
+        return Ok(false);
+    }
     if matches!(
         message.subtype.as_deref(),
         Some("channel_topic" | "channel_purpose")

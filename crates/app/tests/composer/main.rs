@@ -23,4 +23,5 @@ mod snippet_dialog;
 mod spellcheck;
 #[path = "../support/mod.rs"]
 mod support;
+mod take_back;
 mod uploads;

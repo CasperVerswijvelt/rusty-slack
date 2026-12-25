@@ -396,6 +396,7 @@ impl Model {
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),
+            taken_back: self.take_back.count,
             // Set when published: the core keeps it outside the model.
             recordings_sent: Default::default(),
             new_message: self.uploads.outcome.clone(),

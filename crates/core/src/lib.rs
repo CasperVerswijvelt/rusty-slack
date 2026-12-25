@@ -96,6 +96,7 @@ mod spelling;
 pub mod status;
 mod status_dialog;
 mod sync;
+mod take_back;
 mod text_files;
 mod theme;
 mod toolbar_place;

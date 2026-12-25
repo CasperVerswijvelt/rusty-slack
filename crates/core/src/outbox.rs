@@ -120,6 +120,25 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
     }
 }
 
+/// Stores the text of `sent`, whose message is about to be deleted: after a quit it joins the
+/// draft at the next start.
+pub(crate) fn keep_text<S>(
+    ctx: &Ctx<S>,
+    sent: &crate::take_back::Sent,
+) -> slack_store::Result<i64> {
+    let rec = OutboxRecord {
+        channel: sent.channel.clone(),
+        thread_ts: sent.thread.clone(),
+        user: None,
+        ts: now_ts(),
+        text: sent.out.typed(),
+        broadcast: false,
+        files: true,
+        rich: None,
+    };
+    put(ctx, &rec, false)
+}
+
 /// Composer `key` gets back `out`, a Send with files that did not go; `stored` is its row.
 pub(crate) fn give_back<S>(ctx: &Ctx<S>, key: &str, out: Outgoing, stored: Option<i64>) {
     let gone = in_draft(ctx, key, &out, stored);

@@ -312,6 +312,8 @@ pub enum BoxAction {
     MarkRead,
     EditLast,
     FocusNewest,
+    /// Only in a box with nothing to undo: else the key is [`ToolkitAction::Undo`].
+    TakeBack,
     /// "Create a text snippet" with the box's text.
     Snippet,
     Format(FormatKey),

@@ -214,6 +214,9 @@ pub struct ViewState {
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
+    /// How many messages [`Command::TakeBack`] deleted: one more says so, its text is in
+    /// [`ViewState::composer_restores`].
+    pub taken_back: u64,
     /// How the sends of recordings ended, oldest first, the last one of each recording: handle
     /// each once, by `seq`, then say so with [`Core::recordings_seen`].
     pub recordings_sent: Arc<Vec<crate::uploads::RecordingOutcome>>,

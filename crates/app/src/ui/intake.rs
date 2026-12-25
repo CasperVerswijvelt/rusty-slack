@@ -470,6 +470,7 @@ impl State {
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
         self.announce_messages(tx);
+        self.announce_taken_back(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
         let placed = self.dialog_focus(tx);

@@ -81,6 +81,8 @@ pub enum Command {
         channel: String,
         ts: String,
     },
+    /// Cmd+Z in empty composer `.0`: rules in `take_back.rs`.
+    TakeBack(String),
     /// Adds the signed-in user's reaction `name` to message `ts`, or removes it.
     ToggleReaction {
         channel: String,

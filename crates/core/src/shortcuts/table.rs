@@ -494,6 +494,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::bare(Key::Up).shift()],
         &[C::bare(Key::Up).shift()]
     ),
+    in_box!(
+        BoxAction::TakeBack,
+        Messages,
+        "Take back the message just sent (empty box)",
+        &[C::cmd(Ch('z'))],
+        &[C::win(Ch('z'))]
+    ),
     message!(Previous, "Previous message", Key::Up),
     message!(Next, "Next message", Key::Down),
     message!(Leave, "Back to the message box", Key::Esc),

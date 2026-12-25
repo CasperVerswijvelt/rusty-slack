@@ -65,6 +65,7 @@ mod share;
 pub(crate) mod slash;
 mod snippet;
 mod status;
+pub(crate) mod take_back;
 mod text_files;
 mod toast;
 mod unfurl;

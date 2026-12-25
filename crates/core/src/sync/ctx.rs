@@ -226,6 +226,7 @@ impl<S> Ctx<S> {
             if self.shared.signed_out.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
+            super::take_back::shown_only(&mut m);
             crate::outbox::clear(&mut m, &self.store);
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
