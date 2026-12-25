@@ -56,8 +56,6 @@ pub struct WsUi {
     pub(super) hover_prev: Option<(Pane, String)>,
     /// Where those two rows and the message lists are on screen: what places a compact toolbar.
     pub(super) toolbar_room: message_actions::Room,
-    /// The channel list has room for any picture at its own size.
-    pub(super) roomy_list: bool,
     /// The autocomplete lists, one per composer that had a trigger.
     pub(super) ac: HashMap<String, autocomplete::AcUi>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
@@ -265,7 +263,6 @@ impl WsUi {
             hover_msg: None,
             hover_prev: None,
             toolbar_room: Default::default(),
-            roomy_list: false,
             ac: HashMap::new(),
             composer_within: None,
             edit_within: None,

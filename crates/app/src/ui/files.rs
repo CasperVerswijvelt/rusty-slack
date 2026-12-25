@@ -110,7 +110,7 @@ fn preview(
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
     // The download button is the image's sibling: it works with or without the image's button.
-    super::attachments::fitted(s, s.plays_on_hover(el(), &p.key), p, pane)
+    super::attachments::fitted(s.plays_on_hover(el(), &p.key), p)
         .key(format!("preview-{}", f.id))
         .hover_group()
         // No margin below: the image is the end of the content, so the row's own bottom padding is

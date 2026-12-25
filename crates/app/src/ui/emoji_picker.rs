@@ -16,8 +16,8 @@ use super::{
     theme::*,
 };
 use rune::{
-    El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt,
-    el, icon, row, text, text_input,
+    El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Transition, Tx, col,
+    edit_access_opt, el, icon, row, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{Command, EmojiGroup, EmojiRef, ViewState, emoji_groups, in_tone, search_emoji};
@@ -518,7 +518,9 @@ pub(super) fn glyph(s: &State, e: &EmojiRef, size: f32, scope: &str, t: &Theme) 
         None => b
             .key(format!("emoji-box-{scope}-{}", e.name))
             .radius(PICKER_PLACEHOLDER_RADIUS)
-            .fill(t.hover_pane),
+            .fill(t.hover_pane)
+            // Gone as the image lands, as the avatar's initial.
+            .transition(Transition::none()),
     }
 }
 
