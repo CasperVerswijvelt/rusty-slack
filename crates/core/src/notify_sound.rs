@@ -35,6 +35,14 @@ pub struct SoundChoices {
 }
 
 impl SoundChoices {
+    pub fn set(&mut self, kind: NotifyKind, sound: Sound) {
+        match kind {
+            NotifyKind::Direct => self.direct = sound,
+            NotifyKind::Mention => self.mention = sound,
+            NotifyKind::Other => self.other = sound,
+        }
+    }
+
     pub fn of(&self, kind: NotifyKind) -> Sound {
         match kind {
             NotifyKind::Direct => self.direct,
