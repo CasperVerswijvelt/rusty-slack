@@ -5,10 +5,10 @@ The figures in the README's comparison with Slack desktop.
 | | Rusty Slack | Slack desktop |
 |---|---|---|
 | App size on disk | 51 MB app (both binaries, release bundle) | 312 MB (`Slack.app`) |
-| Memory | 206 MB peak at start (demo data, headless) | 674 MB across 7 processes, normal use |
+| Memory | 189 MB peak at start (demo data, headless) | 674 MB across 7 processes, normal use |
 | Startup | 112 ms to first frame (headless demo, no cache) | Loads the web app |
 
-Measured on Apple silicon Macs: an M3, and an M2 Pro for the 206 MB. Sizes come from `du -sh` and a release build. Slack's memory is the summed RSS of its running processes (`ps -axo rss,comm`). Ours is the peak RSS (`/usr/bin/time -l`) of a headless demo snapshot run, so it covers startup and one drawn frame, not a long session. Our other numbers are from a release build on the M3 (24 GB), demo data, headless, median of 3: peak RSS after 20 channel opens (181.0 MB on 2026-12-22, not measured again), and time to first frame with no cache (111.5 ms). Start from a filled cache (`crates/app/examples/first_frame.rs`, same Mac, median of 5) takes 52 ms to the first frame with the sidebar rows, of which 4 ms loads the cache. The clock starts with Rune's headless run, so process launch and app setup are not in it. The cache is invented: 200 channels, 80 DMs, 20 group DMs, 3,000 users and 100,000 messages in 26 MB, just written, so the disk cache is warm. That frame has no messages yet: the open conversation is read only after the session comes from the Keychain, and neither the Keychain nor a real account's cache is part of the measurement. The peak RSS at start was measured again on 2026-12-25, on an M2 Pro with 32 GB, with `--settle`, median of 7: 206 MB (1 MB is 1,000,000 bytes), against 182 MB for the 2026-12-22 code on the same Mac. The two memory numbers are not like for like.
+Measured on Apple silicon Macs: an M3, and an M2 Pro for the 189 MB. Sizes come from `du -sh` and a release build. Slack's memory is the summed RSS of its running processes (`ps -axo rss,comm`). Ours is the peak RSS (`/usr/bin/time -l`) of a headless demo snapshot run, so it covers startup and one drawn frame, not a long session. Our other numbers are from a release build on the M3 (24 GB), demo data, headless, median of 3: peak RSS after 20 channel opens (181.0 MB on 2026-12-22, not measured again), and time to first frame with no cache (111.5 ms). Start from a filled cache (`crates/app/examples/first_frame.rs`, same Mac, median of 5) takes 52 ms to the first frame with the sidebar rows, of which 4 ms loads the cache. The clock starts with Rune's headless run, so process launch and app setup are not in it. The cache is invented: 200 channels, 80 DMs, 20 group DMs, 3,000 users and 100,000 messages in 26 MB, just written, so the disk cache is warm. That frame has no messages yet: the open conversation is read only after the session comes from the Keychain, and neither the Keychain nor a real account's cache is part of the measurement. The peak RSS at start was measured again on 2026-12-25, on an M2 Pro with 32 GB, with `--settle`, median of 7 (`ca31e32e`): 189 MB (1 MB is 1,000,000 bytes), against 182 MB for the 2026-12-22 code (`e5863af5`) run alternately with it. It was 206 MB before the demo's Activity, Later and Threads stopped reading every message of a channel. That cut is in the demo's own feeds, so a signed-in start does not gain from it. The two memory numbers are not like for like.
 
 ## Speed and memory over time
 
@@ -18,7 +18,7 @@ Measured on Apple silicon Macs: an M3, and an M2 Pro for the 206 MB. Sizes come 
 |---|---|---|---|
 | One event, #firehose open, ui | 3 to 7 | 107 to 375 | 5 to 10 |
 | 100 events at once, ui | 15 | 1634 | 16 |
-| 100 events 10 ms apart, ui / p99 frame | 110 / 7 | 2380 / 564 | 252 / 9 |
+| 100 events 10 ms apart, ui / p99 frame (12-22 and after: two side by side runs) | 309, 291 / 12, 9 | 2380 / 564 | 357, 345 / 11, 12 |
 | Live demo, 20 s, proc | 57 | 1200 | 62 |
 | Search Enter / close, ui | 19 / 17 | 265 / 134 | 35 / 14 |
 | Emoji picker first / second open, first frame | 15 / 13 | 317 / 21 | 22 / 11 |
@@ -33,7 +33,7 @@ Measured on Apple silicon Macs: an M3, and an M2 Pro for the 206 MB. Sizes come 
 | Idle, 20 s still: frames / proc | 0 / 2 | | 0 / 3 |
 | Footprint, start / after 20 conversations (MB) | 66 / 82 | | 72 to 111 / 50 to 99 |
 | Live heap, start / after 20 conversations (MB) | 41 / 33 | | 46 / 37 |
-| Peak RSS of the app, one snapshot (MB) | 182 | | 206 |
+| Peak RSS of the app, one snapshot (MB; after: `ca31e32e`, median of 7) | 182 | | 189 |
 
 Core CPU per event, at 500 channels and 3,000 users (M) and 5,000 and 30,000 (L):
 
@@ -44,6 +44,11 @@ Core CPU per event, at 500 channels and 3,000 users (M) and 5,000 and 30,000 (L)
 | Keystroke in @ autocomplete | 1.4 / 22 | | 1.4 / 19 |
 | Read cursor pass of a full sync | | 0.38 / 30.8 | under 0.01 / 0.02 |
 | Handling a message | 0.55 / 1.4 | 0.49 / 0.87 | 0.32 / 0.70 |
+| Publish after one user's status changed | | 7.5 / 96 | 0.52 / 5.4 |
+| Publish after one user's name changed | | 8.3 / 185 | 0.54 / 5.8 |
+| Handling a changed user | | 1.0 / 18 | 0.23 / 0.35 |
+
+The three changed user rows compare `8fa9bd7c` (before) with `f77c84a8` (after).
 
 To repeat (for 12-22, copy the bench files into that commit and adapt them):
 
@@ -59,13 +64,14 @@ Idle: with nothing animating, or the window hidden, the app draws no frames; an 
 
 Known costs left:
 
-- Peak RSS of a demo start is 24 MB over 12-22. The gap follows what is drawn (footprint: 13 MB more on a DM in a 700x500 window, 20 MB at full size). The binary is 9.5 MB larger and holds one more font weight; the rest is dirty memory not yet traced (release symbols are stripped).
+- Peak RSS of a demo start is 7 MB over 12-22. About 4 MB is more binary code resident (24.8 to 29.0 MB, with the Lato Black font, 0.66 MB, which is static and not copied to the heap). The rest is not split. The code and the font are in use, so both stay.
 - Footprint differs by about 30 MB between runs of one build, while the live heap stays the same.
 - With "Drafts & sent" open beside a thread, a key that changes the draft's shown line builds every draft row again.
 - The whole view is built for every event and grows with channels and loaded rows: 0.4 ms at 500 channels, 4 to 7 ms at 5,000. Goes with the planned move of the open conversation out of the model.
-- One changed user rebuilds all rows and people: 8 ms at 3,000 users, 100 to 170 ms at 30,000.
+- A changed user still builds an open side list or pane whole: 0.85 ms with DMs open and 2.1 ms with People open at 3,000 users, 8.5 and 43 ms at 30,000. Search results and a channel's Files tab are built whole too (not measured). So is everything after more than 64 changed users at once.
 - All cached users are read before the first view: about 4 ms at 3,000.
 - Thread reads have no index on (channel, thread_ts): 5 ms at 50,000 messages. Needs a schema change.
-- A stream of events (100, 10 ms apart) costs more UI time than on 12-22: 252 ms against 110.
+- A stream of events (100, 10 ms apart, #firehose open) costs more UI time than on 12-22: 357 and 345 ms against 309 and 291, measured side by side in two runs on one day, with the same number of frames. The earlier 252 against 110 came from different runs under different load.
+- 100 events at once with another channel open cost 58 to 61 ms of UI time against 15: the "VIP unreads" section folds in, which is intended motion.
 - Each view taken walks every sidebar row for folds: 0.2 ms at 500 channels, 3.5 ms at 5,000.
-- A demo start reads the whole temp folder once (about 180 ms with 166,000 entries). A signed-in start does not.
+- A demo start reads the whole temp folder once (about 180 ms with 166,000 entries; tests no longer leave folders there). A signed-in start does not.
