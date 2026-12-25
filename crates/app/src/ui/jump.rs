@@ -10,12 +10,19 @@ use super::{
     theme::{THREAD_COMPOSER_MARGIN_TOP, Theme},
 };
 use rune::{El, Tx, el};
-use slack_core::{Command, HighlightPane};
+use slack_core::{Command, HighlightPane, MessageRow};
 
 /// The key of the box the jump centres in row `row` ([`anchor`]). Rune's "row/mark" form mounts
 /// the row first when it is not in the list's window.
 fn anchor_key(row: &str) -> String {
     format!("{row}/jump-anchor")
+}
+
+/// The scroll and the key to centre message `ts` of `pane` in what shows of its list. The row
+/// needs its [`anchor`].
+pub(super) fn centre_target(pane: Pane, channel: &str, ts: &str) -> (String, String) {
+    let (scope, key) = row_target(pane, channel, ts);
+    (scope, anchor_key(&key))
 }
 
 /// The tint's animation tokens: which pane's fade finished.
@@ -125,11 +132,12 @@ impl State {
             return;
         };
         let channel = self.view.selected.as_deref().unwrap_or_default();
-        let (scope, key) = row_target(pane, channel, &ts);
+        let (scope, anchor) = centre_target(pane, channel, &ts);
+        let (_, row) = row_target(pane, channel, &ts);
         self.flash.panes[slot(pane)].centred = true;
         // A list that sticks to its end would take the row back down.
-        tx.release_stick_bottom(key.clone());
-        tx.scroll_center_in_instant(scope, anchor_key(&key));
+        tx.release_stick_bottom(row);
+        tx.scroll_center_in_instant(scope, anchor);
     }
 
     /// The tint of `pane` ended its fade: core drops that pane's highlight.
@@ -177,14 +185,19 @@ impl State {
     }
 }
 
-/// What the jump centres, in the highlighted row of `pane`: the row and, below it, as much as
-/// the composer block hides of the list. Rune centres in the whole list, so the row itself then
-/// sits in the middle of the part that shows. Nothing is drawn.
-pub(super) fn anchor(s: &State, pane: Pane, ts: &str) -> Option<El> {
+/// What a scroll to message `m` of `pane` centres: the row and, below it, as much as the
+/// composer block hides of the list. Rune centres in the whole list and counts all of it as
+/// visible, so the row itself then sits in the middle of the part that shows, and one under the
+/// composer counts as hidden. Only the rows a scroll may ask for have it: the highlighted one,
+/// the one under the "New" divider and the focused one. Nothing is drawn.
+pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
     let p = &s.flash.panes[slot(pane)];
-    (p.ts.as_deref() == Some(ts) && !p.done).then(|| {
+    let flashed = p.ts.as_deref() == Some(m.ts.as_str()) && !p.done;
+    let divider = pane == Pane::Channel && m.new_divider;
+    let focused = (s.msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
+    (flashed || divider || focused).then(|| {
         let channel = s.view.selected.as_deref().unwrap_or_default();
-        el().key(anchor_key(&row_target(pane, channel, ts).1)).pin(
+        el().key(centre_target(pane, channel, &m.ts).1).pin(
             Some(0.0),
             Some(0.0),
             Some(0.0),
