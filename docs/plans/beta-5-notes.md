@@ -59,6 +59,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A compact message layout, without photos and with more messages on screen.
 - Choose where a channel opens, whether viewing it marks it as read, and whether marking everything as read asks first.
 - Larger emoji in messages without text, your own one-click reactions, a default skin tone, and animations that play on their own or only on hover.
+- Start at login, and choose the folder downloads go to.
+- Accessibility: underline links, reduce motion, and have new messages in the open conversation announced to a screen reader.
 - Also open it from the workspace menu, the tray menu or, on macOS, the app menu.
 
 **Arranging things**
@@ -78,8 +80,15 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Read archived channels without joining, and unarchive them.
 - Edit and remove bookmarks, and group them in folders. Dragging them into another order is not possible yet on real accounts.
 
+**Files**
+- A Files view and a "Files and links" tab in each conversation, with filters by type and person, and search.
+- Text files and snippets show their first lines in the message and open in the app with line numbers.
+- PDF files open in the app on macOS.
+- Create a snippet with Cmd+Shift+Enter (Ctrl+Shift+Enter on Windows and Linux) or from the + menu.
+
 **Notifications**
 - Replies in threads you follow notify you, as far as the app knows that you follow them.
+- Messages from your VIPs notify you during a pause, and have their own section at the top of the sidebar. Choosing your VIPs still happens in Slack itself.
 - `@channel`, `@everyone` and `@here` in a thread reply only notify its followers.
 
 **Look**
@@ -90,6 +99,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 
 ## Fixed
 
+- Muting, notification choices and pausing are no longer undone by an older answer from Slack.
+- Custom emoji added or removed elsewhere show up right away, and names in any script are drawn.
 - Switching back to a channel no longer makes rows glide.
 - A channel you leave or join while the app is syncing no longer comes back or disappears.
 - An edit is no longer lost when you switch channels or close the thread before saving. It is kept until you quit.
@@ -98,6 +109,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Scrolling past pictures is smoother.
 - Thin lines in menus no longer disappear on screens without Retina.
 - Selected message text is now visible in light mode.
+- The file picker for uploads now opens.
 - Notices at the bottom are no longer dimmed behind an open dialog.
 - A settings file that cannot be read is copied aside before it is overwritten, and a failed save now says so.
 - Emoji codes right after Chinese, Japanese or Korean text, and addresses typed without `https://`, are now handled correctly.
