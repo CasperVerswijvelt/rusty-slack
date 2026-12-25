@@ -95,9 +95,14 @@ fn faded(rt: &mut Runtime<State>) {
 
 /// Scrolls the channel list: rows must enter without a run of the view.
 fn scroll_mounts_only(rt: &mut Runtime<State>, what: &str) {
+    scroll_mounts_only_at(rt, what, (500.0, 400.0));
+}
+
+/// [`scroll_mounts_only`] for the list under `(x, y)`.
+fn scroll_mounts_only_at(rt: &mut Runtime<State>, what: &str, (x, y): (f32, f32)) {
     let before = rt.stats;
     for _ in 0..60 {
-        rt.wheel(500.0, 400.0, 40.0);
+        rt.wheel(x, y, 40.0);
         rt.frame(1.0 / 60.0);
     }
     assert_eq!(
@@ -165,6 +170,39 @@ fn open_picture_thread(rt: &mut Runtime<State>) {
     faded(rt);
 }
 
+fn thread_list(rt: &Runtime<State>) -> [f32; 4] {
+    let root = &rt.state.view_state().thread.as_ref().unwrap().root_ts;
+    let list = info(rt, &format!("thread-list-{root}"));
+    list.expect("the thread's list").rect
+}
+
+/// The demo's threads are too short to scroll: the open one gets forty replies, the channel's
+/// picture messages over and over.
+fn fill_thread_with_pictures(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| {
+        let pictures: Vec<_> = v
+            .messages
+            .iter()
+            .filter(|m| m.files.iter().any(|f| f.preview.is_some()))
+            .cloned()
+            .collect();
+        let thread = v.thread.as_mut().expect("the thread");
+        let root: f64 = thread.root_ts.parse().expect("a ts");
+        for (i, m) in pictures.iter().cycle().take(40).enumerate() {
+            let mut reply = (**m).clone();
+            reply.ts = format!("{:.6}", root + 1.0 + i as f64);
+            reply.reply_count = 0;
+            thread.rows.push(Arc::new(reply));
+        }
+    });
+    rt.invalidate();
+    wait(rt, "the replies' pictures", all_decoded);
+    for _ in 0..40 {
+        rt.frame(0.05);
+    }
+    faded(rt);
+}
+
 /// A row entering the list must not rebuild the view while pictures are mounted: that frame
 /// costs several times one that only mounts the row (`design_bench` in `scroll_bench.rs`).
 #[test]
@@ -180,13 +218,25 @@ fn scrolling_past_pictures_only_mounts_rows() {
     let mut rt = design_at(1600.0);
     open_picture_thread(&mut rt);
     scroll_mounts_only(&mut rt, "beside a thread with a picture");
+    fill_thread_with_pictures(&mut rt);
+    let [x, y, w, h] = thread_list(&rt);
+    let shown = rt
+        .elements()
+        .iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("preview-")))
+        .filter(|e| e.rect[0] >= x && e.rect[1] < y + h && e.rect[1] + e.rect[3] > y)
+        .count();
+    assert!(shown > 0, "the thread pane shows no picture");
+    scroll_mounts_only_at(&mut rt, "the thread's own list", (x + w / 2.0, y + h / 2.0));
 
     // Scrolling while the pictures land: each lands in a frame the wheel asks for, where a
     // placeholder taken out would fade, and nothing may stay behind to fade.
     let mut rt = runtime();
     open_design(&mut rt);
     faded(&mut rt);
-    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    // Nothing decodes without a cache: it comes after the first frame drawn in the loop, so
+    // that the placeholders are replaced in there.
+    let mut held = true;
     let deadline = Instant::now() + Duration::from_secs(20);
     while !all_decoded(&rt.state) {
         assert!(Instant::now() < deadline, "the pictures never landed");
@@ -197,7 +247,13 @@ fn scrolling_past_pictures_only_mounts_rows() {
         rt.frame(1.0 / 60.0);
         let leaving = rt.elements().iter().filter(|e| e.exiting).count();
         assert_eq!(leaving, 0, "a placeholder faded out");
+        if std::mem::take(&mut held) {
+            assert!(!rt.state.media_requests().is_empty(), "nothing on screen");
+            assert_eq!(rt.state.image_counts().0, 0, "a picture already");
+            rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+        }
     }
+    assert!(!held, "no placeholder was replaced while scrolling");
     wait(&mut rt, "#design's pictures", all_decoded);
     scroll_mounts_only(&mut rt, "as the pictures land");
 }

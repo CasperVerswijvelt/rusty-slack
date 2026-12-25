@@ -74,7 +74,7 @@ pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, 
     image_fill(s, el().size(w, h), key, radius, t)
 }
 
-/// Draws [`image_box`]'s picture in `e`, which is sized already.
+/// Draws [`image_box`]'s picture in `e`, which the caller sizes, before or after.
 fn image_fill(s: &State, e: El, key: &MediaKey, radius: f32, t: &Theme) -> El {
     let b = s.plays_on_hover(e.radius(radius), key);
     match s.message_image(key) {
