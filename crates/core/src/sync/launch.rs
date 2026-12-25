@@ -678,6 +678,8 @@ fn load_cache(store: &Store) -> Model {
     m
 }
 
+#[cfg(all(test, unix))]
+mod bench;
 #[cfg(test)]
 mod lock_order;
 
