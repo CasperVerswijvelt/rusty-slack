@@ -7,13 +7,16 @@
 use super::{
     State,
     motion::Motion,
-    theme::{DISABLED_OPACITY, LATER_ACTION, LATER_ACTION_GLYPH, TOOLBAR_BUTTON_RADIUS, Theme},
+    theme::{DISABLED_OPACITY, LATER_ACTION, LATER_ACTION_GLYPH, TOOLBAR_BUTTON_RADIUS, Theme, z},
 };
 use rune::{Color, Cursor, El, Icon, IntoPressHandler, icon, row};
 use std::time::Duration;
 
 /// The action of a control that does not work yet: it renders disabled.
 pub const DISABLED: Option<fn(&mut State)> = None;
+
+/// What a [`tall_clickable`] adds above and below: a line of secondary text becomes 24 pt.
+const TALL_PAD: f32 = 4.0;
 
 /// Makes `e` clickable: `action` runs on press, `hover` is a translucent colour drawn over the
 /// element's own fill. The action takes `&mut State`, or `&mut State` and the transaction (focus,
@@ -32,6 +35,27 @@ pub fn clickable<M>(e: El, hover: Color, action: Option<impl IntoPressHandler<M>
             .on_press(action),
         None => e.opacity(DISABLED_OPACITY).disabled(true),
     }
+}
+
+/// [`clickable`] for a one line control lower than 24 pt: `outer` (the key and role) takes the
+/// press over a taller area, `inner` is drawn and hovered as before, and nothing moves.
+pub fn tall_clickable<M>(
+    outer: El,
+    inner: El,
+    hover: Color,
+    action: Option<impl IntoPressHandler<M>>,
+) -> El {
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let pad = z(TALL_PAD);
+    let inner = inner
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .radius(z(3.0))
+        .hover(hover)
+        .hover_motion(fade, fade);
+    let outer = outer.py(pad).my(-pad).radius(z(3.0)).child(inner);
+    clickable(outer, Color::TRANSPARENT, action)
 }
 
 /// A control that waits for its app: it keeps its place in the Tab order and the focus, is read

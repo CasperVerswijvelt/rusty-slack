@@ -22,13 +22,7 @@ pub(super) const KNOWN: &[&[Known]] = &[
 ];
 
 #[rustfmt::skip]
-const Q1: &[Known] = &[
-    known(SmallTarget, "retry-*", "failed-send"),
-    known(SmallTarget, "remove-*", "failed-send"),
-    known(SmallTarget, "ephemeral-dismiss-*", "compact-ephemeral"),
-    known(SmallTarget, "view-message-*", "compact-links"),
-    known(SmallTarget, "title-*", "compact-links"),
-];
+const Q1: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q2: &[Known] = &[

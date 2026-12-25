@@ -6,7 +6,7 @@
 use super::{
     Pane, State,
     blocks::Owner,
-    clickable::clickable,
+    clickable::{clickable, tall_clickable},
     icons,
     inline::{NO_HITS, content},
     motion::Motion,
@@ -119,8 +119,9 @@ fn link(
     (weight, size, lined): (f32, f32, bool),
     t: &Theme,
 ) -> El {
-    clickable(
-        row().key(key).role("button").radius(z(3.0)).child(
+    tall_clickable(
+        row().key(key).role("button"),
+        row().child(
             words(label, lined.then_some(t.link))
                 .font(TextStyle::new(size, weight))
                 .color(t.link)
@@ -305,8 +306,9 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) ->
     let view = match (&f.channel_id, &f.ts, &f.link) {
         (Some(channel), Some(ts), _) => {
             let (channel, ts) = (channel.clone(), ts.clone());
-            Some(clickable(
-                row().key(key).role("button").radius(z(3.0)).child(
+            Some(tall_clickable(
+                row().key(key).role("button"),
+                row().child(
                     text("View message")
                         .font(TextStyle::new(SECONDARY_FONT, 600.0))
                         .color(t.link),

@@ -3,7 +3,7 @@
 use super::edit_flow::Return;
 use super::{
     Editing, Pane, State,
-    clickable::clickable,
+    clickable::tall_clickable,
     composer::{aa_button, emoji_button, strip_slot},
     emoji_picker::Target,
     fit::measured,
@@ -197,13 +197,9 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
 pub(super) fn failed_line(local_id: u64, t: &Theme) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 600.0);
     let action = |label: &'static str, key: String, cmd: Command| {
-        clickable(
-            row()
-                .key(key)
-                .role("button")
-                .px(z(4.0))
-                .radius(z(3.0))
-                .child(text(label).font(font).color(t.link)),
+        tall_clickable(
+            row().key(key).role("button"),
+            row().px(z(4.0)).child(text(label).font(font).color(t.link)),
             t.hover_pane,
             Some(move |s: &mut State| s.command(cmd.clone())),
         )
