@@ -611,6 +611,7 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
                 ring_color: behind,
                 away_ink: color,
             };
+            let d = d.on_blue(selected, r.presence, t.selected_cut);
             avatar::with_presence(&r.id, tile, glyph_size, r.presence, d, t)
         }
     };

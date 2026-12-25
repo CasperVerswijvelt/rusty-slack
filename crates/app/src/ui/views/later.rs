@@ -211,7 +211,7 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
     // Only an overdue label stands out.
     if let Some(label) = &i.due_label {
         let (ink, weight) = if i.overdue {
-            (t.danger, 700.0)
+            (t.sidebar_danger, 700.0)
         } else {
             (t.sidebar_text, 400.0)
         };

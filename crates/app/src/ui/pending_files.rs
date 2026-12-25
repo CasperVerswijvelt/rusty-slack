@@ -13,6 +13,7 @@ use super::{
     motion::Motion,
     switcher::fade_through_slot,
     theme::*,
+    viewer::dark_ring,
 };
 use rune::{
     ClipboardContent, Color, El, FileDialogOptions, SurfaceFit, TextStyle, Tx, col, el, icon, row,
@@ -332,7 +333,7 @@ fn gif_tile(s: &State, t: &Theme, pre: &str, id: &str, g: &PendingGif) -> El {
         .clip_rounded(PICTURE_RADIUS)
         .child(picture)
         .child(fill().border(1.0, t.composer_border))
-        .child(remove(pre, id, (g.local_id, alt), true, true))
+        .child(remove(t, pre, id, (g.local_id, alt), true, true))
 }
 
 /// One file: a square thumbnail for a picture, else a horizontal card. Both are `TILE` tall, with
@@ -372,7 +373,12 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     }
     if failed && picture {
         face = face.child(error_mark(t));
-        face = face.child(retry(t, pre, id, f).pin(Some(RETRY_LEFT), None, None, Some(4.0)));
+        face = face.child(retry(t, pre, id, f).pin(
+            Some(RETRY_LEFT),
+            None,
+            None,
+            Some(RING_W + RING_GAP),
+        ));
     }
     // Over the picture, so the edge shows on a dark one too.
     let (edge, edge_w) = if failed {
@@ -400,7 +406,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
     // Hover-only, but always there on a failed file.
     let named = (f.local_id, f.name.as_str());
-    face = face.child(remove(pre, id, named, failed, !f.completing));
+    face = face.child(remove(t, pre, id, named, failed, !f.completing));
     face.key(key)
         .label(f.name.clone())
         .hover_group()
@@ -476,15 +482,24 @@ fn error_mark(t: &Theme) -> El {
 
 /// The remove button at the tile's top right, shown while the pointer is over the tile or, with
 /// `always`, at all times: Slack's dark round button with a white X.
-fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enabled: bool) -> El {
+fn remove(
+    t: &Theme,
+    pre: &str,
+    id: &str,
+    (local_id, name): (u64, &str),
+    always: bool,
+    enabled: bool,
+) -> El {
     let key = id.to_string();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
+    // The tile clips: a ring that stands off needs more room.
+    let inset = (RING_W + t.ring_offset).max(4.0);
     let button = row()
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
         .label(format!("Remove {name}"))
         .help(format!("Remove {name}"))
-        .pin(None, Some(4.0), Some(4.0), None)
+        .pin(None, Some(inset), Some(inset), None)
         .size(REMOVE, REMOVE)
         .radius(REMOVE / 2.0)
         .center()
@@ -498,7 +513,7 @@ fn remove(pre: &str, id: &str, (local_id, name): (u64, &str), always: bool, enab
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
     };
     clickable(
-        button,
+        dark_ring(button, t),
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
         enabled.then_some(move |s: &mut State| {

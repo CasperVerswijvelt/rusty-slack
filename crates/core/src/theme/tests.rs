@@ -659,6 +659,24 @@ fn a_ring_reads_on_every_surface_of_every_theme() {
 }
 
 #[test]
+fn text_on_a_sidebar_reads_hovered_too() {
+    let red = Rgb(0xd5, 0x1c, 0x55);
+    for c in grid() {
+        let p = sidebar_palette(c);
+        for (ground, hover) in [(p.sidebar_bg, p.hover), (p.sidebar_bg_dark, p.hover_dark)] {
+            let grounds = [rgb(ground), over(hover, rgb(ground))];
+            let worst = |c: Rgb| c.contrast(grounds[0]).min(c.contrast(grounds[1]));
+            let best = worst(Rgb(0, 0, 0)).max(worst(Rgb(255, 255, 255)));
+            let drawn = text_on_ground(red, ground, hover);
+            assert!(worst(drawn) >= best.min(4.5), "{c:?} {:.2}", worst(drawn));
+            if worst(red) >= 4.5 {
+                assert_eq!(drawn, red, "{c:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_custom_dot_is_corrected_for_the_rail_apart_from_the_sidebar() {
     for navigation in grid() {
         for sidebar_filled in [false, true] {

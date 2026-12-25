@@ -442,7 +442,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .min_h(CHIP_H)
             .gap(z(8.0))
             .items_start()
-            .focus_visible_within_ring(z(0.8), 0.0, t.accent_blue)
+            .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
             .child(
                 row().h(CHIP_H).center_y().child(
                     text("To:")

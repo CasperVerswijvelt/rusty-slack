@@ -15,7 +15,8 @@ Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sR
 | `sidebar_text_strong` | `sidebar_text_unread` | yes | no |
 | `hover` | `hover_sidebar` | yes | no |
 | `hover_dark` | `hover_sidebar` | no | yes |
-| `selected_bg` | `sidebar_selected_bg` (selected row fill) | yes | yes |
+| `selected_bg` | `sidebar_selected_bg` (selected row fill) | yes | no |
+| `selected_bg_dark` | the same | no | yes |
 | `selected_text` | `sidebar_selected_text` (text on a selected sidebar row) | yes | yes |
 | `selected_tile` | `selected_tile` (letter tile on a selected row) | yes | yes |
 | `rail_selected_tile` | `rail_selected_tile` | yes | no |
@@ -24,7 +25,8 @@ Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sR
 | `badge_bg`, `badge_bg_dark` | `badge_bg` (letter avatars, the Activity thread icon, loading shapes) | first | second |
 | `badge_text`, `badge_text_dark` | `badge_text` | first | second |
 | `count_bg`, `count_text` | `count_bg`, `count_text` (count pills in the sidebar, rail and side views) | yes | yes |
-| `presence` | `nav_presence` (active dot in the rail and sidebar) | yes | yes |
+| `presence`, `presence_dark` | `nav_presence` (active dot in the sidebar) | first | second |
+| `rail_presence`, `rail_presence_dark` | `rail_presence` (active dot on the rail) | first | second |
 
 `count_bg`, `count_text` and `presence` are unset unless picked: the app then draws its red pill with white text and its green dot. Where that green is under 3:1 on a preset's rail or sidebar, the preset sets a lighter or darker one for that ground. The counts are not `badge_bg`.
 
@@ -36,7 +38,7 @@ Aubergine keeps the app's own tokens. For the other themes, `sidebar_bg_dark`, `
 
 ## Aubergine (default): sourced
 
-Equal to the app's tokens (`slack-ui.md`, "Default theme: Aubergine"; a test pins it): frame `#611f69` (dark `#431349`), sidebar `#efe9f0`, text `#5e345e`, strong `#39063a`, hover `#39063a21`, selected `#1164a3`, selected text `#ffffff`, rail tile `#ffffff40`, rail hover `#ffffff26`.
+Equal to the app's tokens (`slack-ui.md`, "Default theme: Aubergine"; a test pins it): frame `#611f69` (dark `#431349`), sidebar `#efe9f0`, text `#5e345e`, strong `#39063a`, hover `#39063a21`, selected `#1164a3` (dark `#1268a9`), selected text `#ffffff`, rail tile `#ffffff40`, rail hover `#ffffff26`.
 
 ## Clementine, Banana, Jade, Lagoon, Barbra, Gray, Mood Indigo: derived, not measured
 
@@ -59,7 +61,7 @@ The rest follows how Aubergine's own values relate (`slack-ui.md`):
 - `sidebar_text`: strong text, 20% toward the sidebar (Aubergine's measured `#5e345e` is within 2 per channel).
 - `hover`: strong text at 13% alpha (Aubergine: `#39063a21`).
 - `frame_dark`: the frame mixed 30% toward black (Aubergine: `#431349` from `#611f69`, within 2).
-- `selected_bg`: Slack's long-standing "Active Item" blue `#1164a3`; `selected_text` white; rail overlays white at 25% and 15%.
+- `selected_bg`: Slack's long-standing "Active Item" blue `#1164a3` (dark `#1268a9`, so it reaches 3:1 on the dark sidebar); `selected_text` white; rail overlays white at 25% and 15%.
 
 ## Custom: four colours and a switch
 
@@ -70,7 +72,7 @@ The rest follows how Aubergine's own values relate (`slack-ui.md`):
 | Presence | `presence` | the app's green |
 | Badge | `count_bg`; its text follows | the app's red |
 
-A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. A presence dot under 3:1 on the sidebar is the exception: it is drawn lighter or darker in its hue, and the saved colour stays. Otherwise only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black at 25%) so its letter still reads.
+A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. A presence dot under 3:1 on the sidebar or the rail is the exception: it is drawn lighter or darker in its hue, and the saved colour stays. Otherwise only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black at 25%) so its letter still reads.
 
 The switch ("Use the navigation colour for the sidebar") is our form of Slack's darker sidebars. In dark the sidebar stays near black with the hue either way.
 
@@ -79,7 +81,7 @@ The switch ("Use the navigation colour for the sidebar") is our form of Slack's 
   - `sidebar_text_strong`: black (`#1d1c1d`) or white, whichever has more contrast with the sidebar; pure black or white when that is still under 4.5 (mid greys).
   - `sidebar_text`: strong text 15% toward the sidebar, kept only when contrast is at least 4.5.
   - `frame`: sidebar lightness -0.35 (light colour) or -0.10 (dark one), then darkened until white on it has contrast 4.5. `frame_dark`: the frame 30% toward black.
-  - `selected_bg` (unpicked): lightness -0.25 (light colour) or +0.15 (dark one), darkened until white text has contrast 4.5.
+  - `selected_bg` (unpicked): lightness -0.25 (light colour) or +0.15 (dark one), darkened until white text has contrast 4.5. In dark it takes the closest lightness that has 3:1 on the dark sidebar and 4.5 under white text.
   - `hover`: strong text at 13%; rail overlays as above.
 
 A theme saved before the four colours (one sidebar colour) is the switch on with nothing picked, and draws as it did.

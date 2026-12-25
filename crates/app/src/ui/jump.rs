@@ -172,7 +172,7 @@ pub(super) fn tint(s: &State, pane: Pane, ts: &str, t: &Theme) -> Option<El> {
     Some(
         el().key("flash")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .fill(t.row_editing)
+            .fill(t.row_flash)
             .opacity(if p.fading { 0.0 } else { 1.0 })
             .opacity_motion(Motion::flash(token))
             // The fade starts once the whole tint was seen: a change committed while it mounts,

@@ -325,6 +325,24 @@ pub fn ring_on(surface: Rgb) -> Rgb {
         .unwrap_or(Rgb(0, 0, 0))
 }
 
+/// `text` on the `0xRRGGBBAA` sidebar `ground`: its hue at the lightness closest to its own that
+/// reads there, also under `hover`. Black or white where none does.
+pub fn text_on_ground(text: Rgb, ground: u32, hover: u32) -> Rgb {
+    let ground = opaque(ground);
+    let hovered = ground.mix(opaque(hover), f64::from(hover as u8) / 255.0);
+    let worst = |c: Rgb| c.contrast(ground).min(c.contrast(hovered));
+    let found = closest_lightness(text, |c| worst(c) >= MIN_CONTRAST);
+    if worst(found) >= MIN_CONTRAST {
+        return found;
+    }
+    let black = Rgb(0, 0, 0);
+    if worst(black) > worst(WHITE) {
+        black
+    } else {
+        WHITE
+    }
+}
+
 /// What the app shows for these settings: `Custom` with no colours is Aubergine.
 pub fn effective_theme(id: ThemeId, custom: Option<&CustomTheme>) -> ThemeId {
     match (id, custom) {

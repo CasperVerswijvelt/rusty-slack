@@ -107,16 +107,17 @@ fn banner(
         return bar;
     };
     // On the red bar the theme's blue ring would not show.
-    let ring = if fill == t.danger_fill {
-        t.on_danger
+    // There the white ring stands off the button, which is white too.
+    let (ring, offset) = if fill == t.danger_fill {
+        (t.on_danger, RING_GAP)
     } else {
-        t.focus_ring
+        (t.focus_ring, t.ring_offset)
     };
     bar.child(clickable(
         row()
             .key(format!("{key}-retry"))
             .role("button")
-            .focus_ring(RING_W, t.ring_offset, ring)
+            .focus_ring(RING_W, offset, ring)
             .px(z(8.0))
             .py(z(2.0))
             .radius(z(4.0))

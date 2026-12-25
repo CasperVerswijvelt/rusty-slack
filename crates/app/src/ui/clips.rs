@@ -233,7 +233,7 @@ impl Clip<'_> {
                         .fill(overlay_button_fill())
                         .child(time_text(time_label(d), Color::WHITE))
                 }))
-                .child(self.download("preview-download", z(8.0))),
+                .child(self.download("preview-download", z(8.0), false)),
             ClipPhase::Playing | ClipPhase::Paused => b
                 .child(
                     self.hiding(col().key(self.id("controls")))
@@ -246,7 +246,7 @@ impl Clip<'_> {
                         .on_drag(|_: &mut State, _, _| {})
                         .child(self.video_bar()),
                 )
-                .child(self.download("preview-download", z(8.0))),
+                .child(self.download("preview-download", z(8.0), false)),
             // The buttons are the file card's, in the dark theme over the dimmed poster.
             ClipPhase::CantPlay => b.child(
                 col()
@@ -293,8 +293,22 @@ impl Clip<'_> {
         self.bar(open)
     }
 
-    /// The dark download button, shown while the pointer is on the clip.
-    fn download(&self, key: &str, top: f32) -> El {
+    /// The dark download button, shown while the pointer is on the clip. On an audio card it
+    /// lies on the pane, not on a picture: `on_pane` gives it the pane's ring.
+    fn download(&self, key: &str, top: f32, on_pane: bool) -> El {
+        let button = overlay_download(
+            self.s,
+            format!("{key}-{}", self.f.id),
+            &self.key.channel,
+            &self.m.ts,
+            &self.f.id,
+            self.t,
+        );
+        let button = if on_pane {
+            self.t.off_fill(button)
+        } else {
+            button
+        };
         row()
             .pin(None, Some(top), Some(z(8.0)), None)
             .group_opacity(0.0, 1.0)
@@ -302,13 +316,7 @@ impl Clip<'_> {
                 Motion::fade(Motion::INSTANT, Duration::ZERO),
                 Motion::fade(Motion::SHORT, Duration::ZERO),
             )
-            .child(overlay_download(
-                self.s,
-                format!("{key}-{}", self.f.id),
-                &self.key.channel,
-                &self.m.ts,
-                &self.f.id,
-            ))
+            .child(button)
     }
 
     /// A voice clip (waveform) or an audio file (name over a position bar), in a card.
@@ -362,30 +370,28 @@ impl Clip<'_> {
                 ),
         };
         let speed = speed_label(self.view.speed);
-        card.child(self.tracked(
-            self.play_button(
-                PLAY,
-                z(16.0),
-                t.accent_blue,
-                t.hover_accent,
-                self.id("play"),
-            ),
+        let play = self.play_button(
+            PLAY,
+            z(16.0),
+            t.accent_blue,
+            t.hover_accent,
             self.id("play"),
-        ))
-        .child(middle)
-        .child(
-            self.tracked(
-                card_button(
+        );
+        card.child(self.tracked(t.off_fill(play), self.id("play")))
+            .child(middle)
+            .child(
+                self.tracked(
+                    card_button(
+                        self.id("speed"),
+                        &speed,
+                        t,
+                        Some(self.act(State::next_clip_speed)),
+                    )
+                    .label(control_name(&format!("Speed {speed}"), &self.f.name)),
                     self.id("speed"),
-                    &speed,
-                    t,
-                    Some(self.act(State::next_clip_speed)),
-                )
-                .label(control_name(&format!("Speed {speed}"), &self.f.name)),
-                self.id("speed"),
-            ),
-        )
-        // On the card's top edge, clear of the speed button.
-        .child(self.download("clip-save", -z(20.0)))
+                ),
+            )
+            // On the card's top edge, clear of the speed button.
+            .child(self.download("clip-save", -z(20.0), true))
     }
 }

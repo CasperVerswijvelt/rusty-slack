@@ -216,7 +216,10 @@ fn preview(
     shell
         // Takes the focus where Play cannot.
         .focusable(clip.press().is_none())
-        .child(clip.tracked(play.shrink_by(0.0).press_on_return(), clip.id("play")))
+        .child(clip.tracked(
+            t.off_fill(play).shrink_by(0.0).press_on_return(),
+            clip.id("play"),
+        ))
         .child(clip.waveform(heights))
         .child(time(at.as_deref().unwrap_or(&view.time), t.text_tertiary))
 }

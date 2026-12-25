@@ -524,6 +524,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
                 },
                 away_ink: ink,
             };
+            let dot = dot.on_blue(selected, *presence, t.on_accent);
             avatar::with_presence(&format!("ac-{}", r.key), picture, AVATAR, *presence, dot, t)
         }
         AcIcon::Channel { private: true } => {
