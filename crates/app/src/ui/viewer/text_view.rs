@@ -2,24 +2,15 @@
 //! they scroll into view. The text selects and copies across rows without the numbers. The
 //! rows are core's ([`TextDoc`]).
 
-use super::super::{
-    State,
-    clickable::clickable,
-    files::{card_button, download_parts},
-    motion::Motion,
-    switcher,
-    theme::*,
-};
+use super::super::{State, clickable::clickable, switcher, theme::*};
 use super::{
     controls::{action_buttons, bar_hover, close_button, header},
-    white,
+    failure_buttons, white,
 };
 use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text,
 };
-use slack_core::{
-    Command, ImageViewer, TextDoc, TextFilesCommand, TextLoad, ViewState, ViewerKind,
-};
+use slack_core::{Command, ImageViewer, TextDoc, TextFilesCommand, TextLoad, ViewerKind};
 use std::{borrow::Cow, sync::Arc};
 
 /// The scroll viewport of the rows.
@@ -48,7 +39,6 @@ fn command(open: Option<&ImageViewer>) -> Command {
 }
 
 impl State {
-    /// Asks core for the text of the large view (also to retry).
     pub(super) fn load_text(&mut self, v: &ImageViewer) {
         self.command(command(Some(v)));
     }
@@ -71,16 +61,6 @@ impl State {
         self.viewer_return = None;
     }
 
-    /// Whether the text landed (or failed) in a large view that had finished appearing: that
-    /// swap fades through.
-    pub(in crate::ui) fn text_landed(&self, before: &ViewState, tx: &Tx) -> bool {
-        let loading =
-            |v: &ViewState| (v.text_view.as_ref()).map(|t| matches!(t.load, TextLoad::Loading));
-        loading(before) == Some(true)
-            && loading(&self.view) == Some(false)
-            && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64()
-    }
-
     /// The arrow, page, Home and End keys scroll the text. No scroll animation.
     pub(super) fn scroll_text(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.mods != rune::Mods::NONE {
@@ -100,36 +80,43 @@ impl State {
     }
 }
 
+/// Core's state of the text of file `file_id`.
+fn load<'a>(s: &'a State, file_id: &str) -> &'a TextLoad {
+    let view = s.view_state().text_view.as_ref();
+    view.filter(|view| view.file_id == file_id)
+        .map_or(&TextLoad::Loading, |view| &view.load)
+}
+
 /// The document of the open view, once it is here.
 fn document<'a>(s: &'a State, file_id: &str) -> Option<&'a Arc<TextDoc>> {
-    let view = s.view_state().text_view.as_ref()?;
-    match &view.load {
-        TextLoad::Ready(doc) if view.file_id == file_id => Some(doc),
+    match load(s, file_id) {
+        TextLoad::Ready(doc) => Some(doc),
         _ => None,
+    }
+}
+
+/// See [`State::document_stage`].
+pub(super) fn stage(s: &State, v: &ImageViewer) -> &'static str {
+    match load(s, &v.file_id) {
+        TextLoad::Ready(doc) if doc.is_empty() => "viewer-text-empty",
+        TextLoad::Ready(_) => "viewer-text-ready",
+        TextLoad::Failed(_) => "viewer-text-failed",
+        TextLoad::Loading => "viewer-text-loading",
     }
 }
 
 /// What lies in the panel: the header, the controls and the text.
 pub(super) fn panel(s: &State, v: &ImageViewer, t: &Theme) -> [El; 4] {
-    let failed = (s.view_state().text_view.as_ref())
-        .filter(|view| view.file_id == v.file_id)
-        .and_then(|view| match &view.load {
-            TextLoad::Failed(why) => Some(why.clone()),
-            _ => None,
-        });
     let doc = document(s, &v.file_id);
-    let (state, body) = match (doc, failed) {
-        (Some(doc), _) if doc.is_empty() => ("empty", note("This file is empty", t)),
-        (Some(doc), _) => ("ready", rows(v, doc, t)),
-        (None, Some(why)) => ("failed", failure(s, v, why, t)),
-        (None, None) => ("loading", note("Loading…", t)),
+    let body = match load(s, &v.file_id) {
+        TextLoad::Ready(doc) if doc.is_empty() => note("This file is empty", t),
+        TextLoad::Ready(doc) => rows(v, doc, t),
+        TextLoad::Failed(why) => failure(s, v, why.clone(), t),
+        TextLoad::Loading => note("Loading…", t),
     };
-    let body = switcher::fade_through(
-        format!("viewer-text-{state}"),
-        col().w_full().h_full().child(body),
-    )
-    .w_full()
-    .h_full();
+    let body = switcher::fade_through(stage(s, v), col().w_full().h_full().child(body))
+        .w_full()
+        .h_full();
     let body = col()
         .key("viewer-text")
         .pin(Some(INSET), Some(TOP), Some(INSET), Some(INSET))
@@ -183,14 +170,6 @@ fn note(words: &'static str, t: &Theme) -> El {
 }
 
 fn failure(s: &State, v: &ImageViewer, why: String, t: &Theme) -> El {
-    let again = v.clone();
-    let (label, _, download) = download_parts(s, &v.channel, &v.ts, &v.file_id);
-    // The buttons of a card say Retry for a failed download; here Retry loads the text.
-    let label = match label {
-        "Open downloaded file" => "Open",
-        "Retry download" => "Download",
-        other => other,
-    };
     col()
         .w_full()
         .h_full()
@@ -201,22 +180,7 @@ fn failure(s: &State, v: &ImageViewer, why: String, t: &Theme) -> El {
                 .font(TextStyle::new(BODY_FONT, 400.0))
                 .color(t.text_strong),
         )
-        .child(
-            row()
-                .gap(z(8.0))
-                .child(card_button(
-                    "viewer-text-retry".into(),
-                    "Retry",
-                    t,
-                    (!s.viewer_deleted(v)).then_some(move |s: &mut State| s.load_text(&again)),
-                ))
-                .child(card_button(
-                    "viewer-text-download".into(),
-                    label,
-                    t,
-                    download.filter(|_| v.downloadable && s.can_still_download(v)),
-                )),
-        )
+        .child(failure_buttons(s, v, true, "viewer-text", t))
 }
 
 fn rows(v: &ImageViewer, doc: &Arc<TextDoc>, t: &Theme) -> El {

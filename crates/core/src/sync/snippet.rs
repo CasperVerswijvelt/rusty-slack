@@ -1,7 +1,8 @@
 //! Sending a snippet (D14 to D17): one upload, then one `files.completeUploadExternal`, which
 //! is never repeated by itself. When its answer is lost the message is looked for, as for a
 //! recording (`recording.rs`); not found, the send ends in [`SnippetPhase::Unknown`] and the
-//! next one from that composer looks again before it posts.
+//! next one from that composer looks again before it posts. The user was told to check: when
+//! that look cannot reach back to the lost send, what is asked for is posted.
 
 use super::posted::show_posted;
 use super::recording::{
@@ -10,6 +11,7 @@ use super::recording::{
 use super::serve::{Ctx, SyncError, user_message};
 use super::uploads::{Post, Ready, message, post_files};
 use crate::compose::Outgoing;
+use crate::drafts;
 use crate::snippet::{
     SnippetDraft, SnippetPhase, SnippetProblem, Uploaded, snippet_file_name, snippet_problem,
 };
@@ -62,10 +64,8 @@ struct Job {
 
 /// False when it is ignored.
 fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, draft: SnippetDraft) -> bool {
-    let (channel, thread_ts) = match key.split_once(':') {
-        Some((channel, root)) => (channel.to_string(), Some(root.to_string())),
-        None => (key.clone(), None),
-    };
+    let (channel, root) = drafts::split_composer_key(&key);
+    let (channel, thread_ts) = (channel.to_string(), root.map(String::from));
     let known = ctx.has_conversation(&channel);
     let mut m = ctx.model.lock().unwrap();
     let Some(seq) = m.snippets.start(&key) else {
@@ -173,6 +173,7 @@ async fn deliver<S: SlackSource + 'static>(
         None => Uploaded {
             file_id: upload(ctx, &name, &job.draft).await?,
             draft: job.draft.clone(),
+            lost: false,
         },
     };
     let file_id = uploaded.file_id.clone();
@@ -202,19 +203,21 @@ async fn deliver<S: SlackSource + 'static>(
         if refused {
             slot.uploaded = None;
         }
-        let was_lost = slot.lost.iter().any(|l| l.file_id == file_id);
         match answer {
             Ok((files, Some(ts))) => {
                 drop(m);
                 return Ok(message(ctx, &post, ts, None, files));
             }
             // A refusal of a file whose first answer was lost may mean it was posted then.
-            Err(e) if !unclear(&e) && !(refused && was_lost) => return Err(e.into()),
+            Err(e) if !unclear(&e) && !(refused && uploaded.lost) => return Err(e.into()),
             unclear => {
                 if slot.lost.is_empty() {
                     slot.since = since.clone();
                 }
-                if !was_lost {
+                if let Some(kept) = &mut slot.uploaded {
+                    kept.lost = true;
+                }
+                if !slot.lost.iter().any(|l| l.file_id == file_id) {
                     slot.lost.push(uploaded);
                 }
                 if unclear.is_ok() {
@@ -257,7 +260,7 @@ async fn upload<S: SlackSource>(
 }
 
 /// Looks for the messages earlier sends from this composer may have made: this snippet's, if
-/// it was posted after all. Nothing may be posted while that cannot be told.
+/// it was posted after all. Not posted again while Slack cannot be asked for that.
 async fn find_lost<S: SlackSource>(
     ctx: &Ctx<S>,
     job: &Job,
@@ -274,8 +277,21 @@ async fn find_lost<S: SlackSource>(
     }
     let msg = match look(ctx, post, &files, &since).await {
         Look::Found(msg) => msg,
-        Look::Nothing => return Ok(None),
-        Look::ThreadOnly | Look::Unknown => return Err(Failure::Unknown),
+        Look::TooFar => return Ok(None),
+        Look::Nothing => {
+            let mut m = ctx.model.lock().unwrap();
+            let slot = m.snippets.running(&job.key, job.seq).ok_or(Failure::Gone)?;
+            slot.lost.clear();
+            return Ok(None);
+        }
+        Look::ThreadOnly | Look::Unknown => {
+            let mut m = ctx.model.lock().unwrap();
+            let slot = m.snippets.running(&job.key, job.seq).ok_or(Failure::Gone)?;
+            return match slot.lost.iter().any(|l| l.draft == job.draft) {
+                true => Err(Failure::Unknown),
+                false => Ok(None),
+            };
+        }
     };
     let mut m = ctx.model.lock().unwrap();
     let slot = m.snippets.running(&job.key, job.seq).ok_or(Failure::Gone)?;

@@ -340,6 +340,9 @@ pub struct ViewState {
     pub text_view: Option<crate::TextView>,
     /// The PDF of the large view, between [`PdfCommand::Open`] and [`PdfCommand::Close`].
     pub pdf_view: Option<crate::PdfView>,
+    /// The files deleted this run. One in the large view stays shown, but nothing more can be
+    /// asked of it.
+    pub deleted_files: Arc<HashSet<String>>,
     /// The large view can show PDFs on this system ([`FileRow::pdf`]).
     pub can_view_pdf: bool,
     /// The sends with files and slash commands that failed, oldest first: put each one's

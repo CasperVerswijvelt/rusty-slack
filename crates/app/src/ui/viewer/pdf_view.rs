@@ -2,13 +2,8 @@
 //! with Previous and Next under it. Core decides which page shows ([`PdfView`]); this holds the
 //! one page's pixels and draws.
 
-use super::super::{
-    State,
-    files::{card_button, download_parts},
-    icons,
-    theme::*,
-};
-use super::{controls::glyph_button, white};
+use super::super::{State, icons, switcher, theme::*};
+use super::{controls::glyph_button, failure_buttons, white};
 use rune::{Color, El, Key, KeyEvent, Pixels, TextStyle, col, el, row, text};
 use slack_core::{Command, ImageViewer, PdfCommand, PdfPicture, PdfView, ViewerKind};
 
@@ -25,10 +20,11 @@ pub(in crate::ui) struct PdfPage {
     sent: Option<PdfPicture>,
     /// The viewer has been fitted to `sent`.
     fitted: bool,
+    /// `pixels` hold a page.
+    shown: bool,
 }
 
 impl State {
-    /// Asks core for the PDF of the large view (also to retry).
     pub(super) fn load_pdf(&mut self, v: &ImageViewer) {
         self.pdf_page = PdfPage::default();
         self.command(Command::Pdf(PdfCommand::Open {
@@ -50,6 +46,7 @@ impl State {
             return;
         }
         let Some(picture) = shown(self).and_then(|p| p.picture.clone()) else {
+            self.pdf_page = PdfPage::default();
             return;
         };
         let size = (picture.width, picture.height);
@@ -73,6 +70,7 @@ impl State {
             v.show_page(size);
         }
         self.pdf_page.fitted = true;
+        self.pdf_page.shown = true;
     }
 
     /// Nothing is waiting on a page (`--snap` waits for this).
@@ -113,17 +111,36 @@ fn shown(s: &State) -> Option<&PdfView> {
     (s.view_state().pdf_view.as_ref()).filter(|p| &p.file_id == file)
 }
 
-/// Whether there is a page to zoom.
-pub(super) fn has_page(s: &State) -> bool {
-    shown(s).is_some_and(|p| p.picture.is_some() && p.error.is_none())
+const PAGE: &str = "viewer-pdf-page";
+
+/// See [`State::document_stage`].
+pub(super) fn stage(s: &State) -> &'static str {
+    match shown(s) {
+        Some(p) if p.error.is_some() => "viewer-pdf-failed",
+        Some(p) if p.picture.is_some() && s.pdf_page.shown => PAGE,
+        _ => "viewer-pdf-loading",
+    }
 }
 
-/// Over the stage while there is no page: that it is loading, or why it cannot show, with
-/// Download.
-pub(super) fn note(s: &State, v: &ImageViewer, t: &Theme) -> Option<El> {
-    if has_page(s) {
-        return None;
-    }
+/// Whether there is a page to zoom.
+pub(super) fn has_page(s: &State) -> bool {
+    stage(s) == PAGE
+}
+
+/// What the stage holds: `page` once there is one, till then a note. A change between them
+/// fades through; a page turned changes at once.
+pub(super) fn layer(s: &State, v: &ImageViewer, page: El, t: &Theme) -> El {
+    let all = |e: El| e.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let content = if has_page(s) {
+        el().child(page)
+    } else {
+        el().center().child(note(s, v, t))
+    };
+    all(switcher::fade_through(stage(s), all(content)))
+}
+
+/// That it is loading, or why it cannot show, with Retry and Download.
+fn note(s: &State, v: &ImageViewer, t: &Theme) -> El {
     let words = |words: String| {
         text(words)
             .font(TextStyle::new(BODY_FONT, 400.0))
@@ -139,29 +156,13 @@ pub(super) fn note(s: &State, v: &ImageViewer, t: &Theme) -> Option<El> {
         .fill(t.pane_bg)
         // A press on the card is not one on the scrim.
         .on_press(|_: &mut State| {});
-    let card = match shown(s).and_then(|p| p.error.clone()) {
-        Some(why) => {
-            let (label, _, download) = download_parts(s, &v.channel, &v.ts, &v.file_id);
-            // There is nothing to load again here: a retry is of the download.
-            let label = match label {
-                "Open downloaded file" => "Open",
-                "Retry download" => "Retry",
-                other => other,
-            };
-            card.child(words(why)).child(card_button(
-                "viewer-pdf-download".into(),
-                label,
-                t,
-                download.filter(|_| v.downloadable && s.can_still_download(v)),
-            ))
+    match shown(s).and_then(|p| Some((p.error.clone()?, p.can_retry))) {
+        Some((why, retry)) => {
+            card.child(words(why))
+                .child(failure_buttons(s, v, retry, "viewer-pdf", t))
         }
         None => card.child(words("Loading…".into())),
-    };
-    Some(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .center()
-            .child(card),
-    )
+    }
 }
 
 /// Previous, "2 of 14" and Next, at the bottom centre of a panel `panel_w` wide; `None` until

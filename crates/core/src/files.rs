@@ -173,11 +173,12 @@ pub(crate) fn step_back(next: &mut Option<u32>) {
 
 impl From<FileEntry> for Entry {
     fn from(f: FileEntry) -> Entry {
+        let file = file_record(f.file);
         Entry {
-            external: f.file.is_external || f.file.mode.as_deref() == Some("post"),
+            external: file.kept_outside(),
             shares: f.shares,
             channel: f.channels.into_iter().chain(f.groups).chain(f.ims).next(),
-            file: file_record(f.file),
+            file,
             user: f.user,
             created: f.created,
         }
@@ -272,7 +273,7 @@ pub(crate) fn file_item(
             placeholder: row.preview.map(|p| p.key),
         })
         .or_else(|| text.then_some(LargeView::Text))
-        .or_else(|| (row.pdf && !e.external).then_some(LargeView::Pdf));
+        .or_else(|| row.pdf.then_some(LargeView::Pdf));
     FileItem {
         permalink: row.permalink,
         can_jump,

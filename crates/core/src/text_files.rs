@@ -26,8 +26,6 @@ pub struct TextPreview {
     /// Up to 5 lines folded, up to 100 expanded. Empty: Slack gave no preview, and the file
     /// is a card.
     pub lines: Vec<String>,
-    /// Lines of the whole file, when known.
-    pub total: Option<u32>,
     /// The button under the lines: "Show 7 more lines", "Show more" or, expanded, "Show
     /// less". `None`: no button. It sends [`crate::TextFilesCommand::Expand`], or
     /// [`crate::TextFilesCommand::Fold`] when `expanded`.
@@ -184,17 +182,12 @@ pub(crate) fn cut_preview(preview: &str) -> String {
     lines.join("\n")
 }
 
-/// Whether the file is shown as text (D10). One kept outside Slack and a post are not: they
-/// open in the browser, and are never fetched.
+/// Whether the file is shown as text (D10).
 fn is_text(f: &FileRecord) -> bool {
-    let mode = f.mode.as_deref().unwrap_or("");
-    if f.is_external || matches!(mode, "external" | "post" | "space" | "docs") {
+    if f.kept_outside() || crate::clip::clip_kind(f).is_some() {
         return false;
     }
-    if crate::clip::clip_kind(f).is_some() {
-        return false;
-    }
-    mode == "snippet"
+    f.mode.as_deref() == Some("snippet")
         || f.mimetype
             .as_deref()
             .is_some_and(|m| m.starts_with("text/"))
@@ -225,14 +218,15 @@ pub(crate) fn preview(f: &FileRecord) -> Option<TextPreview> {
     let shown = lines.len() as u32;
     let more =
         shown > 0 && open && (f.preview_is_truncated || f.lines.is_none_or(|total| total > shown));
-    let more_label = more.then(|| match f.lines.and_then(|t| t.checked_sub(shown)) {
+    // Counts what it will show.
+    let left = |total: u32| total.min(EXPANDED_LINES).checked_sub(shown);
+    let more_label = more.then(|| match f.lines.and_then(left) {
         Some(1) => "Show 1 more line".to_string(),
         Some(n) if n > 1 => format!("Show {n} more lines"),
         _ => "Show more".to_string(),
     });
     Some(TextPreview {
         lines,
-        total: f.lines,
         more_label,
         open,
         ..TextPreview::default()
@@ -262,7 +256,6 @@ pub(crate) fn apply(files: &mut [FileRow], texts: Option<&TextFiles>) {
                 ..
             }) => {
                 text.lines = lines.clone();
-                text.total = Some(*total);
                 text.expanded = true;
                 text.more_label = Some("Show less".into());
                 text.footer =
@@ -278,8 +271,6 @@ pub struct TextView {
     pub file_id: String,
     pub name: String,
     pub load: TextLoad,
-    /// The file was deleted while open: what is shown stays, nothing more can be asked of it.
-    pub deleted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -352,7 +343,6 @@ impl TextFiles {
             file_id,
             name,
             load: TextLoad::Loading,
-            deleted: false,
         };
         self.view = Some((self.seq, view));
         self.seq
@@ -364,10 +354,11 @@ impl TextFiles {
         view.map(|v| v.1.load = load).is_some()
     }
 
-    /// File `id` was deleted: whether it is the one shown.
-    pub(crate) fn gone(&mut self, id: &str) -> bool {
-        let view = self.view.as_mut().filter(|v| v.1.file_id == id);
-        view.map(|v| v.1.deleted = true).is_some()
+    /// Sign-out: every text goes. Returns the files that were expanded.
+    pub(crate) fn clear(&mut self) -> Vec<String> {
+        self.view = None;
+        let expanded = std::mem::take(&mut self.expanded);
+        expanded.into_iter().map(|e| e.file_id).collect()
     }
 
     pub(crate) fn close(&mut self) -> bool {

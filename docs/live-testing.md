@@ -1235,7 +1235,7 @@ each title with `[rusty-slack test]`.
    The snippet shows with its lines, the box is empty, and the official client shows the same title
    and type.
 2. The same from the reply box of a thread in the self-DM: it lands in that thread.
-3. Create one with the type TypeScript: it is posted, as TypeScript or as plain text.
+3. Create one with the type PowerShell: it is posted, as PowerShell or as plain text.
 4. Turn Wi-Fi off and press Create: the dialog says why and keeps the text. Turn it on and press
    Create again: it is posted once.
 5. Paste a text of nearly 1 MB and create it. One over 1 MB cannot be created.

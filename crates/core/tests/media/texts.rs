@@ -101,10 +101,7 @@ async fn a_file_expands_and_folds_in_its_message() {
     let text = run.preview();
     assert_eq!(text.lines, ["one", "two", "three"]);
     assert_eq!(text.more_label.as_deref(), Some("Show less"));
-    assert_eq!(
-        (text.total, text.footer, text.loading),
-        (Some(3), None, false)
-    );
+    assert_eq!((text.footer, text.loading), (None, false));
 
     run.text(TextFilesCommand::Fold {
         file_id: "F1".into(),
@@ -170,6 +167,26 @@ async fn an_external_file_is_never_fetched() {
     settle(&run).await;
     assert_eq!(run.core.view().text_view, None);
     assert!(calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn signing_out_drops_the_texts_held() {
+    let run = start(fake(
+        vec![file("F1", URL, "python")],
+        "text/plain",
+        b"one\ntwo\nthree",
+    ))
+    .await;
+    run.expand("F1");
+    run.until(|_, v| v.messages[0].files[0].text.as_ref().unwrap().expanded)
+        .await;
+    run.open_text("F1");
+    assert!(matches!(run.loaded().await, TextLoad::Ready(_)));
+    run.core.send(Command::SignOut);
+    run.until(|_, v| !v.status.signed_in()).await;
+    assert_eq!(run.core.view().text_view, None);
+    let lines = |m: &Arc<MessageRow>| m.files[0].text.as_ref().unwrap().lines.len();
+    assert!(run.core.view().messages.iter().all(|m| lines(m) == 2));
 }
 
 #[tokio::test]

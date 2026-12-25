@@ -233,6 +233,20 @@ pub(super) fn download_parts(
     (label, glyph, plan.action())
 }
 
+/// The Download button of a large view that has nothing to show. It never says Retry: beside
+/// it that word loads the file again.
+pub(super) fn viewer_download(s: &State, key: String, v: &ImageViewer, t: &Theme) -> El {
+    let plan = Plan::new(s, &v.channel, &v.ts, &v.file_id);
+    let label = match plan.phase {
+        Phase::Done => "Open",
+        Phase::Running => "Downloading",
+        Phase::Idle | Phase::Failed => "Download",
+    };
+    let action = plan.action();
+    let can = v.downloadable && s.can_still_download(v);
+    card_button(key, label, t, action.filter(|_| can))
+}
+
 /// The command that opens a file already downloaded; `None` before that, or with no downloads
 /// folder.
 pub(super) fn open_command(s: &State, channel: &str, ts: &str, file_id: &str) -> Option<Command> {

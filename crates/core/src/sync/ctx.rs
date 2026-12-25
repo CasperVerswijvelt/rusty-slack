@@ -231,6 +231,9 @@ impl<S> Ctx<S> {
             let mut m = self.model.lock().unwrap();
             m.clips.stop();
             m.pdf.close();
+            for id in m.texts.clear() {
+                super::text_files::redraw(&mut m, &id);
+            }
         }
         self.stop.send_replace(true);
         *self.store.lock().unwrap() = Store::open_in_memory().expect("in-memory SQLite");

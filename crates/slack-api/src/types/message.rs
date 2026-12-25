@@ -120,11 +120,9 @@ pub struct File {
     /// The first few lines of a text file, plain, each maybe cut.
     #[serde(default, deserialize_with = "lenient_str")]
     pub preview: Option<String>,
-    /// Lines of a text file, and how many of them `preview` leaves out.
+    /// Lines of a text file.
     #[serde(default, deserialize_with = "lenient_num")]
     pub lines: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
-    pub lines_more: Option<u32>,
     #[serde(default, deserialize_with = "lenient_bool")]
     pub preview_is_truncated: bool,
     /// Kept outside Slack, such as a Google Doc.

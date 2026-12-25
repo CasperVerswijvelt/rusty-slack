@@ -113,8 +113,8 @@ pub struct PdfView {
     pub loading: bool,
     /// Why there is nothing to show.
     pub error: Option<String>,
-    /// As [`crate::TextView::deleted`].
-    pub deleted: bool,
+    /// After an `error`: the file did not arrive, so [`crate::PdfCommand::Open`] may work now.
+    pub can_retry: bool,
 }
 
 impl PdfView {
@@ -126,7 +126,7 @@ impl PdfView {
             picture: None,
             loading: true,
             error: None,
-            deleted: false,
+            can_retry: false,
         }
     }
 
@@ -144,12 +144,10 @@ impl PdfView {
     }
 }
 
-/// Whether the large view can show `f`, on a system that draws PDFs. A file kept outside Slack
-/// is never fetched, and one over [`PDF_MAX`] is only downloaded.
+/// Whether the large view can show `f`, on a system that draws PDFs. One over [`PDF_MAX`] is
+/// only downloaded.
 pub(crate) fn offered(f: &FileRecord) -> bool {
-    let mode = f.mode.as_deref().unwrap_or("");
-    !f.is_external
-        && !matches!(mode, "external" | "post" | "space" | "docs")
+    !f.kept_outside()
         && (f.filetype.as_deref() == Some("pdf")
             || f.mimetype.as_deref() == Some("application/pdf"))
         && f.size.is_none_or(|s| s <= PDF_MAX)

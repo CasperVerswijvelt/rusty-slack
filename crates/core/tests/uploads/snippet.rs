@@ -1,4 +1,5 @@
 //! A snippet is one file of one message, and is never posted twice.
+use super::recording_retry::page;
 use super::*;
 
 fn draft(text: &str) -> SnippetDraft {
@@ -233,6 +234,91 @@ async fn a_changed_snippet_waits_when_its_first_version_was_posted() {
     run.create("C1", "y");
     assert_eq!(run.ended("C1", end.seq).await.phase, SnippetPhase::Sent);
     assert_eq!(completed.lock().unwrap().len(), 2);
+}
+
+/// A channel with more messages after the send than one look reads.
+fn too_far(pages: &Mutex<VecDeque<HistoryPage>>) {
+    let now = chrono::Utc::now().timestamp();
+    *pages.lock().unwrap() = vec![page(&format!("{now}.000100"), None); 10].into();
+}
+
+/// The look cannot reach back to the lost send: that holds nobody up. The user was told to
+/// check, so the same snippet goes out when asked for again, and another one at once.
+#[tokio::test(start_paused = true)]
+async fn a_look_that_cannot_reach_the_send_blocks_nothing() {
+    for (text, files) in [("x", 1), ("y", 2)] {
+        let f = answers(&[Answer::Lost, Answer::Posted]);
+        let (slots, completed) = (f.slots.clone(), f.completed.clone());
+        let (offline, pages) = (f.offline.clone(), f.pages.clone());
+        let run = Run::start(f).await;
+        offline.store(true, Ordering::SeqCst);
+        run.create("C1", "x");
+        let end = run.ended("C1", 0).await;
+        assert_eq!(end.phase, SnippetPhase::Unknown);
+        assert_eq!(completed.lock().unwrap().len(), 1, "never by itself");
+        offline.store(false, Ordering::SeqCst);
+        too_far(&pages);
+        run.create("C1", text);
+        let end = run.ended("C1", end.seq).await;
+        assert_eq!(end.phase, SnippetPhase::Sent, "{text}");
+        assert_eq!(completed.lock().unwrap().len(), 2, "{text}");
+        assert_eq!(slots.lock().unwrap().len(), files, "{text}");
+    }
+}
+
+/// Slack cannot be asked: another snippet is not the lost one, so it goes out.
+#[tokio::test(start_paused = true)]
+async fn another_snippet_does_not_wait_for_a_lost_one() {
+    let f = answers(&[Answer::Lost, Answer::Posted]);
+    let (completed, offline) = (f.completed.clone(), f.offline.clone());
+    let run = Run::start(f).await;
+    offline.store(true, Ordering::SeqCst);
+    run.create("C1", "x");
+    let end = run.ended("C1", 0).await;
+    run.create("C1", "y");
+    assert_eq!(run.ended("C1", end.seq).await.phase, SnippetPhase::Sent);
+    assert_eq!(completed.lock().unwrap().len(), 2);
+}
+
+/// Slack refuses the file a second time and the look does not reach: the next one uploads
+/// again instead of asking for ever.
+#[tokio::test(start_paused = true)]
+async fn a_refused_file_starts_over_when_no_look_reaches() {
+    let refused = Answer::Refused("file_not_found");
+    let f = answers(&[Answer::Lost, refused, Answer::Posted]);
+    let (slots, offline, pages) = (f.slots.clone(), f.offline.clone(), f.pages.clone());
+    let run = Run::start(f).await;
+    offline.store(true, Ordering::SeqCst);
+    run.create("C1", "x");
+    let end = run.ended("C1", 0).await;
+    offline.store(false, Ordering::SeqCst);
+    too_far(&pages);
+    run.create("C1", "x");
+    let end = run.ended("C1", end.seq).await;
+    assert_eq!(end.phase, SnippetPhase::Unknown, "it may be posted");
+    too_far(&pages);
+    run.create("C1", "x");
+    assert_eq!(run.ended("C1", end.seq).await.phase, SnippetPhase::Sent);
+    assert_eq!(slots.lock().unwrap().len(), 2);
+}
+
+/// A look that surely found nothing settles the lost send: later ones do not look for it.
+#[tokio::test(start_paused = true)]
+async fn a_look_that_finds_nothing_settles_the_lost_send() {
+    let f = answers(&[Answer::Lost, Answer::Unreached, Answer::Posted]);
+    let (befores, offline) = (f.befores.clone(), f.offline.clone());
+    let run = Run::start(f).await;
+    offline.store(true, Ordering::SeqCst);
+    run.create("C1", "x");
+    let end = run.ended("C1", 0).await;
+    offline.store(false, Ordering::SeqCst);
+    run.create("C1", "x");
+    let end = run.ended("C1", end.seq).await;
+    assert!(matches!(end.phase, SnippetPhase::Failed(_)));
+    befores.lock().unwrap().clear();
+    run.create("C1", "x");
+    assert_eq!(run.ended("C1", end.seq).await.phase, SnippetPhase::Sent);
+    assert!(befores.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 //! opens to the side on hover or Right. A menu appears at once and fades out over `Motion::SHORT`.
 //!
 //! Keys: Up and Down move over the enabled items (wrapping), Enter runs the item, Right opens a
-//! submenu, Left closes it, Esc closes the menu. A pointer hover moves the key highlight: one highlight.
+//! submenu, Left closes it, Esc closes the menu, a letter moves in a list of choices. A pointer hover moves the key highlight: one highlight.
 
 use super::{
     Pane, State,
@@ -171,6 +171,8 @@ pub(super) struct Menu {
     width: Option<f32>,
     /// The items scroll inside this height.
     max_h: Option<f32>,
+    /// A letter moves to the next item that starts with it.
+    letters: bool,
 }
 
 impl Menu {
@@ -196,6 +198,7 @@ impl Menu {
             target: None,
             width: None,
             max_h: None,
+            letters: false,
         }
     }
 
@@ -212,6 +215,16 @@ impl Menu {
     /// Opened by a key: the first enabled item starts highlighted, so Enter runs it.
     pub(super) fn keyed(mut self) -> Menu {
         self.step(true);
+        self
+    }
+
+    /// Opened by a key on a list of choices: starts at the ticked one, and takes letters.
+    pub(super) fn choice(mut self) -> Menu {
+        self.letters = true;
+        self.hot = (self.items.iter()).position(|i| i.checked == Some(true) && i.enabled());
+        if self.hot.is_none() {
+            self.step(true);
+        }
         self
     }
 
@@ -292,6 +305,20 @@ impl Menu {
                 return;
             }
         }
+    }
+
+    /// Moves to the next enabled item that starts with `typed`, wrapping; false without one.
+    fn step_to(&mut self, typed: &str) -> bool {
+        let typed = typed.to_lowercase();
+        let list = self.list();
+        let from = self.cur().map_or(0, |i| i + 1);
+        let next = (from..list.len())
+            .chain(0..from)
+            .find(|&i| list[i].enabled() && list[i].label.to_lowercase().starts_with(&typed));
+        if next.is_some() {
+            self.set_cur(next);
+        }
+        next.is_some()
     }
 
     /// Opens the submenu of `top`, with its first enabled item highlighted when keys asked.
@@ -386,15 +413,19 @@ impl State {
         if ev.mods != Mods::NONE {
             return false;
         }
-        match ev.key {
+        // The highlighted row stays in view in a menu that scrolls.
+        let reveal = |m: &Menu, tx: &mut Tx| {
+            if let Some(i) = m.cur() {
+                tx.scroll_into_view(m.list()[i].key.clone());
+            }
+        };
+        match &ev.key {
             Key::Escape => self.menu = None,
             Key::Down | Key::Up => {
                 m.step(ev.key == Key::Down);
-                // The highlighted row stays in view in a menu that scrolls.
-                if let Some(i) = m.cur() {
-                    tx.scroll_into_view(m.list()[i].key.clone());
-                }
+                reveal(m, tx);
             }
+            Key::Text(typed) if m.letters && m.step_to(typed) => reveal(m, tx),
             Key::Right => {
                 if let Some(h) = m.hot.filter(|&h| !m.sub_open && !m.items[h].sub.is_empty()) {
                     m.open_sub(h, true);

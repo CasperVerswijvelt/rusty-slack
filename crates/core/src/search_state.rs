@@ -612,18 +612,17 @@ impl SearchState {
         self.files.data.iter().find(|e| e.file.id == id)
     }
 
-    /// File `id` was deleted: whether it was among the results. The page to ask next stays: a
+    /// File `id` was deleted: it leaves the results. The page to ask next stays: a
     /// search is a list of its moment.
-    pub fn file_gone(&mut self, id: &str) -> bool {
+    pub fn file_gone(&mut self, id: &str) {
         let t = &mut self.files;
         let before = t.data.len();
         t.data.retain(|e| e.file.id != id);
         if t.data.len() == before {
-            return false;
+            return;
         }
         t.rows = None;
         t.state.total = t.state.total.map(|n| n.saturating_sub(1));
-        true
     }
 
     fn slot(&mut self, tab: SearchTab) -> (&mut u64, &mut TabState) {

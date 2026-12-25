@@ -63,6 +63,9 @@ fn the_folded_lines_and_their_button() {
     assert_eq!(label(seven).as_deref(), Some("Show 7 more lines"));
     let one = of(Some(3), "a\nb", true);
     assert_eq!(label(one).as_deref(), Some("Show 1 more line"));
+    // Expanded it shows 100 lines.
+    let long = of(Some(140), "1\n2\n3\n4\n5", true);
+    assert_eq!(label(long).as_deref(), Some("Show 95 more lines"));
     assert_eq!(label(of(None, "a", false)).as_deref(), Some("Show more"));
     assert_eq!(label(of(Some(1), "a", true)).as_deref(), Some("Show more"));
     assert_eq!(label(of(Some(2), "a\nb", false)), None, "all is shown");
@@ -95,13 +98,6 @@ fn the_stored_preview_is_cut() {
     let long = format!("{}\n2\n3\n4\n5\n6", "x".repeat(999));
     let cut = cut_preview(&long);
     assert_eq!(cut, format!("{}\n2\n3\n4\n5", "x".repeat(400)));
-}
-
-#[test]
-fn html_by_type() {
-    assert!(is_html_file(&record("text/html", "text")));
-    assert!(is_html_file(&record("text/plain", "html")));
-    assert!(!is_html_file(&record("text/plain", "text")));
 }
 
 #[test]

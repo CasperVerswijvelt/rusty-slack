@@ -12,12 +12,15 @@
 //! focus returns to the image it was opened from.
 
 use super::{
-    Pane, State, clip_large, clips, files::overlay_dark, motion::Motion, switcher::viewer_layer,
+    Pane, State, clip_large, clips,
+    files::{card_button, overlay_dark, viewer_download},
+    motion::Motion,
+    switcher::viewer_layer,
     theme::*,
 };
 use rune::{
     Color, Drag, El, Image, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent,
-    el, text,
+    el, row, text,
 };
 use slack_core::{ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
 use std::time::Duration;
@@ -72,11 +75,10 @@ impl State {
         self.viewer_pane = pane;
         self.viewer_return = None;
         match self.viewer.clone() {
-            Some(v) if v.kind == ViewerKind::Text => {
+            Some(v) if matches!(v.kind, ViewerKind::Text | ViewerKind::Pdf) => {
                 self.list_opened = tx.clock();
-                self.load_text(&v);
+                self.load_document(&v);
             }
-            Some(v) if v.kind == ViewerKind::Pdf => self.load_pdf(&v),
             _ => {}
         }
         // The ring shows only when the keyboard opened it.
@@ -112,19 +114,34 @@ impl State {
         }
     }
 
-    /// The file of the open text or PDF was deleted: nothing more can be asked of it.
+    /// The open file was deleted: nothing more can be asked of it.
     fn viewer_deleted(&self, v: &ImageViewer) -> bool {
-        let view = self.view_state();
-        let text = view.text_view.as_ref();
-        let pdf = view.pdf_view.as_ref();
-        text.is_some_and(|t| t.deleted && t.file_id == v.file_id)
-            || pdf.is_some_and(|p| p.deleted && p.file_id == v.file_id)
+        self.view_state().deleted_files.contains(&v.file_id)
     }
 
     /// Download still does something: the file is there, or was saved before it went.
-    fn can_still_download(&self, v: &ImageViewer) -> bool {
+    pub(super) fn can_still_download(&self, v: &ImageViewer) -> bool {
         let saved = self.view_state().downloads.get(&v.file_id);
         !self.viewer_deleted(v) || matches!(saved, Some(slack_core::DownloadState::Done))
+    }
+
+    /// Asks core for the text or the PDF of the large view (also to retry).
+    fn load_document(&mut self, v: &ImageViewer) {
+        match v.kind {
+            ViewerKind::Text => self.load_text(v),
+            ViewerKind::Pdf => self.load_pdf(v),
+            _ => {}
+        }
+    }
+
+    /// What the large view of a text or a PDF shows, as the id its content fades through by.
+    pub(super) fn document_stage(&self) -> Option<&'static str> {
+        let v = self.viewer.as_ref()?;
+        match v.kind {
+            ViewerKind::Text => Some(text_view::stage(self, v)),
+            ViewerKind::Pdf => Some(pdf_view::stage(self)),
+            _ => None,
+        }
     }
 
     /// Changes the viewer. A button or a click eases the size; a scroll, a pinch or a drag
@@ -191,6 +208,17 @@ impl State {
             .as_ref()
             .map(|v| (v.zoom.radians() / std::f32::consts::FRAC_PI_2).round() as i32)
     }
+}
+
+/// Under why a text or a PDF does not show: Retry, unless it would fail the same, and Download.
+fn failure_buttons(s: &State, v: &ImageViewer, retry: bool, prefix: &str, t: &Theme) -> El {
+    let retry = retry.then(|| {
+        let again = v.clone();
+        let load = (!s.viewer_deleted(v)).then_some(move |s: &mut State| s.load_document(&again));
+        card_button(format!("{prefix}-retry"), "Retry", t, load)
+    });
+    let download = viewer_download(s, format!("{prefix}-download"), v, t);
+    row().gap(z(8.0)).children(retry).child(download)
 }
 
 /// The viewer over a window of `size`, while one is open.
@@ -286,9 +314,11 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 true
             });
     }
-    let stage = stage
-        .child(image)
-        .children(pdf.then(|| pdf_view::note(s, v, t)).flatten());
+    let stage = stage.child(if pdf {
+        pdf_view::layer(s, v, image, t)
+    } else {
+        image
+    });
     // The chrome rests invisible and shows while the pointer (or the keyboard) is in the viewer.
     let kept = s.menu_is_keyed(MENU_KEY);
     let chrome = move |e: El| {

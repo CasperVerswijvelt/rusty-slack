@@ -401,13 +401,17 @@ impl State {
     /// The wake-up that brings `view`: tests use it for one `Core` shows only in passing.
     #[cfg(feature = "test-support")]
     pub fn wake_with(&mut self, view: ViewState, tx: &mut Tx) {
-        self.wake_taking(tx, false, |s| s.take_view(Arc::new(view)));
+        self.wake_taking(tx, false, |s| {
+            s.take_view(Arc::new(view));
+            s.sync_pdf();
+        });
     }
 
     fn wake_taking(&mut self, tx: &mut Tx, always_swap: bool, take: impl FnOnce(&mut State)) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
+        let document = self.document_stage();
         let gifs_id = self.gif_list_id();
         let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
@@ -428,11 +432,13 @@ impl State {
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         let join_swapped = self.join_bar_changed(&before_view, tx);
-        // The channel browser and the pinned list fade from loading to content, unless that
-        // lands while the surface is still appearing. A surface opening or closing is no swap:
+        // The channel browser, the pinned list and the large view of a text or a PDF fade from
+        // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
         let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
-        let list_swapped = (list_swap(lists.0, browser) || list_swap(lists.1, pins))
+        let list_swapped = (list_swap(lists.0, browser)
+            || list_swap(lists.1, pins)
+            || list_swap(document, self.document_stage()))
             && tx.clock() - self.list_opened >= Motion::MEDIUM.as_secs_f64();
         // So do the body of the group and profile dialogs and of an app control's menu.
         let dialog_swapped = (list_swap(bodies.0, self.group_list_id())
@@ -492,7 +498,6 @@ impl State {
             || dialog_moved
             || section_moved
             || gifs_swapped
-            || self.text_landed(&before_view, tx)
             || saved.is_some()
             || self.snippet_moved(&before_view)
             || texts_moved

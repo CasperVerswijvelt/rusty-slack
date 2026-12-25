@@ -206,7 +206,6 @@ impl DemoSource {
                     mode: typed.as_ref().map(|_| "snippet".into()),
                     preview: typed.as_deref().map(crate::text_files::cut_preview),
                     lines: typed.as_deref().map(|t| t.lines().count() as u32),
-                    lines_more: None,
                     preview_is_truncated: false,
                     is_external: false,
                     id: id.clone(),

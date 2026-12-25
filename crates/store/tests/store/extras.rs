@@ -44,7 +44,6 @@ fn files_survive_store_roundtrip() {
             mode: Some("snippet".into()),
             preview: Some("a\nb".into()),
             lines: Some(9),
-            lines_more: Some(7),
             preview_is_truncated: true,
             is_external: true,
         },

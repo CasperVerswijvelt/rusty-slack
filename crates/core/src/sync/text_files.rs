@@ -56,7 +56,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: TextFiles
 }
 
 /// Builds the rows that show file `id` again.
-fn redraw(m: &mut Model, id: &str) {
+pub(super) fn redraw(m: &mut Model, id: &str) {
     let thread = m.thread.as_mut().map(|t| &mut t.messages);
     for msgs in std::iter::once(&mut m.messages).chain(thread) {
         let shows: Vec<String> = msgs

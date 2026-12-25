@@ -158,6 +158,19 @@ fn a_box_changed_meanwhile_keeps_its_text() {
 }
 
 #[test]
+fn a_box_whose_text_was_rewritten_here_keeps_it() {
+    let mut rt = general();
+    type_text(&mut rt, "one");
+    shortcut(&mut rt);
+    press(&mut rt, Key::Command('a'), primary());
+    type_text(&mut rt, "other");
+    assert_eq!(content(&rt), "other");
+    publish(&mut rt, 1, SnippetPhase::Sent);
+    assert!(!has_key(&rt, DIALOG));
+    assert_eq!(rt.state.composer_text(), "one", "it was posted nowhere");
+}
+
+#[test]
 fn closing_keeps_what_was_written() {
     let mut rt = general();
     shortcut(&mut rt);
@@ -297,6 +310,39 @@ fn the_type_is_picked_with_the_keyboard() {
     assert_ne!(rt.state.snippet_fields().unwrap().1, "text");
     assert!(!has_text(&rt, "Untitled.txt"));
     assert_eq!(focused_key(&rt).as_deref(), Some("snippet-type"));
+}
+
+/// The type menu opens at the choice, in sight, and a letter goes to the next type with it.
+#[test]
+fn the_type_menu_starts_at_the_choice_and_takes_letters() {
+    let mut rt = general();
+    shortcut(&mut rt);
+    press(&mut rt, Key::Tab, with_shift(Mods::NONE));
+    let kind = |rt: &Runtime<State>| rt.state.snippet_fields().unwrap().1.to_string();
+    let mut pick = |letters: &str| {
+        press(&mut rt, Key::Enter, Mods::NONE);
+        settle(&mut rt);
+        for l in letters.chars() {
+            type_text(&mut rt, &l.to_string());
+        }
+        press(&mut rt, Key::Enter, Mods::NONE);
+        settle(&mut rt);
+        kind(&rt)
+    };
+    assert_eq!(pick(""), "text", "the choice");
+    assert_eq!(pick("y"), "yaml");
+    assert_eq!(pick(""), "yaml");
+    assert_eq!(pick("cc"), "csharp");
+    assert_eq!(pick("s"), "sass");
+    assert_eq!(pick("y"), "yaml");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    let list = info(&rt, "snippet-type-menu").unwrap().rect;
+    let row = info(&rt, "snippet-type-yaml").unwrap().rect;
+    assert!(
+        row[1] >= list[1] && row[1] + row[3] <= list[1] + list[3],
+        "in sight: {row:?} in {list:?}"
+    );
 }
 
 #[test]

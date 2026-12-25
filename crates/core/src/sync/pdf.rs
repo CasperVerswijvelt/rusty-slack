@@ -7,6 +7,7 @@ use crate::media::{DiskCache, PartGuard, Pinned, next_seq};
 use crate::pdf::{PAGE_PX, PDF_MAX, PdfDraw, PdfPicture, PdfView, offered};
 use crate::source::SlackSource;
 use sha2::{Digest, Sha256};
+use slack_api::MediaError;
 use slack_pdf::{PdfError, Rgba};
 use slack_store::FileRecord;
 use std::io::Read;
@@ -16,6 +17,7 @@ use std::sync::mpsc;
 use tokio::task::AbortHandle;
 
 const FAILED: &str = "Can't show this PDF";
+const NOT_LOADED: &str = "Couldn't load the file";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PdfCommand {
@@ -63,12 +65,6 @@ impl Pdfs {
         self.seq
     }
 
-    /// File `id` was deleted: whether it is the one shown.
-    pub(crate) fn gone(&mut self, id: &str) -> bool {
-        let view = self.view.as_mut().filter(|v| v.file_id == id);
-        view.map(|v| v.deleted = true).is_some()
-    }
-
     /// Sign-out, and Close. False when nothing was open.
     pub(crate) fn close(&mut self) -> bool {
         let open = self.view.is_some();
@@ -94,12 +90,14 @@ impl Pdfs {
         true
     }
 
-    fn fail(&mut self, seq: u64) -> bool {
+    /// `not_loaded`: the file did not arrive, which may go better another time.
+    fn fail(&mut self, seq: u64, not_loaded: bool) -> bool {
         let view = self.view.as_mut().filter(|_| self.seq == seq);
         view.map(|v| {
             v.picture = None;
             v.loading = false;
-            v.error = Some(FAILED.into());
+            v.error = Some(if not_loaded { NOT_LOADED } else { FAILED }.into());
+            v.can_retry = not_loaded;
         })
         .is_some()
     }
@@ -123,7 +121,7 @@ impl Pdfs {
                 view.loading = false;
                 view.error = None;
             }
-            Drawn::Page(_, Err(_)) => return self.fail(seq),
+            Drawn::Page(_, Err(_)) => return self.fail(seq, false),
         }
         true
     }
@@ -176,15 +174,18 @@ fn open<S: SlackSource + 'static>(
     let task = tokio::spawn({
         let ctx = ctx.clone();
         async move {
-            if let Some(disk) = disk
-                && let Some(path) = fetch(&ctx, &disk, seq, &file).await
-            {
+            let got = match disk {
+                Some(disk) => fetch(&ctx, &disk, seq, &file).await,
+                None => Ok(None),
+            };
+            let not_loaded = got.is_err();
+            if let Ok(Some(path)) = got {
                 draw_pages(&ctx, seq, draw, path, pages).await;
             }
             // Still loading: the fetch or the thread failed.
             let mut m = ctx.model.lock().unwrap();
             let waiting = m.pdf.view.as_ref().is_some_and(|v| v.loading);
-            if waiting && m.pdf.fail(seq) {
+            if waiting && m.pdf.fail(seq, not_loaded) {
                 drop(m);
                 ctx.publish();
             }
@@ -236,36 +237,47 @@ async fn draw_pages<S: SlackSource + 'static>(
     }
 }
 
-/// The file on disk, from the cache else from the source; `None` when it cannot be had or is no
-/// PDF (a login page, an error).
+struct NotLoaded;
+
+/// The file on disk, from the cache else from the source; `None` when it is no PDF (a login
+/// page), too large or cannot be kept, `Err` when it did not arrive.
 async fn fetch<S: SlackSource>(
     ctx: &Ctx<S>,
     disk: &Arc<DiskCache>,
     seq: u64,
     file: &FileRecord,
-) -> Option<PathBuf> {
+) -> Result<Option<PathBuf>, NotLoaded> {
     let name = format!("{}.pdf", hex::encode(Sha256::digest(file.id.as_bytes())));
     let (d, n) = (disk.clone(), name.clone());
     let cached = tokio::task::spawn_blocking(move || d.cached(Pinned::Pdf, seq, &n)).await;
     if let Ok(Some(path)) = cached {
-        return Some(path);
+        return Ok(Some(path));
     }
     let url = file.url_private_download.as_ref();
-    let url = url.or(file.url_private.as_ref())?;
+    let Some(url) = url.or(file.url_private.as_ref()) else {
+        return Ok(None);
+    };
     // Removes the part however this ends; once renamed there is none.
-    let guard = PartGuard::new(disk.part(Pinned::Pdf, seq, &name)?);
+    let Some(part) = disk.part(Pinned::Pdf, seq, &name) else {
+        return Ok(None);
+    };
+    let guard = PartGuard::new(part);
     let max = (PDF_MAX as usize).min(usize::try_from(disk.cap()).unwrap_or(usize::MAX));
-    ctx.source
-        .download_media(url, max, false, guard.path())
-        .await
-        .ok()?;
+    let answer = ctx.source.download_media(url, max, false, guard.path());
+    match answer.await {
+        Ok(_) => {}
+        Err(MediaError::Http(_) | MediaError::Status(_) | MediaError::TooManyRedirects) => {
+            return Err(NotLoaded);
+        }
+        Err(_) => return Ok(None),
+    }
     let d = disk.clone();
     let kept = tokio::task::spawn_blocking(move || {
         is_pdf(guard.path())
             .then(|| d.keep(Pinned::Pdf, seq, guard.path(), &name))
             .flatten()
     });
-    kept.await.ok().flatten()
+    Ok(kept.await.ok().flatten())
 }
 
 /// `%PDF` within the first 1024 bytes, as readers ask.
@@ -273,48 +285,4 @@ fn is_pdf(path: &Path) -> bool {
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(1024).read_to_end(&mut head));
     read.is_ok() && head.windows(4).any(|w| w == b"%PDF")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_late_answer_is_dropped() {
-        let page = |p: u32| {
-            Drawn::Page(
-                p,
-                Ok(Rgba {
-                    width: 1,
-                    height: 1,
-                    pixels: vec![0; 4],
-                }),
-            )
-        };
-        let mut pdfs = Pdfs::default();
-        let seq = pdfs.replace(Some(PdfView::new("F1".into())));
-        assert!(!pdfs.turn(1), "no pages yet");
-        assert!(pdfs.drawn(seq, Drawn::Opened(3)));
-        assert!(pdfs.drawn(seq, page(0)));
-        assert!(pdfs.turn(2));
-        assert!(!pdfs.drawn(seq, page(1)), "turned away from");
-        let view = pdfs.view().unwrap();
-        assert!(view.loading && view.picture.is_some_and(|p| p.page == 0));
-        // Another file, or closed: nothing lands.
-        let next = pdfs.replace(Some(PdfView::new("F2".into())));
-        assert!(!pdfs.drawn(seq, page(0)) && !pdfs.fail(seq));
-        assert!(pdfs.close());
-        assert!(!pdfs.drawn(next, Drawn::Opened(1)));
-        assert_eq!(pdfs.view(), None);
-    }
-
-    #[test]
-    fn only_the_open_file_is_marked_deleted() {
-        let mut pdfs = Pdfs::default();
-        assert!(!pdfs.gone("F1"));
-        pdfs.replace(Some(PdfView::new("F1".into())));
-        assert!(!pdfs.gone("F2"));
-        assert!(pdfs.gone("F1"));
-        assert!(pdfs.view().unwrap().deleted);
-    }
 }

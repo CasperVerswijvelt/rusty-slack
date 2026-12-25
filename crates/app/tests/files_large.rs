@@ -5,6 +5,7 @@
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{ChannelTab, Command, PdfCommand, TextFilesCommand, TextLoad, ViewStatus};
+use std::sync::Arc;
 
 mod support;
 use support::{click, demo_runtime_keys, focused_key, has_key, hover, info, press, settle, wait};
@@ -107,7 +108,7 @@ fn a_file_deleted_while_open_leaves_no_control_that_does_nothing() {
     settle(&mut rt);
     assert!(!disabled(&rt, "viewer-download"));
     rt.state
-        .edit_view(|v| v.text_view.as_mut().unwrap().deleted = true);
+        .edit_view(|v| v.deleted_files = Arc::new([SNIPPET.to_string()].into()));
     rt.invalidate();
     settle(&mut rt);
     assert!(has_key(&rt, "text-row-0"), "the text stays");

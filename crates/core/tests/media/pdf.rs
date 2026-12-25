@@ -257,8 +257,24 @@ async fn what_is_no_pdf_never_reaches_the_drawer() {
         let view = run.failed().await;
         assert_eq!(view.error.as_deref(), Some("Can't show this PDF"), "{name}");
         assert!(!view.loading && view.picture.is_none(), "{name}");
+        assert!(!view.can_retry, "{name}");
         assert_eq!(seen.opened.load(Ordering::SeqCst), 0, "{name}");
     }
+}
+
+#[tokio::test]
+async fn a_file_that_did_not_arrive_can_be_asked_for_again() {
+    let seen = Arc::new(Seen::default());
+    let f = pdf();
+    f.fail_once.lock().unwrap().push(URL.into());
+    let run = start(f, "pdf-again", drawer(&seen, 2)).await;
+    run.open_pdf();
+    let view = run.failed().await;
+    assert_eq!(view.error.as_deref(), Some("Couldn't load the file"));
+    assert!(view.can_retry);
+    run.open_pdf();
+    let view = run.drawn(0).await;
+    assert!(view.error.is_none() && !view.can_retry);
 }
 
 #[tokio::test]
@@ -289,10 +305,9 @@ async fn a_protected_file_says_so() {
     let draw = PdfDraw::new(|_| Err(PdfError::Protected));
     let run = start(pdf(), "pdf-protected", draw).await;
     run.open_pdf();
-    assert_eq!(
-        run.failed().await.error.as_deref(),
-        Some("Can't show this PDF")
-    );
+    let view = run.failed().await;
+    assert_eq!(view.error.as_deref(), Some("Can't show this PDF"));
+    assert!(!view.can_retry);
 }
 
 #[tokio::test]

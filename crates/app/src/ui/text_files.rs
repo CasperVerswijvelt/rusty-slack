@@ -10,7 +10,7 @@ use super::{
     theme::*,
     thread,
 };
-use rune::{El, TextStyle, Tx, col, el, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use slack_core::{Command, FileRow, MessageRow, TextFilesCommand, TextPreview, ViewState};
 use std::sync::Arc;
 
@@ -35,6 +35,11 @@ pub(super) fn card(
     pane: Pane,
 ) -> El {
     let prefix = pane.prefix();
+    let viewer = text_viewer(s, m, f, pane);
+    let cursor = match viewer {
+        Some(_) => Cursor::Pointer,
+        None => Cursor::Text,
+    };
     let lines = p.lines.iter().enumerate().map(|(i, line)| {
         row().h(LINE_H).w_full().min_w(0.0).child(
             text(line.clone())
@@ -44,7 +49,8 @@ pub(super) fn card(
                 .nowrap()
                 .truncate()
                 .selectable(true)
-                .selection_color(t.text_selection),
+                .selection_color(t.text_selection)
+                .cursor(cursor),
         )
     });
     let body = col()
@@ -54,6 +60,17 @@ pub(super) fn card(
         .py(PAD_Y)
         .fill(t.code_block_fill)
         .children(lines);
+    // A click on the lines is one on the head; a drag over them selects.
+    let body = match viewer {
+        Some(v) => {
+            let back = format!("{prefix}file-open-{}", f.id);
+            let open = move |s: &mut State, tx: &mut Tx| {
+                s.open_listed_viewer(v.clone(), back.clone(), tx);
+            };
+            clickable(body, t.row_hover, Some(open)).focusable(false)
+        }
+        None => body,
+    };
     col()
         .key(format!("file-{}", f.id))
         .w_full()

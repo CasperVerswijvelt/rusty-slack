@@ -4,11 +4,13 @@
 
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, FilesCommand, PdfCommand, PdfView, ViewStatus};
+use slack_core::{Command, FilesCommand, PdfCommand, PdfPicture, PdfView, ViewStatus};
+use std::sync::Arc;
 
 mod support;
 use support::{
-    click, demo_runtime_keys, demo_state, focused_key, has_key, has_text, info, press, settle, wait,
+    click, demo_runtime_keys, demo_state, focused_key, has_key, has_text, info, press, settle,
+    step, wait,
 };
 
 /// The demo's 50 page handbook, in the DM with Grace.
@@ -55,7 +57,7 @@ fn show(rt: &mut Runtime<State>, page: u32, pages: u32, error: Option<&str>) {
         picture: None,
         loading: error.is_none(),
         error: error.map(Into::into),
-        deleted: false,
+        can_retry: false,
     };
     rt.state.edit_view(move |v| v.pdf_view = Some(view));
     rt.invalidate();
@@ -156,12 +158,81 @@ fn a_file_that_cannot_show_offers_the_download() {
     assert!(has_text(&rt, "Can't show this PDF"));
     assert!(has_key(&rt, "viewer-pdf-download"));
     assert!(!has_key(&rt, "viewer-pager") && !has_key(&rt, "viewer-zoom-in"));
+    assert!(!has_key(&rt, "viewer-pdf-retry"), "it fails the same again");
     click(&mut rt, "viewer-pdf-download");
     assert!(rt.state.sent_commands().iter().any(|c| matches!(
         c,
         Command::Files(FilesCommand::Download { file_id, .. }) if file_id == PDF
     )));
     assert_eq!(rt.state.viewer_file(), Some(PDF), "still open");
+}
+
+#[test]
+fn a_file_that_did_not_arrive_offers_retry() {
+    let mut rt = dm(true);
+    click(&mut rt, &format!("file-open-{PDF}"));
+    settle(&mut rt);
+    show(&mut rt, 0, 0, Some("Couldn't load the file"));
+    rt.state
+        .edit_view(|v| v.pdf_view.as_mut().unwrap().can_retry = true);
+    rt.invalidate();
+    settle(&mut rt);
+    click(&mut rt, "viewer-pdf-retry");
+    let opens = pdf_commands(&rt);
+    assert_eq!(opens.len(), 2);
+    assert_eq!(opens[0], opens[1]);
+    // A deleted file cannot come any more.
+    rt.state
+        .edit_view(|v| v.deleted_files = Arc::new([PDF.to_string()].into()));
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(disabled(&rt, "viewer-pdf-retry"));
+}
+
+/// Brings `change` to core's view of the PDF in a wake-up; whether element `key` then fades out.
+fn fades_out(rt: &mut Runtime<State>, key: &str, change: impl FnOnce(&mut PdfView)) -> bool {
+    let mut v = rt.state.view_state().clone();
+    change(v.pdf_view.as_mut().unwrap());
+    rt.update(|s, tx| s.wake_with(v, tx));
+    step(rt, 0.02);
+    let fading = |e: &rune::ElementInfo| e.key.as_deref() == Some(key) && e.exiting;
+    let fades = rt.elements().iter().any(fading);
+    settle(rt);
+    fades
+}
+
+#[test]
+fn the_first_page_and_an_error_fade_in_and_a_page_turned_does_not() {
+    let mut rt = dm(true);
+    click(&mut rt, &format!("file-open-{PDF}"));
+    settle(&mut rt);
+    show(&mut rt, 0, 3, None);
+    rt.core_mut().enable_motion_needs_cause();
+    let page = |page: u32| {
+        move |p: &mut PdfView| {
+            let (width, height) = (300, 400);
+            let pixels = vec![255; 300 * 400 * 4].into();
+            p.page = page;
+            p.picture = Some(PdfPicture {
+                page,
+                width,
+                height,
+                pixels,
+            });
+            (p.loading, p.error) = (false, None);
+        }
+    };
+    let fail = |p: &mut PdfView| {
+        (p.picture, p.error) = (None, Some("Can't show this PDF".into()));
+    };
+    let again = |p: &mut PdfView| (p.loading, p.error) = (true, None);
+    let (loading, shown, failed) = ("viewer-pdf-loading", "viewer-pdf-page", "viewer-pdf-failed");
+    assert!(fades_out(&mut rt, loading, page(0)));
+    assert!(has_key(&rt, "viewer-image") && has_key(&rt, "viewer-zoom-in"));
+    assert!(!fades_out(&mut rt, shown, page(1)));
+    assert!(fades_out(&mut rt, shown, fail));
+    assert!(fades_out(&mut rt, failed, again));
+    assert!(fades_out(&mut rt, loading, fail));
 }
 
 #[test]

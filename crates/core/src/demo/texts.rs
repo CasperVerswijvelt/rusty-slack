@@ -73,7 +73,6 @@ pub(super) fn extend(data: &mut Data) {
         mode: Some("snippet".into()),
         preview: Some(crate::text_files::cut_preview(&snippet())),
         lines: Some(SNIPPET_LINES),
-        lines_more: Some(SNIPPET_LINES - 5),
         preview_is_truncated: true,
         ..file("FDEMOTEXT1", "rollout.py", "python")
     };

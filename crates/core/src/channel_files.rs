@@ -455,21 +455,21 @@ impl Model {
         self.channel_files.tab = ChannelTab::Messages;
     }
 
-    /// Drops file `id`, deleted, from the lists that show it: whether one did.
-    pub(crate) fn file_gone(&mut self, id: &str) -> bool {
-        let mut gone = self.views.files.gone(id);
-        if gone {
+    /// Drops file `id`, deleted, from the lists that show it, and notes it for the large view.
+    pub(crate) fn file_gone(&mut self, id: &str) {
+        Arc::make_mut(&mut self.deleted_files).insert(id.into());
+        if self.views.files.gone(id) {
             self.views.touch();
         }
-        let open = self.texts.gone(id) | self.pdf.gone(id);
-        for s in [&mut self.search, &mut self.search_closed] {
-            gone |= s.as_mut().is_some_and(|s| s.file_gone(id));
+        for s in [&mut self.search, &mut self.search_closed]
+            .into_iter()
+            .flatten()
+        {
+            s.file_gone(id);
         }
         if self.channel_files.files.gone(id) {
             self.channel_files.touch();
-            gone = true;
         }
-        gone | open
     }
 
     /// The tab's list while it shows, built again only when something in it changed.

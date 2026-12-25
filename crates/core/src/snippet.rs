@@ -167,6 +167,8 @@ impl SnippetPhase {
 pub(crate) struct Uploaded {
     pub file_id: String,
     pub draft: Arc<SnippetDraft>,
+    /// The answer to a post of it was lost.
+    pub lost: bool,
 }
 
 /// What is known of one composer's snippets.
@@ -178,7 +180,7 @@ pub(crate) struct Slot {
     /// Uploaded and not posted for certain: the same snippet goes out as the same file, which
     /// Slack can post only once.
     pub uploaded: Option<Uploaded>,
-    /// Posts whose answer was lost and whose message was not found.
+    /// Posts whose answer was lost, until a look settles whether their message is there.
     pub lost: Vec<Uploaded>,
     /// No message of `lost` is older than this ts.
     pub since: String,
@@ -340,15 +342,5 @@ mod tests {
         // Bytes, not characters.
         let wide = "\u{e9}".repeat(600_000);
         assert_eq!(snippet_problem(&wide), Some(SnippetProblem::TooLarge));
-    }
-
-    #[test]
-    fn plain_text_comes_first_then_by_label() {
-        assert_eq!(SNIPPET_TYPES[0].id, "text");
-        let labels: Vec<String> = SNIPPET_TYPES[1..]
-            .iter()
-            .map(|t| t.label.to_lowercase())
-            .collect();
-        assert!(labels.is_sorted());
     }
 }

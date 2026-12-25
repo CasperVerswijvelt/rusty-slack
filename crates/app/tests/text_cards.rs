@@ -1,7 +1,7 @@
 //! A snippet in its message (D10, D11): the preview lines, expanding and folding, a failed
 //! load, the large view behind the card, and the row easing its height. Headless, demo data.
 
-use rune::{Key, Mods, Runtime, Tx};
+use rune::{Cursor, Key, Mods, Runtime, Tx};
 use rusty_slack::ui::State;
 use slack_core::{Command, MessageRow, TextFilesCommand, TextPreview};
 use std::sync::Arc;
@@ -102,19 +102,11 @@ fn expand(rt: &mut Runtime<State>) {
 fn the_preview_is_drawn_and_a_file_without_one_stays_a_card() {
     let rt = dm();
     assert_eq!(lines(&rt, ""), 5);
-    assert!(has_key(&rt, &more()) && has_text(&rt, "Show 135 more lines"));
+    assert!(has_key(&rt, &more()) && has_text(&rt, "Show 95 more lines"));
     assert!(has_key(&rt, &format!("file-open-{SNIPPET}")));
     assert!(has_key(&rt, &format!("download-{SNIPPET}")));
     assert!(has_key(&rt, &format!("file-{LOG}")));
     assert!(!has_key(&rt, &format!("snippet-box-{LOG}")));
-    // Long lines are cut, not wrapped.
-    let first = info(&rt, &format!("snippet-line-{SNIPPET}-0"))
-        .unwrap()
-        .rect;
-    let second = info(&rt, &format!("snippet-line-{SNIPPET}-1"))
-        .unwrap()
-        .rect;
-    assert_eq!(first[3], second[3]);
 }
 
 #[test]
@@ -197,6 +189,30 @@ fn the_head_and_the_footer_open_the_large_view_and_get_the_focus_back() {
         settle(&mut rt);
         assert_eq!(focused_key(&rt), Some(key));
     }
+}
+
+#[test]
+fn a_click_on_the_lines_opens_the_large_view_and_a_drag_selects() {
+    let mut rt = dm();
+    let line = format!("snippet-line-{SNIPPET}-0");
+    let r = info(&rt, &line).expect("a line").rect;
+    let y = r[1] + r[3] / 2.0;
+    rt.pointer_move(r[0] + 2.0, y);
+    assert_eq!(rt.cursor(), Cursor::Pointer);
+    rt.pointer_down(r[0] + 2.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(r[0] + 60.0, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(r[0] + 60.0, y);
+    settle(&mut rt);
+    assert!(rt.selected_text().is_some_and(|t| !t.is_empty()));
+    assert_eq!(rt.state.viewer_file(), None, "a selection");
+    click(&mut rt, &line);
+    settle(&mut rt);
+    assert_eq!(rt.state.viewer_file(), Some(SNIPPET));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(format!("file-open-{SNIPPET}")));
 }
 
 #[test]

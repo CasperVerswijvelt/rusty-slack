@@ -8,7 +8,7 @@ use std::time::Instant;
 
 mod support;
 use support::{
-    click, demo_runtime_keys, focused_key, has_key, has_text, info, press, settle, wait,
+    click, demo_runtime_keys, focused_key, has_key, has_text, info, press, settle, step, wait,
 };
 
 /// The demo's 10,000 line log and its 140 line snippet, both in the DM with Grace.
@@ -223,7 +223,6 @@ fn a_failed_load_offers_retry_and_download() {
             file_id: SNIPPET.into(),
             name: "rollout.py".into(),
             load: TextLoad::Failed("Couldn't load the file".into()),
-            deleted: false,
         });
     });
     rt.invalidate();
@@ -239,37 +238,30 @@ fn a_failed_load_offers_retry_and_download() {
     assert!(has_key(&rt, "text-row-0"));
 }
 
-/// `cargo test --test viewer_text memory -- --ignored --nocapture`: the resident size around
-/// opening the 10,000 line file.
+/// Loading, the text and a failure fade into each other, also from a failure back to loading.
 #[test]
-#[ignore = "prints numbers; Unix only"]
-fn memory_of_the_open_log() {
-    let resident = || {
-        let out = std::process::Command::new("ps")
-            .args(["-o", "rss=", "-p", &std::process::id().to_string()])
-            .output()
-            .expect("ps");
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
+fn what_it_shows_changes_with_a_fade() {
     let mut rt = dm();
-    settle(&mut rt);
-    let before = resident();
-    let start = Instant::now();
-    open(&mut rt, LOG);
-    let took = start.elapsed();
-    let opened = resident();
-    let bytes = (rt.state.view_state().text_view.as_ref())
-        .and_then(|t| match &t.load {
-            TextLoad::Ready(doc) => Some(doc.text().len()),
-            _ => None,
-        })
-        .unwrap();
-    key(&mut rt, Key::End);
-    let at_end = resident();
-    key(&mut rt, Key::Escape);
-    eprintln!(
-        "text {bytes} B, open {took:?}; rss KiB before {before}, open {opened}, at end {at_end}, \
-         closed {}",
-        resident()
-    );
+    open(&mut rt, SNIPPET);
+    rt.core_mut().enable_motion_needs_cause();
+    let ready = rt.state.view_state().text_view.clone().unwrap();
+    let failed = TextLoad::Failed("Couldn't load the file".into());
+    for (load, gone) in [
+        (failed, "viewer-text-ready"),
+        (TextLoad::Loading, "viewer-text-failed"),
+        (ready.load, "viewer-text-loading"),
+    ] {
+        let mut v = rt.state.view_state().clone();
+        v.text_view.as_mut().unwrap().load = load;
+        rt.update(|s, tx| s.wake_with(v, tx));
+        step(&mut rt, 0.02);
+        assert!(fades_out(&rt, gone), "{gone}");
+        settle(&mut rt);
+    }
+}
+
+fn fades_out(rt: &Runtime<State>, key: &str) -> bool {
+    let all = rt.elements();
+    all.iter()
+        .any(|e| e.key.as_deref() == Some(key) && e.exiting)
 }

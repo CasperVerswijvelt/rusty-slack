@@ -1,7 +1,7 @@
 //! "Create a text snippet" (D14 to D17), from the shortcut in a message box or the "+" menu:
 //! a title, a type and the content. What is filled in is kept per message box until it is sent
 //! or the app quits, so closing loses nothing. The box's own text is copied in and leaves the
-//! box only once the snippet is sent. The send and its limits are `slack_core`'s.
+//! box only once a snippet that still holds it is sent. The send and its limits are `slack_core`'s.
 
 use super::edit_flow::Return;
 use super::{
@@ -252,8 +252,12 @@ impl State {
         self.snippet.handled.insert(key.to_string(), send.seq);
         let shown = self.snippet.open.as_ref().is_some_and(|o| o.key == key);
         if send.phase == SnippetPhase::Sent {
-            let taken = self.snippet.drafts.remove(key).and_then(|d| d.taken);
-            if let Some((doc, _)) = taken {
+            let sent = self.snippet.drafts.remove(key);
+            if let Some(Draft { taken, content, .. }) = sent
+                && let Some((doc, text)) = taken
+                // Rewritten here, the box's text was posted nowhere: it stays in the box.
+                && content.text.contains(&text)
+            {
                 self.clear_unchanged(key, &doc);
             }
             if shown {
@@ -292,7 +296,7 @@ impl State {
         open.is_some_and(|o| self.view.snippets.get(&o.key) != before.snippets.get(&o.key))
     }
 
-    fn open_snippet_types(&mut self) {
+    fn open_snippet_types(&mut self, tx: &mut Tx) {
         let Some((_, d)) = self.snippet.draft() else {
             return;
         };
@@ -314,7 +318,8 @@ impl State {
         let menu = Menu::new(MENU_KEY, anchor, items.collect())
             .width(CONTROL_MENU_W)
             .max_height(CONTROL_MENU_MAX_H)
-            .keyed();
+            .choice();
+        tx.scroll_into_view(format!("snippet-type-{}", d.kind.id));
         self.open_menu(menu);
     }
 
@@ -508,7 +513,7 @@ fn type_box(kind: &SnippetType, locked: bool, t: &Theme) -> El {
     if locked {
         return clickable(frame, Color::TRANSPARENT, DISABLED).opacity(1.0);
     }
-    let open = |s: &mut State| s.open_snippet_types();
+    let open = |s: &mut State, tx: &mut Tx| s.open_snippet_types(tx);
     clickable(frame, t.hover_pane, Some(open)).press_on_return()
 }
 

@@ -367,6 +367,7 @@ impl Model {
             snippets: self.snippets.view(),
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
+            deleted_files: self.deleted_files.clone(),
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),

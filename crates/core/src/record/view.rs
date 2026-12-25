@@ -232,17 +232,17 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
     if signed_out || gone || v.team_id != target.team {
         return false;
     }
-    match target.composer.split_once(':') {
+    match crate::drafts::split_composer_key(&target.composer) {
         // A view or the search results leave the thread beside them.
-        Some((channel, root)) => {
+        (channel, Some(root)) => {
             let open = v.thread.as_ref();
             let here = |t: &crate::ThreadView| {
                 t.channel == channel && t.root_ts == root && t.join_bar.is_none()
             };
             !flags.thread_closing && open.is_some_and(here)
         }
-        None => {
-            v.selected.as_deref() == Some(target.composer.as_str())
+        (channel, None) => {
+            v.selected.as_deref() == Some(channel)
                 && v.view.is_none()
                 && v.search.is_none()
                 && v.channel_tab == crate::ChannelTab::Messages
