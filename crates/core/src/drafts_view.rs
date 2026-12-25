@@ -181,7 +181,8 @@ impl Model {
                 && !(same_minute && self.draft_drawn(key, text)))
     }
 
-    /// Whether the built Drafts tab already has `key` on top with the line of `text`.
+    /// Whether the built Drafts tab already has `key` on top with the line of `text`, and draws
+    /// no more of it than that line.
     fn draft_drawn(&self, key: &str, text: &str) -> bool {
         let top = self.views.built_view().and_then(|d| d.drafts().first());
         let names = Names::new(
@@ -192,7 +193,7 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         );
-        top.is_some_and(|r| r.key == key && r.text == draft_line(text, &names))
+        top.is_some_and(|r| r.key == key && r.full.is_none() && r.text == draft_line(text, &names))
     }
 
     /// The text of composer `key` is on its way out.
@@ -396,11 +397,9 @@ mod tests {
     use super::*;
     use slack_store::{ConversationKind, ConversationRecord};
 
-    #[test]
-    fn an_archived_channel_cannot_send() {
-        let mut m = Model::default();
-        m.convs.push(ConversationRecord {
-            id: "C1".into(),
+    fn channel(id: &str) -> ConversationRecord {
+        ConversationRecord {
+            id: id.into(),
             name: "general".into(),
             kind: ConversationKind::Channel,
             is_private: false,
@@ -410,7 +409,13 @@ mod tests {
             dm_peer: None,
             mpim_members: vec![],
             last_read: None,
-        });
+        }
+    }
+
+    #[test]
+    fn an_archived_channel_cannot_send() {
+        let mut m = Model::default();
+        m.convs.push(channel("C1"));
         m.load_drafts(vec![("C1".into(), "words".into(), 1)]);
         let before = m.drafts_key();
         assert!(m.draft_rows(0, chrono_tz::UTC)[0].can_send);
@@ -457,7 +462,10 @@ mod tests {
 
     #[test]
     fn an_edit_the_tab_draws_the_same_publishes_nothing() {
-        let mut m = Model::default();
+        let mut m = Model {
+            convs: vec![channel("C1"), channel("C2")],
+            ..Model::default()
+        };
         let long = "x".repeat(400);
         m.load_drafts(vec![
             ("C1".into(), long.clone(), 1),
@@ -480,5 +488,18 @@ mod tests {
         assert!(!edit("C1", "short ", at + 3_000), "a trailing space");
         assert!(edit("C1", "short  ", at + 60_000), "the next minute");
         assert!(edit("C2", "other ", at + 61_000), "it moves up");
+    }
+
+    #[test]
+    fn an_edit_past_the_line_of_a_draft_shown_whole_is_published() {
+        // No conversation to send to: the row shows all of the text.
+        let mut m = Model::default();
+        let long = "x".repeat(400);
+        m.load_drafts(vec![("C1".into(), long.clone(), 1)]);
+        m.views.shown = Some(ViewKind::Drafts(DraftsTab::Drafts));
+        let at = 1_800_000_000_000;
+        m.set_draft_at("C1", &format!("{long}a"), at);
+        m.view(chrono_tz::UTC);
+        assert!(m.set_draft_at("C1", &format!("{long}ab"), at + 1_000));
     }
 }
