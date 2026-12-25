@@ -166,8 +166,7 @@ impl Meter {
                 still += 1;
             }
             n += 1;
-            let due = start + Duration::from_secs_f64(f64::from(n) * DT);
-            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            sleep_until(start + Duration::from_secs_f64(f64::from(n) * DT));
         }
         assert!(n < 900, "did not settle");
     }
@@ -198,6 +197,15 @@ impl Meter {
             s.layout_nodes,
             s.layout_total_nodes,
         );
+    }
+}
+
+/// Sleeps in slices: macOS stretches one 16 ms sleep of a background process to 100 ms and
+/// more, which then reads as a slow first commit.
+fn sleep_until(due: Instant) {
+    while Instant::now() < due {
+        let left = due.saturating_duration_since(Instant::now());
+        std::thread::sleep(left.min(Duration::from_millis(1)));
     }
 }
 
@@ -386,8 +394,7 @@ fn burst(rt: &mut Runtime<State>, name: &str, count: u32, every: Duration) {
         }
         m.frame(rt, DT);
         n += 1;
-        let due = start + Duration::from_secs_f64(f64::from(n) * DT);
-        std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        sleep_until(start + Duration::from_secs_f64(f64::from(n) * DT));
     }
     m.settle(rt, 15);
     m.report(rt, name);
@@ -529,23 +536,35 @@ fn idle() {
     idle_report(&mut rt, "#firehose, still");
     open(&mut rt, DESIGN);
     idle_report(&mut rt, "#design, animated emoji in view");
-    // A custom emoji of #design in the newest message of #general, then scrolled away.
-    let span = rt
-        .state
-        .view_state()
-        .messages
-        .iter()
-        .flat_map(|m| m.spans.iter())
-        .find(|s| matches!(s, slack_core::Span::Emoji(e) if e.custom.is_some()))
+    // The animated custom emoji of #design in the newest message of #general, then scrolled
+    // away.
+    let emoji = (rt.state.view_state().messages.iter())
+        .flat_map(|m| {
+            let spans = m.spans.iter().filter_map(|s| match s {
+                slack_core::Span::Emoji(e) => Some(e),
+                _ => None,
+            });
+            spans.chain(m.reactions.iter().map(|r| &r.emoji))
+        })
+        .find(|e| format!("{:?}", e.custom).contains("demo-dance"))
         .cloned()
-        .expect("a custom emoji in #design");
+        .expect("the animated emoji in #design");
     open(&mut rt, GENERAL);
-    rt.state.edit_view(|v| {
-        let m = v.messages.last_mut().expect("a message");
-        std::sync::Arc::make_mut(m).spans.push(span.clone());
-    });
-    rt.invalidate();
-    quiet(&mut rt);
+    // Twice: the first decode wakes the app, which takes core's view again and drops the edit.
+    for _ in 0..2 {
+        rt.state.edit_view(|v| {
+            let m = v.messages.last_mut().expect("a message");
+            let span = slack_core::Span::Emoji(emoji.clone());
+            std::sync::Arc::make_mut(m).spans.push(span);
+        });
+        rt.invalidate();
+        quiet(&mut rt);
+    }
+    let next = rt.next_wake();
+    assert!(
+        next.is_some_and(|w| w < Duration::from_secs(1)),
+        "the emoji does not animate: {next:?}"
+    );
     simulated_minute(&mut rt, "#general, one animated emoji in view");
     for _ in 0..8 {
         rt.wheel(700.0, 400.0, 500.0);
