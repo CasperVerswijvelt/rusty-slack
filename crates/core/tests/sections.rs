@@ -417,11 +417,6 @@ fn user(id: &str) -> User {
     User {
         id: id.into(),
         name: id.to_lowercase(),
-        real_name: None,
-        display_name: None,
-        is_bot: false,
-        deleted: false,
-        avatar_url: None,
         ..Default::default()
     }
 }
@@ -435,6 +430,7 @@ fn empty_page() -> HistoryPage {
 }
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 impl SlackSource for Fake {
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {

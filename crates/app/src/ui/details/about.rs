@@ -140,6 +140,37 @@ pub(super) fn field(
     edit: Option<impl Fn(&mut State, &mut Tx) + 'static>,
     t: &Theme,
 ) -> El {
+    let edit = edit.map(|action| edit_link(name, label, Some(action), t));
+    field_with(name, label, value, placeholder, edit, t)
+}
+
+/// A card row's Edit link; with no action it is drawn disabled.
+pub(super) fn edit_link(
+    name: &str,
+    label: &str,
+    action: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+    t: &Theme,
+) -> El {
+    clickable(
+        row()
+            .key(format!("details-edit-{name}"))
+            .role("button")
+            .label(format!("Edit {}", label.to_lowercase()))
+            .child(link("Edit", t)),
+        rune::Color::TRANSPARENT,
+        action,
+    )
+}
+
+/// As [`field`], with the link at the end of the label's line given whole.
+pub(super) fn field_with(
+    name: &str,
+    label: &str,
+    value: &str,
+    placeholder: &'static str,
+    edit: Option<El>,
+    t: &Theme,
+) -> El {
     let head = row()
         .w_full()
         .center_y()
@@ -149,17 +180,7 @@ pub(super) fn field(
                 .color(t.text_strong),
         )
         .child(spacer())
-        .children(edit.map(|action| {
-            clickable(
-                row()
-                    .key(format!("details-edit-{name}"))
-                    .role("button")
-                    .label(format!("Edit {}", label.to_lowercase()))
-                    .child(link("Edit", t)),
-                rune::Color::TRANSPARENT,
-                Some(action),
-            )
-        }));
+        .children(edit);
     let (shown, color) = if value.is_empty() {
         (placeholder, t.text_tertiary)
     } else {

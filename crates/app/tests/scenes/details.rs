@@ -1,10 +1,11 @@
 //! The conversation details scenes (phase 8 T9a, T9b): About, Settings, Members, Integrations,
-//! Add people, a DM, the edit topic dialog and the archive confirm.
+//! Add people, a DM, the edit topic dialog and the archive confirm; and channel admin's:
+//! posting permissions, the convert and unarchive dialogs and the archived bar.
 
 use super::{sections_ready, wait};
 use rune::Runtime;
 use rusty_slack::ui::State;
-use slack_core::{DetailsTab, Loadable};
+use slack_core::{ComposerBar, DetailsTab, Loadable, SettingRight};
 
 fn open(rt: &mut Runtime<State>, conversation: &str) {
     sections_ready(rt);
@@ -130,4 +131,89 @@ pub fn add_people(rt: &mut Runtime<State>) {
 pub fn integrations_tab(rt: &mut Runtime<State>) {
     open(rt, "CDEMORND");
     tab(rt, "details-tab-integrations", DetailsTab::Integrations);
+}
+
+/// Posting permissions, narrowed to admins so both groups can be chosen.
+pub fn posting(rt: &mut Runtime<State>) {
+    settings_tab(rt);
+    wait(rt, "the permissions", |s| {
+        let details = s.view_state().details.as_ref();
+        details.is_some_and(|d| d.posting.is_some())
+    });
+    rt.click("details-edit-posting");
+    rt.frame(1.0 / 60.0);
+    rt.click("posting-post-admins");
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn convert_confirm(rt: &mut Runtime<State>) {
+    settings_tab(rt);
+    rt.click("details-make-private");
+    rt.frame(1.0 / 60.0);
+}
+
+/// The settings as a real account has them: what this app cannot do is drawn disabled.
+pub fn settings_off(rt: &mut Runtime<State>) {
+    settings_tab(rt);
+    rt.state.edit_view(|v| {
+        let d = v.details.as_mut().unwrap();
+        d.make_private = SettingRight::Off;
+        d.edit_posting = SettingRight::Off;
+        d.posting = None;
+    });
+}
+
+pub fn settings_archived(rt: &mut Runtime<State>) {
+    settings_tab(rt);
+    rt.click("details-archive");
+    rt.frame(1.0 / 60.0);
+    rt.click("details-confirm-ok");
+    wait(rt, "archived", |s| {
+        let details = s.view_state().details.as_ref();
+        details.is_some_and(|d| d.is_archived)
+    });
+}
+
+pub fn unarchive_confirm(rt: &mut Runtime<State>) {
+    settings_archived(rt);
+    rt.click("details-unarchive");
+    rt.frame(1.0 / 60.0);
+}
+
+/// The bar in place of the message box.
+pub fn archived_bar(rt: &mut Runtime<State>) {
+    settings_archived(rt);
+    rt.click("details-close");
+    wait(rt, "the bar", |s| {
+        let v = s.view_state();
+        v.details.is_none() && v.composer_bar.is_some()
+    });
+}
+
+pub fn archived_bar_long_name(rt: &mut Runtime<State>) {
+    archived_bar(rt);
+    lengthen(rt);
+}
+
+/// The bar in the thread pane and beside it in the channel, with a long name.
+pub fn archived_thread(rt: &mut Runtime<State>) {
+    archived_bar(rt);
+    let root = rt.state.view_state().messages[0].ts.clone();
+    rt.state.notification_clicked("CDEMORND", Some(&root));
+    wait(rt, "the thread", |s| {
+        let thread = s.view_state().thread.as_ref();
+        thread.is_some_and(|t| t.composer_bar.is_some())
+    });
+    lengthen(rt);
+}
+
+fn lengthen(rt: &mut Runtime<State>) {
+    rt.state.edit_view(|v| {
+        let thread = v.thread.as_mut().and_then(|t| t.composer_bar.as_mut());
+        for bar in [v.composer_bar.as_mut(), thread].into_iter().flatten() {
+            if let ComposerBar::Archived(bar) = bar {
+                bar.name = "quarterly-planning-and-budget-follow-ups".into();
+            }
+        }
+    });
 }

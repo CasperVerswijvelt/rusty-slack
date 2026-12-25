@@ -119,7 +119,7 @@ fn begin(m: &mut Model, id: ControlId, query: MenuQuery) -> Option<(Ask, u64)> {
         return None;
     }
     let target = m.menu_target(&id);
-    let no_channels = m.channels.error.is_some();
+    let no_channels = m.channels.open.error.is_some();
     let stamp = target.as_ref().map(|t| t.stamp);
     let same = open_menu(m, &id).filter(|menu| Some(menu.stamp) == stamp);
     if let Some(menu) = same

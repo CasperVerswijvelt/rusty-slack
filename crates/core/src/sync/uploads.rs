@@ -8,6 +8,7 @@
 //! them with its text as one message, once every upload is done.
 
 use super::Command;
+use super::channel_admin::refusal;
 use super::outgoing::send_local;
 use super::posted::show_posted;
 use super::recording;
@@ -538,7 +539,10 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     }
     let (files, message_ts) = match r {
         Ok(done) => done,
-        Err(e) => return ctx.write_failed(e, Some("Couldn't send the files")),
+        Err(e) => {
+            let words = refusal(&e, "send files here", "Couldn't send the files");
+            return ctx.write_failed(e, Some(&words));
+        }
     };
     if let Some(draft) = post.draft
         && let Err(e) = drafts::sent(&ctx, &post.key, draft)

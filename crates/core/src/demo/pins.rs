@@ -1,11 +1,12 @@
 //! The demo's pins and bookmarks (D13, D14): the first pinned channel of the profile (#general)
-//! starts with 2 pins, one by you, and 3 bookmarks; every other [`Profile::pins`] channel keeps
+//! starts with 2 pins, one by you, and 4 bookmarks, one a folder of 2 links; every other [`Profile::pins`] channel keeps
 //! the one pin `has:pin` finds. Changes live in memory.
 
+use super::channels::slack;
 use super::search::nth_back;
 use super::{Data, DemoSource};
 use crate::view::ts_num;
-use slack_api::{Bookmark, PinnedItem};
+use slack_api::{Bookmark, BookmarkChange, PinnedItem};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -67,7 +68,26 @@ impl DemoPins {
             );
             roadmap.icon_url = Some("demo:avatar-4".into());
             let plan = bookmark("BkDemo3", "Q3 plan.pdf", "0003", None, "file");
-            bookmarks.insert(general.to_string(), vec![handbook, roadmap, plan]);
+            // Ranked between the last one and the first added.
+            let folder = bookmark("BkDemoDir", "Runbooks", "0003a", None, "local_folder");
+            let inside = |id, title, rank, link| Bookmark {
+                parent_id: Some(folder.id.clone()),
+                ..bookmark(id, title, rank, Some(link), "link")
+            };
+            let deploy = inside(
+                "BkDemoDir1",
+                "Deploy steps",
+                "0003b",
+                "https://example.com/deploy",
+            );
+            let on_call = inside(
+                "BkDemoDir2",
+                "On call guide",
+                "0003c",
+                "https://example.com/on-call",
+            );
+            let list = vec![handbook, roadmap, plan, folder, deploy, on_call];
+            bookmarks.insert(general.to_string(), list);
         }
         DemoPins {
             pins: Mutex::new(pins),
@@ -124,15 +144,19 @@ impl DemoPins {
 
     pub fn bookmarks(&self, channel: &str) -> Vec<Bookmark> {
         let all = self.bookmarks.lock().unwrap();
-        all.get(channel).cloned().unwrap_or_default()
+        let mut list = all.get(channel).cloned().unwrap_or_default();
+        list.sort_by(|a, b| a.rank.cmp(&b.rank));
+        list
     }
 
+    /// Adds a link, in folder `parent` when given, or a folder when there is no `link`.
     pub fn add_bookmark(
         &self,
         channel: &str,
         title: &str,
-        link: &str,
+        link: Option<&str>,
         emoji: Option<&str>,
+        parent: Option<&str>,
     ) -> Bookmark {
         let n = {
             let mut next = self.next.lock().unwrap();
@@ -143,10 +167,15 @@ impl DemoPins {
             &format!("BkDemo{n}"),
             title,
             &format!("{n:04}"),
-            Some(link),
-            "link",
+            link,
+            if link.is_some() {
+                "link"
+            } else {
+                "local_folder"
+            },
         );
         b.emoji = emoji.map(Into::into);
+        b.parent_id = parent.map(Into::into);
         self.bookmarks
             .lock()
             .unwrap()
@@ -154,5 +183,58 @@ impl DemoPins {
             .or_default()
             .push(b.clone());
         b
+    }
+
+    pub fn edit_bookmark(
+        &self,
+        channel: &str,
+        id: &str,
+        change: &BookmarkChange,
+    ) -> slack_api::Result<Bookmark> {
+        let mut all = self.bookmarks.lock().unwrap();
+        let b = all
+            .get_mut(channel)
+            .and_then(|l| l.iter_mut().find(|b| b.id == id))
+            .ok_or_else(|| slack("not_found"))?;
+        b.title = change.title.clone();
+        if let Some(link) = &change.link {
+            b.link = Some(link.clone());
+        }
+        if let Some(emoji) = &change.emoji {
+            b.emoji = Some(emoji.clone()).filter(|e| !e.is_empty());
+        }
+        Ok(b.clone())
+    }
+
+    /// A folder goes with its links; one that holds anything else is refused.
+    pub fn remove_bookmark(&self, channel: &str, id: &str) -> slack_api::Result<()> {
+        let mut all = self.bookmarks.lock().unwrap();
+        let Some(list) = all.get_mut(channel) else {
+            return Ok(());
+        };
+        let inside = |b: &Bookmark| b.parent_id.as_deref() == Some(id);
+        if list.iter().any(|b| inside(b) && b.kind != "link") {
+            return Err(slack("folder_not_empty"));
+        }
+        list.retain(|b| b.id != id && !inside(b));
+        Ok(())
+    }
+
+    /// `ids` trade places among themselves; the others stay where they are.
+    pub fn reorder_bookmarks(&self, channel: &str, ids: &[String]) -> slack_api::Result<()> {
+        let mut all = self.bookmarks.lock().unwrap();
+        let list = all.get_mut(channel).ok_or_else(|| slack("not_found"))?;
+        let mut ranks = Vec::new();
+        for id in ids {
+            let b = list.iter().find(|b| b.id == *id);
+            ranks.push(b.ok_or_else(|| slack("not_found"))?.rank.clone());
+        }
+        ranks.sort();
+        for b in list {
+            if let Some(at) = ids.iter().position(|id| *id == b.id) {
+                b.rank = ranks[at].clone();
+            }
+        }
+        Ok(())
     }
 }

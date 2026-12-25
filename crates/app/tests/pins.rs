@@ -1,10 +1,10 @@
-//! Pins and bookmarks (D13, D14). Headless, on demo data: #general has pins and three bookmarks
-//! (a link with an emoji, a link with an icon, and a file without a link).
+//! Pins and bookmarks (D13, D14). Headless, on demo data: #general has pins and four bookmarks
+//! (a link with an emoji, a link with an icon, a file without a link, and a folder).
 
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{ArchivedBar, BookmarkChange, BookmarkCommand, Command, ComposerBar};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 const GENERAL: &str = "CDEMOGEN";
@@ -149,10 +149,11 @@ fn bookmark_chip_opens_link() {
     assert!(has_key(&rt, "bookmark-BkDemo2"));
     rt.click("bookmark-BkDemo1");
     assert_eq!(rt.take_url_requests(), ["https://example.com/handbook"]);
-    // The file bookmark has no link: its chip is disabled.
+    // The file bookmark has no link: its chip opens its menu instead.
     assert!(has_key(&rt, "bookmark-BkDemo3"));
     rt.click("bookmark-BkDemo3");
     assert!(rt.take_url_requests().is_empty());
+    assert!(has_key(&rt, "bookmark-remove"));
 }
 
 fn open_form(rt: &mut Runtime<State>) {
@@ -168,7 +169,7 @@ fn add_bookmark_form_sends_command() {
     assert_eq!(support::focused_key(&rt).as_deref(), Some("form-input"));
     // Nothing to add without a link.
     rt.click("form-submit");
-    assert_eq!(count(&rt, |c| matches!(c, Command::AddBookmark { .. })), 0);
+    assert_eq!(count(&rt, |c| matches!(c, Command::Bookmark(_))), 0);
     type_text(&mut rt, "https://example.com/new");
     rt.click("form-input-2");
     type_text(&mut rt, "New thing");
@@ -177,17 +178,19 @@ fn add_bookmark_form_sends_command() {
         rt.state
             .sent_commands()
             .iter()
-            .filter(|c| matches!(c, Command::AddBookmark { .. }))
+            .filter(|c| matches!(c, Command::Bookmark(_)))
             .collect::<Vec<_>>(),
-        [&Command::AddBookmark {
+        [&Command::Bookmark(BookmarkCommand::Add {
             channel: GENERAL.into(),
-            link: "https://example.com/new".into(),
+            folder: None,
             title: Some("New thing".into()),
-        }]
+            link: "https://example.com/new".into(),
+            emoji: None,
+        })]
     );
     // Core accepted it: the form closes and the chip joins the bar.
     wait(&mut rt, "the bookmark", |s| {
-        s.view_state().bookmarks.len() == 4
+        s.view_state().bookmarks.len() == 5
     });
     settle(&mut rt);
     assert!(!has_key(&rt, "form-modal"));
@@ -214,7 +217,7 @@ fn add_bookmark_form_shows_core_error() {
         .unwrap();
     assert!(has_key(&rt, "form-modal"), "the form stays open");
     assert!(has_text(&rt, &error), "shows core's error: {error}");
-    assert_eq!(rt.state.view_state().bookmarks.len(), 3);
+    assert_eq!(rt.state.view_state().bookmarks.len(), 4);
 }
 
 #[test]
@@ -295,7 +298,7 @@ fn narrow_bar_hides_chips_behind_more() {
     let mut rt = open_general();
     // All fit: no More chip.
     assert!(!has_key(&rt, "bookmark-more"));
-    add_bookmarks(&mut rt, 17);
+    add_bookmarks(&mut rt, 16);
     let all = rt.state.view_state().bookmarks.clone();
     assert_eq!(all.len(), 20);
     assert!(has_key(&rt, "bookmark-more"), "the More chip shows");
@@ -335,4 +338,152 @@ fn narrow_bar_hides_chips_behind_more() {
     settle(&mut rt);
     assert!(!has_key(&rt, "bookmark-more"));
     assert!(has_key(&rt, &format!("bookmark-{}", last.id)));
+}
+
+fn right_click(rt: &mut Runtime<State>, key: &str) {
+    let r = info(rt, key)
+        .unwrap_or_else(|| panic!("{key} not shown"))
+        .rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(rt);
+}
+
+fn writes(rt: &Runtime<State>) -> Vec<Command> {
+    let sent = rt.state.sent_commands().iter();
+    sent.filter(|c| matches!(c, Command::Bookmark(_)))
+        .cloned()
+        .collect()
+}
+
+/// The form of a link with an emoji: nothing to save until a field changes, and the emoji is
+/// left alone unless it was changed.
+#[test]
+fn edit_form_sends_only_what_changed() {
+    let mut rt = open_general();
+    let edit = |title: &str, emoji: Option<&str>| {
+        Command::Bookmark(BookmarkCommand::Edit {
+            channel: GENERAL.into(),
+            id: "BkDemo1".into(),
+            change: BookmarkChange {
+                title: title.into(),
+                link: Some("https://example.com/handbook".into()),
+                emoji: emoji.map(Into::into),
+            },
+        })
+    };
+    right_click(&mut rt, "bookmark-BkDemo1");
+    rt.click("bookmark-edit");
+    rt.click("form-submit");
+    assert!(writes(&rt).is_empty());
+    rt.click("form-input-2");
+    type_text(&mut rt, " 2");
+    rt.click("form-submit");
+    assert_eq!(writes(&rt), [edit("Team handbook 2", None)]);
+    wait(&mut rt, "the new name", |s| {
+        s.view_state().bookmarks[0].title == "Team handbook 2"
+    });
+    assert!(!has_key(&rt, "form-modal"));
+
+    right_click(&mut rt, "bookmark-BkDemo1");
+    rt.click("bookmark-edit");
+    rt.click("form-emoji-remove");
+    rt.click("form-submit");
+    assert_eq!(writes(&rt)[1], edit("Team handbook 2", Some("")));
+}
+
+#[test]
+fn removing_a_folder_asks_first() {
+    let mut rt = open_general();
+    right_click(&mut rt, "bookmark-BkDemoDir");
+    rt.click("bookmark-remove");
+    settle(&mut rt);
+    rt.click("bookmark-remove-confirm-cancel");
+    settle(&mut rt);
+    assert!(writes(&rt).is_empty());
+    right_click(&mut rt, "bookmark-BkDemoDir");
+    rt.click("bookmark-remove");
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        writes(&rt),
+        [Command::Bookmark(BookmarkCommand::Remove {
+            channel: GENERAL.into(),
+            id: "BkDemoDir".into(),
+        })]
+    );
+    wait(&mut rt, "the folder gone", |s| {
+        s.view_state().bookmarks.len() == 3
+    });
+    assert!(!has_key(&rt, "bookmark-remove-confirm"));
+}
+
+/// Slack takes no change of an archived channel's bookmarks: they still open and copy.
+#[test]
+fn bookmarks_of_an_archived_channel_only_open_and_copy() {
+    let mut rt = open_general();
+    rt.state.edit_view(|v| {
+        v.composer_bar = Some(ComposerBar::Archived(ArchivedBar {
+            channel: GENERAL.into(),
+            name: "general".into(),
+            private: false,
+            can_unarchive: true,
+            unarchiving: false,
+        }))
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let off = |rt: &Runtime<State>, key: &str| {
+        let e = info(rt, key).unwrap_or_else(|| panic!("{key} not shown"));
+        e.disabled
+    };
+    assert!(off(&rt, "bookmark-add") && off(&rt, "header-tab-add"));
+    right_click(&mut rt, "bookmark-BkDemo1");
+    for key in ["edit", "left", "right", "remove"] {
+        assert!(off(&rt, &format!("bookmark-{key}")), "{key}");
+    }
+    assert!(!off(&rt, "bookmark-open") && !off(&rt, "bookmark-copy"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    right_click(&mut rt, "bookmark-BkDemoDir");
+    for key in ["edit", "add-in", "remove"] {
+        assert!(off(&rt, &format!("bookmark-{key}")), "{key}");
+    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    rt.click("bookmark-BkDemoDir");
+    settle(&mut rt);
+    assert!(off(&rt, "bookmark-folder-add"));
+    rt.click("bookmark-folder-BkDemoDir2");
+    assert_eq!(rt.take_url_requests().len(), 1);
+}
+
+/// A link in a folder has its own menu, by right click or Shift+F10, in place of the folder's.
+#[test]
+fn a_link_in_a_folder_opens_its_own_menu() {
+    let mut rt = open_general();
+    rt.click("bookmark-BkDemoDir");
+    settle(&mut rt);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Function(10), Mods::SHIFT);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "bookmark-folder-menu"));
+    assert!(has_key(&rt, "bookmark-menu"));
+    // The first item is highlighted: Enter opens the first link.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.take_url_requests(), ["https://example.com/deploy"]);
+
+    rt.click("bookmark-BkDemoDir");
+    settle(&mut rt);
+    right_click(&mut rt, "bookmark-folder-BkDemoDir2");
+    rt.click("bookmark-remove");
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        writes(&rt),
+        [Command::Bookmark(BookmarkCommand::Remove {
+            channel: GENERAL.into(),
+            id: "BkDemoDir2".into(),
+        })]
+    );
 }

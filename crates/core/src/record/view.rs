@@ -237,7 +237,7 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
         (channel, Some(root)) => {
             let open = v.thread.as_ref();
             let here = |t: &crate::ThreadView| {
-                t.channel == channel && t.root_ts == root && t.join_bar.is_none()
+                t.channel == channel && t.root_ts == root && t.composer_bar.is_none()
             };
             !flags.thread_closing && open.is_some_and(here)
         }
@@ -246,8 +246,8 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
                 && v.view.is_none()
                 && v.search.is_none()
                 && v.channel_tab == crate::ChannelTab::Messages
-                // The join bar stands where the box would be.
-                && v.join_bar.is_none()
+                // A bar stands where the box would be.
+                && v.composer_bar.is_none()
                 && !flags.new_message
                 && !flags.thread_full
         }

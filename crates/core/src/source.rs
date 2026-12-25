@@ -2,9 +2,9 @@
 
 use crate::realtime::Realtime;
 use slack_api::{
-    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelsPage, CompletedUpload,
-    ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FileEntry, FilePage, FilesPage,
-    FilesQuery, FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget,
+    ActivityEntry, ActivityPage, AuthTest, Bookmark, ChannelInfo, ChannelListing, ChannelsPage,
+    CompletedUpload, ConversationInfo, Counts, DndInfo, EdgeFilter, EmojiList, FileEntry, FilePage,
+    FilesPage, FilesQuery, FilesShare, Gif, HistoryPage, Media, MediaError, Message, NotifyTarget,
     OwnPresence, PeoplePage, PinnedItem, PostedMessage, Result, RichTextBlock, SavedFilter,
     SavedItem, SavedPage, SavedUpdate, ScheduledMessage, SearchPage, SearchSort, SectionsPage,
     StarsPage, ThreadsView, UploadSlot, User, UserBoot, UserGroup,
@@ -17,7 +17,7 @@ use url::Url;
 
 /// The Slack calls sync needs. Implemented for [`slack_api::Client`];
 /// tests implement it with a fake. Implementors may write `async fn`.
-pub trait SlackSource: AppSource + PeopleSource {
+pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     fn auth_test(&self) -> impl Future<Output = Result<AuthTest>> + Send;
     fn user_boot(&self) -> impl Future<Output = Result<UserBoot>> + Send;
     fn counts(&self) -> impl Future<Output = Result<Counts>> + Send;
@@ -296,11 +296,12 @@ pub trait SlackSource: AppSource + PeopleSource {
     fn files_info(&self, _file: &str) -> impl Future<Output = Result<FileEntry>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `conversations.list`: one page of the team's public, not archived channels.
+    /// `conversations.list`: one page of the team's channels, `listing` says which.
     fn conversations_list(
         &self,
         _cursor: Option<&str>,
         _limit: u32,
+        _listing: ChannelListing,
     ) -> impl Future<Output = Result<ChannelsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
@@ -413,13 +414,15 @@ pub trait SlackSource: AppSource + PeopleSource {
     fn bookmarks_list(&self, _channel: &str) -> impl Future<Output = Result<Vec<Bookmark>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `bookmarks.add` of a link; the new bookmark when Slack returns it.
+    /// `bookmarks.add` of a link, in folder `parent` when given; the new bookmark when Slack
+    /// returns it.
     fn bookmarks_add(
         &self,
         _channel: &str,
         _title: &str,
         _link: &str,
         _emoji: Option<&str>,
+        _parent: Option<&str>,
     ) -> impl Future<Output = Result<Option<Bookmark>>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
@@ -681,12 +684,14 @@ pub trait SlackSource: AppSource + PeopleSource {
 }
 
 mod apps;
+mod channel_admin;
 mod client;
 mod people;
 mod select;
 mod session;
 
 pub use apps::AppSource;
+pub use channel_admin::ChannelAdminSource;
 pub use people::PeopleSource;
 pub(crate) use select::api_base;
 pub use select::{DemoWorkspace, Source};

@@ -23,6 +23,10 @@ use std::sync::Arc;
 /// What an item does when picked.
 pub(super) type Action = Arc<dyn Fn(&mut State, &mut Tx)>;
 
+/// What a right click on an item does, with where to put the menu that replaces this one: the
+/// pointer, or for the Menu key and Shift+F10 where this one hangs.
+pub(super) type Secondary = Arc<dyn Fn(&mut State, Anchor, &mut Tx)>;
+
 /// One row of a menu: an item, a separator or a submenu parent. Without an action (and without
 /// a submenu) an item is disabled.
 pub(super) struct Item {
@@ -36,6 +40,7 @@ pub(super) struct Item {
     /// `Some` for an item that is ticked or not.
     checked: Option<bool>,
     action: Option<Action>,
+    secondary: Option<Secondary>,
     sub: Vec<Item>,
     separator: bool,
     header: bool,
@@ -57,11 +62,20 @@ impl Item {
             danger: false,
             checked: None,
             action: None,
+            secondary: None,
             sub: Vec::new(),
             separator: false,
             header: false,
             rich: None,
             tip: None,
+        }
+    }
+
+    /// As [`Item::on`] when `live`, else the item stays disabled.
+    pub(super) fn on_if(self, live: bool, action: impl Fn(&mut State, &mut Tx) + 'static) -> Item {
+        match live {
+            true => self.on(action),
+            false => self,
         }
     }
 
@@ -129,6 +143,12 @@ impl Item {
         self
     }
 
+    /// The item's own menu, opened by `f` in place of this one.
+    pub(super) fn secondary(mut self, f: impl Fn(&mut State, Anchor, &mut Tx) + 'static) -> Item {
+        self.secondary = Some(Arc::new(f));
+        self
+    }
+
     /// Makes the item open `items` to the side. One level only.
     pub(super) fn submenu(mut self, items: Vec<Item>) -> Item {
         self.sub = items;
@@ -141,6 +161,7 @@ impl Item {
 }
 
 /// Where a menu sits.
+#[derive(Clone)]
 pub(super) enum Anchor {
     /// Beside the element keyed `key`.
     Element {
@@ -388,6 +409,24 @@ impl State {
         action(self, tx);
     }
 
+    /// The item's own menu replaces this one, at `point` or where this one hangs.
+    fn menu_secondary(
+        &mut self,
+        at: (usize, Option<usize>),
+        point: Option<(f32, f32)>,
+        tx: &mut Tx,
+    ) {
+        let Some(m) = self.menu.as_ref() else {
+            return;
+        };
+        let Some(open) = m.item_at(at).and_then(|i| i.secondary.clone()) else {
+            return;
+        };
+        let anchor = point.map_or_else(|| m.anchor.clone(), |(x, y)| Anchor::Point(x, y));
+        self.menu = None;
+        open(self, anchor, tx);
+    }
+
     /// The pointer entered the item at `at`: it takes the highlight. A submenu parent opens, another
     /// top-level item closes the submenu.
     fn menu_hover(&mut self, at: (usize, Option<usize>)) {
@@ -410,6 +449,19 @@ impl State {
         let Some(m) = self.menu.as_mut() else {
             return false;
         };
+        let own_menu = (ev.key == Key::ContextMenu && ev.mods == Mods::NONE)
+            || (ev.key == Key::Function(10) && ev.mods == Mods::SHIFT);
+        if own_menu {
+            let at = match (m.hot, m.sub_open) {
+                (Some(h), false) => Some((h, None)),
+                (Some(h), true) => m.sub_hot.map(|j| (h, Some(j))),
+                (None, _) => None,
+            };
+            if let Some(at) = at {
+                self.menu_secondary(at, None, tx);
+            }
+            return true;
+        }
         if ev.mods != Mods::NONE {
             return false;
         }
@@ -646,12 +698,17 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
             None => line,
         };
     }
-    clickable(
+    let mut line = clickable(
         line,
         Color::TRANSPARENT,
         Some(move |s: &mut State, tx: &mut Tx| s.menu_press(at, tx)),
-    )
-    .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+    );
+    if item.secondary.is_some() {
+        line = line.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+            s.menu_secondary(at, Some((p.x, p.y)), tx)
+        });
+    }
+    line.on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
         if inside {
             s.menu_hover(at);
         }

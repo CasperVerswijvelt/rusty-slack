@@ -124,6 +124,7 @@ pub(crate) fn no_history() -> HistoryPage {
 pub(crate) struct Fake(pub(crate) Arc<Shared>);
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
@@ -344,7 +345,12 @@ impl SlackSource for Fake {
             has_more: false,
         })
     }
-    async fn conversations_list(&self, _: Option<&str>, _: u32) -> slack_api::Result<ChannelsPage> {
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+        _: slack_api::ChannelListing,
+    ) -> slack_api::Result<ChannelsPage> {
         self.0.call("list".into()).await?;
         Ok(ChannelsPage {
             channels: vec![

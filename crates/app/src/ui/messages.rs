@@ -55,9 +55,9 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         // Moves with the banner above it: same start, curve and duration.
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
-    // The toast sits above the box, or above the join bar in its place.
-    let boxed = match s.join_bar(Pane::Channel) {
-        Some(_) => "join-bar",
+    // The toast sits above the box, or above the bar in its place.
+    let boxed = match s.composer_bar(Pane::Channel) {
+        Some(bar) => super::join_bar::card_key(bar),
         None => "composer",
     };
     let anchor = (composer.is_some() && !files).then_some(boxed);

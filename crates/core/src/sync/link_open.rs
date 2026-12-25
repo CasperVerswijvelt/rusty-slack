@@ -51,7 +51,10 @@ pub(super) fn open<S: SlackSource + 'static>(
         return show(ctx, channel, ts, thread_ts);
     }
     // Not in the sidebar: ask what it is, and whether you may see it.
-    let asked = ctx.model.lock().unwrap().nav_seq;
+    let (asked, since) = {
+        let m = ctx.model.lock().unwrap();
+        (m.nav_seq, m.member_gen)
+    };
     let task = ctx.clone();
     ctx.spawn_pending(async move {
         let info = match task.source.conversation_info(&channel).await {
@@ -72,8 +75,11 @@ pub(super) fn open<S: SlackSource + 'static>(
             if m.nav_seq != asked {
                 return;
             }
-            super::details::apply_info(&mut m, &channel, &info);
-            m.window.visiting = Some(record(&channel, info));
+            super::details::apply_info(&mut m, &channel, &info, since);
+            let private = m.private_since(&channel, since).unwrap_or(info.is_private);
+            let mut record = record(&channel, info);
+            record.is_private = private;
+            m.window.visiting = Some(record);
         }
         show(&task, channel, ts, thread_ts);
     });

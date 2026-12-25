@@ -241,6 +241,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("remind-menu-more", remind_menu_more),
     ("browser", channels::browser),
     ("browser-search", channels::browser_search),
+    ("browser-sort-menu", channels::browser_sort_menu),
+    ("browser-archived", channels::browser_archived),
+    ("browser-empty", channels::browser_empty),
     ("create-channel", channels::create_channel),
     ("create-channel-error", channels::create_channel_error),
     ("sidebar-add-channels-menu", channels::add_channels_menu),
@@ -290,6 +293,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
+    ("bookmark-chip-menu", pins::chip_menu),
+    ("bookmark-folder-menu", pins::folder_menu),
+    ("bookmark-folder-link-menu", pins::folder_link_menu),
+    ("bookmark-edit", pins::edit),
+    ("bookmark-remove", pins::remove),
     ("t12-toolbar", forward::toolbar),
     ("t12-forward-dropdown", forward::dropdown),
     ("t12-forward", forward::picked),
@@ -300,6 +308,21 @@ const SCENES: &[(&str, Scene)] = &[
     ("autocomplete_channels", autocomplete::channels),
     ("autocomplete_commands", autocomplete::commands),
     ("ephemeral", slash::ephemeral),
+    ("channel-admin-settings", details::settings_tab),
+    ("channel-admin-settings-off", details::settings_off),
+    (
+        "channel-admin-settings-archived",
+        details::settings_archived,
+    ),
+    ("channel-admin-posting", details::posting),
+    ("channel-admin-convert", details::convert_confirm),
+    ("channel-admin-unarchive", details::unarchive_confirm),
+    ("channel-admin-archived", details::archived_bar),
+    (
+        "channel-admin-archived-narrow",
+        details::archived_bar_long_name,
+    ),
+    ("channel-admin-archived-thread", details::archived_thread),
     ("details_about", details::about),
     ("details_settings", details::settings_tab),
     ("details_dm", details::dm),
@@ -331,6 +354,7 @@ const SCENES: &[(&str, Scene)] = &[
 
 /// Scenes shot in a 700 px wide window.
 const NARROW: &[&str] = &[
+    "channel-admin-archived-narrow",
     "search-controls-narrow",
     "files-narrow",
     "tab-files-narrow",
@@ -386,6 +410,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "t10-channel",
     "t10-pins",
     "t10-add",
+    "bookmark-chip-menu",
+    "bookmark-folder-menu",
+    "bookmark-folder-link-menu",
+    "bookmark-edit",
+    "bookmark-remove",
     "more-menu",
     "delete-confirm",
     "broadcast-confirm",
@@ -493,6 +522,9 @@ const WHOLE_WINDOW: &[&str] = &[
     "remind-menu-more",
     "browser",
     "browser-search",
+    "browser-sort-menu",
+    "browser-archived",
+    "browser-empty",
     "create-channel",
     "create-channel-error",
     "sidebar-add-channels-menu",
@@ -585,6 +617,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         || name.starts_with("search-controls-")
         || name.starts_with("snippet-dialog-")
         || name.starts_with("arrange-")
+        || name.starts_with("channel-admin-")
     {
         "kit-root"
     } else {

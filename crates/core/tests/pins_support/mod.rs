@@ -18,6 +18,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+mod bookmarks;
 mod builders;
 pub use builders::*;
 mod dialogs;
@@ -490,14 +491,21 @@ impl SlackSource for Fake {
     }
     async fn bookmarks_list(&self, _: &str) -> slack_api::Result<Vec<Bookmark>> {
         self.s.bookmark_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(self.s.bookmarks.lock().unwrap().clone())
+        // What Slack holds now; it may land late.
+        let list = self.s.bookmarks.lock().unwrap().clone();
+        let gate = self.s.bookmark_list_gates.lock().unwrap().pop_front();
+        if let Some(gate) = gate {
+            let _ = gate.await;
+        }
+        Ok(list)
     }
     async fn bookmarks_add(
         &self,
         channel: &str,
         title: &str,
         link: &str,
-        _: Option<&str>,
+        emoji: Option<&str>,
+        parent: Option<&str>,
     ) -> slack_api::Result<Option<Bookmark>> {
         let n = {
             let mut writes = self.s.bookmark_writes.lock().unwrap();
@@ -510,8 +518,10 @@ impl SlackSource for Fake {
         if self.s.add_fail.load(Ordering::SeqCst) {
             return Err(refused());
         }
-        let mut b = bookmark(&format!("Bk{}", 8 + n), title, "zz", None);
+        let mut b = bookmark(&format!("Bk{}", 8 + n), title, "zz", parent);
         b.link = Some(link.into());
+        b.emoji = emoji.map(Into::into);
+        self.s.bookmarks.lock().unwrap().push(b.clone());
         Ok(Some(b))
     }
     async fn chat_schedule_message(
@@ -646,6 +656,7 @@ impl SlackSource for Fake {
         &self,
         _: Option<&str>,
         _: u32,
+        _: slack_api::ChannelListing,
     ) -> slack_api::Result<slack_api::ChannelsPage> {
         let channels = self.s.browse.lock().unwrap().clone();
         if channels.is_empty() {

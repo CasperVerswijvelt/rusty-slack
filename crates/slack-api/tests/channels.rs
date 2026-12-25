@@ -4,7 +4,9 @@
 mod common;
 
 use common::{client, field, form, ok_body, ok_json, requests, slack_error};
-use slack_api::{Error, FileShare, FileTypes, FilesQuery, SavedFilter, SavedUpdate};
+use slack_api::{
+    ChannelListing, Error, FileShare, FileTypes, FilesQuery, SavedFilter, SavedUpdate,
+};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -164,7 +166,10 @@ async fn conversations_list_pages_with_cursor() {
     .await;
     let c = client(&server);
 
-    let page = c.conversations_list(None, 200).await.unwrap();
+    let page = c
+        .conversations_list(None, 200, ChannelListing::default())
+        .await
+        .unwrap();
     // The channel without an id is dropped.
     assert_eq!(page.channels.len(), 2);
     assert_eq!(page.next_cursor.as_deref(), Some("dGVhbQ=="));
@@ -187,7 +192,10 @@ async fn conversations_list_pages_with_cursor() {
         ok_json("conversations_page2.json"),
     )
     .await;
-    let last = c.conversations_list(Some("dGVhbQ=="), 200).await.unwrap();
+    let last = c
+        .conversations_list(Some("dGVhbQ=="), 200, ChannelListing::default())
+        .await
+        .unwrap();
     assert_eq!(last.channels[0].id, "C0BETA");
     assert_eq!(last.next_cursor, None);
     let sent = requests(&server, "conversations.list").await;
@@ -204,13 +212,29 @@ async fn conversations_list_sends_public_and_exclude_archived() {
     )
     .await;
 
-    client(&server).conversations_list(None, 123).await.unwrap();
+    let c = client(&server);
+    c.conversations_list(None, 123, ChannelListing::default())
+        .await
+        .unwrap();
+    let wider = ChannelListing {
+        private: true,
+        archived: true,
+    };
+    c.conversations_list(None, 123, wider).await.unwrap();
 
     let sent = requests(&server, "conversations.list").await;
     assert_eq!(field(&sent[0], "types").as_deref(), Some("public_channel"));
     assert_eq!(field(&sent[0], "exclude_archived").as_deref(), Some("true"));
     assert_eq!(field(&sent[0], "limit").as_deref(), Some("123"));
     assert_eq!(field(&sent[0], "cursor"), None);
+    assert_eq!(
+        field(&sent[1], "types").as_deref(),
+        Some("public_channel,private_channel")
+    );
+    assert_eq!(
+        field(&sent[1], "exclude_archived").as_deref(),
+        Some("false")
+    );
 }
 
 #[tokio::test]

@@ -417,7 +417,7 @@ fn recorder_shown_is_false_for_each_hidden_case() {
         team_id: "T1".into(),
         selected: Some("C1".into()),
         thread: Some(ThreadView {
-            join_bar: None,
+            composer_bar: None,
             channel: "C1".into(),
             root_ts: "1.5".into(),
             title: String::new(),
@@ -513,17 +513,20 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     assert_eq!(changed(&|v| v.team_id = "T2".into()), (false, false));
     assert_eq!(changed(&|v| v.selected = Some("C2".into())), (false, true));
     assert_eq!(changed(&|v| v.thread = None), (true, false));
-    // The join bar stands where the box would be, in each pane by itself.
-    let bar = crate::JoinBar {
+    // A bar stands where the box would be, in each pane by itself.
+    let bar = crate::ComposerBar::Join(crate::JoinBar {
         channel: "C1".into(),
         name: "general".into(),
         private: false,
         joining: false,
         button_label: String::new(),
-    };
-    assert_eq!(changed(&|v| v.join_bar = Some(bar.clone())), (false, true));
+    });
+    assert_eq!(
+        changed(&|v| v.composer_bar = Some(bar.clone())),
+        (false, true)
+    );
     let barred = |v: &mut ViewState| {
-        v.thread.as_mut().unwrap().join_bar = Some(bar.clone());
+        v.thread.as_mut().unwrap().composer_bar = Some(bar.clone());
     };
     assert_eq!(changed(&barred), (true, false));
     let signed_out = crate::Status::SignedOut { by_user: false };

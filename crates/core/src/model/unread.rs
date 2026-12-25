@@ -117,11 +117,13 @@ impl Model {
 
     /// Adds a conversation the user joined; an existing one is replaced.
     pub fn joined(&mut self, conv: ConversationRecord) {
-        self.member_changed(&conv.id, true);
-        match self.convs.iter_mut().find(|c| c.id == conv.id) {
+        let id = conv.id.clone();
+        self.member_changed(&id, true);
+        match self.convs.iter_mut().find(|c| c.id == id) {
             Some(c) => *c = conv,
             None => self.convs.push(conv),
         }
+        self.opened_by_join(&id);
     }
 
     /// No conversation is shown any more.
@@ -154,7 +156,7 @@ impl Model {
         self.convs.len() != before
     }
 
-    fn member_changed(&mut self, channel: &str, joined: bool) {
+    pub(crate) fn member_changed(&mut self, channel: &str, joined: bool) {
         self.member_gen += 1;
         let change = (self.member_gen, joined);
         self.member_changes.insert(channel.into(), change);
@@ -167,7 +169,8 @@ impl Model {
         }
     }
 
-    /// `listed`, as a sync begun at `since` read it, with the joins and leaves made after.
+    /// `listed`, as a sync begun at `since` read it, with the joins, leaves and changes to private
+    /// made after.
     pub(crate) fn keep_membership(&self, listed: &mut Vec<ConversationRecord>, since: u64) {
         let newer = |id: &str| self.member_changes.get(id).filter(|c| c.0 > since);
         let known: HashSet<&str> = listed.iter().map(|c| c.id.as_str()).collect();
@@ -177,6 +180,9 @@ impl Model {
             .collect();
         listed.extend(joined);
         listed.retain(|c| newer(&c.id).is_none_or(|c| c.1));
+        for c in listed {
+            c.is_private = self.private_since(&c.id, since).unwrap_or(c.is_private);
+        }
     }
 
     /// Nothing of `channel` stays open: it was left or closed.

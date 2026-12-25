@@ -374,6 +374,15 @@ async fn gateway_parses_dnd_rename_archive_member_events() {
             }
         );
     }
+    for kind in ["channel_deleted", "group_deleted"] {
+        conn.send(json!({"type": kind, "channel": "C1"})).await;
+        assert_eq!(
+            next_event(&mut gateway).await,
+            Event::ChannelDeleted {
+                channel: "C1".into()
+            }
+        );
+    }
     conn.send(
         json!({"type": "member_joined_channel", "user": "U3", "channel": "C1",
         "channel_type": "C", "inviter": "U2"}),

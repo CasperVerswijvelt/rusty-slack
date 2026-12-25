@@ -83,7 +83,7 @@ pub(super) fn bar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Option<El
                 .transition_opacity_motion(fade, fade),
         );
     }
-    Some(r.child(add_pill(m, t, pane)))
+    Some(r.child(add_pill(s, m, t, pane)))
 }
 
 fn pill_base(t: &Theme) -> El {
@@ -150,7 +150,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
     clickable(
         body,
         Color::TRANSPARENT,
-        Some(move |s: &mut State| {
+        s.messages_change(pane).then_some(move |s: &mut State| {
             // A press hides a tooltip.
             s.reaction_tip = None;
             s.toggle_reaction(&ts, &name)
@@ -158,7 +158,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
     )
 }
 
-fn add_pill(m: &MessageRow, t: &Theme, pane: Pane) -> El {
+fn add_pill(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
     let key = add_key(pane, &m.ts);
     let ts = m.ts.clone();
     let anchor = key.clone();
@@ -173,7 +173,7 @@ fn add_pill(m: &MessageRow, t: &Theme, pane: Pane) -> El {
             .center()
             .child(icon(&icons::EMOJI_ADD_20, REACTION_ADD_GLYPH).color(t.reaction_add_glyph)),
         Color::TRANSPARENT,
-        Some(move |s: &mut State, tx: &mut rune::Tx| {
+        (s.messages_change(pane)).then_some(move |s: &mut State, tx: &mut rune::Tx| {
             s.open_picker(
                 Target::Message {
                     pane,
@@ -189,7 +189,8 @@ fn add_pill(m: &MessageRow, t: &Theme, pane: Pane) -> El {
 impl State {
     /// Adds your reaction `name` to message `ts`, or takes it back when it is yours (`Core` decides).
     pub(super) fn toggle_reaction(&mut self, ts: &str, name: &str) {
-        if let Some(channel) = self.view.selected.clone() {
+        let channel = self.view.selected.clone();
+        if let Some(channel) = channel.filter(|c| !self.view.is_archived(c)) {
             self.command(Command::ToggleReaction {
                 channel,
                 ts: ts.to_string(),

@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use crate::client::{Client, ok_if_code};
 use crate::error::{Error, Result};
-use crate::types::{Bookmark, PinnedItem, ScheduledMessage};
+use crate::types::{Bookmark, BookmarkChange, PinnedItem, ScheduledMessage};
 
 impl Client {
     /// `users.profile.set` with a sparse `profile`: the status text, emoji (`:name:`) and
@@ -71,13 +71,15 @@ impl Client {
         Ok(Bookmark::list_from(&body))
     }
 
-    /// `bookmarks.add` of a link (`emoji` as `:name:`). The new bookmark when Slack returns it.
+    /// `bookmarks.add` of a link (`emoji` as `:name:`), in folder `parent` when given. The new
+    /// bookmark when Slack returns it.
     pub async fn bookmarks_add(
         &self,
         channel: &str,
         title: &str,
         link: &str,
         emoji: Option<&str>,
+        parent: Option<&str>,
     ) -> Result<Option<Bookmark>> {
         let mut params = vec![
             ("channel", channel),
@@ -86,10 +88,64 @@ impl Client {
             ("type", "link"),
             ("link", link),
         ];
-        if let Some(emoji) = emoji {
-            params.push(("emoji", emoji));
-        }
-        let body: Value = self.call("bookmarks.add", &params).await?;
+        params.extend(emoji.map(|e| ("emoji", e)));
+        params.extend(parent.map(|p| ("parent_id", p)));
+        self.bookmark_call("bookmarks.add", &params).await
+    }
+
+    /// `bookmarks.add` of a folder (`emoji` as `:name:`). The new one when Slack returns it.
+    pub async fn bookmarks_add_folder(
+        &self,
+        channel: &str,
+        title: &str,
+        emoji: Option<&str>,
+    ) -> Result<Option<Bookmark>> {
+        let mut params = vec![
+            ("channel", channel),
+            ("channel_id", channel),
+            ("title", title),
+            ("type", "local_folder"),
+        ];
+        params.extend(emoji.map(|e| ("emoji", e)));
+        self.bookmark_call("bookmarks.add", &params).await
+    }
+
+    /// `bookmarks.edit`. The bookmark as it is now when Slack returns it.
+    pub async fn bookmarks_edit(
+        &self,
+        channel: &str,
+        id: &str,
+        change: &BookmarkChange,
+    ) -> Result<Option<Bookmark>> {
+        let mut params = vec![
+            ("channel", channel),
+            ("channel_id", channel),
+            ("bookmark", id),
+            ("bookmark_id", id),
+            ("title", change.title.as_str()),
+        ];
+        params.extend(change.link.as_deref().map(|l| ("link", l)));
+        params.extend(change.emoji.as_deref().map(|e| ("emoji", e)));
+        self.bookmark_call("bookmarks.edit", &params).await
+    }
+
+    /// `bookmarks.remove`: a folder goes with its links. One already gone counts as done.
+    pub async fn bookmarks_remove(&self, channel: &str, id: &str) -> Result<()> {
+        let params = [
+            ("channel", channel),
+            ("channel_id", channel),
+            ("bookmark", id),
+            ("bookmark_id", id),
+        ];
+        ok_if_code(self.call_ok("bookmarks.remove", &params).await, "not_found")
+    }
+
+    async fn bookmark_call(
+        &self,
+        method: &str,
+        params: &[(&str, &str)],
+    ) -> Result<Option<Bookmark>> {
+        let body: Value = self.call(method, params).await?;
         Ok(body.get("bookmark").and_then(Bookmark::from_value))
     }
 

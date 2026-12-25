@@ -12,7 +12,7 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{Store, WorkspaceRecord};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -73,6 +73,19 @@ pub struct Shared {
     /// People searches wait for `release_people` while set.
     pub hold_people: AtomicBool,
     pub release_people: Notify,
+    /// The archived channels, in boot, `conversations.info` and the list.
+    pub archived: Mutex<HashSet<String>>,
+    /// The channels made private since the start.
+    pub private: Mutex<HashSet<String>>,
+    /// `client.userBoot` holds its answer until `release_boot` while set.
+    pub hold_boot: AtomicBool,
+    pub release_boot: Notify,
+    /// Holds a channel list that was read.
+    pub hold_list: AtomicBool,
+    pub release_list: Notify,
+    /// The calls Slack does not document work.
+    pub make_private_on: AtomicBool,
+    pub posting_on: AtomicBool,
     /// `usergroups.list` fails while set.
     pub fail_groups: AtomicBool,
 }
@@ -164,6 +177,14 @@ impl Shared {
         f(self.infos.lock().unwrap().get_mut(id).unwrap());
     }
 
+    pub fn set_archived(&self, id: &str, archived: bool) {
+        let mut all = self.archived.lock().unwrap();
+        match archived {
+            true => all.insert(id.into()),
+            false => all.remove(id),
+        };
+    }
+
     pub fn writes(&self) -> Vec<String> {
         self.writes.lock().unwrap().clone()
     }
@@ -174,7 +195,13 @@ struct Fake {
     realtime: Mutex<Option<Realtime>>,
 }
 
-fn conv(id: &str, name: &str, kind: ConvKind, private: bool, peer: Option<&str>) -> Conversation {
+pub fn conv(
+    id: &str,
+    name: &str,
+    kind: ConvKind,
+    private: bool,
+    peer: Option<&str>,
+) -> Conversation {
     Conversation {
         id: id.into(),
         name: name.into(),
@@ -188,6 +215,20 @@ fn conv(id: &str, name: &str, kind: ConvKind, private: bool, peer: Option<&str>)
         members: vec![],
         latest: None,
         last_read: None,
+    }
+}
+
+fn listed(id: &str, name: &str) -> ChannelInfo {
+    ChannelInfo {
+        id: id.into(),
+        name: name.into(),
+        is_private: false,
+        is_archived: false,
+        is_member: true,
+        num_members: None,
+        topic: None,
+        purpose: None,
+        created: None,
     }
 }
 
@@ -220,6 +261,32 @@ impl Fake {
 }
 
 impl AppSource for Fake {}
+impl ChannelAdminSource for Fake {
+    async fn conversation_unarchive(&self, channel: &str) -> slack_api::Result<()> {
+        self.write(format!("unarchive {channel}")).await?;
+        self.s.set_archived(channel, false);
+        Ok(())
+    }
+    async fn conversation_make_private(&self, channel: &str) -> slack_api::Result<()> {
+        self.write(format!("private {channel}")).await?;
+        self.s.private.lock().unwrap().insert(channel.into());
+        Ok(())
+    }
+    fn can_make_private(&self) -> bool {
+        self.s.make_private_on.load(Ordering::SeqCst)
+    }
+    async fn posting_permissions(&self, _: &str) -> slack_api::Result<Posting> {
+        Ok(Posting::default())
+    }
+    async fn set_posting_permissions(&self, channel: &str, p: &Posting) -> slack_api::Result<()> {
+        let (post, threads, mentions) = (p.post, p.threads, p.mentions);
+        self.write(format!("posting {channel} {post:?} {threads:?} {mentions}"))
+            .await
+    }
+    fn posting_editable(&self) -> bool {
+        self.s.posting_on.load(Ordering::SeqCst)
+    }
+}
 impl PeopleSource for Fake {
     async fn usergroup_users(&self, _: &str) -> slack_api::Result<Vec<String>> {
         self.s.group_member_calls.fetch_add(1, Ordering::SeqCst);
@@ -268,7 +335,7 @@ impl SlackSource for Fake {
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
         let mut me = user(ME);
         me.is_admin = self.s.admin.load(Ordering::SeqCst);
-        Ok(UserBoot {
+        let mut boot = UserBoot {
             self_user: me,
             team: Team {
                 id: "T1".into(),
@@ -291,7 +358,16 @@ impl SlackSource for Fake {
             sidebar_behavior: None,
             enterprise_id: None,
             notify_prefs: Default::default(),
-        })
+        };
+        for c in &mut boot.channels {
+            c.is_archived = self.s.archived.lock().unwrap().contains(&c.id);
+            c.is_private |= self.s.private.lock().unwrap().contains(&c.id);
+        }
+        // What the server knew when it was asked.
+        if self.s.hold_boot.load(Ordering::SeqCst) {
+            self.s.release_boot.notified().await;
+        }
+        Ok(boot)
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         Ok(Counts {
@@ -346,7 +422,10 @@ impl SlackSource for Fake {
         _: Option<&str>,
         _: bool,
     ) -> slack_api::Result<Message> {
-        Err(slack_api::Error::Unsupported)
+        match *self.s.write_error.lock().unwrap() {
+            Some(code) => Err(slack(code)),
+            None => Err(slack_api::Error::Unsupported),
+        }
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
@@ -372,7 +451,10 @@ impl SlackSource for Fake {
             self.s.release_info.notified().await;
         }
         let found = self.s.infos.lock().unwrap().get(channel).cloned();
-        found.ok_or_else(|| slack("channel_not_found"))
+        let mut found = found.ok_or_else(|| slack("channel_not_found"))?;
+        found.is_archived |= self.s.archived.lock().unwrap().contains(channel);
+        found.is_private |= self.s.private.lock().unwrap().contains(channel);
+        Ok(found)
     }
     async fn conversation_members(
         &self,
@@ -404,21 +486,26 @@ impl SlackSource for Fake {
         self.write(format!("kick {channel} {user}")).await
     }
     /// The team's channel list: C2 alone.
-    async fn conversations_list(&self, _: Option<&str>, _: u32) -> slack_api::Result<ChannelsPage> {
+    async fn conversations_list(
+        &self,
+        _: Option<&str>,
+        _: u32,
+        _: slack_api::ChannelListing,
+    ) -> slack_api::Result<ChannelsPage> {
+        let project = ChannelInfo {
+            is_archived: self.s.archived.lock().unwrap().contains("C2"),
+            ..listed("C2", "project")
+        };
+        if self.s.hold_list.load(Ordering::SeqCst) {
+            self.s.release_list.notified().await;
+        }
         Ok(ChannelsPage {
-            channels: vec![ChannelInfo {
-                id: "C2".into(),
-                name: "project".into(),
-                is_private: false,
-                is_archived: false,
-                is_member: true,
-                num_members: None,
-                topic: None,
-                purpose: None,
-                created: None,
-            }],
+            channels: vec![project],
             next_cursor: None,
         })
+    }
+    async fn join(&self, channel: &str) -> slack_api::Result<ChannelInfo> {
+        Ok(listed(channel, "project"))
     }
     async fn conversation_rename(&self, channel: &str, name: &str) -> slack_api::Result<String> {
         self.write(format!("rename {channel} {name}")).await?;
@@ -431,7 +518,9 @@ impl SlackSource for Fake {
         self.write(format!("purpose {channel} {purpose}")).await
     }
     async fn archive(&self, channel: &str) -> slack_api::Result<()> {
-        self.write(format!("archive {channel}")).await
+        self.write(format!("archive {channel}")).await?;
+        self.s.set_archived(channel, true);
+        Ok(())
     }
     async fn leave(&self, channel: &str) -> slack_api::Result<()> {
         self.write(format!("leave {channel}")).await

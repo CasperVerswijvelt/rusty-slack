@@ -124,6 +124,7 @@ fn counts(id: &str, unread: bool, mentions: u32, last_read: Option<&str>) -> Con
 }
 
 impl AppSource for Fake {}
+impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {

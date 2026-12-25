@@ -3,11 +3,11 @@
 //! the live events that change them. The state and rules are in `crate::details`.
 
 use super::Command;
+use super::channel_admin::{self, ask_rights, keep_rights, load_posting, read_rights, refusal};
 use super::serve::{Ctx, SyncError};
 use super::users::{fetch_users, user_record};
 use crate::details::{
-    DetailsTab, Loadable, PERMISSIONS, Slack, app_row, normalize_rename_name, rename_error,
-    validate_rename_name,
+    DetailsTab, Loadable, app_row, normalize_rename_name, rename_error, validate_rename_name,
 };
 use crate::emoji_names::text_names;
 use crate::model::Model;
@@ -60,7 +60,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             users,
         } => invite(ctx, conversation, users),
         Command::Remove { conversation, user } => remove(ctx, conversation, user),
-        Command::Archive { conversation } => archive(ctx, conversation),
+        Command::Archive { conversation } => channel_admin::archive(ctx, conversation),
         _ => {}
     }
 }
@@ -84,6 +84,9 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, tab: 
     start_tab(ctx);
     ctx.publish();
     if !dm {
+        if ctx.source.posting_editable() {
+            tokio::spawn(load_posting(ctx.clone(), conversation.clone()));
+        }
         tokio::spawn(load(ctx.clone(), conversation, seq));
     }
 }
@@ -106,7 +109,8 @@ fn start_tab<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// A channel opened: its facts load once, for the header topic. One you only visit, also until
-/// your membership is known (the join bar) and while it is named by its id.
+/// your membership is known (the join bar) and while it is named by its id. Of an archived one
+/// Slack is also asked whether you may unarchive it.
 pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let wanted = {
         let m = ctx.model.lock().unwrap();
@@ -121,16 +125,30 @@ pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
     };
     if wanted {
         spawn_info(ctx, channel.to_string());
+    } else {
+        ask_archived(ctx, channel);
+    }
+}
+
+/// Whether you may unarchive the open `channel`, unless Slack said.
+fn ask_archived<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    let ask = {
+        let m = ctx.model.lock().unwrap();
+        let facts = m.details.facts.get(channel);
+        m.selected.as_deref() == Some(channel)
+            && facts.is_some_and(|f| f.archived && f.slack.is_none())
+    };
+    if ask {
+        ask_rights(ctx, channel);
     }
 }
 
 fn spawn_info<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     let task = ctx.clone();
     ctx.spawn_pending(async move {
-        if let Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) =
-            fetch_info(&task, &channel).await
-        {
-            task.fail(e);
+        match fetch_info(&task, &channel).await {
+            Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) => task.fail(e),
+            _ => ask_archived(&task, &channel),
         }
     });
 }
@@ -140,10 +158,11 @@ async fn fetch_info<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
 ) -> Result<(), SyncError> {
+    let since = ctx.model.lock().unwrap().member_gen;
     let info = ctx.source.conversation_info(channel).await?;
     {
         let mut m = ctx.model.lock().unwrap();
-        apply_info(&mut m, channel, &info);
+        apply_info(&mut m, channel, &info, since);
     }
     ctx.publish();
     let named: BTreeSet<String> = info.creator.into_iter().chain(info.user).collect();
@@ -157,54 +176,56 @@ async fn fetch_info<S: SlackSource + 'static>(
 }
 
 /// What `conversations.info` says of `channel`, into the facts, and into the record of a
-/// visited one: a jump knows neither its name nor whether it is a DM.
-pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo) {
+/// visited one: a jump knows neither its name nor whether it is a DM. Asked at `since`
+/// ([`Model::member_gen`]): what changed here later stands.
+pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, since: u64) {
+    m.settle_read(channel, info.is_archived, info.is_private, since);
+    let archived = m.archived_since(channel, since);
+    let private = m.private_since(channel, since).unwrap_or(info.is_private);
     let f = m.details.facts.entry(channel.into()).or_default();
     f.topic = info.topic.value.clone();
     f.purpose = info.purpose.value.clone();
     f.creator = info.creator.clone();
     f.created = info.created;
-    f.private = info.is_private;
+    f.private = private;
     f.general = info.is_general;
-    f.archived = info.is_archived;
+    let now = archived.unwrap_or(info.is_archived);
+    if std::mem::replace(&mut f.archived, now) != now {
+        f.slack = None;
+    }
     f.org_mandatory = info.is_org_mandatory;
-    f.member = info.is_member.or(f.member);
+    if archived.is_none() || f.member.is_none() {
+        f.member = info.is_member.or(f.member);
+    }
     match &f.members {
         Some(list) => f.count = list.len() as u32,
         None => f.count = info.num_members.unwrap_or(f.count),
     }
     if m.window.visiting.as_ref().is_some_and(|v| v.id == channel) {
-        m.window.visiting = Some(super::link_open::record(channel, info.clone()));
+        let mut record = super::link_open::record(channel, info.clone());
+        record.is_private = private;
+        m.window.visiting = Some(record);
     }
 }
 
 /// The facts and Slack's permissions, once per open.
 async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: String, seq: u64) {
-    let me = ctx
-        .model
-        .lock()
-        .unwrap()
-        .self_id
-        .clone()
-        .unwrap_or_default();
-    let (info, perms) = tokio::join!(
+    let (info, rights) = tokio::join!(
         fetch_info(&ctx, &conversation),
-        ctx.source
-            .permissions_info(&me, Some(&conversation), &PERMISSIONS)
+        read_rights(&ctx, &conversation)
     );
-    let slack = match perms {
-        Ok(allowed) => Some(Slack::from_allowed(&allowed)),
-        Err(e @ slack_api::Error::InvalidAuth) => return ctx.fail(e.into()),
-        Err(_) => None,
+    let rights = match rights {
+        Ok(answer) => answer,
+        Err(e) => return ctx.fail(e.into()),
     };
     if let Err(e @ SyncError::Api(slack_api::Error::InvalidAuth)) = info {
         return ctx.fail(e);
     }
     {
         let mut m = ctx.model.lock().unwrap();
+        keep_rights(&mut m, &conversation, rights);
         if let Some(o) = m.details.open_for(&conversation, seq) {
             o.perms_done = true;
-            o.slack = slack;
             o.info_done = info.is_ok();
             o.error = info.is_err().then(|| LOAD_FAILED.to_string());
         }
@@ -453,8 +474,15 @@ fn set_note<S: SlackSource + 'static>(
             slack_api::Error::Slack { code } if code == "too_long" => {
                 "That is too long. Topics and descriptions can have up to 250 characters.".into()
             }
-            _ if purpose => "Couldn't save the description. Try again.".to_string(),
-            _ => "Couldn't save the topic. Try again.".to_string(),
+            _ if purpose => {
+                let other = "Couldn't save the description. Try again.";
+                refusal(&e, "change this description", other)
+            }
+            _ => refusal(
+                &e,
+                "change this topic",
+                "Couldn't save the topic. Try again.",
+            ),
         };
         ctx.write_failed(e, Some(&words));
     });
@@ -624,55 +652,9 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, use
     });
 }
 
-/// [`Command::Archive`]: archived once Slack accepts.
-fn archive<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String) {
-    if !ctx.has_conversation(&conversation) {
-        return;
-    }
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match ctx.source.archive(&conversation).await {
-            Ok(()) => {
-                let mut m = ctx.model.lock().unwrap();
-                m.details.facts.entry(conversation).or_default().archived = true;
-                drop(m);
-                ctx.publish();
-            }
-            Err(e) => {
-                let words = match &e {
-                    slack_api::Error::Slack { code } => match code.as_str() {
-                        "cant_archive_required" => {
-                            "This channel is required by your organization and can't be archived."
-                        }
-                        "cant_archive_general" => "You can't archive #general.",
-                        "restricted_action" | "not_authorized" => {
-                            "You don't have permission to archive this channel."
-                        }
-                        _ => "Couldn't archive the channel. Try again.",
-                    },
-                    _ => "Couldn't archive the channel. Try again.",
-                };
-                ctx.write_failed(e, Some(words));
-            }
-        }
-    });
-}
-
 /// A live `channel_rename`: the row and the open details take the name.
 pub(crate) fn on_renamed<S>(ctx: &Ctx<S>, channel: &str, name: &str) -> Result<bool, SyncError> {
     apply_rename(ctx, channel, name)
-}
-
-/// A live archive or unarchive.
-pub(crate) fn on_archived<S>(ctx: &Ctx<S>, channel: &str, archived: bool) -> bool {
-    let mut m = ctx.model.lock().unwrap();
-    match m.details.facts.get_mut(channel) {
-        Some(f) if f.archived != archived => {
-            f.archived = archived;
-            true
-        }
-        _ => false,
-    }
 }
 
 /// A live `member_joined_channel` or `member_left_channel`.

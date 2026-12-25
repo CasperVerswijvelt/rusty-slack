@@ -656,8 +656,8 @@ impl SearchState {
         if self.channels.state.status != SearchStatus::Loading {
             return self.channels.state.clone();
         }
-        match &c.error {
-            _ if c.loading => self.channels.state.clone(),
+        match &c.open.error {
+            _ if c.open.loading => self.channels.state.clone(),
             Some(e) => TabState {
                 status: SearchStatus::Error(e.clone()),
                 ..TabState::default()
@@ -665,10 +665,10 @@ impl SearchState {
             None => TabState {
                 status: SearchStatus::Done,
                 // Part of the team's channels: how many match is not known.
-                total: (!c.partial).then_some(rows as u32),
+                total: (!c.open.partial).then_some(rows as u32),
                 has_more: false,
                 page: 1,
-                partial: c.partial,
+                partial: c.open.partial,
             },
         }
     }

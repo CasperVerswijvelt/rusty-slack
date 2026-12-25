@@ -1,6 +1,6 @@
 //! `SlackSource` for the plain API client: forwards every call.
 
-use super::{AppSource, PeopleSource, SlackSource};
+use super::{AppSource, ChannelAdminSource, PeopleSource, SlackSource};
 use crate::search_state::SEARCH_PAGE;
 use slack_api::*;
 use std::collections::HashMap;
@@ -22,6 +22,31 @@ impl PeopleSource for Client {
     }
     fn usergroup_users(&self, id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {
         Client::usergroup_users(self, id)
+    }
+}
+
+impl ChannelAdminSource for Client {
+    fn bookmark_edit(
+        &self,
+        channel: &str,
+        id: &str,
+        change: &BookmarkChange,
+    ) -> impl Future<Output = Result<Option<Bookmark>>> + Send {
+        Client::bookmarks_edit(self, channel, id, change)
+    }
+    fn bookmark_remove(&self, channel: &str, id: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::bookmarks_remove(self, channel, id)
+    }
+    fn bookmark_folder_add(
+        &self,
+        channel: &str,
+        title: &str,
+        emoji: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Bookmark>>> + Send {
+        Client::bookmarks_add_folder(self, channel, title, emoji)
+    }
+    fn conversation_unarchive(&self, channel: &str) -> impl Future<Output = Result<()>> + Send {
+        Client::unarchive(self, channel)
     }
 }
 
@@ -337,8 +362,9 @@ impl SlackSource for Client {
         &self,
         cursor: Option<&str>,
         limit: u32,
+        listing: ChannelListing,
     ) -> impl Future<Output = Result<ChannelsPage>> + Send {
-        Client::conversations_list(self, cursor, limit)
+        Client::conversations_list(self, cursor, limit, listing)
     }
     fn join(&self, channel: &str) -> impl Future<Output = Result<ChannelInfo>> + Send {
         Client::join(self, channel)
@@ -433,8 +459,9 @@ impl SlackSource for Client {
         title: &str,
         link: &str,
         emoji: Option<&str>,
+        parent: Option<&str>,
     ) -> impl Future<Output = Result<Option<Bookmark>>> + Send {
-        Client::bookmarks_add(self, channel, title, link, emoji)
+        Client::bookmarks_add(self, channel, title, link, emoji, parent)
     }
     fn chat_share_message(
         &self,

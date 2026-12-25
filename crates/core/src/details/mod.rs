@@ -7,8 +7,9 @@ mod members;
 mod perms;
 mod rename;
 
+use crate::channel_admin::{Posting, PostingState, SettingRight};
 use crate::media::MediaKey;
-use crate::model::{Model, Names};
+use crate::model::{Model, Names, Settled};
 use crate::view::title;
 use crate::view_sidebar::channel_row;
 use slack_store::{ConversationKind, ConversationRecord};
@@ -98,10 +99,19 @@ pub struct DetailsView {
     pub integrations: Loadable<Vec<AppRow>>,
     pub can_rename: bool,
     pub can_archive: bool,
+    pub can_unarchive: bool,
+    /// The unarchive runs.
+    pub unarchiving: bool,
     pub can_leave: bool,
     pub can_edit_topic: bool,
     /// "Add people" in the Members tab: not in a DM, not in an archived channel.
     pub can_invite: bool,
+    /// "Change to a private channel".
+    pub make_private: SettingRight,
+    /// Editing the posting permissions.
+    pub edit_posting: SettingRight,
+    /// Who may post; `None` until read, and while this app cannot read it.
+    pub posting: Option<Posting>,
     pub notify: ChannelBell,
     /// A one-to-one DM's other person; `None` for a channel and a group DM.
     pub peer: Option<DmPeer>,
@@ -122,6 +132,8 @@ pub(crate) struct Facts {
     pub general: bool,
     pub archived: bool,
     pub org_mandatory: bool,
+    /// Slack's answer for what you may do; `None` until read, or when it could not be.
+    pub slack: Option<Slack>,
     /// You are in it; `None` until Slack said.
     pub member: Option<bool>,
     pub count: u32,
@@ -143,8 +155,6 @@ pub(crate) struct Open {
     pub seq: u64,
     pub info_done: bool,
     pub perms_done: bool,
-    /// Slack's answer for rename and archive; `None` when it could not be read.
-    pub slack: Option<Slack>,
     pub members: Loadable<()>,
     pub members_asked: bool,
     pub apps: Loadable<Vec<AppRow>>,
@@ -156,6 +166,10 @@ pub(crate) struct Open {
 #[derive(Default)]
 pub(crate) struct Details {
     pub facts: HashMap<String, Facts>,
+    /// What changed here since the start, which an older read does not know.
+    pub settled: HashMap<String, Settled>,
+    /// The posting permissions, by channel.
+    pub posting: HashMap<String, PostingState>,
     pub open: Option<Open>,
     /// Bumped when a people list changes (the composer lists draw from it).
     pub members_gen: u64,
@@ -184,7 +198,6 @@ impl Details {
             seq: self.seq,
             info_done: dm,
             perms_done: dm,
-            slack: None,
             members: Loadable::Loading,
             members_asked: false,
             apps: Loadable::Loading,
@@ -365,7 +378,7 @@ impl Model {
         let loaded = o.info_done && o.perms_done;
         let me = self.self_id.as_deref().unwrap_or_default();
         let rights = match facts {
-            Some(f) if loaded && !is_dm => rights(f, me, self.self_admin, o.slack),
+            Some(f) if loaded && !is_dm => rights(f, me, self.self_admin, self.switches),
             _ => Default::default(),
         };
         let facts_default = Facts::default();
@@ -427,9 +440,14 @@ impl Model {
             integrations: o.apps.clone(),
             can_rename: rights.rename,
             can_archive: rights.archive,
+            can_unarchive: rights.unarchive,
+            unarchiving: self.channels.unarchiving.contains(&o.conversation),
             can_leave: rights.leave,
             can_edit_topic: rights.edit_topic,
             can_invite: rights.invite,
+            make_private: rights.make_private,
+            edit_posting: rights.posting,
+            posting: (self.details.posting.get(&o.conversation)).and_then(|p| p.shown),
             notify: self.bell(&o.conversation, crate::saved::now_secs(), tz),
             peer,
             error: o.error.clone(),

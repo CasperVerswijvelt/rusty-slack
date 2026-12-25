@@ -141,7 +141,7 @@ impl Model {
         Some(Roster {
             members: list.iter().cloned().chain([me.to_string()]).collect(),
             loaded,
-            can_invite: crate::details::rights(f, me, self.self_admin, None).invite,
+            can_invite: crate::details::rights(f, me, self.self_admin, self.switches).invite,
         })
     }
 }

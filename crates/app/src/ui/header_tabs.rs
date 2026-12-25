@@ -78,7 +78,7 @@ impl State {
             );
         }
         if shown <= 3 {
-            items.push(add_bookmark_item());
+            items.extend(add_bookmark_items(self.bookmarks_change()));
         }
         items
     }
@@ -117,7 +117,7 @@ pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
         } else {
             pins
         },
-        add_tab(t),
+        add_tab(s, t),
     ];
     // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
     measured(row(), TABS_ROW_KEY)
@@ -182,8 +182,8 @@ fn underline(key: &str, on: bool, t: &Theme) -> El {
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
 }
 
-/// The "+" tab: its menu holds what can be added here, which is a bookmark.
-fn add_tab(t: &Theme) -> El {
+/// The "+" tab: its menu holds what can be added here, a bookmark or a folder.
+fn add_tab(s: &State, t: &Theme) -> El {
     clickable(
         row()
             .key(TAB_ADD_KEY)
@@ -196,14 +196,20 @@ fn add_tab(t: &Theme) -> El {
             .center()
             .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
-        Some(|s: &mut State| s.open_tab_add_menu()),
+        (s.bookmarks_change()).then_some(|s: &mut State| s.open_tab_add_menu()),
     )
 }
 
-fn add_bookmark_item() -> Item {
-    Item::new("header-add-bookmark", "Add a bookmark")
-        .icon(&icons::BOOKMARK)
-        .on(|s: &mut State, tx: &mut Tx| s.open_add_bookmark(tx))
+/// What can be added to the bookmarks bar; disabled unless `live`.
+pub(super) fn add_bookmark_items(live: bool) -> [Item; 2] {
+    [
+        Item::new("header-add-bookmark", "Add a bookmark")
+            .icon(&icons::BOOKMARK)
+            .on_if(live, |s, tx| s.open_add_bookmark(None, tx)),
+        Item::new("header-add-folder", "Add a folder")
+            .icon(&icons::FOLDER_16)
+            .on_if(live, |s, tx| s.open_add_folder(tx)),
+    ]
 }
 
 impl State {
@@ -215,7 +221,7 @@ impl State {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             },
-            vec![add_bookmark_item()],
+            add_bookmark_items(self.bookmarks_change()).into(),
         ));
     }
 }

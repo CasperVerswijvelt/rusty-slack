@@ -196,6 +196,10 @@ pub enum Event {
         channel: String,
         archived: bool,
     },
+    /// `channel_deleted` or `group_deleted`.
+    ChannelDeleted {
+        channel: String,
+    },
     /// `member_joined_channel`.
     MemberJoined {
         channel: String,
@@ -466,6 +470,9 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
                 archived: kind.ends_with("_archive"),
             }
         }
+        "channel_deleted" | "group_deleted" => Event::ChannelDeleted {
+            channel: channel_id(v)?,
+        },
         kind @ ("member_joined_channel" | "member_left_channel") => {
             let (channel, user) = (channel_id(v)?, str_at(v, "user")?);
             if kind == "member_joined_channel" {

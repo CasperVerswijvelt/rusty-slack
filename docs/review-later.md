@@ -156,7 +156,7 @@ D21 is under "DMs and Activity views (T10)" below.
 - Phase 5 · D11 Mark all read is optimistic, then `conversations.mark` per conversation, sequential, 1.2 s apart, honouring `Retry-After`; a failed one shows a toast and drops its wish, and the next server value corrects the display · alt: parallel calls · cost: one constant.
 - Phase 5 · D12 Mark unread sends `conversations.mark` with the message's ts minus 1 µs, so it and everything after are unread; the divider moves at once. Option-click and U work in the channel pane only: thread replies are not on the channel read cursor · alt: a thread-level mark · cost: a second cursor path.
 - Phase 5 · D13 Cmd+N finds people already known locally (cache, DM peers, message authors); no `users.list` (decision 2026-12-18) · alt: edge `users/search` · cost: people you never met are not findable.
-- Phase 5 · D14 The browser lists public channels with `conversations.list` (200 per page, at most 10 pages), filters locally, joined ones marked; join only · alt: edge `channels/search` · cost: very large workspaces see the first 2000.
+- Phase 5 · D14 The browser lists public channels with `conversations.list` (200 per page, at most 15 pages), filters locally, joined ones marked; join only · alt: edge `channels/search` · cost: very large workspaces see the first 3000, your private ones counted.
 - Phase 5 · D15 History back and forward: per workspace, 50 entries, records conversations and views, not thread panes · alt: unbounded · cost: none.
 - Phase 5 · D16 Option+Up/Down walk the visible sidebar rows (top items included, collapsed rows skipped); Option+Shift+Up/Down only unread rows, no wrapping; Cmd+J scrolls to the "New" divider message instantly, with no highlight hold (the divider marks the place), and does nothing without one · alt: wrap around, or highlight like a jump · cost: a flag.
 - Phase 5 · D17 Files uses documented `files.list` (files visible to you); paging, filters and row actions: see "Files defaults" · alt: Files stays disabled · cost: one view.
@@ -789,6 +789,12 @@ Agents never touched your workspace, so everything live below is unverified agai
 - Compact hover toolbar with no room above its row (top of the message area) goes below the row, over the next message, so the hovered text stays readable. Slack keeps it above, cut off by the top · alt: Slack's cut-off toolbar · cost: one branch in `slack_core::toolbar_rise`.
 - A message taller than the whole message area has the toolbar at the area's top, over its text · alt: no toolbar there · cost: the same function.
 - Scrolling past pictures still rebuilds the view on each new row in the thread pane and in a channel list under 700 pt: those boxes use `aspect_fit` to shrink (`attachments::sized`).
+
+## Channel admin
+
+- Browser: no "Recommended" sort (Slack's ranking is unknown), opens on A to Z; archived channels show only under Archived; your private channels now appear.
+- Posting permissions: everyone or workspace admins, no named people. Change to private is offered to admins only.
+- Bookmarks: a folder gets no emoji change; links in a folder say "Move up" and "Move down".
 
 ## Issues batch 6
 

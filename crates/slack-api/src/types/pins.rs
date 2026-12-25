@@ -51,6 +51,15 @@ pub struct Bookmark {
     pub parent_id: Option<String>,
 }
 
+/// What `bookmarks.edit` sets. A `None` stays as it is on Slack; a folder takes a title only.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BookmarkChange {
+    pub title: String,
+    pub link: Option<String>,
+    /// `:name:`; empty clears it.
+    pub emoji: Option<String>,
+}
+
 impl Bookmark {
     pub(crate) fn from_value(v: &Value) -> Option<Self> {
         Some(Self {

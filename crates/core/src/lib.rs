@@ -8,10 +8,12 @@ pub mod autocomplete;
 mod background;
 mod bookmarks;
 mod bulk;
+mod channel_admin;
 mod channel_files;
 mod channels;
 pub mod clip;
 mod compose;
+mod composer_bar;
 mod custom_emoji;
 mod day_chip;
 mod demo;
@@ -111,19 +113,26 @@ pub use absent::{
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
-    BookmarkAdd, BookmarkIcon, BookmarkRow, bar_change as bookmarks_bar_change, split_visible,
+    BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkKind, BookmarkRow,
+    bar_change as bookmarks_bar_change, bookmark_find, bookmark_remove_title,
+    bookmark_remove_words, bookmark_step, same_bookmarks, split_visible,
 };
 pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
+pub use channel_admin::{
+    CONVERT_PRIVATE_AVAILABLE, ChannelSwitches, POSTING_PERMISSIONS_AVAILABLE, Posting, PostingWho,
+    SettingRight,
+};
 pub use channel_files::{ChannelFileRow, ChannelFilesView, ChannelTab, LinkItem};
 pub use channels::{
-    ADD_PEOPLE_LIMIT, AddPersonRow, Browser, BrowserRow, CHANNEL_NAME_MAX, CreateChannelState,
-    NameError, PEOPLE_LIMIT, PersonRow, live_channel_name, normalize_channel_name,
-    validate_channel_name,
+    ADD_PEOPLE_LIMIT, AddPersonRow, BrowseChoices, BrowseKind, BrowseSort, Browser, BrowserRow,
+    CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow, live_channel_name,
+    normalize_channel_name, validate_channel_name,
 };
 pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
+pub use composer_bar::{ArchivedBar, ComposerBar};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
@@ -237,7 +246,7 @@ pub use settings::{
     Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
 };
 pub use slack_api::SearchSort;
-pub use slack_api::{FieldKind, Gif, Presence, ProfileChange};
+pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
 pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
@@ -246,7 +255,7 @@ pub use snippet::{
     SNIPPET_MAX_BYTES, SNIPPET_TYPES, SnippetDraft, SnippetPhase, SnippetProblem, SnippetSend,
     SnippetType, snippet_file_name, snippet_problem,
 };
-pub use source::{AppSource, DemoWorkspace, PeopleSource, SlackSource, Source};
+pub use source::{AppSource, ChannelAdminSource, DemoWorkspace, PeopleSource, SlackSource, Source};
 pub use spelling::spell_skip;
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};
@@ -256,8 +265,9 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, Command, Core, FilesCommand, ForwardTarget, PdfCommand, RailBadge,
-    ScheduledCommand, SnippetCommand, Status, TextFilesCommand, Toast, ViewState,
+    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, FilesCommand, ForwardTarget,
+    PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status, TextFilesCommand, Toast,
+    ViewState,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
