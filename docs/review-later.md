@@ -210,6 +210,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - From lists no bots (typing works) and In no group DMs · alt: list bots.
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
+- After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
 ## Jump
 
