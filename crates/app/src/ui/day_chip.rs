@@ -93,6 +93,8 @@ const CHIP_ORDER: i16 = super::message_row::HOVERED_ORDER + 1;
 pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
     row()
         .key(key)
+        .role("heading")
+        .label(label)
         .w_full()
         .h(ROW_H)
         .center()
@@ -116,6 +118,8 @@ pub(super) fn jump_row(
     let pass = || el().grow(1.0).inert();
     row()
         .key(key.clone())
+        .role("heading")
+        .label(label)
         .w_full()
         .h(ROW_H)
         .sticky_top(STICK_INSET + cover)

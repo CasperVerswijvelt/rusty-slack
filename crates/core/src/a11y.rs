@@ -1,8 +1,8 @@
-//! What a screen reader says for a row: built here once per row, the app only passes it on.
+//! What a screen reader says for a row: the sentence is built here, the app only passes it on.
 
 use crate::mrkdwn::Span;
 use crate::shortcuts::MessageAction;
-use crate::view::{ChannelKind, ChannelRow, MessageRow, ReactionRow, reply_label};
+use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState, reply_label};
 use slack_api::Presence;
 
 /// A message's text is read up to this many characters.
@@ -61,60 +61,83 @@ impl ChannelRow {
     }
 }
 
-/// What a message row says beyond its text.
-pub(crate) struct MessageFlags {
-    pub edited: bool,
-    pub files: usize,
-    pub saved: bool,
-    pub failed: bool,
+/// What a send that failed is announced as.
+pub const SEND_FAILED: &str = "Message not sent";
+
+/// The name of a message list: the channel's, or a thread's.
+pub fn feed_label(conversation: &str, thread: bool) -> String {
+    let what = if thread { "Thread" } else { "Messages" };
+    format!("{what} in {conversation}")
 }
 
-/// "Ana, 10:42, Shipping today. edited. 2 files. 2 reactions. 3 replies. saved for later.
-/// failed to send". The text is cut at 300 characters.
-pub(crate) fn message_label(
-    author: &str,
-    time: &str,
-    spans: &[Span],
-    reactions: &[ReactionRow],
-    replies: u32,
-    flags: &MessageFlags,
-) -> String {
-    let mut s = format!("{author}, {time}");
-    let text = spans_text(spans);
-    if !text.is_empty() {
-        s.push_str(", ");
-        s.push_str(text.trim_end_matches('.'));
+impl MessageRow {
+    /// "Ana, 10:42, Shipping today. plan.pdf. edited. pinned. saved for later. reactions:
+    /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
+    /// the row is drawn.
+    pub fn a11y_label(&self) -> String {
+        let mut s = format!("{}, {}", self.author, self.time_label);
+        let (text, cut) = read_text(&self.spans);
+        if !text.is_empty() {
+            s.push_str(", ");
+            s.push_str(if cut {
+                text.trim_end()
+            } else {
+                text.trim_end_matches('.')
+            });
+        }
+        if cut {
+            s.push_str("… message continues");
+        }
+        let mut part = |p: &str| {
+            s.push_str(". ");
+            s.push_str(p);
+        };
+        if !self.files.is_empty() {
+            let names: Vec<&str> = self.files.iter().map(|f| f.name.as_str()).collect();
+            part(&names.join(", "));
+        }
+        match self.send_state {
+            SendState::Pending => part("sending"),
+            SendState::Failed => part("not sent"),
+            SendState::Sent => {}
+        }
+        if self.edited {
+            part("edited");
+        }
+        if self.pinned_by.is_some() {
+            part("pinned");
+        }
+        if self.saved {
+            part("saved for later");
+        }
+        if !self.reactions.is_empty() {
+            let each: Vec<String> = self
+                .reactions
+                .iter()
+                .map(|r| format!("{} {}", spoken_emoji(&r.emoji.name), r.count))
+                .collect();
+            part(&format!("reactions: {}", each.join(", ")));
+        }
+        if self.reply_count > 0 {
+            part(&reply_label(self.reply_count));
+        }
+        s
     }
-    if flags.edited {
-        s.push_str(". edited");
-    }
-    if flags.files > 0 {
-        s.push_str(". ");
-        s.push_str(&plural(flags.files as u32, "file", "files"));
-    }
-    let total: u32 = reactions.iter().map(|r| r.count).sum();
-    if total > 0 {
-        s.push_str(". ");
-        s.push_str(&plural(total, "reaction", "reactions"));
-    }
-    if replies > 0 {
-        s.push_str(". ");
-        s.push_str(&reply_label(replies));
-    }
-    if flags.saved {
-        s.push_str(". saved for later");
-    }
-    if flags.failed {
-        s.push_str(". failed to send");
-    }
-    s
 }
 
-/// The spans as plain text, whitespace collapsed, cut at [`TEXT_LIMIT`].
+/// The spans as plain text, whitespace collapsed, cut at [`TEXT_LIMIT`] with a "…".
 pub fn spans_text(spans: &[Span]) -> String {
+    let (text, cut) = read_text(spans);
+    if cut { text + "…" } else { text }
+}
+
+/// [`spans_text`] without its "…", and whether there was more.
+fn read_text(spans: &[Span]) -> (String, bool) {
     let mut raw = String::new();
+    let mut more = false;
     for span in spans {
         if raw.chars().count() > TEXT_LIMIT {
+            more = true;
             break;
         }
         match span {
@@ -147,9 +170,10 @@ pub fn spans_text(spans: &[Span]) -> String {
         out.push_str(word);
     }
     if out.chars().count() > TEXT_LIMIT {
-        out = out.chars().take(TEXT_LIMIT).collect::<String>() + "…";
+        out = out.chars().take(TEXT_LIMIT).collect();
+        more = true;
     }
-    out
+    (out, more)
 }
 
 /// What the rows of a list under a field are: completions, or hits and people.
@@ -289,19 +313,5 @@ mod tests {
     fn an_emoji_is_spoken_with_spaces() {
         assert_eq!(spoken_emoji(":sweat_smile:"), "sweat smile");
         assert_eq!(spoken_emoji("+1"), "+1");
-    }
-
-    #[test]
-    fn message_label_reads_saved_and_failed_send() {
-        let flags = MessageFlags {
-            edited: false,
-            files: 1,
-            saved: true,
-            failed: true,
-        };
-        assert_eq!(
-            message_label("ann", "10:42", &[], &[], 0, &flags),
-            "ann, 10:42. 1 file. saved for later. failed to send"
-        );
     }
 }

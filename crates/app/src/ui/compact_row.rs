@@ -16,12 +16,13 @@ pub(super) fn stamp(s: &State, line: f32, time: Option<El>) -> El {
     slot.children(time)
 }
 
-/// The time of message `m`, as its column draws it.
+/// The time of message `m`, as its column draws it. The row's sentence says it.
 pub(super) fn time_text(m: &MessageRow, t: &Theme) -> El {
     text(m.time_label.clone())
         .key("compact-time")
         .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
         .color(t.text_tertiary)
+        .a11y_hidden()
 }
 
 /// A row's time column. A message that follows another shows its time on hover and with the

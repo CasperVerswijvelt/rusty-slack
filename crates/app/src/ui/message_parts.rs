@@ -248,5 +248,10 @@ pub(super) fn new_divider(lead: f32, t: &Theme) -> El {
                         .color(t.new_marker),
                 ),
         );
-    col().w_full().py(NEW_DIVIDER_MARGIN).child(line)
+    col()
+        .role("heading")
+        .label("New")
+        .w_full()
+        .py(NEW_DIVIDER_MARGIN)
+        .child(line)
 }

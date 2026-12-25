@@ -91,7 +91,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .child(
                 text(m.time_label.clone())
                     .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary),
+                    .color(t.text_tertiary)
+                    .a11y_hidden(),
             );
         text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
             // Yours: the line fades out as the box opens and back in as it closes.
@@ -240,7 +241,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     let mut line = eased(col(), glide)
         .role("article")
-        .label(m.a11y_label.clone())
+        .label(m.a11y_label())
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)
@@ -298,8 +299,31 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
+        line = line.children(list.map(|pane| sending_mark(pane, &m.ts, t)));
     }
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
+}
+
+/// "Sending..." at the row's lower right, over its padding: it takes no room. It fades in only
+/// once the send takes long. The row's sentence says "sending" at once.
+fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
+    let fade_in = Motion::fade(Motion::MEDIUM, Motion::SENDING_AFTER);
+    let fade_out = Motion::fade(Motion::INSTANT, Duration::ZERO);
+    row()
+        .key(format!("{}sending-{ts}", pane.prefix()))
+        .a11y_hidden()
+        .inert()
+        .pin(None, None, Some(GUTTER), Some(0.0))
+        .px(z(4.0))
+        .radius(z(3.0))
+        .fill(t.pane_bg)
+        .transition(Transition::opacity())
+        .transition_opacity_motion(fade_in, fade_out)
+        .child(
+            text("Sending...")
+                .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
 }
 
 /// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.

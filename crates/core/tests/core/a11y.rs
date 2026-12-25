@@ -4,6 +4,7 @@ use slack_store::{FileRecord, ReactionRecord};
 fn file_record(id: &str) -> FileRecord {
     FileRecord {
         id: id.into(),
+        name: Some(format!("{id}.png")),
         ..Default::default()
     }
 }
@@ -94,7 +95,7 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     let mut m = msg(utc(2023, 11, 14, 10, 42), Some("U1"), "Shipping *today*.");
     let plain = row_of(&m);
     assert_eq!(
-        plain.a11y_label,
+        plain.a11y_label(),
         format!("ann, {}, Shipping today", plain.time_label)
     );
 
@@ -113,9 +114,9 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     ];
     let r = row_of(&m);
     assert_eq!(
-        r.a11y_label,
+        r.a11y_label(),
         format!(
-            "ann, {}, Shipping today. 2 reactions. 3 replies",
+            "ann, {}, Shipping today. reactions: tada 1, eyes 1. 3 replies",
             r.time_label
         )
     );
@@ -124,8 +125,8 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     m.reactions.truncate(1);
     assert!(
         row_of(&m)
-            .a11y_label
-            .ends_with("Shipping today. 1 reaction. 1 reply")
+            .a11y_label()
+            .ends_with("Shipping today. reactions: tada 1. 1 reply")
     );
 
     // Edited, files, saved for later.
@@ -135,16 +136,46 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     m.files = vec![file_record("F1"), file_record("F2")];
     assert!(
         row_of(&m)
-            .a11y_label
-            .ends_with("Shipping today. edited. 2 files"),
+            .a11y_label()
+            .ends_with("Shipping today. F1.png, F2.png. edited"),
         "{}",
-        row_of(&m).a11y_label
+        row_of(&m).a11y_label()
     );
     m.edited = false;
     m.files.clear();
 
     // Long text is cut.
     m.text = "word ".repeat(200);
-    let long = row_of(&m).a11y_label;
-    assert!(long.contains('…') && long.chars().count() < 400, "{long}");
+    let long = row_of(&m).a11y_label();
+    assert!(long.chars().count() < 400, "{long}");
+    assert!(long.ends_with("word… message continues"), "{long}");
+}
+
+#[test]
+fn message_row_a11y_label_reads_state_between_files_and_reactions() {
+    let mut m = msg(utc(2023, 11, 14, 10, 42), Some("U1"), "Plan.");
+    m.files = vec![file_record("F1")];
+    m.edited = true;
+    m.reply_count = 2;
+    m.reactions = vec![ReactionRecord {
+        name: "sweat_smile".into(),
+        count: 4,
+        users: vec![],
+    }];
+    let mut row = row_of(&m);
+    row.pinned_by = Some("you".into());
+    row.saved = true;
+    let head = format!("ann, {}, Plan. F1.png", row.time_label);
+    let tail = "edited. pinned. saved for later. reactions: sweat smile 4. 2 replies";
+    assert_eq!(row.a11y_label(), format!("{head}. {tail}"));
+    row.send_state = SendState::Pending;
+    assert_eq!(row.a11y_label(), format!("{head}. sending. {tail}"));
+    row.send_state = SendState::Failed;
+    assert_eq!(row.a11y_label(), format!("{head}. not sent. {tail}"));
+}
+
+#[test]
+fn a_message_list_is_named_by_its_conversation() {
+    assert_eq!(feed_label("#general", false), "Messages in #general");
+    assert_eq!(feed_label("#general", true), "Thread in #general");
 }

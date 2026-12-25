@@ -103,14 +103,15 @@ pub(super) fn opener(e: El, s: &State, user_id: String, key: String) -> El {
     )
 }
 
-/// The avatar of a message row; a press opens the author's profile.
+/// The avatar of a message row; a press opens the author's profile. The name does the same for
+/// the keyboard and a screen reader, so the avatar is neither a Tab stop nor in the tree.
 pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &Theme) -> El {
     let tile = avatar::of_message(s, m, size, AVATAR_RADIUS, BODY_FONT, t);
     let Some(id) = m.author_id.clone() else {
         return tile;
     };
     let key = author_key("author-avatar", pane, &m.ts);
-    opener(tile, s, id, key).label(m.author.clone())
+    opener(tile, s, id, key).focusable(false).a11y_hidden()
 }
 
 /// `name` with the status emoji after it, if any. A long name truncates, the emoji does not.

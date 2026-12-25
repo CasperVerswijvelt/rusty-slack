@@ -59,6 +59,10 @@ fn send_failure_marks_failed_and_retry_resends() {
         "a failed send shows on its row only"
     );
     let id = last_row(&v).local_id.unwrap();
+    // Said once, and not as an arriving message.
+    assert_eq!(core.take_announcement(), None);
+    assert_eq!(core.take_send_failure(), Some(SEND_FAILED));
+    assert_eq!(core.take_send_failure(), None);
 
     errors.lock().unwrap().clear();
     core.send(Command::RetrySend { local_id: id });
