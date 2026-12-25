@@ -50,6 +50,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Set yourself as away or active from the workspace menu.
 - Pick a recent or suggested status, let it clear at a date and time you choose, and pause notifications until then.
 - Hover someone's status emoji to read it.
+- In a direct message, a line above the message box says when the other person is away, has paused notifications or has a status.
 - Click your own picture at the bottom left for a menu with your status, profile and preferences.
 
 **Preferences**
@@ -82,6 +83,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 
 **Channels**
 - Sort the channel browser by name, age or members, and filter it by public, private or archived.
+- Look at a public channel before you join it.
 - Read archived channels without joining, and unarchive them.
 - Edit and remove bookmarks, and group them in folders. Dragging them into another order is not possible yet on real accounts.
 
@@ -122,6 +124,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Scrolling past pictures is smoother.
 - New messages in a very long channel no longer slow the app down, and search and the emoji picker open faster.
 - Sending to a channel that was archived in the meantime is refused and keeps what you wrote.
+- A message that could not be sent is kept, also after a restart, with Retry and Delete.
 - A forward that is refused keeps the note you typed with it.
 - Switching workspace with Cmd or Ctrl+1 to 9 works on French and Belgian keyboards.
 - Jumping to a message puts it exactly in the middle.
