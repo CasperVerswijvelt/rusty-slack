@@ -415,6 +415,41 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
         .map(|b| b.action)
 }
 
+/// `pressed` as it came from the key of `digit` in the number row, which some layouts (French
+/// and Belgian AZERTY) type only with Shift; `base` is what the key types with no modifiers. The
+/// chord is the digit's, unless the typed character is a chord of its own (French "-" on the 6
+/// key zooms out). The digit so taken still works with Shift.
+pub fn by_digit_key(platform: Platform, pressed: Chord, digit: u8, base: Option<char>) -> Chord {
+    // A character alone, or with Shift only, is text.
+    if [pressed.primary, pressed.ctrl, pressed.alt] == [Held::No; 3] {
+        return pressed;
+    }
+    let taken = |chord| {
+        find(platform, Scope::Window, chord)
+            .or_else(|| find(platform, Scope::MessageBox, chord))
+            .is_some()
+    };
+    let digit_char = char::from_digit(u32::from(digit), 10).unwrap_or_default();
+    let unshifted = |key| Chord {
+        key: Key::Char(key),
+        shift: Held::No,
+        ..pressed
+    };
+    let is_digit = if pressed.shift == Held::No {
+        !taken(pressed)
+    } else {
+        // 7, 8 and 9 with Shift are the list and quote chords.
+        !(7..=9).contains(&digit)
+            && pressed.key == Key::Char(digit_char)
+            && base.is_some_and(|b| b != digit_char && taken(unshifted(b)))
+    };
+    if is_digit {
+        unshifted(digit_char)
+    } else {
+        pressed
+    }
+}
+
 /// The keycaps of the chord shown for `action`; none when it has no binding.
 pub fn keycaps(platform: Platform, action: Action) -> Vec<String> {
     BINDINGS

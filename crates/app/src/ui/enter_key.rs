@@ -19,7 +19,7 @@ pub(super) fn field(
         // Read each frame, so an open draft follows a change.
         .return_inserts_newline(s.settings.enter == EnterKey::NewLine)
         .chain_on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            match keys::box_action(ev, tx.physical_key()) {
+            match keys::box_action(ev, tx) {
                 Some(BoxAction::Send) => {
                     s.ac.clear();
                     chord(s, tx);
