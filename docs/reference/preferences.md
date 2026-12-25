@@ -2,8 +2,7 @@
 
 Read from Slack's public help pages on 2026-12-24. Nothing here was tried on a real account: the
 live check is in [../live-testing.md](../live-testing.md), "Reading and layout". What the app
-does where Slack says nothing is in [../review-later.md](../review-later.md), "Reading and layout
-defaults".
+does where Slack says nothing is in [../review-later.md](../review-later.md), "Reading and layout".
 
 ## Documented
 
