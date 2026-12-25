@@ -682,3 +682,50 @@ async fn a_kept_edit_goes_when_dropped_or_saved_again() {
     });
     r.until(|v| v.failed_edit("C1", T4).is_none()).await;
 }
+
+/// The message is on Slack though the answer never came: the list of messages shows it with
+/// the row's `client_msg_id`.
+#[tokio::test(start_paused = true)]
+async fn a_message_found_in_history_after_a_restart_is_no_failed_row() {
+    let dir = std::env::temp_dir().join(format!("slack-core-outbox-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cache.sqlite");
+    let r = start_with(Shared::plain(), Store::open(&path).unwrap()).await;
+    r.open("C1").await;
+    r.send(send_doc(hello()));
+    r.send(send_doc(para(vec![text("lost")])));
+    r.until(|_| r.s.block_posts.lock().unwrap().len() == 2)
+        .await;
+    r.settle().await;
+    let ids: Vec<String> = {
+        let posts = r.s.block_posts.lock().unwrap();
+        posts.iter().map(|p| p.client_msg_id.clone()).collect()
+    };
+    drop(r);
+
+    let s = Shared::plain();
+    s.history.lock().unwrap()[3].client_msg_id = Some(ids[0].clone());
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start_with(s, Store::open(&path).unwrap()).await;
+    r.send(Command::OpenChannel("C1".into()));
+    let v = r
+        .until(|v| v.messages.len() == 5 && local_rows(v).len() == 1)
+        .await;
+    let last = v.messages.last().unwrap();
+    assert_eq!(last.edit_text.as_deref(), Some("lost"));
+    // A retry sends the same document under the same id.
+    r.send(Command::RetrySend {
+        local_id: local_rows(&v)[0],
+    });
+    r.until(|v| local_rows(v).is_empty() && v.messages.len() == 5)
+        .await;
+    r.settle().await;
+    let posts = r.s.block_posts.lock().unwrap().clone();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].client_msg_id, ids[1]);
+    assert_eq!(posts[0].blocks, blocks_of(&para(vec![text("lost")])));
+    assert!(Store::open(&path).unwrap().outbox().unwrap().is_empty());
+    drop(r);
+    let _ = std::fs::remove_dir_all(&dir);
+}

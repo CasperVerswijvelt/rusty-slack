@@ -122,8 +122,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - `preferred_skin_tone` 1 is the default yellow · alt: 1 is light.
 - Autocomplete popover is a fixed 480 (512 for `/`), follows text edits not caret moves; `@` and `/` buttons add a space first; `/` shows a key help bar.
 - Composer code, quote and code block look differs from Slack (no borders, 3 px bar, code colour) · alt: none without a Rune change.
-- Drafts save 400 ms after the last edit and at quit (3 s wait); a send keeps the draft until it succeeds; without a session each edit writes at once.
-- A busy core at quit: drafts are written through a second SQLite connection (not possible before the cache path is known).
+- Drafts save 400 ms after the last edit and at quit (3 s wait); a send moves the text from the draft to the outbox (it stays a draft when that cannot be written); without a session each edit writes at once.
+- A busy core at quit: drafts, and messages it has not taken yet, are written as drafts through a second SQLite connection (not possible before the cache path is known).
 - A failed send's text is added after what you typed since, never over it · alt: ask.
 - The confirm before `@channel`, `@everyone`, `@here` covers composer sends only; scheduling needs it before it is switched on.
 - People loaded in channel details rank first in `@` · alt: posters only.
@@ -466,3 +466,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition. Its thread drafts do not open, and after a restart it may be "Unknown conversation" · alt: keep the names in the cache · cost: a store table.
 - A draft that cannot be sent shows its whole text in the list, with "Copy text" · alt: clamp it as the others.
 - A message Slack refuses as archived goes back to its box, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.
+- A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete; it is not listed in "Drafts & sent" and never sent by itself · alt: list it there too; send again at start.
+- A failed message whose conversation is not known at start becomes a draft of it, so the Drafts list has it · alt: a list of failed messages.
+- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.

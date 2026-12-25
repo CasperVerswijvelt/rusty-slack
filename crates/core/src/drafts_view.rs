@@ -8,6 +8,7 @@ use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
 use crate::richtext::{Doc, DocBlock, Inline};
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
+use crate::uploads::Composer;
 use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
 use crate::views::{DraftsTab, ViewKind, dm_time_label};
@@ -68,11 +69,13 @@ pub struct DraftRow {
     /// The person's profile image, for a DM.
     pub avatar: Option<MediaKey>,
     pub recording: Option<DraftRecording>,
-    /// Files and GIFs waiting in its composer: they go along with Send.
+    /// Files waiting in its composer: they go along with Send.
     pub files: u32,
+    /// GIFs waiting there; never next to files.
+    pub gifs: u32,
     /// Why a known conversation's draft cannot be opened.
     pub note: Option<String>,
-    /// One line of plain words; empty for a recording alone.
+    /// One line of plain words; empty for a recording or a GIF alone.
     pub text: String,
     /// All of the text, lines kept, for a draft that cannot be sent: there may be no message
     /// box to show it, so the row shows it whole and copies it.
@@ -84,12 +87,14 @@ pub struct DraftRow {
 }
 
 impl DraftRow {
-    /// "1 file" or "2 files"; `None` with none waiting.
+    /// "1 file", "2 files" or "1 GIF"; `None` with none waiting.
     pub fn files_label(&self) -> Option<String> {
-        match self.files {
-            0 => None,
-            1 => Some("1 file".into()),
-            n => Some(format!("{n} files")),
+        match (self.files, self.gifs) {
+            (0, 0) => None,
+            (0, 1) => Some("1 GIF".into()),
+            (0, n) => Some(format!("{n} GIFs")),
+            (1, _) => Some("1 file".into()),
+            (n, _) => Some(format!("{n} files")),
         }
     }
 }
@@ -114,8 +119,8 @@ pub(crate) struct DraftMeta {
     /// When each draft last changed, in milliseconds.
     at: HashMap<String, i64>,
     recordings: Vec<UnsentRecording>,
-    /// Drafts whose text was submitted and not edited since: not listed. Their stored text
-    /// stays until the post succeeds, so a restart lists them again.
+    /// Drafts whose text was submitted and not edited since: not listed. Such a draft stays
+    /// stored only while the outbox has no copy of the message.
     submitted: HashSet<String>,
     /// Bumped by every change of a draft or a recording.
     generation: u64,
@@ -128,6 +133,9 @@ pub(crate) struct Destination {
     send: bool,
     note: Option<String>,
 }
+
+/// [`Model::drafts_key`]: the drafts' generation, and what each can do with its files and GIFs.
+pub(crate) type DraftsKey = (u64, Vec<(Destination, (u32, u32))>);
 
 /// The one line a row shows of draft `text`.
 fn draft_line(text: &str, names: &Names) -> String {
@@ -217,7 +225,15 @@ impl Model {
         self.draft_meta.recordings.iter().find(|r| r.key == key)
     }
 
-    /// The composers with a text or a recording to list.
+    /// The GIFs waiting in composer `key`, whose channel is archived: no box shows them, so the
+    /// Drafts tab lists them, also without a text.
+    fn stuck_gifs(&self, key: &str) -> Option<&Composer> {
+        let c = self.uploads.composers.get(key)?;
+        let stuck = !c.gifs.is_empty() && c.send.is_none();
+        (stuck && self.refuses_sends(split_composer_key(key).0)).then_some(c)
+    }
+
+    /// The composers with a text, a recording or a GIF nothing else shows to list.
     pub(crate) fn draft_keys(&self) -> HashSet<&str> {
         let submitted = &self.draft_meta.submitted;
         let recordings = (self.draft_meta.recordings.iter())
@@ -225,7 +241,13 @@ impl Model {
             .map(|r| r.key.as_str());
         let texts = self.drafts.keys().filter(|k| !submitted.contains(*k));
         let texts = texts.map(String::as_str);
-        texts.chain(recordings).filter(|k| listed(k)).collect()
+        let gifs = self.uploads.composers.keys().map(String::as_str);
+        let gifs = gifs.filter(|k| self.stuck_gifs(k).is_some());
+        texts
+            .chain(recordings)
+            .chain(gifs)
+            .filter(|k| listed(k))
+            .collect()
     }
 
     /// What draft `key` can do, as its conversation is known.
@@ -250,15 +272,15 @@ impl Model {
         }
     }
 
-    /// The files and GIFs waiting in composer `key`, none of them on its way.
-    fn waiting_files(&self, key: &str) -> u32 {
+    /// The files and the GIFs waiting in composer `key`, none of them on its way.
+    fn waiting_files(&self, key: &str) -> (u32, u32) {
         let composer = self.uploads.composers.get(key);
         let waiting = composer.filter(|c| c.send.is_none());
-        waiting.map_or(0, |c| (c.files.len() + c.gifs.len()) as u32)
+        waiting.map_or((0, 0), |c| (c.files.len() as u32, c.gifs.len() as u32))
     }
 
     /// What the Drafts tab depends on that no other part of its build key covers.
-    pub(crate) fn drafts_key(&self) -> (u64, Vec<(Destination, u32)>) {
+    pub(crate) fn drafts_key(&self) -> DraftsKey {
         let mut keys: Vec<&str> = self.draft_keys().into_iter().collect();
         keys.sort_unstable();
         let states = keys
@@ -283,6 +305,7 @@ impl Model {
                 let id = &self.recording_of(key)?.id;
                 Some(recorded_at(id)?.timestamp_millis())
             })
+            .or_else(|| Some(self.stuck_gifs(key)?.gifs_at))
             .unwrap_or(0)
         };
         let mut keys: Vec<(i64, &str)> = self
@@ -308,6 +331,7 @@ impl Model {
                     }
                     (None, None) => (None, ChannelKind::Channel),
                 };
+                let (files, gifs) = self.waiting_files(key);
                 let title = match name {
                     Some(name) if root.is_some() => format!("Thread in {name}"),
                     Some(name) => name,
@@ -337,7 +361,8 @@ impl Model {
                         label: r.label.clone(),
                         busy: r.busy,
                     }),
-                    files: self.waiting_files(key),
+                    files,
+                    gifs,
                     note: dest.note,
                     text,
                     full,

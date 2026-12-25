@@ -259,7 +259,7 @@ impl State {
             return;
         };
         let row = self.draft_row(&key);
-        let files = row.is_some_and(|r| r.files > 0);
+        let files = row.is_some_and(|r| r.files + r.gifs > 0);
         let recording = row.and_then(|r| r.recording.clone());
         if recording.as_ref().is_some_and(|r| r.busy) {
             return;
@@ -283,7 +283,12 @@ impl State {
 /// The delete-draft confirm and its scrim, while one is asked.
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     let row = s.draft_row(s.drafts.confirm.as_deref()?)?;
-    let line = match (row.files, &row.recording) {
+    let line = match (row.files + row.gifs, &row.recording) {
+        (1, None) if row.gifs > 0 => "Its GIF is deleted too. This cannot be undone.",
+        (_, None) if row.gifs > 0 => "Its GIFs are deleted too. This cannot be undone.",
+        (_, Some(_)) if row.gifs > 0 => {
+            "Its GIFs and recording are deleted too. This cannot be undone."
+        }
         (0, None) => "This cannot be undone.",
         (0, Some(_)) => "Its recording is deleted too. This cannot be undone.",
         (1, None) => "Its file is deleted too. This cannot be undone.",

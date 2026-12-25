@@ -210,6 +210,15 @@ async fn a_refused_gif_is_attached_again() {
     assert_eq!(v.pending_files["C1"].gifs.len(), 1);
     assert_eq!(v.pending_files["C1"].gifs[0].tile.gif.url, url);
     assert!(back(&v)[0].1.ends_with("with a gif"));
+    // Alone in its box too, the Drafts list has it: no box shows it there.
+    let v = drafts(&r).await;
+    let gif = row(&v, "C1").unwrap();
+    assert_eq!((gif.text.as_str(), gif.can_send), ("", false));
+    assert_eq!(gif.files_label().as_deref(), Some("1 GIF"));
+    assert_ne!(gif.time, "Jan 1st, 1970");
+    r.send(Command::DiscardPending { key: "C1".into() });
+    let v = drafts(&r).await;
+    assert!(row(&v, "C1").is_none());
 }
 
 /// The whole text of a draft that cannot be sent: links keep their URL, typed markers stay.

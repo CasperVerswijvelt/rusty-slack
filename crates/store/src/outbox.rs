@@ -1,0 +1,52 @@
+//! Messages sent that Slack has not confirmed. Private: never log the texts.
+
+use crate::{OutboxRecord, Result, Store};
+use rusqlite::params;
+
+impl Store {
+    /// Keeps `m` until [`Store::delete_outbox`]; returns its id.
+    pub fn put_outbox(&self, m: &OutboxRecord) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO outbox (channel, thread_ts, user, ts, text, broadcast, rich)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                m.channel,
+                m.thread_ts,
+                m.user,
+                m.ts,
+                m.text,
+                m.broadcast,
+                m.rich
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The messages kept, by id, oldest first.
+    pub fn outbox(&self) -> Result<Vec<(i64, OutboxRecord)>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, channel, thread_ts, user, ts, text, broadcast, rich FROM outbox ORDER BY id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                OutboxRecord {
+                    channel: r.get(1)?,
+                    thread_ts: r.get(2)?,
+                    user: r.get(3)?,
+                    ts: r.get(4)?,
+                    text: r.get(5)?,
+                    broadcast: r.get(6)?,
+                    rich: r.get(7)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_outbox(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM outbox WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+}

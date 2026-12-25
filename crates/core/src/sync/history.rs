@@ -131,7 +131,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
             .source
             .conversation_history(&id, HISTORY_LIMIT as u32, None)
             .await?;
-        ctx.model.lock().unwrap().follows.seen(&id, &page.messages);
+        ctx.model.lock().unwrap().fetched(&id, &page.messages);
         let recs = records(&id, page.messages);
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
@@ -265,7 +265,7 @@ async fn older_page<S: SlackSource + 'static>(
             return Err(e.into());
         }
     };
-    ctx.model.lock().unwrap().follows.seen(id, &page.messages);
+    ctx.model.lock().unwrap().fetched(id, &page.messages);
     let recs = records(id, page.messages);
     let more = page.has_more && !recs.is_empty();
     // A jumped window is not joined to the cache: its pages stay out of it.
@@ -397,7 +397,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
             _ => break,
         }
     }
-    ctx.model.lock().unwrap().follows.seen(channel, &msgs);
+    ctx.model.lock().unwrap().fetched(channel, &msgs);
     let mut recs = records(channel, msgs);
     // Over the cap: the newest replies stay, the oldest go.
     let mut over = replies.saturating_sub(THREAD_CAP);

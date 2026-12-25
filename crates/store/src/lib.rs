@@ -3,6 +3,7 @@
 
 mod content;
 mod elements;
+mod outbox;
 mod records;
 mod schema;
 mod sections;
@@ -19,7 +20,8 @@ pub use elements::{
 };
 pub use records::{
     BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
-    ReactionRecord, SectionRecord, StatusRecentRecord, ThumbRecord, UserRecord, WorkspaceRecord,
+    OutboxRecord, ReactionRecord, SectionRecord, StatusRecentRecord, ThumbRecord, UserRecord,
+    WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};

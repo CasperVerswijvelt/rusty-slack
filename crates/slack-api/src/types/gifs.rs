@@ -7,7 +7,7 @@ use super::value::{int_at, str_at};
 
 /// One GIF of the picker: the small animated rendition (200 px wide), which is also the one a
 /// message carries.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Gif {
     pub url: String,
     /// What it shows, in words; "GIF" when Slack sends none.

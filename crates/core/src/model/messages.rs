@@ -50,6 +50,7 @@ impl Model {
             broadcast,
             failed: false,
             draft,
+            stored: None,
             out: None,
             echo: None,
             echo_by_text: false,
@@ -64,7 +65,7 @@ impl Model {
         let Some(at) = self.local.iter().position(|l| l.id == id) else {
             return;
         };
-        let l = self.local.remove(at);
+        let l = self.take_local(at);
         let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
         for tile in crate::gifs::tiles(l.rich.map_or_else(Vec::new, |r| r.gifs)) {
             self.uploads.add_gif(&key, tile);
@@ -72,6 +73,13 @@ impl Model {
         // A send of GIFs alone has no text.
         if let Some(out) = l.out.filter(|_| !l.rec.text.is_empty()) {
             self.uploads.restore(&key, out);
+        }
+    }
+
+    /// Local message `id` is on Slack.
+    pub fn drop_local(&mut self, id: u64) {
+        if let Some(at) = self.local.iter().position(|l| l.id == id) {
+            self.take_local(at);
         }
     }
 
@@ -83,7 +91,7 @@ impl Model {
     /// it is already there (D33). Another row that took its echo shows again. Returns the
     /// thread parent whose reply count went up.
     pub fn posted(&mut self, id: u64, rec: MessageRecord) -> Option<MessageRecord> {
-        self.local.retain(|l| l.id != id);
+        self.drop_local(id);
         self.confirmed(rec)
     }
 
@@ -165,8 +173,9 @@ impl Model {
                 .position(|l| here(l) && id_of(l) == Some(id))
         {
             if self.local[i].failed {
-                self.local.remove(i);
+                self.take_local(i);
             } else {
+                self.outbox_gone.extend(self.local[i].stored.take());
                 self.local[i].echo = Some(rec.ts.clone());
                 self.local[i].echo_by_text = true;
             }
@@ -187,7 +196,7 @@ impl Model {
             .iter()
             .position(|l| l.failed && here(l) && same_text(l));
         if let (None, Some(i)) = (by_text, failed) {
-            self.local.remove(i);
+            self.take_local(i);
             return;
         }
         let at = by_text.or_else(|| {

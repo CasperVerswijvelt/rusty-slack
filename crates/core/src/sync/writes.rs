@@ -82,7 +82,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 .find(|l| l.id == id)
                 .is_some_and(|l| l.echo_by_text && !l.echo.as_deref().is_some_and(posted));
             if own_echo {
-                m.local.retain(|l| l.id != id);
+                m.drop_local(id);
             } else if archived {
                 m.hand_back(id);
             } else if let Some(l) = m.local_mut(id) {

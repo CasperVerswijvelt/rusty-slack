@@ -186,14 +186,14 @@ fn a_submitted_draft_leaves_until_it_is_edited() {
     core.send(Command::OpenView(DRAFTS));
     wait_for(&core, &rx, |v| rows(v).len() == 1 && count(v) == 1);
     core.send(send("C1", "going out"));
-    // The post fails: the message stays a failed row, the draft stays stored, unlisted.
+    // The post fails: the message stays a failed row and its draft is gone.
     wait_for(&core, &rx, |v| rows(v).is_empty() && count(v) == 0);
     // Settled, with the view opened again: still unlisted.
     settle(&core, &rx);
     core.send(Command::OpenView(DRAFTS));
     let v = wait_for(&core, &rx, |v| v.view.is_some());
     assert!(rows(&v).is_empty());
-    assert_eq!(Store::open(&path).unwrap().drafts_timed().unwrap().len(), 1);
+    assert_eq!(Store::open(&path).unwrap().drafts_timed().unwrap(), []);
     // The same text, as its composer saves it when it comes back.
     core.send(save("C1", "going out"));
     wait_for(&core, &rx, |v| rows(v).len() == 1 && count(v) == 1);
@@ -201,7 +201,7 @@ fn a_submitted_draft_leaves_until_it_is_edited() {
 }
 
 #[test]
-fn a_submitted_draft_is_listed_again_after_a_restart() {
+fn a_failed_message_is_not_a_draft_after_a_restart() {
     let (store, path) = file_store("drafts-view-restart");
     store.save_draft("C1", "going out", 1_000).unwrap();
     let f = writes_fake();
@@ -211,8 +211,9 @@ fn a_submitted_draft_is_listed_again_after_a_restart() {
     core.send(send("C1", "going out"));
     wait_for(&core, &rx, |v| count(v) == 0);
     drop(core);
-    let (core, rx) = start(Store::open(&path).unwrap(), writes_fake());
-    wait_for(&core, &rx, |v| count(v) == 1);
+    let (core, rx) = ready_on(Store::open(&path).unwrap(), writes_fake(), "C1", 3);
+    let v = wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Failed);
+    assert_eq!(count(&v), 0);
 }
 
 #[test]

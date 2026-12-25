@@ -23,6 +23,7 @@ pub mod dialogs;
 mod display;
 mod drafts;
 mod drafts_view;
+mod outbox;
 pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
 mod due;
 mod emoji_add;

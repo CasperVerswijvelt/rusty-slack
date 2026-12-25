@@ -256,8 +256,8 @@ async fn window_page<S: SlackSource + 'static>(
     let (before, (after, newer)) = (before?, after?);
     {
         let mut m = ctx.model.lock().unwrap();
-        m.follows.seen(channel, &before.messages);
-        m.follows.seen(channel, &after);
+        m.fetched(channel, &before.messages);
+        m.fetched(channel, &after);
     }
     let mut recs = records(channel, before.messages);
     recs.extend(records(channel, after));
@@ -493,7 +493,7 @@ async fn newer_page<S: SlackSource + 'static>(
             && m.messages.last().is_some_and(|r| r.ts == last)
     };
     let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
-    ctx.model.lock().unwrap().follows.seen(channel, &page);
+    ctx.model.lock().unwrap().fetched(channel, &page);
     let recs: Vec<MessageRecord> = records(channel, page);
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;

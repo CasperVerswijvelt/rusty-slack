@@ -234,3 +234,18 @@ pub struct StatusRecentRecord {
     /// When it clears, as the core writes it (`1h`, `today`).
     pub clear: String,
 }
+
+/// A message sent that Slack has not confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxRecord {
+    pub channel: String,
+    pub thread_ts: Option<String>,
+    pub user: Option<String>,
+    /// When it was written.
+    pub ts: String,
+    /// As it is sent.
+    pub text: String,
+    pub broadcast: bool,
+    /// A document's blocks, GIFs and `client_msg_id`: JSON the core writes and reads.
+    pub rich: Option<String>,
+}

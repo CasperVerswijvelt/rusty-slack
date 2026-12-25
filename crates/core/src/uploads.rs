@@ -295,6 +295,8 @@ pub struct RecordingOutcome {
 pub(crate) struct Composer {
     pub files: Vec<PendingFile>,
     pub gifs: Vec<PendingGif>,
+    /// When the last of `gifs` was added, in milliseconds.
+    pub gifs_at: i64,
     pub send: Option<SendJob>,
 }
 
@@ -405,6 +407,7 @@ impl Uploads {
         let local_id = self.next_id();
         let c = self.composers.entry(key.to_string()).or_default();
         c.gifs.push(PendingGif { local_id, tile });
+        c.gifs_at = chrono::Utc::now().timestamp_millis();
     }
 
     /// Hands what was sent back to composer `key`.

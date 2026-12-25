@@ -1,7 +1,7 @@
 //! [`Core`], the handle the app holds, and what it shares with the sync thread.
 
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
-use crate::drafts::Unsaved;
+use crate::drafts::{Unsaved, composer_key};
 use crate::media::{MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::notify::Notification;
 use crate::seq_list::SeqList;
@@ -21,7 +21,7 @@ pub(super) struct Shared {
     pub(super) notifications: Mutex<Vec<Notification>>,
     /// Behind [`Core::take_announcement`]. A leaf lock.
     pub(super) announcements: Mutex<crate::announce::Announcements>,
-    /// Drafts sent and not on disk yet, for [`Core::flush_drafts`].
+    /// Drafts and messages sent to the core and not on disk yet, for [`Core::flush_drafts`].
     pub(super) unsaved: Unsaved,
     /// [`Command::SignOut`] ran: every later publish keeps that status, and no draft is
     /// written to the team's cache any more. Set while holding [`Unsaved::lock_disk`].
@@ -188,8 +188,25 @@ impl Core {
     }
 
     pub fn send(&self, cmd: Command) {
-        if let Command::SaveDraft { key, text } = &cmd {
-            self.shared.unsaved.edited(key, text);
+        let unsaved = &self.shared.unsaved;
+        match &cmd {
+            Command::SaveDraft { key, text } => unsaved.edited(key, text),
+            Command::Send {
+                channel,
+                thread_ts,
+                text,
+                ..
+            } => unsaved.sending(&composer_key(channel, thread_ts.as_deref()), text.clone()),
+            Command::SendDoc {
+                conversation,
+                thread,
+                doc,
+                ..
+            } => unsaved.sending(
+                &composer_key(conversation, thread.as_deref()),
+                doc.to_draft(),
+            ),
+            _ => {}
         }
         // The ask is recorded here, not when the sync thread reaches it, so the UI never sees
         // "not asked" for a key it just asked for. Loading, ready or recently failed: nothing to do.
