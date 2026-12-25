@@ -317,7 +317,7 @@ fn old_sidebar_color_draws_the_same() {
             assert_eq!(got, want, "{hex} {name}");
         }
         assert_eq!(p.selected_tile, 0xffffff40, "{hex}");
-        assert_eq!((p.count_bg, p.count_text, p.presence), (None, None, None));
+        assert_eq!((p.count_bg, p.count_text), (None, None));
     }
 }
 
@@ -466,10 +466,16 @@ fn picked_colors_are_drawn_exactly() {
 #[test]
 fn nothing_picked_resolves_to_what_is_drawn() {
     let preset = CustomTheme::from_preset(ThemeId::Jade);
-    assert_eq!(
-        palette(ThemeId::Custom, Some(&preset)),
-        palette(ThemeId::Jade, None)
-    );
+    let custom = palette(ThemeId::Custom, Some(&preset));
+    // But the dot: a custom theme's is corrected on a ground it does not show on.
+    let without_dot = Palette {
+        presence: None,
+        presence_dark: None,
+        rail_presence: None,
+        rail_presence_dark: None,
+        ..custom
+    };
+    assert_eq!(without_dot, palette(ThemeId::Jade, None));
     assert_eq!(
         preset.colors(),
         [
@@ -614,5 +620,71 @@ fn finds_theme_in_text() {
     ];
     for text in no {
         assert_eq!(theme_in_text(&text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_ring_reads_on_every_surface_of_every_theme() {
+    let mut palettes: Vec<Palette> = every_palette().into_iter().map(|(_, p)| p).collect();
+    for c in grid() {
+        for sidebar_filled in [false, true] {
+            let custom = CustomTheme {
+                selected: Some(c),
+                sidebar_filled,
+                ..CustomTheme::from_sidebar_color(c)
+            };
+            palettes.push(palette(ThemeId::Custom, Some(&custom)));
+        }
+    }
+    for p in palettes {
+        let (light, dark) = (rgb(p.sidebar_bg), rgb(p.sidebar_bg_dark));
+        for surface in [
+            rgb(p.frame),
+            rgb(p.frame_dark),
+            light,
+            dark,
+            over(p.hover, light),
+            over(p.hover_dark, dark),
+            rgb(p.selected_bg),
+            rgb(p.selected_bg_dark),
+        ] {
+            let ring = ring_on(surface);
+            // The hovered fill is a row's: its ring is picked for the sidebar.
+            let r = ring.contrast(surface);
+            assert!(r >= 3.0, "{surface:?} {r:.2}");
+        }
+        for (surface, hovered) in [
+            (light, over(p.hover, light)),
+            (dark, over(p.hover_dark, dark)),
+        ] {
+            let r = ring_on(surface).contrast(hovered);
+            assert!(r >= 3.0, "hovered {surface:?} {r:.2}");
+        }
+    }
+    // White where the surface is dark, dark where it is light.
+    assert_eq!(ring_on(Rgb(0x61, 0x1f, 0x69)), Rgb(255, 255, 255));
+    assert_eq!(ring_on(Rgb(0xef, 0xe9, 0xf0)), Rgb(0x1d, 0x1c, 0x1d));
+}
+
+#[test]
+fn a_custom_dot_is_corrected_for_the_rail_apart_from_the_sidebar() {
+    for navigation in grid() {
+        for sidebar_filled in [false, true] {
+            let custom = CustomTheme {
+                sidebar_filled,
+                ..CustomTheme::from_sidebar_color(navigation)
+            };
+            let p = palette(ThemeId::Custom, Some(&custom));
+            for (dot, default, bg) in [
+                (p.presence, APP_PRESENCE, p.sidebar_bg),
+                (p.presence_dark, APP_PRESENCE_DARK, p.sidebar_bg_dark),
+                (p.rail_presence, APP_PRESENCE, p.frame),
+                (p.rail_presence_dark, APP_PRESENCE_DARK, p.frame_dark),
+            ] {
+                let drawn = dot.map_or(default, rgb);
+                assert!(drawn.contrast(rgb(bg)) >= 3.0, "{custom:?}");
+            }
+            assert_eq!(custom.presence, None);
+        }
     }
 }

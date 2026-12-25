@@ -106,6 +106,9 @@ pub(super) fn button_opt(
     if matches!(kind, Kind::Outline) {
         b = b.border(z(0.8), t.composer_border);
     }
+    if matches!(kind, Kind::Primary | Kind::Danger) {
+        b = t.off_fill(b);
+    }
     let b = clickable(b, hover, action);
     if enabled { b.press_on_return() } else { b }
 }

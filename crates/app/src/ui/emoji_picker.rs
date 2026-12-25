@@ -389,7 +389,7 @@ pub(super) fn search_box(field: El, t: &Theme) -> El {
         .gap(PICKER_SEARCH_PAD_X / 2.0)
         .radius(PICKER_SEARCH_RADIUS)
         .border(z(0.8), t.composer_border)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .center_y()
         .child(icon(&icons::SEARCH_16, PICKER_SEARCH_ICON).color(t.text_tertiary))
         .child(field)

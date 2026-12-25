@@ -277,7 +277,7 @@ fn input(edit: &TextEdit, time: bool, clock: HourClock, t: &Theme) -> El {
         .radius(MENU_ITEM_RADIUS)
         .border(CONTROL_BORDER, t.composer_border)
         .center_y()
-        .focus_within_ring(CONTROL_BORDER, 0.0, t.accent_blue)
+        .focus_within_ring(CONTROL_BORDER, 0.0, t.focus_ring)
         .child(input)
 }
 

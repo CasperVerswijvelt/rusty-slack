@@ -8,7 +8,7 @@ mod share;
 #[cfg(test)]
 mod tests;
 
-pub use custom::{APP_BADGE, APP_PRESENCE, CustomTheme};
+pub use custom::{APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CustomTheme};
 pub use edit::{HexInput, ThemeSlot, can_import, hex_input};
 pub(crate) use share::theme_in_message;
 pub use share::{SharedTheme, ThemeStringError, parse_theme, theme_in_text, theme_string};
@@ -85,6 +85,9 @@ pub struct Palette {
     /// Active presence dot in the rail and sidebar, light mode. `None`: the app's green.
     pub presence: Option<u32>,
     pub presence_dark: Option<u32>,
+    /// The same dot on the rail, which is another ground than the sidebar.
+    pub rail_presence: Option<u32>,
+    pub rail_presence_dark: Option<u32>,
 }
 
 impl Palette {
@@ -167,6 +170,8 @@ const AUBERGINE: Palette = Palette {
     count_text: None,
     presence: None,
     presence_dark: None,
+    rail_presence: None,
+    rail_presence_dark: None,
 };
 
 /// `p` with the colours Aubergine takes from its own ramp turned to the hue of `source`. The
@@ -310,6 +315,14 @@ fn from_sidebar(bg: Rgb) -> Palette {
         ..AUBERGINE
     };
     apart_from(tinted(p, bg), bg)
+}
+
+/// The colour of a focus ring on `surface`: white where it reads (3:1), else dark.
+pub fn ring_on(surface: Rgb) -> Rgb {
+    [WHITE, BLACK]
+        .into_iter()
+        .find(|c| c.contrast(surface) >= SHAPE_CONTRAST)
+        .unwrap_or(Rgb(0, 0, 0))
 }
 
 /// What the app shows for these settings: `Custom` with no colours is Aubergine.

@@ -272,7 +272,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .radius(FIELD_RADIUS)
         .border(z(0.8), t.composer_border)
         .center_y()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(dest);
     // The dropdown hangs under the box, over what follows.
     let field = col()
@@ -300,7 +300,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .py(10.0)
         .radius(FIELD_RADIUS)
         .border(z(0.8), t.composer_border)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(auto_grow(note, 3, 8));
     let preview = col().w_full().py(12.0).child(match &f.subject {
         Subject::Message { message, place, .. } => {

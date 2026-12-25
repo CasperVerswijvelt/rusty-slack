@@ -63,7 +63,7 @@ fn unreads_switch(s: &State, data: &ViewData, t: &Theme) -> El {
         )
         .child(switch::track("side-unreads", on, SWITCH, fill));
     let action = shown.map(|_| move |s: &mut State| s.set_side_unreads(dms, !on));
-    clickable(out, t.hover_sidebar, action).press_on_return()
+    clickable(t.on_sidebar(out), t.hover_sidebar, action).press_on_return()
 }
 
 /// The All tab's kinds menu button, marked while a kind is off.
@@ -94,7 +94,7 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
         .fill(fill)
         .child(icon(&icons::FILTER_20, COMPOSE_ICON_SIZE).color(color));
     let action = kinds.map(|_| |s: &mut State| s.open_kinds_menu());
-    clickable(button, hover, action).press_on_return()
+    clickable(t.on_sidebar(button), hover, action).press_on_return()
 }
 
 /// The "Find a DM" field, under the header.
@@ -148,7 +148,7 @@ pub(super) fn field_box<M>(
         .radius(SIDEBAR_ROW_RADIUS)
         .fill(t.pane_bg)
         .border(z(0.8), t.composer_border)
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(icon(&icons::SEARCH, z(14.0)).color(t.text_tertiary))
         .child(field);
     if let Some(action) = clear {
@@ -182,14 +182,14 @@ pub(super) fn filtered(
             TextStyle::new(SIDEBAR_FONT, 400.0),
             t.sidebar_text,
         ))
-        .child(modal::button(
+        .child(t.on_sidebar(modal::button(
             "side-clear-filter",
             button,
             modal::Kind::Outline,
             modal::SMALL,
             t,
             move |s: &mut State, _: &mut Tx| clear(s),
-        ))
+        )))
         .children(more)
 }
 
@@ -209,7 +209,7 @@ pub(super) fn older_row(t: &Theme) -> El {
                 .color(t.sidebar_text_unread),
         );
     let action = |s: &mut State| s.command(Command::LoadMoreActivity);
-    clickable(line, t.hover_sidebar, Some(action))
+    clickable(t.sidebar_row(line, false), t.hover_sidebar, Some(action))
         .w_full()
         .press_on_return()
 }

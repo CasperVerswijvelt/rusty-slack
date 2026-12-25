@@ -106,10 +106,17 @@ fn banner(
     let Some((label, action)) = button else {
         return bar;
     };
+    // On the red bar the theme's blue ring would not show.
+    let ring = if fill == t.danger_fill {
+        t.on_danger
+    } else {
+        t.focus_ring
+    };
     bar.child(clickable(
         row()
             .key(format!("{key}-retry"))
             .role("button")
+            .focus_ring(RING_W, t.ring_offset, ring)
             .px(z(8.0))
             .py(z(2.0))
             .radius(z(4.0))
@@ -133,6 +140,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
         row()
             .key("banner-update-link")
             .role("link")
+            .focus_ring(RING_W, t.ring_offset, ink)
             .px(z(4.0))
             .radius(z(4.0))
             .child(
@@ -149,6 +157,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
         row()
             .key("banner-update-dismiss")
             .role("button")
+            .focus_ring(RING_W, t.ring_offset, ink)
             .label("Dismiss update notice")
             .help("Dismiss update notice")
             .size(z(20.0), z(20.0))

@@ -79,6 +79,8 @@ pub(super) fn app_badge(t: &Theme) -> El {
 #[derive(Clone, Copy)]
 pub(super) enum Place {
     Nav,
+    /// The rail, another ground than the sidebar.
+    Rail,
     /// The pane and popups.
     Pane,
 }
@@ -104,6 +106,7 @@ pub(super) fn dot(id: &str, presence: Presence, d: Dot, t: &Theme) -> El {
         Presence::Active => {
             let fill = match d.place {
                 Place::Nav => t.nav_presence,
+                Place::Rail => t.rail_presence,
                 Place::Pane => t.presence_active,
             };
             ("active", disc.fill(fill))

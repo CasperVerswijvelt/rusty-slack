@@ -245,16 +245,17 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         lines = lines.child(row().w_full().gap(z(6.0)).child(face).child(words));
     }
     let (channel, ts) = (i.channel.clone(), i.ts.clone());
+    let line = row()
+        .key(item_key(i))
+        .role("button")
+        .label(i.title.clone())
+        .w_full()
+        .px(SIDE_ROW_PAD_X)
+        .py(z(7.0))
+        .radius(SIDEBAR_ROW_RADIUS)
+        .child(lines);
     let content = clickable(
-        row()
-            .key(item_key(i))
-            .role("button")
-            .label(i.title.clone())
-            .w_full()
-            .px(SIDE_ROW_PAD_X)
-            .py(z(7.0))
-            .radius(SIDEBAR_ROW_RADIUS)
-            .child(lines),
+        t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(move |s: &mut State| {
             s.command(Command::OpenSavedItem {

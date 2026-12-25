@@ -286,7 +286,7 @@ fn build<'a>(
                 );
             }
             Span::Link { url, text, style } => {
-                let c = t.link;
+                let c = if flash { t.link_flash } else { t.link };
                 let start = cur.text.len();
                 let lined = s.settings.underline_links;
                 push_hits(&mut cur, text, hits, in_search, t, |r| {

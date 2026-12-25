@@ -3,7 +3,7 @@
 
 use rune::Color;
 use rusty_slack::ui::theme::{PENDING_OPACITY, Theme};
-use slack_core::{PRESETS, ThemeId, palette};
+use slack_core::{CUSTOM_SWATCHES, CustomTheme, PRESETS, Rgb, ThemeId, palette};
 
 fn theme(dark: bool, contrast: bool) -> Theme {
     Theme::themed(dark, contrast, &palette(ThemeId::Aubergine, None))
@@ -199,7 +199,99 @@ fn table(t: &Theme) -> Vec<Line> {
     let text = encoded(t.sidebar_selected_text);
     add("selected row text".into(), text, selected, 4.5);
     add("presence dot".into(), encoded(t.nav_presence), side, 3.0);
+    // Focus rings, each on what it lies on. The message's focus bar takes the pane's colour.
+    for (name, base, under) in [
+        ("pane", t.pane_bg, vec![]),
+        ("raised", t.pane_bg_raised, vec![]),
+        ("popup", t.popup_bg, vec![]),
+        ("composer", t.composer_fill, vec![]),
+        ("hovered control", t.pane_bg, vec![(t.hover_pane, 1.0)]),
+        ("hovered popup row", t.popup_bg, vec![(t.hover_pane, 1.0)]),
+        ("hovered row", t.pane_bg, vec![(t.row_hover, 1.0)]),
+        ("saved row", t.saved_row, vec![]),
+        ("pinned row", t.pinned_row, vec![]),
+        ("mention", t.highlight_yellow, vec![]),
+    ] {
+        let (fg, bg) = on(base, &under, t.focus_ring, 1.0);
+        add(format!("ring on {name}"), fg, bg, 3.0);
+        // The same, flashing from a jump: the ring's bar and a plain link.
+        let mut flash = under.clone();
+        flash.push((t.row_editing, 1.0));
+        let (fg, bg) = on(base, &flash, t.focus_ring, 1.0);
+        add(format!("ring on flashing {name}"), fg, bg, 3.0);
+    }
+    for (name, base) in [
+        ("pane", t.pane_bg),
+        ("saved row", t.saved_row),
+        ("pinned row", t.pinned_row),
+    ] {
+        for (hover, under) in [("", vec![]), ("hovered ", vec![(t.row_hover, 1.0)])] {
+            let mut flash = under;
+            flash.push((t.row_editing, 1.0));
+            let (fg, bg) = on(base, &flash, t.link_flash, 1.0);
+            add(format!("link on flashing {hover}{name}"), fg, bg, 4.5);
+        }
+    }
+    for (name, ring, base, under) in [
+        ("rail", t.frame_ring, t.frame, vec![]),
+        ("sidebar", t.sidebar_ring, t.sidebar_bg, vec![]),
+        (
+            "hovered sidebar row",
+            t.sidebar_ring,
+            t.sidebar_bg,
+            vec![(t.hover_sidebar, 1.0)],
+        ),
+        (
+            "selected row",
+            t.selected_ring,
+            t.sidebar_selected_bg,
+            vec![],
+        ),
+        ("toast", t.toast_text, t.toast_bg, vec![]),
+        ("red banner", t.on_danger, t.danger_fill, vec![]),
+        ("blue bar", t.on_accent, t.accent_blue, vec![]),
+        ("send button", t.send_text, t.send_bg, vec![]),
+    ] {
+        let (fg, bg) = on(base, &under, ring, 1.0);
+        add(format!("ring on {name}"), fg, bg, 3.0);
+    }
     out
+}
+
+/// A custom theme's dot reads on the rail too, picked or not. The presets' green does not on
+/// their rails: they are not asked here.
+#[test]
+fn a_custom_theme_dot_reads_on_rail_and_sidebar() {
+    let custom = |navigation, presence, sidebar_filled| CustomTheme {
+        presence,
+        sidebar_filled,
+        ..CustomTheme::from_sidebar_color(navigation)
+    };
+    let mut failed = Vec::new();
+    for navigation in CUSTOM_SWATCHES
+        .into_iter()
+        .chain([Rgb(255, 255, 255), Rgb(0, 0, 0)])
+    {
+        for presence in [None, Some(navigation), Some(Rgb(255, 255, 0))] {
+            for sidebar_filled in [false, true] {
+                let c = custom(navigation, presence, sidebar_filled);
+                let p = palette(ThemeId::Custom, Some(&c));
+                for dark in [false, true] {
+                    let t = Theme::themed(dark, false, &p);
+                    for (name, dot, bg) in [
+                        ("rail", t.rail_presence, t.frame),
+                        ("sidebar", t.nav_presence, t.sidebar_bg),
+                    ] {
+                        let r = contrast_of(encoded(dot), encoded(bg));
+                        if r < 3.0 {
+                            failed.push(format!("{name} {r:.2} dark={dark} {c:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "\n{}", failed.join("\n"));
 }
 
 #[test]

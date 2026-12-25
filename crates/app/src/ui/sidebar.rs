@@ -65,7 +65,7 @@ fn header(s: &State, t: &Theme) -> El {
         ))
         .child(icon(&icons::CHEVRON_DOWN_14, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
     let name = clickable(
-        name,
+        t.on_sidebar(name),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| {
             let team = s.view_state().team_id.clone();
@@ -103,7 +103,11 @@ fn manage_button(s: &State, t: &Theme) -> El {
     } else if s.menu_is_keyed(MANAGE_MENU) {
         button = button.fill(t.hover_sidebar);
     }
-    clickable(button, hover, Some(|s: &mut State| s.open_manage_menu()))
+    clickable(
+        t.on_sidebar(button),
+        hover,
+        Some(|s: &mut State| s.open_manage_menu()),
+    )
 }
 
 /// An icon button of a sidebar header, with its name as the tooltip.
@@ -120,13 +124,14 @@ pub(super) fn header_button(key: &str, name: &str) -> El {
 
 /// The compose icon (Cmd+N) of the sidebar header and of a side list's header.
 pub(super) fn compose_button(t: &Theme) -> El {
+    let button = header_button("sidebar-compose", "New message")
+        .help_keys(shortcuts::keycaps(
+            Platform::here(),
+            Action::Window(WindowAction::NewMessage),
+        ))
+        .child(icon(&icons::COMPOSE_20, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread));
     clickable(
-        header_button("sidebar-compose", "New message")
-            .help_keys(shortcuts::keycaps(
-                Platform::here(),
-                Action::Window(WindowAction::NewMessage),
-            ))
-            .child(icon(&icons::COMPOSE_20, COMPOSE_ICON_SIZE).color(t.sidebar_text_unread)),
+        t.on_sidebar(button),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| s.open_new_message(tx)),
     )
@@ -274,7 +279,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
         t.hover_sidebar
     };
     let item = clickable(
-        line,
+        t.sidebar_row(line, selected),
         hover,
         Some(move |s: &mut State, tx: &mut Tx| match kind {
             ViewKind::People => s.open_people(tx),
@@ -425,7 +430,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         line = line.fill(t.hover_sidebar);
     }
     clickable(
-        line,
+        t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(|s: &mut State| s.open_add_channels_menu()),
     )
@@ -510,7 +515,7 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let press_id = id.clone();
     let menu_id = id.clone();
     clickable(
-        line,
+        t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(move |s: &mut State| s.toggle_section(&press_id, collapsed)),
     )
@@ -652,7 +657,8 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         t.hover_sidebar
     };
     let menu_id = id.clone();
-    line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
+    let line = t.sidebar_row(line, selected);
+    let mut line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
         });

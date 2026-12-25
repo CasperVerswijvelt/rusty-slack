@@ -160,10 +160,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
     s.arrange.drawn_in(&t);
-    if contrast {
-        // A wider ring, a step away from the control, in the link colour.
-        cx.focus_ring(3.0, 2.0, t.link);
-    }
+    // The ring of the pane, popups and modals; the rail, the sidebar and filled buttons set their
+    // own.
+    cx.focus_ring(theme::RING_W, t.ring_offset, t.focus_ring);
     cx.help_look(tooltip::look(dark, &t));
     let window = if s.shows_signin() {
         signin::screen(s, &t)

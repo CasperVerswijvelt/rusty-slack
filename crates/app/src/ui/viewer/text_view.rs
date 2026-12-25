@@ -4,7 +4,7 @@
 
 use super::super::{State, clickable::clickable, switcher, theme::*};
 use super::{
-    controls::{action_buttons, bar_hover, close_button, header},
+    controls::{action_buttons, bar_hover, close_button, dark_ring, header},
     failure_buttons, white,
 };
 use rune::{
@@ -158,7 +158,7 @@ fn copy_all(doc: Option<&Arc<TextDoc>>) -> El {
                 .font(TextStyle::new(12.0, 600.0))
                 .color(Color::WHITE),
         );
-    clickable(button, bar_hover(), action)
+    clickable(dark_ring(button), bar_hover(), action)
 }
 
 fn note(words: &'static str, t: &Theme) -> El {

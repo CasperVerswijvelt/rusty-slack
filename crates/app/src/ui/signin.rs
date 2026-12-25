@@ -115,7 +115,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
                 .color(t.on_accent),
         ));
     let action = (!running).then_some(|s: &mut State| s.sign_in());
-    button = clickable(button, t.hover_accent, action);
+    button = clickable(t.off_fill(button), t.hover_accent, action);
     let note = match &s.signin {
         Signin::Cancelled => Some((
             "note-cancelled",

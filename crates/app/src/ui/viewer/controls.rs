@@ -54,7 +54,12 @@ pub(super) fn glyph_button<M>(
     action: Option<impl rune::IntoPressHandler<M>>,
 ) -> El {
     let b = glyph_box(key, label, icon(glyph, size).color(Color::WHITE));
-    clickable(b.help(label.to_string()), bar_hover(), action)
+    clickable(dark_ring(b.help(label.to_string())), bar_hover(), action)
+}
+
+/// The ring on the viewer's dark surfaces and over a picture.
+pub(in crate::ui) fn dark_ring(e: El) -> El {
+    e.focus_ring(RING_W, 0.0, Color::WHITE)
 }
 
 /// The box of a glyph button around `glyph`.

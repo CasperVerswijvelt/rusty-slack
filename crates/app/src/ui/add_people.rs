@@ -242,7 +242,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .border(z(0.8), t.composer_border)
         .items_center()
         .flex_wrap()
-        .focus_within_ring(z(0.8), 0.0, t.accent_blue)
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .children(a.chips.iter().map(|c| chip(s, c, t)))
         .child(input);
     // The dropdown hangs under the box, over what follows.

@@ -11,6 +11,8 @@ use crate::settings::{Rgb, ThemeId};
 /// What the app draws for a colour nobody picked, in light: its green presence dot and its red
 /// count pill. The app's tokens read them.
 pub const APP_PRESENCE: Rgb = Rgb(0x00, 0x7a, 0x5a);
+/// The green dot in dark.
+pub const APP_PRESENCE_DARK: Rgb = Rgb(0x17, 0x7e, 0x56);
 pub const APP_BADGE: Rgb = Rgb(0xe0, 0x1e, 0x5a);
 const PURE_BLACK: Rgb = Rgb(0, 0, 0);
 /// The letter tile on a selected row when a picked colour carries white text.
@@ -110,13 +112,15 @@ pub(super) fn derive(c: &CustomTheme) -> Palette {
         p.count_bg = Some(badge.rgba(255));
         p.count_text = Some(text_on(badge).rgba(255));
     }
-    // A picked dot that would not show on the sidebar is drawn lighter or darker.
-    let on = |bg: u32| {
+    // A dot that would not show on its ground is drawn lighter or darker, the app's green too.
+    let on = |default: Rgb, bg: u32| {
         let shows = |dot: Rgb| dot.contrast(opaque(bg)) >= SHAPE_CONTRAST;
-        c.presence
-            .map(|dot| closest_lightness(dot, shows).rgba(255))
+        let dot = closest_lightness(c.presence.unwrap_or(default), shows);
+        (c.presence.is_some() || dot != default).then(|| dot.rgba(255))
     };
-    p.presence = on(p.sidebar_bg);
-    p.presence_dark = on(p.sidebar_bg_dark);
+    p.presence = on(APP_PRESENCE, p.sidebar_bg);
+    p.presence_dark = on(APP_PRESENCE_DARK, p.sidebar_bg_dark);
+    p.rail_presence = on(APP_PRESENCE, p.frame);
+    p.rail_presence_dark = on(APP_PRESENCE_DARK, p.frame_dark);
     p
 }
