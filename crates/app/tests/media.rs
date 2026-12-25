@@ -93,22 +93,113 @@ fn faded(rt: &mut Runtime<State>) {
     panic!("something never finished leaving");
 }
 
-/// A row entering the list must not rebuild the view while pictures are mounted: that frame
-/// costs several times one that only mounts the row (`design_bench` in `scroll_bench.rs`).
-#[test]
-fn scrolling_past_pictures_only_mounts_rows() {
+/// Scrolls the channel list: rows must enter without a run of the view.
+fn scroll_mounts_only(rt: &mut Runtime<State>, what: &str) {
+    let before = rt.stats;
+    for _ in 0..60 {
+        rt.wheel(500.0, 400.0, 40.0);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        rt.stats.rebuilds, before.rebuilds,
+        "{what}: the view rebuilt"
+    );
+    assert!(rt.stats.remounts > before.remounts, "{what}: rows entered");
+}
+
+/// #design in a window `width` wide, its pictures decoded and nothing on its way out.
+fn design_at(width: f32) -> Runtime<State> {
     let mut rt = runtime();
+    rt.set_viewport((width, 800.0), 1.0);
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     open_design(&mut rt);
     wait(&mut rt, "#design's pictures", all_decoded);
     faded(&mut rt);
-    let before = rt.stats;
-    for _ in 0..60 {
-        rt.wheel(800.0, 400.0, 40.0);
+    rt
+}
+
+fn list_width(rt: &Runtime<State>) -> f32 {
+    info(rt, "message-list").expect("the list").rect[2]
+}
+
+/// Opens the thread of the newest message of #design that has a picture and replies.
+fn open_picture_thread(rt: &mut Runtime<State>) {
+    let ts = rt
+        .state
+        .view_state()
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.reply_count > 0 && m.files.iter().any(|f| f.preview.is_some()))
+        .expect("a thread under a picture")
+        .ts
+        .clone();
+    let key = format!("replies-{ts}");
+    let at = (0..200).find_map(|_| {
+        let [x, top, w, h] = info(rt, "message-list").expect("the list").rect;
+        let shown = info(rt, &key).map(|e| e.rect);
+        let inside = |r: &[f32; 4]| r[1] > top + 40.0 && r[1] + r[3] < top + h - 40.0;
+        if let Some(r) = shown.filter(inside) {
+            return Some((r[0] + 20.0, r[1] + r[3] / 2.0));
+        }
+        let by = if shown.is_none_or(|r| r[1] <= top + 40.0) {
+            150.0
+        } else {
+            -150.0
+        };
+        rt.wheel(x + w / 2.0, top + h / 2.0, by);
+        for _ in 0..30 {
+            rt.frame(0.05);
+        }
+        None
+    });
+    let (x, y) = at.expect("the reply count in sight");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    // Off every row: a still pointer over a scrolling list hovers, which runs the view.
+    rt.pointer_move(5.0, 5.0);
+    wait(rt, "the thread", |s| {
+        s.view_state().thread.is_some() && all_decoded(s)
+    });
+    faded(rt);
+}
+
+/// A row entering the list must not rebuild the view while pictures are mounted: that frame
+/// costs several times one that only mounts the row (`design_bench` in `scroll_bench.rs`).
+#[test]
+fn scrolling_past_pictures_only_mounts_rows() {
+    let mut rt = design_at(1200.0);
+    assert!(list_width(&rt) >= 700.0);
+    scroll_mounts_only(&mut rt, "a wide list");
+
+    let mut rt = design_at(800.0);
+    assert!(list_width(&rt) < 700.0);
+    scroll_mounts_only(&mut rt, "a narrow list");
+
+    let mut rt = design_at(1600.0);
+    open_picture_thread(&mut rt);
+    scroll_mounts_only(&mut rt, "beside a thread with a picture");
+
+    // Scrolling while the pictures land: each lands in a frame the wheel asks for, where a
+    // placeholder taken out would fade, and nothing may stay behind to fade.
+    let mut rt = runtime();
+    open_design(&mut rt);
+    faded(&mut rt);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !all_decoded(&rt.state) {
+        assert!(Instant::now() < deadline, "the pictures never landed");
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+        rt.invalidate();
+        rt.wheel(800.0, 400.0, 20.0);
         rt.frame(1.0 / 60.0);
+        let leaving = rt.elements().iter().filter(|e| e.exiting).count();
+        assert_eq!(leaving, 0, "a placeholder faded out");
     }
-    assert!(rt.stats.remounts > before.remounts, "rows entered");
-    assert_eq!(rt.stats.rebuilds, before.rebuilds, "the view rebuilt");
+    wait(&mut rt, "#design's pictures", all_decoded);
+    scroll_mounts_only(&mut rt, "as the pictures land");
 }
 
 #[test]
