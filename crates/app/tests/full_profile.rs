@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, FullProfileView, Loadable};
+use slack_core::{ChannelTab, Command, FullProfileView, Loadable};
 use std::sync::Arc;
 use support::{
     count, demo_runtime_keys, focused_key, has_key, has_text, press, settle, type_text, wait,
@@ -427,6 +427,21 @@ fn a_profile_covering_the_channel_leaves_the_message_box_alone() {
     assert_eq!(rt.state.composer_text(), "seen");
     press(&mut rt, Key::Command('o'), Mods::CMD);
     assert!(rt.file_dialog().is_some());
+}
+
+#[test]
+fn cmd_j_leaves_the_files_tab_under_a_covering_profile() {
+    let mut rt = open_from_dm();
+    rt.click("header-tab-files");
+    wait(&mut rt, "the files tab", |s| {
+        s.view_state().channel_tab == ChannelTab::Files
+    });
+    rt.set_viewport((1000.0, 800.0), 1.0);
+    settle(&mut rt);
+    assert!(has_key(&rt, "thread-main"), "it covers");
+    rt.state.record_commands();
+    press(&mut rt, Key::Command('j'), Mods::CMD);
+    assert!(rt.state.sent_commands().is_empty());
 }
 
 const CMD_SHIFT: Mods = Mods {
