@@ -101,10 +101,10 @@ impl State {
             title: "Upload from your computer".into(),
             ..FileDialogOptions::default()
         };
-        tx.open_files(options, move |s: &mut State, res, _: &mut Tx| {
-            if let Ok(Some(paths)) = res {
-                s.attach_paths(key, paths);
-            }
+        tx.open_files(options, move |s: &mut State, res, _: &mut Tx| match res {
+            Ok(Some(paths)) => s.attach_paths(key, paths),
+            Ok(None) => {}
+            Err(_) => s.file_dialog_failed(),
         });
         true
     }

@@ -13,7 +13,8 @@ test-support = []
 snap = ["rune/tooling"]
 
 [dependencies]
-rune.workspace = true
+# Without the feature no file dialog opens.
+rune = { workspace = true, features = ["native-file-dialog"] }
 rune-kit.workspace = true
 rune-notify.workspace = true
 slack-core.workspace = true
