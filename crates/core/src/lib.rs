@@ -168,8 +168,9 @@ pub use link_route::{
     LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
 pub use media::{
-    ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
-    MediaKey, MediaOptions, MediaState, OpenAction, Opener,
+    ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadFolder,
+    DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
+    folder_name_ok,
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{

@@ -163,7 +163,7 @@ async fn a_search_result_file_downloads() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let r = start_with(MediaOptions {
-        downloads_dir: Some(dir.clone()),
+        downloads: Some(dir.clone()).into(),
         ..MediaOptions::default()
     })
     .await;

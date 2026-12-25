@@ -55,7 +55,7 @@ async fn download_writes_to_given_dir() {
     let run = Run::start(
         f,
         MediaOptions {
-            downloads_dir: Some(dir.clone()),
+            downloads: Some(dir.clone()).into(),
             ..MediaOptions::default()
         },
     )
@@ -118,7 +118,7 @@ async fn download_finds_stored_message() {
         s,
         f,
         MediaOptions {
-            downloads_dir: Some(dir.clone()),
+            downloads: Some(dir.clone()).into(),
             ..MediaOptions::default()
         },
     )
@@ -178,7 +178,7 @@ async fn download_rejects_login_page() {
     let run = Run::start(
         f,
         MediaOptions {
-            downloads_dir: Some(dir.clone()),
+            downloads: Some(dir.clone()).into(),
             ..MediaOptions::default()
         },
     )
@@ -228,7 +228,7 @@ fn dropping_core_mid_download_removes_part_file() {
         f,
         chrono_tz::UTC,
         MediaOptions {
-            downloads_dir: Some(dir.clone()),
+            downloads: Some(dir.clone()).into(),
             ..MediaOptions::default()
         },
         || {},
@@ -255,4 +255,130 @@ fn dropping_core_mid_download_removes_part_file() {
     drop(core);
     wait(&|| names(&dir).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// F1 and F2, both `report.pdf` on Slack.
+fn two_files() -> Fake {
+    let url = "https://files.slack.com/f.pdf";
+    Fake {
+        media: [(url.to_string(), (b"%PDF".to_vec(), None))].into(),
+        files: vec![file("F1", "one.pdf", url), file("F2", "two.pdf", url)],
+        ..Fake::default()
+    }
+}
+
+/// A core saving to `folder`, on the channel with both files.
+async fn saving_to(folder: &DownloadFolder) -> Run {
+    let media = MediaOptions {
+        downloads: folder.clone(),
+        ..MediaOptions::default()
+    };
+    let run = Run::start(two_files(), media).await;
+    run.core.send(Command::OpenChannel("C1".into()));
+    run.until(|_, v| v.messages.len() == 1).await;
+    run
+}
+
+/// A default and a chosen folder under a fresh temp dir; only the default exists.
+fn folders(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let root = temp_dir(name);
+    let (default, chosen) = (root.join("Downloads"), root.join("Chosen"));
+    std::fs::create_dir_all(&default).unwrap();
+    (root, default, chosen)
+}
+
+fn toast(run: &Run) -> Option<String> {
+    run.core.view().toast.as_ref().map(|t| t.text.clone())
+}
+
+#[tokio::test]
+async fn a_download_goes_to_the_chosen_folder() {
+    let (root, default, chosen) = folders("chosen");
+    std::fs::create_dir_all(&chosen).unwrap();
+    let folder = DownloadFolder::new(Some(default.clone()));
+    folder.set_chosen(Some(chosen.clone()));
+    let run = saving_to(&folder).await;
+    assert_eq!(download(&run, "F1").await, DownloadState::Done);
+    // The writability probe leaves nothing behind.
+    assert_eq!(names(&chosen), ["one.pdf"]);
+    assert!(names(&default).is_empty());
+    assert_eq!(toast(&run), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_change_applies_to_the_next_download() {
+    let (root, default, chosen) = folders("change");
+    std::fs::create_dir_all(&chosen).unwrap();
+    let folder = DownloadFolder::new(Some(default.clone()));
+    let run = saving_to(&folder).await;
+    assert_eq!(download(&run, "F1").await, DownloadState::Done);
+    folder.set_chosen(Some(chosen.clone()));
+    assert_eq!(download(&run, "F2").await, DownloadState::Done);
+    assert_eq!(names(&default), ["one.pdf"]);
+    assert_eq!(names(&chosen), ["two.pdf"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_missing_chosen_folder_falls_back_and_says_so() {
+    let (root, default, chosen) = folders("missing");
+    let folder = DownloadFolder::new(Some(default.clone()));
+    folder.set_chosen(Some(chosen.clone()));
+    let run = saving_to(&folder).await;
+    assert_eq!(download(&run, "F1").await, DownloadState::Done);
+    assert_eq!(names(&default), ["one.pdf"]);
+    assert!(!chosen.exists(), "never created");
+    run.until(|_, v| v.toast.is_some()).await;
+    let said = toast(&run).unwrap();
+    assert!(
+        said.contains("Chosen") && said.contains("Downloads"),
+        "{said}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_read_only_chosen_folder_falls_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, default, chosen) = folders("read-only");
+    std::fs::create_dir_all(&chosen).unwrap();
+    let mode = |m| std::fs::set_permissions(&chosen, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    // Root writes anywhere: nothing to check then.
+    if std::fs::write(chosen.join("x"), b"").is_err() {
+        let folder = DownloadFolder::new(Some(default.clone()));
+        folder.set_chosen(Some(chosen.clone()));
+        let run = saving_to(&folder).await;
+        assert_eq!(download(&run, "F1").await, DownloadState::Done);
+        assert_eq!(names(&default), ["one.pdf"]);
+    }
+    mode(0o700);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn the_folder_is_used_again_when_it_is_back() {
+    let (root, default, chosen) = folders("back");
+    let folder = DownloadFolder::new(Some(default.clone()));
+    folder.set_chosen(Some(chosen.clone()));
+    let run = saving_to(&folder).await;
+    assert_eq!(download(&run, "F1").await, DownloadState::Done);
+    std::fs::create_dir_all(&chosen).unwrap();
+    assert_eq!(download(&run, "F2").await, DownloadState::Done);
+    assert_eq!(names(&default), ["one.pdf"]);
+    assert_eq!(names(&chosen), ["two.pdf"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn two_bad_folders_fail() {
+    let root = temp_dir("both-bad");
+    let folder = DownloadFolder::new(Some(root.join("Downloads")));
+    folder.set_chosen(Some(root.join("Chosen")));
+    let run = saving_to(&folder).await;
+    assert_eq!(download(&run, "F1").await, DownloadState::Failed);
+    assert_eq!(toast(&run), None);
+    let _ = std::fs::remove_dir_all(&root);
 }

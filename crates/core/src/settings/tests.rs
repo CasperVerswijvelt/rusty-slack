@@ -77,6 +77,7 @@ fn settings_roundtrip() {
         workspace_themes: [("T1".to_string(), ThemeChoice::default())].into(),
         active_team: None,
         tray_icon: false,
+        download_dir: None,
         appearance: Appearance::Dark,
         clock: HourClock::Twelve,
         names: NameForm::Full,
@@ -370,4 +371,23 @@ fn zoom_steps_clamp() {
     let d = dir("clamp");
     std::fs::write(d.join("settings.json"), r#"{"zoom_percent":900}"#).unwrap();
     assert_eq!(Settings::load(&d).zoom_percent, 200);
+}
+
+#[test]
+fn the_download_folder_roundtrips_and_a_relative_path_is_ignored() {
+    let d = dir("download-dir");
+    assert_eq!(Settings::load(&d).download_dir, None);
+    let chosen = d.join("files");
+    let s = Settings {
+        download_dir: Some(chosen.clone()),
+        ..Settings::default()
+    };
+    s.save(&d).unwrap();
+    assert_eq!(Settings::load(&d).download_dir, Some(chosen));
+    for bad in [r#""files""#, r#""""#, "7"] {
+        let file = format!(r#"{{"download_dir":{bad},"zoom_percent":125}}"#);
+        std::fs::write(d.join(FILE), file).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!((s.download_dir, s.zoom_percent), (None, 125), "{bad}");
+    }
 }

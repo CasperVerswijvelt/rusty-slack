@@ -205,7 +205,10 @@ impl SlackSource for Fake {
         if m.bytes.len() > max_bytes {
             return Err(MediaError::TooLarge { max_bytes });
         }
-        std::fs::write(dest, &m.bytes).unwrap();
+        // A folder that is not there fails the fetch, as it does the real client's.
+        if std::fs::write(dest, &m.bytes).is_err() {
+            return Err(MediaError::NotAllowed);
+        }
         Ok(m.content_type)
     }
     async fn get_media(&self, url: &str, _max_bytes: usize) -> Result<Media, MediaError> {

@@ -577,7 +577,7 @@ impl Shared {
     /// Stores `v` in the locked `view`. The recordings are read under that lock: else a list
     /// read earlier can be stored last and miss an answer.
     fn fill(&self, view: &mut Arc<ViewState>, mut v: ViewState) {
-        v.can_download = self.media.downloads_dir.is_some();
+        v.can_download = self.media.downloads.available();
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *view = Arc::new(v);
     }
@@ -595,7 +595,7 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, UnboundedReceiver<Command>) {
-        first.can_download = media.downloads_dir.is_some();
+        first.can_download = media.downloads.available();
         let (tx, rx) = unbounded_channel();
         let shared = Arc::new(Shared {
             view: Mutex::new(Arc::new(first)),

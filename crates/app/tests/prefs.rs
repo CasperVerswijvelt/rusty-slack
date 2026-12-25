@@ -347,3 +347,108 @@ fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
     assert!(has_key(&rt, "prefs-general"), "still open, same section");
     assert!(!ui::settings_menu_item(false).is_enabled(), "signed out");
 }
+
+/// Preferences > General on a demo whose default folder is `<dir>/Downloads`, saving settings
+/// into `dir`.
+fn download_prefs(dir: &std::path::Path) -> Runtime<State> {
+    let downloads = dir.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, Some(downloads));
+    let mut rt = support::launch(state, true);
+    rt.state.set_settings_dir(dir.to_path_buf());
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    rt
+}
+
+fn pick_folder(rt: &mut Runtime<State>, path: Option<std::path::PathBuf>) {
+    rt.click("prefs-download-change");
+    rt.frame(1.0 / 60.0);
+    rt.resolve_file_dialog(path).expect("a folder dialog");
+    rt.frame(1.0 / 60.0);
+    settle(rt);
+}
+
+/// The folder is checked on a thread of its own: draws until `key` shows.
+fn wait_key(rt: &mut Runtime<State>, key: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !has_key(rt, key) {
+        assert!(std::time::Instant::now() < deadline, "no {key}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.invalidate();
+        settle(rt);
+    }
+}
+
+#[test]
+fn picking_a_download_folder_shows_and_saves_it() {
+    let dir = temp_dir("folder-pick");
+    let mut rt = download_prefs(&dir);
+    assert!(!has_key(&rt, "prefs-download-reset"), "the default");
+    let chosen = dir.join("Work");
+    std::fs::create_dir_all(&chosen).unwrap();
+    pick_folder(&mut rt, Some(chosen.clone()));
+    assert_eq!(Settings::load(&dir).download_dir, Some(chosen.clone()));
+    assert!(has_text(&rt, &chosen.display().to_string()));
+    assert!(has_key(&rt, "prefs-download-reset"));
+    assert!(!has_key(&rt, "prefs-download-note"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cancelling_the_folder_dialog_changes_nothing() {
+    let dir = temp_dir("folder-cancel");
+    let mut rt = download_prefs(&dir);
+    pick_folder(&mut rt, None);
+    assert_eq!(Settings::load(&dir).download_dir, None);
+    assert!(has_text(&rt, &dir.join("Downloads").display().to_string()));
+    assert!(!has_key(&rt, "prefs-download-reset"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_download_folder_goes_back_to_the_default() {
+    let dir = temp_dir("folder-reset");
+    let mut rt = download_prefs(&dir);
+    pick_folder(&mut rt, Some(dir.join("Work")));
+    rt.click("prefs-download-reset");
+    settle(&mut rt);
+    assert_eq!(Settings::load(&dir).download_dir, None);
+    assert!(has_text(&rt, &dir.join("Downloads").display().to_string()));
+    assert!(!has_key(&rt, "prefs-download-reset"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_bad_folder_is_noted_after_a_pick_and_when_the_pane_shows() {
+    let dir = temp_dir("folder-bad");
+    let mut rt = download_prefs(&dir);
+    let chosen = dir.join("Work");
+    pick_folder(&mut rt, Some(chosen.clone()));
+    wait_key(&mut rt, "prefs-download-note");
+    assert_eq!(
+        Settings::load(&dir).download_dir,
+        Some(chosen.clone()),
+        "kept"
+    );
+    // It is back: the next look says so.
+    std::fs::create_dir_all(&chosen).unwrap();
+    rt.click("prefs-nav-appearance");
+    settle(&mut rt);
+    rt.click("prefs-nav-general");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while has_key(&rt, "prefs-download-note") {
+        assert!(std::time::Instant::now() < deadline, "the note stayed");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.invalidate();
+        settle(&mut rt);
+    }
+    // Gone again, seen when Preferences reopens on this pane.
+    std::fs::remove_dir_all(&chosen).unwrap();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    wait_key(&mut rt, "prefs-download-note");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -8,7 +8,7 @@ No agent, test, snap or demo registers a login item or touches real settings or 
 
 ## Tasks
 
-- [ ] **A. Download folder**
+- [x] **A. Download folder**
   - Core `crates/core/src/media/folder.rs`: `DownloadFolder` (cheap clone, shared by every workspace's core): `new(default: Option<PathBuf>)`, `set_chosen(Option<PathBuf>)`, `available() -> bool`, `resolve() -> Resolved { dir: Option<PathBuf>, fell_back: bool }`. It replaces `MediaOptions.downloads_dir`. `resolve` runs off the UI thread at the start of each download: the chosen folder must be a directory in which a file can be created (a real attempt, removed again), else the default. Never creates the chosen folder.
   - A download that fell back shows a toast that names both folders. A chosen folder that fails is kept in the settings (a drive may come back) and tried again next time.
   - `open` and "Show in folder" (`media/download.rs`): a file saved in an earlier folder still opens. The stored path is only ever written by our downloader, so the check becomes: a regular file at the stored path. A missing file is forgotten as today.

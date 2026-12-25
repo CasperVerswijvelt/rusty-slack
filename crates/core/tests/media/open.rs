@@ -44,7 +44,7 @@ fn fake() -> Fake {
 
 fn opts(dir: &Path, opener: Opener) -> MediaOptions {
     MediaOptions {
-        downloads_dir: Some(dir.to_path_buf()),
+        downloads: Some(dir.to_path_buf()).into(),
         opener,
         ..MediaOptions::default()
     }
@@ -146,19 +146,94 @@ async fn downloaded_state_survives_restart_while_the_file_exists() {
 }
 
 #[tokio::test]
-async fn a_stored_path_outside_the_downloads_folder_is_never_opened() {
-    let dir = temp_dir("outside");
-    let dl = dir.join("dl");
-    std::fs::create_dir_all(&dl).unwrap();
-    let other = dir.join("secret.txt");
-    std::fs::write(&other, b"x").unwrap();
-    let s = store();
-    s.put_download("F1", other.to_str().unwrap()).unwrap();
+async fn a_file_from_an_earlier_folder_still_opens() {
+    let root = temp_dir("earlier");
+    let (old, new) = (root.join("old"), root.join("new"));
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::create_dir_all(&new).unwrap();
+    let folder = DownloadFolder::new(Some(old.clone()));
     let (opener, log) = recorder();
-    let run = Run::start_on(s, Fake::default(), opts(&dl, opener)).await;
+    let media = MediaOptions {
+        downloads: folder.clone(),
+        opener,
+        ..MediaOptions::default()
+    };
+    let run = Run::start(fake(), media).await;
+    open_channel(&run).await;
+    download(&run).await;
+    folder.set_chosen(Some(new));
+    run.core.send(open_cmd(false));
+    wait_len(&log, 1).await;
+    assert_eq!(log.lock().unwrap()[0].1, old.join("report.pdf"));
     assert!(done(&run));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A core whose cache says F1 was saved at `path` (a file then), after `change` to the disk
+/// F1 is opened: the card offers Download again and nothing is launched. Returns whether the
+/// stored row stayed.
+async fn not_opened(dir: &Path, path: &Path, change: impl FnOnce()) -> bool {
+    let db = dir.join("cache.db");
+    let s = Store::open(&db).unwrap();
+    s.put_download("F1", path.to_str().unwrap()).unwrap();
+    let (opener, log) = recorder();
+    let run = Run::start_on(s, Fake::default(), opts(dir, opener)).await;
+    assert!(done(&run));
+    change();
     run.core.send(open_cmd(false));
     run.until(|_, v| !v.downloads.contains_key("F1")).await;
     assert!(log.lock().unwrap().is_empty());
+    drop(run);
+    !Store::open(&db).unwrap().downloads().unwrap().is_empty()
+}
+
+#[tokio::test]
+async fn a_relative_path_is_refused() {
+    let dir = temp_dir("relative");
+    // A file relative to where the tests run.
+    let kept = not_opened(&dir, Path::new("Cargo.toml"), || {}).await;
+    assert!(!kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_folder_at_the_stored_path_is_refused() {
+    let dir = temp_dir("folder-there");
+    let file = dir.join("report.pdf");
+    std::fs::write(&file, b"x").unwrap();
+    let kept = not_opened(&dir, &file, || {
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+    })
+    .await;
+    assert!(!kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_at_the_stored_path_is_refused() {
+    let dir = temp_dir("link-there");
+    let (file, other) = (dir.join("report.pdf"), dir.join("secret.txt"));
+    std::fs::write(&file, b"x").unwrap();
+    std::fs::write(&other, b"x").unwrap();
+    let kept = not_opened(&dir, &file, || {
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&other, &file).unwrap();
+    })
+    .await;
+    assert!(!kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_file_whose_folder_is_gone_keeps_its_row() {
+    let dir = temp_dir("drive");
+    let drive = dir.join("drive");
+    std::fs::create_dir(&drive).unwrap();
+    let file = drive.join("report.pdf");
+    std::fs::write(&file, b"x").unwrap();
+    let kept = not_opened(&dir, &file, || std::fs::remove_dir_all(&drive).unwrap()).await;
+    assert!(kept, "the drive may come back");
     let _ = std::fs::remove_dir_all(&dir);
 }

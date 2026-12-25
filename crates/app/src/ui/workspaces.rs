@@ -2,7 +2,7 @@
 
 use super::theme::{RAIL_SELF_SIZE, RAIL_TILE_H, RAIL_TILE_W};
 use super::workspace_menu::WhichMenu;
-use super::{Signin, State, Workspace, WsUi, downloads_dir, modal, rail};
+use super::{Signin, State, Workspace, WsUi, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
 use slack_core::arrange::{Side, stepped};
@@ -264,7 +264,7 @@ impl State {
             team.to_string(),
             sessions,
             tz,
-            downloads_dir(),
+            self.downloads.clone(),
             self.settings.prefs(),
             self.wake(),
         );

@@ -1,5 +1,5 @@
 //! App settings: zoom, themes, light or dark, the clock, names, the Enter key,
-//! pictures, pane widths, the active workspace and the tray icon, in
+//! pictures, pane widths, the active workspace, the download folder and the tray icon, in
 //! `<data dir>/settings.json`. No secrets.
 
 use crate::RailTab;
@@ -10,7 +10,7 @@ use crate::quick_reactions::OneClick;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod theme_choice;
 pub use theme_choice::ThemeChoice;
@@ -100,6 +100,8 @@ pub struct Settings {
     pub active_team: Option<String>,
     /// The tray (menu bar) icon is shown.
     pub tray_icon: bool,
+    /// Where downloads are saved, an absolute path; `None` is the system's Downloads folder.
+    pub download_dir: Option<PathBuf>,
     pub appearance: Appearance,
     pub clock: HourClock,
     pub names: NameForm,
@@ -150,6 +152,7 @@ impl Default for Settings {
             workspace_themes: BTreeMap::new(),
             active_team: None,
             tray_icon: true,
+            download_dir: None,
             appearance: Appearance::default(),
             clock: HourClock::default(),
             names: NameForm::default(),
@@ -199,6 +202,9 @@ impl Settings {
             tray_icon: field("tray_icon")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.tray_icon),
+            download_dir: field("download_dir")
+                .and_then(|v| v.as_str().map(PathBuf::from))
+                .filter(|p| p.is_absolute()),
             appearance: field("appearance")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.appearance),

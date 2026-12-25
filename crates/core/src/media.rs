@@ -4,6 +4,7 @@
 mod clips;
 mod disk;
 mod download;
+mod folder;
 mod open;
 
 pub use clips::{ClipKey, ClipLoad, ClipLoadState};
@@ -12,6 +13,7 @@ pub use download::DownloadState;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;
 pub(crate) use download::{open as open_download, restore as restore_downloads};
+pub use folder::{DownloadFolder, FolderRow, Resolved, folder_name_ok};
 pub use open::{OpenAction, Opener};
 
 use crate::source::SlackSource;
@@ -61,10 +63,16 @@ pub struct MediaOptions {
     pub cache_cap_bytes: u64,
     /// Encoded bytes kept in memory before the least recently used go.
     pub memory_cap_bytes: usize,
-    /// Where downloads are saved; `None` makes every download fail.
-    pub downloads_dir: Option<PathBuf>,
+    /// Where downloads are saved; with no folder every download fails.
+    pub downloads: DownloadFolder,
     /// What opens a downloaded file; the system's by default.
     pub opener: Opener,
+}
+
+impl From<Option<PathBuf>> for DownloadFolder {
+    fn from(default: Option<PathBuf>) -> Self {
+        DownloadFolder::new(default)
+    }
 }
 
 impl Default for MediaOptions {
@@ -74,7 +82,7 @@ impl Default for MediaOptions {
             clip_dir: None,
             cache_cap_bytes: DEFAULT_CACHE_CAP,
             memory_cap_bytes: DEFAULT_MEMORY_CAP,
-            downloads_dir: None,
+            downloads: DownloadFolder::default(),
             opener: Opener::default(),
         }
     }
@@ -117,7 +125,7 @@ pub(crate) struct MediaCache {
     disk: Option<Arc<DiskCache>>,
     /// `disk`, or a folder for clips alone.
     clips: Option<Arc<DiskCache>>,
-    pub downloads_dir: Option<PathBuf>,
+    pub downloads: DownloadFolder,
     pub opener: Opener,
 }
 
@@ -132,7 +140,7 @@ impl MediaCache {
             memory_cap: opts.memory_cap_bytes,
             clips: disk.clone().or_else(|| opts.clip_dir.map(open)),
             disk,
-            downloads_dir: opts.downloads_dir,
+            downloads: opts.downloads,
             opener: opts.opener,
         }
     }

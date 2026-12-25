@@ -129,8 +129,8 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, Doc, Folds, FullProfileView, MediaKey, MediaState, MessageRow, RailPolicy,
-    SendState, Settings, Source, Status, ThreadView, UpdateChecker, ViewState,
+    Command, Core, Doc, DownloadFolder, Folds, FullProfileView, MediaKey, MediaState, MessageRow,
+    RailPolicy, SendState, Settings, Source, Status, ThreadView, UpdateChecker, ViewState,
     bookmarks_bar_change, composer_key, rail_policy, signed_in_count,
 };
 use std::cell::{Cell, RefCell};
@@ -154,7 +154,7 @@ pub(crate) use clip_player::ClipSource;
 pub use clip_player::{ClipPhase, ClipPlayer, ClipPlayers, ClipView};
 pub(crate) use recorder::RecorderMic;
 pub use recorder::{Devices, FakeCamera, FakeDevices, MicCapture};
-use state::{Editing, Workspace, downloads_dir};
+use state::{Editing, Workspace};
 pub use state::{State, WsUi, demo_downloads};
 pub use window::{on_placement, on_visibility, on_window, poll, view};
 

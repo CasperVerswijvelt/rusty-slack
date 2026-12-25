@@ -1,6 +1,6 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
-use super::OpenAction;
+use super::{DownloadFolder, OpenAction};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
@@ -62,17 +62,16 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
     file_id: String,
     file: Option<FileRecord>,
 ) {
+    let folder = ctx.media().downloads.clone();
     let job = {
         let mut m = ctx.model.lock().unwrap();
         if m.downloads.get(&file_id) == Some(&DownloadState::Running) {
             return;
         }
-        let job = file
-            .zip(ctx.media().downloads_dir.clone())
-            .and_then(|(f, dir)| {
-                let url = f.url_private_download.clone().or(f.url_private.clone())?;
-                Some((f, dir, url))
-            });
+        let job = file.filter(|_| folder.available()).and_then(|f| {
+            let url = f.url_private_download.clone().or(f.url_private.clone())?;
+            Some((f, url))
+        });
         let state = match job {
             Some(_) => DownloadState::Running,
             None => DownloadState::Failed,
@@ -81,37 +80,16 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
         job
     };
     ctx.publish();
-    let Some((file, dir, url)) = job else {
+    let Some((file, url)) = job else {
         return;
     };
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
-        let part = part_path(&dir, &name);
-        // Slack's login page instead of the file is refused, unless the file is a page itself.
-        let allow_html = is_html(file.mimetype.as_deref());
-        // Removes the part when this task is dropped mid-download (quit, sign-out).
-        let guard = PartGuard::new(part.clone());
-        let got = ctx
-            .source
-            .download_media(&url, DOWNLOAD_MAX, allow_html, &part)
-            .await;
-        let saved = match got {
-            Ok(_) => tokio::task::spawn_blocking(move || {
-                let saved = finish(&guard.path, &dir, &name).ok();
-                guard.claim();
-                saved
-            })
-            .await
-            .unwrap_or(None),
-            // The source removes its own part on error: nothing left for the guard to do.
-            Err(_) => {
-                guard.claim();
-                None
-            }
-        };
+        let saved = fetch(&ctx, file, url, folder).await;
+        let mut notice = None;
         let state = match saved {
-            Some(path) => {
+            Some((path, said)) => {
+                notice = said;
                 if let Some(p) = path.to_str() {
                     let _ = ctx.store.lock().unwrap().put_download(&file_id, p);
                 }
@@ -126,7 +104,48 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
         };
         ctx.model.lock().unwrap().downloads.insert(file_id, state);
         ctx.publish();
+        if let Some(text) = notice {
+            ctx.toast(text, None);
+        }
     });
+}
+
+/// Saves `url` under `file`'s name in `folder`. The saved path, and what to say when the chosen
+/// folder could not be used.
+async fn fetch<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    file: FileRecord,
+    url: String,
+    folder: DownloadFolder,
+) -> Option<(PathBuf, Option<String>)> {
+    let to = tokio::task::spawn_blocking(move || folder.resolve())
+        .await
+        .ok()?;
+    let notice = to.notice();
+    let dir = to.dir?;
+    let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
+    let part = part_path(&dir, &name);
+    // Slack's login page instead of the file is refused, unless the file is a page itself.
+    let allow_html = is_html(file.mimetype.as_deref());
+    // Removes the part when this task is dropped mid-download (quit, sign-out).
+    let guard = PartGuard::new(part.clone());
+    let got = ctx
+        .source
+        .download_media(&url, DOWNLOAD_MAX, allow_html, &part)
+        .await;
+    // The source removes its own part on error: nothing left for the guard to do.
+    if got.is_err() {
+        guard.claim();
+        return None;
+    }
+    let saved = tokio::task::spawn_blocking(move || {
+        let saved = finish(&guard.path, &dir, &name).ok();
+        guard.claim();
+        saved
+    })
+    .await
+    .ok()??;
+    Some((saved, notice))
 }
 
 /// A regular file (not a link, not a folder) at `path`.
@@ -146,20 +165,16 @@ pub(crate) fn restore(m: &mut Model, store: &Store) {
     }
 }
 
-/// [`crate::FilesCommand::OpenDownload`]. Opens only a file we saved directly in the downloads
-/// folder; anything else, or a file gone from disk, forgets the download so the card offers
-/// Download again.
+/// [`crate::FilesCommand::OpenDownload`]. The stored path is only ever written by our
+/// downloader, so a regular file (not a link) at that absolute path is opened, whichever folder
+/// is chosen now. Anything else forgets the download so the card offers Download again. When
+/// the folder around it is gone too, the stored row stays: a drive may come back.
 pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reveal: bool) {
     let path = ctx.model.lock().unwrap().download_paths.get(&id).cloned();
     let Some(path) = path else {
         return;
     };
-    let ours = ctx
-        .media()
-        .downloads_dir
-        .as_deref()
-        .is_some_and(|dir| path.parent() == Some(dir));
-    if ours && is_file(&path) {
+    if path.is_absolute() && is_file(&path) {
         let action = if reveal {
             OpenAction::Reveal
         } else {
@@ -173,7 +188,10 @@ pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reve
         m.download_paths.remove(&id);
         m.downloads.remove(&id);
     }
-    let _ = ctx.store.lock().unwrap().delete_download(&id);
+    let away = path.is_absolute() && path.parent().is_some_and(|dir| !dir.exists());
+    if !away {
+        let _ = ctx.store.lock().unwrap().delete_download(&id);
+    }
     ctx.publish();
 }
 

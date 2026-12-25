@@ -12,8 +12,8 @@ use super::{
 use crate::autocomplete::AcPerson;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
-use crate::media::MediaOptions;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
+use crate::media::{DownloadFolder, MediaOptions};
 use crate::model::{CACHED_MUTE, Model};
 use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
@@ -39,10 +39,11 @@ impl Core {
         data_dir: PathBuf,
         source: Source,
         tz: Tz,
-        downloads: Option<PathBuf>,
+        downloads: impl Into<DownloadFolder>,
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
+        let downloads = downloads.into();
         match source {
             Source::Demo { live, workspace } => {
                 let (core, ctx, rx) = Self::demo(live, workspace, tz, downloads, prefs, on_change);
@@ -78,10 +79,10 @@ impl Core {
         data_dir: PathBuf,
         sessions: impl SessionStore + Send + 'static,
         tz: Tz,
-        downloads: Option<PathBuf>,
+        downloads: impl Into<DownloadFolder>,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let media = media_options(&data_dir, None, downloads);
+        let media = media_options(&data_dir, None, downloads.into());
         let (core, mut rx) = Self::new(ViewState::default(), media, on_change);
         let shared = core.shared.clone();
         std::thread::Builder::new()
@@ -180,11 +181,11 @@ impl Core {
         team: String,
         sessions: impl SessionStore + Send + 'static,
         tz: Tz,
-        downloads: Option<PathBuf>,
+        downloads: impl Into<DownloadFolder>,
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let media = media_options(&data_dir, Some(&team), downloads);
+        let media = media_options(&data_dir, Some(&team), downloads.into());
         let first = ViewState {
             team_id: team.clone(),
             ..ViewState::default()
@@ -257,10 +258,11 @@ impl Core {
         data_dir: PathBuf,
         sessions: impl SessionStore + Clone + Send + 'static,
         tz: Tz,
-        downloads: Option<PathBuf>,
+        downloads: impl Into<DownloadFolder>,
         prefs: Prefs,
         on_change: impl Fn() + Clone + Send + Sync + 'static,
     ) -> Vec<Core> {
+        let downloads: DownloadFolder = downloads.into();
         remove_flat_media(&data_dir);
         let teams = sessions.team_ids().unwrap_or_default();
         teams
@@ -335,7 +337,14 @@ impl Core {
         tz: Tz,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
-        let (core, ctx, rx) = Self::demo(live, workspace, tz, None, Prefs::default(), on_change);
+        let (core, ctx, rx) = Self::demo(
+            live,
+            workspace,
+            tz,
+            None.into(),
+            Prefs::default(),
+            on_change,
+        );
         tokio::spawn(serve(ctx, rx));
         core
     }
@@ -362,10 +371,11 @@ impl Core {
     pub fn demo_workspaces(
         live: bool,
         tz: Tz,
-        downloads: Option<PathBuf>,
+        downloads: impl Into<DownloadFolder>,
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + Clone + 'static,
     ) -> Vec<Core> {
+        let downloads: DownloadFolder = downloads.into();
         [DemoWorkspace::Main, DemoWorkspace::Second]
             .into_iter()
             .map(|workspace| {
@@ -389,7 +399,7 @@ impl Core {
         live: bool,
         workspace: DemoWorkspace,
         tz: Tz,
-        downloads: Option<PathBuf>,
+        downloads: DownloadFolder,
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, Arc<Ctx<DemoSource>>, UnboundedReceiver<Command>) {
@@ -397,7 +407,7 @@ impl Core {
         let profile = data.profile;
         let media = MediaOptions {
             clip_dir: Some(demo::media_dir().join(profile.team_id)),
-            downloads_dir: downloads,
+            downloads,
             ..MediaOptions::default()
         };
         let store = Store::open_in_memory().expect("in-memory SQLite");
@@ -549,10 +559,10 @@ fn session_client(store: &Store, s: StoredSession) -> SessionClient {
 }
 
 /// Media cached in [`team_media_dir`]; memory only without a data dir (demo) or a team.
-fn media_options(data_dir: &Path, team: Option<&str>, downloads: Option<PathBuf>) -> MediaOptions {
+fn media_options(data_dir: &Path, team: Option<&str>, downloads: DownloadFolder) -> MediaOptions {
     MediaOptions {
         cache_dir: team.and_then(|t| team_media_dir(data_dir, t)),
-        downloads_dir: downloads,
+        downloads,
         ..MediaOptions::default()
     }
 }
@@ -698,7 +708,7 @@ mod tests {
             false,
             DemoWorkspace::Main,
             chrono_tz::UTC,
-            None,
+            None.into(),
             Prefs::default(),
             || {},
         );

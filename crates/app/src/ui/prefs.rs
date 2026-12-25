@@ -63,6 +63,8 @@ pub(super) struct Prefs {
     keywords: TextEdit,
     keywords_sent: String,
     custom: custom_theme::CustomState,
+    /// General: the folder just picked was not taken.
+    download_refused: bool,
     /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
     show_schedule: bool,
     /// The field that had the focus when it opened: it gets the focus back.
@@ -103,9 +105,22 @@ impl State {
             keywords_sent: keywords.clone(),
             keywords: TextEdit::new(keywords),
             custom,
+            download_refused: false,
             show_schedule: false,
             from,
         });
+        self.prefs_pane_shown();
+    }
+
+    /// A section came on screen, by opening Preferences or a press in the nav: what it reads
+    /// from the system is read now.
+    fn prefs_pane_shown(&mut self) {
+        let Some(p) = &self.prefs else {
+            return;
+        };
+        if p.section.nav == general::SECTION.nav {
+            general::shown(self);
+        }
     }
 
     pub(super) fn close_prefs(&mut self) {
@@ -206,6 +221,7 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
             if let Some(p) = &mut s.prefs {
                 p.section = section;
             }
+            s.prefs_pane_shown();
         }),
     )
 }
