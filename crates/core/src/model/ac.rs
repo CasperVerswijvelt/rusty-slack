@@ -319,6 +319,17 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_made_private_elsewhere_builds_the_list_again() {
+        let mut m = open_channel();
+        m.view(chrono_tz::Tz::UTC);
+        assert!(!m.ac_data().channels[0].private);
+        // As a full sync does: the list is replaced, the name stays.
+        m.convs[0].is_private = true;
+        m.view(chrono_tz::Tz::UTC);
+        assert!(m.ac_data().channels[0].private);
+    }
+
+    #[test]
     fn a_thread_reply_counts_as_a_message() {
         let mut m = open_channel();
         m.thread = Some(Thread {

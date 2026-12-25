@@ -118,7 +118,7 @@ Huddles, canvases and lists are not planned for now. Windows and Linux have only
 
 This is an early version, developed on macOS. It signs in with the session of Slack's web client. That is not a supported way in: it can stop working, and your workspace may raise a security alert. The session token is kept in the macOS Keychain or the system's keyring. Not affiliated with Slack.
 
-| Measured on one Mac | Rusty Slack | Slack desktop |
+| Measured on Apple silicon Macs | Rusty Slack | Slack desktop |
 |---|---|---|
 | App size on disk | 51 MB | 312 MB |
 | Memory | 206 MB (demo data, headless) | 674 MB (normal use) |

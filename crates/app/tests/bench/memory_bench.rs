@@ -242,6 +242,9 @@ fn scroll_growth() {
 /// `footprint` of this process: (physical footprint line, Malloc Small, Malloc Large). Text only,
 /// no memory content.
 pub(crate) fn footprint() -> String {
+    if !cfg!(target_os = "macos") {
+        return "footprint: macOS only".into();
+    }
     let out = std::process::Command::new("footprint")
         .args(["-p", &std::process::id().to_string()])
         .output()
