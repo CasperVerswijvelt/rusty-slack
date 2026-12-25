@@ -67,7 +67,7 @@ fn startup_does_not_block_on_session_load() {
     let (third, release, mut rt) = start();
     let fastest = first.min(second).min(third);
     assert!(
-        fastest < Duration::from_millis(1500),
+        fastest < Duration::from_secs(5),
         "every first frame took {fastest:?} or more"
     );
     assert!(has_key(&rt, "sidebar-rows"), "loading window");

@@ -490,6 +490,7 @@ async fn search_text_rests_before_it_is_asked_and_return_asks_at_once() {
     r.filter(None, None, "planning");
     r.files(FilesCommand::FilterNow(filter(None, None, "planning")));
     r.called("search planning|1").await;
+    // A paused clock: virtual time, so a tight limit cannot flake.
     assert!(at.elapsed() < Duration::from_millis(100));
     r.settle().await;
     assert_eq!(r.s.take(), ["search planning|1"]);

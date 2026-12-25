@@ -88,17 +88,17 @@ async fn rate_limited_retries_once_after_retry_after() {
 async fn rate_limited_beyond_the_cap_fails_without_a_retry() {
     let server = MockServer::start().await;
     Mock::given(path("/api/auth.test"))
-        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "30"))
         .expect(1)
         .mount(&server)
         .await;
 
     let started = Instant::now();
     match client(&server).auth_test().await {
-        Err(Error::RateLimited { retry_after }) => assert_eq!(retry_after, Duration::from_secs(1)),
+        Err(Error::RateLimited { retry_after }) => assert_eq!(retry_after, Duration::from_secs(30)),
         other => panic!("expected RateLimited, got {other:?}"),
     }
-    assert!(started.elapsed() < Duration::from_millis(900));
+    assert!(started.elapsed() < Duration::from_secs(15), "waited");
 }
 
 #[tokio::test]

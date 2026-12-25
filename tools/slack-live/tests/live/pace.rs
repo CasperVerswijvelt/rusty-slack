@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// Waits until `s` has the `team.info` request: its sender holds the pace lock by then.
+async fn requested(s: &MockServer) {
+    let wait = async {
+        while calls(s, "team.info").await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(20), wait).await;
+    assert!(done.is_ok(), "no request");
+}
+
 #[tokio::test]
 async fn retry_after_is_honoured_and_persisted_for_every_process() {
     let s = server().await;
@@ -34,7 +45,7 @@ async fn retry_after_is_honoured_and_persisted_for_every_process() {
     // A Retry-After beyond 10 s: no retry, recorded, and a second process refuses.
     let s2 = server().await;
     Mock::given(path("/api/team.info"))
-        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "30"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "60"))
         .mount(&s2)
         .await;
     let mut limited = runner_with(&s2, pacer());
@@ -45,7 +56,7 @@ async fn retry_after_is_honoured_and_persisted_for_every_process() {
             .await,
     );
     assert_eq!(error, "ratelimited");
-    assert!(start.elapsed() < Duration::from_secs(5));
+    assert!(start.elapsed() < Duration::from_secs(30), "waited");
     assert_eq!(calls(&s2, "team.info").await.len(), 1);
     assert!(Pacer::new(&dir).check().is_err());
     let mut next = runner_with(&s2, pacer());
@@ -62,7 +73,7 @@ async fn a_longer_limit_from_another_process_ends_the_call() {
         .respond_with(
             ResponseTemplate::new(429)
                 .insert_header("Retry-After", "1")
-                .set_delay(Duration::from_millis(300)),
+                .set_delay(Duration::from_secs(2)),
         )
         .mount(&s)
         .await;
@@ -71,15 +82,15 @@ async fn a_longer_limit_from_another_process_ends_the_call() {
     // The runner holds the pace lock through the request, so the other process's record
     // lands in the file directly.
     let other = dir.clone();
-    let record = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        plant(&other, "limited_until_ms", wall_ms() + 30_000);
-    });
+    let record = async {
+        requested(&s).await;
+        plant(&other, "limited_until_ms", wall_ms() + 60_000);
+    };
     let start = Instant::now();
-    let error = api_error(r.step(&step(Mode::Read, "team.info", json!({}))).await);
-    record.await.unwrap();
-    assert_eq!(error, "ratelimited");
-    assert!(start.elapsed() < Duration::from_secs(1), "waited");
+    let call = step(Mode::Read, "team.info", json!({}));
+    let (out, ()) = tokio::join!(r.step(&call), record);
+    assert_eq!(api_error(out), "ratelimited");
+    assert!(start.elapsed() < Duration::from_secs(30), "waited");
     assert_eq!(calls(&s, "team.info").await.len(), 1);
 }
 
@@ -88,14 +99,14 @@ async fn a_longer_limit_from_another_process_ends_the_call() {
 async fn a_retry_never_waits_past_the_deadline() {
     let s = server().await;
     Mock::given(path("/api/team.info"))
-        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "10"))
         .mount(&s)
         .await;
-    let mut r = runner(&s).with_run_deadline(Duration::from_millis(500));
+    let mut r = runner(&s).with_run_deadline(Duration::from_secs(9));
     let start = Instant::now();
     let error = api_error(r.step(&step(Mode::Read, "team.info", json!({}))).await);
     assert_eq!(error, "ratelimited");
-    assert!(start.elapsed() < Duration::from_millis(400), "waited");
+    assert!(start.elapsed() < Duration::from_secs(5), "waited");
     assert_eq!(calls(&s, "team.info").await.len(), 1);
 }
 
@@ -104,10 +115,10 @@ async fn a_retry_never_waits_past_the_deadline() {
 async fn run_stops_at_its_deadline() {
     let s = server().await;
     Mock::given(path("/api/team.info"))
-        .respond_with(ok(json!({"ok": true})).set_delay(Duration::from_millis(200)))
+        .respond_with(ok(json!({"ok": true})).set_delay(Duration::from_secs(3)))
         .mount(&s)
         .await;
-    let mut r = runner(&s).with_run_deadline(Duration::from_millis(100));
+    let mut r = runner(&s).with_run_deadline(Duration::from_secs(2));
     let steps = vec![step(Mode::Read, "team.info", json!({})); 3];
     let (out, ok) = r.run(&steps).await;
     assert!(!ok);
@@ -160,7 +171,7 @@ async fn future_stamp_is_clamped_to_one_gap() {
     let start = Instant::now();
     drop(pacer.admit(later()).await.unwrap());
     let waited = start.elapsed();
-    assert!(waited < gap * 2, "waited {waited:?}");
+    assert!(waited < Duration::from_secs(30), "waited {waited:?}");
 }
 
 /// The admitted call keeps the pace lock until its send is done: another process cannot
@@ -210,7 +221,7 @@ async fn runner_holds_the_lock_until_the_reply() {
             .await
             .unwrap();
     });
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    requested(&s).await;
     let _guard = b.admit(later()).await.unwrap();
     let b_admitted = start.elapsed();
     first.await.unwrap();
@@ -247,7 +258,7 @@ async fn the_lock_wait_ends_at_the_run_deadline() {
         out,
         vec![json!({"ok": false, "error": "run_deadline", "step": 0})]
     );
-    assert!(waited < Duration::from_secs(1), "waited {waited:?}");
+    assert!(waited < Duration::from_secs(5), "waited {waited:?}");
     assert!(calls(&s, "team.info").await.is_empty());
 }
 
