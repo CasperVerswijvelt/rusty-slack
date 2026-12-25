@@ -154,6 +154,11 @@ pub(super) struct BuildKey {
 pub(super) type DmKey = (String, bool, u32, Option<String>, Option<Presence>);
 
 impl Views {
+    /// The pane view as last built.
+    pub(crate) fn built_view(&self) -> Option<&ViewData> {
+        self.built[0].as_ref().map(|(_, data)| &**data)
+    }
+
     /// Something a view shows changed.
     pub fn touch(&mut self) {
         self.generation += 1;
