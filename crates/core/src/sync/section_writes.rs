@@ -3,8 +3,8 @@
 //! what it changed, unless something newer changed it since, and toasts.
 
 use super::section_list::{
-    CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, put_back,
-    remove_section, restore, settle_pending, shown_in, take_section,
+    CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, place,
+    put_back, remove_section, restore, settle_pending, shown_in, take_section,
 };
 use super::section_queue::{hold, hold_name, name_sent, section_gone, settle, settle_name, turn};
 use super::sections::persist;
@@ -321,6 +321,18 @@ fn bare(emoji: &str) -> String {
     emoji.trim().trim_matches(':').to_owned()
 }
 
+/// A new custom section.
+fn section(id: &str, name: &str, emoji: &str) -> SectionRecord {
+    SectionRecord {
+        id: id.into(),
+        name: name.into(),
+        emoji: emoji.into(),
+        kind: CUSTOM.into(),
+        next_id: None,
+        channel_ids: Vec::new(),
+    }
+}
+
 /// [`Command::CreateSection`]: shown at once before Channels under a pending id, then created;
 /// `channels` move into it once Slack gave the id.
 fn create<S: SlackSource + 'static>(
@@ -340,14 +352,7 @@ fn create<S: SlackSource + 'static>(
             return;
         };
         let before = builtin(list, CHANNELS).map(str::to_owned);
-        let rec = SectionRecord {
-            id: pending.clone(),
-            name: name.clone(),
-            emoji: emoji.clone(),
-            kind: CUSTOM.into(),
-            next_id: None,
-            channel_ids: Vec::new(),
-        };
+        let rec = section(&pending, &name, &emoji);
         insert_section(list, rec, before.as_deref());
         let moved = place_all(&mut m, channels, &To::Section(pending.clone()));
         (moved, turn(ctx))
@@ -357,12 +362,14 @@ fn create<S: SlackSource + 'static>(
     let task = ctx.clone();
     turn.run(ctx, async move {
         let ctx = task;
+        (ctx.model.lock().unwrap().section_writes).creating(&pending, &name, &emoji);
         let id = match ctx.source.create_section(&name, &emoji).await {
             Ok(id) => id,
             Err(e) => {
                 let text = "Couldn't create the section. Try again.";
                 section_layout::forget(&ctx, &pending);
                 return failed(&ctx, e, text, |m| {
+                    m.section_writes.created();
                     moved.iter().for_each(|x| settle(m, &x.channel));
                     if let Some(list) = m.layout.sections.as_mut() {
                         remove_section(list, &pending);
@@ -372,8 +379,15 @@ fn create<S: SlackSource + 'static>(
         };
         let chosen = {
             let mut m = ctx.model.lock().unwrap();
+            // An event of another section with this name and emoji was taken for ours.
+            let mistaken = m.section_writes.created().is_some_and(|heard| heard != id);
             if let Some(list) = m.layout.sections.as_mut() {
                 settle_pending(list, &pending, &id);
+                if mistaken && !list.iter().any(|s| s.id == id) {
+                    let before = builtin(list, CHANNELS).map(str::to_owned);
+                    let rec = section(&id, &name, &emoji);
+                    insert_section(list, rec, before.as_deref());
+                }
             }
             // What moved on meanwhile stays where Slack has it, for its next move.
             moved.retain(|x| {
@@ -383,6 +397,11 @@ fn create<S: SlackSource + 'static>(
                 }
                 here
             });
+            if mistaken && let Some(list) = m.layout.sections.as_mut() {
+                for x in &moved {
+                    place(list, &x.channel, &id);
+                }
+            }
             section_layout::follow(&mut m, &pending, &id);
             sidebar_filter::follow(&mut m, &pending, &id)
         };
@@ -449,6 +468,7 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         }
         let removed = take_section(list, &id).expect("custom");
         hold_name(&mut m.held_names, &removed.rec);
+        m.section_writes.deleting(&id);
         (removed, turn(ctx))
     };
     // They go back to where Slack has them by then.
@@ -458,7 +478,14 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     let task = ctx.clone();
     turn.run(ctx, async move {
         let ctx = task;
-        let Err(e) = ctx.source.delete_section(&id).await else {
+        let answer = ctx.source.delete_section(&id).await;
+        let gone = ctx.model.lock().unwrap().section_writes.deleted(&id);
+        // Refused for a section another client deleted: it is as asked, unless signed out.
+        let done = match &answer {
+            Ok(()) => true,
+            Err(e) => gone && !matches!(e, slack_api::Error::InvalidAuth),
+        };
+        if done {
             {
                 let mut m = ctx.model.lock().unwrap();
                 section_gone(&mut m.held, &id);
@@ -468,9 +495,11 @@ fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
             section_layout::forget(&ctx, &id);
             persist(&ctx);
             return ctx.publish();
-        };
+        }
+        let Err(e) = answer else { return };
         failed(&ctx, e, "Couldn't delete the section. Try again.", |m| {
             if let Some(list) = m.layout.sections.as_mut()
+                && !gone
                 && !list.iter().any(|s| s.id == id)
             {
                 put_back(list, removed);

@@ -1,11 +1,13 @@
 //! The search tabs: messages, files, channels and people of one query, each with its own rows,
 //! page and error. A fake source and paused tokio time, no network.
 
+use slack_api::{Event, GatewayEvent};
 use slack_core::FilesCommand;
 use slack_core::*;
 
 mod search_support;
 use search_support::*;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 #[tokio::test(start_paused = true)]
 async fn each_tab_keeps_its_own_page_and_error() {
@@ -401,4 +403,341 @@ async fn a_full_sync_with_a_new_name_rebuilds_the_open_rows() {
     let rows = &v.browser.as_ref().unwrap().rows;
     let c1 = rows.iter().find(|c| c.id == "C1").unwrap();
     assert_eq!(c1.name, "lobby");
+}
+
+/// The server's files and the gateway, so that a test can delete some.
+async fn paged_files(n: usize) -> (Run, UnboundedSender<GatewayEvent>) {
+    let (tx, rx) = unbounded_channel();
+    let s = Shared::default();
+    *s.files.lock().unwrap() = Some((0..n).map(|i| format!("F{i}")).collect());
+    *s.gateway.lock().unwrap() = Some(Realtime::from_channel(rx));
+    (start_shared(MediaOptions::default(), s).await, tx)
+}
+
+/// Deletes `ids` at the server and says so, then waits until no row has them.
+async fn delete(r: &Run, tx: &UnboundedSender<GatewayEvent>, ids: &[&str]) {
+    for id in ids {
+        r.s.files
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .retain(|f| f != id);
+        let file_id = (*id).to_string();
+        tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+            .unwrap();
+    }
+    r.found(|s| {
+        !s.tabs
+            .files
+            .rows
+            .iter()
+            .any(|f| ids.contains(&f.id.as_str()))
+    })
+    .await;
+}
+
+/// "Load more" as the app does it, the list at its end, until it wants no more: every file of
+/// the server, once. `asked` is what the app keeps of its last ask.
+async fn all_listed_once(r: &Run, mut s: SearchView, mut asked: Option<u64>) {
+    for _ in 0..10 {
+        let st = &s.tabs.files.state;
+        if !st.wants_more(true, asked) {
+            break;
+        }
+        let page = st.page + 1;
+        asked = Some(st.answered);
+        s = r.search("plan", SearchTab::Files, page).await;
+    }
+    let mut got: Vec<String> = s.tabs.files.rows.iter().map(|f| f.id.clone()).collect();
+    let mut want = r.s.files.lock().unwrap().clone().unwrap();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delete_before_load_more_skips_no_file() {
+    for gone in [&["F3"][..], &["F3", "F25", "F39"]] {
+        let (r, tx) = paged_files(70).await;
+        r.search("plan", SearchTab::Files, 1).await;
+        let s = r.search("plan", SearchTab::Files, 2).await;
+        assert_eq!(s.tabs.files.rows.len(), 40);
+        delete(&r, &tx, gone).await;
+        let s = r.found(|_| true).await;
+        all_listed_once(&r, s, None).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delete_on_page_one_refetches_it_without_clearing_the_list() {
+    let (r, tx) = paged_files(30).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    delete(&r, &tx, &["F0"]).await;
+    r.s.take();
+    let gate = r.s.gate("files plan|1");
+    let asked = Some(r.found(|_| true).await.tabs.files.state.answered);
+    r.send("plan", SearchTab::Files, 2);
+    r.barrier().await;
+    let s = r.found(|_| true).await;
+    assert_eq!(s.tabs.files.rows.len(), 19, "kept while it loads");
+    gate.add_permits(1);
+    let s = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    assert_eq!((s.tabs.files.rows.len(), s.tabs.files.state.page), (20, 1));
+    assert_eq!(r.s.take(), ["files plan|1"]);
+    all_listed_once(&r, s, asked).await;
+}
+
+/// More deletions than a page holds need more than one page asked again.
+#[tokio::test(start_paused = true)]
+async fn more_than_a_page_of_deletes_skips_no_file() {
+    let (r, tx) = paged_files(90).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    r.search("plan", SearchTab::Files, 2).await;
+    r.search("plan", SearchTab::Files, 3).await;
+    let ids: Vec<String> = (0..25).map(|i| format!("F{i}")).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    delete(&r, &tx, &ids).await;
+    let s = r.found(|_| true).await;
+    all_listed_once(&r, s, None).await;
+}
+
+/// Slack's index may lag behind a delete.
+#[tokio::test(start_paused = true)]
+async fn a_page_asked_again_brings_back_no_deleted_file() {
+    let (r, tx) = paged_files(50).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    let s = r.search("plan", SearchTab::Files, 2).await;
+    // One listed, one on a page not asked yet.
+    let lagging = r.s.files.lock().unwrap().clone().unwrap();
+    // Events come in order: once F3 is gone, F45 was heard too.
+    let file_id = "F45".to_string();
+    tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+        .unwrap();
+    delete(&r, &tx, &["F3"]).await;
+    *r.s.files.lock().unwrap() = Some(lagging);
+    let mut s = r
+        .search("plan", SearchTab::Files, s.tabs.files.state.page + 1)
+        .await;
+    while s.tabs.files.state.has_more {
+        let page = s.tabs.files.state.page + 1;
+        s = r.search("plan", SearchTab::Files, page).await;
+    }
+    let ids = file_ids(&s);
+    assert!(!ids.contains(&"F3") && !ids.contains(&"F45"), "{ids:?}");
+    assert_eq!(ids.len(), 48);
+}
+
+/// The page on its way was made before the delete: the file is left out of it, and what moved
+/// up is asked again. Once only, also while the index keeps listing it.
+#[tokio::test(start_paused = true)]
+async fn a_delete_while_its_page_loads_skips_no_file() {
+    for lagging in [false, true] {
+        let (r, tx) = paged_files(70).await;
+        let first = r.search("plan", SearchTab::Files, 1).await;
+        let asked = Some(first.tabs.files.state.answered);
+        let gate = r.s.gate("files plan|2");
+        r.send("plan", SearchTab::Files, 2);
+        r.barrier().await;
+        let file_id = "F25".to_string();
+        tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+            .unwrap();
+        r.until(|v| v.deleted_files.contains("F25")).await;
+        gate.add_permits(1);
+        let s = r
+            .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+            .await;
+        assert_eq!(s.tabs.files.rows.len(), 39);
+        r.s.gates.lock().unwrap().clear();
+        r.s.take();
+        if lagging {
+            let (mut s, mut asked) = (s, asked);
+            while s.tabs.files.state.wants_more(true, asked) {
+                let page = s.tabs.files.state.page + 1;
+                asked = Some(s.tabs.files.state.answered);
+                s = r.search("plan", SearchTab::Files, page).await;
+            }
+            let asks = [
+                "files plan|1",
+                "files plan|2",
+                "files plan|3",
+                "files plan|4",
+            ];
+            assert_eq!(r.s.take(), asks);
+            assert_eq!(s.tabs.files.rows.len(), 69);
+        } else {
+            r.s.files.lock().unwrap().as_mut().unwrap().remove(25);
+            all_listed_once(&r, s, asked).await;
+        }
+    }
+}
+
+/// Pages 1 and 2 listed, then F0 deleted while page 3 is on its way. `before`: that page was
+/// made before the delete. `fails`: the first page asked again fails and is retried.
+async fn delete_listed_during_load(n: usize, before: bool, fails: bool) {
+    let case = format!("{n} files, before: {before}, fails: {fails}");
+    let (r, tx) = paged_files(n).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    let second = r.search("plan", SearchTab::Files, 2).await;
+    let asked = Some(second.tabs.files.state.answered);
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    if before {
+        let file_id = "F0".to_string();
+        tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+            .unwrap();
+        r.until(|v| v.deleted_files.contains("F0")).await;
+    } else {
+        delete(&r, &tx, &["F0"]).await;
+    }
+    gate.add_permits(1);
+    let mut s = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    if before {
+        r.s.files.lock().unwrap().as_mut().unwrap().remove(0);
+    }
+    assert!(s.tabs.files.state.has_more, "{case}");
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    let mut want: Vec<String> = (1..=(n - 1).div_ceil(20))
+        .map(|p| format!("files plan|{p}"))
+        .collect();
+    if fails {
+        r.s.fail("files plan|1");
+        let page = s.tabs.files.state.page + 1;
+        s = r.search("plan", SearchTab::Files, page).await;
+        let st = &s.tabs.files.state;
+        assert!(matches!(st.status, SearchStatus::Error(_)), "{case}");
+        // The retry button.
+        s = r.search("plan", SearchTab::Files, st.page + 1).await;
+        want.insert(0, "files plan|1".into());
+    }
+    all_listed_once(&r, s, asked).await;
+    assert_eq!(r.s.take(), want, "{case}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_file_deleted_while_the_next_page_loads_skips_no_file() {
+    for before in [true, false] {
+        delete_listed_during_load(100, before, false).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_file_deleted_while_the_last_page_loads_skips_no_file() {
+    for before in [true, false] {
+        delete_listed_during_load(60, before, false).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_page_asked_again_is_still_asked() {
+    for n in [60, 100] {
+        for before in [true, false] {
+            delete_listed_during_load(n, before, true).await;
+        }
+    }
+}
+
+/// Slack made page 3 after the delete, and the event comes after its answer.
+async fn delete_heard_after_the_answer(n: usize) {
+    let (r, tx) = paged_files(n).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    let second = r.search("plan", SearchTab::Files, 2).await;
+    let asked = Some(second.tabs.files.state.answered);
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    r.s.files.lock().unwrap().as_mut().unwrap().remove(0);
+    gate.add_permits(1);
+    r.found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    delete(&r, &tx, &["F0"]).await;
+    let s = r.found(|_| true).await;
+    all_listed_once(&r, s, asked).await;
+    let want: Vec<String> = (1..=(n - 1).div_ceil(20))
+        .map(|p| format!("files plan|{p}"))
+        .collect();
+    assert_eq!(r.s.take(), want, "{n} files");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_after_a_middle_page_skips_no_file() {
+    delete_heard_after_the_answer(100).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_after_the_last_page_skips_no_file() {
+    delete_heard_after_the_answer(60).await;
+}
+
+/// Slack made page 3 after the delete, and the event comes while page 4 is on its way.
+async fn delete_heard_while_the_next_page_loads(n: usize) {
+    let (r, tx) = paged_files(n).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    r.search("plan", SearchTab::Files, 2).await;
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    r.s.files.lock().unwrap().as_mut().unwrap().remove(0);
+    gate.add_permits(1);
+    let third = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    let asked = Some(third.tabs.files.state.answered);
+    let gate = r.s.gate("files plan|4");
+    r.send("plan", SearchTab::Files, 4);
+    r.barrier().await;
+    delete(&r, &tx, &["F0"]).await;
+    gate.add_permits(1);
+    let s = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    all_listed_once(&r, s, asked).await;
+    let want: Vec<String> = (2..=(n - 1).div_ceil(20))
+        .map(|p| format!("files plan|{p}"))
+        .collect();
+    assert_eq!(r.s.take(), want, "{n} files");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_while_a_middle_page_loads_skips_no_file() {
+    delete_heard_while_the_next_page_loads(100).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_while_the_last_page_loads_skips_no_file() {
+    delete_heard_while_the_next_page_loads(80).await;
+}
+
+/// The page on its way fails: the page before the last listed one is asked again, and so on.
+#[tokio::test(start_paused = true)]
+async fn a_delete_while_a_failing_page_loads_skips_no_file() {
+    let (r, tx) = paged_files(60).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    r.search("plan", SearchTab::Files, 2).await;
+    r.s.fail("files plan|3");
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    delete(&r, &tx, &["F0"]).await;
+    gate.add_permits(1);
+    let s = r
+        .found(|s| matches!(s.tabs.files.state.status, SearchStatus::Error(_)))
+        .await;
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    let s = r
+        .search("plan", SearchTab::Files, s.tabs.files.state.page + 1)
+        .await;
+    all_listed_once(&r, s, None).await;
+    assert_eq!(r.s.take(), ["files plan|1", "files plan|2", "files plan|3"]);
 }

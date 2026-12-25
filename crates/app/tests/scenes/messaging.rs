@@ -353,16 +353,23 @@ pub fn jump_channel(rt: &mut Runtime<State>) {
     for _ in 0..(HELD_AT * 60.0) as usize {
         step(rt, 1.0 / 60.0);
     }
-    // The measured error of the centring, for the report of a scene run (`--nocapture`).
-    let find = |f: &dyn Fn(&rune::ElementInfo) -> bool| rt.elements().into_iter().find(|e| f(e));
-    let list = find(&|e| e.key.as_deref() == Some("message-list"));
-    let tint = find(&|e| e.key.as_deref() == Some("flash"));
-    if let (Some(list), Some(tint)) = (list, tint) {
+    // The measured error of the centring, for the report of a scene run (`--nocapture`). As
+    // in `jump.rs`: the app centres below the unread bar and the stuck day chip (2.5 inset, 36
+    // tall), down to the list's own end, which is under the composer box (`visible` ends there).
+    let find = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+    };
+    if let (Some(list), Some(tint)) = (find("message-list"), find("flash")) {
         let mid = |r: [f32; 4]| r[1] + r[3] / 2.0;
+        let top = find("unread-bar").map_or(0.0, |b| b.rect[3]) + 2.5 + 36.0;
+        let [x, y, w, h] = list.rect;
         eprintln!(
-            "jump-channel: tint centre {:.1} px, list centre {:.1} px",
+            "jump-channel: tint centre {:.1} px, free centre {:.1} px, composer covers {:.1} px",
             mid(tint.rect),
-            mid(list.visible)
+            mid([x, y + top, w, h - top]),
+            h - list.visible[3]
         );
     }
 }

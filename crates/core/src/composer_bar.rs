@@ -61,8 +61,19 @@ impl Model {
         archived.or_else(|| self.join_bar(channel).map(ComposerBar::Join))
     }
 
+    /// Whether nothing can be sent to `channel`: it is archived. Every send asks this.
+    pub(crate) fn refuses_sends(&self, channel: &str) -> bool {
+        // A channel never opened has no facts, only the change.
+        let settled = self.details.settled.get(channel);
+        self.details.facts.get(channel).is_some_and(|f| f.archived)
+            || settled.is_some_and(|s| matches!(s.archived, Some((_, true))))
+    }
+
     fn archived_bar(&self, channel: &str) -> Option<ArchivedBar> {
-        let facts = self.details.facts.get(channel).filter(|f| f.archived)?;
+        if !self.refuses_sends(channel) {
+            return None;
+        }
+        let facts = self.details.facts.get(channel)?;
         let conv = self.details_conv(channel)?;
         // A repeat jump knows it is archived before the name: no bar that shows the id.
         if conv.kind != ConversationKind::Channel || conv.name == channel {
@@ -76,5 +87,19 @@ impl Model {
             can_unarchive: rights(facts, me, self.self_admin, self.switches).unarchive,
             unarchiving: self.channels.unarchiving.contains(channel),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::Model;
+
+    #[test]
+    fn a_channel_never_opened_and_archived_refuses_sends() {
+        let mut m = Model::default();
+        m.archived("C1");
+        assert!(m.refuses_sends("C1"));
+        m.settle_archived("C1", false);
+        assert!(!m.refuses_sends("C1"));
     }
 }

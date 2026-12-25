@@ -208,7 +208,7 @@ impl Clip<'_> {
             .a11y_hidden()
         };
         let b = el().key(format!("preview-{}", self.f.id));
-        let b = super::attachments::sized(self.s, b, w, h, self.pane)
+        let b = super::attachments::sized(b, w, h)
             .hover_group()
             .mt(z(4.0))
             .child(frame);

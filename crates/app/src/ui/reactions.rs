@@ -60,7 +60,9 @@ pub(super) fn custom(s: &State, e: &EmojiRef, size: f32, scope: &str, at: usize)
         Some(px) => b
             .key(format!("emoji-image-{scope}-{}-{at}", e.name))
             .pixels_fit(&px, SurfaceFit::Fit),
-        None => b.key(format!("emoji-box-{scope}-{}-{at}", e.name)),
+        None => b
+            .key(format!("emoji-box-{scope}-{}-{at}", e.name))
+            .transition(Transition::none()),
     })
 }
 

@@ -28,6 +28,10 @@ pub(crate) struct Shared {
     pub(crate) c1_name: Mutex<Option<String>>,
     /// When set, the people U1 and U5 have a palm tree status ending then (0: never).
     pub(crate) status_end: Mutex<Option<i64>>,
+    /// When set, the files `search.files` pages over, 20 a page, newest first.
+    pub(crate) files: Mutex<Option<Vec<String>>>,
+    /// The gateway, when a test sends events.
+    pub(crate) gateway: Mutex<Option<Realtime>>,
 }
 
 impl Shared {
@@ -128,6 +132,9 @@ impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
+    fn realtime(&self, _: &str) -> Option<Realtime> {
+        self.0.gateway.lock().unwrap().take()
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: "U0".into(),
@@ -310,6 +317,16 @@ impl SlackSource for Fake {
     /// Three pages of one file, F1 to F3.
     async fn search_files(&self, query: &str, page: u32) -> slack_api::Result<FilePage> {
         self.0.call(format!("files {query}|{page}")).await?;
+        if let Some(all) = self.0.files.lock().unwrap().as_ref() {
+            let skip = (page as usize - 1) * 20;
+            let ids = all.iter().skip(skip).take(20);
+            return Ok(FilePage {
+                files: ids.map(|id| found_file(id)).collect(),
+                total: Some(all.len() as u32),
+                page,
+                has_more: skip + 20 < all.len(),
+            });
+        }
         Ok(FilePage {
             files: vec![FileEntry {
                 shares: vec![],
@@ -464,4 +481,20 @@ pub(crate) fn channel_rows(s: &SearchView) -> Vec<(&str, bool)> {
 
 pub(crate) fn file_ids(s: &SearchView) -> Vec<&str> {
     s.tabs.files.rows.iter().map(|f| f.id.as_str()).collect()
+}
+
+fn found_file(id: &str) -> FileEntry {
+    FileEntry {
+        shares: vec![],
+        file: File {
+            id: id.into(),
+            name: Some("plan.pdf".into()),
+            ..File::default()
+        },
+        user: Some("U1".into()),
+        created: Some(1_700_000_000),
+        channels: vec!["C1".into()],
+        groups: vec![],
+        ims: vec![],
+    }
 }

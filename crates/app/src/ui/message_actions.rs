@@ -162,9 +162,6 @@ impl State {
     /// The message list of `pane` is at `rect`.
     pub(super) fn list_moved(&mut self, pane: Pane, rect: [f32; 4]) {
         self.toolbar_room.lists[pane as usize] = Some(span(rect));
-        if pane == Pane::Channel {
-            self.roomy_list = rect[2] >= ROOMY_LIST_W;
-        }
     }
 
     fn toolbar_rise_of(&self, pane: Pane, ts: &str) -> Option<f32> {

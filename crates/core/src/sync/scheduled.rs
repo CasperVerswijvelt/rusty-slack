@@ -21,6 +21,10 @@ const PAGES: usize = 20;
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ScheduledCommand) {
     let ctx = ctx.clone();
     match cmd {
+        ScheduledCommand::Schedule { channel, .. }
+        | ScheduledCommand::SendScheduledNow { channel, .. }
+            if ctx.refused_send(&channel) => {}
+        ScheduledCommand::ScheduleDoc { conversation, .. } if ctx.refused_send(&conversation) => {}
         ScheduledCommand::Schedule {
             channel,
             thread_ts,
@@ -417,6 +421,16 @@ async fn replace<S: SlackSource + 'static>(
     edit: bool,
 ) {
     let (channel, thread) = (want.channel.as_str(), thread.as_deref());
+    if ctx.refused_send(channel) {
+        if edit {
+            let mut m = ctx.model.lock().unwrap();
+            m.scheduled.edit_reached(id, EditOutcome::Failed);
+            m.views.touch();
+            drop(m);
+            ctx.publish();
+        }
+        return;
+    }
     let (src, at) = (&ctx.source, want.post_at);
     let r = if want.blocks.is_empty() {
         src.chat_schedule_message(channel, at, &want.text, thread)
