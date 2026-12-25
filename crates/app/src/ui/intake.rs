@@ -7,7 +7,7 @@ use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
-use slack_core::ChannelTab;
+use slack_core::{AddPhase, ChannelTab};
 
 impl State {
     /// Takes a view published by workspace `i`, drawn or not.
@@ -43,6 +43,7 @@ impl State {
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.drop_app_popups();
             self.prefs = None;
+            self.emoji_add = None;
             self.form = None;
             self.creating = None;
             self.browser = None;
@@ -113,7 +114,12 @@ impl State {
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         let refocus = self.dialog_view_taken(&view);
+        let added = matches!(view.emoji_add.phase, AddPhase::Done(_))
+            && !matches!(self.view.emoji_add.phase, AddPhase::Done(_));
         let before = std::mem::replace(&mut self.view, view);
+        if added {
+            self.close_emoji_add();
+        }
         if let Some(to) = refocus {
             self.restore_focus(to);
         }

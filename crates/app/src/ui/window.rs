@@ -370,6 +370,8 @@ fn main_window(
             .chain(shortcuts::view(s, t, window_h))
             .chain(prefs::modal(s, t, dark))
             .chain(prefs::picker_view(s, t, dark))
+            // Over whatever its picker was opened from; its alias picker over it.
+            .chain(emoji_add::view(s, t))
             .chain(emoji_picker::popover(s, t, true))
             // An app's dialog goes over every other modal, and what it opens goes over it.
             .chain(app_dialog::view(s, t))

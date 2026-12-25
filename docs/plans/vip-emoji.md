@@ -125,7 +125,7 @@ Tests: name rules and clashes (custom, standard, standard alias); picture type b
 add shows in picker, autocomplete and a message; alias to custom and standard; refused keeps the set and says why; each event subtype; unknown subtype reads again; the cache
 after a restart; a real account sends nothing.
 
-### [ ] 5. "Add emoji" dialog
+### [x] 5. "Add emoji" dialog
 
 Files: `ui/emoji_picker.rs` (footer), new `ui/emoji_add.rs`, `ui/form_modal.rs` if it fits, README, docs.
 

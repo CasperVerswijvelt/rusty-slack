@@ -686,3 +686,10 @@ Recorded with slack-live against one real workspace (non-enterprise), session to
 
 - Seen in 3 x 150 s: `hello{start, fast_reconnect, host_id, region}`, `reconnect_url{url}`, `pong{reply_to}`, `message` subtype `bot_message` (`bot_id`, `username`, no `user`; blocks of section, context, divider, image, rich_text).
 - Not seen: every other event type, including own-write echoes, `user_change`, read-state, presence (slack-live sends only pings, so no presence subscription) and section events.
+
+## VIPs and custom emoji
+
+- VIPs: user pref `vip_users` (csv of user ids), read with `users.prefs.get`. The write is unconfirmed, the pref of "Always allow notifications from VIPs" unknown. Behaviour: `https://slack.com/help/articles/34963579361683-Add-contacts-as-VIPs`.
+- `emoji.list`: an image URL or `alias:<name>` per name.
+- Adding emoji: no upload call is documented. `admin.emoji.add` is for Enterprise admins only and takes a URL, so it is not used.
+- `emoji_changed` (`https://docs.slack.dev/reference/events/emoji_changed/`): `subtype` `add` {`name`, `value`}, `remove` {`names[]`}, `rename` {`old_name`, `new_name`, `value`}. Absent or unknown: read `emoji.list` again.

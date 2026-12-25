@@ -277,6 +277,18 @@ async fn a_refusal_keeps_the_set_and_says_why_and_busy_takes_no_second() {
     release(&gate);
     let v = run.until(|v| has(v, "mine")).await;
     assert_eq!(*phase(&v), AddPhase::Idle);
+
+    // Opened again before the answer: it does not close or mark the new dialog.
+    hold(&gate);
+    run.send(alias("later", "aa1"));
+    run.until(|v| *phase(v) == AddPhase::Busy).await;
+    run.send(Command::EmojiAdd(EmojiAddCommand::Close));
+    run.send(Command::EmojiAdd(EmojiAddCommand::Open));
+    release(&gate);
+    let v = run.until(|v| has(v, "later")).await;
+    run.settle().await;
+    assert_eq!(*phase(&v), AddPhase::Idle);
+    assert_eq!(*phase(&run.core.view()), AddPhase::Idle);
 }
 
 #[tokio::test(start_paused = true)]

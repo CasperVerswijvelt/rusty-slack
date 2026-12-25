@@ -75,6 +75,20 @@ pub fn check_name(typed: &str, custom: &CustomEmoji) -> Result<String, NameProbl
     }
 }
 
+/// The name as the field shows it while typing: capitals lowered.
+pub fn typed_name(typed: &str) -> String {
+    typed.to_lowercase()
+}
+
+/// What the dialog's choice is set to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddSource<'a> {
+    /// "Upload image": the chosen picture.
+    Picture,
+    /// "Add alias": the chosen emoji, by name.
+    Alias(Option<&'a str>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PictureKind {
     Png,
@@ -229,12 +243,35 @@ pub struct EmojiAddView {
     pub phase: AddPhase,
 }
 
+impl EmojiAddView {
+    /// What Save sends, or `None` while it is off: an add on its way, a name that cannot be
+    /// used, or nothing to add.
+    pub fn to_add(
+        &self,
+        typed: &str,
+        from: AddSource<'_>,
+        custom: &CustomEmoji,
+    ) -> Option<NewEmoji> {
+        if self.phase == AddPhase::Busy || check_name(typed, custom).is_err() {
+            return None;
+        }
+        match from {
+            AddSource::Picture => {
+                (self.picture.as_ref()).map(|chosen| NewEmoji::Picture(chosen.picture.clone()))
+            }
+            AddSource::Alias(target) => target.map(|t| NewEmoji::Alias(t.into())),
+        }
+    }
+}
+
 /// The dialog as the core keeps it.
 #[derive(Default)]
 pub(crate) struct EmojiAdd {
     pub view: EmojiAddView,
     /// The dialog shows: a refusal goes there, else into a toast.
     pub open: bool,
+    /// Counts closings: an add ends in the dialog it was sent from, not in a later one.
+    pub closings: u64,
     /// Counts choices and openings, so a slower file read never undoes a newer one.
     pub picks: u64,
 }
@@ -243,6 +280,7 @@ impl EmojiAdd {
     /// Opening and closing forget everything but an add still on its way.
     pub fn reset(&mut self, open: bool) {
         self.open = open;
+        self.closings += u64::from(!open);
         self.picks += 1;
         self.view.picture = None;
         self.view.picture_problem = None;
@@ -268,5 +306,44 @@ impl EmojiAdd {
     pub fn preview_bytes(&self, key: &MediaKey) -> Option<Arc<[u8]>> {
         let chosen = self.view.picture.as_ref()?;
         (chosen.preview == *key).then(|| chosen.picture.bytes.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[255; 4]).unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    #[test]
+    fn save_needs_a_good_name_and_something_to_add() {
+        let custom = CustomEmoji::from_pairs([("taken".into(), "alias:books".into())]);
+        let mut view = EmojiAddView::default();
+        let alias = AddSource::Alias(Some("books"));
+        let ok = Some(NewEmoji::Alias("books".into()));
+        assert_eq!(view.to_add(":Mine:", alias, &custom), ok);
+        for name in ["", "two words", "taken", "books"] {
+            assert_eq!(view.to_add(name, alias, &custom), None, "{name}");
+        }
+        assert_eq!(view.to_add("mine", AddSource::Alias(None), &custom), None);
+        assert_eq!(view.to_add("mine", AddSource::Picture, &custom), None);
+        let picture = check_picture(&png()).unwrap();
+        view.picture = Some(ChosenPicture {
+            picture: picture.clone(),
+            preview: MediaKey("local:emoji-1".into()),
+        });
+        let sent = view.to_add("mine", AddSource::Picture, &custom);
+        assert_eq!(sent, Some(NewEmoji::Picture(picture)));
+        view.phase = AddPhase::Busy;
+        assert_eq!(view.to_add("mine", alias, &custom), None);
+        assert_eq!(typed_name("Party PARROT"), "party parrot");
     }
 }

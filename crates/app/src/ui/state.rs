@@ -68,6 +68,8 @@ pub struct WsUi {
     pub(super) edit_within: Option<super::format_strip::Field>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
+    /// The "Add emoji" dialog, while open.
+    pub(super) emoji_add: Option<super::emoji_add::EmojiAddUi>,
     /// The reaction pill under the pointer, for its tooltip.
     pub(super) reaction_tip: Option<super::reaction_tip::Hovered>,
     /// The open popover menu (a message's More menu, later the row menus).
@@ -270,6 +272,7 @@ impl WsUi {
             composer_within: None,
             edit_within: None,
             picker: None,
+            emoji_add: None,
             reaction_tip: None,
             menu: None,
             form: None,

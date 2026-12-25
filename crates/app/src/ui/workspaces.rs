@@ -125,6 +125,7 @@ impl State {
         self.tell_seen(None);
         self.set_held(false);
         self.clear_vip_search();
+        self.drop_emoji_add();
         self.stop_clip();
         // A save still out says how it went in the workspace switched to.
         self.leave_sent_profile_edit();

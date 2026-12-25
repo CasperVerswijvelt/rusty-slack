@@ -160,9 +160,9 @@ pub use display::{Display, HourClock, NameForm};
 pub use drafts::{composer_key, split_composer_key};
 pub use due::{due_label, remind_options, remind_options_now};
 pub use emoji_add::{
-    AddPhase, ChosenPicture, EMOJI_ADD_AVAILABLE, EMOJI_FRAMES_MAX, EMOJI_NAME_MAX,
+    AddPhase, AddSource, ChosenPicture, EMOJI_ADD_AVAILABLE, EMOJI_FRAMES_MAX, EMOJI_NAME_MAX,
     EMOJI_PICTURE_MAX, EmojiAddView, EmojiPicture, NameProblem, NewEmoji, PickedFile, PictureKind,
-    PictureProblem, check_name, check_picture, emoji_addable,
+    PictureProblem, check_name, check_picture, emoji_addable, typed_name,
 };
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;

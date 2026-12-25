@@ -32,6 +32,7 @@ mod day_chip;
 mod day_jump;
 mod details;
 mod edit_flow;
+mod emoji_add;
 mod emoji_picker;
 mod emoticons;
 mod empty;

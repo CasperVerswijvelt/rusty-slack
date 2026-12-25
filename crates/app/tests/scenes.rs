@@ -11,6 +11,8 @@ use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/add_emoji.rs"]
+mod add_emoji;
 #[path = "scenes/arrange.rs"]
 mod arrange;
 #[path = "scenes/autocomplete.rs"]
@@ -73,6 +75,12 @@ mod vip;
 type Scene = fn(&mut Runtime<State>);
 
 const SCENES: &[(&str, Scene)] = &[
+    ("emoji-add-footer", add_emoji::footer),
+    ("emoji-add-empty", add_emoji::empty),
+    ("emoji-add-filled", add_emoji::filled),
+    ("emoji-add-error", add_emoji::error),
+    ("emoji-add-alias", add_emoji::alias),
+    ("emoji-add-small", add_emoji::small),
     ("arrange-emoji", arrange::emoji),
     ("bulk-checked", bulk_manage::checked),
     ("bulk-menu", bulk_manage::menu),
@@ -382,6 +390,12 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "emoji-add-footer",
+    "emoji-add-empty",
+    "emoji-add-filled",
+    "emoji-add-error",
+    "emoji-add-alias",
+    "emoji-add-small",
     "vip-prefs",
     "vip-prefs-search",
     "vip-prefs-no-match",

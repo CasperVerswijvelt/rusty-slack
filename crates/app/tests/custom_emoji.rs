@@ -1,9 +1,13 @@
 //! Custom emoji in message text and reaction pills, and the animation pause, headless on demo data
 //! (#design has `:demo-dance:` in text and a reaction on it).
 
+mod support;
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::z};
-use slack_core::{DemoWorkspace, EmojiRef, MediaKey, Source, Span};
+use slack_core::{
+    AddPhase, Command, DemoWorkspace, EmojiAddCommand, EmojiRef, MediaKey, Source, Span,
+};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -363,4 +367,217 @@ fn custom_emoji_decodes_for_what_is_drawn() {
     rt.frame(1.0 / 60.0);
     settle(&mut rt);
     assert_eq!(held(&rt), 64, "3x");
+}
+
+// The "Add emoji" dialog.
+
+/// A 64 px PNG.
+fn picture() -> PathBuf {
+    PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/tray-unread.png"
+    ))
+}
+
+fn demo() -> Runtime<State> {
+    let mut rt = support::demo_runtime_keys();
+    support::wait_synced(&mut rt);
+    rt
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    support::settle(rt);
+}
+
+fn open_from_composer(rt: &mut Runtime<State>) {
+    click(rt, "composer-emoji");
+    click(rt, "picker-add-emoji");
+    assert!(support::has_key(rt, "emoji-add"));
+}
+
+fn choose_file(rt: &mut Runtime<State>, path: PathBuf) {
+    click(rt, "emoji-add-file");
+    rt.resolve_file_dialog(Some(path)).expect("a file dialog");
+    // The answer runs on a later frame.
+    support::settle(rt);
+    support::wait(rt, "the file", |s| {
+        let v = &s.view_state().emoji_add;
+        v.picture.is_some() || v.picture_problem.is_some()
+    });
+}
+
+fn name(rt: &mut Runtime<State>, typed: &str) {
+    click(rt, "emoji-add-name");
+    support::type_text(rt, typed);
+    support::settle(rt);
+}
+
+fn adds(rt: &Runtime<State>) -> usize {
+    support::count(rt, |c| {
+        matches!(c, Command::EmojiAdd(EmojiAddCommand::Add { .. }))
+    })
+}
+
+fn added(rt: &mut Runtime<State>, name: &str) {
+    support::wait(rt, "the emoji", |s| {
+        s.view_state().custom_emoji.named(name).is_some()
+    });
+    support::wait(rt, "the dialog to close", |s| {
+        s.view_state().emoji_add.picture.is_none()
+    });
+    assert!(!support::has_key(rt, "emoji-add"), "the dialog closed");
+}
+
+/// The picker's search finds `name`; Enter picks it.
+fn pick(rt: &mut Runtime<State>, name: &str) {
+    assert_eq!(support::focused_key(rt).as_deref(), Some("emoji-search"));
+    support::type_text(rt, name);
+    support::settle(rt);
+    assert!(support::has_key(rt, &format!("emoji-{name}")));
+    support::press(rt, Key::Enter, Mods::NONE);
+    support::settle(rt);
+}
+
+fn draft(rt: &Runtime<State>) -> String {
+    rt.state.composer_text().to_string()
+}
+
+#[test]
+fn an_added_picture_is_in_the_picker_and_the_draft_stays() {
+    let mut rt = demo();
+    click(&mut rt, "composer-input");
+    support::type_text(&mut rt, "hello ");
+    open_from_composer(&mut rt);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("emoji-add-name"));
+    choose_file(&mut rt, picture());
+    support::type_text(&mut rt, "Party-Cat");
+    support::settle(&mut rt);
+    click(&mut rt, "emoji-add-save");
+    added(&mut rt, "party-cat");
+    pick(&mut rt, "party-cat");
+    let text = draft(&rt);
+    assert!(text.starts_with("hello "), "{text:?}");
+    assert!(text.contains(":party-cat:"), "{text:?}");
+}
+
+#[test]
+fn a_taken_name_and_a_picture_too_large_keep_save_off() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    let large = std::env::temp_dir().join(format!("emoji-large-{}.png", std::process::id()));
+    std::fs::write(&large, vec![0; 129 * 1024]).unwrap();
+    choose_file(&mut rt, large);
+    assert!(support::has_text(&rt, "The picture is over 128 KB."));
+    name(&mut rt, "fine");
+    click(&mut rt, "emoji-add-save");
+    assert_eq!(adds(&rt), 0);
+
+    choose_file(&mut rt, picture());
+    click(&mut rt, "emoji-add-name");
+    support::press(&mut rt, Key::Command('a'), Mods::CMD);
+    support::type_text(&mut rt, "demo-dance");
+    support::settle(&mut rt);
+    assert!(support::has_text(&rt, "That name is already taken."));
+    click(&mut rt, "emoji-add-save");
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(adds(&rt), 0);
+}
+
+#[test]
+fn an_alias_is_added_for_a_chosen_emoji() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    click(&mut rt, "emoji-add-alias");
+    click(&mut rt, "emoji-add-choose");
+    assert!(support::has_key(&rt, "emoji-picker"));
+    assert!(!support::has_key(&rt, "picker-add-emoji"));
+    support::type_text(&mut rt, "rocket");
+    support::settle(&mut rt);
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    support::settle(&mut rt);
+    assert!(support::has_key(&rt, "emoji-add-chosen"));
+    // The focus is back in the dialog's name field.
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("emoji-add-name"));
+    support::type_text(&mut rt, "liftoff");
+    support::settle(&mut rt);
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    added(&mut rt, "liftoff");
+}
+
+#[test]
+fn a_refusal_keeps_the_input() {
+    let mut rt = demo();
+    open_from_composer(&mut rt);
+    choose_file(&mut rt, picture());
+    name(&mut rt, "demo-refused");
+    click(&mut rt, "emoji-add-save");
+    support::wait(&mut rt, "the refusal", |s| {
+        matches!(s.view_state().emoji_add.phase, AddPhase::Refused(_))
+    });
+    let AddPhase::Refused(why) = rt.state.view_state().emoji_add.phase.clone() else {
+        unreachable!()
+    };
+    assert!(support::has_text(&rt, &why));
+    assert!(rt.state.view_state().emoji_add.picture.is_some());
+    let field = support::info(&rt, "emoji-add-name").expect("the field");
+    assert_eq!(field.text.as_deref(), Some("demo-refused"));
+    // A changed name is not the refused one.
+    name(&mut rt, "2");
+    assert!(!support::has_text(&rt, &why));
+}
+
+/// From a reaction: closing brings the picker back for the same message.
+#[test]
+fn a_reaction_keeps_its_message() {
+    let mut rt = demo();
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    support::hover(&mut rt, &format!("line-{ts}"));
+    support::settle(&mut rt);
+    click(&mut rt, &format!("react-{ts}"));
+    click(&mut rt, "picker-add-emoji");
+    support::pointer_away(&mut rt);
+    choose_file(&mut rt, picture());
+    name(&mut rt, "thanks-cat");
+    click(&mut rt, "emoji-add-save");
+    added(&mut rt, "thanks-cat");
+    pick(&mut rt, "thanks-cat");
+    support::wait(&mut rt, "the reaction", |s| {
+        let row = s.view_state().messages.iter().find(|m| m.ts == ts);
+        row.is_some_and(|m| m.reactions.iter().any(|r| r.emoji.name == "thanks-cat"))
+    });
+}
+
+#[test]
+fn escape_goes_back_to_the_status_dialog() {
+    let mut rt = demo();
+    let shift_cmd = Mods {
+        shift: true,
+        ..Mods::CMD
+    };
+    support::press(&mut rt, Key::Command('y'), shift_cmd);
+    support::settle(&mut rt);
+    support::type_text(&mut rt, "Away");
+    click(&mut rt, "status-emoji-button");
+    click(&mut rt, "picker-add-emoji");
+    assert!(support::has_key(&rt, "emoji-add"));
+    support::press(&mut rt, Key::Escape, Mods::NONE);
+    support::settle(&mut rt);
+    assert!(!support::has_key(&rt, "emoji-add"));
+    assert!(support::has_key(&rt, "emoji-picker"));
+    support::press(&mut rt, Key::Escape, Mods::NONE);
+    support::settle(&mut rt);
+    assert!(!support::has_key(&rt, "emoji-picker"));
+    assert!(support::has_key(&rt, "status-modal"));
+    let (text, ..) = rt.state.status_modal_fields().unwrap();
+    assert_eq!(text, "Away");
+}
+
+#[test]
+fn no_add_emoji_where_it_cannot_be_added() {
+    let mut rt = demo();
+    rt.state.edit_view(|v| v.emoji_add.available = false);
+    click(&mut rt, "composer-emoji");
+    assert!(support::has_key(&rt, "emoji-footer"));
+    assert!(!support::has_key(&rt, "picker-add-emoji"));
 }

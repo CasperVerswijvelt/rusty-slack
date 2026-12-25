@@ -175,3 +175,10 @@ Documented (read 2026-12-24):
 - Workspaces are reordered by clicking and dragging their icons. `https://slack.com/help/articles/1500002200741`
 
 Not documented: what Priority means, and the request a section reorder sends.
+
+## VIPs and custom emoji
+
+Documented:
+
+- Preferences, "VIP": search and select people, "Remove". The switch "Always allow notifications from VIPs" lets their messages through Do Not Disturb (no default stated). Their direct messages and mentions show in "VIP unreads" at the top of the sidebar. Activity, "Filters", "VIP". At most 300 people and apps. No marker icon, profile entry or row menu entry is described. `https://slack.com/help/articles/34963579361683-Add-contacts-as-VIPs`
+- Custom emoji: "Add Emoji", "Upload Image", "Give it a name", "Save". JPG, PNG or GIF; "Square images under 128KB and with transparent backgrounds work best"; a GIF has at most 50 frames. Alias: "Add Alias", "Choose Emoji", "Enter an alias". `https://slack.com/help/articles/206870177-Add-custom-emoji-and-aliases-to-your-workspace`

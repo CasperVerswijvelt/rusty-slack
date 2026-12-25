@@ -106,6 +106,7 @@ fn add<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, typed: &str, what: NewEmoji)
     };
     ctx.publish();
     let Some((name, what)) = checked else { return };
+    let closings = ctx.model.lock().unwrap().emoji_add.closings;
     let writing = ctx.rereads.emoji.write();
     let ctx = ctx.clone();
     tokio::spawn(async move {
@@ -116,27 +117,31 @@ fn add<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, typed: &str, what: NewEmoji)
                 apply(&ctx, |e| Some(e.with(&name, value)));
                 {
                     let mut m = ctx.model.lock().unwrap();
-                    m.emoji_add.view.picture = None;
-                    m.emoji_add.view.phase = match m.emoji_add.open {
+                    // A dialog opened since keeps what was chosen in it.
+                    let here = m.emoji_add.open && m.emoji_add.closings == closings;
+                    if here {
+                        m.emoji_add.view.picture = None;
+                    }
+                    m.emoji_add.view.phase = match here {
                         true => AddPhase::Done(name.clone()),
                         false => AddPhase::Idle,
                     };
                 }
                 ctx.toast(format!("Added :{name}:"), None);
             }
-            Err(e) => refused(&ctx, e),
+            Err(e) => refused(&ctx, e, closings),
         }
         drop(writing);
     });
 }
 
-fn refused<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: slack_api::Error) {
+fn refused<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: slack_api::Error, closings: u64) {
     let auth = matches!(e, slack_api::Error::InvalidAuth);
     let e = SyncError::Api(e);
     let why = format!("{REFUSED} {}", user_message(&e));
     let open = {
         let mut m = ctx.model.lock().unwrap();
-        let open = m.emoji_add.open;
+        let open = m.emoji_add.open && m.emoji_add.closings == closings;
         m.emoji_add.view.phase = match open {
             true => AddPhase::Refused(why.clone()),
             false => AddPhase::Idle,

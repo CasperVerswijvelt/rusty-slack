@@ -10,14 +10,14 @@ use super::{
     Pane, State, bounds,
     clickable::clickable,
     format_strip::Field,
-    gif_picker, icons, pane_info, reactions,
+    gif_picker, icons, modal, pane_info, reactions,
     switcher::{appear_now, fade_through},
     tabs,
     theme::*,
 };
 use rune::{
     El, GrowthSpec, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt,
-    el, icon, row, text, text_input,
+    el, icon, row, spacer, text, text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{Command, EmojiGroup, EmojiRef, ViewState, emoji_groups, in_tone, search_emoji};
@@ -42,6 +42,8 @@ pub(super) enum Target {
     Form,
     /// One of your three one-click reactions (Preferences).
     QuickSlot(usize),
+    /// What a new alias names (the "Add emoji" dialog).
+    EmojiAlias,
 }
 
 /// What a composer's picker shows.
@@ -66,6 +68,8 @@ pub(super) struct Picker {
     pub gif_asked: String,
     /// The emoji under the pointer, for the footer.
     pub hovered: Option<EmojiRef>,
+    /// Brought back by a view rather than a press: the search takes the focus as it mounts.
+    pub(super) focus_on_mount: bool,
     /// The sections, fixed at open (the grid builds from them on every hover).
     groups: Rc<Vec<EmojiGroup>>,
     /// The grid's rows: headers and cell rows, all `PICKER_ROW_H` tall.
@@ -121,6 +125,7 @@ impl Picker {
             gif_search: TextEdit::default(),
             gif_asked: String::new(),
             hovered: None,
+            focus_on_mount: false,
             rows: Rc::new(grid_rows(&groups)),
             groups: Rc::new(groups),
             top: 0,
@@ -140,7 +145,8 @@ impl Picker {
             | Target::Field(..)
             | Target::Status
             | Target::Form
-            | Target::QuickSlot(_) => None,
+            | Target::QuickSlot(_)
+            | Target::EmojiAlias => None,
         }
     }
 
@@ -148,7 +154,9 @@ impl Picker {
     pub fn pane(&self) -> Pane {
         match self.target {
             Target::Message { pane, .. } | Target::Composer(pane) | Target::Field(_, pane) => pane,
-            Target::Status | Target::Form | Target::QuickSlot(_) => Pane::Channel,
+            Target::Status | Target::Form | Target::QuickSlot(_) | Target::EmojiAlias => {
+                Pane::Channel
+            }
         }
     }
 
@@ -189,6 +197,10 @@ impl State {
             self.focus_form();
             return;
         }
+        if p.target == Target::EmojiAlias {
+            self.focus_emoji_add();
+            return;
+        }
         match (&p.target, p.back) {
             (Target::Field(f, pane), _) => self.focus_field(*pane, f),
             // Preferences has the focus: no message box takes it.
@@ -204,7 +216,7 @@ impl State {
         let Some(p) = self.picker.take() else { return };
         // The chosen three are stored plain; everything else takes your skin tone.
         let e = &match p.target {
-            Target::QuickSlot(_) => e.clone(),
+            Target::QuickSlot(_) | Target::EmojiAlias => e.clone(),
             _ => in_tone(e, self.view.skin_tone, &self.view.custom_emoji),
         };
         let name = e.name.as_str();
@@ -234,6 +246,7 @@ impl State {
             Target::Status => self.set_status_emoji(e.clone()),
             Target::Form => self.set_form_emoji(name.to_string()),
             Target::QuickSlot(at) => self.set_quick_slot(*at, name),
+            Target::EmojiAlias => self.set_emoji_alias(e.clone()),
         }
         self.focus_picker_origin(&p);
     }
@@ -268,7 +281,11 @@ impl State {
 /// Preferences opened, which lies over that modal; the others lie under every modal but their own.
 pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
     let p = s.picker.as_ref()?;
-    if matches!(p.target, Target::Form | Target::QuickSlot(_)) != over_modals {
+    let over = matches!(
+        p.target,
+        Target::Form | Target::QuickSlot(_) | Target::EmojiAlias
+    );
+    if over != over_modals {
         return None;
     }
     let (label, id, content) = match p.tab {
@@ -364,6 +381,14 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .placeholder("Search emoji", t.text_tertiary)
         .no_focus_ring()
         .label("Search emoji")
+        .on_mount({
+            let take = p.focus_on_mount;
+            move |_: &mut State, tx: &mut Tx| {
+                if take {
+                    tx.focus(SEARCH_KEY, true);
+                }
+            }
+        })
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.picker.as_mut().map(|p| &mut p.search)
         }))
@@ -557,7 +582,7 @@ fn tab_row(p: &Picker, searching: bool, t: &Theme) -> El {
         }))
 }
 
-/// The hovered emoji and its `:name:`; empty until one is hovered.
+/// The hovered emoji and its `:name:` (nothing until one is hovered), and "Add emoji".
 fn footer(s: &State, p: &Picker, t: &Theme) -> El {
     let bar = row()
         .key("emoji-footer")
@@ -567,12 +592,30 @@ fn footer(s: &State, p: &Picker, t: &Theme) -> El {
         .gap(PICKER_SEARCH_PAD_X)
         .center_y()
         .border_sides([z(0.8), 0.0, 0.0, 0.0], t.divider);
-    let Some(e) = &p.hovered else { return bar };
-    bar.child(glyph(s, &shown(s, e), PICKER_FOOTER_EMOJI, "footer", t))
-        .child(
-            text(format!(":{}:", e.name))
-                .key("emoji-footer-name")
-                .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
-                .color(t.text_secondary),
+    let hovered = p.hovered.as_ref();
+    let face = hovered.map(|e| glyph(s, &shown(s, e), PICKER_FOOTER_EMOJI, "footer", t));
+    let name = hovered.map(|e| {
+        text(format!(":{}:", e.name))
+            .key("emoji-footer-name")
+            .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
+            .color(t.text_secondary)
+            .truncate()
+            .min_w(0.0)
+            .shrink()
+    });
+    // Not where the dialog itself asks for an emoji.
+    let add = (s.view.emoji_add.available && p.target != Target::EmojiAlias).then(|| {
+        modal::button(
+            "picker-add-emoji",
+            "Add emoji",
+            modal::Kind::Outline,
+            modal::SMALL,
+            t,
+            |s: &mut State, tx: &mut Tx| s.open_emoji_add(tx),
         )
+    });
+    bar.children(face)
+        .children(name)
+        .child(spacer())
+        .children(add)
 }
