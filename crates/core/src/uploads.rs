@@ -244,6 +244,8 @@ pub(crate) struct SendJob {
     /// The composer's draft generation at Send; `None` when the text was not typed there, so
     /// its draft stays.
     pub draft: Option<u64>,
+    /// The row of its text in the outbox ([`crate::outbox::keep_files`]).
+    pub stored: Option<i64>,
     /// The complete call runs: the files are fixed.
     pub completing: bool,
     /// The recording sent with them ([`Uploads::recordings`]).

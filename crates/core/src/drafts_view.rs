@@ -1,18 +1,18 @@
 //! The "Drafts & sent" view: its rows, and what the model keeps for them beside the texts.
 
-use crate::drafts::split_composer_key;
+use crate::compose::Outgoing;
+use crate::drafts::{composer_key, split_composer_key};
 use crate::media::MediaKey;
-use crate::model::{Model, Names};
+use crate::model::{Local, Model, Names};
 use crate::mrkdwn::Span;
 use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
 use crate::richtext::{Doc, DocBlock, Inline};
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
 use crate::uploads::Composer;
-use crate::view::{ChannelKind, title};
+use crate::view::{ChannelKind, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{DraftsTab, ViewKind, dm_time_label};
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -54,10 +54,14 @@ pub struct DraftRecording {
     pub busy: bool,
 }
 
-/// One row of the Drafts tab: the text and the recording of one composer.
+/// One row of the Drafts tab: the text and the recording of one composer, or a failed message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DraftRow {
+    /// Its composer's key; for a failed message a key of its own.
     pub key: String,
+    /// The local id of a message that was not sent. It goes with
+    /// [`crate::Command::DiscardFailed`]; the draft commands are not for it.
+    pub failed: Option<u64>,
     /// `None` for a draft nothing opens or sends: its conversation is not known, or it is a
     /// thread of a channel you are not in.
     pub channel: Option<String>,
@@ -87,6 +91,14 @@ pub struct DraftRow {
 }
 
 impl DraftRow {
+    /// What a screen reader says of the row's press.
+    pub fn spoken(&self) -> String {
+        match self.failed {
+            Some(_) => format!("{}, not sent", self.title),
+            None => self.title.clone(),
+        }
+    }
+
     /// "1 file", "2 files" or "1 GIF"; `None` with none waiting.
     pub fn files_label(&self) -> Option<String> {
         match (self.files, self.gifs) {
@@ -134,8 +146,9 @@ pub(crate) struct Destination {
     note: Option<String>,
 }
 
-/// [`Model::drafts_key`]: the drafts' generation, and what each can do with its files and GIFs.
-pub(crate) type DraftsKey = (u64, Vec<(Destination, (u32, u32))>);
+/// [`Model::drafts_key`]: the drafts' generation, what each can do with its files and GIFs, and
+/// the failed messages.
+pub(crate) type DraftsKey = (u64, Vec<(Destination, (u32, u32))>, Vec<(u64, Destination)>);
 
 /// The one line a row shows of draft `text`.
 fn draft_line(text: &str, names: &Names) -> String {
@@ -250,6 +263,20 @@ impl Model {
             .collect()
     }
 
+    /// The messages that were not sent, with the key of the composer each came from.
+    pub(crate) fn failed_messages(&self) -> impl Iterator<Item = (&Local, String)> {
+        let failed = self.local.iter().filter(|l| l.failed);
+        failed.map(|l| {
+            let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
+            (l, key)
+        })
+    }
+
+    /// How many rows the Drafts tab has.
+    pub(crate) fn draft_count(&self) -> usize {
+        self.draft_keys().len() + self.failed_messages().count()
+    }
+
     /// What draft `key` can do, as its conversation is known.
     fn destination(&self, key: &str) -> Destination {
         let (channel, root) = split_composer_key(key);
@@ -287,7 +314,9 @@ impl Model {
             .iter()
             .map(|k| (self.destination(k), self.waiting_files(k)))
             .collect();
-        (self.draft_meta.generation, states)
+        let failed = self.failed_messages();
+        let failed = failed.map(|(l, k)| (l.id, self.destination(&k))).collect();
+        (self.draft_meta.generation, states, failed)
     }
 
     pub(crate) fn draft_rows(&self, now: i64, tz: chrono_tz::Tz) -> Vec<DraftRow> {
@@ -308,69 +337,83 @@ impl Model {
             .or_else(|| Some(self.stuck_gifs(key)?.gifs_at))
             .unwrap_or(0)
         };
-        let mut keys: Vec<(i64, &str)> = self
-            .draft_keys()
-            .into_iter()
-            .map(|k| (edited(k), k))
-            .collect();
-        keys.sort_unstable_by_key(|&(at, key)| (Reverse(at), key));
-        keys.into_iter()
-            .map(|(at, key)| {
-                let (channel, root) = split_composer_key(key);
-                let dest = self.destination(key);
-                let conv = self.details_conv(channel);
-                let row = conv.map(|c| channel_row(c, &names));
-                let (name, kind) = match (&row, self.listed_channel(channel)) {
-                    (Some(r), _) => (Some(title(r)), r.kind),
-                    (None, Some(info)) => {
-                        let kind = match info.is_private {
-                            true => ChannelKind::PrivateChannel,
-                            false => ChannelKind::Channel,
-                        };
-                        (Some(format!("#{}", info.name)), kind)
-                    }
-                    (None, None) => (None, ChannelKind::Channel),
-                };
-                let (files, gifs) = self.waiting_files(key);
-                let title = match name {
-                    Some(name) if root.is_some() => format!("Thread in {name}"),
-                    Some(name) => name,
-                    None => "Unknown conversation".into(),
-                };
-                let kept = self.drafts.get(key);
-                let kept = kept.filter(|_| !self.draft_meta.submitted.contains(key));
-                let text = kept.map_or_else(String::new, |d| draft_line(d, &names));
-                // From the document: read as mrkdwn, typed markers would be taken as markup.
-                let pill = |i: &Inline| {
-                    let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
-                    plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
-                };
-                let full = kept
-                    .filter(|_| !dest.send)
-                    .map(|d| Doc::from_draft(d).to_plain(pill));
-                DraftRow {
-                    key: key.into(),
-                    channel: dest.open.then(|| channel.into()),
-                    thread_ts: root.map(Into::into),
-                    title,
-                    kind,
-                    avatar: row.and_then(|r| r.avatar),
-                    recording: self.recording_of(key).map(|r| DraftRecording {
-                        id: r.id.clone(),
-                        seconds: r.seconds,
-                        label: r.label.clone(),
-                        busy: r.busy,
-                    }),
-                    files,
-                    gifs,
-                    note: dest.note,
-                    text,
-                    full,
-                    time: dm_time_label(&(at / 1000).to_string(), now, tz, self.display.clock),
-                    can_send: dest.send,
+        let row = |at: i64, key: &str, kept: Option<&str>| -> DraftRow {
+            let (channel, root) = split_composer_key(key);
+            let dest = self.destination(key);
+            let conv = self.details_conv(channel);
+            let row = conv.map(|c| channel_row(c, &names));
+            let (name, kind) = match (&row, self.listed_channel(channel)) {
+                (Some(r), _) => (Some(title(r)), r.kind),
+                (None, Some(info)) => {
+                    let kind = match info.is_private {
+                        true => ChannelKind::PrivateChannel,
+                        false => ChannelKind::Channel,
+                    };
+                    (Some(format!("#{}", info.name)), kind)
                 }
-            })
-            .collect()
+                (None, None) => (None, ChannelKind::Channel),
+            };
+            let (files, gifs) = self.waiting_files(key);
+            let title = match name {
+                Some(name) if root.is_some() => format!("Thread in {name}"),
+                Some(name) => name,
+                None => "Unknown conversation".into(),
+            };
+            let text = kept.map_or_else(String::new, |d| draft_line(d, &names));
+            // From the document: read as mrkdwn, typed markers would be taken as markup.
+            let pill = |i: &Inline| {
+                let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
+                plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
+            };
+            let full = kept
+                .filter(|_| !dest.send)
+                .map(|d| Doc::from_draft(d).to_plain(pill));
+            DraftRow {
+                key: key.into(),
+                failed: None,
+                channel: dest.open.then(|| channel.into()),
+                thread_ts: root.map(Into::into),
+                title,
+                kind,
+                avatar: row.and_then(|r| r.avatar),
+                recording: self.recording_of(key).map(|r| DraftRecording {
+                    id: r.id.clone(),
+                    seconds: r.seconds,
+                    label: r.label.clone(),
+                    busy: r.busy,
+                }),
+                files,
+                gifs,
+                note: dest.note,
+                text,
+                full,
+                time: dm_time_label(&(at / 1000).to_string(), now, tz, self.display.clock),
+                can_send: dest.send,
+            }
+        };
+        let drafts = self.draft_keys().into_iter().map(|key| {
+            let at = edited(key);
+            let kept = self.drafts.get(key).map(String::as_str);
+            let kept = kept.filter(|_| !self.draft_meta.submitted.contains(key));
+            (at, row(at, key, kept))
+        });
+        let failed = self.failed_messages().map(|(l, key)| {
+            let at = ts_num(&l.rec.ts).0 * 1000;
+            let text = l.out.as_ref().map(Outgoing::typed).unwrap_or_default();
+            let gifs = l.rich.as_ref().map_or(0, |r| r.gifs.len() as u32);
+            let row = DraftRow {
+                key: format!("failed-{}", l.id),
+                failed: Some(l.id),
+                recording: None,
+                files: 0,
+                gifs,
+                ..row(at, &key, Some(&text))
+            };
+            (at, row)
+        });
+        let mut rows: Vec<(i64, DraftRow)> = drafts.chain(failed).collect();
+        rows.sort_unstable_by(|(a, x), (b, y)| (b, &x.key).cmp(&(a, &y.key)));
+        rows.into_iter().map(|(_, row)| row).collect()
     }
 
     pub(crate) fn sent_list(&self, tz: chrono_tz::Tz) -> SentList {

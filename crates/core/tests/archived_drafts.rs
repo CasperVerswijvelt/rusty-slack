@@ -6,6 +6,7 @@ mod pins_support;
 use pins_support::*;
 use slack_api::Event;
 use slack_core::*;
+use slack_store::Store;
 
 const GONE: &str = "This conversation is not available.";
 
@@ -110,6 +111,41 @@ async fn handed_back(r: &Run, n: usize) -> std::sync::Arc<ViewState> {
 fn back(v: &ViewState) -> Vec<(&str, &str)> {
     let list = v.composer_restores.iter();
     list.map(|r| (r.key.as_str(), r.text.as_str())).collect()
+}
+
+/// The app saves the box a while after it has the text: until then the cache holds it, joined
+/// with what the box had, and its outbox row is gone.
+#[tokio::test(start_paused = true)]
+async fn a_message_handed_back_is_in_the_stored_draft_before_its_row_goes() {
+    let name = format!("slack-core-handed-back-{}.sqlite", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_file(&path);
+    let r = start_with(Shared::plain(), Store::open(&path).unwrap()).await;
+    r.open("C1").await;
+    refusing(&r);
+    send_text(&r, "C1", "first");
+    send_text(&r, "C1", "second");
+    save(&r, "C1", "typed on");
+    let v = handed_back(&r, 2).await;
+    assert_eq!(back(&v), [("C1", "first"), ("C1", "second")]);
+    // Also once the wait of the last edit is over.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    r.core.flush_drafts();
+    let store = Store::open(&path).unwrap();
+    let stored = || {
+        let drafts = store.drafts_timed().unwrap().into_iter();
+        drafts.map(|d| (d.0, d.1)).collect::<Vec<_>>()
+    };
+    let all = Doc::from_draft("typed on\n\nfirst\n\nsecond").to_draft();
+    assert_eq!(stored(), [("C1".to_string(), all.clone())]);
+    assert!(store.outbox().unwrap().is_empty());
+    // A box built now starts from the draft without them, and joins them itself.
+    assert_eq!(v.drafts.get("C1").map(String::as_str), Some("typed on"));
+    save(&r, "C1", &all);
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(stored(), [("C1".to_string(), all)]);
+    drop((r, store));
+    let _ = std::fs::remove_file(&path);
 }
 
 fn failed_id(v: &ViewState) -> Option<u64> {

@@ -472,7 +472,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The drafts tabs are one step in the history · alt: a step per tab · cost: small.
 - An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition. Its thread drafts do not open, and after a restart it may be "Unknown conversation" · alt: keep the names in the cache · cost: a store table.
 - A draft that cannot be sent shows its whole text in the list, with "Copy text" · alt: clamp it as the others.
-- A message Slack refuses as archived goes back to its box, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.
-- A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete; it is not listed in "Drafts & sent" and never sent by itself · alt: list it there too; send again at start.
-- A failed message whose conversation is not known at start becomes a draft of it, so the Drafts list has it · alt: a list of failed messages.
+- A message Slack refuses as archived goes back to its box, and at once into the stored draft, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.
+- A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete, and never sent by itself · alt: send again at start.
+- A failed message is also a row in the Drafts tab, marked "Not sent": a press opens its place, which has Retry, and Delete drops it. It counts in the Drafts count and gives its conversation's row the pencil, a thread reply none, as with drafts · alt: Retry in the list; a mark of its own in the sidebar.
+- A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: keep GIFs with drafts · cost: a store table.
+- A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
+- The text sent with a recording is still only the box's draft until it is posted: text typed since replaces it at a quit · alt: keep it as with files · cost: small.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.

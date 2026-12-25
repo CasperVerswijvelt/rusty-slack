@@ -231,7 +231,9 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, page: u32) {
 pub(super) fn name_mentioned<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let ids: BTreeSet<String> = {
         let m = ctx.model.lock().unwrap();
-        let mentioned = m.drafts.values().flat_map(|d| d.split("<@").skip(1));
+        let mentioned = m.drafts.values();
+        let mentioned = mentioned.chain(m.local.iter().map(|l| &l.rec.text));
+        let mentioned = mentioned.flat_map(|d| d.split("<@").skip(1));
         mentioned
             .filter_map(|rest| rest.split(['>', '|']).next())
             .map(str::to_string)

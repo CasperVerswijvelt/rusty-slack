@@ -221,6 +221,61 @@ fn a_message_of_an_unknown_conversation_joins_the_drafts() {
     assert!(outbox(&path).is_empty());
 }
 
+/// No box holds its GIF after a restart, so it stays a failed row, which the Drafts list shows.
+#[test]
+fn a_message_with_a_gif_of_an_unknown_conversation_keeps_both() {
+    let (store, path) = file_store("outbox-unknown-gif");
+    let (core, rx) = ready_on(store, writes_fake(), "C1", 2);
+    core.flush_drafts();
+    drop((core, rx));
+    let store = Store::open(&path).unwrap();
+    let gif = r#"{"url":"https://media0.giphy.example/1/200w.webp","alt":"gif","width":200,"height":150,"bytes":1000}"#;
+    let rich = format!(r#"{{"blocks":[],"gifs":[{gif}],"client_msg_id":"m1"}}"#);
+    let message = OutboxRecord {
+        rich: Some(rich),
+        ..unsent("C404", "look at this")
+    };
+    store.put_outbox(&message).unwrap();
+    let (core, rx) = start(store, writes_fake());
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenView(ViewKind::Drafts(DraftsTab::Drafts)));
+    let v = wait_for(&core, &rx, |v| {
+        v.view.as_ref().is_some_and(|d| !d.drafts().is_empty())
+    });
+    let row = &v.view.as_ref().unwrap().drafts()[0];
+    assert_eq!(row.title, "Unknown conversation");
+    assert_eq!((row.gifs, row.channel.as_deref()), (1, None));
+    assert_eq!(row.full.as_deref(), Some("look at this"));
+    assert_eq!(outbox(&path), ["look at this"]);
+    core.send(Command::DiscardFailed {
+        local_id: row.failed.expect("a failed message"),
+    });
+    wait_for(&core, &rx, |v| {
+        v.view.as_ref().is_some_and(|d| d.drafts().is_empty())
+    });
+    assert!(outbox(&path).is_empty());
+}
+
+/// The files cannot come back, so the text is a draft again, never a row to send without them.
+#[test]
+fn the_text_of_a_send_with_files_joins_the_draft_after_a_restart() {
+    let (store, path) = file_store("outbox-files");
+    let message = |channel: &str| OutboxRecord {
+        files: true,
+        ..unsent(channel, "with a file")
+    };
+    store.save_draft("C1", "typed on", 1).unwrap();
+    store.put_outbox(&message("C1")).unwrap();
+    store.put_outbox(&message("C2")).unwrap();
+    let (core, _rx) = start(store, writes_fake());
+    let v = core.view();
+    let both = Doc::from_draft("typed on\n\nwith a file").to_draft();
+    assert_eq!(v.drafts.get("C1"), Some(&both));
+    let alone = Doc::from_draft("with a file").to_draft();
+    assert_eq!(v.drafts.get("C2"), Some(&alone));
+    assert!(outbox(&path).is_empty());
+}
+
 fn unsent(channel: &str, text: &str) -> OutboxRecord {
     OutboxRecord {
         channel: channel.into(),
@@ -229,6 +284,7 @@ fn unsent(channel: &str, text: &str) -> OutboxRecord {
         ts: "1700000300.000100".into(),
         text: text.into(),
         broadcast: false,
+        files: false,
         rich: None,
     }
 }

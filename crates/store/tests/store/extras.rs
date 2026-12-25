@@ -183,7 +183,15 @@ fn unsent(text: &str) -> OutboxRecord {
         ts: "2.000001".into(),
         text: text.into(),
         broadcast: true,
+        files: false,
         rich: Some("{}".into()),
+    }
+}
+
+fn with_files() -> OutboxRecord {
+    OutboxRecord {
+        files: true,
+        ..unsent("with files")
     }
 }
 
@@ -203,6 +211,7 @@ fn drafts_survive_schema_bump() {
         s.save_draft("C1:1.000001", "a reply", 11).unwrap();
         let gone = s.put_outbox(&unsent("sent since")).unwrap();
         s.put_outbox(&unsent("not sent")).unwrap();
+        s.put_outbox(&with_files()).unwrap();
         s.delete_outbox(gone).unwrap();
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
@@ -243,7 +252,7 @@ fn drafts_survive_schema_bump() {
         "in order"
     );
     let outbox: Vec<_> = s.outbox().unwrap().into_iter().map(|o| o.1).collect();
-    assert_eq!(outbox, [unsent("not sent")]);
+    assert_eq!(outbox, [unsent("not sent"), with_files()]);
     assert_eq!(s.status_pause().unwrap(), Some(1_700_000_000));
     s.put_status_pause(None).unwrap();
     assert_eq!(s.status_pause().unwrap(), None);

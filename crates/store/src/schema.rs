@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS outbox (
     ts TEXT NOT NULL,
     text TEXT NOT NULL,
     broadcast INTEGER NOT NULL,
+    files INTEGER NOT NULL,
     rich TEXT
 );
 ";

@@ -7,8 +7,8 @@ impl Store {
     /// Keeps `m` until [`Store::delete_outbox`]; returns its id.
     pub fn put_outbox(&self, m: &OutboxRecord) -> Result<i64> {
         self.conn.execute(
-            "INSERT INTO outbox (channel, thread_ts, user, ts, text, broadcast, rich)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO outbox (channel, thread_ts, user, ts, text, broadcast, files, rich)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 m.channel,
                 m.thread_ts,
@@ -16,6 +16,7 @@ impl Store {
                 m.ts,
                 m.text,
                 m.broadcast,
+                m.files,
                 m.rich
             ],
         )?;
@@ -25,7 +26,8 @@ impl Store {
     /// The messages kept, by id, oldest first.
     pub fn outbox(&self) -> Result<Vec<(i64, OutboxRecord)>> {
         let mut st = self.conn.prepare(
-            "SELECT id, channel, thread_ts, user, ts, text, broadcast, rich FROM outbox ORDER BY id",
+            "SELECT id, channel, thread_ts, user, ts, text, broadcast, files, rich
+             FROM outbox ORDER BY id",
         )?;
         let rows = st.query_map([], |r| {
             Ok((
@@ -37,7 +39,8 @@ impl Store {
                     ts: r.get(4)?,
                     text: r.get(5)?,
                     broadcast: r.get(6)?,
-                    rich: r.get(7)?,
+                    files: r.get(7)?,
+                    rich: r.get(8)?,
                 },
             ))
         })?;

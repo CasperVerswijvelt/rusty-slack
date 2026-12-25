@@ -16,6 +16,7 @@ use super::serve::{Ctx, SyncError, user_message};
 use super::writes::is_archived;
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
+use crate::outbox;
 use crate::source::SlackSource;
 use crate::uploads::{
     Composer, MAX_FILE_BYTES, MAX_FILES, MIXED, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob,
@@ -336,6 +337,7 @@ fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         if let Some(job) = c.send.take_if(|j| j.recording.is_some()) {
             recording::report(ctx, key, job, Err(recording::DROPPED.into()));
         }
+        m.outbox_gone.extend(c.send.and_then(|job| job.stored));
         c.files
     };
     for file in files {
@@ -398,19 +400,23 @@ pub(super) fn send<S: SlackSource + 'static>(
         if c.send.is_some() {
             // One send at a time: this text goes back.
             m.uploads.restore(&key, out.clone());
-        } else {
-            c.send = Some(SendJob {
-                channel: channel.to_string(),
-                thread_ts,
-                broadcast,
-                out: out.clone(),
-                draft: Some(draft),
-                completing: false,
-                recording: None,
-            });
-            m.draft_submitted(&key);
+            drop(m);
+            ctx.publish();
+            return true;
         }
+        c.send = Some(SendJob {
+            channel: channel.to_string(),
+            thread_ts,
+            broadcast,
+            out: out.clone(),
+            draft: Some(draft),
+            stored: None,
+            completing: false,
+            recording: None,
+        });
+        m.draft_submitted(&key);
     }
+    outbox::keep_files(ctx, &key);
     ctx.publish();
     advance(ctx, &key);
     true
@@ -451,8 +457,8 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
     } else if let Some(failed) = c.failed() {
         let name = failed.name.clone();
         let job = c.send.take().expect("checked above");
-        m.uploads.restore(key, job.out);
         drop(m);
+        outbox::give_back(ctx, key, job.out, job.stored);
         return ctx.toast(format!("Couldn't upload {name}"), None);
     }
     let mut all = c.files.iter().chain(recorded);
@@ -462,17 +468,18 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         if recorded {
             recording::report(ctx, key, job, Err(recording::NO_CONVERSATION.into()));
             up.tidy(key);
+            drop(m);
         } else {
-            up.restore(key, job.out);
+            drop(m);
+            outbox::give_back(ctx, key, job.out, job.stored);
         }
-        drop(m);
         return ctx.toast(recording::NO_CONVERSATION, None);
     }
     if c.files.is_empty() && recorded.is_none() {
         let job = c.send.take().expect("checked above");
         m.uploads.tidy(key);
         drop(m);
-        return send_local(
+        send_local(
             ctx,
             job.channel,
             job.thread_ts,
@@ -481,6 +488,9 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
             job.draft,
             Vec::new(),
         );
+        // The message has a row of its own now.
+        ctx.model.lock().unwrap().outbox_gone.extend(job.stored);
+        return ctx.publish();
     }
     let files: Option<Vec<Ready>> = c
         .files
@@ -549,10 +559,11 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     let comment = post.out.wire_text(&custom);
     let r = post_files(&ctx, &post, comment.clone()).await;
     let sent = r.is_ok();
-    {
+    let stored = {
         let mut m = ctx.model.lock().unwrap();
+        let mut stored = None;
         if let Some(c) = m.uploads.composers.get_mut(&post.key) {
-            c.send = None;
+            stored = c.send.take().and_then(|job| job.stored);
             if sent {
                 c.files
                     .retain(|f| !post.files.iter().any(|r| r.local_id == f.local_id));
@@ -560,9 +571,12 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         }
         if sent {
             m.uploads.tidy(&post.key);
-        } else {
-            m.uploads.restore(&post.key, post.out.clone());
+            m.outbox_gone.extend(stored.take());
         }
+        stored
+    };
+    if !sent {
+        outbox::give_back(&ctx, &post.key, post.out.clone(), stored);
     }
     let (files, message_ts) = match r {
         Ok(done) => done,

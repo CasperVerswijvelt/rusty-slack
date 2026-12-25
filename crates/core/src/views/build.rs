@@ -160,7 +160,7 @@ impl Model {
             title: "Drafts & sent".into(),
             bold: false,
             count: 0,
-            plain: self.draft_keys().len(),
+            plain: self.draft_count(),
         });
         items.push(TopItem {
             kind: ViewKind::People,

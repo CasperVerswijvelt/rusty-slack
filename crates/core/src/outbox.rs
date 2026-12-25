@@ -5,9 +5,7 @@
 use crate::compose::{Outgoing, edit_doc_of, edit_text};
 use crate::drafts::{self, composer_key};
 use crate::model::{Local, Model, RichSend};
-use crate::richtext::Doc;
-use crate::sync::Ctx;
-use crate::uploads::merge_restore_doc;
+use crate::sync::{Ctx, now_ts};
 use slack_store::{OutboxRecord, Store};
 
 /// Stores local message `id`, sent from the composer whose draft has generation `draft`; the
@@ -47,13 +45,89 @@ fn record(l: &Local) -> Option<OutboxRecord> {
         ts: l.rec.ts.clone(),
         text: l.rec.text.clone(),
         broadcast: l.broadcast,
+        files: false,
         rich,
     })
 }
 
+/// [`keep`] for the text of the Send that composer `key` just began with its files.
+pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str) {
+    let found = {
+        let m = ctx.model.lock().unwrap();
+        let job = m.uploads.composers.get(key).and_then(|c| c.send.as_ref());
+        job.map(|j| {
+            let rec = OutboxRecord {
+                channel: j.channel.clone(),
+                thread_ts: j.thread_ts.clone(),
+                user: None,
+                ts: now_ts(),
+                text: j.out.typed(),
+                broadcast: j.broadcast,
+                files: true,
+                rich: None,
+            };
+            (rec, j.draft)
+        })
+    };
+    let Some((rec, draft)) = found.filter(|(rec, _)| !rec.text.trim().is_empty()) else {
+        return;
+    };
+    let Ok(row) = ctx.store.lock().unwrap().put_outbox(&rec) else {
+        return;
+    };
+    let gone = draft.is_some_and(|draft| drafts::sent(ctx, key, draft).is_ok());
+    let mut m = ctx.model.lock().unwrap();
+    let composer = m.uploads.composers.get_mut(key);
+    match composer.and_then(|c| c.send.as_mut()) {
+        Some(job) => {
+            job.stored = Some(row);
+            if gone {
+                job.draft = None;
+            }
+        }
+        // It ended meanwhile.
+        None => m.outbox_gone.push(row),
+    }
+}
+
+/// Composer `key` gets back `out`, a Send with files that did not go; `stored` is its row.
+pub(crate) fn give_back<S>(ctx: &Ctx<S>, key: &str, out: Outgoing, stored: Option<i64>) {
+    let gone = in_draft(ctx, key, &out, stored);
+    let mut m = ctx.model.lock().unwrap();
+    m.uploads.restore(key, out);
+    m.outbox_gone.extend(gone);
+}
+
+/// [`Model::hand_back`] of local message `id`.
+pub(crate) fn hand_back<S>(ctx: &Ctx<S>, id: u64) {
+    let found = ctx.model.lock().unwrap().local_mut(id).map(|l| {
+        let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
+        (key, l.out.clone(), l.stored)
+    });
+    let Some((key, out, stored)) = found else {
+        return;
+    };
+    let gone = match out {
+        Some(out) => in_draft(ctx, &key, &out, stored),
+        None => stored,
+    };
+    let mut m = ctx.model.lock().unwrap();
+    if let Some(l) = m.local_mut(id) {
+        l.stored = gone;
+    }
+    m.hand_back(id);
+}
+
+/// The text a box gets back is in memory until the app saves the box, so it joins the stored
+/// draft first. The row that may go then: none when that write failed.
+fn in_draft<S>(ctx: &Ctx<S>, key: &str, out: &Outgoing, stored: Option<i64>) -> Option<i64> {
+    let text = out.typed();
+    stored.filter(|_| text.trim().is_empty() || drafts::restored(ctx, key, &text).is_ok())
+}
+
 /// The messages an earlier run left, as failed rows of `m`, whose conversations and drafts are
-/// loaded. One whose conversation is not known has no row to show in: its text joins the
-/// drafts, which list it.
+/// loaded. The text of one that waited for files, or whose conversation is not known, joins the
+/// drafts instead; not when a GIF would be lost.
 pub(crate) fn load(store: &Store, m: &mut Model) {
     for (row, o) in store.outbox().unwrap_or_default() {
         // One that cannot be read is sent as its text.
@@ -63,17 +137,20 @@ pub(crate) fn load(store: &Store, m: &mut Model) {
             None => Outgoing::Text(edit_text(&o.text)),
         };
         let known = m.convs.is_empty() || m.convs.iter().any(|c| c.id == o.channel);
-        if !known && !o.text.is_empty() {
+        let gifs = rich.as_ref().is_some_and(|r| !r.gifs.is_empty());
+        if o.files || (!known && !gifs && !o.text.is_empty()) {
             let key = composer_key(&o.channel, o.thread_ts.as_deref());
-            let draft = m
-                .drafts
-                .get(&key)
-                .map_or_else(Doc::default, |d| Doc::from_draft(d));
-            let text = merge_restore_doc(&draft, &Doc::from_draft(&out.typed())).to_draft();
+            let held = m.drafts.get(&key).map_or("", String::as_str);
+            let back = if o.files { o.text.clone() } else { out.typed() };
+            let text = drafts::joined(held, &back);
             let at = crate::view::ts_num(&o.ts).0 * 1000;
             if store.save_draft(&key, &text, at).is_ok() {
                 let _ = store.delete_outbox(row);
                 m.load_drafts(store.drafts_timed().unwrap_or_default());
+                continue;
+            }
+            // Never sent without its files: tried again at the next start.
+            if o.files {
                 continue;
             }
         }

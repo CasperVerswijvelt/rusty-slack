@@ -243,9 +243,11 @@ pub struct OutboxRecord {
     pub user: Option<String>,
     /// When it was written.
     pub ts: String,
-    /// As it is sent.
+    /// As it is sent; with `files`, as its composer holds it.
     pub text: String,
     pub broadcast: bool,
+    /// It waits for files, which no later run has: only its text can come back.
+    pub files: bool,
     /// A document's blocks, GIFs and `client_msg_id`: JSON the core writes and reads.
     pub rich: Option<String>,
 }

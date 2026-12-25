@@ -64,3 +64,9 @@ Demo shows each case with invented names. Snaps light and dark. docs/live-testin
 - [x] Task 3: links and Cmd+K do not join today, so nothing changes there. The preview goes through `Command::OpenLinked`, which knows membership before its first
   publish. `BrowserRow::spoken` says what the press does. Pressing Join never also previews. A search message hit in a channel you are not in shows
   the box until membership is known: fix when small, else note it.
+
+## Fix wave (reviews: task 1 A, task 2 B)
+- [x] 1a hand-back stores the text before its outbox row goes; 1b a text plus GIF row of an unknown conversation keeps both; 1c the text of a send with
+  files survives a quit (as a draft, joined after what is there); 1d after a restart a failed message is findable in Drafts & sent.
+- [ ] 2a announce the notice only while its DM is on screen, and then; 2b "told" is keyed on the notice, not its words; 2c a failed first read is
+  read again on the next Connected.

@@ -35,6 +35,11 @@ fn same(a: &str, b: &str) -> bool {
     a == b || (a.trim().is_empty() && b.trim().is_empty())
 }
 
+/// The draft of a composer that holds `held` and gets `text` back ([`merge_restore_doc`]).
+pub(crate) fn joined(held: &str, text: &str) -> String {
+    merge_restore_doc(&Doc::from_draft(held), &Doc::from_draft(text)).to_draft()
+}
+
 /// A composer's newest text sent to the core this run.
 #[derive(Default)]
 struct Edit {
@@ -50,6 +55,11 @@ struct Edit {
 }
 
 impl Edit {
+    /// The edit is not on disk, or a message is not taken.
+    fn waits(&self) -> bool {
+        !self.on_disk || !self.messages.is_empty()
+    }
+
     /// The draft that loses nothing: the messages, then the text typed after them.
     fn left(&self) -> String {
         let typed = (self.messages.last()).is_none_or(|(_, edits)| self.sent > *edits);
@@ -60,10 +70,7 @@ impl Edit {
         }
         texts
             .into_iter()
-            .fold(Doc::default(), |all, text| {
-                merge_restore_doc(&all, &Doc::from_draft(text))
-            })
-            .to_draft()
+            .fold(String::new(), |all, text| joined(&all, text))
     }
 }
 
@@ -142,6 +149,19 @@ impl Unsaved {
         }
     }
 
+    /// The draft of `key` as it would be written now; `None` when the one on disk is it.
+    fn waiting(&self, key: &str) -> Option<String> {
+        let edits = self.edits.lock().unwrap();
+        edits.get(key).filter(|e| e.waits()).map(Edit::left)
+    }
+
+    /// The draft on disk holds `key`'s newest edit and more.
+    fn covered(&self, key: &str) {
+        if let Some(e) = self.edits.lock().unwrap().get_mut(key) {
+            e.on_disk = true;
+        }
+    }
+
     pub fn set_path(&self, path: Option<PathBuf>) {
         *self.disk.lock().unwrap() = path;
     }
@@ -179,7 +199,7 @@ impl Unsaved {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, e)| !e.on_disk || !e.messages.is_empty())
+            .filter(|(_, e)| e.waits())
             .map(|(k, e)| (k.clone(), e.text.clone(), e.left()))
             .collect()
     }
@@ -358,6 +378,32 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
         ctx.unsaved().posted(key);
     }
     ctx.model.lock().unwrap().set_draft(key, "");
+    Ok(())
+}
+
+/// Composer `key` gets `text` back: stores it with what the composer holds, for when the app never
+/// saves the box. The shown draft stays as it is: the app joins the two itself, and its save
+/// replaces this one.
+pub(crate) fn restored<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
+    let mut d = ctx.drafts.lock().unwrap();
+    let _disk = ctx.unsaved().lock_disk();
+    let store = ctx.store.lock().unwrap();
+    let held = match ctx.unsaved().waiting(key) {
+        Some(held) => held,
+        None => {
+            let mut stored = store.drafts_timed()?.into_iter();
+            stored
+                .find(|d| d.0 == key)
+                .map_or_else(String::new, |d| d.1)
+        }
+    };
+    put(&store, key, &joined(&held, text))?;
+    ctx.unsaved().covered(key);
+    d.pending.remove(key);
+    // A send from before no longer deletes it.
+    d.next += 1;
+    let generation = d.next;
+    d.latest.insert(key.to_string(), generation);
     Ok(())
 }
 
