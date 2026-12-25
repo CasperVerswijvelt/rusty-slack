@@ -34,6 +34,10 @@ Measured on Apple silicon Macs: an M3, and an M2 Pro for the 189 MB. Sizes come 
 | Footprint, start / after 20 conversations (MB) | 66 / 82 | | 72 to 111 / 50 to 99 |
 | Live heap, start / after 20 conversations (MB) | 41 / 33 | | 46 / 37 |
 | Peak RSS of the app, one snapshot (MB; after: `ca31e32e`, median of 7) | 182 | | 189 |
+| Read a cached thread, channel of 50,000 messages, CPU | | 4 to 8 | 0.02 |
+| Store a fetched thread, same channel, CPU | | 4 to 5 | 0.24 to 0.27 |
+
+The two thread rows compare `6ab4ac6f` with the thread index (`messages_thread`), in a cache of 100,000 messages, a tenth of them replies. The index costs 0.43 MB on a 24 MB file, and 8 to 9 ms once, at the first open of a cache without it (measured with a warm disk cache). Storing 100 messages takes 0.5 to 0.6 ms with or without it.
 
 Core CPU per event, at 500 channels and 3,000 users (M) and 5,000 and 30,000 (L):
 
@@ -70,7 +74,6 @@ Known costs left:
 - The whole view is built for every event and grows with channels and loaded rows: 0.4 ms at 500 channels, 4 to 7 ms at 5,000. Goes with the planned move of the open conversation out of the model.
 - A changed user still builds an open side list or pane whole: 0.85 ms with DMs open and 2.1 ms with People open at 3,000 users, 8.5 and 43 ms at 30,000. Search results and a channel's Files tab are built whole too (not measured). So is everything after more than 64 changed users at once.
 - All cached users are read before the first view: about 4 ms at 3,000.
-- Thread reads have no index on (channel, thread_ts): 5 ms at 50,000 messages. Needs a schema change.
 - A stream of events (100, 10 ms apart, #firehose open) costs more UI time than on 12-22: 357 and 345 ms against 309 and 291, measured side by side in two runs on one day, with the same number of frames. The earlier 252 against 110 came from different runs under different load.
 - 100 events at once with another channel open cost 58 to 61 ms of UI time against 15: the "VIP unreads" section folds in, which is intended motion.
 - Each view taken walks every sidebar row for folds: 0.2 ms at 500 channels, 3.5 ms at 5,000.
