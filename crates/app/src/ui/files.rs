@@ -2,7 +2,7 @@
 //! ("Attachment / image", "File card"): design units, which `z` scales (288 is 360 px at 100%).
 
 use super::{Pane, State, clickable::clickable, icons, motion::Motion, theme::*};
-use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use slack_core::{
     Command, DownloadState, FILES_FOLD_ID, FileRow, FilesCommand, ImagePreview, ImageViewer,
     MessageRow, SendState, image_fold,
@@ -23,6 +23,8 @@ pub(super) const CARD_RADIUS: f32 = z(8.0);
 const CARD_TILE: f32 = z(36.0);
 const CARD_TILE_RADIUS: f32 = z(6.0);
 const CARD_INSET: f32 = z(12.0);
+/// The least width of a card's name and info line beside the tile.
+const CARD_WORDS: f32 = z(96.0);
 const CARD_ICON: f32 = z(18.0);
 /// Space above and below a card.
 pub(super) const CARD_GAP: f32 = z(8.0);
@@ -316,8 +318,11 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
     let viewer = text_viewer(s, m, f, pane).or_else(|| pdf_viewer(s, m, f, pane));
     let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
     let body = col()
+        .h(CARD_TILE)
         .grow(1.0)
-        .shrink()
+        .flex_basis(CARD_WORDS)
+        .min_w(0.0)
+        .justify_center()
         .child(
             text(f.name.clone())
                 .font(TextStyle::new(BODY_FONT, 700.0))
@@ -355,13 +360,18 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
         .child(download_button(s, m, f, t, pane))
 }
 
-/// A card's icon tile and words.
+/// A card's icon tile and words. Where the words would get less than `CARD_WORDS`, the tile
+/// wraps to a second line that the clip hides.
 fn card_face(body: El, t: &Theme) -> El {
-    row()
+    row_reverse()
+        .flex_wrap()
+        .clip_rounded(0.0)
+        .h(CARD_TILE)
         .grow(1.0)
         .shrink()
+        .min_w(0.0)
         .gap(z(10.0))
-        .center_y()
+        .child(body)
         .child(
             el().size(CARD_TILE, CARD_TILE)
                 .radius(CARD_TILE_RADIUS)
@@ -369,7 +379,6 @@ fn card_face(body: El, t: &Theme) -> El {
                 .center()
                 .child(icon(&icons::FILE_22, CARD_ICON).color(t.text_tertiary)),
         )
-        .child(body)
 }
 
 /// Download and Open side by side, under a clip that cannot play: the card's buttons, with Open
