@@ -414,19 +414,20 @@ impl Model {
             .unreads
             .iter_mut()
             .filter(|g| unread.contains(&g.channel))
-            .map(|g| UnreadGroup {
-                channel: g.channel.clone(),
-                title: g.title.clone(),
-                kind: g.kind,
-                avatar: self
-                    .convs
-                    .iter()
-                    .find(|c| c.id == g.channel)
-                    .and_then(|c| channel_row(c, &names).avatar),
-                mentions: g.mentions,
-                state: g.state.clone(),
-                more: g.more,
-                rows: g.msgs.rows(&[], &names, key.clone(), ctx),
+            .map(|g| {
+                let conv = self.convs.iter().find(|c| c.id == g.channel);
+                let row = conv.map(|c| channel_row(c, &names));
+                UnreadGroup {
+                    channel: g.channel.clone(),
+                    // The person of a DM may have another name by now.
+                    title: row.as_ref().map_or_else(|| g.title.clone(), title),
+                    kind: g.kind,
+                    avatar: row.and_then(|r| r.avatar),
+                    mentions: g.mentions,
+                    state: g.state.clone(),
+                    more: g.more,
+                    rows: g.msgs.rows(&[], &names, key.clone(), ctx),
+                }
             })
             .collect()
     }

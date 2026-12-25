@@ -3,13 +3,15 @@
 use super::Inline;
 use crate::display::NameForm;
 use crate::model::Users;
-use slack_store::ConversationRecord;
+use slack_store::{ConversationRecord, UserRecord};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Names of users and channels by id, as the view last knew them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PillNames {
-    users: HashMap<String, String>,
+    /// Shared strings: a changed name copies the map, as views hold the last one.
+    users: HashMap<Arc<str>, Arc<str>>,
     channels: HashMap<String, String>,
     /// Group handles by id.
     groups: HashMap<String, String>,
@@ -19,23 +21,43 @@ pub struct PillNames {
 
 impl PillNames {
     pub(crate) fn build(users: &Users, convs: &[ConversationRecord], form: NameForm) -> Self {
-        Self {
-            users: users
-                .values()
-                .map(|u| (u.id.clone(), form.of(u).to_string()))
-                .filter(|(_, n)| !n.is_empty())
-                .collect(),
+        let mut names = Arc::new(Self {
+            users: HashMap::new(),
             channels: convs
                 .iter()
                 .filter(|c| !c.name.is_empty())
                 .map(|c| (c.id.clone(), c.name.clone()))
                 .collect(),
             groups: HashMap::new(),
-            not_people: users
-                .values()
-                .filter(|u| u.is_bot || u.deleted || u.id == "USLACKBOT")
-                .map(|u| u.id.clone())
-                .collect(),
+            not_people: HashSet::new(),
+        });
+        Self::update(&mut names, users.values(), form);
+        Arc::unwrap_or_clone(names)
+    }
+
+    /// Sets what is said of `users`, which changed; `names` stays as it is when it says that.
+    pub(crate) fn update<'a>(
+        names: &mut Arc<Self>,
+        users: impl Iterator<Item = &'a UserRecord>,
+        form: NameForm,
+    ) {
+        for u in users {
+            let name = Some(form.of(u)).filter(|n| !n.is_empty());
+            if names.user(&u.id) != name {
+                let users = &mut Arc::make_mut(names).users;
+                match name {
+                    Some(n) => users.insert(u.id.as_str().into(), n.into()),
+                    None => users.remove(u.id.as_str()),
+                };
+            }
+            let no_person = u.is_bot || u.deleted || u.id == "USLACKBOT";
+            if names.not_people.contains(&u.id) != no_person {
+                let not_people = &mut Arc::make_mut(names).not_people;
+                match no_person {
+                    true => not_people.insert(u.id.clone()),
+                    false => not_people.remove(&u.id),
+                };
+            }
         }
     }
 
@@ -51,7 +73,7 @@ impl PillNames {
 
     /// The name of user `id` by the picked form, when known. For chips, read as they draw.
     pub fn user(&self, id: &str) -> Option<&str> {
-        self.users.get(id).map(String::as_str)
+        self.users.get(id).map(|n| &**n)
     }
 
     /// The name of `id` when it is known to be a person who can be invited.
@@ -70,7 +92,7 @@ impl PillNames {
     /// id. A group shows its `@handle`. Any other inline gives `None`.
     pub fn label(&self, inline: &Inline) -> Option<String> {
         Some(match inline {
-            Inline::User(id, _) => format!("@{}", self.users.get(id).unwrap_or(id)),
+            Inline::User(id, _) => format!("@{}", self.user(id).unwrap_or(id)),
             Inline::Channel(id, _) => format!("#{}", self.channels.get(id).unwrap_or(id)),
             Inline::Group(id, _) => format!("@{}", self.groups.get(id).unwrap_or(id)),
             _ => return None,
@@ -81,7 +103,7 @@ impl PillNames {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slack_store::{ConversationKind, UserRecord};
+    use slack_store::ConversationKind;
 
     #[test]
     fn pill_label_uses_display_name_and_channel_name() {

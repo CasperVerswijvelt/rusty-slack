@@ -9,7 +9,8 @@ use crate::status::StatusChip;
 #[derive(Default, PartialEq)]
 struct AcKey {
     display: u64,
-    users: u64,
+    /// [`People::built`].
+    people: u64,
     names: u64,
     emoji: u64,
     groups: u64,
@@ -26,11 +27,10 @@ struct AcKey {
     general: bool,
 }
 
-/// The people and their statuses, rebuilt only for another user set, member set or status.
-#[derive(Default, PartialEq)]
+/// What all people and statuses depend on besides the users themselves.
+#[derive(Clone, PartialEq)]
 struct PeopleKey {
     display: u64,
-    users: u64,
     selected: Option<String>,
     member_set: MemberSet,
     emoji: u64,
@@ -52,15 +52,65 @@ struct MembersOf {
     names: u64,
 }
 
-type People = Arc<Vec<AcPerson>>;
-type Statuses = Arc<HashMap<String, StatusChip>>;
+/// The people and their statuses. A changed user is set in place, unless they are you: every
+/// status is worded in your time zone.
+struct People {
+    key: PeopleKey,
+    /// The users' generation this is up to date with.
+    users: u64,
+    /// Numbers the builds and the changes that show.
+    built: u64,
+    people: Arc<Vec<Arc<AcPerson>>>,
+    former: Arc<Vec<Arc<AcPerson>>>,
+    statuses: Arc<HashMap<String, StatusChip>>,
+}
+
+/// People are listed by name.
+fn order(p: &AcPerson) -> (String, String) {
+    (p.name.to_lowercase(), p.id.clone())
+}
+
+impl People {
+    /// Sets `u` as they are now, with their `status`.
+    fn set(&mut self, u: &UserRecord, member: bool, form: NameForm, status: Option<StatusChip>) {
+        let person = Arc::new(AcPerson::from_record(u, member, form));
+        let mut shows = false;
+        for (list, listed) in [
+            (&mut self.people, !u.deleted),
+            (&mut self.former, u.deleted),
+        ] {
+            let at = list.iter().position(|p| p.id == u.id);
+            if at.map(|i| &list[i]) == listed.then_some(&person) {
+                continue;
+            }
+            shows = true;
+            let list = Arc::make_mut(list);
+            if let Some(i) = at {
+                list.remove(i);
+            }
+            if listed {
+                let i = list.partition_point(|p| order(p) < order(&person));
+                list.insert(i, person.clone());
+            }
+        }
+        if self.statuses.get(&u.id) != status.as_ref() {
+            shows = true;
+            let statuses = Arc::make_mut(&mut self.statuses);
+            match status {
+                Some(s) => statuses.insert(u.id.clone(), s),
+                None => statuses.remove(&u.id),
+            };
+        }
+        self.built += u64::from(shows);
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct AcCache {
     key: Option<AcKey>,
     data: Arc<AcData>,
     members: Option<(MembersOf, MemberSet)>,
-    people: Option<(PeopleKey, People, People, Statuses)>,
+    people: Option<People>,
 }
 
 impl Model {
@@ -94,6 +144,57 @@ impl Model {
         set
     }
 
+    /// The people as they are now, taken out of the cache.
+    fn people(&mut self, member_set: MemberSet) -> People {
+        let key = PeopleKey {
+            display: self.display_gen,
+            selected: self.selected.clone(),
+            member_set,
+            emoji: self.emoji_gen,
+            status: self.status_key(self.users.tz.unwrap_or(chrono_tz::Tz::UTC)),
+        };
+        let users = self.users.generation;
+        let old = self.ac_cache.people.take();
+        let built = old.as_ref().map_or(0, |p| p.built);
+        let old = match old.filter(|p| p.key == key) {
+            Some(p) if p.users == users => return p,
+            old => old,
+        };
+        let names = self.names();
+        let form = self.display.names;
+        let member = |u: &UserRecord| key.member_set.as_ref().is_some_and(|m| m.contains(&u.id));
+        let status = |u: &UserRecord| names.status_of(u).filter(|_| !u.deleted);
+        let me = self.self_id.as_deref();
+        if let Some(mut p) = old
+            && let Some(changed) = self.users.changed_since(p.users)
+            && !changed.iter().any(|id| me == Some(*id))
+        {
+            for u in changed.iter().filter_map(|id| self.users.get(id)) {
+                p.set(u, member(u), form, status(u));
+            }
+            p.users = users;
+            return p;
+        }
+        let list = |deleted: bool| {
+            let users = self.users.values().filter(|u| u.deleted == deleted);
+            let mut list: Vec<_> = users
+                .map(|u| Arc::new(AcPerson::from_record(u, member(u), form)))
+                .collect();
+            list.sort_by_cached_key(|p| order(p));
+            Arc::new(list)
+        };
+        let statuses = self.users.values();
+        let statuses = statuses.filter_map(|u| Some((u.id.clone(), status(u)?)));
+        People {
+            users,
+            built: built + 1,
+            people: list(false),
+            former: list(true),
+            statuses: Arc::new(statuses.collect()),
+            key,
+        }
+    }
+
     /// The lists' data, built again only when what it holds changed.
     pub fn ac_data(&mut self) -> Arc<AcData> {
         let member_set = self.member_set();
@@ -110,9 +211,10 @@ impl Model {
             .as_deref()
             .and_then(|id| self.details.facts.get(id))
             .is_some_and(|f| f.general);
+        let people = self.people(member_set.clone());
         let key = AcKey {
             display: self.display_gen,
-            users: self.users.generation,
+            people: people.built,
             names: self.channel_names.1,
             emoji: self.emoji_gen,
             groups: self.groups_gen,
@@ -127,53 +229,12 @@ impl Model {
             general: in_general,
         };
         if self.ac_cache.key.as_ref() == Some(&key) {
+            self.ac_cache.people = Some(people);
             return self.ac_cache.data.clone();
         }
-        let members = key.member_set.clone();
-        let people_key = PeopleKey {
-            display: key.display,
-            users: key.users,
-            selected: key.selected.clone(),
-            member_set: members.clone(),
-            emoji: key.emoji,
-            status: key.status,
-        };
-        let (people, former_people, statuses) = match &self.ac_cache.people {
-            Some((k, p, f, s)) if *k == people_key => (p.clone(), f.clone(), s.clone()),
-            _ => {
-                let (mut people, mut former) = (Vec::new(), Vec::new());
-                let mut statuses = HashMap::new();
-                let names = self.names();
-                for u in self.users.values() {
-                    let member = members.as_ref().is_some_and(|m| m.contains(&u.id));
-                    let person = AcPerson::from_record(u, member, self.display.names);
-                    if u.deleted {
-                        former.push(person);
-                    } else {
-                        if let Some(c) = names.status_of(u) {
-                            statuses.insert(u.id.clone(), c);
-                        }
-                        people.push(person);
-                    }
-                }
-                people.sort_by(|a, b| {
-                    (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id))
-                });
-                let (people, former) = (Arc::new(people), Arc::new(former));
-                let statuses = Arc::new(statuses);
-                let built = (people, former, statuses);
-                self.ac_cache.people = Some((
-                    people_key,
-                    built.0.clone(),
-                    built.1.clone(),
-                    built.2.clone(),
-                ));
-                built
-            }
-        };
         let data = AcData {
-            people,
-            former_people,
+            people: people.people.clone(),
+            former_people: people.former.clone(),
             cached_names: self.cached_names.clone(),
             groups: self
                 .groups
@@ -187,14 +248,15 @@ impl Model {
             channels: self.ac_channels(),
             commands: all_commands(&LoadedCommands(&self.slash.commands), self.runs_gif()),
             presence: Arc::new(self.presence.clone()),
-            statuses,
+            statuses: people.statuses.clone(),
             custom_emoji: self.emoji.clone(),
             frequent_emoji: frequent,
             skin_tone: self.tone(),
             in_general,
-            members_known: members.is_some(),
+            members_known: key.member_set.is_some(),
         };
         let data = Arc::new(data);
+        self.ac_cache.people = Some(people);
         self.ac_cache.key = Some(key);
         self.ac_cache.data = data.clone();
         data

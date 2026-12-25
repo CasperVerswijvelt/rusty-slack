@@ -15,7 +15,14 @@ impl Model {
             self.groups_gen,
             self.display_gen,
         );
-        if self.pill_names.0 != gen_now {
+        let (was, pills) = &mut self.pill_names;
+        let only_users = (gen_now.0, was.1, was.2, was.3) == gen_now;
+        let changed = self.users.changed_since(was.0).filter(|_| only_users);
+        if let Some(changed) = changed {
+            let changed = changed.into_iter().filter_map(|id| self.users.get(id));
+            crate::PillNames::update(pills, changed, self.display.names);
+            *was = gen_now;
+        } else {
             let built = crate::PillNames::build(&self.users, &self.convs, self.display.names)
                 .with_groups(&self.groups);
             self.pill_names = (gen_now, Arc::new(built));
@@ -171,7 +178,7 @@ impl Model {
                     texts: None,
                     ..ctx
                 };
-                self.pin_rows.start(&key());
+                self.pin_rows.start(&key(), &names);
                 let rows = self
                     .pins
                     .items(c)

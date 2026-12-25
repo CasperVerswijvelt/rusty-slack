@@ -18,6 +18,7 @@ use crate::rows::RowKey;
 use crate::sync::{Core, Ctx, ViewState, history, users, writes};
 use crate::view::RowContext;
 use crate::view_sidebar::sidebar;
+use crate::views::ViewKind;
 use crate::{MediaOptions, MenuOpen, composer_key, jump_results};
 use slack_api::{ConversationCounts, Counts, Event, GatewayEvent, Presence};
 use slack_store::{
@@ -492,6 +493,18 @@ fn parts(w: &World) {
     });
 }
 
+/// What one changed user can change: a status with an emoji, or a name that sorts elsewhere.
+type UserChange = (&'static str, fn(&mut UserRecord, usize));
+const USER_CHANGES: [UserChange; 2] = [
+    ("status", |u, i| {
+        u.status_emoji = Some(":palm_tree:".into());
+        u.status_text = Some(format!("status {i}"));
+    }),
+    ("name", |u, i| {
+        u.display_name = format!("{}{i}", if i % 2 == 0 { "aaron" } else { "zoe" });
+    }),
+];
+
 fn events(w: &World) {
     let n = w.s.name;
     bench(n, "publish, nothing changed", |_, t| {
@@ -513,12 +526,42 @@ fn events(w: &World) {
         thread_ts: None,
     });
     let _rt = w.rt.enter();
-    bench(n, "one user's status changed: publish after", |i, t| {
-        let mut u = user(3);
-        u.status_text = Some(format!("status {i}"));
-        w.ctx.update_users(vec![u]).unwrap();
-        t.run(|| w.ctx.publish());
-    });
+    for (name, set) in USER_CHANGES {
+        let change = |i: usize| {
+            let mut u = user(3);
+            set(&mut u, i);
+            w.ctx.update_users(vec![u]).unwrap();
+        };
+        bench(n, &format!("one user's {name} changed: handle"), |i, t| {
+            t.run(|| change(i));
+            w.ctx.publish();
+        });
+        bench(
+            n,
+            &format!("one user's {name} changed: publish after"),
+            |i, t| {
+                change(i + 100);
+                t.run(|| w.ctx.publish());
+            },
+        );
+    }
+
+    // These lists are built whole for any changed user.
+    for (name, kind) in [("DMs", ViewKind::Dms), ("People", ViewKind::People)] {
+        w.ctx.model.lock().unwrap().views.shown = Some(kind);
+        bench(
+            n,
+            &format!("one user's status changed, {name} open"),
+            |i, t| {
+                let mut u = user(3);
+                u.status_text = Some(format!("status {i}"));
+                w.ctx.update_users(vec![u]).unwrap();
+                t.run(|| w.ctx.publish());
+            },
+        );
+    }
+    w.ctx.model.lock().unwrap().views.shown = None;
+    w.ctx.publish();
 
     let view = w.core.view();
     bench(n, "keystroke: search box menu", |_, t| {

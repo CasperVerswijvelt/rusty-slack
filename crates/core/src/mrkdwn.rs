@@ -3,6 +3,7 @@
 use crate::custom_emoji::CustomTarget;
 use crate::emoji_names;
 use crate::media::MediaKey;
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -122,7 +123,28 @@ fn skin_tone(s: &str) -> Option<u8> {
     (2..=6).contains(&n).then_some(n)
 }
 
+/// A user id's hash: small to keep per row. Two users with one hash only cost a build.
+pub type UserMark = u64;
+
+/// Stands for all users, for what any one of them can change.
+pub(crate) const ANY_USER: UserMark = 0;
+
+pub(crate) fn user_mark(id: &str) -> UserMark {
+    let mut hash = std::hash::DefaultHasher::new();
+    id.hash(&mut hash);
+    hash.finish()
+}
+
 pub trait NameLookup {
+    /// What `build` makes, and every user it asked about, known or not: it stays right until
+    /// one of them changes. `None`: not known, any change may show.
+    fn noting<R>(&self, build: impl FnOnce() -> R) -> (R, Option<Box<[UserMark]>>) {
+        (build(), None)
+    }
+    /// The users changed since `generation` of them; `None` when that is not known.
+    fn changed_since(&self, _generation: u64) -> Option<Vec<UserMark>> {
+        None
+    }
     /// The names of user `id` besides the one [`NameLookup::user`] gives.
     fn aliases(&self, _id: &str) -> Vec<String> {
         Vec::new()
