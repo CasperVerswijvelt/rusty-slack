@@ -1,11 +1,11 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
-use super::OpenAction;
+use super::{DownloadFolder, OpenAction};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use slack_api::is_html;
-use slack_store::{FileRecord, Store};
+use slack_store::FileRecord;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -62,17 +62,16 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
     file_id: String,
     file: Option<FileRecord>,
 ) {
+    let folder = ctx.media().downloads.clone();
     let job = {
         let mut m = ctx.model.lock().unwrap();
         if m.downloads.get(&file_id) == Some(&DownloadState::Running) {
             return;
         }
-        let job = file
-            .zip(ctx.media().downloads_dir.clone())
-            .and_then(|(f, dir)| {
-                let url = f.url_private_download.clone().or(f.url_private.clone())?;
-                Some((f, dir, url))
-            });
+        let job = file.filter(|_| folder.available()).and_then(|f| {
+            let url = f.url_private_download.clone().or(f.url_private.clone())?;
+            Some((f, url))
+        });
         let state = match job {
             Some(_) => DownloadState::Running,
             None => DownloadState::Failed,
@@ -81,52 +80,73 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
         job
     };
     ctx.publish();
-    let Some((file, dir, url)) = job else {
+    let Some((file, url)) = job else {
         return;
     };
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
-        let part = part_path(&dir, &name);
-        // Slack's login page instead of the file is refused, unless the file is a page itself.
-        let allow_html = is_html(file.mimetype.as_deref());
-        // Removes the part when this task is dropped mid-download (quit, sign-out).
-        let guard = PartGuard::new(part.clone());
-        let got = ctx
-            .source
-            .download_media(&url, DOWNLOAD_MAX, allow_html, &part)
-            .await;
-        let saved = match got {
-            Ok(_) => tokio::task::spawn_blocking(move || {
-                let saved = finish(&guard.path, &dir, &name).ok();
-                guard.claim();
-                saved
-            })
-            .await
-            .unwrap_or(None),
-            // The source removes its own part on error: nothing left for the guard to do.
-            Err(_) => {
-                guard.claim();
-                None
-            }
-        };
+        let saved = fetch(&ctx, file, url, folder).await;
+        let mut notice = None;
         let state = match saved {
-            Some(path) => {
-                if let Some(p) = path.to_str() {
-                    let _ = ctx.store.lock().unwrap().put_download(&file_id, p);
-                }
+            Some((path, said)) => {
+                notice = said;
+                // The model first: [`open`] deletes a stored row only for the path it looked at.
                 ctx.model
                     .lock()
                     .unwrap()
                     .download_paths
-                    .insert(file_id.clone(), path);
+                    .insert(file_id.clone(), path.as_path().into());
+                if let Some(p) = path.to_str() {
+                    let _ = ctx.store.lock().unwrap().put_download(&file_id, p);
+                }
                 DownloadState::Done
             }
             None => DownloadState::Failed,
         };
         ctx.model.lock().unwrap().downloads.insert(file_id, state);
         ctx.publish();
+        if let Some(text) = notice {
+            ctx.toast(text, None);
+        }
     });
+}
+
+/// Saves `url` under `file`'s name in `folder`. The saved path, and what to say when the chosen
+/// folder could not be used.
+async fn fetch<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    file: FileRecord,
+    url: String,
+    folder: DownloadFolder,
+) -> Option<(PathBuf, Option<String>)> {
+    let to = tokio::task::spawn_blocking(move || folder.resolve())
+        .await
+        .ok()?;
+    let notice = to.notice();
+    let dir = to.dir?;
+    let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
+    let part = part_path(&dir, &name);
+    // Slack's login page instead of the file is refused, unless the file is a page itself.
+    let allow_html = is_html(file.mimetype.as_deref());
+    // Removes the part when this task is dropped mid-download (quit, sign-out).
+    let guard = PartGuard::new(part.clone());
+    let got = ctx
+        .source
+        .download_media(&url, DOWNLOAD_MAX, allow_html, &part)
+        .await;
+    // The source removes its own part on error: nothing left for the guard to do.
+    if got.is_err() {
+        guard.claim();
+        return None;
+    }
+    let saved = tokio::task::spawn_blocking(move || {
+        let saved = finish(&guard.path, &dir, &name).ok();
+        guard.claim();
+        saved
+    })
+    .await
+    .ok()??;
+    Some((saved, notice))
 }
 
 /// A regular file (not a link, not a folder) at `path`.
@@ -134,47 +154,88 @@ fn is_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-/// Marks the stored downloads whose file is still on disk as `Done`. A missing file is
-/// skipped (its row stays: a drive may come back).
-pub(crate) fn restore(m: &mut Model, store: &Store) {
-    for (id, path) in store.downloads().unwrap_or_default() {
-        let path = PathBuf::from(path);
-        if is_file(&path) {
-            m.downloads.insert(id.clone(), DownloadState::Done);
-            m.download_paths.insert(id, path);
+/// Marks the stored downloads whose file is still on disk as `Done`, and publishes. A missing
+/// file is skipped (its row stays: a drive may come back). The files may be on a dead network
+/// drive, so they are looked for on a blocking thread.
+pub(crate) fn restore<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let ctx = ctx.clone();
+    tokio::task::spawn_blocking(move || {
+        let rows = ctx.store.lock().unwrap().downloads().unwrap_or_default();
+        let found: Vec<(String, PathBuf)> = rows
+            .into_iter()
+            .map(|(id, path)| (id, PathBuf::from(path)))
+            .filter(|(_, path)| is_file(path))
+            .collect();
+        let added = apply_restored(&mut ctx.model.lock().unwrap(), found);
+        if added {
+            ctx.publish();
         }
-    }
+    });
 }
 
-/// [`crate::FilesCommand::OpenDownload`]. Opens only a file we saved directly in the downloads
-/// folder; anything else, or a file gone from disk, forgets the download so the card offers
-/// Download again.
+/// Adds the `found` downloads, leaving any started or finished meanwhile. Whether one was added.
+fn apply_restored(m: &mut Model, found: Vec<(String, PathBuf)>) -> bool {
+    let mut added = false;
+    for (id, path) in found {
+        if !m.downloads.contains_key(&id) {
+            m.downloads.insert(id.clone(), DownloadState::Done);
+            m.download_paths.insert(id, path.into());
+            added = true;
+        }
+    }
+    added
+}
+
+/// Forgets download `id` if it is still the one saved as `path` (compared as the same `Arc`, so
+/// a newer copy under the same name stays). Whether it did.
+fn forget(m: &mut Model, id: &str, path: &Arc<Path>) -> bool {
+    let same = m.downloads.get(id) == Some(&DownloadState::Done)
+        && m.download_paths
+            .get(id)
+            .is_some_and(|p| Arc::ptr_eq(p, path));
+    if same {
+        m.downloads.remove(id);
+        m.download_paths.remove(id);
+    }
+    same
+}
+
+/// [`crate::FilesCommand::OpenDownload`]. The stored path is only ever written by our
+/// downloader, so a regular file (not a link) at that absolute path is opened, whichever folder
+/// is chosen now. Anything else forgets the download so the card offers Download again. When
+/// the folder around it is gone too, the stored row stays: a drive may come back. The looking
+/// is done on a blocking thread, and no model lock is held over it.
 pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reveal: bool) {
     let path = ctx.model.lock().unwrap().download_paths.get(&id).cloned();
     let Some(path) = path else {
         return;
     };
-    let ours = ctx
-        .media()
-        .downloads_dir
-        .as_deref()
-        .is_some_and(|dir| path.parent() == Some(dir));
-    if ours && is_file(&path) {
-        let action = if reveal {
-            OpenAction::Reveal
-        } else {
-            OpenAction::Open
-        };
-        ctx.media().opener.run(action, &path);
-        return;
-    }
-    {
-        let mut m = ctx.model.lock().unwrap();
-        m.download_paths.remove(&id);
-        m.downloads.remove(&id);
-    }
-    let _ = ctx.store.lock().unwrap().delete_download(&id);
-    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::task::spawn_blocking(move || {
+        if path.is_absolute() && is_file(&path) {
+            let action = if reveal {
+                OpenAction::Reveal
+            } else {
+                OpenAction::Open
+            };
+            ctx.media().opener.run(action, &path);
+            return;
+        }
+        let away = path.is_absolute() && path.parent().is_some_and(|dir| !dir.exists());
+        {
+            let mut m = ctx.model.lock().unwrap();
+            if !forget(&mut m, &id, &path) {
+                return;
+            }
+            // Taken before the model is free: a newer download stores its row after this.
+            let store = ctx.store.lock().unwrap();
+            drop(m);
+            if !away {
+                let _ = store.delete_download(&id);
+            }
+        }
+        ctx.publish();
+    });
 }
 
 /// A file name safe to save under: no path separator, control or bidi format character, no
@@ -426,6 +487,45 @@ mod tests {
 
     fn no_link(_: &Path, _: &Path) -> io::Result<()> {
         Err(io::Error::from(io::ErrorKind::PermissionDenied))
+    }
+
+    fn saved(m: &mut Model, state: DownloadState, path: &str) -> Arc<Path> {
+        let path: Arc<Path> = Path::new(path).into();
+        m.downloads.insert("F1".into(), state);
+        m.download_paths.insert("F1".into(), path.clone());
+        path
+    }
+
+    #[test]
+    fn a_late_restore_leaves_a_newer_download_alone() {
+        let found = || vec![("F1".to_string(), PathBuf::from("/d/old"))];
+        let mut m = Model::default();
+        m.downloads.insert("F1".into(), DownloadState::Running);
+        assert!(!apply_restored(&mut m, found()));
+        assert_eq!(m.downloads["F1"], DownloadState::Running);
+        assert!(m.download_paths.is_empty());
+        saved(&mut m, DownloadState::Done, "/d/new");
+        assert!(!apply_restored(&mut m, found()));
+        assert_eq!(&*m.download_paths["F1"], Path::new("/d/new"));
+        let mut m = Model::default();
+        assert!(apply_restored(&mut m, found()));
+        assert_eq!(m.downloads["F1"], DownloadState::Done);
+    }
+
+    #[test]
+    fn forgetting_a_download_keeps_a_newer_one_of_the_same_file() {
+        let mut m = Model::default();
+        let old = saved(&mut m, DownloadState::Done, "/d/a");
+        // Saved again under the same name while the old one was looked for.
+        saved(&mut m, DownloadState::Done, "/d/a");
+        assert!(!forget(&mut m, "F1", &old));
+        assert_eq!(m.downloads["F1"], DownloadState::Done);
+        let old = m.download_paths["F1"].clone();
+        m.downloads.insert("F1".into(), DownloadState::Running);
+        assert!(!forget(&mut m, "F1", &old), "another is on its way");
+        m.downloads.insert("F1".into(), DownloadState::Done);
+        assert!(forget(&mut m, "F1", &old));
+        assert!(m.downloads.is_empty() && m.download_paths.is_empty());
     }
 
     #[test]

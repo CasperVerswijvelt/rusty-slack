@@ -52,6 +52,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     tokio::spawn(later::minute_ticks(ctx.clone()));
     tokio::spawn(media::retry_ticks(ctx.clone()));
     tokio::spawn(media::remove_old_parts(ctx.clone()));
+    media::restore_downloads(&ctx);
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {

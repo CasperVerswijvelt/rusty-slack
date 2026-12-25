@@ -1,5 +1,5 @@
 //! App settings: zoom, themes, light or dark, the clock, names, the Enter key,
-//! pictures, pane widths, the active workspace and the tray icon, in
+//! pictures, pane widths, the active workspace, the download folder and the tray icon, in
 //! `<data dir>/settings.json`. No secrets.
 
 use crate::RailTab;
@@ -10,7 +10,7 @@ use crate::quick_reactions::OneClick;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod theme_choice;
 pub use theme_choice::ThemeChoice;
@@ -100,6 +100,8 @@ pub struct Settings {
     pub active_team: Option<String>,
     /// The tray (menu bar) icon is shown.
     pub tray_icon: bool,
+    /// Where downloads are saved, an absolute path; `None` is the system's Downloads folder.
+    pub download_dir: Option<PathBuf>,
     pub appearance: Appearance,
     pub clock: HourClock,
     pub names: NameForm,
@@ -110,6 +112,12 @@ pub struct Settings {
     pub show_media: bool,
     /// Animated pictures and custom emoji move by themselves.
     pub play_animations: bool,
+    /// Links to websites are always underlined.
+    pub underline_links: bool,
+    /// Reduce motion, on top of the system's setting.
+    pub reduce_motion: bool,
+    /// A message arriving on screen is said to a screen reader.
+    pub announce_messages: bool,
     pub layout: MessageLayout,
     /// Where a viewed conversation starts, and what viewing it marks read.
     pub on_view: OnView,
@@ -150,6 +158,7 @@ impl Default for Settings {
             workspace_themes: BTreeMap::new(),
             active_team: None,
             tray_icon: true,
+            download_dir: None,
             appearance: Appearance::default(),
             clock: HourClock::default(),
             names: NameForm::default(),
@@ -157,6 +166,9 @@ impl Default for Settings {
             emoticons: true,
             show_media: true,
             play_animations: true,
+            underline_links: false,
+            reduce_motion: false,
+            announce_messages: true,
             layout: MessageLayout::default(),
             on_view: OnView::default(),
             confirm_mark_all: false,
@@ -199,6 +211,9 @@ impl Settings {
             tray_icon: field("tray_icon")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.tray_icon),
+            download_dir: field("download_dir")
+                .and_then(|v| v.as_str().map(PathBuf::from))
+                .filter(|p| p.is_absolute()),
             appearance: field("appearance")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.appearance),
@@ -220,6 +235,15 @@ impl Settings {
             play_animations: field("play_animations")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.play_animations),
+            underline_links: field("underline_links")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.underline_links),
+            reduce_motion: field("reduce_motion")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.reduce_motion),
+            announce_messages: field("announce_messages")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.announce_messages),
             layout: field("layout")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.layout),
@@ -362,378 +386,4 @@ fn keep_unreadable(dir: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::CustomTheme;
-
-    pub(super) fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("rs-settings-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    #[test]
-    fn layout_roundtrips_and_bad_value_is_clean() {
-        let d = dir("layout");
-        assert_eq!(Settings::load(&d).layout, MessageLayout::Clean);
-        let s = Settings {
-            layout: MessageLayout::Compact,
-            ..Settings::default()
-        };
-        s.save(&d).unwrap();
-        assert_eq!(Settings::load(&d).layout, MessageLayout::Compact);
-        std::fs::write(d.join(FILE), r#"{"layout":"cosy","zoom_percent":125}"#).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.layout, s.zoom_percent), (MessageLayout::Clean, 125));
-    }
-
-    #[test]
-    fn a_bad_on_view_is_the_newest_message() {
-        let d = dir("on-view");
-        assert_eq!(Settings::load(&d).on_view, OnView::Newest);
-        let file = r#"{"on_view":"oldest","confirm_mark_all":true}"#;
-        std::fs::write(d.join(FILE), file).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.on_view, s.confirm_mark_all), (OnView::Newest, true));
-    }
-
-    #[test]
-    fn bad_emoji_choices_are_the_defaults() {
-        let d = dir("emoji");
-        let s = Settings::load(&d);
-        assert_eq!(
-            (s.large_emoji, s.one_click, s.skin_tone),
-            (true, OneClick::MostUsed, None)
-        );
-        let file = r#"{"large_emoji":"no","one_click":{"own":["a"]},"skin_tone":7}"#;
-        std::fs::write(d.join(FILE), file).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!(
-            (s.large_emoji, s.one_click, s.skin_tone),
-            (true, OneClick::MostUsed, None)
-        );
-    }
-
-    #[test]
-    fn zoom_can_move_only_while_a_step_is_left() {
-        let at = |zoom_percent| Settings {
-            zoom_percent,
-            ..Settings::default()
-        };
-        let can = |s: Settings| (s.can_zoom_out(), s.can_zoom_in(), s.can_zoom_reset());
-        assert_eq!(can(at(50)), (false, true, true));
-        assert_eq!(can(at(100)), (true, true, false));
-        assert_eq!(can(at(200)), (true, false, true));
-    }
-
-    #[test]
-    fn settings_roundtrip() {
-        let d = dir("roundtrip");
-        assert_eq!(Settings::load(&d), Settings::default());
-        let s = Settings {
-            zoom_percent: 125,
-            shared_theme: ThemeChoice {
-                theme: ThemeId::MoodIndigo,
-                custom: Some(CustomTheme::from_sidebar_color(Rgb(1, 2, 3))),
-                previous: Some(CustomTheme::from_sidebar_color(Rgb(4, 5, 6))),
-            },
-            theme_per_workspace: true,
-            workspace_themes: [("T1".to_string(), ThemeChoice::default())].into(),
-            active_team: None,
-            tray_icon: false,
-            appearance: Appearance::Dark,
-            clock: HourClock::Twelve,
-            names: NameForm::Full,
-            enter: EnterKey::NewLine,
-            emoticons: false,
-            show_media: false,
-            play_animations: false,
-            layout: MessageLayout::Compact,
-            on_view: OnView::NewestUnread,
-            confirm_mark_all: true,
-            large_emoji: false,
-            one_click: OneClick::Own(["eyes", "fire", "+1"].map(str::to_string)),
-            skin_tone: Some(1),
-            sidebar_width: Some(300),
-            thread_width: Some(512),
-            rail_order: vec![
-                RailTab::Files,
-                RailTab::Home,
-                RailTab::Dms,
-                RailTab::Activity,
-                RailTab::Later,
-            ],
-            rail_hidden: vec![RailTab::Later],
-            workspace_order: vec!["T2".into(), "T1".into()],
-        };
-        s.save(&d).unwrap();
-        assert_eq!(Settings::load(&d), s);
-        assert!(!d.join("settings.json.tmp").exists());
-    }
-
-    #[test]
-    fn active_team_round_trips_in_settings() {
-        let d = dir("active-team");
-        let s = Settings {
-            active_team: Some("T2".into()),
-            ..Settings::default()
-        };
-        s.save(&d).unwrap();
-        assert_eq!(Settings::load(&d), s);
-        // A file from before the field, or a bad value, has none.
-        std::fs::write(d.join("settings.json"), r#"{"zoom_percent":150}"#).unwrap();
-        assert_eq!(Settings::load(&d).active_team, None);
-        std::fs::write(d.join("settings.json"), r#"{"active_team":7}"#).unwrap();
-        assert_eq!(Settings::load(&d).active_team, None);
-    }
-
-    #[test]
-    fn tray_icon_is_on_unless_saved_off() {
-        let d = dir("tray");
-        assert!(Settings::load(&d).tray_icon);
-        std::fs::write(d.join("settings.json"), r#"{"tray_icon":false}"#).unwrap();
-        assert!(!Settings::load(&d).tray_icon);
-        std::fs::write(d.join("settings.json"), r#"{"tray_icon":"no"}"#).unwrap();
-        assert!(Settings::load(&d).tray_icon);
-    }
-
-    #[test]
-    fn settings_corrupt_falls_back() {
-        let d = dir("corrupt");
-        std::fs::write(d.join("settings.json"), "{ not json").unwrap();
-        assert_eq!(Settings::load(&d), Settings::default());
-    }
-
-    #[test]
-    fn settings_bad_field_keeps_others() {
-        let d = dir("badfield");
-        std::fs::write(
-            d.join("settings.json"),
-            r#"{"zoom_percent":"big","theme":"jade","custom_sidebar":[1,2,3]}"#,
-        )
-        .unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.zoom_percent, s.shared_theme.theme), (100, ThemeId::Jade));
-        let custom = CustomTheme::from_sidebar_color(Rgb(1, 2, 3));
-        assert_eq!(s.shared_theme.custom, Some(custom));
-        std::fs::write(
-            d.join("settings.json"),
-            r#"{"zoom_percent":150,"theme":"custom","custom_sidebar":[999,0,0]}"#,
-        )
-        .unwrap();
-        let s = Settings::load(&d);
-        assert_eq!(
-            (s.zoom_percent, s.shared_theme.theme, s.shared_theme.custom),
-            (150, ThemeId::Custom, None)
-        );
-    }
-
-    #[test]
-    fn settings_unknown_fields_ignored() {
-        let d = dir("unknown");
-        std::fs::write(
-            d.join("settings.json"),
-            r#"{"zoom_percent":150,"theme":"neon","future":{"a":1}}"#,
-        )
-        .unwrap();
-        let s = Settings::load(&d);
-        assert_eq!(s.zoom_percent, 150);
-        assert_eq!(s.shared_theme.theme, ThemeId::Aubergine);
-        std::fs::write(d.join("settings.json"), r#"{"theme":"jade","other":true}"#).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.shared_theme.theme, s.zoom_percent), (ThemeId::Jade, 100));
-    }
-
-    #[test]
-    fn a_file_without_appearance_follows_the_system() {
-        let d = dir("old-file");
-        std::fs::write(d.join(FILE), r#"{"zoom_percent":150,"theme":"jade"}"#).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!(
-            (s.appearance, s.zoom_percent, s.shared_theme.theme),
-            (Appearance::System, 150, ThemeId::Jade)
-        );
-    }
-
-    #[test]
-    fn a_bad_appearance_keeps_the_other_fields() {
-        let d = dir("bad-appearance");
-        for bad in [r#""sepia""#, "7"] {
-            let file = format!(r#"{{"appearance":{bad},"zoom_percent":150,"theme":"jade"}}"#);
-            std::fs::write(d.join(FILE), file).unwrap();
-            let s = Settings::load(&d);
-            assert_eq!(
-                (s.appearance, s.zoom_percent, s.shared_theme.theme),
-                (Appearance::System, 150, ThemeId::Jade)
-            );
-        }
-    }
-
-    #[test]
-    fn an_unknown_clock_keeps_the_other_fields() {
-        let d = dir("bad-clock");
-        for bad in [r#""sundial""#, "12"] {
-            let file = format!(r#"{{"clock":{bad},"appearance":"dark","zoom_percent":150}}"#);
-            std::fs::write(d.join(FILE), file).unwrap();
-            let s = Settings::load(&d);
-            assert_eq!(
-                (s.clock, s.appearance, s.zoom_percent),
-                (HourClock::TwentyFour, Appearance::Dark, 150)
-            );
-        }
-        std::fs::write(d.join(FILE), r#"{"clock":"twelve"}"#).unwrap();
-        assert_eq!(Settings::load(&d).display().clock, HourClock::Twelve);
-    }
-
-    #[test]
-    fn an_unknown_name_form_keeps_the_other_fields() {
-        let d = dir("bad-names");
-        std::fs::write(d.join(FILE), r#"{"names":"nick","clock":"twelve"}"#).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.names, s.clock), (NameForm::Display, HourClock::Twelve));
-        std::fs::write(d.join(FILE), r#"{"names":"full"}"#).unwrap();
-        assert_eq!(Settings::load(&d).display().names, NameForm::Full);
-    }
-
-    #[test]
-    fn an_unknown_enter_key_keeps_the_other_fields() {
-        let d = dir("bad-enter");
-        std::fs::write(d.join(FILE), r#"{"enter":"never","names":"full"}"#).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.enter, s.names), (EnterKey::Sends, NameForm::Full));
-        std::fs::write(d.join(FILE), r#"{"enter":"new_line"}"#).unwrap();
-        assert_eq!(Settings::load(&d).enter, EnterKey::NewLine);
-    }
-
-    #[test]
-    fn a_bad_pane_width_is_none_and_keeps_the_others() {
-        let d = dir("bad-width");
-        for bad in ["0", "-300", "0.2", r#""wide""#, "null", "1e12"] {
-            let file = format!(r#"{{"sidebar_width":{bad},"thread_width":500.4}}"#);
-            std::fs::write(d.join(FILE), file).unwrap();
-            let s = Settings::load(&d);
-            assert_eq!(
-                (s.sidebar_width, s.thread_width),
-                (None, Some(500)),
-                "{bad}"
-            );
-        }
-    }
-
-    #[test]
-    fn emoticons_convert_unless_saved_off() {
-        let d = dir("emoticons");
-        assert!(Settings::load(&d).emoticons);
-        std::fs::write(d.join(FILE), r#"{"emoticons":false}"#).unwrap();
-        assert!(!Settings::load(&d).emoticons);
-        std::fs::write(d.join(FILE), r#"{"emoticons":"no"}"#).unwrap();
-        assert!(Settings::load(&d).emoticons);
-    }
-
-    #[test]
-    fn pictures_show_unless_saved_off() {
-        let d = dir("media");
-        std::fs::write(d.join(FILE), r#"{"show_media":false}"#).unwrap();
-        assert!(!Settings::load(&d).show_media);
-        std::fs::write(d.join(FILE), r#"{"show_media":"no","enter":"new_line"}"#).unwrap();
-        let s = Settings::load(&d);
-        assert_eq!((s.show_media, s.enter), (true, EnterKey::NewLine));
-    }
-
-    #[test]
-    fn animations_play_unless_saved_off() {
-        let d = dir("animations");
-        assert!(Settings::load(&d).play_animations);
-        std::fs::write(d.join(FILE), r#"{"play_animations":false}"#).unwrap();
-        assert!(!Settings::load(&d).play_animations);
-        std::fs::write(d.join(FILE), r#"{"play_animations":0}"#).unwrap();
-        assert!(Settings::load(&d).play_animations);
-    }
-
-    #[test]
-    fn the_choice_wins_over_the_system_and_system_follows_it() {
-        for system in [false, true] {
-            assert_eq!(Appearance::System.is_dark(system), system);
-            assert!(!Appearance::Light.is_dark(system));
-            assert!(Appearance::Dark.is_dark(system));
-        }
-    }
-
-    #[test]
-    fn each_appearance_round_trips() {
-        let d = dir("appearance");
-        for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
-            let s = Settings {
-                appearance,
-                ..Settings::default()
-            };
-            s.save(&d).unwrap();
-            assert_eq!(Settings::load(&d), s);
-        }
-    }
-
-    #[test]
-    fn an_unreadable_file_is_kept_beside_the_next_save() {
-        for (i, bad) in ["{ not json", "[1,2]", ""].into_iter().enumerate() {
-            let d = dir(&format!("kept-{i}"));
-            std::fs::write(d.join(FILE), bad).unwrap();
-            Settings::default().save(&d).unwrap();
-            assert_eq!(
-                std::fs::read_to_string(d.join("settings.json.bad")).unwrap(),
-                bad
-            );
-            assert_eq!(Settings::load(&d), Settings::default());
-        }
-    }
-
-    #[test]
-    fn a_readable_or_missing_file_is_not_copied() {
-        let d = dir("not-copied");
-        Settings::default().save(&d).unwrap();
-        std::fs::write(d.join(FILE), r#"{"zoom_percent":"big"}"#).unwrap();
-        Settings::default().save(&d).unwrap();
-        assert!(!d.join("settings.json.bad").exists());
-    }
-
-    #[test]
-    fn a_save_that_cannot_keep_the_unreadable_file_fails() {
-        let d = dir("no-copy");
-        std::fs::write(d.join(FILE), "{ not json").unwrap();
-        // A folder in the way: the copy cannot be written.
-        std::fs::create_dir(d.join("settings.json.bad")).unwrap();
-        assert!(Settings::default().save(&d).is_err());
-        assert_eq!(std::fs::read_to_string(d.join(FILE)).unwrap(), "{ not json");
-    }
-
-    #[test]
-    fn zoom_steps_clamp() {
-        let mut s = Settings::default();
-        s.zoom_in();
-        assert_eq!(s.zoom_percent, 110);
-        s.zoom_out();
-        s.zoom_out();
-        assert_eq!(s.zoom_percent, 90);
-        for _ in 0..20 {
-            s.zoom_out();
-        }
-        assert_eq!(s.zoom_percent, 50);
-        for _ in 0..20 {
-            s.zoom_in();
-        }
-        assert_eq!(s.zoom_percent, 200);
-        // A value between steps snaps to the nearest first.
-        s.zoom_percent = 118;
-        s.zoom_in();
-        assert_eq!(s.zoom_percent, 150);
-        s.zoom_percent = 118;
-        s.zoom_out();
-        assert_eq!(s.zoom_percent, 110);
-        s.zoom_reset();
-        assert_eq!(s.zoom_percent, 100);
-        // A file value out of range is clamped on load.
-        let d = dir("clamp");
-        std::fs::write(d.join("settings.json"), r#"{"zoom_percent":900}"#).unwrap();
-        assert_eq!(Settings::load(&d).zoom_percent, 200);
-    }
-}
+mod tests;

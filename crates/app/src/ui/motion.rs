@@ -1,7 +1,7 @@
 //! Motion tokens: the one place durations and curves live. Rules in `docs/motion.md`.
 //!
 //! Every duration the UI uses goes through [`Motion::fade_of`] or [`Motion::move_of`], so Reduce Motion
-//! (the macOS setting) is honoured in one place. A test forbids duration literals elsewhere.
+//! (the system's setting or ours) is honoured in one place. A test forbids duration literals elsewhere.
 
 use rune::{Anim, Curve, Cx, Easing, LoopSpec, Spring, SpringPair};
 use rune_kit::shell::PaneMotion;
@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 static REDUCED: AtomicBool = AtomicBool::new(false);
+static SYSTEM_REDUCED: AtomicBool = AtomicBool::new(false);
 
 pub struct Motion;
 
@@ -76,9 +77,21 @@ impl Motion {
     pub const VIEWER: Duration = Duration::from_millis(300);
     pub const VIEWER_CURVE: Easing = Self::CURVE;
 
-    /// Reads the macOS Reduce Motion setting; call once at the top of the root view.
-    pub fn sync<S: 'static>(cx: &Cx<S>) {
-        REDUCED.store(cx.system_reduced_motion(), Ordering::Relaxed);
+    /// Joins the system's Reduce Motion setting with ours (`own`), and tells Rune of ours; call
+    /// once at the top of the root view.
+    pub fn sync<S: 'static>(cx: &mut Cx<S>, own: bool) {
+        let system = cx.system_reduced_motion();
+        SYSTEM_REDUCED.store(system, Ordering::Relaxed);
+        REDUCED.store(system || own, Ordering::Relaxed);
+        // Rune starts each commit from the system's value: only ever add to it.
+        if own {
+            cx.reduced_motion(true);
+        }
+    }
+
+    /// The system asks for reduced motion, whatever ours says.
+    pub fn system_reduced() -> bool {
+        SYSTEM_REDUCED.load(Ordering::Relaxed)
     }
 
     pub fn reduced() -> bool {

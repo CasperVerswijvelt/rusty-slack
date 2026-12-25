@@ -73,7 +73,7 @@ Holds are not motion and are not durations of movement, but they time one: `HIGH
 
 ## Reduce motion
 
-Follows the macOS "Reduce motion" setting, read from Rune (`Cx::system_reduced_motion`) at the top of the root view. Fades keep their duration; size changes jump to their end. Every duration goes through `Motion::fade_of` or `Motion::move_of`.
+On when the system asks for it (`Cx::system_reduced_motion`) or our switch in Preferences > Accessibility is on, so the switch cannot turn the system's off. `Motion::sync`, at the top of the root view, is the one place that joins them. Fades keep their duration; size changes jump to their end. Every duration goes through `Motion::fade_of` or `Motion::move_of`.
 
 ## Rune notes
 

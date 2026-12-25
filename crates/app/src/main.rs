@@ -4,7 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use rune::{App, AppSpec};
-use rusty_slack::{badge, lifecycle, microphone, notify, startup, system_tz, tray, ui};
+use rusty_slack::{badge, lifecycle, login, microphone, notify, startup, system_tz, tray, ui};
 use slack_auth::KeychainStore;
 use slack_core::UpdateChecker;
 use std::cell::Cell;
@@ -41,6 +41,8 @@ fn main() {
         return;
     }
     let budget = Cell::new(startup::SettleBudget::new(ui::motion::Motion::SNAP_SETTLE));
+    // Started at login on Windows or Linux: no window until the tray or the person asks.
+    let background = startup::background_start(std::env::consts::OS, &args, mode);
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
     // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
@@ -64,6 +66,7 @@ fn main() {
         badge::window_created(w);
     })
     .on_window_released(badge::window_released);
+    let app = if background { app.windowless() } else { app };
     #[cfg(target_os = "macos")]
     let app = app.menu_item(ui::settings_menu_item(true));
     let handle = Some(app.handle());
@@ -110,9 +113,14 @@ fn main() {
             }));
         }
         state.set_notifier(notifier);
+        // The only place the real login item can come from.
+        state.set_login_items(login::items_for(|k| std::env::var_os(k), mode));
         // The real badge only in a run a person started (never the demo, a snap or a test).
         state.set_badge_sink(badge::badge_for(|k| std::env::var_os(k), mode));
         state.set_tray_sink(tray::sink_for(|k| std::env::var_os(k), mode, tray_handle));
+        if background {
+            state.start_in_background();
+        }
         // Only with an account: never on the sign-in screen, in the demo or when turned off.
         if !demo
             && state.has_workspace()

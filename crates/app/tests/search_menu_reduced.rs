@@ -5,9 +5,17 @@ mod support;
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
+use rusty_slack::ui::motion::Motion;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, step, type_text};
 
 const FRAME: f64 = 1.0 / 60.0;
+
+/// Held by every test here: run as threads of one process, they would see each other's setting.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     info(rt, key)
@@ -19,6 +27,7 @@ fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
 /// the focus and takes the keys at once.
 #[test]
 fn reduce_motion_opens_in_place_and_keeps_the_focus() {
+    let _one = one_at_a_time();
     let mut rt = demo_runtime_keys();
     rt.set_system_reduced_motion(true);
     step(&mut rt, FRAME);
@@ -50,6 +59,7 @@ fn reduce_motion_opens_in_place_and_keeps_the_focus() {
 /// that goes must not end the menu it opened.
 #[test]
 fn reduce_motion_tab_or_f6_onto_the_bar_keeps_the_menu() {
+    let _one = one_at_a_time();
     for key in [Key::Tab, Key::Function(6)] {
         let mut rt = demo_runtime_keys();
         rt.set_system_reduced_motion(true);
@@ -67,4 +77,36 @@ fn reduce_motion_tab_or_f6_onto_the_bar_keeps_the_menu() {
         settle(&mut rt);
         assert_eq!(rt.state.search_text(), "gr", "{key:?}");
     }
+}
+
+/// Opens Preferences on Accessibility.
+fn accessibility(rt: &mut Runtime<State>) {
+    press(rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-accessibility");
+    settle(rt);
+}
+
+#[test]
+fn our_reduce_motion_switch_reaches_motion_and_rune() {
+    let _one = one_at_a_time();
+    let mut rt = demo_runtime_keys();
+    accessibility(&mut rt);
+    assert!(!Motion::reduced() && !rt.reduced_motion());
+    rt.click("prefs-reduce-motion");
+    settle(&mut rt);
+    assert!(Motion::reduced() && rt.reduced_motion());
+    rt.click("prefs-reduce-motion");
+    settle(&mut rt);
+    assert!(!Motion::reduced() && !rt.reduced_motion());
+}
+
+#[test]
+fn the_system_setting_wins() {
+    let _one = one_at_a_time();
+    let mut rt = demo_runtime_keys();
+    rt.set_system_reduced_motion(true);
+    accessibility(&mut rt);
+    assert!(Motion::reduced() && rt.reduced_motion());
+    assert!(info(&rt, "prefs-reduce-motion").unwrap().disabled);
+    assert!(has_key(&rt, "prefs-reduce-motion-note"));
 }

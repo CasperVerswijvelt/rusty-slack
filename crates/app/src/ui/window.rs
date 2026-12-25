@@ -151,7 +151,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let zoom = f32::from(s.settings.zoom_percent) / 100.0;
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
-    motion::Motion::sync(cx);
+    motion::Motion::sync(cx, s.settings.reduce_motion);
     s.hoverless.set(cx.hover_none());
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());

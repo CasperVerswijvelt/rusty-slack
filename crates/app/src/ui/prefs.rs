@@ -8,6 +8,7 @@ use super::emoji_picker::Target;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
 use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 
+mod accessibility;
 mod appearance;
 mod custom_theme;
 mod emoji;
@@ -53,6 +54,7 @@ const SECTIONS: &[Section] = &[
     messages::SECTION,
     mark_read::SECTION,
     sidebar::SECTION,
+    accessibility::SECTION,
     general::SECTION,
 ];
 
@@ -63,6 +65,8 @@ pub(super) struct Prefs {
     keywords: TextEdit,
     keywords_sent: String,
     custom: custom_theme::CustomState,
+    /// General: the folder just picked was not taken.
+    download_refused: bool,
     /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
     show_schedule: bool,
     /// The field that had the focus when it opened: it gets the focus back.
@@ -103,9 +107,33 @@ impl State {
             keywords_sent: keywords.clone(),
             keywords: TextEdit::new(keywords),
             custom,
+            download_refused: false,
             show_schedule: false,
             from,
         });
+        self.prefs_pane_shown();
+    }
+
+    /// A section came on screen, by opening Preferences or a press in the nav: what it reads
+    /// from the system is read now.
+    fn prefs_pane_shown(&mut self) {
+        let Some(p) = &self.prefs else {
+            return;
+        };
+        if p.section.nav == general::SECTION.nav {
+            general::shown(self);
+        }
+    }
+
+    /// The window got the focus back: the system's settings may have changed meanwhile.
+    pub(super) fn prefs_focused(&self) {
+        if self
+            .prefs
+            .as_ref()
+            .is_some_and(|p| p.section.nav == general::SECTION.nav)
+        {
+            self.read_login();
+        }
     }
 
     pub(super) fn close_prefs(&mut self) {
@@ -206,6 +234,7 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
             if let Some(p) = &mut s.prefs {
                 p.section = section;
             }
+            s.prefs_pane_shown();
         }),
     )
 }

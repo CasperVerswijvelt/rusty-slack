@@ -8,7 +8,8 @@ use crate::tray_icon::tray_icon;
 use crate::ui::State;
 use rune::{AppHandle, Tray, TrayEvent, TrayItem, TraySpec};
 use slack_core::{
-    APP_NAME, TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayView, tray_live,
+    APP_NAME, TRAY_HOST_GRACE, TRAY_START_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace,
+    TrayView, tray_live,
 };
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -184,6 +185,25 @@ fn grace_over(s: &mut State, macos: bool, current: bool, tray: impl FnOnce() -> 
         s.window_reopened();
     }
     reopen
+}
+
+/// A start in the background gave the tray its time: whether the window has to open now.
+fn start_grace_over(s: &mut State, macos: bool, tray: impl FnOnce() -> bool) -> bool {
+    s.tray_wait_over();
+    grace_over(s, macos, true, tray)
+}
+
+/// Opens the window of a start in the background when no tray icon came.
+pub(crate) fn await_tray(app: AppHandle<State>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(TRAY_START_GRACE);
+        let window = app.clone();
+        app.update(move |s, _| {
+            if start_grace_over(s, cfg!(target_os = "macos"), tray_is_live) {
+                window.open();
+            }
+        });
+    });
 }
 
 impl Shared {
@@ -493,6 +513,36 @@ mod tests {
         lose().join().unwrap();
         rt.frame(0.1);
         assert!(!rt.state.is_window_closed());
+    }
+
+    fn started_hidden() -> State {
+        let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        s.start_in_background();
+        s
+    }
+
+    #[test]
+    fn a_background_start_waits_for_the_tray() {
+        let mut s = started_hidden();
+        assert!(s.is_window_closed());
+        assert!(!s.tray_lost_window(false, false), "a late tray host");
+        assert!(!start_grace_over(&mut s, false, || true));
+        assert!(s.is_window_closed());
+        assert!(s.tray_lost_window(false, false), "lost from now on");
+
+        let mut s = started_hidden();
+        assert!(start_grace_over(&mut s, false, || false));
+        assert!(!s.is_window_closed());
+    }
+
+    #[test]
+    fn a_background_start_opens_without_a_tray_icon_or_an_account() {
+        let mut s = State::new(None, None, chrono_tz::Tz::UTC);
+        s.start_in_background();
+        assert!(!s.is_window_closed(), "nobody signed in");
+        let mut s = started_hidden();
+        s.set_tray_icon_for_test(false);
+        assert!(!s.is_window_closed(), "the tray is off");
     }
 
     #[test]

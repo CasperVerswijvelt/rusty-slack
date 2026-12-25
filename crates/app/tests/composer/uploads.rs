@@ -150,6 +150,19 @@ fn cmd_o_attaches_to_focused_composer() {
 }
 
 #[test]
+fn a_file_dialog_that_fails_says_so() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    press(&mut rt, Key::Command('o'), Mods::CMD);
+    rt.refuse_file_dialog("no portal");
+    rt.frame(1.0 / 60.0);
+    wait(&mut rt, "the toast", |s| {
+        let toast = s.view_state().toast.as_ref();
+        toast.is_some_and(|t| t.text == "Couldn't open the file dialog.")
+    });
+}
+
+#[test]
 fn dropped_files_attach_to_the_pane_under_the_pointer() {
     let mut rt = demo_runtime_keys();
     let root = open_thread(&mut rt);

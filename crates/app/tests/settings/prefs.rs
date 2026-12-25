@@ -2,8 +2,12 @@
 
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::login::LoginItems;
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Days, Level, Settings, ThemeId, TrayCommand};
+use slack_core::{
+    Command, Days, DownloadFolder, Level, LoginState, Settings, ThemeId, TrayCommand, not_installed,
+};
+use std::sync::{Arc, Mutex};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -346,4 +350,216 @@ fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
     pick(&mut rt);
     assert!(has_key(&rt, "prefs-general"), "still open, same section");
     assert!(!ui::settings_menu_item(false).is_enabled(), "signed out");
+}
+
+/// Preferences > General on a demo whose default folder is `<dir>/Downloads`, saving settings
+/// into `dir`.
+fn download_prefs(dir: &std::path::Path) -> Runtime<State> {
+    let downloads = dir.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, Some(downloads));
+    let mut rt = support::launch(state, true);
+    rt.state.set_settings_dir(dir.to_path_buf());
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    rt
+}
+
+fn pick_folder(rt: &mut Runtime<State>, path: Option<std::path::PathBuf>) {
+    rt.click("prefs-download-change");
+    rt.frame(1.0 / 60.0);
+    rt.resolve_file_dialog(path).expect("a folder dialog");
+    rt.frame(1.0 / 60.0);
+    settle(rt);
+}
+
+/// The folder is checked on a thread of its own: draws until `key` shows.
+fn wait_key(rt: &mut Runtime<State>, key: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !has_key(rt, key) {
+        assert!(std::time::Instant::now() < deadline, "no {key}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.invalidate();
+        settle(rt);
+    }
+}
+
+/// `path` as the pane writes it: under the home folder (Windows keeps temp there) it starts `~`.
+fn shown(path: &std::path::Path) -> String {
+    DownloadFolder::new(Some(path.into())).row(false).path
+}
+
+#[test]
+fn picking_a_download_folder_shows_and_saves_it() {
+    let dir = temp_dir("folder-pick");
+    let mut rt = download_prefs(&dir);
+    assert!(!has_key(&rt, "prefs-download-reset"), "the default");
+    let chosen = dir.join("Work");
+    std::fs::create_dir_all(&chosen).unwrap();
+    pick_folder(&mut rt, Some(chosen.clone()));
+    assert_eq!(Settings::load(&dir).download_dir, Some(chosen.clone()));
+    assert!(has_text(&rt, &shown(&chosen)));
+    assert!(has_key(&rt, "prefs-download-reset"));
+    assert!(!has_key(&rt, "prefs-download-note"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cancelling_the_folder_dialog_changes_nothing() {
+    let dir = temp_dir("folder-cancel");
+    let mut rt = download_prefs(&dir);
+    pick_folder(&mut rt, None);
+    assert_eq!(Settings::load(&dir).download_dir, None);
+    assert!(has_text(&rt, &shown(&dir.join("Downloads"))));
+    assert!(!has_key(&rt, "prefs-download-reset"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_download_folder_goes_back_to_the_default() {
+    let dir = temp_dir("folder-reset");
+    let mut rt = download_prefs(&dir);
+    pick_folder(&mut rt, Some(dir.join("Work")));
+    rt.click("prefs-download-reset");
+    settle(&mut rt);
+    assert_eq!(Settings::load(&dir).download_dir, None);
+    assert!(has_text(&rt, &shown(&dir.join("Downloads"))));
+    assert!(!has_key(&rt, "prefs-download-reset"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_bad_folder_is_noted_after_a_pick_and_when_the_pane_shows() {
+    let dir = temp_dir("folder-bad");
+    let mut rt = download_prefs(&dir);
+    let chosen = dir.join("Work");
+    pick_folder(&mut rt, Some(chosen.clone()));
+    wait_key(&mut rt, "prefs-download-note");
+    assert_eq!(
+        Settings::load(&dir).download_dir,
+        Some(chosen.clone()),
+        "kept"
+    );
+    // It is back: the next look says so.
+    std::fs::create_dir_all(&chosen).unwrap();
+    rt.click("prefs-nav-appearance");
+    settle(&mut rt);
+    rt.click("prefs-nav-general");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while has_key(&rt, "prefs-download-note") {
+        assert!(std::time::Instant::now() < deadline, "the note stayed");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.invalidate();
+        settle(&mut rt);
+    }
+    // Gone again, seen when Preferences reopens on this pane.
+    std::fs::remove_dir_all(&chosen).unwrap();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    wait_key(&mut rt, "prefs-download-note");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The system's login item, kept in memory.
+struct FakeLogin {
+    state: Mutex<LoginState>,
+    /// A change is refused and leaves the state as it was.
+    refuses: bool,
+}
+
+impl LoginItems for FakeLogin {
+    fn status(&self) -> LoginState {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn set(&self, on: bool) -> Result<(), String> {
+        if self.refuses {
+            return Err("no".to_string());
+        }
+        *self.state.lock().unwrap() = if on { LoginState::On } else { LoginState::Off };
+        Ok(())
+    }
+
+    fn open_settings(&self) {}
+}
+
+/// Preferences > General with `items` as the system's login item.
+fn login_prefs(items: Result<Arc<dyn LoginItems>, String>) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.state.set_login_items(items);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    rt
+}
+
+fn fake_login(state: LoginState, refuses: bool) -> Arc<FakeLogin> {
+    Arc::new(FakeLogin {
+        state: Mutex::new(state),
+        refuses,
+    })
+}
+
+/// The switch reads `on` and takes a press. The system is asked on a thread of its own: draws
+/// until then.
+fn wait_switch(rt: &mut Runtime<State>, on: bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let toggled = rt
+            .accessibility_tree()
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Start at login"))
+            .map(|(_, n)| format!("{:?}", n.toggled()));
+        let enabled = info(rt, "prefs-login").is_some_and(|i| !i.disabled);
+        if enabled && toggled == Some(format!("Some({})", if on { "True" } else { "False" })) {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "not {on}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.invalidate();
+        settle(rt);
+    }
+}
+
+#[test]
+fn the_switch_shows_the_system_state() {
+    let fake = fake_login(LoginState::On, false);
+    let mut rt = login_prefs(Ok(fake.clone()));
+    wait_switch(&mut rt, true);
+    rt.click("prefs-login");
+    wait_switch(&mut rt, false);
+    assert_eq!(fake.status(), LoginState::Off);
+    assert!(!has_key(&rt, "prefs-login-note"));
+}
+
+#[test]
+fn a_failed_change_flips_back_and_says_so() {
+    let mut rt = login_prefs(Ok(fake_login(LoginState::Off, true)));
+    wait_switch(&mut rt, false);
+    rt.click("prefs-login");
+    wait_key(&mut rt, "prefs-login-note");
+    wait_switch(&mut rt, false);
+}
+
+#[test]
+fn a_removed_login_item_shows_after_focus() {
+    let fake = fake_login(LoginState::On, false);
+    let mut rt = login_prefs(Ok(fake.clone()));
+    wait_switch(&mut rt, true);
+    *fake.state.lock().unwrap() = LoginState::Off;
+    rt.window_focus(false);
+    rt.window_focus(true);
+    wait_switch(&mut rt, false);
+}
+
+#[test]
+fn a_dev_build_draws_it_disabled() {
+    let exe = std::path::Path::new("/src/target/debug/rusty-slack");
+    let why = not_installed("linux", true, exe).unwrap();
+    let rt = login_prefs(Err(why.to_string()));
+    assert!(info(&rt, "prefs-login").unwrap().disabled);
+    assert!(has_text(&rt, why));
 }

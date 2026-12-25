@@ -3,6 +3,7 @@
 mod a11y;
 mod absent;
 mod activity;
+mod announce;
 pub mod arrange;
 pub mod autocomplete;
 mod background;
@@ -38,6 +39,7 @@ mod join_bar;
 mod jump;
 mod left_off;
 mod link_route;
+mod login_start;
 mod media;
 mod min_window;
 mod model;
@@ -170,9 +172,14 @@ pub use jump::{
 pub use link_route::{
     LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
+pub use login_start::{
+    LoginRow, LoginStart, LoginState, TRAY_START_GRACE, login_row, not_installed,
+    start_needs_window,
+};
 pub use media::{
-    ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadState,
-    MediaKey, MediaOptions, MediaState, OpenAction, Opener,
+    ClipKey, ClipLoad, ClipLoadState, DEFAULT_CACHE_CAP, DEFAULT_MEMORY_CAP, DownloadFolder,
+    DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
+    folder_name_ok,
 };
 pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
 pub use mrkdwn::{
