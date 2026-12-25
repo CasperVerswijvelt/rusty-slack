@@ -656,7 +656,9 @@ pub enum Command {
         mime: String,
     },
     /// Drops every pending file of composer `key`, cancelling the uploads: the New message
-    /// pane closed. Ignored while its Send waits for the conversation to open.
+    /// pane closed, or its draft was deleted. A file left on Slack by a refused share is
+    /// deleted. Ignored while its Send waits for the conversation to open, or a recording is
+    /// being posted from it.
     DiscardPending {
         key: String,
     },

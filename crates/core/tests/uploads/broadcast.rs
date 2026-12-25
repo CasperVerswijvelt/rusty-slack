@@ -192,6 +192,27 @@ async fn signing_out_deletes_refused_share_files_left_in_a_strip() {
     assert_eq!(*deleted.lock().unwrap(), ["F1"]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn discarding_deletes_refused_share_files_once() {
+    let f = Fake::default();
+    f.fail_share.store(1, Ordering::SeqCst);
+    let deleted = f.deleted.clone();
+    let (run, key) = uploaded_in_thread("discard-orphan", f).await;
+    run.send_with(Some(ROOT), "never mind", true);
+    run.until(|v| !v.composer_restores.is_empty()).await;
+    run.core.send(Command::DiscardPending { key: key.clone() });
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    for _ in 0..100 {
+        if !deleted.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Quit finds nothing left to delete.
+    tokio::task::block_in_place(|| run.core.flush_drafts());
+    assert_eq!(*deleted.lock().unwrap(), ["F1"]);
+}
+
 #[tokio::test]
 async fn removing_file_after_lost_share_reply_deletes_nothing() {
     let f = Fake {

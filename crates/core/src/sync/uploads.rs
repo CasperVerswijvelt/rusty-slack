@@ -273,8 +273,6 @@ fn progress<S: SlackSource + 'static>(
 }
 
 /// Drops pending GIF or file `local_id` and cancels its upload, unless its message is being posted.
-/// A file completed without a channel whose share Slack refused is deleted (best effort), so
-/// it does not stay behind as a private file.
 fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) {
     let file = {
         let mut m = ctx.model.lock().unwrap();
@@ -290,8 +288,18 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
         m.uploads.tidy(key);
         file
     };
-    let orphan = file.as_ref().and_then(PendingFile::orphan_id);
-    if let Some(task) = file.and_then(|f| f.task) {
+    if let Some(file) = file {
+        drop_file(ctx, file);
+    }
+    ctx.publish();
+    advance(ctx, key);
+}
+
+/// Cancels the upload of a file taken out of its strip. One completed without a channel whose
+/// share Slack refused is deleted (best effort), so it does not stay behind as a private file.
+fn drop_file<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: PendingFile) {
+    let orphan = file.orphan_id();
+    if let Some(task) = file.task {
         task.abort();
     }
     if let Some(id) = orphan {
@@ -300,14 +308,12 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
             let _ = ctx.source.delete_file(&id).await;
         });
     }
-    ctx.publish();
-    advance(ctx, key);
 }
 
 /// Drops composer `key` with all its files, unless it is the New message pane's and its Send
 /// waits for the conversation, or a recording is being posted from it.
 fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
-    {
+    let files = {
         let mut m = ctx.model.lock().unwrap();
         if m.uploads.opening && key == NEW_MESSAGE_KEY {
             return;
@@ -325,16 +331,16 @@ fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         if let Some(job) = c.send.take_if(|j| j.recording.is_some()) {
             recording::report(ctx, key, job, Err(recording::DROPPED.into()));
         }
-        // Never completed: nothing of them is on Slack.
-        for task in c.files.into_iter().filter_map(|f| f.task) {
-            task.abort();
-        }
+        c.files
+    };
+    for file in files {
+        drop_file(ctx, file);
     }
     ctx.publish();
 }
 
 /// On quit: deletes, best effort and within `wait`, every file still in a strip whose share
-/// Slack refused (see [`remove`]), so none stays behind as a private file.
+/// Slack refused (see [`drop_file`]), so none stays behind as a private file.
 pub(super) async fn delete_orphans<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, wait: Duration) {
     // Marked deleted here, so quit's two flushes and a sign-out delete each file once.
     let ids: Vec<String> = {

@@ -79,7 +79,10 @@ fn check<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String) {
                 gave_up(&ctx, &conversation);
                 ctx.publish();
             }
-            Err(e) => ctx.fail(e),
+            Err(e) => {
+                gave_up(&ctx, &conversation);
+                ctx.fail(e);
+            }
         }
     });
 }
