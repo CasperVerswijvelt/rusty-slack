@@ -252,7 +252,8 @@ pub(super) fn view(s: &State, p: &Prefs, t: &Theme) -> El {
                     "theme-sidebar-filled",
                     "Use the navigation colour for the sidebar",
                     filled,
-                    |s: &mut State| s.edit_theme(ThemeChoice::toggle_sidebar_filled),
+                    Some(|s: &mut State| s.edit_theme(ThemeChoice::toggle_sidebar_filled)),
+                    None,
                     t,
                 ))
                 .child(

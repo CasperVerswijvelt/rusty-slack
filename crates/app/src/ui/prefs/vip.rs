@@ -134,7 +134,8 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
             "vip-always-notify",
             "Always allow notifications from VIPs",
             on,
-            move |s: &mut State| s.command(Command::Vip(VipCommand::SetAlwaysNotify(!on))),
+            Some(move |s: &mut State| s.command(Command::Vip(VipCommand::SetAlwaysNotify(!on)))),
+            None,
             t,
         ))
         .child(note(

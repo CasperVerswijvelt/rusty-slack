@@ -198,7 +198,8 @@ async fn catch_up_once<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Option<Du
         Err(e) => return limit_or_fail(ctx, e.into()),
     };
     let changed = ctx.model.lock().unwrap().apply_counts(&counts, since);
-    if let Err(e) = ctx.store.lock().unwrap().put_conversations(&changed) {
+    let stored = ctx.store.lock().unwrap().put_conversations(&changed);
+    if let Err(e) = stored {
         return limit_or_fail(ctx, e.into());
     }
     if counts_arrived(ctx, &counts) {

@@ -46,6 +46,13 @@ impl State {
         }
     }
 
+    /// Says that a file dialog could not be shown (no portal, for one).
+    pub(super) fn file_dialog_failed(&mut self) {
+        self.command(Command::ShowToast {
+            text: "Couldn't open the file dialog.".to_string(),
+        });
+    }
+
     /// Asks `Core` to sync again (the "Try again" buttons).
     pub fn retry(&mut self) {
         self.command(Command::Refresh);

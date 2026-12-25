@@ -5,7 +5,7 @@
 
 use super::{
     Pane, State, attachments::IMAGE_RADIUS, blocks::Owner, clickable::clickable, icons,
-    motion::Motion, theme::*,
+    inline::linked_title, motion::Motion, theme::*,
 };
 use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
 use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span};
@@ -31,10 +31,17 @@ pub(super) fn title_row(
     t: &Theme,
 ) -> El {
     // Not selectable: a press on a linked title opens it.
+    let title_spans = match link_url {
+        Some(_) => linked_title(s, title, t.text_tertiary, t)
+            .into_iter()
+            .map(|e| owner.text(e))
+            .collect(),
+        None => owner.spans(s, title, t),
+    };
     let label_text = col()
         .shrink()
         .min_w(0.0)
-        .children(owner.spans(s, title, t).into_iter().map(|e| {
+        .children(title_spans.into_iter().map(|e| {
             e.font(TextStyle::new(BODY_FONT, 400.0).lh(BODY_LINE_H))
                 .color(t.text_tertiary)
                 .selectable(false)

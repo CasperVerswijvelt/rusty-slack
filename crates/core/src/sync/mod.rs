@@ -197,6 +197,11 @@ impl Status {
         *self == Status::SignedOut { by_user: false }
     }
 
+    /// The saved session could not be read: nothing tries again by itself.
+    pub fn session_unreadable(&self) -> bool {
+        matches!(self, Status::Error(e) if e == KEYCHAIN_UNREADABLE)
+    }
+
     /// There is a session, as far as known.
     pub fn signed_in(&self) -> bool {
         !matches!(self, Status::SignedOut { .. } | Status::NoSession)
@@ -546,6 +551,8 @@ struct Shared {
     flushed: (Mutex<u64>, Condvar),
     /// Notifications waiting for [`Core::take_notifications`].
     notifications: Mutex<Vec<Notification>>,
+    /// Behind [`Core::take_announcement`]. A leaf lock.
+    announcements: Mutex<crate::announce::Announcements>,
     /// Drafts sent and not on disk yet, for [`Core::flush_drafts`].
     unsaved: Unsaved,
     /// [`Command::SignOut`] ran: every later publish keeps that status, and no draft is
@@ -609,7 +616,7 @@ impl Shared {
     /// Stores `v` in the locked `view`. The recordings are read under that lock: else a list
     /// read earlier can be stored last and miss an answer.
     fn fill(&self, view: &mut Arc<ViewState>, mut v: ViewState) {
-        v.can_download = self.media.downloads_dir.is_some();
+        v.can_download = self.media.downloads.available();
         v.can_view_pdf = self.media.pdf.available;
         v.recordings_sent = self.recordings_sent.lock().unwrap().list();
         *view = Arc::new(v);
@@ -628,7 +635,7 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> (Core, UnboundedReceiver<Command>) {
-        first.can_download = media.downloads_dir.is_some();
+        first.can_download = media.downloads.available();
         first.can_view_pdf = media.pdf.available;
         let (tx, rx) = unbounded_channel();
         let shared = Arc::new(Shared {
@@ -638,6 +645,7 @@ impl Core {
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
             notifications: Mutex::default(),
+            announcements: Mutex::default(),
             unsaved: Unsaved::default(),
             signed_out: AtomicBool::new(false),
             pending_loads: AtomicU32::new(0),
@@ -698,6 +706,17 @@ impl Core {
     /// The notifications raised since the last call, oldest first. Call it on every wake.
     pub fn take_notifications(&self) -> Vec<Notification> {
         std::mem::take(&mut *self.shared.notifications.lock().unwrap())
+    }
+
+    /// What arrived on screen since the last call, to say aloud: the message, or how many.
+    /// Call it on every wake.
+    pub fn take_announcement(&self) -> Option<String> {
+        self.shared.announcements.lock().unwrap().take()
+    }
+
+    /// The chosen download folder changed: publishes [`ViewState::can_download`] anew.
+    pub fn downloads_folder_changed(&self) {
+        self.shared.republish(|_| {});
     }
 
     pub fn send(&self, cmd: Command) {

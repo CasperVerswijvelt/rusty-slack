@@ -1,8 +1,8 @@
 //! The rows the sections share: a radio choice, an on and off switch and a text field.
 
-use super::{FIELD_H, FONT};
+use super::{FIELD_H, FONT, notifications::note};
 use crate::ui::{State, clickable::clickable, switch, theme::*};
-use rune::{Color, El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, Tx, el, row, text};
+use rune::{Color, El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, Tx, col, el, row, text};
 
 const ROW_H: f32 = 32.0;
 const RADIO: f32 = 18.0;
@@ -36,20 +36,24 @@ pub(super) fn radio_row<M>(
         .border(1.5, ring)
         .center()
         .child(dot);
-    choice(key, "radio", label, checked, mark, action, t)
+    choice(key, "radio", label, checked, mark, Some(action), t)
 }
 
-/// A labelled on and off switch; a press runs `action`.
+/// A labelled on and off switch; a press runs `action`, `None` draws it disabled. `words` go
+/// under it.
 pub(super) fn switch_row<M>(
     key: &'static str,
     label: &'static str,
     on: bool,
-    action: impl IntoPressHandler<M>,
+    action: Option<impl IntoPressHandler<M>>,
+    words: Option<&str>,
     t: &Theme,
 ) -> El {
     let fill = if on { t.accent_blue } else { t.checkbox_border };
     let track = switch::track(key, on, (SWITCH_W, SWITCH_H), fill);
-    choice(key, "switch", label, on, track, action, t).press_on_return()
+    let row = choice(key, "switch", label, on, track, action, t).press_on_return();
+    let under = words.map(|w| note(w, t).key(format!("{key}-note")).px(8.0).min_w(0.0));
+    col().w_full().gap(4.0).child(row).children(under)
 }
 
 /// A full-width row: the `mark` of its state, then the label.
@@ -59,7 +63,7 @@ fn choice<M>(
     label: &'static str,
     checked: bool,
     mark: El,
-    action: impl IntoPressHandler<M>,
+    action: Option<impl IntoPressHandler<M>>,
     t: &Theme,
 ) -> El {
     clickable(
@@ -81,7 +85,7 @@ fn choice<M>(
                     .color(t.text_strong),
             ),
         t.hover_pane,
-        Some(action),
+        action,
     )
 }
 

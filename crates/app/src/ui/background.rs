@@ -101,6 +101,7 @@ impl State {
     /// read unseen.
     pub fn window_reopened(&mut self) {
         self.closed = false;
+        self.end_background_start();
     }
 
     /// Whether the window is closed with the app still running.

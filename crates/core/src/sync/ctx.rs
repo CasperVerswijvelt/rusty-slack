@@ -74,7 +74,7 @@ pub(crate) struct Ctx<S> {
     pub source: Arc<S>,
     pub store: Mutex<Store>,
     pub model: Mutex<Model>,
-    /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `store` or `model`.
+    /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `model`, then `store`.
     pub drafts: Mutex<Drafts>,
     pub(super) shared: Arc<Shared>,
     pub(super) tz: Tz,
@@ -278,6 +278,11 @@ impl<S> Ctx<S> {
     pub fn notify(&self, n: Notification) {
         self.shared.notifications.lock().unwrap().push(n);
         self.wake();
+    }
+
+    /// Queues `text` for the app to say: the next wake takes it.
+    pub fn announce(&self, text: String) {
+        self.shared.announcements.lock().unwrap().push(text);
     }
 
     /// Wakes the UI without a new view.

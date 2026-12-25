@@ -75,7 +75,8 @@ fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
                         "theme-one-for-all",
                         "Use one theme for all workspaces",
                         !s.settings.theme_per_workspace,
-                        |s: &mut State| s.toggle_theme_per_workspace(),
+                        Some(|s: &mut State| s.toggle_theme_per_workspace()),
+                        None,
                         t,
                     )
                 }),

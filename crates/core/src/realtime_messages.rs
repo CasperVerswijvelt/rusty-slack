@@ -1,8 +1,8 @@
 //! Realtime message events: a new message and an edit, with the notification a message earns.
 
+use crate::announce::{AnnounceCtx, announcement};
 use crate::model::{Model, Names, insert_sorted, mentions_user};
-use crate::mrkdwn::NameLookup;
-use crate::notify::{Notification, NotifyCtx, should_notify};
+use crate::notify::{Notification, NotifyCtx, author, should_notify};
 use crate::reactors::NAMED_MAX;
 use crate::source::SlackSource;
 use crate::sync::{
@@ -52,7 +52,8 @@ pub(super) fn on_message<S: SlackSource + 'static>(
             // A conversation the sidebar lacks (a new DM): it still notifies, and sync lists
             // it when Slack does.
             let demo = ctx.source.demo_live();
-            let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz());
+            // No row is added here, so nothing is said.
+            let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz(), |_| {});
             let now = tokio::time::Instant::now();
             m.unknown_synced
                 .retain(|_, at| now.duration_since(*at) < UNKNOWN_SYNC_EVERY);
@@ -76,7 +77,9 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         m.preview_arrived(&rec);
         typing::message_from(&mut m, channel, rec.user.as_deref());
         let demo = ctx.source.demo_live();
-        let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz());
+        let note = notification(&mut m, &rec, parent_user.as_deref(), demo, ctx.tz(), |t| {
+            ctx.announce(t)
+        });
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
@@ -177,13 +180,14 @@ fn followed(m: &mut Model, rec: &MessageRecord, parent_user: Option<&str>) -> Op
 
 /// The notification for a new message, if it earns one. The demo's live events only notify
 /// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`]. `tz` is the zone Do Not
-/// Disturb reads in when the user has none.
+/// Disturb reads in when the user has none. `say` takes what a screen reader is told.
 fn notification(
     m: &mut Model,
     rec: &MessageRecord,
     parent_user: Option<&str>,
     demo: bool,
     tz: chrono_tz::Tz,
+    say: impl FnOnce(String),
 ) -> Option<Notification> {
     let followed = followed(m, rec, parent_user);
     // Every message seen is remembered, so a redelivery never notifies, whatever the first
@@ -200,6 +204,16 @@ fn notification(
     m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
     let me = m.self_id.as_deref()?;
     let names = Names::new(&m.users, &m.convs, &m.groups, &m.emoji, Some(me), m.display);
+    let looking = AnnounceCtx {
+        me,
+        focused: !m.unfocused,
+        seen: m.seen.as_deref().filter(|c| m.shows_latest(c)),
+        thread: m.thread.as_ref(),
+        names: &names,
+    };
+    if let Some(text) = announcement(rec, &looking) {
+        say(text);
+    }
     let stub;
     let conv = match m.convs.iter().find(|c| c.id == rec.channel) {
         Some(c) => c,
@@ -243,12 +257,7 @@ fn notification(
 /// DM, `G` a group DM, anything else a channel. A DM is named for its author.
 fn unknown_conversation(rec: &MessageRecord, names: &Names) -> slack_store::ConversationRecord {
     use slack_store::ConversationKind as K;
-    let author = rec
-        .user
-        .as_deref()
-        .and_then(|u| names.user(u))
-        .or_else(|| rec.author_name.clone())
-        .unwrap_or_else(|| "Someone".into());
+    let author = author(rec, names);
     let (kind, name) = match rec.channel.chars().next() {
         Some('D') => (K::Im, author),
         Some('G') => (K::Mpim, author),

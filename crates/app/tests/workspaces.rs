@@ -258,3 +258,34 @@ fn a_workspace_added_under_the_search_menu_closes_it() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The secret store is locked, as a keyring can be at login.
+#[derive(Clone)]
+struct Locked;
+
+impl SessionStore for Locked {
+    fn save(&self, _: &StoredSession) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
+        Ok(vec!["TA".into()])
+    }
+    fn load_all(&self) -> slack_auth::Result<Vec<StoredSession>> {
+        Ok(Vec::new())
+    }
+    fn load(&self, _: &str) -> slack_auth::Result<Option<StoredSession>> {
+        Err(slack_auth::Error::Keychain("locked".into()))
+    }
+    fn delete(&self, _: &str) -> slack_auth::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_background_start_opens_when_the_session_cannot_be_read() {
+    let dir = temp_dir("locked");
+    let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC);
+    s.start_in_background();
+    support::wait_state(&mut s, "the window", |s| !s.is_window_closed());
+    let _ = std::fs::remove_dir_all(&dir);
+}

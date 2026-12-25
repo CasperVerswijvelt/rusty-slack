@@ -454,6 +454,7 @@ impl State {
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
+        self.announce_messages(tx);
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);

@@ -148,12 +148,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     if ctx.dnd && !breaks_through {
         return None;
     }
-    let author = msg
-        .user
-        .as_deref()
-        .and_then(|u| ctx.names.user(u))
-        .or_else(|| msg.author_name.clone())
-        .unwrap_or_else(|| "Someone".into());
+    let author = author(msg, ctx.names);
     Some(Notification {
         title: title(ctx.conv, ctx.names),
         body: truncate(&format!("{author}: {text}")),
@@ -163,6 +158,15 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         subtitle: None,
         sound: ctx.prefs.sound(),
     })
+}
+
+/// Who wrote `msg`, as named to the user.
+pub(crate) fn author(msg: &MessageRecord, names: &Names) -> String {
+    msg.user
+        .as_deref()
+        .and_then(|u| names.user(u))
+        .or_else(|| msg.author_name.clone())
+        .unwrap_or_else(|| "Someone".into())
 }
 
 pub(crate) fn title(conv: &ConversationRecord, names: &Names) -> String {

@@ -34,7 +34,7 @@ async fn download_view_file_uses_view_record() {
     let r = start_with(
         Shared::default(),
         MediaOptions {
-            downloads_dir: Some(dir.clone()),
+            downloads: Some(dir.clone()).into(),
             ..MediaOptions::default()
         },
     )

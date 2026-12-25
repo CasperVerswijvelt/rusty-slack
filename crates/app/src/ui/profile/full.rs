@@ -3,6 +3,7 @@
 //! (`ViewState.full_profile`); this draws it.
 
 use super::{edit, facts, photo, vip_control};
+use crate::ui::attachments::words;
 use crate::ui::{
     State, avatar,
     clickable::clickable,
@@ -454,7 +455,7 @@ fn field(s: &State, f: &FieldView, t: &Theme) -> El {
                     .label(f.text.clone())
                     .max_w_full()
                     .child(
-                        text(f.text.clone())
+                        words(&f.text, s.settings.underline_links.then_some(t.accent_blue))
                             .font(TextStyle::new(TEXT_FONT, 400.0))
                             .color(t.accent_blue)
                             .wrap_anywhere()

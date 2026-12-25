@@ -122,7 +122,7 @@ pub(crate) struct Model {
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
     /// Where each `Done` download was saved. Only these paths are ever opened.
-    pub download_paths: HashMap<String, std::path::PathBuf>,
+    pub download_paths: HashMap<String, Arc<std::path::Path>>,
     /// The clip loading or ready to play.
     pub clips: crate::media::Clips,
     /// The team's custom emoji, and a count bumped when the list changes.
@@ -368,12 +368,18 @@ fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
         .map(|m| m.ts.clone())
 }
 
-fn editable(m: &MessageRecord) -> bool {
-    let plain = matches!(
-        m.subtype.as_deref(),
+/// A post someone wrote, not a system message (a join, a topic change).
+pub(crate) fn written(subtype: Option<&str>) -> bool {
+    matches!(
+        subtype,
         None | Some("thread_broadcast" | "file_share" | "me_message")
-    );
-    plain && m.blocks.is_empty() && !(m.text.trim().is_empty() && m.rich_text.is_empty())
+    )
+}
+
+fn editable(m: &MessageRecord) -> bool {
+    written(m.subtype.as_deref())
+        && m.blocks.is_empty()
+        && !(m.text.trim().is_empty() && m.rich_text.is_empty())
 }
 
 #[cfg(test)]

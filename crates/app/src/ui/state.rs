@@ -382,6 +382,9 @@ pub struct State {
     pub(super) image_cache: media::SharedCache,
     /// The demo: no account behind it, so nothing is added, saved or signed out for real.
     pub(super) demo: bool,
+    /// Where downloads are saved, shared with every workspace's core.
+    pub(super) downloads: DownloadFolder,
+    pub(super) login: super::login::Login,
     /// The rail menu that is open: the active tile's or your avatar's.
     pub(super) rail_menu: Option<WhichMenu>,
     /// The list of shortcuts, while open.
@@ -443,6 +446,7 @@ pub struct State {
     pub(super) window_focused: bool,
     /// The window is closed and the app runs on (see `background`).
     pub(super) closed: bool,
+    pub(super) background: super::tray::Background,
     /// Where the app icon badge goes: a no-op until the app installs the real one.
     pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
     /// The badge last sent to the sink.
@@ -609,6 +613,11 @@ impl State {
             idle: WsUi::new(image_cache.clone()),
             image_cache,
             demo: false,
+            downloads: DownloadFolder::new(match &source {
+                Some(Source::Demo { .. }) | None => downloads,
+                Some(_) => downloads_dir(),
+            }),
+            login: Default::default(),
             rail_menu: None,
             shortcut_list: None,
             recent_open: false,
@@ -641,6 +650,7 @@ impl State {
             focus_sent: RefCell::new(None),
             window_focused: true,
             closed: false,
+            background: Default::default(),
             badge_sink: Arc::new(crate::badge::NoopBadge),
             badge_shown: None,
             tray_sink: Arc::new(crate::tray::NoopTray),
@@ -672,7 +682,7 @@ impl State {
             min_screen: None,
         };
         if let Some(source) = source {
-            s.start_core(source, tz, downloads);
+            s.start_core(source, tz);
         }
         s
     }
@@ -689,8 +699,9 @@ impl State {
         s.demo = true;
         s.set_devices(Box::new(super::FakeDevices::default()));
         s.set_recording_supported(cfg!(target_os = "macos"));
+        s.downloads = DownloadFolder::new(downloads);
         let prefs = s.settings.prefs();
-        let cores = Core::demo_workspaces(live, tz, downloads, prefs, s.wake());
+        let cores = Core::demo_workspaces(live, tz, s.downloads.clone(), prefs, s.wake());
         s.add_cores(cores, None);
         s
     }
@@ -712,7 +723,9 @@ impl State {
         // The record buttons stay disabled until `main` gives it the real devices.
         s.set_recording_supported(cfg!(target_os = "macos"));
         s.apply_color_scheme();
-        let (downloads, prefs) = (downloads_dir(), s.settings.prefs());
+        s.downloads = DownloadFolder::new(downloads_dir());
+        s.downloads.set_chosen(s.settings.download_dir.clone());
+        let (downloads, prefs) = (s.downloads.clone(), s.settings.prefs());
         let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());
@@ -721,12 +734,7 @@ impl State {
 
     /// Starts `Core`, which wakes the UI after each publish. The workspace is appended, or
     /// replaces the one of the same team, and becomes the active one.
-    pub(super) fn start_core(
-        &mut self,
-        source: Source,
-        tz: chrono_tz::Tz,
-        demo_downloads: Option<PathBuf>,
-    ) {
+    pub(super) fn start_core(&mut self, source: Source, tz: chrono_tz::Tz) {
         self.demo |= matches!(source, Source::Demo { .. });
         let dir = match (&source, data_dir()) {
             (Source::Demo { .. }, _) => PathBuf::new(),
@@ -736,12 +744,9 @@ impl State {
                 return;
             }
         };
-        let downloads = match source {
-            Source::Demo { .. } => demo_downloads,
-            _ => downloads_dir(),
-        };
         self.stop_clip();
         let prefs = self.settings.prefs();
+        let downloads = self.downloads.clone();
         let core = Core::start(dir, source, tz, downloads, prefs, self.wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);
@@ -780,7 +785,7 @@ pub fn demo_downloads(mode: RunMode) -> Option<PathBuf> {
 }
 
 /// The user's Downloads folder.
-pub(super) fn downloads_dir() -> Option<PathBuf> {
+fn downloads_dir() -> Option<PathBuf> {
     let dirs = directories::UserDirs::new()?;
     Some(
         dirs.download_dir()

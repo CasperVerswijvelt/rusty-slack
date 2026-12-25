@@ -325,12 +325,12 @@ pub(super) fn put_conv<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     rec: ConversationRecord,
 ) -> String {
-    if let Err(e) = ctx
+    let stored = ctx
         .store
         .lock()
         .unwrap()
-        .put_conversations(std::slice::from_ref(&rec))
-    {
+        .put_conversations(std::slice::from_ref(&rec));
+    if let Err(e) = stored {
         ctx.fail(e.into());
     }
     rec.id
@@ -339,7 +339,8 @@ pub(super) fn put_conv<S: SlackSource + 'static>(
 /// Writes the sidebar's conversations to the cache.
 pub(super) fn persist<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let convs = ctx.model.lock().unwrap().convs.clone();
-    if let Err(e) = ctx.store.lock().unwrap().replace_conversations(&convs) {
+    let stored = ctx.store.lock().unwrap().replace_conversations(&convs);
+    if let Err(e) = stored {
         ctx.fail(e.into());
     }
 }

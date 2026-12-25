@@ -2,6 +2,7 @@
 
 mod realtime_support;
 
+mod announce;
 mod catch_up;
 mod close_dm;
 mod connection;

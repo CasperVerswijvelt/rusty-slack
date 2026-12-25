@@ -645,7 +645,7 @@ What Slack documents and what is a guess: `docs/reference/preferences.md`.
 - D10 Animations are on; off, a GIF plays under the pointer and the large view always plays · alt: off, or no play on hover · cost: one default or condition.
 - D11 One-click reactions are your most used · alt: three of your own, or none, at first start · cost: one default.
 - D12 The skin tone is your account's until one is chosen here; the choice is never written to Slack · alt: write it · cost: one web-only call.
-- D13 The animation switch is in Messages, under Pictures · alt: an Accessibility pane, where Slack has it · cost: move one row.
+- D13 The animation switch is in Messages, under Pictures · alt: in the Accessibility pane, where Slack has it · cost: move one row.
 - Large emoji are 32 pt, a guess at Slack's size · alt: another size · cost: one token.
 - In Compact, large emoji stand on their own line under the name · alt: after the name · cost: the name in an emoji line.
 - An emoji typed as a Unicode character is text and is not enlarged, only `:name:` emoji are · alt: count both · cost: find emoji in text.
@@ -816,3 +816,15 @@ Agents never touched your workspace, so everything live below is unverified agai
 - "VIP unreads" does not fold, has no header menu, ignores the sidebar filter and sorts newest first · alt: as any section · cost: small to medium.
 - Mentions by VIPs are remembered until quit only, and a mention in a thread reply alone does not count · alt: store them; count replies · cost: a store table; thread state per conversation.
 - The profile card has a "VIP" button beside "Message"; where the list cannot be changed, a quiet "VIP" tag · alt: a star beside the name, or a menu entry · cost: the card's layout.
+
+## System options defaults
+
+- macOS starts with a window at login, as its API passes no arguments · alt: a LaunchAgent · cost: a second login mechanism.
+- A chosen download folder that is gone is kept and used again when it is back · alt: forget it · cost: a few lines.
+- Announcements are on, only for the conversation or thread on screen · alt: off, or every conversation · cost: one default or condition.
+- Our Reduce motion adds to the system setting and cannot switch it off · alt: override it · cost: a three way choice.
+- Underline covers links to websites only · alt: mentions and our text buttons too · cost: more places.
+- A login switch waiting for the system's approval is disabled · alt: let it remove the item · cost: one condition.
+- A bot message with neither text nor file is not announced · alt: read its attachments or blocks · cost: a text summary.
+- A portable Windows or Linux copy moved after switching on still shows on but does not start; switch it off and on · alt: compare the entry's path · cost: reading the entry ourselves or a Rune change.
+- A second launch with `--background` while the app runs brings its window forward · alt: leave the window as it is · cost: telling the launches apart in the single instance hand off.
