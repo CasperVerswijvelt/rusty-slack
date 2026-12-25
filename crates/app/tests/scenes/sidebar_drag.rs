@@ -43,6 +43,7 @@ pub fn tall(rt: &mut Runtime<State>) {
             let mut row = row.clone();
             row.id = format!("CTALL{i}");
             row.name = format!("tall-{i}");
+            row.a11y_label = row.name.clone();
             row
         }));
     });
