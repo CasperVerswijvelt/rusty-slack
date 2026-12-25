@@ -118,6 +118,11 @@ impl State {
         }
         let (thread, writable) = (row.thread_ts.clone(), row.can_send);
         self.menu = None;
+        // A send leaves its box empty; a draft listed again after it fills the box.
+        let emptied = |e| doc_from_edit(e).is_empty();
+        if self.composers.get(key).is_some_and(emptied) {
+            self.composers.remove(key);
+        }
         let pane = match thread {
             Some(ts) => {
                 self.command(Command::OpenThreadFromView {

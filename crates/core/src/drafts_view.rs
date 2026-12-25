@@ -4,7 +4,7 @@ use crate::drafts::split_composer_key;
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::mrkdwn::Span;
-use crate::notify::{plain, truncate};
+use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
 use crate::richtext::Doc;
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
@@ -74,6 +74,9 @@ pub struct DraftRow {
     pub note: Option<String>,
     /// One line of plain words; empty for a recording alone.
     pub text: String,
+    /// All of the text, lines kept, for a draft that cannot be sent: there may be no message
+    /// box to show it, so the row shows it whole and copies it.
+    pub full: Option<String>,
     /// When it last changed: the time today, "Yesterday", the weekday, else the date.
     pub time: String,
     /// Its conversation has a message box to send from.
@@ -173,6 +176,13 @@ impl Model {
         }
     }
 
+    /// The text of composer `key` did not go out after all: its draft is listed again.
+    pub(crate) fn draft_refused(&mut self, key: &str) {
+        if self.draft_meta.submitted.remove(key) {
+            self.draft_meta.generation += 1;
+        }
+    }
+
     /// Takes the workspace's unsent recordings; whether they changed.
     pub(crate) fn set_recordings(&mut self, list: Vec<UnsentRecording>) -> bool {
         if self.draft_meta.recordings == list {
@@ -204,14 +214,19 @@ impl Model {
         let conv = self.details_conv(channel);
         // One only the channel lists know: you are not in it, or it is archived. Its thread
         // cannot be opened from here.
-        let listed = self.channels.find(channel);
+        let listed = self.listed_channel(channel);
         let thread_away = root.is_some() && conv.is_none();
+        let note = |c: &slack_api::ChannelInfo| match c.is_archived {
+            true => format!("#{} is archived, so this thread cannot be opened.", c.name),
+            false => format!("Join #{} to open this thread.", c.name),
+        };
         Destination {
             open: !thread_away && (conv.is_some() || listed.is_some()),
-            send: conv.is_some() && self.composer_bar(channel).is_none(),
-            note: listed
-                .filter(|_| thread_away)
-                .map(|c| format!("Join #{} to open this thread.", c.name)),
+            // An archived channel never opened has no bar, and still takes nothing.
+            send: conv.is_some()
+                && self.composer_bar(channel).is_none()
+                && !self.refuses_sends(channel),
+            note: listed.filter(|_| thread_away).map(note),
         }
     }
 
@@ -262,7 +277,7 @@ impl Model {
                 let dest = self.destination(key);
                 let conv = self.details_conv(channel);
                 let row = conv.map(|c| channel_row(c, &names));
-                let (name, kind) = match (&row, self.channels.find(channel)) {
+                let (name, kind) = match (&row, self.listed_channel(channel)) {
                     (Some(r), _) => (Some(title(r)), r.kind),
                     (None, Some(info)) => {
                         let kind = match info.is_private {
@@ -280,9 +295,13 @@ impl Model {
                 };
                 let kept = self.drafts.get(key);
                 let kept = kept.filter(|_| !self.draft_meta.submitted.contains(key));
-                let text = kept.map_or_else(String::new, |d| {
-                    truncate(&plain(&Doc::from_draft(d).to_mrkdwn(), &names))
-                });
+                let mrkdwn = kept.map(|d| Doc::from_draft(d).to_mrkdwn());
+                let text = mrkdwn
+                    .as_deref()
+                    .map_or_else(String::new, |m| truncate(&plain(m, &names)));
+                let full = mrkdwn
+                    .filter(|_| !dest.send)
+                    .map(|m| plain_lines(&m, &names));
                 DraftRow {
                     key: key.into(),
                     channel: dest.open.then(|| channel.into()),
@@ -299,6 +318,7 @@ impl Model {
                     files: self.waiting_files(key),
                     note: dest.note,
                     text,
+                    full,
                     time: dm_time_label(&(at / 1000).to_string(), now, tz, self.display.clock),
                     can_send: dest.send,
                 }
@@ -373,6 +393,9 @@ mod tests {
         m.load_drafts(vec![("C1".into(), "words".into(), 1)]);
         let before = m.drafts_key();
         assert!(m.draft_rows(0, chrono_tz::UTC)[0].can_send);
+        // Archived with its facts not loaded: no bar, and still nothing to send.
+        m.settle_archived("C1", true);
+        assert!(!m.draft_rows(0, chrono_tz::UTC)[0].can_send);
         m.details.facts.entry("C1".into()).or_default().archived = true;
         let row = &m.draft_rows(0, chrono_tz::UTC)[0];
         assert_eq!((row.can_send, row.channel.as_deref()), (false, Some("C1")));

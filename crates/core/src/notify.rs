@@ -254,6 +254,12 @@ pub(crate) fn emoji_text(e: EmojiRef) -> String {
 
 /// `text` without mrkdwn: names for mentions, labels for links, one line.
 pub(crate) fn plain(text: &str, names: &Names) -> String {
+    let out = plain_lines(text, names);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// [`plain`] with its line breaks and spaces kept.
+pub(crate) fn plain_lines(text: &str, names: &Names) -> String {
     let mut out = String::new();
     for s in parse_mrkdwn(text, names) {
         match s {
@@ -268,7 +274,7 @@ pub(crate) fn plain(text: &str, names: &Names) -> String {
             Span::Emoji(e) => out.push_str(&emoji_text(e)),
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    out
 }
 
 pub(crate) fn truncate(s: &str) -> String {

@@ -38,9 +38,16 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 .unwrap()
                 .local_mut(local_id)
                 .filter(|l| l.failed)
-                .map(|l| l.failed = false)
-                .is_some();
-            if retry {
+                .map(|l| {
+                    (l.failed, l.keeps_draft) = (false, false);
+                    let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
+                    (key, l.draft)
+                });
+            if let Some((key, draft)) = retry {
+                // On its way again: a draft listed since the refusal leaves the list.
+                if draft == Some(ctx.drafts.lock().unwrap().generation(&key)) {
+                    drafts::submit(ctx, &key);
+                }
                 ctx.publish();
                 tokio::spawn(post(ctx.clone(), local_id));
             }
@@ -54,7 +61,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             drop(m);
             // The draft was kept for it: it goes too, unless edited since.
             let key = composer_key(&gone.rec.channel, gone.rec.thread_ts.as_deref());
-            match gone.draft.map(|draft| drafts::sent(ctx, &key, draft)) {
+            let draft = gone.draft.filter(|_| !gone.keeps_draft);
+            match draft.map(|draft| drafts::sent(ctx, &key, draft)) {
                 Some(Err(e)) => ctx.fail(e.into()),
                 _ => ctx.publish(),
             }

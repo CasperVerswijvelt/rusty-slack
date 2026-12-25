@@ -50,6 +50,7 @@ impl Model {
             broadcast,
             failed: false,
             draft,
+            keeps_draft: false,
             echo: None,
             echo_by_text: false,
             rich,
