@@ -15,8 +15,16 @@ use slack_core::{ChannelAdminCommand, Command, Posting, PostingWho};
 /// Pixels at 100%, not scaled by `z`, as the details modal.
 const W: f32 = 520.0;
 const BOX: f32 = 16.0;
-/// Key of the first radio: focused on open.
-pub(super) const FIRST_KEY: &str = "posting-post-everyone";
+const EVERYONE_KEY: &str = "posting-post-everyone";
+const ADMINS_KEY: &str = "posting-post-admins";
+
+/// Key of the chosen first radio: focused on open.
+pub(super) fn focus_key(draft: &Posting) -> &'static str {
+    match draft.post {
+        PostingWho::Everyone => EVERYONE_KEY,
+        PostingWho::Admins => ADMINS_KEY,
+    }
+}
 
 impl State {
     fn edit_posting(&mut self, edit: impl FnOnce(&mut Posting)) {
@@ -53,7 +61,7 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
     let post = card(
         vec![
             choice(
-                FIRST_KEY,
+                EVERYONE_KEY,
                 "Everyone",
                 draft.post == PostingWho::Everyone,
                 Some(|p| p.post = PostingWho::Everyone),
@@ -137,7 +145,7 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
         ],
         |s| s.details_confirm = None,
     )
-    .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(FIRST_KEY, true))
+    .on_mount(move |_: &mut State, tx: &mut Tx| tx.focus(focus_key(&was), true))
 }
 
 fn mentions(on: bool, t: &Theme) -> El {

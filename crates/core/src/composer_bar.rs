@@ -3,6 +3,7 @@
 use crate::details::rights;
 use crate::join_bar::JoinBar;
 use crate::model::Model;
+use crate::sync::ViewState;
 use slack_store::ConversationKind;
 
 /// The bar in place of a composer. Whoever asks whether there is a box to write in asks for
@@ -39,6 +40,17 @@ impl ComposerBar {
             ComposerBar::Archived(bar) => Some(bar),
             ComposerBar::Join(_) => None,
         }
+    }
+}
+
+impl ViewState {
+    /// Whether `channel`, open in a pane, is archived: Slack then refuses reactions, pins, edits,
+    /// deletes and every change of its bookmarks, and the controls for them are disabled.
+    pub fn is_archived(&self, channel: &str) -> bool {
+        let thread = self.thread.as_ref().and_then(|t| t.composer_bar.as_ref());
+        let bars = [self.composer_bar.as_ref(), thread].into_iter().flatten();
+        bars.filter_map(ComposerBar::archived)
+            .any(|bar| bar.channel == channel)
     }
 }
 

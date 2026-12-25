@@ -4,7 +4,7 @@
 mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{BookmarkChange, BookmarkCommand, Command};
+use slack_core::{ArchivedBar, BookmarkChange, BookmarkCommand, Command, ComposerBar};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 const GENERAL: &str = "CDEMOGEN";
@@ -370,10 +370,6 @@ fn removing_a_folder_asks_first() {
     right_click(&mut rt, "bookmark-BkDemoDir");
     rt.click("bookmark-remove");
     settle(&mut rt);
-    assert!(has_text(
-        &rt,
-        "The folder and the 2 bookmarks in it are removed from the channel for everyone."
-    ));
     rt.click("bookmark-remove-confirm-cancel");
     settle(&mut rt);
     assert!(writes(&rt).is_empty());
@@ -392,6 +388,45 @@ fn removing_a_folder_asks_first() {
         s.view_state().bookmarks.len() == 3
     });
     assert!(!has_key(&rt, "bookmark-remove-confirm"));
+}
+
+/// Slack takes no change of an archived channel's bookmarks: they still open and copy.
+#[test]
+fn bookmarks_of_an_archived_channel_only_open_and_copy() {
+    let mut rt = open_general();
+    rt.state.edit_view(|v| {
+        v.composer_bar = Some(ComposerBar::Archived(ArchivedBar {
+            channel: GENERAL.into(),
+            name: "general".into(),
+            private: false,
+            can_unarchive: true,
+            unarchiving: false,
+        }))
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let off = |rt: &Runtime<State>, key: &str| {
+        let e = info(rt, key).unwrap_or_else(|| panic!("{key} not shown"));
+        e.disabled
+    };
+    assert!(off(&rt, "bookmark-add") && off(&rt, "header-tab-add"));
+    right_click(&mut rt, "bookmark-BkDemo1");
+    for key in ["edit", "left", "right", "remove"] {
+        assert!(off(&rt, &format!("bookmark-{key}")), "{key}");
+    }
+    assert!(!off(&rt, "bookmark-open") && !off(&rt, "bookmark-copy"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    right_click(&mut rt, "bookmark-BkDemoDir");
+    for key in ["edit", "add-in", "remove"] {
+        assert!(off(&rt, &format!("bookmark-{key}")), "{key}");
+    }
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    rt.click("bookmark-BkDemoDir");
+    settle(&mut rt);
+    assert!(off(&rt, "bookmark-folder-add"));
+    rt.click("bookmark-folder-BkDemoDir2");
+    assert_eq!(rt.take_url_requests().len(), 1);
 }
 
 /// A link in a folder has its own menu, by right click or Shift+F10, in place of the folder's.

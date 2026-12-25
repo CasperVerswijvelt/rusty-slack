@@ -2,7 +2,7 @@
 //! ([`slack_core::ComposerBar`]), and what that means for the focus. Same place, margins and
 //! width as the message box.
 
-use super::{Pane, State, icons, modal, pane_info, theme::*};
+use super::{Pane, State, details::Confirm, icons, modal, pane_info, theme::*};
 use rune::{El, TextStyle, Tx, icon, row, text};
 use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
@@ -53,12 +53,9 @@ fn join_button(bar: &JoinBar, pane: Pane, t: &Theme) -> El {
 }
 
 fn unarchive_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
-    let channel = bar.channel.clone();
-    let go = (!bar.unarchiving).then_some(move |s: &mut State, _: &mut Tx| {
-        let channel = channel.clone();
-        s.command(Command::ChannelAdmin(ChannelAdminCommand::Unarchive {
-            channel,
-        }));
+    let (channel, name) = (bar.channel.clone(), bar.name.clone());
+    let go = (!bar.unarchiving).then_some(move |s: &mut State, tx: &mut Tx| {
+        s.ask_alone(Confirm::Unarchive, &channel, &name, tx)
     });
     let key = button_key(pane);
     let kind = modal::Kind::Primary;

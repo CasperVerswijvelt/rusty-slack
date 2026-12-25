@@ -20,6 +20,9 @@ pub(super) enum Return {
 impl State {
     /// Edits message `ts` of `pane` in place if it is yours and sent. Brings its row into view.
     pub(super) fn start_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        if !self.messages_change(pane) {
+            return;
+        }
         // A message that cannot be edited here (Block Kit) changes nothing, focus included.
         let Some(doc) = self.message_in(pane, ts).and_then(|m| m.edit_doc.clone()) else {
             return;
@@ -433,6 +436,9 @@ impl State {
 
     /// Opens the delete confirm, with Delete focused so Enter confirms.
     pub(super) fn ask_delete(&mut self, pane: Pane, channel: String, ts: String, tx: &mut Tx) {
+        if !self.messages_change(pane) {
+            return;
+        }
         self.menu = None;
         self.msg_focus = None;
         self.confirm_delete = Some((pane, channel, ts));

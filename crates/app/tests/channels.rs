@@ -316,6 +316,46 @@ fn row_menu_leave_private_confirms_the_row_not_the_open_channel() {
     );
 }
 
+/// Nobody finds a private channel again: the browser asks before leaving one, and a public one
+/// goes at once.
+#[test]
+fn the_browser_asks_before_leaving_a_private_channel() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    rt.state.edit_view(|v| {
+        let b = std::sync::Arc::make_mut(v.browser.as_mut().unwrap());
+        let row = b.rows.iter_mut().find(|r| r.id == ANNOUNCEMENTS).unwrap();
+        row.private = true;
+    });
+    rt.invalidate();
+    let leaves =
+        |rt: &Runtime<State>, id: &str| count(rt, |c| *c == Command::Leave { channel: id.into() });
+    let ask = |rt: &mut Runtime<State>| {
+        rt.click(&format!("browse-leave-{ANNOUNCEMENTS}"));
+        settle(rt);
+        assert!(has_key(rt, "details-confirm"));
+        assert_eq!(focused_key(rt).as_deref(), Some("details-confirm-ok"));
+    };
+    ask(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    // Only the question closed.
+    assert!(!has_key(&rt, "details-confirm") && has_key(&rt, "channel-browser"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+    assert_eq!(leaves(&rt, ANNOUNCEMENTS), 0);
+    ask(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(leaves(&rt, ANNOUNCEMENTS), 1);
+    assert!(!has_key(&rt, "details-confirm") && has_key(&rt, "channel-browser"));
+    let public = rt.state.view_state().browser.as_ref().unwrap().rows.iter();
+    let public = public.filter(|r| r.joined && !r.private && r.id != ANNOUNCEMENTS);
+    let public = public.map(|r| r.id.clone()).next().expect("another one");
+    support::hover(&mut rt, &format!("browse-{public}"));
+    rt.click(&format!("browse-leave-{public}"));
+    assert_eq!(leaves(&rt, &public), 1);
+}
+
 #[test]
 fn private_leave_confirm_ends_when_details_switch_to_the_open_channel() {
     let mut rt = ready();

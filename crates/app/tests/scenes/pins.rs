@@ -1,7 +1,7 @@
 //! The pins and bookmarks scenes (phase 7 T10): #general with its bookmarks bar, header pin count
 //! and pinned messages, the pinned list popover, and the add-a-bookmark form.
 
-use super::{open_channel, wait};
+use super::{open_channel, right_click, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
 
@@ -27,19 +27,6 @@ pub fn list(rt: &mut Runtime<State>) {
             .as_ref()
             .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
     });
-}
-
-fn right_click(rt: &mut Runtime<State>, key: &str) {
-    let r = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("{key} not shown"))
-        .rect;
-    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-    rt.secondary_down(x, y);
-    rt.secondary_up(x, y);
-    rt.frame(1.0 / 60.0);
 }
 
 fn click(rt: &mut Runtime<State>, key: &str) {

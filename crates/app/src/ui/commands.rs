@@ -380,7 +380,7 @@ impl State {
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
     pub(super) fn modal_open(&self) -> bool {
-        self.view.details.is_some() || self.stacked_modal_open()
+        self.view.details.is_some() || self.details_confirm.is_some() || self.stacked_modal_open()
     }
 
     /// Which modals are open, one bit each (the details included): a change means a modal

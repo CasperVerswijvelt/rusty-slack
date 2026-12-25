@@ -1,7 +1,6 @@
 //! The bookmark menus: a chip's own, a folder's links, "+" and "More", and the question before a
 //! removal. A menu closes when the bookmarks it was built from change (another client, or a new
-//! bookmark getting Slack's id), so none lists or acts on one that is gone. A write starting or
-//! ending leaves it open.
+//! bookmark getting Slack's id), so none lists or acts on one that is gone.
 
 use super::{ADD_KEY, MORE_KEY, chip_key, open_link};
 pub(super) use crate::ui::menu::Anchor;
@@ -45,6 +44,12 @@ fn under(key: String) -> Anchor {
 }
 
 impl State {
+    /// Slack takes changes of the open conversation's bookmarks.
+    pub(in crate::ui) fn bookmarks_change(&self) -> bool {
+        let channel = self.view.selected.as_deref();
+        channel.is_some_and(|c| !self.view.is_archived(c))
+    }
+
     /// A press on a bookmark's chip: a folder opens its links, a link opens in the browser and
     /// anything else opens its own menu. `anchor` is the key the menu hangs from.
     pub(super) fn press_bookmark(&mut self, id: &str, anchor: String, tx: &mut Tx) {
@@ -65,6 +70,7 @@ impl State {
             return;
         };
         let folder = b.kind == BookmarkKind::Folder;
+        let live = self.bookmarks_change();
         let inside = !rows.iter().any(|r| r.id == id);
         let mut items = Vec::new();
         if let Some(url) = b.link.clone() {
@@ -87,15 +93,15 @@ impl State {
             };
             items.push(
                 Item::new("bookmark-edit", label)
-                    .on(move |s: &mut State, tx: &mut Tx| s.open_edit_bookmark(&edit, tx)),
+                    .on_if(live, move |s, tx| s.open_edit_bookmark(&edit, tx)),
             );
         }
         if folder {
             let into = id.to_string();
             items.push(
-                Item::new("bookmark-add-in", "Add a bookmark").on(
-                    move |s: &mut State, tx: &mut Tx| s.open_add_bookmark(Some(into.clone()), tx),
-                ),
+                Item::new("bookmark-add-in", "Add a bookmark").on_if(live, move |s, tx| {
+                    s.open_add_bookmark(Some(into.clone()), tx)
+                }),
             );
         }
         // In a folder the bookmarks follow each other downwards.
@@ -107,7 +113,7 @@ impl State {
         let moves = [("bookmark-left", true), ("bookmark-right", false)];
         for ((key, back), label) in moves.into_iter().zip(words) {
             let item = Item::new(key, label);
-            let order = self.view.switches.bookmark_order;
+            let order = live && self.view.switches.bookmark_order;
             let step = bookmark_step(&rows, id, back).filter(|_| order);
             items.push(match step {
                 Some((anchor, side)) => {
@@ -134,7 +140,7 @@ impl State {
         items.push(
             Item::new("bookmark-remove", label)
                 .danger()
-                .on(move |s: &mut State, tx: &mut Tx| s.ask_remove_bookmark(&remove, tx)),
+                .on_if(live, move |s, tx| s.ask_remove_bookmark(&remove, tx)),
         );
         let keyed = matches!(anchor, Anchor::Element { .. });
         let mut menu = Menu::new(ITEM_MENU_KEY, anchor, items).target(id);
@@ -162,7 +168,9 @@ impl State {
         items.push(
             Item::new("bookmark-folder-add", "Add a bookmark")
                 .icon(&icons::PLUS_14)
-                .on(move |s: &mut State, tx: &mut Tx| s.open_add_bookmark(Some(into.clone()), tx)),
+                .on_if(self.bookmarks_change(), move |s, tx| {
+                    s.open_add_bookmark(Some(into.clone()), tx)
+                }),
         );
         let menu = Menu::new(FOLDER_MENU_KEY, anchor, items).target(id);
         self.open_bookmarks_menu(menu.max_height(MENU_MAX_H));
@@ -181,7 +189,7 @@ impl State {
     }
 
     pub(super) fn open_bookmark_add_menu(&mut self) {
-        let items = add_bookmark_items().into();
+        let items = add_bookmark_items(self.bookmarks_change()).into();
         self.open_menu(Menu::new(ADD_MENU_KEY, under(ADD_KEY.into()), items));
     }
 

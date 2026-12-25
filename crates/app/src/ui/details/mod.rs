@@ -11,7 +11,7 @@ mod members;
 mod posting;
 mod settings;
 
-pub(super) use confirm::{Confirm, confirm};
+pub(super) use confirm::{Alone, Confirm, confirm};
 pub(super) use members::person as person_row;
 
 use super::{State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
@@ -89,7 +89,10 @@ impl State {
     /// ends with the new name (closing the form) or shows core's refusal under the field.
     pub(super) fn track_details(&mut self) {
         let Some(d) = self.view.details.clone() else {
-            self.details_confirm = None;
+            match self.details_confirm_alone {
+                Some(_) => self.track_alone(),
+                None => self.details_confirm = None,
+            }
             // One attempt: gone with its channel, it must not show later unasked.
             let view = self.view.clone();
             let (selected, rows) = (view.selected.as_deref(), &view.sections);
@@ -122,6 +125,7 @@ impl State {
         if self.leave_pending.take().is_some() {
             self.details_confirm = Some(Confirm::Leave);
             self.details_confirm_for = Some(d.conversation.clone());
+            self.details_confirm_alone = None;
         }
         if self.form.is_none() {
             self.rename_wait = None;

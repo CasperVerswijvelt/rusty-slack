@@ -71,6 +71,14 @@ impl Item {
         }
     }
 
+    /// As [`Item::on`] when `live`, else the item stays disabled.
+    pub(super) fn on_if(self, live: bool, action: impl Fn(&mut State, &mut Tx) + 'static) -> Item {
+        match live {
+            true => self.on(action),
+            false => self,
+        }
+    }
+
     pub(super) fn separator() -> Item {
         Item {
             separator: true,

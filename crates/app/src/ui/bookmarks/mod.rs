@@ -102,7 +102,7 @@ fn content(s: &State, t: &Theme) -> El {
         .center_y()
         .children(rows[..shown].iter().map(|b| chip(s, b, t)))
         .children((shown < rows.len()).then(|| more_chip(t)))
-        .child(add_chip(t));
+        .child(add_chip(s, t));
     // The hairline sits inside the bar's height, over the chips' box: a sibling under it was lost
     // in the size-animated slot.
     row()
@@ -215,7 +215,8 @@ fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
     .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
         s.open_bookmark_menu(&menu, menus::Anchor::Point(p.x, p.y))
     });
-    let channel = v.selected.as_deref().filter(|_| v.switches.bookmark_order);
+    let order = v.switches.bookmark_order && s.bookmarks_change();
+    let channel = v.selected.as_deref().filter(|_| order);
     let Some(channel) = channel else {
         return e;
     };
@@ -267,7 +268,7 @@ fn more_chip(t: &Theme) -> El {
 }
 
 /// "+ Add a bookmark" at the end of the bar: its menu adds a bookmark or a folder.
-fn add_chip(t: &Theme) -> El {
+fn add_chip(s: &State, t: &Theme) -> El {
     clickable(
         row()
             .key(ADD_KEY)
@@ -288,6 +289,6 @@ fn add_chip(t: &Theme) -> El {
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        Some(|s: &mut State| s.open_bookmark_add_menu()),
+        (s.bookmarks_change()).then_some(|s: &mut State| s.open_bookmark_add_menu()),
     )
 }

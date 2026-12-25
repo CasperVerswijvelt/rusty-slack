@@ -8,6 +8,7 @@
 
 mod filters;
 
+use super::details::Confirm;
 use super::edit_flow::Return;
 use super::{
     State,
@@ -70,6 +71,17 @@ pub(super) struct BrowserUi {
     from: Return,
     /// Core has published the browser at least once: from then on a `None` means it closed.
     seen: bool,
+}
+
+impl BrowserUi {
+    pub(super) fn from(&self) -> Return {
+        self.from
+    }
+
+    /// The field takes the focus back from a dialog over the browser.
+    pub(super) fn focus(&mut self) {
+        self.query.focused = true;
+    }
 }
 
 impl State {
@@ -520,17 +532,18 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     let button = if archived {
         None
     } else if r.joined {
-        let id = id.clone();
+        let (id, name, private) = (id.clone(), r.name.clone(), r.private);
         Some(modal::button(
             &format!("browse-leave-{}", r.id),
             "Leave",
             Kind::Outline,
             modal::SMALL,
             t,
-            move |s: &mut State, _: &mut Tx| {
-                s.command(Command::Leave {
+            move |s: &mut State, tx: &mut Tx| match private {
+                true => s.ask_alone(Confirm::Leave, &id, &name, tx),
+                false => s.command(Command::Leave {
                     channel: id.clone(),
-                })
+                }),
             },
         ))
     } else {
@@ -559,7 +572,7 @@ fn channel_row(i: usize, r: &BrowserRow, selected: bool, t: &Theme) -> El {
     let mut line = row()
         .key(format!("browse-{}", r.id))
         .role("button")
-        .label(r.name.clone())
+        .label(r.spoken())
         .w_full()
         .h(ROW_H)
         .px(ROW_INSET)
