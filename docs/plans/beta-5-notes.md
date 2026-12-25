@@ -91,6 +91,14 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Messages from your VIPs notify you during a pause, and have their own section at the top of the sidebar. Choosing your VIPs still happens in Slack itself.
 - `@channel`, `@everyone` and `@here` in a thread reply only notify its followers.
 
+- Choose on this computer whether thread replies notify you and whether notifications show the message text.
+- A sound of its own for direct messages, mentions and everything else.
+- A reply in the thread you have open on screen stays quiet.
+
+**Drafts & sent**
+- All unsent messages and voice recordings of this computer in one list, to open, send or delete.
+- Everything you sent, newest first. Click one to go there.
+
 **Look**
 - New icons in the sidebar, the channel header and the views.
 - A new search bar in the title bar that grows into the search menu.
@@ -107,6 +115,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - The message list stays at the bottom when a message is saved while its channel loads.
 - Sidebar rows no longer jump while a section is folding.
 - Scrolling past pictures is smoother.
+- New messages in a very long channel no longer slow the app down, and search and the emoji picker open faster.
 - Sending to a channel that was archived in the meantime is refused and keeps what you wrote.
 - A new section no longer shows twice for a moment.
 - Thin lines in menus no longer disappear on screens without Retina.

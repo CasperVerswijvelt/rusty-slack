@@ -115,13 +115,15 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | VIPs and custom emoji (piece 18) | on main (249f3aca) | done, grade A, full gate green (4006), CI green (51742552593, 72 minutes). VIP list read from the account; changing VIPs (`VIP_WRITES_AVAILABLE`) and adding emoji (`EMOJI_ADD_AVAILABLE`) only in the demo until probed. Fixed a real bug: a mute, level, keyword, schedule, sort or pause could be undone by an older answer from Slack (crates/core/src/model/local_changes.rs). Not built: removing an emoji |
 | System options (piece 19) | on main (faf5ce10) | done, grade A, full gate green (3917), CI run 51732235584 to confirm (red on the snippet tests until test-binaries lands). Defaults in docs/review-later.md: macOS opens a window at login, Windows and Linux start in the tray, announcements on, underline off. Also fixed: the upload file picker could not open in our builds. Leftover: ui/state.rs is at 788 of 800 lines |
 | Test binaries | on main (869c9a13) | done, full gate green (3918), snippet test fix green on both systems (51724867863), main CI green (51736507146, 49 minutes). 147 to 21 programs, 25.3 to 3.5 GB, rebuild 52 to 10 s. cargo-nextest is now required by the gate; a rule test guards the group folders |
-| Issue batch 7 | on main (e011b62f) | done, grade A, full gate green (4043), CI run 51768334961 to confirm. One archived check for all sends, sections, picture rebuilds, files search, state.rs split, review-later.md by area. Leftovers for batch 8: a refused forward loses its note; slash commands have no archived check; a jump lands 20 px below the middle; the growth stack warning needs Rune (add to #127); #127's AZERTY workspace digits look solvable now that `Tx::physical_key` exists (keys.rs already uses it), and Belgian colleagues have such keyboards |
-| Drafts and sent, notification options (local parts of 15 and 10) | drafts-notify | started 06:35 on 12-25: Drafts & sent view, thread reply and preview text switches, sounds per kind |
+| Issue batch 7 | on main (e011b62f) | done, grade A, full gate green (4043), CI green (51768334961). One archived check for all sends, sections, picture rebuilds, files search, state.rs split, review-later.md by area. Leftovers for batch 8: a refused forward loses its note; slash commands have no archived check; a jump lands 20 px below the middle; the growth stack warning needs Rune (add to #127); #127's AZERTY workspace digits look solvable now that `Tx::physical_key` exists (keys.rs already uses it), and Belgian colleagues have such keyboards |
+| Drafts and sent, notification options (local parts of 15 and 10) | on main (f57312d2) | done, grade A, full gate green (4098), CI green (51773733046). The last merge was resolved by hand and landed without its review: reviewed afterwards, grade A, nothing lost. Defaults in docs/review-later.md: Send goes through the conversation's message box, own sounds also play during the system's Do not disturb. No Scheduled tab and no draft sync. Leftovers, in batch 8: drafts of archived channels (Send can look enabled, name can be unknown, a refused one leaves the list) |
 | Multi-window (piece 20) | - | design note in docs/plans/multi-window.md. Rune can do it, our code is built around one open channel: high cost, so put behind speed and polish. Casper can move it up |
-| Speed and memory | speed | started 07:45 on 12-25: measure start, channel switch, scrolling, typing, idle and memory in release demo, fix the largest |
+| Speed and memory | on main (798116bf) | done, grade A, full gate green (4106), CI run 51794950785 to confirm (first real Windows check of the benches). One event in a 10,000-row channel 107-375 to 5-10 ms, 100 events 1634 to 16 ms, freeze after the first frame 3144 to 4 ms, search Enter 265 to 35 ms, core publish 45 to 4.5 ms (docs/measurements.md). Left: peak memory 24 MB above 12-22, events 10 ms apart cost twice as much, one changed user rebuilds all rows, no index for thread reads |
+| Speed, second part | speed-2 | started 14:40 on 12-25: the four leftovers above, and tests that leave folders behind in the temp folder |
 | Accessibility | - | asked by Casper on 12-25. Audit done: docs/plans/accessibility-audit.md, 31 findings, 15 tasks. Two block people: messages cannot be reached with a screen reader, suggestion lists and the emoji picker are silent. The focus ring is too faint. Build started 11:00 on 12-25 on branch a11y: part 1 what blocks people, focus ring and contrast; part 2 (a11y-2) the rest and a rule test |
 | Issue batch 8 and Rune bump | issues-8 | started 12-25: bump f3cee29 to newest in its own commit, refused forward keeps its note, archived check for slash commands, jump lands centred, workspace digits on AZERTY, recheck #127 |
-| Next to start | - | the second comparison with the official client (what is still missing, ranked), UX and motion pass, multi-window. external-people (21) needs a probe |
+| Second comparison with the official client | - | done 12-25 on main 798116bf, see "Second comparison" below |
+| Next to start | - | piece 22 and on from the second comparison, UX and motion pass, multi-window. external-people (21) needs a probe |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -291,12 +293,40 @@ rebases there. Issue batches (see below for contents) go between.
 
 Parallel now: 1, 2, 3, 4 (no shared app files). Then 5, 6, 7, 9 together, then 8, 10, 11, 13. 12 waits for 3 and 6, 16 for 4.
 
+## Second comparison (2026-12-25, main 798116bf)
+
+From Slack's public help pages; frequency and size are estimates, "know" = from knowledge, check when building. Pieces in
+order: most used first among what can be built without his account. Start one when fewer than 3 builds run.
+
+22. **dm-notices.** Above the message box of a DM: the other person's notifications are paused, they are away until, or have a
+    status (help 214908388; "out of office" notice 20584016893843). `dnd.info`/`dnd.teamInfo` are documented reads. "Notify
+    anyway" has no known call: not drawn. Also: a public channel opens from the browser without joining (the Join bar exists).
+23. **keys-and-commands.** Cmd+Z right after sending takes the message back within 15 s (202395258, only with an empty box, so
+    text undo keeps working); Cmd+Shift+J downloads, F1 help, Ctrl+T jump on Windows and Linux; check Home/End, Page Up/Down,
+    Left to leave a thread, Activity X, full screen (201374536). Built in instead of sent to Slack: /archive /browse /people
+    /snippet /create /description /notifications /remove /rename /search /msg /dm /darkmode /drafts /shortcuts /feedback.
+    Windows and Linux tab keys: Slack uses Ctrl+Shift+number, ours Alt+digit; default: accept both.
+24. **viewer-and-files.** Next and previous picture with buttons and arrows, download all files of a message, alt text and
+    order before sending, delete your own file (`files.delete`, confirm).
+25. **sidebar-active.** "Active only" filter (Slack hides 30 days without activity by default, 212596808). Default here: the
+    choice exists, off, since hiding conversations on an update would surprise. Unreads: sort and filter. Copy member names.
+26. **search-more.** Suggestions for with:, is:, on:, during:; first check that typed ones work.
+27. **preferences-rest.** Up arrow behaviour, default reminder time, previews off entirely, font.
+
+Needs a probe or his account (collect in docs/live-testing.md, do not build blind): messaging someone never talked to (weekly,
+the largest gap: people search beyond the cache), away after 30 minutes without activity (our client may show the wrong
+state), follow or unfollow a thread, adding people to a DM, naming or converting a group DM, Activity kinds and bulk clear,
+"also send to channel" afterwards, Priority sort, Focus mode, per channel advanced notifications, profile photo and time zone,
+To-dos (replaced Later in Slack in October 2026, 55757634348435: large, look at it when he is back).
+Rare or large, later: split view and own windows, shared sections, simplified layout, external file links.
+
 ## Defaults taken
 
 | Date | Question | Default | How to change it |
 |---|---|---|---|
 | 12-23 | Open search panel: lower always, or only in a narrow window | Always, 40 pt from the top | git history has `narrow` (c6114ef) |
 | 12-23 | Settings: built without a mockup round, still the in-window dialog, larger | Yes, he judges snaps afterwards | plan docs/plans/settings.md |
+| 12-25 | Hide conversations without activity for 30 days, as Slack does | Offered, off by default | piece 25 |
 | 12-25 | Conversation in its own window: now or later | Later, high cost | docs/plans/multi-window.md |
 | 12-23 | New settings synced with Slack or on this computer | This computer only | add sync later |
 
@@ -345,4 +375,5 @@ The notary profile `rusty-slack` is also stored in the login keychain file (12-2
 - Files: the Files view and tab, text and PDF in the large view, Create a snippet (Cmd+Shift+Enter), and on the real account whether private channels show their files.
 - System options: a real start at login, the folder and upload pickers in the real app, VoiceOver reading new messages.
 - VIPs and Add emoji: the VIP unreads section and its place, a VIP's message during a pause on the real account.
+- Drafts & sent and notification sounds: on the real account the order of Sent, how soon a new message is listed and a second page; how Ping, Chime, Knock and Pop sound on each system, also with Focus on (docs/live-testing.md).
 - Compact layout, Mark as read and Emoji settings: how it reads, hover toolbar, animation on hover (docs/live-testing.md).
