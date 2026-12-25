@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use support::{demo_runtime, hover, info, settle, step};
 
 const LIST: &str = "message-list";
-const LATENCY: Duration = Duration::from_millis(1500);
+// The first frames after the channel shows take real time: on a busy machine the bar must not
+// land during them.
+const LATENCY: Duration = Duration::from_secs(5);
 
 fn wake(rt: &mut Runtime<State>) {
     std::thread::sleep(Duration::from_millis(10));
