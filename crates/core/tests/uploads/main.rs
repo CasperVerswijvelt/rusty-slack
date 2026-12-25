@@ -563,7 +563,10 @@ fn user(id: &str) -> User {
 }
 
 fn store() -> Store {
-    let store = Store::open_in_memory().unwrap();
+    with_workspace(Store::open_in_memory().unwrap())
+}
+
+fn with_workspace(store: Store) -> Store {
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),
@@ -601,11 +604,14 @@ impl Run {
     }
 
     async fn start_with(f: Fake, media: MediaOptions) -> Run {
+        Run::start_on(store(), f, media).await
+    }
+
+    async fn start_on(store: Store, f: Fake, media: MediaOptions) -> Run {
         let n = Arc::new(Notify::new());
         let notify = n.clone();
-        let core = Core::start_in_runtime(store(), f, chrono_tz::UTC, media, move || {
-            notify.notify_one()
-        });
+        let core =
+            Core::start_in_runtime(store, f, chrono_tz::UTC, media, move || notify.notify_one());
         let run = Run { core, n };
         run.until(|v| v.status == Status::Ready).await;
         run.core.send(Command::OpenChannel("C1".into()));
@@ -674,6 +680,7 @@ fn uploaded_all(s: &Option<PendingStrip>, n: usize) -> bool {
 mod archived;
 mod broadcast;
 mod files;
+mod kept_text;
 mod new_message;
 mod pipeline;
 mod recording;

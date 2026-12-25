@@ -130,3 +130,21 @@ fn a_send_over_a_second_shows_its_mark_and_the_row_says_sending_at_once() {
     support::settle(&mut rt);
     assert!(!has_key(&rt, &format!("sending-{ts}")));
 }
+
+#[test]
+fn the_buttons_of_a_failed_message_name_the_conversation() {
+    let mut rt = demo_runtime();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.is_own = true;
+        m.send_state = SendState::Failed;
+        m.local_id = Some(7);
+    });
+    rt.invalidate();
+    support::settle(&mut rt);
+    let title = rt.state.view_state().channel_title.clone();
+    for verb in ["Retry", "Remove"] {
+        let name = format!("{verb} message to {title}");
+        assert!(named(&rt, Role::Button, &name), "no {name}");
+    }
+}

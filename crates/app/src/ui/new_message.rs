@@ -171,7 +171,10 @@ impl State {
     pub(super) fn close_new_message(&mut self) {
         if self.drop_new_message() {
             self.report_seen();
-            self.focus_composer(Pane::Channel);
+            // The browser over it keeps the keys.
+            if self.browser.is_none() {
+                self.focus_composer(Pane::Channel);
+            }
         }
     }
 

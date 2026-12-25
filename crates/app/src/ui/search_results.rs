@@ -519,38 +519,51 @@ fn result_row(s: &State, r: &SearchRow, name: Option<String>, t: &Theme) -> El {
     .w_full()
 }
 
-/// A channel result. One you are in opens on a click. One you are not in has a Join button and
-/// the row does nothing: joining is visible to others, so only the button acts.
+/// A channel result. A press opens it, one you are not in as a preview. Joining is visible to
+/// others, so only its Join button does it.
 fn channel_row(r: &BrowserRow, t: &Theme) -> El {
-    let line = row()
+    let joined = r.joined;
+    let mut line = row()
         .key(format!("sr-channel-{}", r.id))
+        .role("button")
+        .label(if joined { r.name.clone() } else { r.spoken() })
         .w_full()
         .h(FILE_ROW_H)
         .px(GUTTER)
         .gap(z(12.0))
         .center_y()
         .child(channel_info(r, t));
-    let id = r.id.clone();
-    if r.joined {
-        return clickable(
-            line.role("button").label(r.name.clone()),
-            t.row_hover,
-            Some(move |s: &mut State| s.open_channel(&id)),
-        )
-        .w_full();
+    if !joined {
+        let id = r.id.clone();
+        line = line.child(modal::button(
+            &format!("sr-join-{}", r.id),
+            "Join",
+            Kind::Primary,
+            modal::SMALL,
+            t,
+            move |s: &mut State, _: &mut rune::Tx| {
+                s.command(Command::Join {
+                    channel: id.clone(),
+                })
+            },
+        ));
     }
-    line.child(modal::button(
-        &format!("sr-join-{}", r.id),
-        "Join",
-        Kind::Primary,
-        modal::SMALL,
-        t,
-        move |s: &mut State, _: &mut rune::Tx| {
-            s.command(Command::Join {
+    let id = r.id.clone();
+    clickable(
+        line,
+        t.row_hover,
+        Some(move |s: &mut State| match joined {
+            true => s.open_channel(&id),
+            // `open_channel` refuses a channel you are not in.
+            false => s.command(Command::OpenLinked {
                 channel: id.clone(),
-            })
-        },
-    ))
+                ts: None,
+                thread_ts: None,
+            }),
+        }),
+    )
+    .press_on_return()
+    .w_full()
 }
 
 /// A person result: picture, name and title. A click opens the profile beside the row.

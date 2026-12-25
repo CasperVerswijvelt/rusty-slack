@@ -57,7 +57,8 @@ pub struct BrowserRow {
 }
 
 impl BrowserRow {
-    /// What a screen reader says: the name and what the row's glyphs and buttons show.
+    /// What a screen reader says: the name, what the row's glyphs and buttons show and, for a
+    /// channel you are not in, what a press does.
     pub fn spoken(&self) -> String {
         let marks = [
             (self.private, "private"),
@@ -65,7 +66,9 @@ impl BrowserRow {
             (self.joined, "joined"),
         ];
         let marks = marks.iter().filter(|m| m.0).map(|m| m.1);
-        let words: Vec<&str> = std::iter::once(self.name.as_str()).chain(marks).collect();
+        let press = (!self.joined).then_some("opens a preview");
+        let name = std::iter::once(self.name.as_str());
+        let words: Vec<&str> = name.chain(marks).chain(press).collect();
         words.join(", ")
     }
 }
@@ -451,6 +454,24 @@ impl Channels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_you_are_not_in_says_it_opens_a_preview() {
+        let mut row = BrowserRow {
+            id: "C1".into(),
+            name: "music".into(),
+            private: false,
+            archived: false,
+            joined: false,
+            members: String::new(),
+            topic: String::new(),
+        };
+        assert_eq!(row.spoken(), "music, opens a preview");
+        row.archived = true;
+        assert_eq!(row.spoken(), "music, archived, opens a preview");
+        (row.archived, row.joined) = (false, true);
+        assert_eq!(row.spoken(), "music, joined");
+    }
 
     #[test]
     fn a_person_row_unescapes_the_title() {

@@ -570,6 +570,9 @@ impl SlackSource for SessionClient {
     async fn dnd_info(&self) -> Result<DndInfo> {
         self.client().dnd_info().await
     }
+    async fn dnd_info_of(&self, user: &str) -> Result<DndInfo> {
+        self.client().dnd_info_of(user).await
+    }
     async fn dnd_set_snooze(&self, minutes: u32) -> Result<DndInfo> {
         self.client().dnd_set_snooze(minutes).await
     }

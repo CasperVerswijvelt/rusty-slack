@@ -166,7 +166,11 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.child(replies_link(m, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
-        text_col = text_col.child(failed_line(id, t));
+        let place = match (pane, s.thread_shown()) {
+            (Pane::Thread, Some(th)) => format!("Thread in {}", th.title),
+            _ => s.view_state().channel_title.clone(),
+        };
+        text_col = text_col.child(failed_line(id, &place, t));
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)

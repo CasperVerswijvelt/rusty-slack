@@ -3,7 +3,9 @@
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, ComposerRestore, DetailsTab, Doc, DraftsTab, Status, ViewKind};
+use slack_core::{
+    Command, ComposerRestore, DetailsTab, Doc, DraftsTab, Status, ViewBody, ViewKind,
+};
 use std::sync::Arc;
 use support::{
     channel, click, count, demo_runtime, demo_runtime_keys, demo_state, has_key, has_text, hover,
@@ -470,4 +472,44 @@ fn text_handed_back_joins_the_stored_draft() {
     rt.state.publish_view(Arc::new(view));
     go(&mut rt, DM);
     assert_eq!(rt.state.composer_text(), format!("{LUNCH}\n\nnote"));
+}
+
+/// A message that failed is no draft: its row opens its place and leaves the box there alone, and
+/// Delete drops the message, not the draft of that box.
+#[test]
+fn a_failed_message_opens_its_place_and_is_deleted_as_a_message() {
+    let mut rt = runtime();
+    let list = |rt: &mut Runtime<State>| {
+        open_list(rt);
+        let mut view = rt.state.view_state().clone();
+        let data = Arc::make_mut(view.view.as_mut().unwrap());
+        let ViewBody::Drafts(rows) = &mut data.body else {
+            panic!("no drafts");
+        };
+        let mut row = rows.iter().find(|r| r.key == DM).unwrap().clone();
+        (row.key, row.failed, row.text) = ("failed-7".into(), Some(7), "lost words".into());
+        rows.insert(0, row);
+        rt.state.publish_view(Arc::new(view));
+        rt.invalidate();
+        settle(rt);
+    };
+    list(&mut rt);
+    assert!(has_key(&rt, "draft-failed-failed-7"));
+    assert!(has_text(&rt, "Not sent"));
+    hover(&mut rt, "draft-open-failed-7");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "draft-send-failed-7"));
+    click(&mut rt, "draft-delete-failed-7");
+    settle(&mut rt);
+    assert!(has_text(&rt, "Delete message?"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let gone = |c: &Command| matches!(c, Command::DiscardFailed { local_id: 7 });
+    assert_eq!(count(&rt, gone), 1);
+    settle(&mut rt);
+    list(&mut rt);
+    click(&mut rt, "draft-open-failed-7");
+    shows(&mut rt, DM);
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_text(), LUNCH);
+    assert_eq!(sends(&rt), 0);
 }

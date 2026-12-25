@@ -7,6 +7,7 @@ use super::{gifs, uploads};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::model::RichSend;
+use crate::outbox;
 use crate::source::SlackSource;
 use std::sync::Arc;
 
@@ -48,7 +49,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::DiscardFailed { local_id } => {
             let mut m = ctx.model.lock().unwrap();
             let at = (m.local.iter()).position(|l| l.id == local_id && l.failed);
-            let Some(gone) = at.map(|at| m.local.remove(at)) else {
+            let Some(gone) = at.map(|at| m.take_local(at)) else {
                 return;
             };
             drop(m);
@@ -72,9 +73,10 @@ fn send_composer<S: SlackSource + 'static>(
     out: Outgoing,
     broadcast: bool,
 ) {
+    let key = composer_key(&channel, thread_ts.as_deref());
+    ctx.unsaved().taken(&key, &out.typed());
     // Files and GIFs stay attached; the text goes back, as the app has cleared the box.
     if unknown(ctx, &channel) || ctx.refused_send(&channel) {
-        let key = composer_key(&channel, thread_ts.as_deref());
         return give_back(ctx, &key, out);
     }
     if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
@@ -121,7 +123,8 @@ pub(super) fn send_outgoing<S: SlackSource + 'static>(
     )
 }
 
-/// [`send_outgoing`] with the draft generation to delete once posted; `None` keeps the draft.
+/// [`send_outgoing`] with the draft generation to delete once stored or posted; `None` keeps the
+/// draft.
 /// With `gifs` (of a document send) the text may be blank.
 pub(super) fn send_local<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
@@ -154,6 +157,7 @@ pub(super) fn send_local<S: SlackSource + 'static>(
         }
         id
     };
+    outbox::keep(ctx, id, draft);
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
 }

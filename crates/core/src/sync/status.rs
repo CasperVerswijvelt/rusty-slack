@@ -168,18 +168,25 @@ fn put<S>(ctx: &Arc<Ctx<S>>, user: UserRecord) {
 }
 
 /// Runs until the core is dropped: at the soonest end of any status, builds rows and the
-/// sidebar again without it (one timer; a change of users sets it anew).
+/// sidebar again without it, and publishes as the pause of the open DM's person starts or ends
+/// (one timer; a change of either sets it anew).
 pub(super) async fn watch_expiry<S: Send + Sync + 'static>(ctx: Arc<Ctx<S>>) {
     loop {
         let now = now_secs();
-        let next = ctx.model.lock().unwrap().users.next_expiry(now);
-        let Some(end) = next else {
+        let (status, pause) = {
+            let m = ctx.model.lock().unwrap();
+            (m.users.next_expiry(now), m.dm_pause.next_change(now))
+        };
+        let Some(end) = status.into_iter().chain(pause).min() else {
             ctx.status_wake.notified().await;
             continue;
         };
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs((end - now) as u64)) => {
-                ctx.model.lock().unwrap().users.expired += 1;
+                // The computer may have slept past both.
+                if status.is_some_and(|s| s <= end.max(now_secs())) {
+                    ctx.model.lock().unwrap().users.expired += 1;
+                }
                 ctx.publish();
             }
             _ = ctx.status_wake.notified() => {}

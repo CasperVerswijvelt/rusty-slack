@@ -1,7 +1,9 @@
 //! Composer drafts, saved into the cache's `drafts` table 400 ms after the last edit
-//! (docs/decisions.md: the one table a schema bump keeps), and recently opened conversations.
+//! (docs/decisions.md: kept over a schema bump), and recently opened conversations.
 
+use crate::richtext::Doc;
 use crate::sync::Ctx;
+use crate::uploads::merge_restore_doc;
 use slack_store::Store;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -33,7 +35,13 @@ fn same(a: &str, b: &str) -> bool {
     a == b || (a.trim().is_empty() && b.trim().is_empty())
 }
 
+/// The draft of a composer that holds `held` and gets `text` back ([`merge_restore_doc`]).
+pub(crate) fn joined(held: &str, text: &str) -> String {
+    merge_restore_doc(&Doc::from_draft(held), &Doc::from_draft(text)).to_draft()
+}
+
 /// A composer's newest text sent to the core this run.
+#[derive(Default)]
 struct Edit {
     text: String,
     on_disk: bool,
@@ -41,6 +49,29 @@ struct Edit {
     /// Equal when the core has seen the newest, which tells identical texts apart.
     sent: u64,
     handled: u64,
+    /// The messages sent from it that the core has not taken off its queue, oldest first, each
+    /// with `sent` as it went. No outbox has them yet.
+    messages: Vec<(String, u64)>,
+}
+
+impl Edit {
+    /// The edit is not on disk, or a message is not taken.
+    fn waits(&self) -> bool {
+        !self.on_disk || !self.messages.is_empty()
+    }
+
+    /// The draft that loses nothing: the messages, then the text typed after them.
+    fn left(&self) -> String {
+        let typed = (self.messages.last()).is_none_or(|(_, edits)| self.sent > *edits);
+        let messages = self.messages.iter().map(|(text, _)| text);
+        let texts: Vec<&String> = messages.chain(typed.then_some(&self.text)).collect();
+        if let [one] = texts[..] {
+            return one.clone();
+        }
+        texts
+            .into_iter()
+            .fold(String::new(), |all, text| joined(&all, text))
+    }
 }
 
 /// The newest text of each composer sent to the core, kept on the caller's side, so quit can
@@ -58,15 +89,37 @@ impl Unsaved {
     /// `text` for `key` is on its way to the core.
     pub fn edited(&self, key: &str, text: &str) {
         let mut edits = self.edits.lock().unwrap();
-        let e = edits.entry(key.to_string()).or_insert(Edit {
-            text: String::new(),
-            on_disk: false,
-            sent: 0,
-            handled: 0,
-        });
+        let e = edits.entry(key.to_string()).or_default();
         e.text = text.to_string();
         e.on_disk = false;
         e.sent += 1;
+    }
+
+    /// A message with `text` from composer `key` is on its way to the core.
+    pub fn sending(&self, key: &str, text: String) {
+        let mut edits = self.edits.lock().unwrap();
+        let e = edits.entry(key.to_string()).or_insert(Edit {
+            // No edit to write.
+            on_disk: true,
+            ..Edit::default()
+        });
+        e.messages.push((text, e.sent));
+    }
+
+    /// The core took that message off its queue.
+    pub fn taken(&self, key: &str, text: &str) {
+        if let Some(e) = self.edits.lock().unwrap().get_mut(key)
+            && let Some(at) = e.messages.iter().position(|(t, _)| t == text)
+        {
+            e.messages.remove(at);
+        }
+    }
+
+    /// What of `key` is still queued for the core, as a draft.
+    fn queued(&self, key: &str) -> String {
+        let edits = self.edits.lock().unwrap();
+        let queued = (edits.get(key)).filter(|e| e.handled != e.sent || !e.messages.is_empty());
+        queued.map_or_else(String::new, Edit::left)
     }
 
     /// The core took an edit of `key` off its queue, in the order they were sent.
@@ -92,6 +145,19 @@ impl Unsaved {
             && e.handled == e.sent
         {
             e.text.clear();
+            e.on_disk = true;
+        }
+    }
+
+    /// The draft of `key` as it would be written now; `None` when the one on disk is it.
+    fn waiting(&self, key: &str) -> Option<String> {
+        let edits = self.edits.lock().unwrap();
+        edits.get(key).filter(|e| e.waits()).map(Edit::left)
+    }
+
+    /// The draft on disk holds `key`'s newest edit and more.
+    fn covered(&self, key: &str) {
+        if let Some(e) = self.edits.lock().unwrap().get_mut(key) {
             e.on_disk = true;
         }
     }
@@ -126,22 +192,23 @@ impl Unsaved {
         Ok(())
     }
 
-    /// The edits not on disk yet.
-    fn unwritten(&self) -> Vec<(String, String)> {
+    /// The keys with an edit not on disk or a message not taken, with the edit and the draft to
+    /// write.
+    fn unwritten(&self) -> Vec<(String, String, String)> {
         self.edits
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, e)| !e.on_disk)
-            .map(|(k, e)| (k.clone(), e.text.clone()))
+            .filter(|(_, e)| e.waits())
+            .map(|(k, e)| (k.clone(), e.text.clone(), e.left()))
             .collect()
     }
 
     /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
     /// Each is tried; a failed one stays.
     pub fn write_into(&self, store: &Store) {
-        for (key, text) in self.unwritten() {
-            if put(store, &key, &text).is_ok() {
+        for (key, text, left) in self.unwritten() {
+            if put(store, &key, &left).is_ok() {
                 self.written(&key, &text);
             }
         }
@@ -295,7 +362,7 @@ pub(crate) fn submit<S>(ctx: &Ctx<S>, key: &str) -> u64 {
     generation
 }
 
-/// A message from composer `key` was posted: its draft goes, unless the composer was edited
+/// A message from composer `key` was stored or posted: its draft goes, unless the composer was edited
 /// after the send (`generation` is [`Drafts::generation`] at send time).
 pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::Result<()> {
     let mut d = ctx.drafts.lock().unwrap();
@@ -305,11 +372,38 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
     d.pending.remove(key);
     {
         let _disk = ctx.unsaved().lock_disk();
-        ctx.store.lock().unwrap().delete_draft(key)?;
-        // An edit still queued for the core stays unsaved.
+        // What is still queued for the core may be on disk already, written at quit.
+        let queued = ctx.unsaved().queued(key);
+        put(&ctx.store.lock().unwrap(), key, &queued)?;
         ctx.unsaved().posted(key);
     }
     ctx.model.lock().unwrap().set_draft(key, "");
+    Ok(())
+}
+
+/// Composer `key` gets `text` back: stores it with what the composer holds, for when the app never
+/// saves the box. The shown draft stays as it is: the app joins the two itself, and its save
+/// replaces this one.
+pub(crate) fn restored<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
+    let mut d = ctx.drafts.lock().unwrap();
+    let _disk = ctx.unsaved().lock_disk();
+    let store = ctx.store.lock().unwrap();
+    let held = match ctx.unsaved().waiting(key) {
+        Some(held) => held,
+        None => {
+            let mut stored = store.drafts_timed()?.into_iter();
+            stored
+                .find(|d| d.0 == key)
+                .map_or_else(String::new, |d| d.1)
+        }
+    };
+    put(&store, key, &joined(&held, text))?;
+    ctx.unsaved().covered(key);
+    d.pending.remove(key);
+    // A send from before no longer deletes it.
+    d.next += 1;
+    let generation = d.next;
+    d.latest.insert(key.to_string(), generation);
     Ok(())
 }
 

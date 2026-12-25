@@ -347,6 +347,24 @@ async fn gateway_parses_dnd_rename_archive_member_events() {
             snooze_indefinite: false,
         })
     );
+    // Someone else's, here without the snooze fields.
+    conn.send(
+        json!({"type": "dnd_updated_user", "user": "U2", "dnd_status": {
+        "dnd_enabled": true, "next_dnd_start_ts": 100, "next_dnd_end_ts": 200}}),
+    )
+    .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::DndUpdatedUser {
+            user: "U2".into(),
+            info: slack_api::DndInfo {
+                dnd_enabled: true,
+                next_start: Some(100),
+                next_end: Some(200),
+                ..Default::default()
+            },
+        }
+    );
     for kind in ["channel_rename", "group_rename"] {
         conn.send(json!({"type": kind, "channel": {"id": "C1", "name": "new", "created": 1}}))
             .await;

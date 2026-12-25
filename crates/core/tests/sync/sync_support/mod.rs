@@ -81,6 +81,8 @@ pub struct Fake {
     pub replies_error: Option<String>,
     /// Each `conversation_info` call waits for a permit.
     pub info_gate: Option<Arc<Semaphore>>,
+    /// While set, `conversation_info` fails.
+    pub info_down: Arc<std::sync::atomic::AtomicBool>,
     /// `conversations.join` channels, recorded before `join_gate`.
     pub join_calls: Arc<Mutex<Vec<String>>>,
     pub join_gate: Option<Arc<Semaphore>>,
@@ -217,8 +219,10 @@ impl SlackSource for Fake {
         if let Some(g) = &self.info_gate {
             g.acquire().await.unwrap().forget();
         }
+        let down = self.info_down.load(std::sync::atomic::Ordering::SeqCst);
         self.infos
             .get(channel)
+            .filter(|_| !down)
             .cloned()
             .ok_or_else(|| slack_api::Error::Slack {
                 code: "channel_not_found".into(),
@@ -661,6 +665,7 @@ pub fn fake(auth: AuthResult) -> Fake {
         replies_once: Arc::default(),
         replies_error: None,
         info_gate: None,
+        info_down: Default::default(),
         join_calls: Default::default(),
         join_gate: None,
         join_fails: false,

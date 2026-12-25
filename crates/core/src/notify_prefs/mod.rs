@@ -12,7 +12,7 @@ pub use dnd::{
     DndMenu, DndState, PauseFor, PauseOption, TempMuteFor, TempMuteOption, pause_options,
     snooze_minutes,
 };
-pub(crate) use dnd::{dnd_active, snooze_of};
+pub(crate) use dnd::{dnd_active, pause_end, snooze_of};
 pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
 pub use schedule_view::{
     Choice, DayFrom, DayRowView, HoursView, ScheduleView, TimeSelect, time_label,

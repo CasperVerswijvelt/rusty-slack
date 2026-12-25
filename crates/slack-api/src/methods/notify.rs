@@ -14,6 +14,12 @@ impl Client {
         Ok(DndInfo::from_status(&body))
     }
 
+    /// `dnd.info` of someone else. Slack documents the snooze fields for the caller only.
+    pub async fn dnd_info_of(&self, user: &str) -> Result<DndInfo> {
+        let body: Value = self.call("dnd.info", &[("user", user)]).await?;
+        Ok(DndInfo::from_status(&body))
+    }
+
     /// `dnd.setSnooze` for `minutes`; the snooze fields of the answer.
     pub async fn dnd_set_snooze(&self, minutes: u32) -> Result<DndInfo> {
         let minutes = minutes.to_string();

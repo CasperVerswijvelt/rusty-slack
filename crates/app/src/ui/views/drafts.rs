@@ -1,8 +1,8 @@
 //! "Drafts & sent": its tabs, the Drafts rows and the keys of both lists. A row says where the
 //! text belongs, when it changed and what it says; a click or Edit opens it there, and it can be
-//! sent or deleted. A draft that cannot be sent shows its whole text and can be copied. Up and
-//! Down focus a row, Enter opens it, Space opens its actions as a menu. What the rows hold is
-//! `slack-core` view data.
+//! sent or deleted. A message that failed says "Not sent"; its place has its Retry. A draft that
+//! cannot be sent shows its whole text and can be copied. Up and Down focus a row, Enter opens
+//! it, Space opens its actions as a menu. What the rows hold is `slack-core` view data.
 
 use super::{State, action_strip, conversation_name, empty_state};
 use crate::ui::{
@@ -135,6 +135,12 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             .flatten()
             .map(|line| text(line).font(line_font).color(t.text_secondary)),
     );
+    lines = lines.children(r.failed.map(|_| {
+        text("Not sent")
+            .key(format!("draft-failed-{key}"))
+            .font(TextStyle::new(SECONDARY_FONT, 600.0))
+            .color(t.danger)
+    }));
     let known = r.channel.is_some();
     let open = known.then(|| {
         let key = key.clone();
@@ -181,8 +187,10 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         )
         .label(r.action_label("Copy text of"))
     });
+    // A failed message is no draft: its place has its Retry.
+    let draft = r.failed.is_none();
     let actions = action_strip(format!("draft-actions-{key}"), t)
-        .child(
+        .children(draft.then(|| {
             hover_action(
                 format!("draft-edit-{key}"),
                 "Edit",
@@ -190,9 +198,9 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
                 t,
                 edit,
             )
-            .label(r.action_label("Edit")),
-        )
-        .child(
+            .label(r.action_label("Edit"))
+        }))
+        .children(draft.then(|| {
             hover_action(
                 format!("draft-send-{key}"),
                 "Send",
@@ -200,8 +208,8 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
                 t,
                 send,
             )
-            .label(r.action_label("Send")),
-        )
+            .label(r.action_label("Send"))
+        }))
         .children(copy)
         .child(
             hover_action(
@@ -300,7 +308,13 @@ impl State {
                 .icon(&icons::COPY_16)
                 .on(move |s, tx| s.copy_confirmed(full.clone(), COPIED, tx))
         });
-        let items = [Some(edit), Some(send), copy, Some(delete)];
+        let draft = r.failed.is_none();
+        let items = [
+            draft.then_some(edit),
+            draft.then_some(send),
+            copy,
+            Some(delete),
+        ];
         let items = items.into_iter().flatten().collect();
         self.open_menu(Menu::new(MENU_KEY, anchor, items).target(&r.key).keyed());
     }

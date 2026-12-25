@@ -175,7 +175,27 @@ fn kept_tables_are_added_without_losing_the_cache() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// Drafts are user-authored: a schema version change drops the cache but keeps them.
+fn unsent(text: &str) -> OutboxRecord {
+    OutboxRecord {
+        channel: "C1".into(),
+        thread_ts: Some("1.000001".into()),
+        user: Some("U0".into()),
+        ts: "2.000001".into(),
+        text: text.into(),
+        broadcast: true,
+        files: false,
+        rich: Some("{}".into()),
+    }
+}
+
+fn with_files() -> OutboxRecord {
+    OutboxRecord {
+        files: true,
+        ..unsent("with files")
+    }
+}
+
+/// Drafts and messages not sent are user-authored: a schema version change drops the cache but keeps them.
 #[test]
 fn drafts_survive_schema_bump() {
     let path =
@@ -189,6 +209,10 @@ fn drafts_survive_schema_bump() {
             .unwrap();
         s.put_status_pause(Some(1_700_000_000)).unwrap();
         s.save_draft("C1:1.000001", "a reply", 11).unwrap();
+        let gone = s.put_outbox(&unsent("sent since")).unwrap();
+        s.put_outbox(&unsent("not sent")).unwrap();
+        s.put_outbox(&with_files()).unwrap();
+        s.delete_outbox(gone).unwrap();
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
         s.touch_recent("C1", 10).unwrap();
@@ -227,6 +251,8 @@ fn drafts_survive_schema_bump() {
         [recent("Lunch"), recent("Out")],
         "in order"
     );
+    let outbox: Vec<_> = s.outbox().unwrap().into_iter().map(|o| o.1).collect();
+    assert_eq!(outbox, [unsent("not sent"), with_files()]);
     assert_eq!(s.status_pause().unwrap(), Some(1_700_000_000));
     s.put_status_pause(None).unwrap();
     assert_eq!(s.status_pause().unwrap(), None);

@@ -113,6 +113,7 @@ pub struct WsUi {
     pub(super) control_popover: Option<super::controls::Popover>,
     /// What the list under the focused field last said (`list_counts`).
     pub(super) list_count: slack_core::ListCount,
+    pub(super) dm_told: super::dm_notice::Told,
     #[cfg(feature = "test-support")]
     pub(super) list_said: Option<String>,
     /// An app's open dialog.
@@ -298,6 +299,7 @@ impl WsUi {
             app_picker: Default::default(),
             control_popover: None,
             list_count: Default::default(),
+            dm_told: Default::default(),
             #[cfg(feature = "test-support")]
             list_said: None,
             app_dialog: Default::default(),

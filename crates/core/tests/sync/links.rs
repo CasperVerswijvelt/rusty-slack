@@ -115,6 +115,56 @@ fn a_search_tab_chosen_while_a_link_loads_stays() {
     assert_eq!(v.search.as_ref().map(|s| s.tab), Some(SearchTab::Files));
 }
 
+/// Asks for `#second`, outside the sidebar, once per entry of `asks` while its one lookup
+/// runs, the channel browser open; the view when the lookup has been answered.
+fn asked_while_looked_up(asks: &[Option<&str>]) -> std::sync::Arc<ViewState> {
+    let mut f = fake(AuthResult::Ok);
+    let info = slack_api::ConversationInfo {
+        id: "C9".into(),
+        name: "second".into(),
+        ..blank_info()
+    };
+    f.infos.insert("C9".into(), info);
+    let messages = [M1, M2, LATEST].map(|ts| api_msg(ts, "U1", "far"));
+    f.full.insert("C9".into(), messages.to_vec());
+    let gate = Arc::new(Semaphore::new(0));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = ready(f);
+    core.send(Command::BrowseChannels {
+        query: String::new(),
+    });
+    for ts in asks {
+        open(&core, "C9", *ts);
+    }
+    settle_quiet(&core, &rx);
+    gate.add_permits(1);
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C9") && !v.messages.is_empty()
+    });
+    settle_quiet(&core, &rx);
+    core.view()
+}
+
+const M1: &str = "1700000000.000100";
+const M2: &str = "1700000001.000100";
+const LATEST: &str = "1700000002.000100";
+
+#[test]
+fn the_newest_link_to_a_channel_being_looked_up_wins() {
+    for asks in [[Some(M1), Some(M2)], [None, Some(M2)], [Some(M1), None]] {
+        let v = asked_while_looked_up(&asks);
+        let target = asks[1].map(|ts| ("C9".to_string(), ts.to_string()));
+        assert_eq!(v.highlight, target, "{asks:?}");
+    }
+}
+
+#[test]
+fn a_looked_up_channel_closes_the_browser() {
+    for asks in [[Some(M1)].as_slice(), &[None]] {
+        assert!(asked_while_looked_up(asks).browser.is_none(), "{asks:?}");
+    }
+}
+
 const GONE: &str = "Couldn't find that message. It may be deleted.";
 
 /// `f` with a history of #C2 that lacks the message linked to.

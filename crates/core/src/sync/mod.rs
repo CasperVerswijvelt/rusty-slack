@@ -57,6 +57,7 @@ mod sent;
 mod side_choices;
 mod sidebar_filter;
 pub(crate) use sidebar_filter::FilterChoices;
+mod dm_notice;
 mod pdf;
 mod serve;
 mod share;
@@ -93,6 +94,9 @@ pub use command::Command;
 pub use core_handle::Core;
 use core_handle::Shared;
 pub(crate) use details::{on_member, on_note_message, on_open as details_on_open, on_renamed};
+pub(crate) use dm_notice::{
+    on_connect as dm_notice_on_connect, on_event as on_dnd_of, on_open as dm_notice_on_open,
+};
 pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_or_limit};
 pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thread_fetch_failed};
@@ -137,6 +141,7 @@ pub(crate) use users::{
 pub use view_state::{RailBadge, Status, ViewState};
 pub(crate) use view_state::{jump_item, jump_items_of};
 pub use vip::VipCommand;
+pub(crate) use writes::now_ts;
 pub(crate) use writes::{spelled, toggle};
 
 /// Messages fetched and shown per conversation.

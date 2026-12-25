@@ -1,4 +1,5 @@
 use super::*;
+use crate::drafts_view::DraftRecording;
 use crate::mrkdwn::{NameLookup, parse_mrkdwn};
 use crate::search_state::rows::SearchSpan;
 use crate::view::{MessageRow, SendState};
@@ -168,13 +169,57 @@ fn draft(title: &str) -> DraftRow {
         kind: ChannelKind::Channel,
         avatar: None,
         recording: None,
+        failed: None,
         files: 1,
+        gifs: 0,
         note: None,
         text: "Notes".into(),
         full: None,
         time: "12:03".into(),
         can_send: true,
     }
+}
+
+#[test]
+fn a_failed_message_row_says_so_and_its_buttons_name_a_message() {
+    let row = DraftRow {
+        failed: Some(7),
+        files: 0,
+        gifs: 1,
+        ..draft("Thread in #general")
+    };
+    assert_eq!(
+        row.a11y_label(),
+        "Thread in #general, not sent, 12:03, Notes, 1 GIF"
+    );
+    assert_eq!(
+        row.action_label("Delete"),
+        "Delete message to thread in #general"
+    );
+    assert_eq!(
+        failed_action_label("Retry", "#general"),
+        "Retry message to #general"
+    );
+}
+
+#[test]
+fn a_draft_with_a_recording_and_a_note_says_both() {
+    let row = DraftRow {
+        recording: Some(DraftRecording {
+            id: "r1".into(),
+            seconds: 12,
+            label: "Voice clip, 0:12".into(),
+            busy: false,
+        }),
+        files: 0,
+        note: Some("Join #general to open this thread.".into()),
+        text: String::new(),
+        ..draft("#general")
+    };
+    assert_eq!(
+        row.a11y_label(),
+        "#general, 12:03, Voice clip, 0:12, Join #general to open this thread"
+    );
 }
 
 #[test]

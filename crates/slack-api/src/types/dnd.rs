@@ -15,8 +15,8 @@ pub struct OwnPresence {
     pub manual_away: bool,
 }
 
-/// The caller's Do Not Disturb state. Times are unix seconds; a field Slack leaves out is
-/// `None` or false. `dnd.setSnooze` answers only the snooze fields.
+/// Do Not Disturb state, the caller's or someone else's. Times are unix seconds; a field Slack
+/// leaves out is `None` or false. `dnd.setSnooze` answers only the snooze fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DndInfo {
     /// The schedule is on.

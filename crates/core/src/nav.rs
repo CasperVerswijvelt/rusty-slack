@@ -173,6 +173,8 @@ impl Place {
 pub struct History {
     entries: Vec<Place>,
     index: usize,
+    /// The entry still on screen while a step waits for a preview to be looked up.
+    left: Option<usize>,
 }
 
 impl History {
@@ -185,6 +187,7 @@ impl History {
     /// one, keeps at most [`HISTORY_CAP`]. A place that looks like the current entry changes
     /// nothing.
     pub fn push_place(&mut self, place: Place) {
+        self.left = None;
         if let Some(e) = self.entries.get_mut(self.index)
             && e.looks_like(&place)
         {
@@ -244,8 +247,16 @@ impl History {
     /// Steps to the nearest `reachable` entry (a left channel is not, nor is what already
     /// shows); the entry to open. With none in that direction nothing moves.
     pub fn step(&mut self, forward: bool, reachable: impl Fn(&Place) -> bool) -> Option<Place> {
-        self.index = self.reach(forward, reachable)?;
+        let to = self.reach(forward, reachable)?;
+        self.left.get_or_insert(self.index);
+        self.index = to;
         self.entries.get(self.index).cloned()
+    }
+
+    /// Ends a step: what it opened is `shown`, or the entry left is the current one again.
+    pub fn settle(&mut self, shown: bool) {
+        let left = self.left.take().filter(|_| !shown);
+        self.index = left.unwrap_or(self.index);
     }
 
     /// The conversation opened last that `keep` takes.

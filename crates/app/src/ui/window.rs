@@ -119,6 +119,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let record_moved = s.record_poll(clock, tx);
     let invited = s.absent_poll(tx);
     let drafted = s.drafts_poll(tx);
+    s.say_dm_notice(tx);
     let jumped = super::day_jump::poll(s, clock, tx);
     jumped || clip_moved || refit || record_moved || invited || drafted
 }

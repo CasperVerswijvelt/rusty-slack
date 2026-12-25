@@ -72,7 +72,12 @@ impl Model {
                 r.last_message = latest.get(r.id.as_str()).map_or_else(String::new, |ts| {
                     crate::view_sidebar::short_day(Some(ts), tz)
                 });
-                r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None));
+                // A failed message is in the Drafts list too.
+                r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None))
+                    || self
+                        .local
+                        .iter()
+                        .any(|l| l.failed && l.rec.channel == r.id && l.rec.thread_ts.is_none());
                 r.muted = self.is_muted(&r.id);
                 // Muted: only mentions draw attention.
                 r.unread &= !r.muted;
@@ -289,6 +294,7 @@ impl Model {
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
             .to_string();
+        let dm_notice = self.dm_notice(&names, now, self_tz);
         ViewState {
             audiences,
             files_bar: self.files_bar(),
@@ -434,6 +440,7 @@ impl Model {
             vip: self.vip_view(),
             dnd_menu: self.dnd.menu(now, self_tz, self.display.clock),
             dnd_badge,
+            dm_notice,
         }
     }
 

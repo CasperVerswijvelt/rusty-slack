@@ -7,6 +7,7 @@ mod composer;
 mod composer_dim;
 mod composer_growth;
 mod composer_rich;
+mod dm_notice;
 mod drafts;
 mod drafts_view;
 mod emoticons;

@@ -172,6 +172,12 @@ impl ThreadItem {
     }
 }
 
+/// A button of a message that was not sent: "Retry message to thread in #general". `place` is
+/// a draft row's title, or the conversation's.
+pub fn failed_action_label(verb: &str, place: &str) -> String {
+    format!("{verb} message to {}", draft_place(place))
+}
+
 /// A draft's title inside a sentence.
 fn draft_place(title: &str) -> String {
     for lead in ["Thread ", "Unknown "] {
@@ -183,10 +189,11 @@ fn draft_place(title: &str) -> String {
 }
 
 impl DraftRow {
-    /// "#general, 12:03, the text, 1 file".
+    /// "#general, 12:03, the text, 1 file"; a failed message says "not sent" after its place.
     pub fn a11y_label(&self) -> String {
         sentence([
             self.title.as_str(),
+            flag(self.failed.is_some(), "not sent"),
             &self.time,
             self.full.as_deref().unwrap_or(&self.text),
             self.recording.as_ref().map_or("", |r| r.label.as_str()),
@@ -195,9 +202,12 @@ impl DraftRow {
         ])
     }
 
-    /// The name of a row's button: "Delete draft to #general".
+    /// The name of a row's button: "Delete draft to #general". A failed message is no draft.
     pub fn action_label(&self, verb: &str) -> String {
-        format!("{verb} draft to {}", draft_place(&self.title))
+        match self.failed {
+            Some(_) => failed_action_label(verb, &self.title),
+            None => format!("{verb} draft to {}", draft_place(&self.title)),
+        }
     }
 }
 

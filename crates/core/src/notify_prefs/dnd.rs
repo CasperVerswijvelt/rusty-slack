@@ -136,17 +136,7 @@ impl DndState {
         let Some(until) = self.snooze_until.filter(|_| !self.snooze_indefinite) else {
             return Some("Notifications paused".into());
         };
-        let (end, today) = (
-            crate::schedule::local(until, tz),
-            crate::schedule::local(now, tz).date_naive(),
-        );
-        let clock = clock.unpadded(end.hour(), end.minute());
-        let when = match (end.date_naive() - today).num_days() {
-            0 => clock,
-            1 => format!("tomorrow at {clock}"),
-            2..7 => format!("{} at {clock}", end.format("%A")),
-            _ => format!("{} at {clock}", end.format("%b %-d")),
-        };
+        let when = pause_end(until, now, tz, clock);
         Some(format!("Notifications paused until {when}"))
     }
 
@@ -155,6 +145,22 @@ impl DndState {
             paused_until_label: self.paused_label(now, tz, clock),
             options: pause_options(now, tz, self.schedule.as_ref()),
         }
+    }
+}
+
+/// The end of a pause as a label says it: "14:30", "tomorrow at 9:00", "Monday at 9:00",
+/// "Jun 24 at 9:00".
+pub(crate) fn pause_end(until: i64, now: i64, tz: Tz, clock: HourClock) -> String {
+    let (end, today) = (
+        crate::schedule::local(until, tz),
+        crate::schedule::local(now, tz).date_naive(),
+    );
+    let clock = clock.unpadded(end.hour(), end.minute());
+    match (end.date_naive() - today).num_days() {
+        0 => clock,
+        1 => format!("tomorrow at {clock}"),
+        2..7 => format!("{} at {clock}", end.format("%A")),
+        _ => format!("{} at {clock}", end.format("%b %-d")),
     }
 }
 

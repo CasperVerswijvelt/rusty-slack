@@ -59,7 +59,10 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
     open_recorded(ctx, id.clone());
     ctx.publish();
     match delivery {
-        Delivery::Files => advance(ctx, &key),
+        Delivery::Files => {
+            crate::outbox::keep_files(ctx, &key);
+            advance(ctx, &key)
+        }
         Delivery::HandedOver => ctx.toast("Check the files waiting here, then send.", None),
         // The conversation's own draft was not typed in the pane: it stays.
         Delivery::Text => send_local(ctx, id, None, out, false, None, Vec::new()),
@@ -81,6 +84,7 @@ impl Uploads {
                 broadcast: false,
                 out: out.clone(),
                 draft: None,
+                stored: None,
                 completing: false,
                 recording: None,
             };

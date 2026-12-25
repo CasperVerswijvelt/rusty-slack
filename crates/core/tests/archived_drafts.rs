@@ -6,6 +6,7 @@ mod pins_support;
 use pins_support::*;
 use slack_api::Event;
 use slack_core::*;
+use slack_store::Store;
 
 const GONE: &str = "This conversation is not available.";
 
@@ -112,6 +113,41 @@ fn back(v: &ViewState) -> Vec<(&str, &str)> {
     list.map(|r| (r.key.as_str(), r.text.as_str())).collect()
 }
 
+/// The app saves the box a while after it has the text: until then the cache holds it, joined
+/// with what the box had, and its outbox row is gone.
+#[tokio::test(start_paused = true)]
+async fn a_message_handed_back_is_in_the_stored_draft_before_its_row_goes() {
+    let name = format!("slack-core-handed-back-{}.sqlite", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_file(&path);
+    let r = start_with(Shared::plain(), Store::open(&path).unwrap()).await;
+    r.open("C1").await;
+    refusing(&r);
+    send_text(&r, "C1", "first");
+    send_text(&r, "C1", "second");
+    save(&r, "C1", "typed on");
+    let v = handed_back(&r, 2).await;
+    assert_eq!(back(&v), [("C1", "first"), ("C1", "second")]);
+    // Also once the wait of the last edit is over.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    r.core.flush_drafts();
+    let store = Store::open(&path).unwrap();
+    let stored = || {
+        let drafts = store.drafts_timed().unwrap().into_iter();
+        drafts.map(|d| (d.0, d.1)).collect::<Vec<_>>()
+    };
+    let all = Doc::from_draft("typed on\n\nfirst\n\nsecond").to_draft();
+    assert_eq!(stored(), [("C1".to_string(), all.clone())]);
+    assert!(store.outbox().unwrap().is_empty());
+    // A box built now starts from the draft without them, and joins them itself.
+    assert_eq!(v.drafts.get("C1").map(String::as_str), Some("typed on"));
+    save(&r, "C1", &all);
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(stored(), [("C1".to_string(), all)]);
+    drop((r, store));
+    let _ = std::fs::remove_file(&path);
+}
+
 fn failed_id(v: &ViewState) -> Option<u64> {
     let failed = |m: &&std::sync::Arc<MessageRow>| m.send_state == SendState::Failed;
     v.messages.iter().find(failed).and_then(|m| m.local_id)
@@ -210,6 +246,15 @@ async fn a_refused_gif_is_attached_again() {
     assert_eq!(v.pending_files["C1"].gifs.len(), 1);
     assert_eq!(v.pending_files["C1"].gifs[0].tile.gif.url, url);
     assert!(back(&v)[0].1.ends_with("with a gif"));
+    // Alone in its box too, the Drafts list has it: no box shows it there.
+    let v = drafts(&r).await;
+    let gif = row(&v, "C1").unwrap();
+    assert_eq!((gif.text.as_str(), gif.can_send), ("", false));
+    assert_eq!(gif.files_label().as_deref(), Some("1 GIF"));
+    assert_ne!(gif.time, "Jan 1st, 1970");
+    r.send(Command::DiscardPending { key: "C1".into() });
+    let v = drafts(&r).await;
+    assert!(row(&v, "C1").is_none());
 }
 
 /// The whole text of a draft that cannot be sent: links keep their URL, typed markers stay.

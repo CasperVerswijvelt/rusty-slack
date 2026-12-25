@@ -226,6 +226,7 @@ impl<S> Ctx<S> {
             if self.shared.signed_out.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
+            crate::outbox::clear(&mut m, &self.store);
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
             self.shared.store_view(m.view(self.tz));
@@ -347,10 +348,11 @@ impl<S> Ctx<S> {
             .collect())
     }
 
-    /// In the sidebar, or open from a jump though the sidebar lacks it.
+    /// In the sidebar, or open (or about to) from a jump or a link though the sidebar lacks it.
     pub(super) fn has_conversation(&self, id: &str) -> bool {
         let m = self.model.lock().unwrap();
-        m.convs.iter().any(|c| c.id == id) || m.window.visiting.as_ref().is_some_and(|v| v.id == id)
+        let mut visited = m.window.visiting.iter().chain(&m.entering);
+        m.convs.iter().any(|c| c.id == id) || visited.any(|v| v.id == id)
     }
 
     /// Stores a message Slack confirmed a change of, then publishes.

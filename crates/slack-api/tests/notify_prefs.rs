@@ -54,6 +54,19 @@ async fn dnd_info_parses_snooze_and_schedule() {
 }
 
 #[tokio::test]
+async fn dnd_info_of_someone_sends_the_user() {
+    let server = MockServer::start().await;
+    let body = json!({"ok": true, "dnd_enabled": true, "next_dnd_start_ts": 1700050000,
+        "next_dnd_end_ts": 1700080000});
+    mount(&server, "dnd.info", ok_body(&body.to_string())).await;
+    let info = client(&server).dnd_info_of("U2").await.unwrap();
+    assert!(info.dnd_enabled && !info.snooze_enabled);
+    assert_eq!(info.next_end, Some(1_700_080_000));
+    let sent = &requests(&server, "dnd.info").await[0];
+    assert_eq!(field(sent, "user").as_deref(), Some("U2"));
+}
+
+#[tokio::test]
 async fn set_snooze_sends_minutes() {
     let server = MockServer::start().await;
     mount(

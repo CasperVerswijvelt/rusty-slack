@@ -32,6 +32,7 @@ mod controls;
 mod day_chip;
 mod day_jump;
 mod details;
+mod dm_notice;
 mod draft_intent;
 mod edit_flow;
 mod emoji_add;
