@@ -559,7 +559,12 @@ async fn a_delete_while_its_page_loads_skips_no_file() {
                 asked = Some(s.tabs.files.state.answered);
                 s = r.search("plan", SearchTab::Files, page).await;
             }
-            let asks = ["files plan|2", "files plan|3", "files plan|4"];
+            let asks = [
+                "files plan|1",
+                "files plan|2",
+                "files plan|3",
+                "files plan|4",
+            ];
             assert_eq!(r.s.take(), asks);
             assert_eq!(s.tabs.files.rows.len(), 69);
         } else {
@@ -598,18 +603,18 @@ async fn delete_listed_during_load(n: usize, before: bool, fails: bool) {
     assert!(s.tabs.files.state.has_more, "{case}");
     r.s.gates.lock().unwrap().clear();
     r.s.take();
-    let mut want: Vec<String> = (2..=(n - 1).div_ceil(20))
+    let mut want: Vec<String> = (1..=(n - 1).div_ceil(20))
         .map(|p| format!("files plan|{p}"))
         .collect();
     if fails {
-        r.s.fail("files plan|2");
+        r.s.fail("files plan|1");
         let page = s.tabs.files.state.page + 1;
         s = r.search("plan", SearchTab::Files, page).await;
         let st = &s.tabs.files.state;
         assert!(matches!(st.status, SearchStatus::Error(_)), "{case}");
         // The retry button.
         s = r.search("plan", SearchTab::Files, st.page + 1).await;
-        want.insert(0, "files plan|2".into());
+        want.insert(0, "files plan|1".into());
     }
     all_listed_once(&r, s, asked).await;
     assert_eq!(r.s.take(), want, "{case}");
@@ -656,7 +661,7 @@ async fn delete_heard_after_the_answer(n: usize) {
     delete(&r, &tx, &["F0"]).await;
     let s = r.found(|_| true).await;
     all_listed_once(&r, s, asked).await;
-    let want: Vec<String> = (2..=(n - 1).div_ceil(20))
+    let want: Vec<String> = (1..=(n - 1).div_ceil(20))
         .map(|p| format!("files plan|{p}"))
         .collect();
     assert_eq!(r.s.take(), want, "{n} files");
@@ -670,6 +675,47 @@ async fn a_listed_delete_heard_after_a_middle_page_skips_no_file() {
 #[tokio::test(start_paused = true)]
 async fn a_listed_delete_heard_after_the_last_page_skips_no_file() {
     delete_heard_after_the_answer(60).await;
+}
+
+/// Slack made page 3 after the delete, and the event comes while page 4 is on its way.
+async fn delete_heard_while_the_next_page_loads(n: usize) {
+    let (r, tx) = paged_files(n).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    r.search("plan", SearchTab::Files, 2).await;
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    r.s.files.lock().unwrap().as_mut().unwrap().remove(0);
+    gate.add_permits(1);
+    let third = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    let asked = Some(third.tabs.files.state.answered);
+    let gate = r.s.gate("files plan|4");
+    r.send("plan", SearchTab::Files, 4);
+    r.barrier().await;
+    delete(&r, &tx, &["F0"]).await;
+    gate.add_permits(1);
+    let s = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    all_listed_once(&r, s, asked).await;
+    let want: Vec<String> = (2..=(n - 1).div_ceil(20))
+        .map(|p| format!("files plan|{p}"))
+        .collect();
+    assert_eq!(r.s.take(), want, "{n} files");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_while_a_middle_page_loads_skips_no_file() {
+    delete_heard_while_the_next_page_loads(100).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_delete_heard_while_the_last_page_loads_skips_no_file() {
+    delete_heard_while_the_next_page_loads(80).await;
 }
 
 /// The page on its way fails: the page before the last listed one is asked again, and so on.

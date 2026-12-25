@@ -36,6 +36,9 @@ pub use rows::{SearchRow, SearchSpan};
 
 /// Results asked for per page.
 pub(crate) const SEARCH_PAGE: u32 = 20;
+/// Asked again beyond what covers the deletes: one for a page built after a delete, one for an
+/// event that comes an answer late.
+const LATE_DELETE_PAGES: u32 = 2;
 /// Shown when a search fails.
 const SEARCH_ERROR: &str = "Couldn't search. Try again.";
 
@@ -84,10 +87,7 @@ struct Tab<D, T> {
     /// Those deleted while the last page asked was on its way, not counted in `gone`: that page
     /// may have been made before.
     unlisted: HashSet<(String, String)>,
-    /// A listed result was deleted and the page before the last one is not asked again yet: the
-    /// last one may have been made after the delete, with the result that moved up off it.
-    shifted: bool,
-    /// One was deleted since the last page was asked.
+    /// A listed result was deleted since the last page was asked.
     shifted_since: bool,
     /// Rows and what they were built from; `None` once `data` changed.
     rows: Option<(RowsKey, Arc<Vec<T>>)>,
@@ -103,7 +103,6 @@ impl<D, T> Default for Tab<D, T> {
             covering: 0,
             deleted: HashSet::new(),
             unlisted: HashSet::new(),
-            shifted: false,
             shifted_since: false,
             rows: None,
         }
@@ -144,12 +143,10 @@ impl<D: Hit, T> Tab<D, T> {
                 .filter(|d| !deleted.contains(&d.key()) && seen.insert(d.key())),
         );
         self.rows = None;
-        // A delete since this page was asked leaves the one before it to ask again.
-        self.shifted = self.shifted_since;
         self.state = TabState {
             status: SearchStatus::Done,
             total: a.total,
-            has_more: a.has_more || self.shifted,
+            has_more: a.has_more || self.shifted_since,
             page,
             answered: self.seq,
             partial: false,
@@ -229,13 +226,15 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
             return None;
         }
         // Deletions moved unseen results onto pages already loaded: those are asked again,
-        // as [`crate::files::step_back`] does for the Files list, and one more for a page made
-        // after a delete that was heard later. Only files are deleted.
-        let (gone, extra) = match (tab, m.search.as_ref()) {
-            (SearchTab::Files, Some(s)) => (s.files.gone, u32::from(s.files.shifted)),
-            _ => (0, 0),
+        // as [`crate::files::step_back`] does for the Files list. Only files are deleted.
+        let gone = match (tab, m.search.as_ref()) {
+            (SearchTab::Files, Some(s)) => s.files.gone,
+            _ => 0,
         };
-        let back = gone.div_ceil(SEARCH_PAGE) + extra;
+        let back = match gone {
+            0 => 0,
+            n => n.div_ceil(SEARCH_PAGE) + LATE_DELETE_PAGES,
+        };
         let load = start(m, tab, page.saturating_sub(back).max(1));
         if let Some(s) = m.search.as_mut().filter(|_| gone > 0) {
             s.files.covering = gone;
@@ -691,7 +690,6 @@ impl SearchState {
         }
         t.rows = None;
         t.gone += 1;
-        t.shifted = true;
         t.shifted_since = true;
         t.state.has_more = true;
         t.state.total = t.state.total.map(|n| n.saturating_sub(1));
