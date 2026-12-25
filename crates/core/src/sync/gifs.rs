@@ -8,7 +8,7 @@ use crate::drafts::composer_key;
 use crate::gifs::{GifResults, GifStatus, tiles};
 use crate::richtext::Doc;
 use crate::source::SlackSource;
-use crate::uploads::{MIXED, PendingGif};
+use crate::uploads::MIXED;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,9 +38,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                     drop(m);
                     return ctx.toast(MIXED, None);
                 }
-                let local_id = m.uploads.next_id();
-                let c = m.uploads.composers.entry(key).or_default();
-                c.gifs.push(PendingGif { local_id, tile });
+                m.uploads.add_gif(&key, tile);
             }
             ctx.publish();
         }

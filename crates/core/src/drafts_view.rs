@@ -4,9 +4,9 @@ use crate::drafts::split_composer_key;
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::mrkdwn::Span;
-use crate::notify::{plain, truncate};
+use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
-use crate::richtext::Doc;
+use crate::richtext::{Doc, DocBlock, Inline};
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
 use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
@@ -74,6 +74,9 @@ pub struct DraftRow {
     pub note: Option<String>,
     /// One line of plain words; empty for a recording alone.
     pub text: String,
+    /// All of the text, lines kept, for a draft that cannot be sent: there may be no message
+    /// box to show it, so the row shows it whole and copies it.
+    pub full: Option<String>,
     /// When it last changed: the time today, "Yesterday", the weekday, else the date.
     pub time: String,
     /// Its conversation has a message box to send from.
@@ -178,7 +181,8 @@ impl Model {
                 && !(same_minute && self.draft_drawn(key, text)))
     }
 
-    /// Whether the built Drafts tab already has `key` on top with the line of `text`.
+    /// Whether the built Drafts tab already has `key` on top with the line of `text`, and draws
+    /// no more of it than that line.
     fn draft_drawn(&self, key: &str, text: &str) -> bool {
         let top = self.views.built_view().and_then(|d| d.drafts().first());
         let names = Names::new(
@@ -189,7 +193,7 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         );
-        top.is_some_and(|r| r.key == key && r.text == draft_line(text, &names))
+        top.is_some_and(|r| r.key == key && r.full.is_none() && r.text == draft_line(text, &names))
     }
 
     /// The text of composer `key` is on its way out.
@@ -230,14 +234,19 @@ impl Model {
         let conv = self.details_conv(channel);
         // One only the channel lists know: you are not in it, or it is archived. Its thread
         // cannot be opened from here.
-        let listed = self.channels.find(channel);
+        let listed = self.listed_channel(channel);
         let thread_away = root.is_some() && conv.is_none();
+        let note = |c: &slack_api::ChannelInfo| match c.is_archived {
+            true => format!("#{} is archived, so this thread cannot be opened.", c.name),
+            false => format!("Join #{} to open this thread.", c.name),
+        };
         Destination {
             open: !thread_away && (conv.is_some() || listed.is_some()),
-            send: conv.is_some() && self.composer_bar(channel).is_none(),
-            note: listed
-                .filter(|_| thread_away)
-                .map(|c| format!("Join #{} to open this thread.", c.name)),
+            // An archived channel never opened has no bar, and still takes nothing.
+            send: conv.is_some()
+                && self.composer_bar(channel).is_none()
+                && !self.refuses_sends(channel),
+            note: listed.filter(|_| thread_away).map(note),
         }
     }
 
@@ -288,7 +297,7 @@ impl Model {
                 let dest = self.destination(key);
                 let conv = self.details_conv(channel);
                 let row = conv.map(|c| channel_row(c, &names));
-                let (name, kind) = match (&row, self.channels.find(channel)) {
+                let (name, kind) = match (&row, self.listed_channel(channel)) {
                     (Some(r), _) => (Some(title(r)), r.kind),
                     (None, Some(info)) => {
                         let kind = match info.is_private {
@@ -307,6 +316,14 @@ impl Model {
                 let kept = self.drafts.get(key);
                 let kept = kept.filter(|_| !self.draft_meta.submitted.contains(key));
                 let text = kept.map_or_else(String::new, |d| draft_line(d, &names));
+                // From the document: read as mrkdwn, typed markers would be taken as markup.
+                let pill = |i: &Inline| {
+                    let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
+                    plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
+                };
+                let full = kept
+                    .filter(|_| !dest.send)
+                    .map(|d| Doc::from_draft(d).to_plain(pill));
                 DraftRow {
                     key: key.into(),
                     channel: dest.open.then(|| channel.into()),
@@ -323,6 +340,7 @@ impl Model {
                     files: self.waiting_files(key),
                     note: dest.note,
                     text,
+                    full,
                     time: dm_time_label(&(at / 1000).to_string(), now, tz, self.display.clock),
                     can_send: dest.send,
                 }
@@ -379,11 +397,9 @@ mod tests {
     use super::*;
     use slack_store::{ConversationKind, ConversationRecord};
 
-    #[test]
-    fn an_archived_channel_cannot_send() {
-        let mut m = Model::default();
-        m.convs.push(ConversationRecord {
-            id: "C1".into(),
+    fn channel(id: &str) -> ConversationRecord {
+        ConversationRecord {
+            id: id.into(),
             name: "general".into(),
             kind: ConversationKind::Channel,
             is_private: false,
@@ -393,10 +409,19 @@ mod tests {
             dm_peer: None,
             mpim_members: vec![],
             last_read: None,
-        });
+        }
+    }
+
+    #[test]
+    fn an_archived_channel_cannot_send() {
+        let mut m = Model::default();
+        m.convs.push(channel("C1"));
         m.load_drafts(vec![("C1".into(), "words".into(), 1)]);
         let before = m.drafts_key();
         assert!(m.draft_rows(0, chrono_tz::UTC)[0].can_send);
+        // Archived with its facts not loaded: no bar, and still nothing to send.
+        m.settle_archived("C1", true);
+        assert!(!m.draft_rows(0, chrono_tz::UTC)[0].can_send);
         m.details.facts.entry("C1".into()).or_default().archived = true;
         let row = &m.draft_rows(0, chrono_tz::UTC)[0];
         assert_eq!((row.can_send, row.channel.as_deref()), (false, Some("C1")));
@@ -437,7 +462,10 @@ mod tests {
 
     #[test]
     fn an_edit_the_tab_draws_the_same_publishes_nothing() {
-        let mut m = Model::default();
+        let mut m = Model {
+            convs: vec![channel("C1"), channel("C2")],
+            ..Model::default()
+        };
         let long = "x".repeat(400);
         m.load_drafts(vec![
             ("C1".into(), long.clone(), 1),
@@ -460,5 +488,18 @@ mod tests {
         assert!(!edit("C1", "short ", at + 3_000), "a trailing space");
         assert!(edit("C1", "short  ", at + 60_000), "the next minute");
         assert!(edit("C2", "other ", at + 61_000), "it moves up");
+    }
+
+    #[test]
+    fn an_edit_past_the_line_of_a_draft_shown_whole_is_published() {
+        // No conversation to send to: the row shows all of the text.
+        let mut m = Model::default();
+        let long = "x".repeat(400);
+        m.load_drafts(vec![("C1".into(), long.clone(), 1)]);
+        m.views.shown = Some(ViewKind::Drafts(DraftsTab::Drafts));
+        let at = 1_800_000_000_000;
+        m.set_draft_at("C1", &format!("{long}a"), at);
+        m.view(chrono_tz::UTC);
+        assert!(m.set_draft_at("C1", &format!("{long}ab"), at + 1_000));
     }
 }

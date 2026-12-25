@@ -400,6 +400,13 @@ impl Uploads {
             .find(|f| f.local_id == local_id)
     }
 
+    /// Attaches a GIF to composer `key`.
+    pub fn add_gif(&mut self, key: &str, tile: GifTile) {
+        let local_id = self.next_id();
+        let c = self.composers.entry(key.to_string()).or_default();
+        c.gifs.push(PendingGif { local_id, tile });
+    }
+
     /// Hands what was sent back to composer `key`.
     pub fn restore(&mut self, key: &str, out: Outgoing) {
         self.restores.push(|seq| ComposerRestore {

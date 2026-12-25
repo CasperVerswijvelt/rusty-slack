@@ -50,11 +50,29 @@ impl Model {
             broadcast,
             failed: false,
             draft,
+            out: None,
             echo: None,
             echo_by_text: false,
             rich,
         });
         id
+    }
+
+    /// Local message `id` did not go out and will not: its row goes, and its composer gets
+    /// back the text, after what it holds, and the GIFs.
+    pub fn hand_back(&mut self, id: u64) {
+        let Some(at) = self.local.iter().position(|l| l.id == id) else {
+            return;
+        };
+        let l = self.local.remove(at);
+        let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
+        for tile in crate::gifs::tiles(l.rich.map_or_else(Vec::new, |r| r.gifs)) {
+            self.uploads.add_gif(&key, tile);
+        }
+        // A send of GIFs alone has no text.
+        if let Some(out) = l.out.filter(|_| !l.rec.text.is_empty()) {
+            self.uploads.restore(&key, out);
+        }
     }
 
     pub fn local_mut(&mut self, id: u64) -> Option<&mut Local> {

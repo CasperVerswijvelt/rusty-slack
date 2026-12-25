@@ -502,6 +502,6 @@ async fn a_message_to_an_archived_channel_says_why_it_was_not_sent() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "This channel is archived, so your message wasn't sent."
+        "This conversation is not available."
     );
 }

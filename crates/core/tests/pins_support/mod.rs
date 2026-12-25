@@ -265,7 +265,7 @@ impl SlackSource for Fake {
             .unwrap()
             .push((channel.into(), text.into()));
         if !self.s.post_ok.load(Ordering::SeqCst) {
-            return Err(refused());
+            return Err(self.post_refused());
         }
         Ok(msg("1700000900.000000", ME, &[]))
     }
@@ -292,7 +292,7 @@ impl SlackSource for Fake {
             self.s.post_release.notified().await;
         }
         if !self.s.post_ok.load(Ordering::SeqCst) {
-            return Err(refused());
+            return Err(self.post_refused());
         }
         let ts = format!("17000009{n:02}.000000");
         let message = Message {
@@ -687,6 +687,13 @@ impl Fake {
         }
         self.pressed().await?;
         Ok(suggested(query))
+    }
+
+    fn post_refused(&self) -> slack_api::Error {
+        match *self.s.post_error.lock().unwrap() {
+            Some(code) => slack_api::Error::Slack { code: code.into() },
+            None => refused(),
+        }
     }
 
     async fn pressed(&self) -> slack_api::Result<()> {

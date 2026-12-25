@@ -30,7 +30,7 @@ pub(in crate::ui) fn view(s: &State, t: &Theme) -> Option<El> {
         .shadow(18.0, 48.0, t.modal_shadow)
         // Cmd+Return submits from any field, before the field sees the Return.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            let submits = keys::box_action(ev, tx.physical_key()) == Some(BoxAction::Send);
+            let submits = keys::box_action(ev, tx) == Some(BoxAction::Send);
             if submits {
                 s.dialog_submit();
             }

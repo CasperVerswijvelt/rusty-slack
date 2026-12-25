@@ -248,6 +248,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(saved_band(m, list, t))
         .child(backdrop)
         .children(tint)
+        .children(list.and_then(|p| super::jump::anchor(s, p, m)))
         .children(focused.then(|| focus_bar(t)))
         .children(pinned_label)
         .child(saved_slot)

@@ -80,8 +80,7 @@ fn rect(rt: &Runtime<State>, key: &str) -> Option<[f32; 4]> {
         .map(|e| e.rect)
 }
 
-/// The message list's viewport of the channel pane. Its `rect`: what is drawn of it ends at the
-/// composer box, while a jump centres in the whole viewport.
+/// The message list's viewport of the channel pane. Its `rect`: it runs on under the composer box.
 fn channel_list(rt: &Runtime<State>) -> [f32; 4] {
     rt.elements()
         .into_iter()
@@ -182,17 +181,18 @@ fn result_click_opens_channel_and_highlights() {
     let v = rt.state.view_state();
     assert_eq!(v.highlight, Some((r.channel_id.clone(), r.ts.clone())));
     assert!(rect(&rt, "search-pane").is_none(), "results closed");
-    // The row is in the middle of the list, and tinted.
+    // The row is in the middle of what can be seen of the list, and tinted.
     let list = channel_list(&rt);
     let row = rect(&rt, &r.ts).expect("the row is built");
     // The unread bar, and under it the stuck day chip (its row: 2.5 inset, 36 tall), cover the
-    // list's top: the row is centred in what they leave.
+    // list's top and the composer box its end: the row is centred in what they leave.
     let bar = rect(&rt, "unread-bar").expect("the channel has unread above the window");
     let top = bar[3] + STUCK_CHIP;
-    let free = [list[0], list[1] + top, list[2], list[3] - top];
+    let composer = rect(&rt, "composer").expect("the composer box");
+    let free = [list[0], list[1] + top, list[2], composer[1] - list[1] - top];
     let off = mid(row) - mid(free);
     assert!(
-        off.abs() <= 3.0,
+        off.abs() <= 1.5,
         "row centre {off} px off the centre of the free list"
     );
     assert!(rect(&rt, "flash").is_some(), "tinted");

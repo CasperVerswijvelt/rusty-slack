@@ -5,7 +5,9 @@ use crate::support;
 use rune::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ActivityFilter, LaterTab, ViewKind};
-use support::{demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
+use support::{
+    demo_runtime_keys, focused_key, has_key, launch, press, primary, settle, type_text, wait,
+};
 
 const PICKER: &str = "emoji-picker";
 const CMD_SHIFT: Mods = Mods {
@@ -268,4 +270,70 @@ fn cmd_shift_s_opens_and_closes_the_workspace_menu() {
     press(&mut rt, Key::Command('s'), CMD_SHIFT);
     settle(&mut rt);
     assert!(!has_key(&rt, "workspace-menu"));
+}
+
+/// The number row key `key` with `mods`, typing `c`; `base` is what it types unmodified.
+fn number_key(rt: &mut Runtime<State>, key: PhysicalKeyCode, mods: Mods, (c, base): (char, char)) {
+    let input = PhysicalInput::Key {
+        key,
+        mods,
+        pressed: true,
+        repeat: false,
+        text: None,
+        consumed_mods: Default::default(),
+    };
+    let ev = KeyEvent {
+        key: Key::Command(c),
+        mods,
+    };
+    rt.physical_key_input(input, ev, Some(base));
+    settle(rt);
+}
+
+fn team(rt: &Runtime<State>) -> String {
+    rt.state.view_state().team_id.clone()
+}
+
+#[test]
+fn the_number_row_switches_workspaces_where_digits_need_shift() {
+    use PhysicalKeyCode as P;
+    // Two workspaces.
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = launch(state, true);
+    number_key(&mut rt, P::Digit2, primary(), ('é', 'é'));
+    assert_eq!(team(&rt), "TDEMO2");
+    number_key(&mut rt, P::Digit1, primary(), ('&', '&'));
+    assert_eq!(team(&rt), "TDEMO");
+    // QWERTY, and a key with no place (scripts, accessibility).
+    number_key(&mut rt, P::Digit2, primary(), ('2', '2'));
+    assert_eq!(team(&rt), "TDEMO2");
+    press(&mut rt, Key::Command('1'), primary());
+    settle(&mut rt);
+    assert_eq!(team(&rt), "TDEMO");
+}
+
+#[test]
+fn shift_and_8_on_azerty_makes_a_list_and_no_switch() {
+    let mut rt = demo_runtime_keys();
+    type_text(&mut rt, "one");
+    let shifted = primary().union(Mods::SHIFT);
+    number_key(&mut rt, PhysicalKeyCode::Digit8, shifted, ('8', '_'));
+    assert_eq!(team(&rt), "TDEMO");
+    let doc = format!("{:?}", rt.state.composer_doc());
+    assert!(doc.contains("Bullet") || doc.contains("List"), "{doc}");
+    assert_eq!(rt.state.composer_text(), "one");
+}
+
+#[test]
+fn azerty_zooms_reset_on_its_0_key_and_out_on_its_6_key() {
+    use PhysicalKeyCode as P;
+    let mut rt = demo_runtime_keys();
+    type_text(&mut rt, "one");
+    number_key(&mut rt, P::Digit6, primary(), ('-', '-'));
+    assert!(rt.state.zoom_percent() < 100);
+    number_key(&mut rt, P::Digit0, primary(), ('à', 'à'));
+    assert_eq!(rt.state.zoom_percent(), 100);
+    assert_eq!(team(&rt), "TDEMO");
+    assert_eq!(rt.state.composer_text(), "one");
 }

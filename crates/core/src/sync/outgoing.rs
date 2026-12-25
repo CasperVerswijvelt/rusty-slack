@@ -73,20 +73,30 @@ fn send_composer<S: SlackSource + 'static>(
     broadcast: bool,
 ) {
     // Files and GIFs stay attached; the text goes back, as the app has cleared the box.
-    let unknown = !ctx.has_conversation(&channel);
-    if unknown {
-        ctx.toast(super::recording::NO_CONVERSATION, None);
-    }
-    if unknown || ctx.refused_send(&channel) {
+    if unknown(ctx, &channel) || ctx.refused_send(&channel) {
         let key = composer_key(&channel, thread_ts.as_deref());
-        ctx.model.lock().unwrap().uploads.restore(&key, out);
-        return ctx.publish();
+        return give_back(ctx, &key, out);
     }
     if !uploads::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
         && !gifs::send(ctx, &channel, thread_ts.clone(), &out, broadcast)
     {
         send_outgoing(ctx, channel, thread_ts, out, broadcast)
     }
+}
+
+/// Whether `channel` is a conversation no longer known, with the toast that says so.
+pub(super) fn unknown<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) -> bool {
+    let unknown = !ctx.has_conversation(channel);
+    if unknown {
+        ctx.toast(super::recording::NO_CONVERSATION, None);
+    }
+    unknown
+}
+
+/// Nothing was sent and the app has cleared the box: composer `key` gets `out` back.
+pub(super) fn give_back<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, out: Outgoing) {
+    ctx.model.lock().unwrap().uploads.restore(key, out);
+    ctx.publish();
 }
 
 /// A send without files: the local message shows at once and posts in the background. A
@@ -135,15 +145,15 @@ pub(super) fn send_local<S: SlackSource + 'static>(
         gifs,
         client_msg_id: new_client_msg_id(),
     });
-    let id = ctx.model.lock().unwrap().add_local(
-        channel,
-        thread_ts,
-        text.unwrap_or_default(),
-        broadcast,
-        now_ts(),
-        draft,
-        rich,
-    );
+    let id = {
+        let mut m = ctx.model.lock().unwrap();
+        let text = text.unwrap_or_default();
+        let id = m.add_local(channel, thread_ts, text, broadcast, now_ts(), draft, rich);
+        if let Some(local) = m.local_mut(id) {
+            local.out = Some(out);
+        }
+        id
+    };
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
 }

@@ -51,6 +51,27 @@ async fn files_stay_attached() {
     }
 }
 
+/// Slack's own answer, before its event arrives: as a refusal before sending.
+#[tokio::test]
+async fn files_refused_as_archived_stay_attached() {
+    let a = write(&temp_dir("archived-answer"), "a.txt", b"aaa");
+    let f = Fake::default();
+    f.answers
+        .lock()
+        .unwrap()
+        .push_back(Answer::Refused("is_archived"));
+    let run = Run::start(f).await;
+    run.attach("C1", vec![a]);
+    run.until(|v| uploaded_all(&v.pending_files.get("C1").cloned(), 1))
+        .await;
+    run.send(None, "with a file");
+    run.until(refused).await;
+    let v = run.core.view();
+    assert_eq!(v.composer_restores.last().unwrap().text, "with a file");
+    run.until(|v| v.is_archived("C1")).await;
+    assert!(uploaded_all(&run.strip("C1"), 1));
+}
+
 #[tokio::test]
 async fn an_archive_during_the_upload_stops_the_post() {
     let a = write(&temp_dir("archived-midway"), "a.txt", b"aaa");

@@ -524,3 +524,99 @@ fn the_list_names_the_enter_key_on_macos() {
     assert_eq!(found, ["Send message", "New line", "Create a text snippet"]);
     assert_eq!(label(p, Action::Box(BoxAction::Send)), "\u{2318}\u{21b5}");
 }
+
+/// `c` typed on the number row key of `digit`, which types `base` unmodified.
+fn on_digit_key(p: Platform, m: M, c: char, digit: u8, base: char) -> Option<Action> {
+    let pressed = Chord::pressed(m.cmd, m.ctrl, m.alt, m.shift, m.logo, Key::Char(c));
+    let chord = by_digit_key(p, pressed, digit, Some(base));
+    find(p, Scope::Window, chord).or_else(|| find(p, Scope::MessageBox, chord))
+}
+
+const NONE: M = M {
+    cmd: false,
+    ctrl: false,
+    alt: false,
+    shift: false,
+    logo: false,
+};
+
+/// The platform's shortcut modifier, as the toolkit reports it.
+fn primary_of(p: Platform) -> M {
+    M {
+        cmd: true,
+        ctrl: p == Platform::Other,
+        logo: p == Platform::Mac,
+        ..NONE
+    }
+}
+
+/// What French AZERTY's number row types unshifted, from the 1 key to the 0 key.
+const FRENCH: [char; 10] = ['&', 'é', '"', '\'', '(', '-', 'è', '_', 'ç', 'à'];
+
+#[test]
+fn a_number_row_key_is_its_digit_unless_it_types_a_shortcut() {
+    use WindowAction::{Home, More, Tab, Workspace, ZoomOut, ZoomReset};
+    for p in PLATFORMS {
+        let primary = primary_of(p);
+        let shifted = M {
+            shift: true,
+            ..primary
+        };
+        let rail = match p {
+            Platform::Mac => M { ctrl: true, ..NONE },
+            Platform::Other => M { alt: true, ..NONE },
+        };
+        let is = |m, c, d, base| on_digit_key(p, m, c, d, base);
+        let window = |a| Some(Action::Window(a));
+        for (digit, c) in (1..=9).zip(FRENCH) {
+            let want = if digit == 6 { ZoomOut } else { Workspace };
+            assert_eq!(is(primary, c, digit, c), window(want), "{p:?} {c}");
+        }
+        assert_eq!(is(primary, 'à', 0, 'à'), window(ZoomReset));
+        assert_eq!(is(rail, '&', 1, '&'), window(Home));
+        assert_eq!(is(rail, 'é', 2, 'é'), window(Tab(RailTab::Dms)));
+        assert_eq!(is(rail, 'à', 0, 'à'), window(More));
+        // Shift types the digit. The list and quote chords stay; 6 reaches its workspace,
+        // whose plain chord is zoom out.
+        for (digit, format) in [
+            (7, FormatKey::Ordered),
+            (8, FormatKey::Bullet),
+            (9, FormatKey::Quote),
+        ] {
+            let c = char::from(b'0' + digit);
+            let base = FRENCH[usize::from(digit) - 1];
+            assert_eq!(
+                is(shifted, c, digit, base),
+                Some(Action::Box(BoxAction::Format(format))),
+                "{p:?} {digit}"
+            );
+        }
+        assert_eq!(is(shifted, '6', 6, '-'), window(Workspace));
+        assert_eq!(is(shifted, '5', 5, '('), None);
+        // QWERTY: Shift+6 types "^", or "6" where the toolkit reports the unshifted key.
+        assert_eq!(is(shifted, '^', 6, '6'), None);
+        assert_eq!(is(shifted, '6', 6, '6'), None);
+        // German Shift+7 types "/": the list of shortcuts, as before.
+        assert_eq!(is(shifted, '/', 7, '7'), window(WindowAction::Shortcuts));
+        // Punctuation a layout types on a number key keeps its own meaning.
+        for c in ['-', '=', '+', '/', '[', ']'] {
+            let chord = Chord::pressed(
+                primary.cmd,
+                primary.ctrl,
+                false,
+                false,
+                primary.logo,
+                Key::Char(c),
+            );
+            assert_eq!(by_digit_key(p, chord, 4, Some(c)), chord, "{p:?} {c}");
+        }
+        // AltGr (Ctrl+Alt) does nothing; with no modifier the character is text.
+        let alt_gr = M {
+            alt: true,
+            ctrl: true,
+            ..primary
+        };
+        assert_eq!(is(alt_gr, '{', 4, '\''), None);
+        assert_eq!(is(NONE, '&', 1, '&'), None);
+    }
+}
