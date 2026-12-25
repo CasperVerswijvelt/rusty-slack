@@ -74,7 +74,7 @@ pub(crate) struct Ctx<S> {
     pub source: Arc<S>,
     pub store: Mutex<Store>,
     pub model: Mutex<Model>,
-    /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `store` or `model`.
+    /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `model`, then `store`.
     pub drafts: Mutex<Drafts>,
     pub(super) shared: Arc<Shared>,
     pub(super) tz: Tz,

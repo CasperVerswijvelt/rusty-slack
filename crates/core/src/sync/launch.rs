@@ -670,6 +670,9 @@ fn load_cache(store: &Store) -> Model {
 }
 
 #[cfg(test)]
+mod lock_order;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::on_view::Choices;

@@ -15,7 +15,7 @@ fn recorder() -> (Opener, Log) {
     )
 }
 
-/// The opener runs on the core thread and publishes nothing: poll.
+/// The opener runs on a blocking thread and publishes nothing: poll.
 async fn wait_len(log: &Log, n: usize) {
     for _ in 0..500 {
         if log.lock().unwrap().len() == n {
@@ -91,6 +91,8 @@ async fn open_and_reveal_run_on_the_downloaded_file() {
     open_channel(&run).await;
     download(&run).await;
     run.core.send(open_cmd(false));
+    // Each runs on a thread of its own: the second must not overtake the first.
+    wait_len(&log, 1).await;
     run.core.send(open_cmd(true));
     wait_len(&log, 2).await;
     let want = dir.join("report.pdf");
