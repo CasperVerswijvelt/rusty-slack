@@ -12,7 +12,7 @@ use super::{
 };
 use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use slack_core::{Command, FileRow, MessageRow, TextFilesCommand, TextPreview, ViewState};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 const FONT: f32 = z(12.0);
 const LINE_H: f32 = z(18.0);
@@ -181,13 +181,34 @@ fn shape(m: &MessageRow) -> impl Iterator<Item = (&str, usize, bool, bool)> {
     })
 }
 
-/// The first row whose text files changed their height, and whether it lost lines.
+/// The first row whose text files changed their height, and whether it lost lines. It runs on
+/// every view taken, with thousands of rows: one pass, and nothing when no row has a text file.
 fn resized<'a>(
     before: &[Arc<MessageRow>],
     after: &'a [Arc<MessageRow>],
 ) -> Option<(&'a str, bool)> {
+    let has_text = |rows: &[Arc<MessageRow>]| rows.iter().any(|m| shape(m).next().is_some());
+    if std::ptr::eq(before, after) || !(has_text(before) || has_text(after)) {
+        return None;
+    }
+    // Where a row of `after` mostly is in `before`: next to the last one. The map is for when
+    // it is not (an older page above, a row gone or new).
+    let mut next = 0;
+    let mut by_ts = None;
     after.iter().find_map(|new| {
-        let old = before.iter().find(|m| m.ts == new.ts)?;
+        let at = match before.get(next) {
+            Some(old) if old.ts == new.ts => next,
+            _ => *by_ts
+                .get_or_insert_with(|| {
+                    // Backwards, so that the first of a ts wins.
+                    let rows = before.iter().enumerate().rev();
+                    rows.map(|(i, m)| (m.ts.as_str(), i))
+                        .collect::<HashMap<_, _>>()
+                })
+                .get(new.ts.as_str())?,
+        };
+        next = at + 1;
+        let old = &before[at];
         if Arc::ptr_eq(old, new) || shape(old).eq(shape(new)) {
             return None;
         }
@@ -247,5 +268,96 @@ impl State {
         }
         self.saved_glide = glide;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slack_core::{DemoWorkspace, Source};
+
+    /// A row of the demo, renamed, with a text file of `lines` lines, or with no file.
+    fn row(base: &MessageRow, ts: &str, lines: Option<usize>) -> Arc<MessageRow> {
+        let mut m = base.clone();
+        m.ts = ts.to_string();
+        m.files = Vec::from_iter(lines.map(|n| FileRow {
+            id: format!("F{ts}"),
+            name: "notes.txt".into(),
+            size_label: String::new(),
+            kind_label: String::new(),
+            info: String::new(),
+            preview: None,
+            full: None,
+            permalink: None,
+            clip: None,
+            text: Some(TextPreview {
+                lines: vec!["line".to_string(); n],
+                ..Default::default()
+            }),
+            pdf: false,
+        }));
+        Arc::new(m)
+    }
+
+    fn base() -> MessageRow {
+        let source = Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        };
+        let mut state = State::new(None, Some(source), chrono_tz::Tz::UTC);
+        let started = std::time::Instant::now();
+        while state.view_state().messages.is_empty() {
+            assert!(started.elapsed().as_secs() < 20, "no demo messages");
+            std::thread::yield_now();
+            state.refresh();
+        }
+        (*state.view_state().messages[0]).clone()
+    }
+
+    #[test]
+    fn the_first_row_whose_text_files_changed_height_is_found() {
+        let m = base();
+        let (a, b, c) = (
+            row(&m, "1", None),
+            row(&m, "2", Some(5)),
+            row(&m, "3", None),
+        );
+        let before = [a.clone(), b.clone(), c.clone()];
+        let grown = row(&m, "2", Some(9));
+        let of = |after: &[Arc<MessageRow>]| {
+            resized(&before, after).map(|(ts, shrank)| (ts.to_string(), shrank))
+        };
+        let found = |ts: &str, shrank| Some((ts.to_string(), shrank));
+        assert_eq!(resized(&before, &before), None);
+        assert_eq!(of(&before.clone()), None);
+        // The same content in new rows.
+        assert_eq!(of(&[a.clone(), row(&m, "2", Some(5)), c.clone()]), None);
+        assert_eq!(
+            of(&[a.clone(), grown.clone(), c.clone()]),
+            found("2", false)
+        );
+        assert_eq!(
+            of(&[a.clone(), row(&m, "2", Some(2)), c.clone()]),
+            found("2", true)
+        );
+        // A row gains a text file, or loses it.
+        assert_eq!(
+            of(&[row(&m, "1", Some(1)), b.clone(), c.clone()]),
+            found("1", false)
+        );
+        assert_eq!(
+            of(&[a.clone(), row(&m, "2", None), c.clone()]),
+            found("2", true)
+        );
+        // An older page above, a new message below, a row gone, rows out of ts order.
+        let (older, newer) = (row(&m, "0", Some(3)), row(&m, "4", Some(3)));
+        let shifted = [older, a.clone(), grown.clone(), c.clone(), newer.clone()];
+        assert_eq!(of(&shifted), found("2", false));
+        assert_eq!(of(&[a.clone(), b.clone(), c.clone(), newer]), None);
+        assert_eq!(of(&[a.clone(), c.clone()]), None);
+        assert_eq!(of(&[c.clone(), grown, a.clone()]), found("2", false));
+        // The first of two in the order of the new rows.
+        let both = [row(&m, "3", Some(1)), row(&m, "2", Some(9))];
+        assert_eq!(of(&both), found("3", false));
     }
 }
