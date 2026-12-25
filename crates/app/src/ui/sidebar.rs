@@ -559,22 +559,24 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
     };
     let weight = if r.unread { 900.0 } else { 400.0 };
     let glyph_size = z(13.0);
-    // A muted row's text is dimmed (not its avatar); a selected row keeps its white.
-    let dim = if r.muted && !selected {
-        MUTED_OPACITY
-    } else {
-        1.0
+    // A muted row's `#` and name are dimmed (not its avatar) until it is hovered or its menu is
+    // open; a selected row keeps its white.
+    let dimmed = r.muted && !selected && s.menu_target() != Some(r.id.as_str());
+    let dim = |e: El| {
+        if dimmed {
+            e.group_opacity(t.muted_opacity, 1.0)
+        } else {
+            e
+        }
     };
     let glyph = match r.kind {
-        ChannelKind::Channel => text("#")
+        ChannelKind::Channel => dim(text("#")
             .font(TextStyle::new(SIDEBAR_FONT, weight))
-            .color(color)
-            .opacity(dim),
+            .color(color)),
         // The lock's weight is low in its box: raised to sit on the row like the "#".
-        ChannelKind::PrivateChannel => icon(&icons::LOCK_16, glyph_size)
-            .color(color)
-            .opacity(dim)
-            .mb(LOCK_LIFT),
+        ChannelKind::PrivateChannel => {
+            dim(icon(&icons::LOCK_16, glyph_size).color(color)).mb(LOCK_LIFT)
+        }
         ChannelKind::Im | ChannelKind::Mpim => {
             let label = r.tile_label();
             let colors = if selected {
@@ -625,19 +627,19 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         .pr(z(8.0))
         .radius(SIDEBAR_ROW_RADIUS)
         .child(slot)
-        .child(
-            text(r.name.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, weight))
-                .color(color)
-                .opacity(dim)
-                .truncate(),
-        )
+        .child(dim(text(r.name.clone())
+            .font(TextStyle::new(SIDEBAR_FONT, weight))
+            .color(color)
+            .truncate()))
         .children(
             r.status
                 .as_ref()
                 .map(|c| profile::name_chip(s, c, format!("status-{}", r.id), t).ml(z(3.2))),
         )
         .child(spacer());
+    if dimmed {
+        line = line.hover_group();
+    }
     // A row whose context menu is open keeps its hover fill.
     let hover = if selected {
         line = line.fill(t.sidebar_selected_bg);

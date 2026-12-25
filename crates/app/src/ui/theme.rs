@@ -73,11 +73,17 @@ macro_rules! tokens {
         #[derive(Clone, Copy)]
         pub struct Theme {
             $($(#[$doc])* pub $name: Color,)*
+            /// A muted sidebar row's `#` and name; its hover brings back the full colour.
+            pub muted_opacity: f32,
         }
 
         impl Theme {
             pub fn new(dark: bool) -> Theme {
-                Theme { $($name: $tok.color(dark),)* }
+                let p = slack_core::palette(slack_core::ThemeId::Aubergine, None);
+                Theme {
+                    $($name: $tok.color(dark),)*
+                    muted_opacity: p.muted_opacity(dark, false),
+                }
             }
         }
     };
@@ -100,19 +106,24 @@ tokens! {
     /// Outline of a secondary button: `otl-pry`.
     border_strong: Tok::solid(0x7c7a7f, 0x797c81),
     link: Tok::solid(0x1264a3, 0x2ba5ce),
+    /// The words of a mention chip: `link`, adjusted to read on its fills.
+    mention_text: Tok::solid(0x1263a2, 0x66c1df),
     /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
     presence_active: Tok::solid(hex(APP_PRESENCE), 0x177e56),
     /// Mention of someone else in a message: `link` at 15% (25% in dark).
     mention_tint: Tok { light: 0x1264a326, dark: 0x2ba5ce40 },
     /// A mention chip on a row under the jump tint: the tint's yellow would swallow `mention_tint`.
-    mention_flash: Tok { light: 0x1264a340, dark: 0x2ba5ce66 },
+    /// Opaque, pale blue in light and deep blue in dark, so the words read over the yellow.
+    mention_flash: Tok::solid(0xdcecf8, 0x0f3342),
     /// Focus ring, primary button.
     accent_blue: Tok::solid(0x1264a3, 0x0a77a7),
     /// "New" divider line and label: F `.p-threads_flexpane__separator_line__unread`, dark
     /// `.p-thread_separator_row_generic--dark`.
-    new_marker: Tok::solid(0xe01e5a, 0xde4e2b),
-    /// Error, unread mention red.
-    danger: Tok::solid(hex(APP_BADGE), 0xd3305d),
+    new_marker: Tok::solid(0xe01e5a, 0xe05837),
+    /// Error text and marks.
+    danger: Tok::solid(0xd51c55, 0xe17190),
+    /// Red fills that carry `on_danger`.
+    danger_fill: Tok::solid(hex(APP_BADGE), 0xd3305d),
     /// Mention highlight in a message (dark: Slack yellow at about 27% on the pane).
     highlight_yellow: Tok::solid(0xfffae0, 0x4f3d12),
     /// Rail and title bar.
@@ -120,7 +131,7 @@ tokens! {
     sidebar_bg: Tok::solid(0xefe9f0, 0x211325),
     sidebar_text: Tok::solid(0x5e345e, 0xbda9c3),
     sidebar_text_unread: Tok::solid(0x39063a, 0xf8f8f8),
-    sidebar_selected_bg: Tok::solid(0x1164a3, 0x1164a3),
+    sidebar_selected_bg: Tok::solid(0x1164a3, 0x1268a9),
     /// Text and icons on a selected sidebar row (and whatever else is filled like one).
     sidebar_selected_text: Tok::solid(0xffffff, 0xffffff),
     /// The letter tile on a selected row: an overlay on `sidebar_selected_bg`.
@@ -137,13 +148,13 @@ tokens! {
     /// White at 25% over `frame`.
     rail_selected_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
     /// Composer box border: `otl-sec`.
-    composer_border: Tok { light: 0x5e5d6073, dark: 0x797c8180 },
+    composer_border: Tok { light: 0x5e5d60ac, dark: 0x797c81d4 },
     /// Fill behind a formatting strip button whose mark or block is active (derived).
     strip_active: Tok { light: 0x1d1c1d14, dark: 0xf8f8f81f },
     /// Composer box below the strip band: white in light, the same as the band in dark.
     composer_fill: Tok::solid(0xffffff, 0x212428),
     /// Inline code text: F `.c-mrkdwn__code` colour.
-    code_text: Tok::solid(0xe01e5a, 0xe8912d),
+    code_text: Tok::solid(0xcc1b52, 0xe8912d),
     /// Inline code fill: `#1d1c1d0a` light, a matching subtle fill dark.
     code_fill: Tok { light: 0x1d1c1d0a, dark: 0xf8f8f80f },
     /// Code block fill in the composer; dark is the "+" tile's grey so it shows on the box.
@@ -187,7 +198,7 @@ tokens! {
     /// Ring around the toolbar and menus: light F `#1d1c1d21`, dark the divider.
     popup_ring: Tok { light: 0x1d1c1d21, dark: 0x797c814d },
     tab_underline: Tok::solid(0x611f69, 0xe3ceeb), // Channel header, active tab (dark measured)
-    star_on: Tok::solid(0xecb22e, 0xe6be30), // Channel header, starred (dark measured)
+    star_on: Tok::solid(0xbb8711, 0xe6be30), // Channel header, starred (dark measured)
     /// Toolbar glyph: F `#616061`, dark derived.
     toolbar_glyph: Tok::solid(0x616061, 0xb9babd),
     /// Secondary line of the schedule modal: `content-pry` at 70% (light #616061), dark derived.
@@ -251,7 +262,9 @@ tokens! {
 
 impl Theme {
     /// Increase Contrast (phase 10 D8): borders and dividers become opaque greys of at least 3:1
-    /// on every pane fill, secondary and tertiary text at least 4.5:1 and still distinct from body text. Nothing else moves.
+    /// on every pane fill, secondary and tertiary text at least 4.5:1 and still distinct from body
+    /// text, and the coloured text and marks further from their grounds. Muted rows are raised in
+    /// [`Theme::themed`]. Nothing else moves.
     fn raise_contrast(&mut self, dark: bool) {
         let (border, text2, text3) = if dark {
             (0x8a8d92, 0xc2c3c6, 0xb0b1b4)
@@ -277,6 +290,24 @@ impl Theme {
             *t = s(text2);
         }
         self.text_tertiary = s(text3);
+        let coloured = if dark {
+            [0x7fcdea, 0xa4daec, 0xf0a3b8, 0xf08a70, 0xf2ad5e, 0xe6be30]
+        } else {
+            [0x0d4f85, 0x0b4a7d, 0xa81543, 0xa81543, 0xa30f3f, 0x8a6308]
+        };
+        for (t, v) in [
+            &mut self.link,
+            &mut self.mention_text,
+            &mut self.danger,
+            &mut self.new_marker,
+            &mut self.code_text,
+            &mut self.star_on,
+        ]
+        .into_iter()
+        .zip(coloured)
+        {
+            *t = s(v);
+        }
     }
 
     /// The colours of one appearance with a theme on top: the frame, the sidebar, the rail, the
@@ -289,12 +320,18 @@ impl Theme {
         if contrast {
             t.raise_contrast(dark);
         }
-        t.sidebar_selected_bg = c(p.selected_bg);
+        t.muted_opacity = p.muted_opacity(dark, contrast);
+        t.sidebar_selected_bg = c(if dark {
+            p.selected_bg_dark
+        } else {
+            p.selected_bg
+        });
         t.sidebar_selected_text = c(p.selected_text);
         t.selected_tile = c(p.selected_tile);
         t.count_bg = p.count_bg.map_or(t.count_bg, c);
         t.count_text = p.count_text.map_or(t.count_text, c);
-        t.nav_presence = p.presence.map_or(t.nav_presence, c);
+        let presence = if dark { p.presence_dark } else { p.presence };
+        t.nav_presence = presence.map_or(t.nav_presence, c);
         if dark {
             t.frame = c(p.frame_dark);
             t.sidebar_bg = c(p.sidebar_bg_dark);
@@ -342,6 +379,7 @@ mod tests {
             assert_eq!(a.tab_underline, b.tab_underline);
             assert_eq!(a.badge_bg, b.badge_bg);
             assert_eq!(a.badge_text, b.badge_text);
+            assert_eq!(a.muted_opacity, b.muted_opacity);
         }
     }
 
@@ -363,7 +401,13 @@ mod tests {
             assert_eq!(t.selected_tile, Color::srgba(p.selected_tile));
             assert_eq!(t.count_bg, srgb(0xffee55));
             assert_eq!(t.count_text, srgb(0x1d1c1d));
-            assert_eq!(t.nav_presence, srgb(0x50fa7b));
+            // Bright green shows on the dark sidebar, not on the light one.
+            if dark {
+                assert_eq!(t.nav_presence, srgb(0x50fa7b));
+            } else {
+                assert_eq!(t.nav_presence, Color::srgba(p.presence.unwrap()));
+                assert_ne!(t.nav_presence, srgb(0x50fa7b));
+            }
             // The pane's dot, the blue and red fills and the text on them stay.
             assert_eq!(t.presence_active, plain.presence_active);
             assert_eq!(t.danger, plain.danger);

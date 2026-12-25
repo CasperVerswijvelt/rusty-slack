@@ -87,7 +87,7 @@ pub(super) fn button_opt(
         ),
         Kind::Outline => (t.pane_bg, t.text_strong, t.hover_pane),
         Kind::Primary => (t.primary_bg, Color::WHITE, t.hover_send),
-        Kind::Danger => (t.danger, Color::WHITE, t.hover_send),
+        Kind::Danger => (t.danger_fill, Color::WHITE, t.hover_send),
     };
     let mut b = row()
         .key(key.to_string())

@@ -499,7 +499,7 @@ Numbers are px at 100% zoom, x horizontal, y vertical. At the 80% capture zoom m
 
 | Item | 100% | Status |
 |---|---|---|
-| Pending thumbnail | radius 4 (8 in the flex gallery), cover fit, 50% opacity while pending | Measured: F `.c-pending_files__thumbnail`, `--pending` |
+| Pending thumbnail | radius 4 (8 in the flex gallery), cover fit, 50% opacity while pending (ours 74%, so text stays readable) | Measured: F `.c-pending_files__thumbnail`, `--pending` |
 | Gallery cell | max width 354 in the mixed v3 grid | Measured: F `.c-file_gallery__mixed_file_format--v3` |
 | Strip tile | 72 x 72 thumb, 8 gap, 12 padding in the composer, remove button 20 at top right | Derived (Slack's tile size is in lazy chunks) |
 | Progress | 3 tall bar under the tile, `accent_blue`, width = bytes sent / length, no animation | Derived; Slack gives no server progress |

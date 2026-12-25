@@ -151,7 +151,7 @@ fn red_dot(t: &Theme) -> El {
     el().size(DOT, DOT)
         .shrink_by(0.0)
         .radius(DOT / 2.0)
-        .fill(t.danger)
+        .fill(t.danger_fill)
 }
 
 /// Under a recording that is being sent, or was not: how that goes, and Retry.
