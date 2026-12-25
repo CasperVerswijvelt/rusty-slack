@@ -61,11 +61,22 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Larger emoji in messages without text, your own one-click reactions, a default skin tone, and animations that play on their own or only on hover.
 - Also open it from the workspace menu, the tray menu or, on macOS, the app menu.
 
+**Arranging things**
+- Drag a conversation to another section, and drag sections into the order you want.
+- Give a section an emoji and its own sort order.
+- Move many conversations at once with "Bulk manage conversations".
+- Choose which tabs show on the left and in which order. Drag workspaces to reorder them.
+
 **People**
 - Open a profile from any name, photo or mention, and from there the full profile with contact details.
 - Edit your own name, display name, title and phone.
 - A People view (Cmd+Shift+E) to find people and user groups. Click an @group to see who is in it.
 - Mentioning someone who is not in the channel offers to invite them.
+
+**Channels**
+- Sort the channel browser by name, age or members, and filter it by public, private or archived.
+- Read archived channels without joining, and unarchive them.
+- Edit and remove bookmarks, and group them in folders. Dragging them into another order is not possible yet on real accounts.
 
 **Notifications**
 - Replies in threads you follow notify you, as far as the app knows that you follow them.
@@ -84,6 +95,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - An edit is no longer lost when you switch channels or close the thread before saving. It is kept until you quit.
 - The message list stays at the bottom when a message is saved while its channel loads.
 - Sidebar rows no longer jump while a section is folding.
+- Scrolling past pictures is smoother.
+- Thin lines in menus no longer disappear on screens without Retina.
 - Selected message text is now visible in light mode.
 - Notices at the bottom are no longer dimmed behind an open dialog.
 - A settings file that cannot be read is copied aside before it is overwritten, and a failed save now says so.
