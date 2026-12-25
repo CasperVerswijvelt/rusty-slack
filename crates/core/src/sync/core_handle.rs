@@ -1,0 +1,237 @@
+//! [`Core`], the handle the app holds, and what it shares with the sync thread.
+
+use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
+use crate::drafts::Unsaved;
+use crate::media::{MediaCache, MediaKey, MediaOptions, MediaState};
+use crate::notify::Notification;
+use crate::seq_list::SeqList;
+use crate::uploads::RecordingOutcome;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+pub(super) struct Shared {
+    pub(super) view: Mutex<Arc<ViewState>>,
+    pub(super) on_change: Box<dyn Fn() + Send + Sync>,
+    pub(super) media: MediaCache,
+    /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
+    pub(super) flush_ticket: AtomicU64,
+    pub(super) flushed: (Mutex<u64>, Condvar),
+    /// Notifications waiting for [`Core::take_notifications`].
+    pub(super) notifications: Mutex<Vec<Notification>>,
+    /// Behind [`Core::take_announcement`]. A leaf lock.
+    pub(super) announcements: Mutex<crate::announce::Announcements>,
+    /// Drafts sent and not on disk yet, for [`Core::flush_drafts`].
+    pub(super) unsaved: Unsaved,
+    /// [`Command::SignOut`] ran: every later publish keeps that status, and no draft is
+    /// written to the team's cache any more. Set while holding [`Unsaved::lock_disk`].
+    pub(super) signed_out: AtomicBool,
+    /// Loads the shell draws from that have not ended (see [`Core::pending_loads`]). Not part
+    /// of the view: counting one publishes nothing.
+    pub(super) pending_loads: AtomicU32,
+    /// [`ViewState::recordings_sent`]. Here, not in the model: a core with no session or
+    /// signed out answers too. A leaf lock.
+    pub(super) recordings_sent: Mutex<SeqList<RecordingOutcome>>,
+    /// Behind [`Core::bell`]; unset without a session.
+    pub(super) bells: OnceLock<Box<sidebar_filter::Bells>>,
+}
+
+impl Shared {
+    /// Marks the team signed out once no draft or media write is running; none starts after.
+    pub(super) fn sign_out(&self) {
+        let _disk = self.unsaved.lock_disk();
+        self.signed_out.store(true, Ordering::SeqCst);
+        self.media.close();
+    }
+
+    /// Writes the unsaved drafts through a connection of its own (the core thread did not
+    /// answer a flush).
+    pub(super) fn write_unsaved(&self) {
+        let disk = self.unsaved.lock_disk();
+        if !self.signed_out.load(Ordering::SeqCst) {
+            self.unsaved.write_direct(&disk);
+        }
+    }
+
+    pub(super) fn flushed(&self, ticket: u64) {
+        let mut done = self.flushed.0.lock().unwrap();
+        *done = (*done).max(ticket);
+        self.flushed.1.notify_all();
+    }
+
+    pub(super) fn publish(&self, v: ViewState) {
+        self.store_view(v);
+        (self.on_change)();
+    }
+
+    /// Makes `v` the current view, without telling the UI.
+    pub(super) fn store_view(&self, v: ViewState) {
+        self.fill(&mut self.view.lock().unwrap(), v);
+    }
+
+    /// Publishes the shown view again with `change` made to it: for whoever has no model to
+    /// build one from. No other view is stored in between.
+    pub(super) fn republish(&self, change: impl FnOnce(&mut ViewState)) {
+        {
+            let mut view = self.view.lock().unwrap();
+            let mut v = ViewState::clone(&view);
+            change(&mut v);
+            self.fill(&mut view, v);
+        }
+        (self.on_change)();
+    }
+
+    /// Stores `v` in the locked `view`. The recordings are read under that lock: else a list
+    /// read earlier can be stored last and miss an answer.
+    pub(super) fn fill(&self, view: &mut Arc<ViewState>, mut v: ViewState) {
+        v.can_download = self.media.downloads.available();
+        v.can_view_pdf = self.media.pdf.available;
+        v.recordings_sent = self.recordings_sent.lock().unwrap().list();
+        *view = Arc::new(v);
+    }
+}
+
+/// Owns the sync thread. Dropping it stops the thread once in-flight calls end.
+pub struct Core {
+    pub(super) shared: Arc<Shared>,
+    pub(super) tx: UnboundedSender<Command>,
+}
+
+impl Core {
+    pub(super) fn new(
+        mut first: ViewState,
+        media: MediaOptions,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> (Core, UnboundedReceiver<Command>) {
+        first.can_download = media.downloads.available();
+        first.can_view_pdf = media.pdf.available;
+        let (tx, rx) = unbounded_channel();
+        let shared = Arc::new(Shared {
+            view: Mutex::new(Arc::new(first)),
+            on_change: Box::new(on_change),
+            media: MediaCache::new(media),
+            flush_ticket: AtomicU64::new(0),
+            flushed: (Mutex::new(0), Condvar::new()),
+            notifications: Mutex::default(),
+            announcements: Mutex::default(),
+            unsaved: Unsaved::default(),
+            signed_out: AtomicBool::new(false),
+            pending_loads: AtomicU32::new(0),
+            recordings_sent: Mutex::default(),
+            bells: OnceLock::new(),
+        });
+        (Core { shared, tx }, rx)
+    }
+
+    /// How many loads the shell draws from have not ended: the channel facts, pins and
+    /// bookmarks of the open conversation, the stars, the scheduled and Activity counts, the
+    /// open itself and the mark as read that viewing it starts. A load that fails ends too. Zero once everything asked for arrived or
+    /// failed (`--snap --settle` waits for it). Read without a publish.
+    pub fn pending_loads(&self) -> u32 {
+        self.shared.pending_loads.load(Ordering::SeqCst)
+    }
+
+    /// The bell of any conversation, as the header's, without a publish; `None` without a
+    /// session.
+    pub fn bell(&self, channel: &str) -> Option<crate::ChannelBell> {
+        self.shared.bells.get()?(channel)
+    }
+
+    /// The latest published state. Cheap: clones an `Arc`.
+    pub fn view(&self) -> Arc<ViewState> {
+        self.shared.view.lock().unwrap().clone()
+    }
+
+    /// The state of an image asked for with [`Command::LoadMedia`]; `None` when not asked
+    /// for, or dropped from memory since (ask again).
+    pub fn media(&self, key: &MediaKey) -> Option<MediaState> {
+        self.shared.media.get(key)
+    }
+
+    /// The UI could not decode the bytes of `key`: it counts as failed, and is asked for
+    /// again only after the retry interval, like a failed fetch.
+    pub fn media_decode_failed(&self, key: &MediaKey) {
+        self.shared.media.decode_failed(key);
+    }
+
+    /// The UI decoded the bytes of `key`: a decode failure before it no longer counts.
+    pub fn media_decoded(&self, key: &MediaKey) {
+        self.shared.media.decoded(key);
+    }
+
+    /// Makes failed media due a retry. For tests.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn expire_media_failures(&self) {
+        self.shared.media.expire_failures();
+    }
+
+    /// Bumped each time an image finishes loading or fails.
+    pub fn media_generation(&self) -> u64 {
+        self.shared.media.generation()
+    }
+
+    /// The notifications raised since the last call, oldest first. Call it on every wake.
+    pub fn take_notifications(&self) -> Vec<Notification> {
+        std::mem::take(&mut *self.shared.notifications.lock().unwrap())
+    }
+
+    /// What arrived on screen since the last call, to say aloud: the message, or how many.
+    /// Call it on every wake.
+    pub fn take_announcement(&self) -> Option<String> {
+        self.shared.announcements.lock().unwrap().take()
+    }
+
+    /// The chosen download folder changed: publishes [`ViewState::can_download`] anew.
+    pub fn downloads_folder_changed(&self) {
+        self.shared.republish(|_| {});
+    }
+
+    pub fn send(&self, cmd: Command) {
+        if let Command::SaveDraft { key, text } = &cmd {
+            self.shared.unsaved.edited(key, text);
+        }
+        // The ask is recorded here, not when the sync thread reaches it, so the UI never sees
+        // "not asked" for a key it just asked for. Loading, ready or recently failed: nothing to do.
+        if let Command::LoadMedia(key) = &cmd
+            && !self.shared.media.begin(key)
+        {
+            return;
+        }
+        // Fails only once the sync thread is gone: only a recording still wants an answer.
+        if let Err(unsent) = self.tx.send(cmd) {
+            recording::refuse_signed_out(&self.shared, unsent.0);
+        }
+    }
+
+    /// The app handled every [`ViewState::recordings_sent`] up to `seq`: they are dropped from
+    /// the views to come.
+    pub fn recordings_seen(&self, seq: u64) {
+        let mut outcomes = self.shared.recordings_sent.lock().unwrap();
+        outcomes.retain(|o| o.seq > seq);
+    }
+
+    /// Writes the drafts still waiting out their delay, after every command sent before it, and
+    /// deletes the refused-share files left in the strips (see [`Command::FlushDrafts`]).
+    /// Blocks until done (for quit): a second for the core thread, then, when it has not
+    /// answered (busy or gone), the drafts it has not written go to the cache file directly.
+    /// Must not run on the core's own runtime.
+    pub fn flush_drafts(&self) {
+        let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
+        let answered = self
+            .tx
+            .send(Command::FlushDrafts(FlushTicket(ticket)))
+            .is_ok()
+            && {
+                let (done, cv) = &self.shared.flushed;
+                let guard = done.lock().unwrap();
+                let (done, _) = cv
+                    .wait_timeout_while(guard, FLUSH_WAIT, |d| *d < ticket)
+                    .unwrap();
+                *done >= ticket
+            };
+        if !answered {
+            self.shared.write_unsaved();
+        }
+    }
+}

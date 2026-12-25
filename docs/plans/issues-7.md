@@ -11,7 +11,7 @@ Rule: reproduce first with a failing test or a measured snap. Not real: say so h
 - [x] B5 Snippet card: the file name in a very narrow thread uses the space there is (secondary parts give way first). Snap at the narrowest thread, both themes.
 - [x] B6 `jump-channel` snap scene: tinted row 39 px below centre. Find whether the app's jump or the scene is off, fix the cause. Test if it is the app: jumped row centred within 1 px when the list has room both ways.
 - [x] B7 Growth stack warning at crates/app/src/ui/messages.rs about line 283: remove the cause, not the warning. Only Rune can remove it: its growth stack counts trailing padding while the newest item still grows. Nothing changed.
-- [ ] C8 After merging test-binaries: split crates/app/src/ui/state.rs, crates/core command.rs and state.rs by concern, moves only, own commit.
+- [x] C8 After merging test-binaries: split crates/app/src/ui/state.rs, crates/core command.rs and state.rs by concern, moves only, own commit.
 - [ ] D9 docs/review-later.md: drop done, outdated, double; group by area; shorten; lose no default not yet judged. Issues #128, #106, #133: strike what is fixed.
 - [ ] Close: review, delete this file, land.
 
