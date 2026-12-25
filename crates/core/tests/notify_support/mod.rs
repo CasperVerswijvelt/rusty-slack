@@ -395,15 +395,18 @@ impl Run {
     }
 
     pub fn event(&self, e: Event) {
-        self.gw.send(GatewayEvent::Event(e)).unwrap();
+        self.gateway(GatewayEvent::Event(e));
+    }
+
+    pub fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
     }
 
     /// The live connection breaks and comes back.
     pub fn reconnect(&self) {
         let retry_in = Duration::from_secs(1);
-        let down = GatewayEvent::Disconnected { retry_in };
-        self.gw.send(down).unwrap();
-        self.gw.send(GatewayEvent::Connected).unwrap();
+        self.gateway(GatewayEvent::Disconnected { retry_in });
+        self.gateway(GatewayEvent::Connected);
     }
 
     pub fn pref(&self, name: &str, value: Value) {
@@ -488,6 +491,14 @@ pub async fn start(s: Shared) -> Run {
 
 /// Starts on what `store` holds.
 pub async fn start_with(s: Shared, store: Store) -> Run {
+    let run = start_offline(s, store).await;
+    run.gateway(GatewayEvent::Connected);
+    run.settle().await;
+    run
+}
+
+/// [`start_with`], before the gateway connects.
+pub async fn start_offline(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
@@ -520,7 +531,5 @@ pub async fn start_with(s: Shared, store: Store) -> Run {
         ts: AtomicU64::new(100),
     };
     run.until(|v| v.status == Status::Ready).await;
-    run.gw.send(GatewayEvent::Connected).unwrap();
-    run.settle().await;
     run
 }

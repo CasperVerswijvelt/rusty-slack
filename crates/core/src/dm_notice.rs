@@ -22,6 +22,20 @@ pub struct DmNotice {
     pub icon: NoticeIcon,
     /// All of it on one line: "Mia: Vacationing · Until Friday".
     pub text: String,
+    pub about: NoticeId,
+}
+
+/// What a notice is about. The words of one change at midnight, with the clock or with the form
+/// of names; this does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeId {
+    Status {
+        emoji: String,
+        text: String,
+        end: Option<i64>,
+    },
+    /// Until when, if that is known.
+    Paused(Option<i64>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +56,8 @@ pub(crate) struct DmPause {
     generation: u64,
     /// The gateway has connected before.
     linked: bool,
+    /// The last read failed.
+    failed: bool,
 }
 
 /// A read of a person's pause, as it was asked for.
@@ -70,9 +86,9 @@ impl DmPause {
     }
 
     /// The gateway connected. What to read: a change was missed while it was down, so nothing
-    /// the first time.
+    /// the first time, unless the read failed.
     pub fn connected(&mut self) -> Option<Ask> {
-        if std::mem::replace(&mut self.linked, true) {
+        if std::mem::replace(&mut self.linked, true) || self.failed {
             self.ask()
         } else {
             None
@@ -82,13 +98,18 @@ impl DmPause {
     fn ask(&mut self) -> Option<Ask> {
         let user = self.open.as_ref()?.1.clone();
         self.generation += 1;
+        self.failed = false;
         let generation = self.generation;
         Some(Ask { user, generation })
     }
 
     /// The answer to `ask`, `None` for a failed one. Whether anything changed.
     pub fn answered(&mut self, ask: &Ask, info: Option<DndInfo>) -> bool {
-        ask.generation == self.generation && self.set(info)
+        if ask.generation != self.generation {
+            return false;
+        }
+        self.failed = info.is_none();
+        self.set(info)
     }
 
     /// `dnd_updated_user`: newer than any read on its way. Whether anything changed.
@@ -161,15 +182,21 @@ impl Model {
             let (emoji, label) =
                 status_line(user?, away, now, tz, clock, |n| self.emoji.resolve(n))?;
             Some(DmNotice {
+                about: NoticeId::Status {
+                    emoji: emoji.name.clone(),
+                    text: user?.status_text.clone().unwrap_or_default(),
+                    end: user?.status_expiration.filter(|e| *e > 0),
+                },
                 icon: NoticeIcon::Status(emoji),
                 text: format!("{name}: {label}"),
             })
         };
         let followed = (self.dm_pause.open.as_ref()).is_some_and(|o| o.0 == channel);
         let pause = || {
-            let until = self.dm_pause.paused(now).filter(|_| followed)?;
-            let until = until.map(|t| format!(" until {}", pause_end(t, now, tz, clock)));
+            let end = self.dm_pause.paused(now).filter(|_| followed)?;
+            let until = end.map(|t| format!(" until {}", pause_end(t, now, tz, clock)));
             Some(DmNotice {
+                about: NoticeId::Paused(end),
                 icon: NoticeIcon::Paused,
                 text: format!(
                     "{name} has paused notifications{}",

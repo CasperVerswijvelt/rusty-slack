@@ -336,9 +336,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Presence is followed for yourself and open DMs (500 at most), shown on DM rows, header, search and rail avatar only; away is a ring · alt: on message avatars.
 - The notice above a DM's box shows one line: away, else paused, else a status with an end · alt: all that apply.
 - Away is the palm tree, thermometer or no entry emoji; without a text it says "Vacationing", "Out sick" or "Out of office" · alt: only what the person wrote.
-- Of a pause and a schedule that both hold, the notice names the later end; a read that fails shows no pause.
+- Of a pause and a schedule that both hold, the notice names the later end; a read that fails shows no pause and is tried again at the next connection.
 - The notice has no "Notify anyway", no close button, and none in threads or group DMs · alt: Slack's button · cost: an undocumented write.
-- A notice is read out once per opening of the DM, also with "Announce new messages" off · alt: follow that switch.
+- A notice is read out once per opening of the DM, when the DM is on screen, also with "Announce new messages" off; new words for the same pause or status are not · alt: follow that switch.
 - Typing lines expire after 6 s; unknown people are "Someone".
 
 ## Notifications

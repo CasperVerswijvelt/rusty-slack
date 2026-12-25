@@ -2,9 +2,10 @@
 //! pause is read, changed and dropped. D1 is the DM with Ann (U1).
 
 use crate::notify_support::*;
-use slack_api::{DndInfo, Event, User};
+use slack_api::{DndInfo, Event, GatewayEvent, User};
 use slack_core::status::advance_test_clock;
 use slack_core::*;
+use slack_store::Store;
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 
@@ -269,4 +270,46 @@ async fn a_reconnect_reads_the_open_dm_once() {
     r.reconnect();
     r.settle().await;
     assert_eq!(asked(&r), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_connection_reads_again_only_after_a_failed_read() {
+    for answer in [None, Some(DndInfo::default())] {
+        let failed = answer.is_none();
+        let r = start_offline(Shared::default(), Store::open_in_memory().unwrap()).await;
+        *r.s.dnd_of.lock().unwrap() = answer;
+        r.open("D1").await;
+        r.settle().await;
+        assert_eq!(asked(&r), 1);
+        *r.s.dnd_of.lock().unwrap() = Some(snooze(None));
+        r.gateway(GatewayEvent::Connected);
+        r.settle().await;
+        assert_eq!(asked(&r), 1 + usize::from(failed), "failed: {failed}");
+        let paused = failed.then_some("Ann has paused notifications");
+        assert_eq!(text(&r.core.view()), paused);
+    }
+}
+
+/// Midnight and the clock change the words of a pause, not which one it is.
+#[tokio::test(start_paused = true)]
+async fn the_words_of_a_notice_change_and_what_it_is_about_does_not() {
+    let noon = midday();
+    let r = opened(Some(snooze(Some(noon + 24 * HOUR)))).await;
+    shows(
+        &r,
+        Some("Ann has paused notifications until tomorrow at 12:00"),
+    )
+    .await;
+    let about = |r: &Run| r.core.view().dm_notice.clone().map(|n| n.about);
+    let first = about(&r);
+    pass(13 * HOUR).await;
+    r.send(Command::SetDisplay(Display {
+        clock: HourClock::Twelve,
+        ..Default::default()
+    }));
+    shows(&r, Some("Ann has paused notifications until 12:00 PM")).await;
+    assert_eq!(about(&r), first);
+    says(&r, "U1", snooze(Some(noon + 25 * HOUR)));
+    r.settle().await;
+    assert_ne!(about(&r), first);
 }

@@ -75,11 +75,8 @@ impl State {
         if self.taking_hidden {
             return;
         }
-        let covered = !self.conversation_visible()
-            || self.view.search.is_some()
-            || self.new_msg.is_some()
-            || !self.window_focused;
-        let seen = self.view.selected.clone().filter(|_| !covered);
+        let in_sight = self.conversation_drawn() && self.window_focused;
+        let seen = self.view.selected.clone().filter(|_| in_sight);
         self.tell_seen(seen);
     }
 

@@ -5,13 +5,13 @@ use super::{
     State, icons, profile, switcher::fade_through_slot, theme::*, tooltip, window::status_fades,
 };
 use rune::{El, LiveRegion, TextStyle, Tx, col, icon, row, text};
-use slack_core::{DmNotice, NoticeIcon, ViewState};
+use slack_core::{DmNotice, NoticeIcon, NoticeId, ViewState};
 
 /// What was announced of the DM on screen, so each notice is said once per opening.
 #[derive(Default)]
 pub(super) struct Told {
     channel: Option<String>,
-    texts: Vec<String>,
+    notices: Vec<NoticeId>,
 }
 
 /// The key of the drawn line: a toast sits above it.
@@ -52,26 +52,32 @@ fn line(s: &State, n: &DmNotice, t: &Theme) -> El {
 }
 
 impl State {
-    /// Core's view landed on `before`: says a notice that is new since the DM opened. Whether it
-    /// came, went or changed in the open DM, which eases; one that opens with its DM is there.
-    pub(super) fn dm_notice_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
-        let v = self.view.clone();
-        if self.dm_told.channel != v.selected {
-            self.dm_told = Told {
-                channel: v.selected.clone(),
-                texts: Vec::new(),
-            };
-        }
-        if let Some(n) = v.dm_notice.as_ref().filter(|_| self.new_msg.is_none())
-            && !self.dm_told.texts.contains(&n.text)
-        {
-            self.dm_told.texts.push(n.text.clone());
-            tx.announce(n.text.clone(), LiveRegion::Polite);
-        }
+    /// Core's view landed on `before`: whether the notice came, went or changed in the open DM,
+    /// which eases; one that opens with its DM is there.
+    pub(super) fn dm_notice_changed(&self, before: &ViewState, tx: &Tx) -> bool {
+        let v = &self.view;
         // One that lands with the window comes in with it.
         status_fades(tx)
             && before.team_id == v.team_id
             && before.selected == v.selected
             && before.dm_notice != v.dm_notice
+    }
+
+    /// Says a notice that is new since the DM opened, once its DM is drawn. Every frame.
+    pub(super) fn say_dm_notice(&mut self, tx: &mut Tx) {
+        let v = self.view.clone();
+        if self.dm_told.channel != v.selected {
+            self.dm_told = Told {
+                channel: v.selected.clone(),
+                notices: Vec::new(),
+            };
+        }
+        if let Some(n) = &v.dm_notice
+            && !self.dm_told.notices.contains(&n.about)
+            && self.conversation_drawn()
+        {
+            self.dm_told.notices.push(n.about.clone());
+            tx.announce(n.text.clone(), LiveRegion::Polite);
+        }
     }
 }

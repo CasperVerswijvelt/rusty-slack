@@ -1,6 +1,6 @@
 //! Whether the other person of the open DM paused their notifications: one `dnd.info` per
 //! opening and reconnect, then `dnd_updated_user`. A failed read shows no pause, says nothing
-//! and is not tried again. The notice itself is `crate::dm_notice`.
+//! and is tried again when the gateway connects. The notice itself is `crate::dm_notice`.
 
 use super::serve::Ctx;
 use crate::dm_notice::Ask;

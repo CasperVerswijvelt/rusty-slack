@@ -233,10 +233,8 @@ impl State {
 
     /// The newest message of `pane`'s list that is in sight and can take a reaction.
     fn newest_in_sight(&self, pane: Pane) -> Option<String> {
-        let channel_hidden =
-            !self.conversation_visible() || self.view.search.is_some() || self.new_msg.is_some();
         let shown = match pane {
-            Pane::Channel if channel_hidden => return None,
+            Pane::Channel if !self.conversation_drawn() => return None,
             Pane::Channel => &self.shown_rows,
             Pane::Thread => &self.shown_replies,
         };

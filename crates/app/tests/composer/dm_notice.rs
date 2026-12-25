@@ -4,8 +4,12 @@
 use crate::support;
 use rune::Runtime;
 use rune::a11y::Role;
-use rusty_slack::ui::State;
-use slack_core::{DmNotice, NoticeIcon};
+use rusty_slack::ui::{self, State};
+use slack_core::{
+    ChannelTab, DmNotice, NoticeIcon, NoticeId, SearchView, ThreadList, ViewBody, ViewData,
+    ViewKind, ViewState, ViewStatus,
+};
+use std::sync::Arc;
 use support::{demo_runtime, info, message_rows, settle, step, wait, wait_synced};
 
 const PAUSED: &str = "Mia has paused notifications until 17:00";
@@ -17,14 +21,33 @@ fn key(text: &str) -> String {
     format!("dm-notice-{text}")
 }
 
-/// The wake-up that brings the view with `notice`.
-fn lands(rt: &mut Runtime<State>, notice: Option<&str>) {
-    let mut view = rt.state.view_state().clone();
-    view.dm_notice = notice.map(|text| DmNotice {
+fn notice(text: &str, until: i64) -> DmNotice {
+    DmNotice {
         icon: NoticeIcon::Paused,
         text: text.into(),
-    });
+        about: NoticeId::Paused(Some(until)),
+    }
+}
+
+/// The wake-up that brings the view as `change` leaves it.
+fn lands_as(rt: &mut Runtime<State>, change: impl FnOnce(&mut ViewState)) {
+    let mut view = rt.state.view_state().clone();
+    change(&mut view);
     rt.update(|s, tx| s.wake_with(view, tx));
+}
+
+/// The wake-up that brings the view with `text` as its notice.
+fn lands(rt: &mut Runtime<State>, text: Option<&str>) {
+    lands_as(rt, |v| v.dm_notice = text.map(|t| notice(t, 0)));
+}
+
+/// What of the notices the wake-up with `change` says.
+fn said(rt: &mut Runtime<State>, change: impl FnOnce(&mut ViewState)) -> Vec<String> {
+    rt.take_announcements();
+    lands_as(rt, change);
+    rt.frame(0.0);
+    let said = rt.take_announcements().into_iter().map(|a| a.0);
+    said.filter(|t| t.starts_with("Mia has paused")).collect()
 }
 
 fn edges(rt: &Runtime<State>, key: &str) -> (f32, f32) {
@@ -41,6 +64,7 @@ fn newest_bottom(rt: &Runtime<State>) -> f32 {
 
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime();
+    rt.poll = Some(ui::poll);
     wait_synced(&mut rt);
     rt
 }
@@ -110,17 +134,17 @@ fn a_notice_known_as_the_dm_opens_is_there_in_the_first_frame() {
 #[test]
 fn each_notice_is_said_once_per_opening() {
     let mut rt = ready();
-    let said = |rt: &mut Runtime<State>, notice| {
-        rt.take_announcements();
-        lands(rt, notice);
-        rt.frame(0.0);
-        let said = rt.take_announcements().into_iter().map(|a| a.0);
-        said.filter(|t| t == PAUSED).count()
-    };
-    assert_eq!(said(&mut rt, Some(PAUSED)), 1);
-    assert_eq!(said(&mut rt, Some(PAUSED)), 0, "drawn again");
-    assert_eq!(said(&mut rt, None), 0);
-    assert_eq!(said(&mut rt, Some(PAUSED)), 0, "back in the same opening");
+    let none = Vec::<String>::new();
+    let paused = |v: &mut ViewState| v.dm_notice = Some(notice(PAUSED, 17));
+    assert_eq!(said(&mut rt, paused), [PAUSED]);
+    assert_eq!(said(&mut rt, paused), none, "drawn again");
+    assert_eq!(said(&mut rt, |v| v.dm_notice = None), none);
+    assert_eq!(said(&mut rt, paused), none, "back in the same opening");
+    let other = "Mia has paused notifications until 5:00 PM";
+    let reworded = |v: &mut ViewState| v.dm_notice = Some(notice(other, 17));
+    assert_eq!(said(&mut rt, reworded), none, "the same pause, other words");
+    let longer = |v: &mut ViewState| v.dm_notice = Some(notice(PAUSED, 18));
+    assert_eq!(said(&mut rt, longer), [PAUSED], "another pause");
     let open = |rt: &mut Runtime<State>, id: &str| {
         rt.state.open_channel(id);
         let id = id.to_string();
@@ -128,10 +152,47 @@ fn each_notice_is_said_once_per_opening() {
             s.view_state().selected.as_deref() == Some(&id)
         });
         rt.update(|s, tx| s.wake_refresh(tx, false));
+        rt.frame(0.0);
     };
     open(&mut rt, "CDEMORND");
     open(&mut rt, "CDEMOGEN");
-    assert_eq!(said(&mut rt, Some(PAUSED)), 1, "opened anew");
+    assert_eq!(said(&mut rt, paused), [PAUSED], "opened anew");
+}
+
+/// A view, the search results and the files tab each cover the DM, which stays selected.
+#[test]
+fn a_notice_that_lands_out_of_sight_is_said_on_coming_back() {
+    let mut rt = ready();
+    let none = Vec::<String>::new();
+    type Change = fn(&mut ViewState);
+    let view: Change = |v| {
+        v.view = Some(Arc::new(ViewData {
+            kind: ViewKind::Threads,
+            state: ViewStatus::Loading,
+            body: ViewBody::Threads(ThreadList::default()),
+        }));
+    };
+    let cases: [(&str, Change, Change); 3] = [
+        ("a view", view, |v| v.view = None),
+        (
+            "search",
+            |v| v.search = Some(SearchView::default()),
+            |v| v.search = None,
+        ),
+        (
+            "files",
+            |v| v.channel_tab = ChannelTab::Files,
+            |v| v.channel_tab = ChannelTab::Messages,
+        ),
+    ];
+    for (until, (what, cover, uncover)) in (1..).zip(cases) {
+        assert_eq!(said(&mut rt, cover), none);
+        let lands = |v: &mut ViewState| v.dm_notice = Some(notice(PAUSED, until));
+        assert_eq!(said(&mut rt, lands), none, "under {what}");
+        assert_eq!(said(&mut rt, uncover), [PAUSED], "back from {what}");
+        assert_eq!(said(&mut rt, cover), none);
+        assert_eq!(said(&mut rt, uncover), none, "back from {what} again");
+    }
 }
 
 #[test]

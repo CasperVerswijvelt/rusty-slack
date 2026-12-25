@@ -288,6 +288,11 @@ impl State {
         !self.view_shown() && !self.pane_full() && !self.files_tab()
     }
 
+    /// The open conversation is drawn: no search results or New message in its place either.
+    pub(super) fn conversation_drawn(&self) -> bool {
+        self.conversation_visible() && self.view.search.is_none() && self.new_msg.is_none()
+    }
+
     /// A pane (New message, a view, the search results) opens: a thread or profile that covers
     /// the message area closes, so the pane shows.
     pub(super) fn uncover_thread(&mut self) {
