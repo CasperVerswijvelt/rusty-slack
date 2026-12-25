@@ -57,7 +57,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
         if link_open::navigates(&cmd) {
-            ctx.model.lock().unwrap().nav_seq += 1;
+            let mut m = ctx.model.lock().unwrap();
+            m.nav_seq += 1;
+            // A dropped Back or Forward leaves history on what shows. A further step goes on.
+            if !matches!(cmd, Command::Back | Command::Forward) {
+                m.history.settle(false);
+            }
         }
         match cmd {
             Command::OpenLinked {

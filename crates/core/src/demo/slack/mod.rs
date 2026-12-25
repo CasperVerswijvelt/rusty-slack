@@ -348,6 +348,9 @@ impl SlackSource for DemoSource {
     async fn dnd_info(&self) -> slack_api::Result<slack_api::DndInfo> {
         Ok(self.notify.dnd_info())
     }
+    async fn dnd_info_of(&self, user: &str) -> slack_api::Result<slack_api::DndInfo> {
+        Ok(super::channels::pause_of(user))
+    }
     async fn dnd_set_snooze(&self, minutes: u32) -> slack_api::Result<slack_api::DndInfo> {
         Ok(self.notify.set_snooze(minutes))
     }

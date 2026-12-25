@@ -51,6 +51,11 @@ pub struct Shared {
     /// `dnd.info` waits for `release_dnd` while set, with the answer it had when asked.
     pub hold_dnd: AtomicBool,
     pub release_dnd: Notify,
+    /// The same for `dnd.info` of someone else, and who was asked after.
+    pub dnd_of: Mutex<Option<DndInfo>>,
+    pub dnd_of_calls: Mutex<Vec<String>>,
+    pub hold_dnd_of: AtomicBool,
+    pub release_dnd_of: Notify,
     /// The same for boot and for `users.prefs.get`.
     pub hold_boot: AtomicBool,
     pub release_boot: Notify,
@@ -339,6 +344,14 @@ impl SlackSource for Fake {
         }
         answer.ok_or(slack_api::Error::Unsupported)
     }
+    async fn dnd_info_of(&self, user: &str) -> slack_api::Result<DndInfo> {
+        self.s.dnd_of_calls.lock().unwrap().push(user.into());
+        let answer = self.s.dnd_of.lock().unwrap().clone();
+        if self.s.hold_dnd_of.load(Ordering::SeqCst) {
+            self.s.release_dnd_of.notified().await;
+        }
+        answer.ok_or(slack_api::Error::Unsupported)
+    }
     async fn dnd_set_snooze(&self, minutes: u32) -> slack_api::Result<DndInfo> {
         self.write(format!("snooze {minutes}")).await?;
         let end = std::time::SystemTime::now()
@@ -382,15 +395,18 @@ impl Run {
     }
 
     pub fn event(&self, e: Event) {
-        self.gw.send(GatewayEvent::Event(e)).unwrap();
+        self.gateway(GatewayEvent::Event(e));
+    }
+
+    pub fn gateway(&self, e: GatewayEvent) {
+        self.gw.send(e).unwrap();
     }
 
     /// The live connection breaks and comes back.
     pub fn reconnect(&self) {
         let retry_in = Duration::from_secs(1);
-        let down = GatewayEvent::Disconnected { retry_in };
-        self.gw.send(down).unwrap();
-        self.gw.send(GatewayEvent::Connected).unwrap();
+        self.gateway(GatewayEvent::Disconnected { retry_in });
+        self.gateway(GatewayEvent::Connected);
     }
 
     pub fn pref(&self, name: &str, value: Value) {
@@ -475,6 +491,14 @@ pub async fn start(s: Shared) -> Run {
 
 /// Starts on what `store` holds.
 pub async fn start_with(s: Shared, store: Store) -> Run {
+    let run = start_offline(s, store).await;
+    run.gateway(GatewayEvent::Connected);
+    run.settle().await;
+    run
+}
+
+/// [`start_with`], before the gateway connects.
+pub async fn start_offline(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
@@ -507,7 +531,5 @@ pub async fn start_with(s: Shared, store: Store) -> Run {
         ts: AtomicU64::new(100),
     };
     run.until(|v| v.status == Status::Ready).await;
-    run.gw.send(GatewayEvent::Connected).unwrap();
-    run.settle().await;
     run
 }

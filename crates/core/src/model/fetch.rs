@@ -67,8 +67,9 @@ impl Model {
     /// Opens `id` on `msgs` (its latest cached page) and fixes the divider at its read cursor.
     /// Ends a jump; a conversation the sidebar lacks stays shown while it is the one opened.
     pub fn open(&mut self, id: String, msgs: Vec<MessageRecord>, cached_older: bool) {
+        let entering = self.entering.take_if(|v| v.id == id);
         self.window = Window {
-            visiting: self.window.visiting.take().filter(|v| v.id == id),
+            visiting: entering.or_else(|| self.window.visiting.take().filter(|v| v.id == id)),
             ..Window::default()
         };
         // Opened again: a mark unread no longer holds off the auto read.

@@ -222,12 +222,17 @@ pub(crate) fn chip(
     custom: impl FnOnce(&str) -> Option<CustomTarget>,
 ) -> Option<StatusChip> {
     let emoji = emoji_of(u, now, custom)?;
-    let until = match u.status_expiration {
-        Some(e) if e > 0 => until_label(e, now, tz, clock),
-        _ => String::new(),
-    };
+    let until = until_of(u, now, tz, clock);
     let label = chip_label(u.status_text.as_deref().unwrap_or(""), &until, &emoji.name);
     Some(StatusChip { emoji, label })
+}
+
+/// [`until_label`] of `u`'s status; empty when it never ends.
+pub(crate) fn until_of(u: &UserRecord, now: i64, tz: Tz, clock: HourClock) -> String {
+    match u.status_expiration {
+        Some(e) if e > 0 => until_label(e, now, tz, clock),
+        _ => String::new(),
+    }
 }
 
 /// The text and the end, what there is of them; else the emoji's `:name:`.

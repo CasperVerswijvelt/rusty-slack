@@ -7,13 +7,14 @@ use crate::compose::{Outgoing, rich_values};
 use crate::custom_emoji::CustomEmoji;
 use crate::drafts::{self, composer_key};
 use crate::emoji_names::send_name;
+use crate::outbox;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
 use slack_store::ReactionRecord;
 use std::sync::Arc;
 
 /// Now as a Slack ts: the time label of a message being sent.
-pub(super) fn now_ts() -> String {
+pub(crate) fn now_ts() -> String {
     let now = chrono::Utc::now();
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
 }
@@ -82,17 +83,16 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 .find(|l| l.id == id)
                 .is_some_and(|l| l.echo_by_text && !l.echo.as_deref().is_some_and(posted));
             if own_echo {
-                m.local.retain(|l| l.id != id);
+                m.drop_local(id);
             } else if archived {
-                m.hand_back(id);
+                drop(m);
+                outbox::hand_back(&ctx, id);
+                return ctx.answered_archived(&channel);
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
                 l.echo = None;
             }
             drop(m);
-            if archived && !own_echo {
-                return ctx.answered_archived(&channel);
-            }
             return ctx.write_failed(e, None);
         }
     };

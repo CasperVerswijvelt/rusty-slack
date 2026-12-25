@@ -2,8 +2,8 @@
 
 use crate::sync_support::*;
 use slack_core::*;
-use std::sync::Arc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::Semaphore;
 
 const TS: &str = "1700000000.000100";
@@ -123,6 +123,32 @@ fn no_snippet_goes_to_an_archived_channel() {
     assert!(core.view().is_archived("C9"));
     assert_eq!(send_snippet(&core, &rx), unavailable());
     assert!(asked.lock().unwrap().is_empty());
+}
+
+/// A preview is a read: nothing anybody else sees, no sidebar row, and the bar from the first
+/// view that shows the channel.
+#[test]
+fn opening_a_preview_joins_and_marks_nothing() {
+    let f = elsewhere(|_| {});
+    let joins = f.join_calls.clone();
+    let writes = f.writes.clone();
+    let (core, rx) = ready(f);
+    core.send(Command::OpenLinked {
+        channel: "C9".into(),
+        ts: None,
+        thread_ts: None,
+    });
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+    assert!(bar(&v).is_some(), "no message box first");
+    wait_for(&core, &rx, |v| !v.messages.is_empty());
+    // Esc asks to mark it read.
+    core.send(Command::MarkRead {
+        channel: "C9".into(),
+    });
+    settle_quiet(&core, &rx);
+    assert!(joins.lock().unwrap().is_empty());
+    assert!(writes.lock().unwrap().is_empty());
+    assert!(!listed(&core.view()));
 }
 
 #[test]
@@ -299,4 +325,164 @@ fn a_second_jump_shows_no_bar_named_by_the_id() {
     gate.add_permits(2);
     let v = wait_for(&core, &rx, |v| v.composer_bar.is_some());
     assert_eq!(bar(&v).unwrap().name, "elsewhere");
+}
+
+fn preview(core: &Core, channel: &str) {
+    core.send(Command::OpenLinked {
+        channel: channel.into(),
+        ts: None,
+        thread_ts: None,
+    });
+}
+
+fn browse(core: &Core, rx: &Receiver<()>) {
+    core.send(Command::BrowseChannels {
+        query: String::new(),
+    });
+    wait_for(core, rx, |v| v.browser.is_some());
+}
+
+type Recorded = Arc<Mutex<Vec<Arc<ViewState>>>>;
+
+/// Every view as it is published, so one that only shows for a moment is seen too.
+fn recorded(f: Fake) -> (Arc<Core>, Receiver<()>, Recorded) {
+    let (tx, rx) = channel();
+    let views = Arc::new(Mutex::new(Vec::new()));
+    let handle: Arc<OnceLock<Weak<Core>>> = Arc::default();
+    let (seen, core, tx) = (views.clone(), handle.clone(), Mutex::new(tx));
+    let changed = move || {
+        if let Some(core) = core.get().and_then(Weak::upgrade) {
+            seen.lock().unwrap().push(core.view());
+        }
+        let _ = tx.lock().unwrap().send(());
+    };
+    let core = Arc::new(Core::start_with(
+        cached_store(),
+        f,
+        chrono_tz::Europe::Brussels,
+        MediaOptions::default(),
+        changed,
+    ));
+    let _ = handle.set(Arc::downgrade(&core));
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    (core, rx, views)
+}
+
+/// The browser stays, and keeps the keys, until what it opens shows.
+#[test]
+fn the_browser_closes_with_the_preview_and_no_sooner() {
+    let (core, rx, views) = recorded(elsewhere(|_| {}));
+    browse(&core, &rx);
+    views.lock().unwrap().clear();
+    preview(&core, "C9");
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C9") && v.browser.is_none()
+    });
+    for v in views.lock().unwrap().iter() {
+        assert_eq!(v.browser.is_none(), v.selected.as_deref() == Some("C9"));
+    }
+}
+
+#[test]
+fn closing_the_browser_drops_the_lookup() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(0));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = ready(f);
+    browse(&core, &rx);
+    preview(&core, "C9");
+    core.send(Command::CloseBrowser);
+    wait_for(&core, &rx, |v| v.browser.is_none());
+    gate.add_permits(10);
+    settle_quiet(&core, &rx);
+    assert_ne!(core.view().selected.as_deref(), Some("C9"));
+}
+
+#[test]
+fn asking_twice_looks_up_once() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(0));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = ready(f);
+    preview(&core, "C9");
+    preview(&core, "C9");
+    settle_quiet(&core, &rx);
+    // One answer: a second lookup would leave the first one dropped and this one waiting.
+    gate.add_permits(1);
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+}
+
+/// The search closes as the second preview opens: no view in between shows a message box for
+/// the first one.
+#[test]
+fn a_second_preview_after_a_search_never_shows_a_box() {
+    let mut f = elsewhere(|_| {});
+    let mut other = blank_info();
+    (other.id, other.name) = ("C8".into(), "nearby".into());
+    f.infos.insert("C8".into(), other);
+    let (core, rx, views) = recorded(f);
+    preview(&core, "C9");
+    wait_for(&core, &rx, |v| v.composer_bar.is_some());
+    core.send(Command::Search {
+        query: "far".into(),
+        tab: SearchTab::Messages,
+        page: 1,
+    });
+    wait_for(&core, &rx, |v| v.search.is_some());
+    views.lock().unwrap().clear();
+    preview(&core, "C8");
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C8") && v.search.is_none()
+    });
+    for v in views.lock().unwrap().iter() {
+        assert!(bar(v).is_some(), "a box in {:?}", v.selected);
+    }
+}
+
+/// Back and Forward reach a preview again, though you left it.
+#[test]
+fn back_and_forward_reopen_a_preview() {
+    let (core, rx) = visit(elsewhere(|_| {}));
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    core.send(Command::Back);
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+    assert!(bar(&v).is_some());
+    core.send(Command::Forward);
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+}
+
+/// Back to a preview that cannot be had leaves you where you are, in the history too.
+#[test]
+fn a_failed_back_to_a_preview_keeps_the_place_shown() {
+    let f = elsewhere(|_| {});
+    let down = f.info_down.clone();
+    let (core, rx) = visit(f);
+    open_and_wait(&core, &rx, "C2");
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    core.send(Command::Back);
+    wait_for(&core, &rx, |v| v.toast.is_some());
+    open_and_wait(&core, &rx, "C1");
+    core.send(Command::Back);
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+}
+
+#[test]
+fn a_dropped_back_to_a_preview_keeps_the_place_shown() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(1));
+    f.info_gate = Some(gate.clone());
+    let (core, rx) = visit(f);
+    open_and_wait(&core, &rx, "C2");
+    core.send(Command::Back);
+    open_and_wait(&core, &rx, "C1");
+    gate.add_permits(1);
+    settle_quiet(&core, &rx);
+    core.send(Command::Back);
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+}
+
+fn open_and_wait(core: &Core, rx: &Receiver<()>, channel: &str) {
+    core.send(Command::OpenChannel(channel.into()));
+    wait_for(core, rx, |v| v.selected.as_deref() == Some(channel));
 }

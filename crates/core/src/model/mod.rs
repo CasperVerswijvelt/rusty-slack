@@ -43,6 +43,15 @@ use tokio::time::Instant;
 /// How many posted messages are remembered to recognise their late echo (D33).
 const RECENT_POSTS: usize = 64;
 
+/// The newest link to the conversation being looked up.
+pub(crate) struct Linking {
+    pub channel: String,
+    pub ts: Option<String>,
+    pub thread_ts: Option<String>,
+    /// The `nav_seq` it was asked at.
+    pub asked: u64,
+}
+
 #[derive(Default)]
 pub(crate) struct Model {
     pub workspace_name: String,
@@ -77,6 +86,8 @@ pub(crate) struct Model {
     /// Messages not sent yet, of every conversation (D7, D29), oldest first.
     pub local: Vec<Local>,
     pub next_local: u64,
+    /// Outbox rows of messages no longer in `local`, to delete ([`crate::outbox::clear`]).
+    pub outbox_gone: Vec<i64>,
     /// The mark waiting out the viewing delay (D9): (channel, ts).
     pub pending_mark: Option<(String, String)>,
     /// What viewing does, and a count bumped when it changes: a mark waiting out the delay
@@ -195,6 +206,13 @@ pub(crate) struct Model {
     pub jump_seq: u64,
     /// Counts the commands that go somewhere, so a late answer can tell you went elsewhere.
     pub nav_seq: u64,
+    /// The link being looked up.
+    pub linking: Option<Linking>,
+    /// A looked-up conversation the sidebar lacks, until it opens: the shown one stays as it
+    /// is until then.
+    pub entering: Option<ConversationRecord>,
+    /// The previews opened, so Back and Forward can open them again.
+    pub previewed: HashSet<String>,
     /// Numbers day jumps: each one scrolls, also to the same row.
     pub day_seq: u64,
     /// Numbers thread opens: a fetch that ends after a newer open leaves the highlight alone.
@@ -288,6 +306,8 @@ pub(crate) struct Model {
     pub dnd_events: u64,
     /// Do Not Disturb: the snooze and the schedule (T10b).
     pub dnd: crate::notify_prefs::DndState,
+    /// The pause of the open DM's other person.
+    pub dm_pause: crate::dm_notice::DmPause,
     pub vip: crate::vip::Vips,
     pub emoji_add: crate::emoji_add::EmojiAdd,
     /// The DND badge as last published, so the minute tick publishes when it turns.
@@ -319,7 +339,7 @@ impl Fetch {
     }
 }
 
-/// A message being sent, or one that failed: the user's only copy of its text.
+/// A message being sent, or one that failed.
 pub(crate) struct Local {
     pub id: u64,
     /// `ts`: when it was written; `text`: as it will be sent; `user`: the signed-in user.
@@ -327,8 +347,10 @@ pub(crate) struct Local {
     pub broadcast: bool,
     pub failed: bool,
     /// Its composer's draft generation at Send: a post, also a retry, deletes the draft only
-    /// when the composer had no edit since.
+    /// when the composer had no edit since. `None` once the outbox has it.
     pub draft: Option<u64>,
+    /// Its row in the outbox; `None` when that could not be written.
+    pub stored: Option<i64>,
     /// What its composer gets back should Slack refuse it as archived.
     pub out: Option<Outgoing>,
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is
@@ -343,6 +365,7 @@ pub(crate) struct Local {
 
 /// A document send (phase 8 D1): its blocks (the whole document, also in `rec.rich_text`) are
 /// made once, so a retry sends the same blocks with the same `client_msg_id`.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct RichSend {
     pub blocks: Vec<slack_api::RichTextBlock>,
     /// GIFs from the picker, sent as attachments (also in `rec.attachments`).

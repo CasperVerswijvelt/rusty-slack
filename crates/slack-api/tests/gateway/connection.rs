@@ -401,7 +401,7 @@ async fn unknown_event_is_ignored() {
     conn.hello().await;
     assert_eq!(next(&mut gateway).await, Some(GatewayEvent::Connected));
 
-    conn.send(json!({"type": "dnd_updated_user", "user": "U1"}))
+    conn.send(json!({"type": "dnd_override", "user": "U1"}))
         .await;
     // Malformed frames are skipped: not JSON, binary, no type, a message without its channel
     // or ts. A reaction on a file is another unknown event.

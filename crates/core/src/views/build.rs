@@ -98,7 +98,10 @@ impl Model {
     /// Whether Back and Forward can go to `place`: it still exists and would change the screen.
     /// A side list whose conversation is gone keeps the one selected now.
     pub(crate) fn reaches(&self, known: &Known, place: &Place) -> bool {
-        if !known.exists(&place.target) {
+        // A preview you left can be opened again.
+        let previewed = matches!(&place.target,
+            NavTarget::Conversation(id) if self.previewed.contains(id));
+        if !previewed && !known.exists(&place.target) {
             return false;
         }
         let screen = match self.search {
@@ -160,7 +163,7 @@ impl Model {
             title: "Drafts & sent".into(),
             bold: false,
             count: 0,
-            plain: self.draft_keys().len(),
+            plain: self.draft_count(),
         });
         items.push(TopItem {
             kind: ViewKind::People,

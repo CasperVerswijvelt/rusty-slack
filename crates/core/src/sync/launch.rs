@@ -10,13 +10,16 @@ use super::{
     ClosedDms, Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState,
 };
 use crate::autocomplete::AcPerson;
+use crate::compose::Outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
+use crate::drafts::composer_key;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::media::{DownloadFolder, MediaOptions};
 use crate::model::Model;
 use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
+use crate::uploads::Uploads;
 use crate::view_sidebar::Sort;
 use crate::vip::VIP_PREF;
 use chrono_tz::Tz;
@@ -120,8 +123,12 @@ impl Core {
                     };
                     let unreadable = Status::Error(KEYCHAIN_UNREADABLE.into());
                     shared.publish(preview(&mut cached, &prefs, unreadable));
-                    let store = cached.as_ref().map(|c| &c.1.0);
-                    match wait_without_session(&mut rx, &shared, true, store, &mut prefs) {
+                    let mut none = Uploads::default();
+                    let (store, uploads) = match &mut cached {
+                        Some((_, (store, _), model)) => (Some(&*store), &mut model.uploads),
+                        None => (None, &mut none),
+                    };
+                    match wait_without_session(&mut rx, &shared, true, store, uploads, &mut prefs) {
                         Waited::Retry => {
                             shared.publish(preview(&mut cached, &prefs, Status::Loading))
                         }
@@ -226,8 +233,10 @@ impl Core {
                     };
                     shared.publish(model.view(tz));
                     let cache = Some(&store);
-                    let waited =
-                        wait_without_session(&mut rx, &shared, unreadable, cache, &mut prefs);
+                    let uploads = &mut model.uploads;
+                    let waited = wait_without_session(
+                        &mut rx, &shared, unreadable, cache, uploads, &mut prefs,
+                    );
                     model.set_prefs(prefs.clone());
                     match waited {
                         Waited::Retry => {
@@ -464,12 +473,13 @@ enum Waited {
 
 /// Waits for a command a core without a session can act on: [`Command::SignOut`], and
 /// [`Command::Refresh`] when `retry`. Drafts go into `store` (the team's cache) at once, so a
-/// flush has nothing left to wait for.
+/// flush has nothing left to wait for. A message goes back to its box through `uploads`.
 fn wait_without_session(
     rx: &mut UnboundedReceiver<Command>,
     shared: &Shared,
     retry: bool,
     store: Option<&Store>,
+    uploads: &mut Uploads,
     prefs: &mut Prefs,
 ) -> Waited {
     let write = || {
@@ -478,6 +488,13 @@ fn wait_without_session(
             shared.unsaved.write_into(store);
         }
     };
+    let mut unsent = |channel: &str, thread: Option<&str>, out: Outgoing| {
+        write();
+        let key = composer_key(channel, thread);
+        shared.unsaved.taken(&key, &out.typed());
+        uploads.restore(&key, out);
+        shared.republish(|v| v.composer_restores = uploads.restores.list());
+    };
     loop {
         match rx.blocking_recv() {
             Some(Command::Refresh) if retry => return Waited::Retry,
@@ -485,6 +502,18 @@ fn wait_without_session(
             // The cached rows show: a clip pressed there must not wait for ever.
             Some(Command::LoadClip(key)) => refuse_clip(shared, key),
             Some(cmd @ Command::SendRecording { .. }) => refuse_signed_out(shared, cmd),
+            Some(Command::Send {
+                channel,
+                thread_ts,
+                text,
+                ..
+            }) => unsent(&channel, thread_ts.as_deref(), Outgoing::Text(text)),
+            Some(Command::SendDoc {
+                conversation,
+                thread,
+                doc,
+                ..
+            }) => unsent(&conversation, thread.as_deref(), Outgoing::Doc(doc)),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write();
@@ -659,6 +688,7 @@ fn load_cache(store: &Store) -> Model {
     m.users.set_cached(&known);
     m.cached_names = Arc::new(cached_names(&known));
     m.load_drafts(store.drafts_timed().unwrap_or_default());
+    crate::outbox::load(store, &mut m);
     m.recents = store.recents().unwrap_or_default();
     m.searches = store.searches().unwrap_or_default();
     m.status_kept.recents = store.status_recents().unwrap_or_default();
@@ -712,7 +742,8 @@ mod tests {
         core.send(Command::SetDisplay(prefs.display));
         core.send(Command::Refresh);
         let mut kept = Prefs::default();
-        wait_without_session(&mut rx, &core.shared, true, None, &mut kept);
+        let uploads = &mut Uploads::default();
+        wait_without_session(&mut rx, &core.shared, true, None, uploads, &mut kept);
         assert_eq!(kept, prefs);
     }
 

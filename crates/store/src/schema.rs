@@ -4,8 +4,9 @@
 pub const VERSION: i32 = 22;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 6] = [
+pub const KEPT: [(&str, &str); 7] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
+    (OUTBOX_TABLE, OUTBOX_SQL),
     (DOWNLOADS_TABLE, DOWNLOADS_SQL),
     (SCHEDULED_THREADS_TABLE, SCHEDULED_THREADS_SQL),
     (STATUS_RECENTS_TABLE, STATUS_RECENTS_SQL),
@@ -21,6 +22,22 @@ CREATE TABLE IF NOT EXISTS drafts (
     key TEXT PRIMARY KEY,
     text TEXT NOT NULL,
     updated_at INTEGER NOT NULL
+);
+";
+
+/// Messages sent that Slack has not confirmed: user-authored like drafts, and kept the same way.
+const OUTBOX_TABLE: &str = "outbox";
+const OUTBOX_SQL: &str = "
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel TEXT NOT NULL,
+    thread_ts TEXT,
+    user TEXT,
+    ts TEXT NOT NULL,
+    text TEXT NOT NULL,
+    broadcast INTEGER NOT NULL,
+    files INTEGER NOT NULL,
+    rich TEXT
 );
 ";
 

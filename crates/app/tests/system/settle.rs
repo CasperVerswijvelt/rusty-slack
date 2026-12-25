@@ -80,3 +80,30 @@ fn settle_needs_the_view_core_last_published() {
     rt.state.refresh();
     assert!(rt.state.shell_settled());
 }
+
+/// A DM asked for at launch settles with the other person's pause, read once it is open.
+#[test]
+fn settle_waits_for_the_pause_of_a_dm() {
+    slack_core::set_demo_latency(Duration::from_millis(100));
+    let mut state = State::new(
+        None,
+        Some(Source::Demo {
+            live: false,
+            workspace: DemoWorkspace::Main,
+        }),
+        chrono_tz::Tz::UTC,
+    );
+    state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    state.open_channel("DDEMO6");
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    let start = Instant::now();
+    while !rt.state.shell_settled() {
+        assert!(start.elapsed() < Duration::from_secs(10), "never settled");
+        std::thread::sleep(Duration::from_millis(2));
+        rt.state.refresh();
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    let notice = rt.state.view_state().dm_notice.clone();
+    assert!(notice.is_some_and(|n| n.text.contains("has paused notifications")));
+}

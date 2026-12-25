@@ -133,11 +133,11 @@ fn draft_deleted_after_send() {
     let errors = f.write_errors.clone();
     let (core, rx) = ready_on(store, f, "C1", 2);
 
-    // A failed send keeps the draft.
+    // The outbox has the text of a failed send, not its draft.
     core.send(send("C1", "mine too"));
     wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Failed);
     core.flush_drafts();
-    assert_eq!(stored_drafts(&path).len(), 3);
+    assert_eq!(stored_drafts(&path).len(), 2);
 
     errors.lock().unwrap().clear();
     let local_id = last_row(&core.view()).local_id.unwrap();
@@ -244,7 +244,7 @@ fn failed_draft_write_is_retried() {
 // Drafts on quit while the core thread is busy (#19).
 
 /// `launch_team` for "T1" in `dir`.
-fn launch_team(
+pub fn launch_team(
     dir: &std::path::Path,
     sessions: impl slack_auth::SessionStore + Send + 'static,
 ) -> (Core, Receiver<()>) {

@@ -122,8 +122,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - `preferred_skin_tone` 1 is the default yellow · alt: 1 is light.
 - Autocomplete popover is a fixed 480 (512 for `/`), follows text edits not caret moves; `@` and `/` buttons add a space first; `/` shows a key help bar.
 - Composer code, quote and code block look differs from Slack (no borders, 3 px bar, code colour) · alt: none without a Rune change.
-- Drafts save 400 ms after the last edit and at quit (3 s wait); a send keeps the draft until it succeeds; without a session each edit writes at once.
-- A busy core at quit: drafts are written through a second SQLite connection (not possible before the cache path is known).
+- Drafts save 400 ms after the last edit and at quit (3 s wait); a send moves the text from the draft to the outbox (it stays a draft when that cannot be written); without a session each edit writes at once.
+- A busy core at quit: drafts, and messages it has not taken yet, are written as drafts through a second SQLite connection (not possible before the cache path is known).
 - A failed send's text is added after what you typed since, never over it · alt: ask.
 - The confirm before `@channel`, `@everyone`, `@here` covers composer sends only; scheduling needs it before it is switched on.
 - People loaded in channel details rank first in `@` · alt: posters only.
@@ -273,7 +273,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The browser loads up to 15 pages (30 with archived), filters locally and says when the list is partial · alt: edge channel search; a Retry.
 - No "Recommended" sort, opens A to Z, archived only under Archived · alt: none known.
 - A browser row shows topic, else purpose · alt: purpose first.
-- A row press joins and opens; no view without joining · alt: preview first.
+- A press on a browser or search row of a channel you are not in opens a preview; only Join joins · alt: the press joins.
+- The browser stays open until the channel a row opens shows, and closing it drops the lookup · alt: close at once, with no box focused meanwhile.
+- Back and Forward look a preview up again, so offline they toast and stay; a channel only reached by a jump from search is still skipped once left · alt: keep its record.
+- A search message hit in a channel you are not in shows the message box until Slack says you are not a member · alt: ask before the jump · cost: a failed or overtaken `conversations.info` then loses the jump.
 - Browser modal is 640 wide at a fixed height, selection swaps instantly under hover · alt: height by content.
 - A public channel is left at once (a private one asks first); leaving from the browser keeps it open; DMs are closed, not left.
 - Create channel: lowercased with `-` as you type, Unicode letters kept, a "Make private" checkbox, no invite step · alt: Slack's multi-step flow.
@@ -333,6 +336,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A name in the pinned list opens the card over the list.
 - The profile card has a "VIP" button, or a "VIP" tag where it cannot change · alt: a star by the name.
 - Presence is followed for yourself and open DMs (500 at most), shown on DM rows, header, search and rail avatar only; away is a ring · alt: on message avatars.
+- The notice above a DM's box shows one line: away, else paused, else a status with an end · alt: all that apply.
+- Away is the palm tree, thermometer or no entry emoji; without a text it says "Vacationing", "Out sick" or "Out of office" · alt: only what the person wrote.
+- Of a pause and a schedule that both hold, the notice names the later end; a read that fails shows no pause and is tried again at the next connection.
+- The notice has no "Notify anyway", no close button, and none in threads or group DMs · alt: Slack's button · cost: an undocumented write.
+- A notice is read out once per opening of the DM, when the DM is on screen, also with "Announce new messages" off; new words for the same pause or status are not · alt: follow that switch.
 - Typing lines expire after 6 s; unknown people are "Someone".
 
 ## Notifications
@@ -449,6 +457,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - Never checked live: `chat.command`, edge `users/search` and `users/list`, `users.prefs.setNotifications`, `permissions.info`. A wrong shape shows an error line or empty list.
 - Never checked live: `files.getUploadURLExternal`, `files.share` (file reply also sent to the channel), `chat.deleteAttachment`, `users.profile.set`, `chat.shareMessage`, `pins.list` and `bookmarks.list` items; scheduling calls are refused (#69).
+- Never checked live: `dnd.info` with a `user` and `dnd_updated_user`. Without its snooze fields a pause by hand of someone else shows no notice, only their schedule does.
 - Unprobed or unclear: `users.channelSections.*` writes, `users.prefs.set`, `messages.list`.
 - On a non-Retina display check the 0.5 pt menu separators: 1x snaps drop some.
 
@@ -465,4 +474,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The drafts tabs are one step in the history · alt: a step per tab · cost: small.
 - An archived channel's draft opens but cannot be sent · alt: hide it · cost: one condition. Its thread drafts do not open, and after a restart it may be "Unknown conversation" · alt: keep the names in the cache · cost: a store table.
 - A draft that cannot be sent shows its whole text in the list, with "Copy text" · alt: clamp it as the others.
-- A message Slack refuses as archived goes back to its box, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.
+- A message Slack refuses as archived goes back to its box, and at once into the stored draft, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.
+- A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete, and never sent by itself · alt: send again at start.
+- A failed message is also a row in the Drafts tab, marked "Not sent": a press opens its place, which has Retry, and Delete drops it. It counts in the Drafts count and gives its conversation's row the pencil, a thread reply none, as with drafts · alt: Retry in the list; a mark of its own in the sidebar.
+- A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: keep GIFs with drafts · cost: a store table.
+- A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
+- The text sent with a recording is still only the box's draft until it is posted: text typed since replaces it at a quit · alt: keep it as with files · cost: small.
+- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.

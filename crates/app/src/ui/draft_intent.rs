@@ -118,10 +118,11 @@ impl State {
         }
         let (thread, writable) = (row.thread_ts.clone(), row.can_send);
         self.menu = None;
+        let key = slack_core::composer_key(&channel, thread.as_deref());
         // A send leaves its box empty; a draft listed again after it fills the box.
         let emptied = |e| doc_from_edit(e).is_empty();
-        if self.composers.get(key).is_some_and(emptied) {
-            self.composers.remove(key);
+        if self.composers.get(&key).is_some_and(emptied) {
+            self.composers.remove(&key);
         }
         let pane = match thread {
             Some(ts) => {
@@ -152,7 +153,7 @@ impl State {
         };
         *self.drafts.intent.borrow_mut() = Some(Intent {
             team: self.view.team_id.clone(),
-            key: key.into(),
+            key,
             channel,
             pane,
             send,
@@ -259,7 +260,10 @@ impl State {
             return;
         };
         let row = self.draft_row(&key);
-        let files = row.is_some_and(|r| r.files > 0);
+        if let Some(local_id) = row.and_then(|r| r.failed) {
+            return self.command(Command::DiscardFailed { local_id });
+        }
+        let files = row.is_some_and(|r| r.files + r.gifs > 0);
         let recording = row.and_then(|r| r.recording.clone());
         if recording.as_ref().is_some_and(|r| r.busy) {
             return;
@@ -283,7 +287,12 @@ impl State {
 /// The delete-draft confirm and its scrim, while one is asked.
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     let row = s.draft_row(s.drafts.confirm.as_deref()?)?;
-    let line = match (row.files, &row.recording) {
+    let line = match (row.files + row.gifs, &row.recording) {
+        (1, None) if row.gifs > 0 => "Its GIF is deleted too. This cannot be undone.",
+        (_, None) if row.gifs > 0 => "Its GIFs are deleted too. This cannot be undone.",
+        (_, Some(_)) if row.gifs > 0 => {
+            "Its GIFs and recording are deleted too. This cannot be undone."
+        }
         (0, None) => "This cannot be undone.",
         (0, Some(_)) => "Its recording is deleted too. This cannot be undone.",
         (1, None) => "Its file is deleted too. This cannot be undone.",
@@ -295,7 +304,10 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     Some(modal::dialog_full(
         modal::Dialog {
             prefix: "draft-delete",
-            title: "Delete draft?".to_string(),
+            title: match row.failed {
+                Some(_) => "Delete message?".to_string(),
+                None => "Delete draft?".to_string(),
+            },
             body: modal::body_text(line, t),
             ok_key: DELETE_KEY,
             ok_label: "Delete".into(),

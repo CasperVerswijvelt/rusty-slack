@@ -157,6 +157,7 @@ fn send<S: SlackSource + 'static>(
             broadcast,
             out: Outgoing::Doc(doc),
             draft: Some(draft),
+            stored: None,
             completing: false,
             recording: Some(id),
         });

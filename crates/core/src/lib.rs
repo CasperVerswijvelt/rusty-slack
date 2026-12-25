@@ -21,8 +21,10 @@ mod demo;
 mod details;
 pub mod dialogs;
 mod display;
+mod dm_notice;
 mod drafts;
 mod drafts_view;
+mod outbox;
 pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
 mod due;
 mod emoji_add;
@@ -167,6 +169,7 @@ pub use details::{
     validate_rename_name,
 };
 pub use display::{Display, HourClock, NameForm};
+pub use dm_notice::{DmNotice, NoticeIcon, NoticeId};
 pub use drafts::{composer_key, split_composer_key};
 pub use due::{due_label, remind_options, remind_options_now};
 pub use emoji_add::{

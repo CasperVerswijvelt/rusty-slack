@@ -150,7 +150,8 @@ fn browser_joins_an_added_channel() {
             .as_ref()
             .is_some_and(|b| b.rows.len() == 1)
     });
-    press(&mut rt, Key::Enter, Mods::NONE);
+    hover(&mut rt, &format!("browse-{ID}"));
+    rt.click(&format!("browse-join-{ID}"));
     wait(&mut rt, "the joined channel", |s| {
         s.view_state().selected.as_deref() == Some(ID) && s.view_state().browser.is_none()
     });

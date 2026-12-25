@@ -121,7 +121,7 @@ impl State {
     /// How much of the end of `pane`'s list lies under the composer block.
     fn hidden_end(&self, pane: Pane) -> f32 {
         composer::hidden_under_box(match pane {
-            Pane::Channel => composer::note_height(self.view.scheduled_in_channel),
+            Pane::Channel => 0.0,
             Pane::Thread => THREAD_COMPOSER_MARGIN_TOP,
         })
     }

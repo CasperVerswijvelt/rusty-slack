@@ -185,6 +185,11 @@ pub enum Event {
     },
     /// `dnd_updated`: the signed-in user's own Do Not Disturb state.
     DndUpdated(DndInfo),
+    /// `dnd_updated_user`: someone else's.
+    DndUpdatedUser {
+        user: String,
+        info: DndInfo,
+    },
     /// `channel_rename` or `group_rename`.
     ChannelRenamed {
         channel: String,
@@ -503,6 +508,10 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             }
         }
         "dnd_updated" => Event::DndUpdated(DndInfo::from_status(v.get("dnd_status")?)),
+        "dnd_updated_user" => Event::DndUpdatedUser {
+            user: str_at(v, "user")?,
+            info: DndInfo::from_status(v.get("dnd_status")?),
+        },
         "channel_rename" | "group_rename" => {
             let channel = v.get("channel")?;
             Event::ChannelRenamed {

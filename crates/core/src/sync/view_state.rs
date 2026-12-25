@@ -308,6 +308,8 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
+    /// What the other person of the open DM is up to, above its message box.
+    pub dm_notice: Option<crate::DmNotice>,
     /// Stands in for the composer of an open channel you are not in, or an archived one.
     pub composer_bar: Option<crate::ComposerBar>,
     /// Ids of the conversations that can be opened, in the sidebar or not.

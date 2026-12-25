@@ -244,6 +244,8 @@ pub(crate) struct SendJob {
     /// The composer's draft generation at Send; `None` when the text was not typed there, so
     /// its draft stays.
     pub draft: Option<u64>,
+    /// The row of its text in the outbox ([`crate::outbox::keep_files`]).
+    pub stored: Option<i64>,
     /// The complete call runs: the files are fixed.
     pub completing: bool,
     /// The recording sent with them ([`Uploads::recordings`]).
@@ -295,6 +297,8 @@ pub struct RecordingOutcome {
 pub(crate) struct Composer {
     pub files: Vec<PendingFile>,
     pub gifs: Vec<PendingGif>,
+    /// When the last of `gifs` was added, in milliseconds.
+    pub gifs_at: i64,
     pub send: Option<SendJob>,
 }
 
@@ -405,6 +409,7 @@ impl Uploads {
         let local_id = self.next_id();
         let c = self.composers.entry(key.to_string()).or_default();
         c.gifs.push(PendingGif { local_id, tile });
+        c.gifs_at = chrono::Utc::now().timestamp_millis();
     }
 
     /// Hands what was sent back to composer `key`.

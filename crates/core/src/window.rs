@@ -149,10 +149,11 @@ pub(crate) fn jump<S: SlackSource + 'static>(
     let (req, fetch, seq) = {
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
-        let visiting = match &m.window.visiting {
+        let entering = m.entering.take_if(|v| v.id == channel);
+        let visiting = entering.or_else(|| match &m.window.visiting {
             Some(v) if v.id == channel => Some(v.clone()),
             _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
-        };
+        });
         // Closed once the record has its name from the results; Back returns to them.
         if m.search.is_some() {
             search_state::close(&mut m);
@@ -182,6 +183,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
     ctx.publish();
     // A channel you only visit: whether you are in it (the join bar).
     crate::sync::details_on_open(ctx, &channel);
+    crate::sync::dm_notice_on_open(ctx);
     tokio::spawn(load_window(
         ctx.clone(),
         channel.clone(),
@@ -256,8 +258,8 @@ async fn window_page<S: SlackSource + 'static>(
     let (before, (after, newer)) = (before?, after?);
     {
         let mut m = ctx.model.lock().unwrap();
-        m.follows.seen(channel, &before.messages);
-        m.follows.seen(channel, &after);
+        m.fetched(channel, &before.messages);
+        m.fetched(channel, &after);
     }
     let mut recs = records(channel, before.messages);
     recs.extend(records(channel, after));
@@ -493,7 +495,7 @@ async fn newer_page<S: SlackSource + 'static>(
             && m.messages.last().is_some_and(|r| r.ts == last)
     };
     let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
-    ctx.model.lock().unwrap().follows.seen(channel, &page);
+    ctx.model.lock().unwrap().fetched(channel, &page);
     let recs: Vec<MessageRecord> = records(channel, page);
     let missing = ctx.known_users(authors(&recs))?;
     let fetched = fetch_users(&ctx.source, missing).await?;
