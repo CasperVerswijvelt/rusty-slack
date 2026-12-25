@@ -52,8 +52,8 @@ pub(super) fn open<S: SlackSource + 'static>(
     }
     // Not in the sidebar: ask what it is, and whether you may see it.
     let (asked, since) = {
-        let m = ctx.model.lock().unwrap();
-        (m.nav_seq, m.member_gen)
+        let mut m = ctx.model.lock().unwrap();
+        (m.nav_seq, m.changes.now())
     };
     let task = ctx.clone();
     ctx.spawn_pending(async move {

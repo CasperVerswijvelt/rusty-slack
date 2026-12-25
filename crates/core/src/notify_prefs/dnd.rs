@@ -104,17 +104,11 @@ impl DndState {
     /// Takes a whole status: `dnd.info` or `dnd_updated`.
     pub fn take_info(&mut self, info: &DndInfo) {
         self.known = true;
-        self.take_snooze(info);
+        (self.snooze_until, self.snooze_indefinite) = snooze_of(info);
         self.next_window = match (info.dnd_enabled, info.next_start, info.next_end) {
             (true, Some(start), Some(end)) => Some((start, end)),
             _ => None,
         };
-    }
-
-    /// Takes the snooze fields; a snooze on without an end has none.
-    pub(crate) fn take_snooze(&mut self, info: &DndInfo) {
-        self.snooze_until = info.snooze_end.filter(|_| info.snooze_enabled);
-        self.snooze_indefinite = info.snooze_enabled && info.snooze_end.is_none();
     }
 
     /// A snooze holds notifications at `now`.
@@ -162,6 +156,15 @@ impl DndState {
             options: pause_options(now, tz, self.schedule.as_ref()),
         }
     }
+}
+
+/// [`DndState::snooze_until`] and [`DndState::snooze_indefinite`] as `info` has them.
+pub(crate) fn snooze_of(info: &DndInfo) -> (Option<i64>, bool) {
+    let on = info.snooze_enabled;
+    (
+        info.snooze_end.filter(|_| on),
+        on && info.snooze_end.is_none(),
+    )
 }
 
 /// `date` at `(h, m)` in `tz`; a time a clock change skips moves an hour on.

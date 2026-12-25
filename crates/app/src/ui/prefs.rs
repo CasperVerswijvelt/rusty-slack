@@ -20,6 +20,7 @@ mod notifications;
 mod rows;
 mod sidebar;
 mod theme_picker;
+mod vip;
 
 pub(super) use theme_picker::view as picker_view;
 
@@ -50,6 +51,7 @@ pub(super) const NOTIFICATIONS: Section = notifications::SECTION;
 const SECTIONS: &[Section] = &[
     appearance::SECTION,
     NOTIFICATIONS,
+    vip::SECTION,
     navigation::SECTION,
     messages::SECTION,
     mark_read::SECTION,
@@ -64,6 +66,9 @@ pub(super) struct Prefs {
     /// The Channel keywords field, and the text last sent from it.
     keywords: TextEdit,
     keywords_sent: String,
+    /// The VIP page's search field and highlighted match.
+    vip_query: TextEdit,
+    vip_at: usize,
     custom: custom_theme::CustomState,
     /// General: the folder just picked was not taken.
     download_refused: bool,
@@ -106,6 +111,8 @@ impl State {
             section,
             keywords_sent: keywords.clone(),
             keywords: TextEdit::new(keywords),
+            vip_query: TextEdit::default(),
+            vip_at: 0,
             custom,
             download_refused: false,
             show_schedule: false,
@@ -138,6 +145,7 @@ impl State {
 
     pub(super) fn close_prefs(&mut self) {
         self.save_keywords();
+        self.clear_vip_search();
         self.picker
             .take_if(|p| matches!(p.target, Target::QuickSlot(_)));
         if let Some(p) = self.prefs.take() {
@@ -231,6 +239,7 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
         if on { t.accent_blue } else { t.hover_pane },
         Some(move |s: &mut State| {
             s.prefs_last = Some(section);
+            s.clear_vip_search();
             if let Some(p) = &mut s.prefs {
                 p.section = section;
             }

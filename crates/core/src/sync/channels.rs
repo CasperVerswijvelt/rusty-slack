@@ -13,7 +13,7 @@ use crate::channels::{
     normalize_channel_name, validate_channel_name,
 };
 use crate::compose::Outgoing;
-use crate::model::Model;
+use crate::model::{Change, Model};
 use crate::nav::{NavDir, NavTarget, next_row};
 use crate::source::SlackSource;
 use slack_api::{ChannelInfo, ChannelListing, Conversation, ConversationKind as Kind};
@@ -53,13 +53,13 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.publish();
         }
         Command::PeopleSearch { query } => {
-            people(ctx, &query, |m, found| m.channels.people = found)
+            people(ctx, &query, false, |m, found| m.channels.people = found)
         }
         Command::AddPeopleSearch {
             conversation,
             query,
             picked,
-        } => people(ctx, &query, move |m, found| {
+        } => people(ctx, &query, false, move |m, found| {
             let members = m
                 .details
                 .facts
@@ -147,7 +147,7 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
     } else {
         BROWSE_PAGES
     };
-    let since = ctx.model.lock().unwrap().member_gen;
+    let since = ctx.model.lock().unwrap().changes.now();
     let mut all: Vec<ChannelInfo> = Vec::new();
     let mut ids = HashSet::new();
     let mut cursors = HashSet::new();
@@ -373,7 +373,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
     channel: String,
 ) -> Option<JoinHandle<bool>> {
     let order = ctx.shared.view.lock().unwrap().sidebar_order();
-    let (rec, at, next) = {
+    let (rec, at, next, id) = {
         let mut m = ctx.model.lock().unwrap();
         let at = m.convs.iter().position(|c| c.id == channel)?;
         if m.convs[at].kind != ConversationKind::Channel {
@@ -383,8 +383,8 @@ pub(super) fn leave<S: SlackSource + 'static>(
         let open = m.selected.as_deref() == Some(&channel) && m.views.shown.is_none();
         let next = open.then(|| neighbour(&order, &channel)).flatten();
         m.left(&channel);
-        m.member_changes.insert(channel.clone(), (u64::MAX, false));
-        (rec, at, next)
+        let id = m.changes.begin(Change::Member(channel.clone(), false));
+        (rec, at, next, id)
     };
     persist(ctx);
     ctx.publish();
@@ -395,7 +395,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
     Some(tokio::spawn(async move {
         let Err(e) = ctx.source.leave(&channel).await else {
             let mut m = ctx.model.lock().unwrap();
-            m.leave_taken(&channel);
+            m.changes.settle(id, true);
             // Nobody can find it from outside.
             if rec.is_private {
                 m.forget_channel(&channel);
@@ -406,7 +406,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
         };
         {
             let mut m = ctx.model.lock().unwrap();
-            m.member_changes.remove(&channel);
+            m.changes.settle(id, false);
             if !m.convs.iter().any(|c| c.id == channel) {
                 let at = at.min(m.convs.len());
                 m.convs.insert(at, rec.clone());
@@ -497,9 +497,10 @@ pub(crate) fn load_known<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// The people matching `query` among the cached and loaded users (D13).
-fn people<S: SlackSource + 'static>(
+pub(super) fn people<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     query: &str,
+    without_vips: bool,
     keep: impl FnOnce(&mut crate::model::Model, Vec<UserRecord>),
 ) {
     if !query.trim().is_empty() {
@@ -512,6 +513,9 @@ fn people<S: SlackSource + 'static>(
             known.iter().map(|u| (u.id.as_str(), u)).collect();
         // Loaded users are the newest.
         all.extend(m.users.values().map(|u| (u.id.as_str(), u)));
+        if without_vips {
+            all.retain(|id, _| !m.vip.has(id));
+        }
         let found = match_people(
             all.into_values(),
             query,

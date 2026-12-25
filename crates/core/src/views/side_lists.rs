@@ -15,6 +15,8 @@ pub enum SideChoice {
     ActivityUnreads(bool),
     /// Activity's All tab: whether it shows `kind`. The last one shown stays.
     ActivityKind { kind: ActivityKind, on: bool },
+    /// Activity's All tab: only what VIPs wrote or did.
+    ActivityVipOnly(bool),
 }
 
 /// The choices of this workspace.
@@ -23,6 +25,7 @@ pub(crate) struct SideChoices {
     pub dms_unreads: bool,
     pub activity_unreads: bool,
     pub kinds: ActivityKinds,
+    pub vip_only: bool,
 }
 
 impl SideChoices {
@@ -31,13 +34,27 @@ impl SideChoices {
             SideChoice::DmsUnreads(on) => self.dms_unreads = on,
             SideChoice::ActivityUnreads(on) => self.activity_unreads = on,
             SideChoice::ActivityKind { kind, on } => self.kinds.set(kind, on),
+            SideChoice::ActivityVipOnly(on) => self.vip_only = on,
         }
     }
 
     /// Whether Activity's `filter` tab leaves out an item.
-    pub fn hides(&self, filter: ActivityFilter, kind: ActivityKind, unread: bool) -> bool {
-        (self.activity_unreads && !unread) || !self.kinds.shown_in(filter, kind)
+    pub fn hides(
+        &self,
+        filter: ActivityFilter,
+        kind: ActivityKind,
+        unread: bool,
+        by_vip: bool,
+    ) -> bool {
+        (self.activity_unreads && !unread)
+            || !self.kinds.shown_in(filter, kind)
+            || (vips_only(filter, self.vip_only) && !by_vip)
     }
+}
+
+/// Like the kinds, the VIP check is in the All tab's menu and counts there only.
+fn vips_only(filter: ActivityFilter, vip_only: bool) -> bool {
+    vip_only && filter == ActivityFilter::All
 }
 
 /// The kinds Activity's All tab shows: at least one, all by default.
@@ -96,7 +113,8 @@ pub struct DmList {
     pub unreads: bool,
 }
 
-/// Why a list draws no row. With several reasons it is the first of query, Unreads, kinds.
+/// Why a list draws no row. With several reasons it is the first of query, VIPs, Unreads,
+/// kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SideEmpty {
     /// It has no rows at all.
@@ -106,6 +124,10 @@ pub enum SideEmpty {
     /// Unreads, on the All tab with a kind unticked too.
     UnreadsOfKinds,
     Kinds,
+    /// Only VIPs, on the All tab.
+    Vips,
+    /// Unreads and only VIPs.
+    UnreadsOfVips,
 }
 
 /// The rows of a list to draw.
@@ -143,18 +165,24 @@ impl DmList {
 
 impl ActivityList {
     /// The items in sight, and those in `held` (keys) that are only read since. An item of a
-    /// kind that is not shown is never held.
+    /// kind that is not shown, or not by a VIP when only those are, is never held.
     pub fn visible(&self, held: &HashSet<String>) -> Visible {
         let items = self.items.iter().enumerate();
         let rows = items
             .filter(|(_, i)| {
                 !i.out_of_sight
-                    || (held.contains(&i.key) && self.kinds.shown_in(self.filter, i.kind))
+                    || (held.contains(&i.key)
+                        && self.kinds.shown_in(self.filter, i.kind)
+                        && (i.by_vip || !vips_only(self.filter, self.vip_only)))
             })
             .map(|(n, _)| n)
             .collect();
         Visible::new(rows, || match () {
             _ if self.items.is_empty() => SideEmpty::Nothing,
+            _ if vips_only(self.filter, self.vip_only) => match self.unreads {
+                true => SideEmpty::UnreadsOfVips,
+                false => SideEmpty::Vips,
+            },
             _ if self.unreads => {
                 let mut kinds = ActivityKind::ALL.into_iter();
                 match kinds.all(|k| self.kinds.shown_in(self.filter, k)) {

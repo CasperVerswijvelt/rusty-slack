@@ -1,0 +1,23 @@
+//! The message box: typing, keys, autocomplete, attachments, commands, sending and scheduling.
+
+mod absent;
+mod autocomplete;
+mod broadcast;
+mod composer;
+mod composer_dim;
+mod composer_growth;
+mod composer_rich;
+mod drafts;
+mod emoticons;
+mod enter;
+mod format_bar_motion;
+mod gif_picker;
+mod join_bar;
+mod schedule;
+mod scheduled;
+mod slash;
+mod snippet_dialog;
+mod spellcheck;
+#[path = "../support/mod.rs"]
+mod support;
+mod uploads;

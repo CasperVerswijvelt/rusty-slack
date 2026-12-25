@@ -1,11 +1,11 @@
 //! `Model` methods: a channel archived, opened again, made private or deleted. Reads that began
-//! before such a change are told by [`Model::member_gen`], as joins and leaves are.
+//! before such a change are told by the clock of [`Model::changes`], as joins and leaves are.
 
 use super::*;
 use slack_api::{ChannelInfo, Conversation};
 
-/// What a change since the start made of a channel, each with the count
-/// ([`Model::member_gen`]) of that change: a read begun before it is older.
+/// What a change since the start made of a channel, each with the time
+/// ([`LocalChanges::now`]) of that change: a read begun before it is older.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Settled {
     pub archived: Option<(u64, bool)>,
@@ -55,8 +55,7 @@ impl Model {
 
     /// Slack's answer on the rights was for the other state: it is asked again.
     pub(crate) fn settle_archived(&mut self, channel: &str, archived: bool) {
-        self.member_gen += 1;
-        let at = Some((self.member_gen, archived));
+        let at = Some((self.changes.now(), archived));
         let settled = self.details.settled.entry(channel.into()).or_default();
         settled.archived = at;
         if let Some(f) = self.details.facts.get_mut(channel)
@@ -86,9 +85,8 @@ impl Model {
     /// `channel` was deleted, or it is a private one you are out of: no list has it.
     pub(crate) fn forget_channel(&mut self, channel: &str) {
         self.channels.forget(channel);
-        self.member_gen += 1;
         let settled = Settled {
-            gone: Some(self.member_gen),
+            gone: Some(self.changes.now()),
             ..Settled::default()
         };
         self.details.settled.insert(channel.into(), settled);
@@ -99,7 +97,7 @@ impl Model {
         self.settle_archived(channel, true);
         let at = self.convs.iter().position(|c| c.id == channel);
         let row = at.map(|at| self.convs.remove(at));
-        self.member_changed(channel, false);
+        self.changes.heard_member(channel, false);
         self.drop_mark(channel);
         if self.selected.as_deref() == Some(channel) {
             (self.details.facts.entry(channel.into()).or_default()).archived = true;
@@ -207,8 +205,7 @@ impl Model {
     ) -> Option<String> {
         for c in boot {
             // Joined since: not archived any more, also when no archive was known here.
-            let changed = self.member_changes.get(&c.id);
-            let joined = changed.is_some_and(|(at, joined)| *at > since && *joined);
+            let joined = self.changes.member_since(&c.id, since) == Some(true);
             let read = c.is_archived && !joined;
             self.settle_read(&c.id, read, c.is_private, since);
             let archived = self.archived_since(&c.id, since).unwrap_or(read);

@@ -8,8 +8,8 @@ use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
-    BookmarkCommand, ChannelAdminCommand, FilesCommand, PdfCommand, ScheduledCommand,
-    SnippetCommand, TextFilesCommand,
+    BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
+    ScheduledCommand, SnippetCommand, TextFilesCommand, VipCommand,
 };
 use crate::window;
 use std::path::PathBuf;
@@ -299,6 +299,8 @@ pub enum Command {
     SetHideMuted {
         hide: bool,
     },
+    /// "VIP unreads" and the VIP list.
+    Vip(VipCommand),
     /// Changes a filter of the DMs or Activity list; kept on this computer.
     SetSideChoice(crate::SideChoice),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
@@ -680,6 +682,7 @@ pub enum Command {
     },
     /// Creating a snippet.
     Snippet(SnippetCommand),
+    EmojiAdd(EmojiAddCommand),
     TextFiles(TextFilesCommand),
     Pdf(PdfCommand),
     /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is

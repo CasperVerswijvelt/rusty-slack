@@ -1,7 +1,6 @@
 //! [`DemoSource`] as a [`SlackSource`]. Method bodies live in the area modules; the trait impl
 //! forwards to them. Conversions to API types are in `convert`.
 
-use super::decorate::emoji_pairs;
 use super::*;
 use crate::AppSource;
 use slack_api::SearchSort;
@@ -506,11 +505,21 @@ impl SlackSource for DemoSource {
 
     async fn emoji_list(&self) -> slack_api::Result<slack_api::EmojiList> {
         Ok(slack_api::EmojiList {
-            emoji: emoji_pairs()
+            emoji: self
+                .emoji
+                .list()
                 .into_iter()
                 .map(|(n, v)| (n, v.into()))
                 .collect(),
         })
+    }
+
+    async fn emoji_add(
+        &self,
+        name: &str,
+        what: &crate::NewEmoji,
+    ) -> slack_api::Result<slack_api::EmojiValue> {
+        self.emoji.add(name, what)
     }
 
     async fn get_media(

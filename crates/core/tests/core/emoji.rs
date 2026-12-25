@@ -122,3 +122,107 @@ fn emoji_groups_include_custom_first() {
         "Smileys & Emotion"
     );
 }
+
+/// Slack allows lower case letters of any script in a custom name (D7).
+#[test]
+fn custom_name_in_any_script_is_drawn() {
+    let names = Custom(custom(&[(
+        "café-ねこ",
+        "https://emoji.slack-edge.com/T/c/1.png",
+    )]));
+    let e = emoji_of(&names, "hi :café-ねこ:").unwrap();
+    assert!(e.custom.is_some());
+    let doc = Doc::from_mrkdwn(":café-ねこ:");
+    assert!(format!("{doc:?}").contains("Emoji"), "{doc:?}");
+}
+
+#[test]
+fn a_new_name_is_cleaned_or_refused() {
+    let set = custom(&[
+        ("party", "https://emoji.slack-edge.com/T/p/1.png"),
+        ("dead", "alias:nothing"),
+    ]);
+    for (typed, name) in [
+        (" :Ship-It_2: ", "ship-it_2"),
+        ("ÉCLAIR", "éclair"),
+        ("ねこ٣", "ねこ٣"),
+    ] {
+        assert_eq!(check_name(typed, &set).as_deref(), Ok(name), "{typed}");
+    }
+    let long = "a".repeat(EMOJI_NAME_MAX);
+    assert_eq!(check_name(&long, &set), Ok(long.clone()));
+    for (typed, problem) in [
+        ("", NameProblem::Empty),
+        (" :: ", NameProblem::Empty),
+        ("two words", NameProblem::BadCharacters),
+        ("a+b", NameProblem::BadCharacters),
+        ("a:b", NameProblem::BadCharacters),
+        (&format!("{long}a"), NameProblem::TooLong),
+        // Custom, resolvable or not; standard; a standard alias.
+        ("Party", NameProblem::Taken),
+        ("dead", NameProblem::Taken),
+        ("thumbsup", NameProblem::Taken),
+        ("+1", NameProblem::BadCharacters),
+        ("satisfied", NameProblem::Taken),
+    ] {
+        assert_eq!(check_name(typed, &set), Err(problem), "{typed}");
+    }
+    assert_eq!(NameProblem::Empty.shown(), None);
+    assert!(NameProblem::Taken.shown().is_some());
+}
+
+pub fn png_of(len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, 2, 2);
+    enc.set_color(png::ColorType::Rgba);
+    let mut w = enc.write_header().unwrap();
+    w.write_image_data(&[7; 16]).unwrap();
+    w.finish().unwrap();
+    // Bytes after the end chunk change the size only.
+    out.resize(out.len().max(len), 0);
+    out
+}
+
+fn gif_of(frames: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = gif::Encoder::new(&mut out, 2, 2, &[0, 0, 0, 255, 255, 255]).unwrap();
+    for _ in 0..frames {
+        let frame = gif::Frame::from_indexed_pixels(2, 2, vec![0, 1, 1, 0], None);
+        enc.write_frame(&frame).unwrap();
+    }
+    drop(enc);
+    out
+}
+
+#[test]
+fn a_picture_is_judged_by_its_content_size_and_frames() {
+    let kind = |b: &[u8]| check_picture(b).map(|p| p.kind());
+    assert_eq!(kind(&png_of(0)), Ok(PictureKind::Png));
+    assert_eq!(kind(&png_of(EMOJI_PICTURE_MAX)), Ok(PictureKind::Png));
+    assert_eq!(
+        kind(&png_of(EMOJI_PICTURE_MAX + 1)),
+        Err(PictureProblem::TooLarge)
+    );
+    assert_eq!(kind(&[0xff, 0xd8, 0xff, 0xe0, 0]), Ok(PictureKind::Jpg));
+    assert_eq!(kind(&gif_of(EMOJI_FRAMES_MAX)), Ok(PictureKind::Gif));
+    assert_eq!(
+        kind(&gif_of(EMOJI_FRAMES_MAX + 1)),
+        Err(PictureProblem::TooManyFrames)
+    );
+    for other in [&b"<svg/>"[..], b"RIFF....WEBP", b""] {
+        assert_eq!(kind(other), Err(PictureProblem::NotAPicture));
+    }
+    let png = png_of(0);
+    let gif = gif_of(3);
+    for broken in [&png[..png.len() - 20], &gif[..gif.len() - 6], &gif_of(0)] {
+        assert_eq!(kind(broken), Err(PictureProblem::Damaged), "{broken:?}");
+    }
+    // Neither bytes nor a file name show in Debug output.
+    let picture = check_picture(&png).unwrap();
+    assert_eq!(
+        format!("{:?}", NewEmoji::Picture(picture)),
+        "Picture(EmojiPicture(Png))"
+    );
+    let file = PickedFile("/tmp/secret-plans.png".into());
+    assert_eq!(format!("{file:?}"), "PickedFile");
+}

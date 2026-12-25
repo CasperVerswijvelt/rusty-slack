@@ -47,6 +47,15 @@ pub fn in_layout(mut state: State) -> State {
     state
 }
 
+/// The primary modifier as the host reports it: Cmd on macOS, elsewhere Ctrl, which sets `cmd`
+/// and `ctrl`.
+pub fn primary() -> Mods {
+    Mods {
+        ctrl: cfg!(not(target_os = "macos")),
+        ..Mods::CMD
+    }
+}
+
 /// One frame of `dt` seconds, then what the host does once it presented: runs the
 /// `after_presented` callbacks (the jump tint's fade waits for them).
 pub fn step(rt: &mut Runtime<State>, dt: f64) {
@@ -278,4 +287,22 @@ pub fn overlap_points(a: [f32; 4], b: [f32; 4]) -> Vec<(f32, f32)> {
     (0..6)
         .flat_map(|i| (0..6).map(move |j| (at(x0, x1, i), at(y0, y1, j))))
         .collect()
+}
+
+/// Shows the VIPs as on a real account, where they cannot be changed yet. Until the next view
+/// from core.
+pub fn lock_vips(state: &mut State) {
+    let can = slack_core::vip_writable(false);
+    state.edit_view(|view| {
+        view.vip.writable = can;
+        if let Some(p) = &mut view.profile {
+            p.vip_can_change &= can;
+        }
+        if let Some(p) = &mut view.full_profile {
+            p.vip_can_change &= can;
+        }
+        for row in view.sections.iter_mut().flat_map(|s| &mut s.rows) {
+            row.vip_can_change &= can;
+        }
+    });
 }

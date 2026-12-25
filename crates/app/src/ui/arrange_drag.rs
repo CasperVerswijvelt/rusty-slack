@@ -9,7 +9,9 @@ use rune::{
     Color, DragPayload, El, PayloadHover, PresentedOutcome, Transition, Tx, col, el, spacer,
 };
 use slack_core::arrange::{Side, moved};
-use slack_core::{BookmarkCommand, ChannelRow, Command, SidebarSection, ViewState, drop_on};
+use slack_core::{
+    BookmarkCommand, ChannelRow, Command, SectionKind, SidebarSection, ViewState, drop_on,
+};
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -332,7 +334,8 @@ fn sections(s: &State) -> ListDrag {
         name: format!("sections-{}", s.view_state().team_id),
         order: |s| {
             let sections = s.view_state().sections.iter();
-            sections.map(|s| s.id.clone()).collect()
+            let movable = sections.filter(|s| s.kind != SectionKind::Vip);
+            movable.map(|s| s.id.clone()).collect()
         },
         gap: SECTION_HEADER_GAP,
         color: |t| t.accent_blue,
@@ -388,6 +391,9 @@ fn on_rail(tile: El, t: &Theme) -> El {
 
 /// The section header `e`, dragged to another place among the sections.
 pub(super) fn header_source(s: &State, sec: &SidebarSection, e: El) -> El {
+    if sec.kind == SectionKind::Vip {
+        return e;
+    }
     let id = sec.id.clone();
     sections(s).source(s, e, &sec.id, move |s, t| {
         let mut sections = s.view_state().sections.iter();
@@ -406,7 +412,9 @@ pub(super) fn section_item(s: &State, id: &str, there: bool, content: El, t: &Th
         .w_full()
         .child(content);
     // What is not for the list (a row) goes on to the element around it.
-    let item = if there {
+    let mut list = s.view_state().sections.iter();
+    let fixed = list.any(|sec| sec.id == id && sec.kind == SectionKind::Vip);
+    let item = if there && !fixed {
         sections(s).target(s, item, id, t)
     } else {
         item

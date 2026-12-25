@@ -433,12 +433,17 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
 /// Chevron and title. Click collapses or expands, Option-click does it for every section,
 /// right-click opens the header menu.
 pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
+    if sec.kind == SectionKind::Vip {
+        return fixed_header(sec, t);
+    }
     let (id, collapsed) = (sec.id.clone(), sec.collapsed);
     let glyph = match sec.kind {
         SectionKind::Starred => &icons::STAR_16,
         SectionKind::Channels => &icons::CHANNELS_16,
         SectionKind::DirectMessages => &icons::DMS_16,
-        SectionKind::Custom | SectionKind::Apps | SectionKind::Other => &icons::FOLDER_16,
+        SectionKind::Vip | SectionKind::Custom | SectionKind::Apps | SectionKind::Other => {
+            &icons::FOLDER_16
+        }
     };
     // The section's icon at rest, the caret on hover (and while its menu is open).
     let menu_open = s.menu_target() == Some(sec.id.as_str());
@@ -514,6 +519,30 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
         s.open_header_menu(&menu_id, (p.x, p.y))
     })
+}
+
+/// The header of "VIP unreads": no fold, menu or press, so no control at all.
+fn fixed_header(sec: &SidebarSection, t: &Theme) -> El {
+    row()
+        .key(format!("section-header-{}", sec.id))
+        .role("heading")
+        .label(sec.title.clone())
+        .w_full()
+        .h(SECTION_HEADER_H)
+        .mt(SECTION_HEADER_GAP)
+        .center_y()
+        .pl(SIDEBAR_ICON_INSET)
+        .child(
+            row()
+                .w(TOP_TEXT_INSET - SIDEBAR_ICON_INSET)
+                .center_y()
+                .child(icon(&icons::STAR_FILLED_16, SIDEBAR_ICON_SIZE).color(t.sidebar_text)),
+        )
+        .child(fit::name(
+            sec.title.clone(),
+            TextStyle::new(SIDEBAR_FONT, 400.0),
+            t.sidebar_text,
+        ))
 }
 
 /// The glyph column before a channel's name: one fixed width, the glyph (`#` or lock) centred in

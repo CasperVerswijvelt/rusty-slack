@@ -63,6 +63,9 @@ pub struct FullProfileView {
     pub deleted: bool,
     /// Message is offered: not yourself, not deactivated.
     pub dm_available: bool,
+    /// As [`crate::ProfileView::vip`] and [`crate::ProfileView::vip_can_change`].
+    pub vip: bool,
+    pub vip_can_change: bool,
     pub contact: Contact,
     /// In the order of the team's sections and fields; empty and hidden ones left out.
     pub fields: Vec<FieldView>,
@@ -253,7 +256,10 @@ impl Model {
             Loadable::Ready(())
         };
         let own = |v: Option<&String>| v.map(|s| text(s)).filter(|s| !s.is_empty());
+        let (vip, vip_can_change) = self.vip_marks(id);
         Some(FullProfileView {
+            vip,
+            vip_can_change,
             user_id: id.into(),
             name,
             title,
@@ -399,6 +405,8 @@ mod tests {
             is_bot: false,
             deleted: false,
             dm_available: true,
+            vip: false,
+            vip_can_change: false,
             contact: Contact::default(),
             fields,
             load: Loadable::Ready(()),

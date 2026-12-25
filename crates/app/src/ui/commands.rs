@@ -3,10 +3,10 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::side_pane::right_pane_open;
 use super::*;
-use slack_core::{Sending, ThemeChoice};
+use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 30;
+const MODAL_KINDS: usize = 31;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -38,6 +38,8 @@ impl State {
                 self.sent_drafts.push(cmd);
             } else if reads {
                 self.sent_reads.push(cmd);
+            } else if let Command::Vip(VipCommand::SetSidebarHeld(held)) = cmd {
+                self.sent_held.push(held);
             } else {
                 sent.push(cmd);
             }
@@ -429,6 +431,7 @@ impl State {
             self.view.group.is_some(),
             self.profile_edit_shown().is_some(),
             self.bulk.is_some(),
+            self.emoji_add.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -630,6 +633,12 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn focus_sent(&self) -> Vec<(String, bool)> {
         self.focus_sent.borrow().clone().unwrap_or_default()
+    }
+
+    /// The sidebar holds told to core since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn sent_held(&self) -> &[bool] {
+        &self.sent_held
     }
 
     /// The read-position reports recorded since [`State::record_commands`].

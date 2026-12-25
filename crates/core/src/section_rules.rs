@@ -23,7 +23,7 @@ pub(crate) fn section_key(kind: SectionKind, id: &str) -> String {
         SectionKind::Channels => "channels",
         SectionKind::DirectMessages => "direct_messages",
         SectionKind::Apps => "apps",
-        SectionKind::Custom | SectionKind::Other => id,
+        SectionKind::Vip | SectionKind::Custom | SectionKind::Other => id,
     }
     .to_owned()
 }
@@ -88,16 +88,23 @@ impl SidebarLayout {
 /// one key are one place.
 pub(crate) fn step(sections: &[SidebarSection], id: &str, up: bool) -> Option<(String, Side)> {
     let key = |s: &SidebarSection| section_key(s.kind, &s.id);
+    let movable = || sections.iter().filter(|s| s.kind != SectionKind::Vip);
     // Each key once.
-    let all: Vec<String> = sections.iter().map(key).collect();
+    let all: Vec<String> = movable().map(key).collect();
     let shown = remembered(&[], &all, Newcomer::Last);
-    let item = key(sections.iter().find(|s| s.id == id)?);
+    let item = key(movable().find(|s| s.id == id)?);
     let (anchor, side) = stepped(&shown, &item, up)?;
     let anchor = sections.iter().find(|s| key(s) == anchor)?;
     Some((anchor.id.clone(), side))
 }
 
 impl ViewState {
+    /// Whether every section that can fold is folded: what "Expand all sections" goes by.
+    pub fn all_collapsed(&self) -> bool {
+        let mut folding = self.sections.iter().filter(|s| s.kind != SectionKind::Vip);
+        folding.all(|s| s.collapsed)
+    }
+
     /// What "Move section up" (or down) sends; `None` at the end.
     pub fn section_step(&self, id: &str, up: bool) -> Option<Command> {
         let (anchor, side) = step(&self.sections, id, up)?;
@@ -139,16 +146,18 @@ pub fn drop_on(
     from: &SidebarSection,
     to: &SidebarSection,
 ) -> Option<SectionDrop> {
-    if from.id == to.id {
+    let (from_id, from_kind) = row.real_section(from);
+    if from_id == to.id {
         return None;
     }
     match to.kind {
-        SectionKind::Starred => (from.kind != to.kind).then_some(SectionDrop::Star),
+        SectionKind::Vip => None,
+        SectionKind::Starred => (from_kind != to.kind).then_some(SectionDrop::Star),
         SectionKind::Custom => {
             (!to.id.starts_with(PENDING)).then(|| SectionDrop::Into(to.id.clone()))
         }
         SectionKind::Channels | SectionKind::DirectMessages | SectionKind::Apps => {
-            (to.kind == row.home && from.kind != to.kind).then_some(SectionDrop::Home)
+            (to.kind == row.home && from_kind != to.kind).then_some(SectionDrop::Home)
         }
         SectionKind::Other => None,
     }

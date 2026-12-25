@@ -30,7 +30,7 @@ use url::Url;
 
 use crate::client::Session;
 
-pub use events::{Event, Presence};
+pub use events::{EmojiChange, Event, Presence};
 
 const ORIGIN_VALUE: &str = "https://app.slack.com";
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);

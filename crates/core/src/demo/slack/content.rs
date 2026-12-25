@@ -48,6 +48,9 @@ impl DemoSource {
     }
 
     pub(super) fn media_bytes(&self, url: &str) -> Result<slack_api::Media, slack_api::MediaError> {
+        if let Some(media) = self.emoji.picture(url) {
+            return Ok(media);
+        }
         if let Some(bytes) = self.uploads.bytes(url) {
             return Ok(slack_api::Media {
                 bytes,

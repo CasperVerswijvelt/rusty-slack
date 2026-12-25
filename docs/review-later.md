@@ -804,6 +804,19 @@ Agents never touched your workspace, so everything live below is unverified agai
 - A name or picture in the pinned list opens the card over the list, which stays · alt: close the list first · cost: one line.
 - Search: a retry that finds a filtered person renamed starts Messages and Files over, so no tab keeps the old person · alt: keep the loaded tab and its person · cost: a few lines.
 
+## VIPs and custom emoji
+
+- "Always allow notifications from VIPs" is on by default and kept on this computer per workspace · alt: off, or Slack's own pref once known · cost: one default, or a read and a write.
+- Activity's "VIP" check is in the All tab's filter menu, saved on this computer per workspace · alt: a toggle on every tab · cost: small.
+- Emoji names: lowercase letters of any script, digits, `_` and `-`, up to 100; capitals are lowered while typing; a standard emoji's name is taken · alt: Slack's real rule once recorded · cost: `check_name` in `slack_core`.
+- Emoji pictures: PNG, JPG or GIF by content, at most 128 KB, a GIF at most 50 frames; larger is refused · alt: shrink it for the person, as Slack's web client may · cost: an image resize in core.
+- An alias is added in the same dialog, behind "Upload image" / "Add alias" · alt: two dialogs · cost: small.
+- The dialog does not fill in the name from the file, and closing it goes back to the emoji picker · alt: prefill; close everything · cost: a few lines each.
+- A row read in "VIP unreads" stays while the pointer is over the sidebar · alt: it leaves at once · cost: small.
+- "VIP unreads" does not fold, has no header menu, ignores the sidebar filter and sorts newest first · alt: as any section · cost: small to medium.
+- Mentions by VIPs are remembered until quit only, and a mention in a thread reply alone does not count · alt: store them; count replies · cost: a store table; thread state per conversation.
+- The profile card has a "VIP" button beside "Message"; where the list cannot be changed, a quiet "VIP" tag · alt: a star beside the name, or a menu entry · cost: the card's layout.
+
 ## System options defaults
 
 - macOS starts with a window at login, as its API passes no arguments · alt: a LaunchAgent · cost: a second login mechanism.

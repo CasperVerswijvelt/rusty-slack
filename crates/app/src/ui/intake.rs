@@ -7,7 +7,7 @@ use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
 use super::*;
-use slack_core::ChannelTab;
+use slack_core::{AddPhase, ChannelTab};
 
 impl State {
     /// Takes a view published by workspace `i`, drawn or not.
@@ -43,6 +43,7 @@ impl State {
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.drop_app_popups();
             self.prefs = None;
+            self.emoji_add = None;
             self.form = None;
             self.creating = None;
             self.browser = None;
@@ -113,7 +114,12 @@ impl State {
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         let refocus = self.dialog_view_taken(&view);
+        let added = matches!(view.emoji_add.phase, AddPhase::Done(_))
+            && !matches!(self.view.emoji_add.phase, AddPhase::Done(_));
         let before = std::mem::replace(&mut self.view, view);
+        if added {
+            self.close_emoji_add();
+        }
         if let Some(to) = refocus {
             self.restore_focus(to);
         }
@@ -444,6 +450,7 @@ impl State {
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
         take(self);
+        self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
@@ -612,72 +619,6 @@ impl State {
         }
         self.idle.media.cache_changed();
         self.refresh();
-    }
-
-    /// The decoded image of `key` at its own size; asks core for it the first time.
-    pub(super) fn image(&self, key: &MediaKey) -> Option<Image> {
-        self.image_in(self.active, key, 0.0)
-    }
-
-    /// As [`State::image`], decoded for a draw `pt` view points square (see `Media`).
-    pub(super) fn image_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
-        self.image_in(self.active, key, pt)
-    }
-
-    /// Called by every run of the view, before it sets its zoom: `env_scale` is the previous
-    /// run's screen scale times its zoom, `zoom` the one this run sets.
-    pub(super) fn track_scale(&self, env_scale: f32, zoom: f32) {
-        let [last, _] = self.px_scale.get();
-        self.px_scale.set([zoom, env_scale / last * zoom]);
-    }
-
-    /// The decoded image of `key` when it is already decoded; asks for nothing.
-    pub(super) fn image_if_loaded(&self, key: &MediaKey) -> Option<Image> {
-        self.workspaces.get(self.active)?.media.loaded(key)
-    }
-
-    /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
-    /// `pt` 0 is the image's own size.
-    pub(super) fn image_in(&self, i: usize, key: &MediaKey, pt: f32) -> Option<Image> {
-        self.decoded_in(i, key, pt, false)
-    }
-
-    /// As [`State::image_sized`], the first frame alone.
-    pub(super) fn still_sized(&self, key: &MediaKey, pt: f32) -> Option<Image> {
-        self.decoded_in(self.active, key, pt, true)
-    }
-
-    fn decoded_in(&self, i: usize, key: &MediaKey, pt: f32, still: bool) -> Option<Image> {
-        let w = self.workspaces.get(i)?;
-        let px = if pt > 0.0 {
-            (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
-        } else {
-            0
-        };
-        w.media.image(
-            key,
-            px,
-            still,
-            || w.core.media(key),
-            || {
-                w.core.send(Command::LoadMedia(key.clone()));
-                if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
-                    sent.push(key.clone());
-                }
-            },
-        )
-    }
-
-    /// Core says `key` failed and is not due a retry: its placeholder stays.
-    pub(super) fn image_failed(&self, key: &MediaKey) -> bool {
-        self.workspaces
-            .get(self.active)
-            .is_some_and(|w| w.core.media(key) == Some(MediaState::Failed))
-    }
-
-    /// `key` failed and has not loaded since, retry or not: its `:name:` stays.
-    pub(super) fn image_has_failed(&self, key: &MediaKey) -> bool {
-        self.media.has_failed(key)
     }
 
     /// Makes failed images due a retry. For tests.

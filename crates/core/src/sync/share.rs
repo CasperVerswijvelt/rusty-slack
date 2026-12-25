@@ -151,6 +151,7 @@ async fn forward<S: SlackSource + 'static>(
 pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let mut wanted = vec![PREFS[0], PREFS[1], SKIN_TONE_PREF];
     wanted.extend(slack_api::NOTIFY_PREFS);
+    let since = ctx.model.lock().unwrap().changes.now();
     let read = ctx.source.users_prefs_get(&wanted).await;
     let (names, tone) = match &read {
         Ok(prefs) => (
@@ -159,7 +160,7 @@ pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<C
         ),
         Err(_) => (from_prefs(&Default::default()), None),
     };
-    let notified = read.is_ok_and(|prefs| super::notify::take(&ctx, &prefs));
+    let notified = read.is_ok_and(|prefs| super::notify::take(&ctx, &prefs, since));
     let changed = {
         let mut m = ctx.model.lock().unwrap();
         let mut changed = m.quick_reactions != names;

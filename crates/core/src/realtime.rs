@@ -269,7 +269,9 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::MessageDeleted { channel, ts } => {
             let removed = {
                 let mut m = ctx.model.lock().unwrap();
-                m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some()
+                let lifted = m.vip.section.deleted(&channel, &ts);
+                let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
+                gone || lifted
             };
             ctx.store
                 .lock()
@@ -410,6 +412,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             crate::sync::reread(ctx, List::Saved);
             Ok(false)
         }
+        Event::EmojiChanged(change) => Ok(crate::sync::emoji_changed(ctx, change)),
         // Section events go to `realtime_sections`.
         Event::SectionUpserted { .. }
         | Event::SectionDeleted { .. }
@@ -422,6 +425,9 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             let mut m = ctx.model.lock().unwrap();
             let before = m.dnd.clone();
             m.dnd.take_info(&info);
+            let now = m.changes.now();
+            // A pause or resume on its way still shows.
+            m.take_snooze(&info, now);
             m.dnd_events += 1;
             Ok(m.dnd != before)
         }
@@ -546,19 +552,25 @@ fn merge_user(known: slack_store::UserRecord, event: slack_api::User) -> slack_s
     u
 }
 
-/// `channel_sort` sets the sort. A mute pref's list replaces that pref's muted set, the
-/// other pref's stays (#14). A notification pref replaces what it holds (D9).
-fn on_pref<S>(ctx: &Ctx<S>, name: &str, value: &serde_json::Value) -> Result<bool, SyncError> {
-    if let Some(r) = crate::realtime_sections::on_sort_pref(ctx, name, value) {
-        return r;
-    }
+/// `channel_sort` sets the sort (P2). A mute pref's list replaces that pref's muted set, the
+/// other pref's stays (#14). A notification pref replaces what it holds (D9). A change of ours
+/// on its way stays over it.
+fn on_pref<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    name: &str,
+    value: &serde_json::Value,
+) -> Result<bool, SyncError> {
     let one = serde_json::Map::from_iter([(name.to_owned(), value.clone())]);
-    let (changed, muted) = ctx.model.lock().unwrap().take_notify_prefs(&one);
-    if muted {
-        let all = ctx.model.lock().unwrap().muted_ids();
-        ctx.store.lock().unwrap().replace_muted(&all)?;
+    let changed = {
+        let mut m = ctx.model.lock().unwrap();
+        let now = m.changes.now();
+        m.take_prefs(&one, now)
+    };
+    if changed {
+        crate::sync::store_shown(ctx)?;
+        crate::sync::name_vips(ctx);
     }
-    Ok(changed || muted)
+    Ok(changed)
 }
 
 fn store_convs<S>(

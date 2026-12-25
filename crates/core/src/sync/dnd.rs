@@ -2,7 +2,9 @@
 //! schedule write (D9). Each change shows at once and is put back when Slack refuses.
 
 use super::Command;
+use super::pref_writes::send;
 use super::serve::Ctx;
+use crate::model::Change;
 use crate::notify_prefs::{DndSchedule, snooze_minutes};
 use crate::source::SlackSource;
 use std::future::Future;
@@ -49,9 +51,9 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// Reads `dnd.info`; a failure keeps the state held.
 pub(crate) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let changed = loop {
-        let (generation, link, events) = {
-            let m = ctx.model.lock().unwrap();
-            (m.snooze_gen, m.link_gen, m.dnd_events)
+        let (since, link, events) = {
+            let mut m = ctx.model.lock().unwrap();
+            (m.changes.now(), m.link_gen, m.dnd_events)
         };
         let Ok(info) = ctx.source.dnd_info().await else {
             return;
@@ -70,9 +72,9 @@ pub(crate) async fn refresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         }
         let before = m.dnd.clone();
         m.dnd.take_info(&info);
-        // A pause or resume since is newer than this answer.
-        if m.snooze_gen != generation {
-            restore_snooze(&mut m.dnd, &before);
+        m.take_snooze(&info, since);
+        // It says nothing of a pause or resume that is newer.
+        if m.changes.newer_snooze(since) {
             m.dnd.known = before.known;
         }
         break m.dnd != before;
@@ -107,28 +109,35 @@ fn pause<S: SlackSource + 'static>(
     until: i64,
     for_status: bool,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
-    let now = crate::saved::now_secs();
-    let (before, owner, generation) = {
+    let (id, owner, generation) = {
         let mut m = ctx.model.lock().unwrap();
         m.snooze_gen += 1;
-        let before = m.dnd.clone();
-        m.dnd.snooze_until = Some(until);
-        m.dnd.snooze_indefinite = false;
+        let id = m.change(Change::Snooze(Some(until)));
         let owner = std::mem::replace(&mut m.status_kept.pause, for_status.then_some(until));
-        (before, owner, m.snooze_gen)
+        (id, owner, m.snooze_gen)
     };
     store_owner(ctx);
     ctx.publish();
     let ctx = ctx.clone();
     async move {
-        let r = ctx.source.dnd_set_snooze(snooze_minutes(now, until)).await;
+        // The minutes count from when it is sent.
+        let call = async {
+            let minutes = snooze_minutes(crate::saved::now_secs(), until);
+            ctx.source.dnd_set_snooze(minutes).await
+        };
+        let r = send(&ctx, id, call).await;
         {
             let mut m = ctx.model.lock().unwrap();
+            // An answer without the snooze keeps what is shown.
+            if let Ok(info) = &r
+                && info.snooze_enabled
+            {
+                let now = m.changes.now();
+                m.take_snooze(info, now);
+            }
             match &r {
                 _ if m.snooze_gen != generation => {}
-                // An answer without the snooze keeps what is shown.
                 Ok(info) if info.snooze_enabled => {
-                    m.dnd.take_snooze(info);
                     m.dnd.known = true;
                     if for_status {
                         m.status_kept.pause = m.dnd.snooze_until;
@@ -136,8 +145,6 @@ fn pause<S: SlackSource + 'static>(
                 }
                 Ok(_) => {}
                 Err(_) => {
-                    restore_snooze(&mut m.dnd, &before);
-                    // A `dnd.info` answered meanwhile is lost with that.
                     m.dnd.known = false;
                     m.status_kept.pause = owner;
                 }
@@ -162,19 +169,17 @@ pub(super) fn end_snooze<S: SlackSource + 'static>(
 pub(super) fn end_snooze_for_status<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
 ) -> impl Future<Output = slack_api::Result<()>> + use<S> {
-    let (before, owner, generation) = {
+    let (id, owner, generation) = {
         let mut m = ctx.model.lock().unwrap();
         m.snooze_gen += 1;
-        let before = m.dnd.clone();
-        m.dnd.snooze_until = None;
-        m.dnd.snooze_indefinite = false;
-        (before, m.status_kept.pause.take(), m.snooze_gen)
+        let id = m.change(Change::Snooze(None));
+        (id, m.status_kept.pause.take(), m.snooze_gen)
     };
     store_owner(ctx);
     ctx.publish();
     let ctx = ctx.clone();
     async move {
-        let r = ctx.source.dnd_end_snooze().await;
+        let r = send(&ctx, id, ctx.source.dnd_end_snooze()).await;
         if r.is_ok() {
             let mut m = ctx.model.lock().unwrap();
             if m.snooze_gen == generation {
@@ -184,8 +189,6 @@ pub(super) fn end_snooze_for_status<S: SlackSource + 'static>(
             {
                 let mut m = ctx.model.lock().unwrap();
                 if m.snooze_gen == generation {
-                    restore_snooze(&mut m.dnd, &before);
-                    // A `dnd.info` answered meanwhile is lost with that.
                     m.dnd.known = false;
                     m.status_kept.pause = owner;
                 }
@@ -203,36 +206,17 @@ fn store_owner<S>(ctx: &Ctx<S>) {
     let _ = ctx.store.lock().unwrap().put_status_pause(owner);
 }
 
-fn restore_snooze(d: &mut crate::notify_prefs::DndState, before: &crate::notify_prefs::DndState) {
-    d.snooze_until = before.snooze_until;
-    d.snooze_indefinite = before.snooze_indefinite;
-}
-
 /// Writes the schedule with `users.prefs.set` (the multi form): shown at once, put back with a
 /// toast on a refusal; a success reads the prefs and `dnd.info` again (D9).
 fn set_schedule<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, schedule: DndSchedule) {
-    let prefs = schedule.to_prefs();
-    let before = {
-        let mut m = ctx.model.lock().unwrap();
-        m.notify_gen += 1;
-        m.dnd.schedule.replace(schedule)
-    };
-    ctx.publish();
+    let (c, prefs) = (ctx.clone(), schedule.to_prefs());
+    let call = async move { c.source.prefs_set_many(&prefs).await };
+    let change = Change::Schedule(schedule);
+    let written = super::notify::write(ctx, change, SCHEDULE_REFUSED, call);
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        match ctx.source.prefs_set_many(&prefs).await {
-            Ok(()) => {
-                super::notify::reread(ctx.clone()).await;
-                refresh(ctx).await;
-            }
-            Err(e) => {
-                {
-                    let mut m = ctx.model.lock().unwrap();
-                    m.notify_gen += 1;
-                    m.dnd.schedule = before;
-                }
-                ctx.write_failed(e, Some(SCHEDULE_REFUSED));
-            }
+        if written.await.unwrap_or(false) {
+            refresh(ctx).await;
         }
     });
 }

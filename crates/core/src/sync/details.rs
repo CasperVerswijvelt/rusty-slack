@@ -158,7 +158,7 @@ async fn fetch_info<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
 ) -> Result<(), SyncError> {
-    let since = ctx.model.lock().unwrap().member_gen;
+    let since = ctx.model.lock().unwrap().changes.now();
     let info = ctx.source.conversation_info(channel).await?;
     {
         let mut m = ctx.model.lock().unwrap();
@@ -177,7 +177,7 @@ async fn fetch_info<S: SlackSource + 'static>(
 
 /// What `conversations.info` says of `channel`, into the facts, and into the record of a
 /// visited one: a jump knows neither its name nor whether it is a DM. Asked at `since`
-/// ([`Model::member_gen`]): what changed here later stands.
+/// ([`crate::model::LocalChanges::now`]): what changed here later stands.
 pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, since: u64) {
     m.settle_read(channel, info.is_archived, info.is_private, since);
     let archived = m.archived_since(channel, since);

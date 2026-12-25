@@ -24,7 +24,7 @@ pub const ME: &str = "U0";
 
 #[derive(Default)]
 pub struct Shared {
-    /// The prefs boot carries (`notify_prefs`, and the mute lists from them).
+    /// The prefs boot carries (`notify_prefs`, `channel_sort`, and the mute lists from them).
     pub boot: Mutex<Map<String, Value>>,
     /// What `users.prefs.get` answers; `None` fails it.
     pub prefs: Mutex<Option<Map<String, Value>>>,
@@ -51,6 +51,13 @@ pub struct Shared {
     /// `dnd.info` waits for `release_dnd` while set, with the answer it had when asked.
     pub hold_dnd: AtomicBool,
     pub release_dnd: Notify,
+    /// The same for boot and for `users.prefs.get`.
+    pub hold_boot: AtomicBool,
+    pub release_boot: Notify,
+    pub hold_prefs: AtomicBool,
+    pub release_prefs: Notify,
+    /// The source is the demo, which may write VIPs.
+    pub demo: bool,
 }
 
 pub fn prefs(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -170,6 +177,9 @@ impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
+    fn demo_dialogs(&self) -> bool {
+        self.s.demo
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: ME.into(),
@@ -181,7 +191,11 @@ impl SlackSource for Fake {
     }
     async fn user_boot(&self) -> slack_api::Result<UserBoot> {
         self.s.boots.fetch_add(1, Ordering::SeqCst);
-        let boot = self.s.boot.lock().unwrap().clone();
+        let mut boot = self.s.boot.lock().unwrap().clone();
+        if self.s.hold_boot.load(Ordering::SeqCst) {
+            self.s.release_boot.notified().await;
+        }
+        let sort = boot.remove("channel_sort");
         let muted: BTreeMap<String, Vec<String>> = boot
             .iter()
             .filter_map(|(n, v)| Some((n.clone(), slack_api::muted_in_pref(n, v)?)))
@@ -204,7 +218,7 @@ impl SlackSource for Fake {
             mpims: vec![],
             is_open: vec!["D1".into(), "G1".into()],
             muted,
-            channel_sort: None,
+            channel_sort: sort.and_then(|s| Some(s.as_str()?.to_owned())),
             sidebar_behavior: None,
             enterprise_id: None,
             notify_prefs: boot,
@@ -281,12 +295,11 @@ impl SlackSource for Fake {
     }
     async fn users_prefs_get(&self, names: &[&str]) -> slack_api::Result<Map<String, Value>> {
         self.s.prefs_calls.lock().unwrap().push(names.join(","));
-        self.s
-            .prefs
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or(slack_api::Error::Unsupported)
+        let answer = self.s.prefs.lock().unwrap().clone();
+        if self.s.hold_prefs.load(Ordering::SeqCst) {
+            self.s.release_prefs.notified().await;
+        }
+        answer.ok_or(slack_api::Error::Unsupported)
     }
     async fn prefs_set(&self, name: &str, value: &str) -> slack_api::Result<()> {
         self.write(format!("pref {name} {value}")).await
@@ -430,6 +443,17 @@ impl Run {
             Ok(v) => v,
             Err(_) => panic!("no matching publish; last view: {:?}", self.core.view()),
         }
+    }
+
+    /// Waits until the fake Slack is as `pred` says.
+    pub async fn when(&self, pred: impl Fn(&Shared) -> bool) {
+        let wait = async {
+            while !pred(&self.s) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let seen = tokio::time::timeout(Duration::from_secs(20), wait).await;
+        assert!(seen.is_ok(), "Slack was asked: {:?}", self.s.writes());
     }
 
     /// Opens `conversation` and waits for its bell.

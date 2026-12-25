@@ -38,6 +38,7 @@ impl DemoNotify {
         prefs.insert(ALL.into(), all.to_string().into());
         prefs.insert("muted_channels".into(), p.muted.join(",").into());
         prefs.insert("mute_sounds".into(), false.into());
+        prefs.insert("vip_users".into(), p.vips.join(",").into());
         prefs.insert("dnd_enabled".into(), false.into());
         prefs.insert("dnd_start_hour".into(), "22:00".into());
         prefs.insert("dnd_end_hour".into(), "8:00".into());

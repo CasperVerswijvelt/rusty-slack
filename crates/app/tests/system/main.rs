@@ -1,0 +1,14 @@
+//! The app around the window: startup, background, tray, notifications, keys and accessibility.
+
+mod a11y;
+mod background;
+mod demo_snaps;
+mod new_keys;
+mod notifications;
+mod notify_menus;
+mod settle;
+mod shortcut_list;
+mod startup;
+#[path = "../support/mod.rs"]
+mod support;
+mod tray;

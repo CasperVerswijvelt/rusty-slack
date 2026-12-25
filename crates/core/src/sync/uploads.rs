@@ -712,7 +712,13 @@ pub(crate) async fn local_media<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     key: &crate::media::MediaKey,
 ) -> Option<Arc<[u8]>> {
-    let source = ctx.model.lock().unwrap().uploads.local_source(key)?;
+    let source = {
+        let m = ctx.model.lock().unwrap();
+        if let Some(bytes) = m.emoji_add.preview_bytes(key) {
+            return Some(bytes);
+        }
+        m.uploads.local_source(key)?
+    };
     match source {
         Source::Bytes(b) => (b.len() as u64 <= PREVIEW_MAX).then_some(b),
         Source::Path(p) => tokio::task::spawn_blocking(move || {

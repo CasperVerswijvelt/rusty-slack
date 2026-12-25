@@ -14,14 +14,15 @@ use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::media::{DownloadFolder, MediaOptions};
-use crate::model::{CACHED_MUTE, Model};
+use crate::model::Model;
 use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
 use crate::view_sidebar::Sort;
+use crate::vip::VIP_PREF;
 use chrono_tz::Tz;
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{Store, UserRecord};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -412,6 +413,9 @@ impl Core {
         };
         let store = Store::open_in_memory().expect("in-memory SQLite");
         demo::fill(&store, &data).expect("demo cache");
+        store
+            .set_pref(VIP_PREF, &profile.vips.join(","))
+            .expect("demo cache");
         // In memory like the rest: the demo writes no file.
         if let Some((key, text)) = profile.draft {
             store.save_draft(key, text, 0).expect("demo cache");
@@ -425,6 +429,8 @@ impl Core {
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
         model.set_prefs(prefs);
+        // The first view is built before the context.
+        model.vip.writable = crate::vip::vip_writable(true);
         model.status = Status::Ready;
         let msgs = store
             .latest_messages(profile.open, usize::MAX)
@@ -654,13 +660,16 @@ fn load_cache(store: &Store) -> Model {
     m.searches = store.searches().unwrap_or_default();
     m.status_kept.recents = store.status_recents().unwrap_or_default();
     m.status_kept.pause = store.status_pause().unwrap_or_default();
-    let cached = store.muted().unwrap_or_default().into_iter().collect();
-    m.muted = BTreeMap::from([(CACHED_MUTE.to_owned(), cached)]);
+    let sort = store.pref(SORT_PREF).unwrap_or_default();
+    let sort = sort.map_or(Sort::default(), |s| Sort::from_pref(&s));
+    let vips = store.pref(VIP_PREF).ok().flatten().unwrap_or_default();
+    m.start_changes(store.muted().unwrap_or_default(), sort, &vips);
+    for u in store.users(&m.vip.users).unwrap_or_default() {
+        m.users.insert(u.id.clone(), u);
+    }
+    super::vip::load(store, &mut m);
     let sections = store.sections().unwrap_or_default();
     m.layout.sections = (!sections.is_empty()).then_some(sections);
-    if let Ok(Some(sort)) = store.pref(SORT_PREF) {
-        m.layout.sort = Sort::from_pref(&sort);
-    }
     m.closed = ClosedDms::load(store);
     m.layout.collapsed = store.collapsed().unwrap_or_default().into_iter().collect();
     super::sidebar_filter::load(store, &mut m);

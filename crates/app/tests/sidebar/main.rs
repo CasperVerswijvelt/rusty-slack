@@ -1,0 +1,18 @@
+//! The sidebar and the workspace rail.
+
+mod arrange_drag;
+mod arrange_drag_rail;
+mod kept_row_motion;
+mod pane_widths;
+mod rail;
+mod row_menu;
+mod section_gone_motion;
+mod section_menus;
+mod section_motion;
+mod sections;
+mod sidebar_filter;
+mod sidebar_resize;
+#[path = "../support/mod.rs"]
+mod support;
+mod workspace_focus;
+mod workspaces;
