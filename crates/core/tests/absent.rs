@@ -269,3 +269,23 @@ async fn another_refusal_in_the_one_by_one_invite_is_shown() {
         InviteState::Failed("They can't be added to this channel.".into())
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_send_nobody_watches_knows_when_to_stop_waiting() {
+    let pending = |r: &Run| r.core.view().audiences["C2"].check_pending;
+    let r = open(Shared::plain(), 5).await;
+    assert!(pending(&r), "not read yet");
+    check(&r).await;
+    assert!(!pending(&r), "arrived");
+
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("internal_error");
+    let r = open(s, 5).await;
+    check(&r).await;
+    assert!(!pending(&r), "failed");
+
+    let s = Shared::plain();
+    s.info_mut("C2", |i| i.num_members = Some(501));
+    let r = open(s, 501).await;
+    assert!(!pending(&r), "too large to ask about");
+}

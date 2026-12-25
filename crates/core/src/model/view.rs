@@ -279,6 +279,7 @@ impl Model {
                 name: c.name.clone(),
                 members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
                 roster: self.roster(&c.id),
+                check_pending: self.check_pending(&c.id),
             };
             (c.id.clone(), audience)
         })

@@ -68,16 +68,27 @@ fn check<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String) {
             return;
         }
         f.asked_at = Some(Instant::now());
+        f.check_failed = false;
     }
     let ctx = ctx.clone();
     tokio::spawn(async move {
         match load(&ctx, &conversation).await {
             Ok(()) => ctx.publish(),
             // Without the list the message goes at once.
-            Err(SyncError::Api(e)) if !matches!(e, slack_api::Error::InvalidAuth) => {}
+            Err(SyncError::Api(e)) if !matches!(e, slack_api::Error::InvalidAuth) => {
+                gave_up(&ctx, &conversation);
+                ctx.publish();
+            }
             Err(e) => ctx.fail(e),
         }
     });
+}
+
+fn gave_up<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: &str) {
+    let mut m = ctx.model.lock().unwrap();
+    if let Some(f) = m.details.facts.get_mut(conversation) {
+        f.check_failed = true;
+    }
 }
 
 /// The ids alone: nobody is looked up for this.
@@ -97,6 +108,9 @@ async fn load<S: SlackSource + 'static>(
         }
     } else if all {
         m.details.set_members(conversation, ids, true);
+    } else {
+        drop(m);
+        gave_up(ctx, conversation);
     }
     Ok(())
 }

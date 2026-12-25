@@ -446,7 +446,7 @@ fn retry_button(t: &Theme) -> El {
 
 /// One message result (keyed `<channel>-<ts>` by its list): where it was said, then who said it
 /// and what, hits in bold on the tint.
-fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
+pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
     let spans = r
         .spans
         .iter()

@@ -34,7 +34,7 @@ Interfaces:
 
 Tests (core): order by time and after an edit; titles for channel, DM, thread, unknown; a blank save during the debounce removes the row and stays gone after a restart; a recording merges with a text draft of the same key and gives a row on its own; count in `top_items` follows; Sent pages, dedupe, stops at the end, error on page 2 keeps rows and retry works, late answer dropped; a message sent now is in front once and not twice after the search lists it.
 
-## T2 App: the view
+## T2 App: the view (done)
 
 Files: new `app/src/ui/views/drafts.rs` (and `views/sent.rs` if it gets long), `views/mod.rs`, `sidebar.rs`, `modal.rs` (confirm), `commands.rs` (small), `state.rs` (788 lines: at most a field).
 

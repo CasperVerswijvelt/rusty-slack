@@ -8,6 +8,7 @@ mod composer_dim;
 mod composer_growth;
 mod composer_rich;
 mod drafts;
+mod drafts_view;
 mod emoticons;
 mod enter;
 mod format_bar_motion;

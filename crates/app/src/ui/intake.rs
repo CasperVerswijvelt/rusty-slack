@@ -459,6 +459,7 @@ impl State {
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         self.fold_sections(&before_view, &held, tx);
         self.fold_side_rows(&before_view, &side_held, tx);
+        self.fold_drafts(&before_view, tx);
         let section_moved = self.section_glides(&before_view, tx);
         let chip_moved = self.chip_glides(&before_view, tx);
         let jumped = self.apply_day_scroll(tx);

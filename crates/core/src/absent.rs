@@ -129,6 +129,15 @@ fn words(channel: &str, absent: &Absent) -> AbsentWords {
 }
 
 impl Model {
+    /// Whether a fresh list of `channel` may still arrive.
+    pub(crate) fn check_pending(&self, channel: &str) -> bool {
+        let Some(f) = self.details.facts.get(channel) else {
+            return true;
+        };
+        let fresh = f.complete_at.is_some_and(|at| at.elapsed() < FRESH);
+        !fresh && f.count <= CHECK_UP_TO && !f.check_failed
+    }
+
     /// What the member check knows of `channel`: nothing unless its list is complete.
     pub(crate) fn roster(&self, channel: &str) -> Option<Roster> {
         let f = self.details.facts.get(channel)?;

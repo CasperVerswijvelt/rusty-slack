@@ -1,0 +1,259 @@
+//! The "Drafts & sent" view. Headless, on demo data: drafts in #general, a DM and a thread.
+
+use crate::support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, DraftsTab, ViewKind};
+use support::{
+    channel, click, count, demo_runtime, demo_runtime_keys, has_key, has_text, hover, press,
+    settle, type_text, wait, wait_synced,
+};
+
+const GENERAL: &str = "CDEMOGEN";
+const RANDOM: &str = "CDEMORND";
+const DM: &str = "DDEMO4";
+const LUNCH: &str = "Lunch on Thursday? I can book a table";
+const REPORT: &str = "I can take this one, will report back tomorrow";
+
+fn open_list(rt: &mut Runtime<State>) {
+    click(rt, "top-drafts");
+    wait(rt, "the drafts", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.drafts().len() >= 3)
+    });
+}
+
+fn runtime() -> Runtime<State> {
+    let mut rt = demo_runtime();
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    rt
+}
+
+fn key_of(rt: &Runtime<State>, words: &str) -> String {
+    let view = rt.state.view_state().view.as_ref().expect("a view");
+    let row = view.drafts().iter().find(|r| r.text.starts_with(words));
+    row.expect("a draft").key.clone()
+}
+
+fn sends(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::SendDoc { .. }))
+}
+
+/// Presses the row action `what` of the draft `key`.
+fn act(rt: &mut Runtime<State>, what: &str, key: &str) {
+    hover(rt, &format!("draft-open-{key}"));
+    settle(rt);
+    click(rt, &format!("draft-{what}-{key}"));
+    settle(rt);
+}
+
+/// Opens `id` as its sidebar row does (a DM's row may be out of sight).
+fn go(rt: &mut Runtime<State>, id: &str) {
+    rt.state.open_channel(id);
+    shows(rt, id);
+}
+
+fn shows(rt: &mut Runtime<State>, id: &str) {
+    let id = id.to_string();
+    wait(rt, "the conversation", move |s| {
+        s.view_state().view.is_none() && s.view_state().selected.as_deref() == Some(id.as_str())
+    });
+}
+
+#[test]
+fn a_row_opens_its_conversation_with_the_text_in_the_focused_box() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    click(&mut rt, &format!("draft-open-{key}"));
+    shows(&mut rt, DM);
+    assert_eq!(rt.state.composer_text(), LUNCH);
+    assert!(rt.state.composer_focused());
+    assert_eq!(sends(&rt), 0);
+}
+
+#[test]
+fn a_thread_draft_opens_the_thread_with_the_reply_box_focused() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "I can take");
+    act(&mut rt, "edit", &key);
+    wait(&mut rt, "the thread", |s| {
+        s.view_state().thread.is_some() && s.view_state().view.is_none()
+    });
+    assert_eq!(rt.state.thread_composer_text(), REPORT);
+    type_text(&mut rt, "!");
+    assert_eq!(rt.state.thread_composer_text(), format!("{REPORT}!"));
+}
+
+#[test]
+fn delete_asks_and_empties_the_composer() {
+    let mut rt = runtime();
+    // A composer the app already holds.
+    go(&mut rt, DM);
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    act(&mut rt, "delete", &key);
+    assert!(has_text(&rt, "Delete draft?"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "draft-delete-confirm"));
+    assert!(has_key(&rt, &format!("draft-row-{key}")));
+    act(&mut rt, "delete", &key);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let gone = key.clone();
+    wait(&mut rt, "the row to go", move |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.drafts().iter().all(|r| r.key != gone))
+    });
+    go(&mut rt, DM);
+    assert_eq!(rt.state.composer_text(), "");
+}
+
+#[test]
+fn send_opens_the_conversation_sends_once_and_clears_the_box() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    act(&mut rt, "send", &key);
+    shows(&mut rt, DM);
+    wait(&mut rt, "the send", |s| {
+        s.sent_commands()
+            .iter()
+            .any(|c| matches!(c, Command::SendDoc { .. }))
+    });
+    settle(&mut rt);
+    assert_eq!((sends(&rt), channel(&rt).as_str()), (1, DM));
+    assert_eq!(rt.state.composer_text(), "");
+}
+
+#[test]
+fn going_elsewhere_before_it_shows_sends_nothing() {
+    let mut rt = runtime();
+    open_list(&mut rt);
+    let key = key_of(&rt, "Lunch");
+    // Both before the next publish: the send is still waiting.
+    hover(&mut rt, &format!("draft-open-{key}"));
+    settle(&mut rt);
+    rt.poll = None;
+    click(&mut rt, &format!("draft-send-{key}"));
+    click(&mut rt, RANDOM);
+    rt.poll = Some(ui::poll);
+    shows(&mut rt, RANDOM);
+    go(&mut rt, DM);
+    assert_eq!(sends(&rt), 0);
+    assert_eq!(rt.state.composer_text(), LUNCH);
+}
+
+/// Puts `typed`, with its mention taken from the list, after #general's draft.
+fn mention_in_general(rt: &mut Runtime<State>, typed: &str) {
+    click(rt, GENERAL);
+    shows(rt, GENERAL);
+    type_text(rt, typed);
+    press(rt, Key::Enter, Mods::NONE);
+    settle(rt);
+    click(rt, RANDOM);
+    shows(rt, RANDOM);
+}
+
+#[test]
+fn a_broadcast_still_asks() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    mention_in_general(&mut rt, " @channel");
+    open_list(&mut rt);
+    let key = key_of(&rt, "Notes");
+    act(&mut rt, "send", &key);
+    shows(&mut rt, GENERAL);
+    wait(&mut rt, "the question", |s| s.overlay_open());
+    assert!(has_key(&rt, "broadcast-confirm"));
+    assert_eq!(sends(&rt), 0);
+}
+
+#[test]
+fn an_absent_person_is_asked_about_once_the_list_is_there() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    mention_in_general(&mut rt, " @barbara");
+    open_list(&mut rt);
+    let key = key_of(&rt, "Notes");
+    act(&mut rt, "send", &key);
+    shows(&mut rt, GENERAL);
+    wait(&mut rt, "the question", |s| s.overlay_open());
+    assert!(has_key(&rt, "absent-confirm"));
+    assert_eq!(sends(&rt), 0);
+}
+
+#[test]
+fn keys_move_the_focus_and_enter_opens() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    open_list(&mut rt);
+    // The second row is the thread's draft.
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the thread", |s| {
+        s.view_state().thread.is_some() && s.view_state().view.is_none()
+    });
+    assert_eq!(rt.state.thread_composer_text(), REPORT);
+}
+
+fn open_sent(rt: &mut Runtime<State>) {
+    click(rt, "top-drafts");
+    wait(rt, "the view", |s| s.view_state().view.is_some());
+    click(rt, "drafts-tab-sent");
+    wait(rt, "the sent messages", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| {
+            d.kind == ViewKind::Drafts(DraftsTab::Sent)
+                && d.sent().is_some_and(|l| !l.rows.is_empty())
+        })
+    });
+}
+
+#[test]
+fn a_sent_row_opens_at_its_message() {
+    let mut rt = runtime();
+    open_sent(&mut rt);
+    let row = rt
+        .state
+        .view_state()
+        .view
+        .as_ref()
+        .unwrap()
+        .sent()
+        .unwrap()
+        .rows[0]
+        .clone();
+    click(&mut rt, &format!("sent-row-{}-{}", row.channel_id, row.ts));
+    shows(&mut rt, &row.channel_id);
+    assert_eq!(
+        count(&rt, |c| matches!(
+            c,
+            Command::JumpToMessage { channel, ts, .. }
+                if *channel == row.channel_id && *ts == row.ts
+        )),
+        1
+    );
+}
+
+#[test]
+fn scrolling_to_the_end_loads_the_next_page() {
+    let mut rt = runtime();
+    open_sent(&mut rt);
+    let loaded = |s: &State| {
+        let view = s.view_state().view.as_ref();
+        view.and_then(|d| d.sent()).map_or(0, |l| l.rows.len())
+    };
+    let first = loaded(&rt.state);
+    for _ in 0..40 {
+        rt.wheel(700.0, 400.0, -2000.0);
+        settle(&mut rt);
+    }
+    wait(&mut rt, "page 2", move |s| loaded(s) > first);
+}

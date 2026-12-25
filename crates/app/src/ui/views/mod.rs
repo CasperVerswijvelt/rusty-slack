@@ -6,11 +6,13 @@
 
 mod activity;
 mod dms;
+mod drafts;
 pub(super) mod files;
 mod files_bar;
 mod later;
 mod people;
 mod scheduled;
+mod sent;
 mod side;
 mod side_controls;
 mod side_hold;
@@ -31,7 +33,9 @@ use rune::{
     El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
     text,
 };
-use slack_core::{ChannelKind, Command, MessageLayout, ViewData, ViewKind, ViewStatus, initial};
+use slack_core::{
+    ChannelKind, Command, DraftsTab, MessageLayout, ViewData, ViewKind, ViewStatus, initial,
+};
 use std::collections::HashSet;
 
 /// What the UI keeps of the shown view, per workspace.
@@ -170,6 +174,10 @@ impl State {
         let data = data.clone();
         let space = matches!(&ev.key, Key::Text(t) if t == " ");
         match (&ev.key, data.kind) {
+            (Key::Up | Key::Down | Key::Enter, ViewKind::Drafts(_)) => {
+                self.drafts_view_key(&ev.key, &data, tx)
+            }
+            (_, ViewKind::Drafts(_)) if space => self.drafts_view_key(&ev.key, &data, tx),
             (Key::Up | Key::Down, ViewKind::Scheduled) => {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }
@@ -217,6 +225,7 @@ impl State {
 
     /// Asks for the next Threads page when the end shows and one is waiting: once per page.
     pub(super) fn threads_page_if_needed(&mut self) {
+        self.sent_page_if_needed();
         let Some(list) = self.view.view.as_ref().and_then(|d| d.threads()) else {
             return;
         };
@@ -249,7 +258,8 @@ pub(super) fn pane_title(kind: ViewKind) -> Option<&'static str> {
         ViewKind::Unreads => "Unread messages",
         ViewKind::Threads => "Threads",
         ViewKind::Files => "Files",
-        ViewKind::Scheduled => "Scheduled messages",
+        ViewKind::Scheduled if !slack_core::SCHEDULING_AVAILABLE => "Scheduled messages",
+        ViewKind::Scheduled => "Drafts & sent",
         ViewKind::Drafts(_) => "Drafts & sent",
         ViewKind::People => "People",
         ViewKind::Home | ViewKind::Dms | ViewKind::Activity(_) | ViewKind::Later(_) => return None,
@@ -269,9 +279,13 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ),
         ViewKind::Threads => ("threads", None, threads::body(s, data, t)),
         ViewKind::Files => ("files", None, files::body(s, data, t)),
+        // The tabs of "Drafts & sent" share one slug: the tab bar stays mounted.
+        ViewKind::Scheduled if slack_core::SCHEDULING_AVAILABLE => {
+            ("drafts", None, scheduled::body(s, data, t))
+        }
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
-        // A placeholder until the view is built.
-        ViewKind::Drafts(_) => ("drafts", None, ("placeholder", col())),
+        ViewKind::Drafts(DraftsTab::Drafts) => ("drafts", None, drafts::body(s, data, t)),
+        ViewKind::Drafts(DraftsTab::Sent) => ("drafts", None, sent::body(s, data, t)),
         ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
         _ => return None,
     };
@@ -297,6 +311,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         // Outside the fade: the controls stay while the list loads.
         .children((data.kind == ViewKind::Files).then(|| files_bar::controls(s, t)))
         .children(data.people().map(|p| people::head(s, p, t)))
+        .children((slug == "drafts").then(|| drafts::head(data.kind, t)))
         .child(
             switcher::fade_through(id, body)
                 .w_full()

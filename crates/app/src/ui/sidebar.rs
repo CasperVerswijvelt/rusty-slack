@@ -262,7 +262,7 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     if item.plain > 0 {
         line = line.child(
             text(item.plain.to_string())
-                .key("top-scheduled-count")
+                .key(format!("top-{slug}-count"))
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(color),
         );
