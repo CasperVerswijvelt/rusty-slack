@@ -403,7 +403,8 @@ fn the_focus_goes_to_the_bin_of_a_lost_video() {
 
 #[test]
 fn a_video_stopped_by_closing_the_window_is_saved() {
-    let camera = FakeCamera::default();
+    // The default deadline is real time: a busy machine would give the file up before the release.
+    let camera = FakeCamera::default().with_deadline(Duration::from_secs(600));
     camera.hold_finish();
     let devices = FakeDevices::default().with_camera(camera.clone());
     let dir = temp_dir();

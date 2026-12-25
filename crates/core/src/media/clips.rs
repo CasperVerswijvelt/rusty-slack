@@ -1,7 +1,7 @@
 //! Loading a clip to disk so it can be played: one at a time, downloaded once into the team's
 //! media folder. The URL and the errors stay in here.
 
-use super::disk::DiskCache;
+use super::disk::{DiskCache, Pinned};
 use super::download::{PartGuard, find_file};
 use crate::clip::{ClipKind, clip_kind, clip_url};
 use crate::source::SlackSource;
@@ -120,7 +120,7 @@ pub(crate) fn load<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: ClipKey) {
     let seq = ctx.model.lock().unwrap().clips.replace(Some(loading));
     let disk = ctx.media().clips.clone();
     if let Some(disk) = &disk {
-        disk.start_clip(seq);
+        disk.start(Pinned::Clip, seq);
     }
     let Some((job, disk)) = job.zip(disk) else {
         return show(ctx, seq, ClipLoadState::Failed);
@@ -148,7 +148,7 @@ pub(crate) fn cancel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &ClipKey)
         m.clips.replace(None)
     };
     if let Some(disk) = &ctx.media().clips {
-        disk.start_clip(seq);
+        disk.start(Pinned::Clip, seq);
     }
     ctx.publish();
 }
@@ -176,13 +176,13 @@ async fn fetch<S: SlackSource + 'static>(
 ) -> ClipLoadState {
     let Job { url, name, .. } = job;
     let (d, n) = (disk.clone(), name.clone());
-    let cached = tokio::task::spawn_blocking(move || d.cached_clip(seq, &n)).await;
+    let cached = tokio::task::spawn_blocking(move || d.cached(Pinned::Clip, seq, &n)).await;
     if let Ok(Some(path)) = cached {
         return ClipLoadState::Ready(path);
     }
     // Only now: a clip on disk goes straight to `Ready`.
     show(ctx, seq, ClipLoadState::Loading);
-    let Some(part) = disk.clip_part(seq, &name) else {
+    let Some(part) = disk.part(Pinned::Clip, seq, &name) else {
         return ClipLoadState::Failed;
     };
     // Removes the part however this ends; once renamed there is none.
@@ -198,7 +198,8 @@ async fn fetch<S: SlackSource + 'static>(
         Err(_) => return ClipLoadState::Failed,
     }
     let d = disk.clone();
-    let kept = tokio::task::spawn_blocking(move || d.keep_clip(seq, guard.path(), &name)).await;
+    let kept =
+        tokio::task::spawn_blocking(move || d.keep(Pinned::Clip, seq, guard.path(), &name)).await;
     match kept {
         Ok(Some(path)) => ClipLoadState::Ready(path),
         _ => ClipLoadState::Failed,

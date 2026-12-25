@@ -12,6 +12,7 @@ mod dialogs;
 mod links;
 mod media;
 mod notify;
+mod pdf;
 mod people;
 mod pins;
 mod saved;
@@ -25,6 +26,7 @@ mod slash;
 mod source;
 #[cfg(test)]
 mod tests;
+mod texts;
 mod uploads;
 mod views;
 
@@ -185,6 +187,8 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             links::extend(&mut d);
             apps::extend(&mut d);
             clips::extend(&mut d);
+            pdf::extend(&mut d);
+            texts::extend(&mut d);
             d
         }
         DemoWorkspace::Second => second::build(),

@@ -187,7 +187,7 @@ fn old_message(m: M, key: Key) -> Option<MessageAction> {
 }
 
 fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
-    use BoxAction::{EditLast, FocusNewest, MarkRead, Send};
+    use BoxAction::{EditLast, FocusNewest, MarkRead, Send, Snippet};
     use FormatKey::*;
     if key == Key::Esc {
         return m.none().then_some(MarkRead);
@@ -200,7 +200,7 @@ fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
         return (m.none() || (m.primary(p) && !m.shift)).then_some(EditLast);
     }
     if key == Key::Enter {
-        return (m.primary(p) && !m.shift).then_some(Send);
+        return m.primary(p).then_some(if m.shift { Snippet } else { Send });
     }
     let Key::Char(c) = key else {
         return None;
@@ -521,6 +521,6 @@ fn the_list_names_the_enter_key_on_macos() {
         .flat_map(|s| s.rows)
         .map(|r| r.label)
         .collect();
-    assert_eq!(found, ["Send message", "New line"]);
+    assert_eq!(found, ["Send message", "New line", "Create a text snippet"]);
     assert_eq!(label(p, Action::Box(BoxAction::Send)), "\u{2318}\u{21b5}");
 }

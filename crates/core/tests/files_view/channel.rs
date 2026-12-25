@@ -394,6 +394,15 @@ async fn the_demo_tab_lists_its_files_and_the_links_of_its_messages() {
     ));
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_file_of_the_channel_tab_opens_as_text() {
+    let t = Tab::on(vec![vec![snippet("F1", 10)]], vec![]).await;
+    *t.r.s.media.lock().unwrap() = b"print(2)".to_vec();
+    t.show(ChannelTab::Files);
+    t.shows(&["F1"]).await;
+    assert_eq!(t.r.opens_as_text("F1").await, "print(2)");
+}
+
 /// "Start me where I left off": the tab covers the messages as a view does, so the second that
 /// waited for the opening reads nothing, also after a quick return.
 #[tokio::test(start_paused = true)]
@@ -427,4 +436,15 @@ async fn the_tab_ends_the_mark_an_opening_waits_for() {
     seen(Some("C1"));
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(unread(&t.r.core.view()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_deleted_file_in_no_list_is_told_too() {
+    let t = Tab::on(vec![], vec![]).await;
+    let deleted = |v: &ViewState| v.deleted_files.contains("F1");
+    assert!(!deleted(&t.r.core.view()));
+    t.event(Event::FileDeleted {
+        file_id: "F1".into(),
+    });
+    t.r.until(deleted).await;
 }

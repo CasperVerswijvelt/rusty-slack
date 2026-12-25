@@ -294,6 +294,7 @@ fn incremental_rows_match_full_rebuild() {
                 read_cursor: m.divider_cursor.as_deref(),
                 saved: Some(m.views.saved.open()),
                 uses: None,
+                texts: None,
             };
             let full = rows_with_local(
                 &m.messages,

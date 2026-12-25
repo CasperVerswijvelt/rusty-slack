@@ -67,7 +67,7 @@ impl State {
 
     /// The composer key `pane` attaches to, `None` when it has no composer to take files (no
     /// conversation, or a thread covers it). The New message pane covers the channel's.
-    fn upload_key(&self, pane: Pane) -> Option<String> {
+    pub(super) fn upload_key(&self, pane: Pane) -> Option<String> {
         if pane == Pane::Channel && self.pane_full() {
             return None;
         }
@@ -137,6 +137,7 @@ impl State {
         let audio = Item::new("record-audio", RECORD_AUDIO_LABEL).icon(&icons::MIC);
         let mut items = vec![
             item,
+            self.snippet_item(pane),
             record(video, RecordKind::Video),
             record(audio, RecordKind::Voice),
         ];

@@ -1,7 +1,8 @@
 //! The media disk cache (ruling 3): one file per key named by the hex sha256 of the key, no
 //! URL or index on disk. Access time is the file's mtime, touched on read; a write that
 //! passes the cap removes the oldest files first. Clips are kept here too, named
-//! `<sha256>.<extension>`: a trim takes them before the pictures, except the pinned one. Closed
+//! `<sha256>.<extension>`, and so are PDFs: a trim takes them before the pictures, except the
+//! pinned one of each kind. Closed
 //! at sign-out: no file is written after that, so the team's folder stays deleted.
 
 use sha2::{Digest, Sha256};
@@ -18,15 +19,23 @@ pub(crate) struct DiskCache {
     /// Set by [`DiskCache::close`]. Writes hold the read side, so none is running once
     /// `close` returns.
     closed: RwLock<bool>,
-    /// Held while a file is deleted or a clip is pinned, so a trim never deletes a clip that is
-    /// just being pinned. Taken after `closed`.
-    clip: Mutex<Clip>,
+    /// One slot each for [`Pinned`]. Held while a file is deleted or pinned, so a trim never
+    /// deletes a file that is just being pinned. Taken after `closed`.
+    pins: Mutex<[Slot; 2]>,
     opened: SystemTime,
 }
 
-/// The one clip in use.
+/// What is kept on disk while in use: a clip, and the PDF of the large view, apart, so neither
+/// unpins the other.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Pinned {
+    Clip,
+    Pdf,
+}
+
+/// The one file of a kind in use.
 #[derive(Default)]
-struct Clip {
+struct Slot {
     /// The newest load or cancel. An older one keeps and pins nothing any more.
     seq: u64,
     /// No trim removes this file.
@@ -41,7 +50,7 @@ impl DiskCache {
             dir,
             cap,
             closed: RwLock::new(false),
-            clip: Mutex::default(),
+            pins: Mutex::default(),
             opened: SystemTime::now(),
         }
     }
@@ -50,18 +59,19 @@ impl DiskCache {
         self.cap
     }
 
-    /// Load or cancel `seq` starts: the pinned clip may go, and earlier loads keep nothing.
-    pub fn start_clip(&self, seq: u64) {
-        let mut clip = self.clip.lock().unwrap();
+    /// Load or cancel `seq` of `kind` starts: its pinned file may go, and earlier loads keep
+    /// nothing.
+    pub fn start(&self, kind: Pinned, seq: u64) {
+        let clip = &mut self.pins.lock().unwrap()[kind as usize];
         clip.seq = seq;
         clip.pinned = None;
     }
 
-    /// Pins clip file `name` for load `seq` and marks it used now; `None` when it is not on
+    /// Pins file `name` for load `seq` and marks it used now; `None` when it is not on
     /// disk.
-    pub fn cached_clip(&self, seq: u64, name: &str) -> Option<PathBuf> {
+    pub fn cached(&self, kind: Pinned, seq: u64, name: &str) -> Option<PathBuf> {
         let closed = self.closed.read().unwrap();
-        let mut clip = self.clip.lock().unwrap();
+        let clip = &mut self.pins.lock().unwrap()[kind as usize];
         let path = self.dir.join(name);
         let there = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
         if *closed || clip.seq != seq || !there {
@@ -72,11 +82,11 @@ impl DiskCache {
         Some(path)
     }
 
-    /// A new part file name for load `seq` of clip `name`, in the folder made for it.
-    pub fn clip_part(&self, seq: u64, name: &str) -> Option<PathBuf> {
+    /// A new part file name for load `seq` of file `name`, in the folder made for it.
+    pub fn part(&self, kind: Pinned, seq: u64, name: &str) -> Option<PathBuf> {
         static PARTS: AtomicU64 = AtomicU64::new(0);
         let closed = self.closed.read().unwrap();
-        let mut clip = self.clip.lock().unwrap();
+        let clip = &mut self.pins.lock().unwrap()[kind as usize];
         if *closed || clip.seq != seq {
             return None;
         }
@@ -95,11 +105,11 @@ impl DiskCache {
 
     /// Gives the downloaded `part` of load `seq` its name, pins it and trims the cache. `None`
     /// when it is empty, after [`DiskCache::close`], or once another load or a cancel came.
-    pub fn keep_clip(&self, seq: u64, part: &Path, name: &str) -> Option<PathBuf> {
+    pub fn keep(&self, kind: Pinned, seq: u64, part: &Path, name: &str) -> Option<PathBuf> {
         let closed = self.closed.read().unwrap();
         let path = self.dir.join(name);
         {
-            let mut clip = self.clip.lock().unwrap();
+            let clip = &mut self.pins.lock().unwrap()[kind as usize];
             if *closed || clip.seq != seq || fs::metadata(part).ok()?.len() == 0 {
                 return None;
             }
@@ -170,8 +180,8 @@ impl DiskCache {
         Ok(())
     }
 
-    /// Removes files until the total fits the cap: clips first, then pictures, the least
-    /// recently used first. `keep`, the pinned clip and part files (another write in flight)
+    /// Removes files until the total fits the cap: clips and PDFs first, then pictures, the least
+    /// recently used first. `keep`, the pinned files and part files (another write in flight)
     /// stay.
     fn evict(&self, keep: &Path) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
@@ -189,15 +199,15 @@ impl DiskCache {
         if total <= self.cap {
             return;
         }
-        // Only clips have an extension.
+        // Only clips and PDFs have an extension.
         files.sort_by_key(|f| (f.2.extension().is_none(), f.0));
         for (_, len, path) in files {
             if total <= self.cap {
                 break;
             }
-            let clip = self.clip.lock().unwrap();
-            if path != keep && clip.pinned.as_ref() != Some(&path) && fs::remove_file(&path).is_ok()
-            {
+            let pins = self.pins.lock().unwrap();
+            let pinned = pins.iter().any(|s| s.pinned.as_ref() == Some(&path));
+            if path != keep && !pinned && fs::remove_file(&path).is_ok() {
                 total -= len;
             }
         }
@@ -213,6 +223,10 @@ fn touch(path: &Path) {
         let _ = f.set_modified(SystemTime::now());
     }
 }
+
+#[cfg(test)]
+#[path = "disk_pin_tests.rs"]
+mod pin_tests;
 
 #[cfg(test)]
 mod tests {
@@ -254,10 +268,10 @@ mod tests {
     }
 
     fn keep(cache: &DiskCache, seq: u64, name: &str, len: usize) -> Option<PathBuf> {
-        cache.start_clip(seq);
-        let part = cache.clip_part(seq, name)?;
+        cache.start(Pinned::Clip, seq);
+        let part = cache.part(Pinned::Clip, seq, name)?;
         fs::write(&part, vec![0; len]).unwrap();
-        cache.keep_clip(seq, &part, name)
+        cache.keep(Pinned::Clip, seq, &part, name)
     }
 
     #[test]
@@ -286,7 +300,7 @@ mod tests {
         assert!(!old.exists() && !cache.path("a").exists());
         assert!(pinned.exists() && cache.path("b").exists());
         // Unpinned, it is a clip like the others.
-        cache.start_clip(4);
+        cache.start(Pinned::Clip, 4);
         cache.write("d", &[4; 60]).unwrap();
         assert!(!pinned.exists());
         let _ = fs::remove_dir_all(&dir);
@@ -309,9 +323,9 @@ mod tests {
             s.spawn(move || {
                 for seq in 1..150 {
                     let name = format!("{}.mp4", seq % 3);
-                    cache.start_clip(seq);
+                    cache.start(Pinned::Clip, seq);
                     let path = cache
-                        .cached_clip(seq, &name)
+                        .cached(Pinned::Clip, seq, &name)
                         .or_else(|| keep(cache, seq, &name, 90))
                         .unwrap();
                     for _ in 0..20 {
@@ -327,26 +341,26 @@ mod tests {
     fn a_superseded_or_closed_load_keeps_nothing() {
         let dir = temp("superseded");
         let cache = DiskCache::new(dir.clone(), 250);
-        cache.start_clip(1);
-        let first = cache.clip_part(1, "a.mp4").unwrap();
+        cache.start(Pinned::Clip, 1);
+        let first = cache.part(Pinned::Clip, 1, "a.mp4").unwrap();
         fs::write(&first, b"clip").unwrap();
         // The same clip again: another part, the abandoned one goes.
-        cache.start_clip(2);
-        let second = cache.clip_part(2, "a.mp4").unwrap();
+        cache.start(Pinned::Clip, 2);
+        let second = cache.part(Pinned::Clip, 2, "a.mp4").unwrap();
         assert_ne!(first, second);
         assert!(!first.exists());
         fs::write(&first, b"clip").unwrap();
-        assert_eq!(cache.keep_clip(1, &first, "a.mp4"), None);
-        assert_eq!(cache.cached_clip(2, "a.mp4"), None);
+        assert_eq!(cache.keep(Pinned::Clip, 1, &first, "a.mp4"), None);
+        assert_eq!(cache.cached(Pinned::Clip, 2, "a.mp4"), None);
         // An empty answer is no clip.
         fs::write(&second, b"").unwrap();
-        assert_eq!(cache.keep_clip(2, &second, "a.mp4"), None);
+        assert_eq!(cache.keep(Pinned::Clip, 2, &second, "a.mp4"), None);
         fs::write(&second, b"clip").unwrap();
         cache.close();
-        assert_eq!(cache.keep_clip(2, &second, "a.mp4"), None);
+        assert_eq!(cache.keep(Pinned::Clip, 2, &second, "a.mp4"), None);
         assert!(!dir.join("a.mp4").exists());
         fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(cache.clip_part(2, "a.mp4"), None);
+        assert_eq!(cache.part(Pinned::Clip, 2, "a.mp4"), None);
         assert!(!dir.exists(), "never made again");
     }
 
@@ -359,8 +373,8 @@ mod tests {
             set_mtime(&dir.join(name), 100);
         }
         let cache = DiskCache::new(dir.clone(), 250);
-        cache.start_clip(1);
-        let new = cache.clip_part(1, "new.mp4").unwrap();
+        cache.start(Pinned::Clip, 1);
+        let new = cache.part(Pinned::Clip, 1, "new.mp4").unwrap();
         fs::write(&new, b"x").unwrap();
         cache.remove_old_parts();
         assert!(new.exists() && dir.join("clip.mp4").exists());

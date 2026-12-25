@@ -18,7 +18,7 @@
 //! A still draw holds the first frame alone, as its own handle beside the full one. It shows
 //! until the full one has landed, and a full decode that turns out not to move serves both.
 
-use rune::{GpuBudget, Image, ImageCache, ImageLimits};
+use rune::{GpuBudget, Image, ImageCache, ImageLimits, Pixels};
 use slack_core::{Core, MediaKey, MediaState};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -247,6 +247,21 @@ impl Media {
             }
         }
         None
+    }
+
+    /// Takes straight RGBA pixels of `size` into `target`, off the UI thread; `target` shows
+    /// what it had until then. False without a decoder (a headless run).
+    pub(super) fn upload(
+        &self,
+        target: &Pixels,
+        size: (u32, u32),
+        rgba: std::sync::Arc<[u8]>,
+    ) -> bool {
+        let cache = self.cache.borrow();
+        if let Some(cache) = &*cache {
+            cache.rgba_into(target, size.0, size.1, rgba);
+        }
+        cache.is_some()
     }
 
     /// The image for `key` when it is already decoded here: no load is asked for.

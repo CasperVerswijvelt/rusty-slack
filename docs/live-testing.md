@@ -1226,6 +1226,31 @@ Suggestion for `slack-live`, not made: `files.info` and `files.list` are on its 
 `search.files` is not. Adding it as a read would let an agent check the shapes the search filters
 read.
 
+## Text snippets
+
+Suggested check in rusty-slack itself (`scripts/run`), about 5 minutes, only in your self-DM. Start
+each title with `[rusty-slack test]`.
+
+1. Type two lines in the message box, press Cmd+Shift+Enter, add a title, pick Python, press Create.
+   The snippet shows with its lines, the box is empty, and the official client shows the same title
+   and type.
+2. The same from the reply box of a thread in the self-DM: it lands in that thread.
+3. Create one with the type PowerShell: it is posted, as PowerShell or as plain text.
+4. Turn Wi-Fi off and press Create: the dialog says why and keeps the text. Turn it on and press
+   Create again: it is posted once.
+5. Paste a text of nearly 1 MB and create it. One over 1 MB cannot be created.
+6. Delete the test messages.
+
+**Probe.** What to record is under "Snippets" in docs/reference/slack-web-api.md. After step 1 the
+agent runs `"$live" self conversations.history '{"channel": "self", "limit": 5}'` and notes `mode`,
+`filetype`, `title`, `preview`, `lines` and `lines_more` of the file, as far as they are not redacted.
+
+## PDF pages
+
+In rusty-slack on macOS (`scripts/run`), about 2 minutes, nothing is posted. Open a PDF someone sent:
+its first page shows in the large view and Left and Right turn it. A protected PDF says "Can't show
+this PDF" and offers the download.
+
 ## Channel admin
 
 Casper records these from the official web client with the browser's developer tools. `slack-live`

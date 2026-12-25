@@ -430,6 +430,8 @@ fn upload(id: &str) -> FileRow {
         full: None,
         permalink: None,
         clip: None,
+        text: None,
+        pdf: false,
     }
 }
 

@@ -20,6 +20,14 @@ pub fn composer_key(channel: &str, root_ts: Option<&str>) -> String {
     }
 }
 
+/// The channel id and the root ts [`composer_key`] made `key` of.
+pub fn split_composer_key(key: &str) -> (&str, Option<&str>) {
+    match key.split_once(':') {
+        Some((channel, root)) => (channel, Some(root)),
+        None => (key, None),
+    }
+}
+
 /// Whether two composer texts give the same draft: blank text means none.
 fn same(a: &str, b: &str) -> bool {
     a == b || (a.trim().is_empty() && b.trim().is_empty())

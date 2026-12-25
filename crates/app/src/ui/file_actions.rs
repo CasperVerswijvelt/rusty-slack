@@ -94,7 +94,8 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
                 id: f.id.clone(),
             }))
         });
-    let viewer = ImageViewer::for_item(f).map(|v| {
+    let viewer = ImageViewer::for_item(f).filter(|v| v.shows(vs.can_view_pdf));
+    let viewer = viewer.map(|v| {
         let back = row_key.to_string();
         run(move |s, tx| s.open_listed_viewer(v.clone(), back.clone(), tx))
     });

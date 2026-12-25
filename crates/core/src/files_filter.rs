@@ -46,9 +46,9 @@ impl FileKind {
         match self {
             FileKind::Images => mimetype.is_some_and(|m| m.starts_with("image/")),
             FileKind::Pdfs => filetype == Some("pdf"),
-            FileKind::Snippets => e.mode.as_deref() == Some("snippet"),
+            FileKind::Snippets => e.file.mode.as_deref() == Some("snippet"),
             FileKind::Archives => file_class(filetype, mimetype) == FileClass::Archive,
-            FileKind::Posts => e.mode.as_deref() == Some("post"),
+            FileKind::Posts => e.file.mode.as_deref() == Some("post"),
             FileKind::GoogleDocs => matches!(filetype, Some("gdoc" | "gsheet" | "gpres")),
         }
     }

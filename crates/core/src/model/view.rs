@@ -119,6 +119,7 @@ impl Model {
             read_cursor: self.divider_cursor.as_deref(),
             saved: Some(self.views.saved.open()),
             uses: Some(&self.uses),
+            texts: Some(&self.texts),
         };
         // A window that misses the latest messages has no newest message of yours to edit.
         let last_own_ts = (!self.window.newer)
@@ -167,6 +168,7 @@ impl Model {
                 let ctx = RowContext {
                     read_cursor: None,
                     uses: None,
+                    texts: None,
                     ..ctx
                 };
                 self.pin_rows.start(&key());
@@ -369,6 +371,12 @@ impl Model {
             people,
             add_people,
             pending_files: self.uploads.view(),
+            snippets: self.snippets.view(),
+            text_view: self.texts.view(),
+            pdf_view: self.pdf.view(),
+            deleted_files: self.deleted_files.clone(),
+            // Set when published, as `can_download`.
+            can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),
             // Set when published: the core keeps it outside the model.
             recordings_sent: Default::default(),

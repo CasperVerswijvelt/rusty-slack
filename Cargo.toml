@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/camera", "crates/app", "tools/make-icon", "tools/slack-live"]
+members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/camera", "crates/pdf", "crates/app", "tools/make-icon", "tools/slack-live"]
 # Dev tools build only on request: `cargo run -p make-icon`, `scripts/install-live-tool` (slack-live).
-default-members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/camera", "crates/app"]
+default-members = ["crates/slack-api", "crates/store", "crates/core", "crates/auth", "crates/camera", "crates/pdf", "crates/app"]
 
 [workspace.package]
 version = "0.2.0"
@@ -51,6 +51,7 @@ slack-store = { path = "crates/store" }
 slack-core = { path = "crates/core" }
 slack-auth = { path = "crates/auth" }
 slack-camera = { path = "crates/camera" }
+slack-pdf = { path = "crates/pdf" }
 
 # `scripts/run` builds the dev profile. Unoptimised Rune made scrolling run at about 30 fps
 # (view remounts and layout took 7 to 20 ms a frame), so dependencies are optimised even in dev.

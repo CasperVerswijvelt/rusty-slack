@@ -18,14 +18,14 @@ pub(super) fn overlay_dark() -> Color {
     Color::srgba(0x000000f2)
 }
 const CARD_W: f32 = z(288.0);
-const CARD_RADIUS: f32 = z(8.0);
+pub(super) const CARD_RADIUS: f32 = z(8.0);
 /// The icon tile (45 px at 100%), inset by `CARD_INSET` on the left, top and bottom.
 const CARD_TILE: f32 = z(36.0);
 const CARD_TILE_RADIUS: f32 = z(6.0);
 const CARD_INSET: f32 = z(12.0);
 const CARD_ICON: f32 = z(18.0);
 /// Space above and below a card.
-const CARD_GAP: f32 = z(8.0);
+pub(super) const CARD_GAP: f32 = z(8.0);
 
 /// The files of `m`, in order. The image files share the title line core gives them
 /// (`slack_core::image_fold`), with a caret that folds them, above the first.
@@ -55,7 +55,10 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
             }
             None => {
                 after_image = false;
-                out.push(card(s, m, f, t, pane));
+                out.push(match super::text_files::preview(f) {
+                    Some(text) => super::text_files::card(s, m, f, text, t, pane),
+                    None => card(s, m, f, t, pane),
+                });
             }
         }
     }
@@ -230,6 +233,20 @@ pub(super) fn download_parts(
     (label, glyph, plan.action())
 }
 
+/// The Download button of a large view that has nothing to show. It never says Retry: beside
+/// it that word loads the file again.
+pub(super) fn viewer_download(s: &State, key: String, v: &ImageViewer, t: &Theme) -> El {
+    let plan = Plan::new(s, &v.channel, &v.ts, &v.file_id);
+    let label = match plan.phase {
+        Phase::Done => "Open",
+        Phase::Running => "Downloading",
+        Phase::Idle | Phase::Failed => "Download",
+    };
+    let action = plan.action();
+    let can = v.downloadable && s.can_still_download(v);
+    card_button(key, label, t, action.filter(|_| can))
+}
+
 /// The command that opens a file already downloaded; `None` before that, or with no downloads
 /// folder.
 pub(super) fn open_command(s: &State, channel: &str, ts: &str, file_id: &str) -> Option<Command> {
@@ -262,6 +279,42 @@ pub(super) fn overlay_button<M>(
 }
 
 fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
+    head(s, m, f, t, pane)
+        .key(format!("file-{}", f.id))
+        // CARD_W is the widest: a narrow column gets a narrower card, its button kept whole.
+        .w_full()
+        .max_w(CARD_W)
+        .my(CARD_GAP)
+        .radius(CARD_RADIUS)
+        .border(HAIRLINE, t.divider)
+}
+
+/// The large view a text file of `m` opens in; `None` when it is not offered.
+pub(super) fn text_viewer(
+    s: &State,
+    m: &MessageRow,
+    f: &FileRow,
+    pane: Pane,
+) -> Option<ImageViewer> {
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    ImageViewer::for_text(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m))
+}
+
+/// The large view a PDF of `m` opens in, where this system draws PDFs.
+fn pdf_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<ImageViewer> {
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    ImageViewer::for_pdf(channel, &m.ts, &m.author, sent, f)
+        .filter(|v| v.shows(s.view_state().can_view_pdf))
+        .map(|v| v.from_message(m))
+}
+
+/// A card's one line: tile, name and kind, and its buttons.
+pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
+    // A text file or a PDF opens in the large view; the card's button stays its own.
+    let viewer = text_viewer(s, m, f, pane).or_else(|| pdf_viewer(s, m, f, pane));
+    let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
     let body = col()
         .grow(1.0)
         .shrink()
@@ -274,20 +327,41 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
         .child(
             text(f.info.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
+                .color(t.text_tertiary)
+                .truncate(),
         );
     row()
-        .key(format!("file-{}", f.id))
-        // CARD_W is the widest: a narrow column gets a narrower card, its button kept whole.
-        .w_full()
-        .max_w(CARD_W)
-        .my(CARD_GAP)
         .px(CARD_INSET)
         .py(CARD_INSET)
         .gap(z(10.0))
         .center_y()
-        .radius(CARD_RADIUS)
-        .border(HAIRLINE, t.divider)
+        .child(match viewer {
+            Some(v) => {
+                let (key, back) = (open_key.clone(), open_key);
+                clickable(
+                    card_face(body, t)
+                        .key(key)
+                        .role("button")
+                        .label(format!("Open {}", f.name))
+                        .radius(CARD_TILE_RADIUS),
+                    t.row_hover,
+                    Some(move |s: &mut State, tx: &mut Tx| {
+                        s.open_listed_viewer(v.clone(), back.clone(), tx)
+                    }),
+                )
+            }
+            None => card_face(body, t),
+        })
+        .child(download_button(s, m, f, t, pane))
+}
+
+/// A card's icon tile and words.
+fn card_face(body: El, t: &Theme) -> El {
+    row()
+        .grow(1.0)
+        .shrink()
+        .gap(z(10.0))
+        .center_y()
         .child(
             el().size(CARD_TILE, CARD_TILE)
                 .radius(CARD_TILE_RADIUS)
@@ -296,7 +370,6 @@ fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
                 .child(icon(&icons::FILE_22, CARD_ICON).color(t.text_tertiary)),
         )
         .child(body)
-        .child(download_button(s, m, f, t, pane))
 }
 
 /// Download and Open side by side, under a clip that cannot play: the card's buttons, with Open

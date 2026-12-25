@@ -48,6 +48,7 @@ mod notify;
 mod notify_prefs;
 mod on_view;
 mod pane_width;
+mod pdf;
 mod pending_edits;
 mod people_view;
 mod permalink;
@@ -80,11 +81,13 @@ mod seq_list;
 mod settings;
 pub mod shortcuts;
 mod slash;
+mod snippet;
 mod source;
 mod spelling;
 pub mod status;
 mod status_dialog;
 mod sync;
+mod text_files;
 mod theme;
 mod toolbar_place;
 mod tray;
@@ -153,7 +156,7 @@ pub use details::{
     validate_rename_name,
 };
 pub use display::{Display, HourClock, NameForm};
-pub use drafts::composer_key;
+pub use drafts::{composer_key, split_composer_key};
 pub use due::{due_label, remind_options, remind_options_now};
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
@@ -195,6 +198,7 @@ pub use notify_prefs::{
 };
 pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, pane_widths, saved_width};
+pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
 pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
 pub use permalink::{channel_url, permalink};
 pub use pins::{PinsStatus, PinsView};
@@ -247,8 +251,13 @@ pub use settings::{
 };
 pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
+pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
     DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
+};
+pub use snippet::{
+    SNIPPET_MAX_BYTES, SNIPPET_TYPES, SnippetDraft, SnippetPhase, SnippetProblem, SnippetSend,
+    SnippetType, snippet_file_name, snippet_problem,
 };
 pub use source::{AppSource, ChannelAdminSource, DemoWorkspace, PeopleSource, SlackSource, Source};
 pub use spelling::spell_skip;
@@ -261,8 +270,10 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, FilesCommand, ForwardTarget,
-    RailBadge, ScheduledCommand, Status, Toast, ViewState,
+    PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status, TextFilesCommand, Toast,
+    ViewState,
 };
+pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS, Palette, SharedTheme,
     ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input, palette, parse_theme,
@@ -290,7 +301,7 @@ pub use view::{
     newest_message, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
-pub use viewer::{FullImage, ImageViewer, pinch_factor, wheel_factor};
+pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, LaterTab, SideChoice, SideEmpty, ThreadItem,
     ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus, Visible,

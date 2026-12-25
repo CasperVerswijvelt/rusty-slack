@@ -57,7 +57,16 @@ mod shell;
 mod sidebar_drag;
 #[path = "scenes/slash.rs"]
 mod slash;
+#[path = "scenes/snippet_dialog.rs"]
+mod snippet_dialog;
+#[path = "scenes/snippets.rs"]
+mod snippets;
 mod support;
+#[cfg(target_os = "macos")]
+#[path = "scenes/viewer_pdf.rs"]
+mod viewer_pdf;
+#[path = "scenes/viewer_text.rs"]
+mod viewer_text;
 #[path = "scenes/vip.rs"]
 mod vip;
 
@@ -177,6 +186,13 @@ const SCENES: &[(&str, Scene)] = &[
     ("theme-custom-yellow", |rt| custom_theme(rt, "#f2c744")),
     ("menu-submenu", menu_submenu),
     ("form-modal-error", form_modal_error),
+    ("snippet-dialog-empty", snippet_dialog::empty),
+    ("snippet-dialog-filled", snippet_dialog::filled),
+    ("snippet-dialog-types", snippet_dialog::types),
+    ("snippet-dialog-sending", snippet_dialog::sending),
+    ("snippet-dialog-error", snippet_dialog::error),
+    ("snippet-dialog-low", snippet_dialog::too_large),
+    ("snippet-dialog-menu", snippet_dialog::plus_menu),
     ("toast-undo", toast_undo),
     ("sidebar-sections", sidebar_sections),
     ("sidebar-collapsed", sidebar_collapsed),
@@ -265,6 +281,17 @@ const SCENES: &[(&str, Scene)] = &[
     ("picture-collapsed", pictures::collapsed),
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
+    ("text-cards", viewer_text::cards),
+    ("snippet-expanded", snippets::expanded),
+    ("snippet-failed", snippets::failed),
+    ("snippet-thread", snippets::thread),
+    ("text-viewer", viewer_text::snippet),
+    ("text-viewer-log", viewer_text::log),
+    ("text-viewer-narrow", viewer_text::snippet),
+    #[cfg(target_os = "macos")]
+    ("pdf-viewer", viewer_pdf::page),
+    #[cfg(target_os = "macos")]
+    ("pdf-viewer-error", viewer_pdf::error),
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
@@ -346,6 +373,7 @@ const NARROW: &[&str] = &[
     "search-controls-narrow",
     "files-narrow",
     "tab-files-narrow",
+    "text-viewer-narrow",
 ];
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
@@ -379,6 +407,15 @@ const WHOLE_WINDOW: &[&str] = &[
     "rail-drag-tile",
     "navigation-drag-row",
     "picture-viewer",
+    "text-cards",
+    "snippet-expanded",
+    "snippet-failed",
+    "snippet-thread",
+    "text-viewer",
+    "text-viewer-log",
+    "text-viewer-narrow",
+    "pdf-viewer",
+    "pdf-viewer-error",
     "compact-thread",
     "compact-narrow",
     "compact-prefs",
@@ -575,7 +612,9 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
         chrono_tz::Tz::UTC,
     );
     // The smallest window: 732x540 at 150%.
-    let size = if name.starts_with("status-low") || name == "profile-menu-small" {
+    let size = if name.starts_with("status-low")
+        || ["profile-menu-small", "snippet-dialog-low"].contains(&name)
+    {
         (488.0, 360.0)
     } else if name == "status-narrow-sidebar"
         || name == "full-profile-narrow"
@@ -604,6 +643,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     }
     let root = if WHOLE_WINDOW.contains(&name)
         || name.starts_with("search-controls-")
+        || name.starts_with("snippet-dialog-")
         || name.starts_with("arrange-")
         || name.starts_with("channel-admin-")
     {

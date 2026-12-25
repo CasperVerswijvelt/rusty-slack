@@ -220,7 +220,7 @@ icon!("rs-people", r#"<circle cx="9" cy="7.9" r="3.7"/><path d="M3.5 18.2a5.5 5.
 icon!("rs-pin", r#"<path d="M8.2 3.5h7.6M9.4 3.5v5.7l-2.8 2.6a1.5 1.5 0 0 0-.5 1.1v1.3h11.8v-1.3a1.5 1.5 0 0 0-.5-1.1l-2.8-2.6V3.5M12 14.2v6.3"/>"#; PIN_14 = 14, PIN_16 = 16, PIN = 18);
 icon!("rs-link-line", chain!(); LINK_LINE_14 = 14, LINK_LINE_16 = 16, LINK_LINE = 18);
 icon!("rs-arrow-left", r#"<path d="M20 12H4M10.5 5.5 4 12l6.5 6.5"/>"#; ARROW_LEFT_16 = 16, ARROW_LEFT_20 = 20);
-icon!("rs-arrow-right", r#"<path d="M4 12h16M13.5 5.5 20 12l-6.5 6.5"/>"#; ARROW_RIGHT_20 = 20);
+icon!("rs-arrow-right", r#"<path d="M4 12h16M13.5 5.5 20 12l-6.5 6.5"/>"#; ARROW_RIGHT_16 = 16, ARROW_RIGHT_20 = 20);
 icon!("rs-plus", r#"<path d="M12 4.5v15M4.5 12h15"/>"#; PLUS_14 = 14, PLUS = 18);
 icon!("rs-minus", r#"<path d="M4.5 12h15"/>"#; MINUS_14 = 14, MINUS = 18);
 icon!("rs-close", r#"<path d="m5.5 5.5 13 13M18.5 5.5l-13 13"/>"#; CLOSE_11 = 11, CLOSE_14 = 14, CLOSE_16 = 16, CLOSE = 18, CLOSE_20 = 20);

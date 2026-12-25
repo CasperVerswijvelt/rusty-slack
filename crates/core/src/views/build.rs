@@ -396,6 +396,7 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
             uses: None,
+            texts: None,
         };
         let unread: std::collections::HashSet<String> =
             self.unread_group_ids().into_iter().collect();
@@ -435,6 +436,7 @@ impl Model {
             read_cursor: None,
             saved: Some(self.views.saved.open()),
             uses: None,
+            texts: None,
         };
         let convs = &self.convs;
         let t = &mut self.views.threads;

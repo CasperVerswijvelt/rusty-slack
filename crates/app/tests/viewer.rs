@@ -1,5 +1,7 @@
 //! The image viewer: clicking an inline image opens it, Esc closes it. Headless, on demo data.
 
+use std::sync::Arc;
+
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, FilesCommand};
@@ -45,6 +47,21 @@ fn clicking_an_image_opens_the_viewer_and_escape_closes_it() {
     assert!(!has_key(&rt, "viewer"));
     assert_eq!(rt.state.viewer_file(), None);
     assert_eq!(focused_key(&rt), Some(format!("preview-open-{id}")));
+}
+
+#[test]
+fn a_picture_deleted_while_open_has_no_download() {
+    let (mut rt, id) = on_image();
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.click(&format!("preview-{id}"));
+    settle(&mut rt);
+    let disabled = |rt: &Runtime<State>| info(rt, "viewer-download").expect("download").disabled;
+    assert!(!disabled(&rt));
+    rt.state
+        .edit_view(|v| v.deleted_files = Arc::new([id].into()));
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(disabled(&rt));
 }
 
 #[test]

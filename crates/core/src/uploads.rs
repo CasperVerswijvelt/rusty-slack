@@ -268,6 +268,8 @@ pub(crate) struct Doubt {
     pub since: String,
     /// The text of the last such attempt.
     pub out: Outgoing,
+    /// No look reached back to `since`, and the user was told to check: the next retry posts.
+    pub told: bool,
     /// The sidecar was marked before the first such attempt: an earlier run's send.
     pub marked_before: bool,
 }

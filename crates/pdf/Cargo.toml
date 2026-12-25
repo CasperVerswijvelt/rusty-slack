@@ -1,0 +1,44 @@
+[package]
+name = "slack-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Started by this crate's tests only; the app is its own child.
+[[bin]]
+name = "slack-pdf-child"
+test = false
+doc = false
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Starts, watches and ends the drawing child.
+libc.workspace = true
+# `exception`: PDFKit is Objective-C, and an exception nobody catches ends the app.
+objc2 = { version = "=0.6.5", default-features = false, features = ["std", "exception"] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFBundle", "CFCGTypes", "CFDictionary", "CFString"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGImage",
+    "CGPDFPage",
+] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL"] }
+objc2-pdf-kit = { version = "=0.3.2", default-features = false, features = [
+    "std",
+    "PDFAnnotation",
+    "PDFDocument",
+    "PDFPage",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Writes the password protected files of the tests.
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["CFURL"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["CGPDFContext"] }

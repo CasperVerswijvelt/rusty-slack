@@ -358,6 +358,7 @@ fn main_window(
             .chain(absent_confirm::view(s, t))
             .chain(mark_all_confirm::view(s, t))
             .chain(form_modal::view(s, t))
+            .chain(snippet_modal::view(s, t))
             .chain(link_dialog::view(s, t))
             .chain(workspace_menu::popover(s, t))
             .chain(nav_bar::popover(s, t))

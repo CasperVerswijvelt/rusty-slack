@@ -74,12 +74,16 @@ pub struct WsUi {
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
     pub(super) form: Option<form_modal::Form>,
+    /// "Create a text snippet": the dialog and what is filled in per message box.
+    pub(super) snippet: snippet_modal::SnippetUi,
     /// The image viewer, while open.
     pub(super) viewer: Option<slack_core::ImageViewer>,
     /// The message list the open viewer was opened from.
     pub(super) viewer_pane: Pane,
     /// The key of the list row the viewer was opened from; `None` from a message.
     pub(super) viewer_return: Option<String>,
+    /// The page of the PDF the viewer shows.
+    pub(super) pdf_page: super::viewer::PdfPage,
     /// The root of the thread it was opened in, for a video in the thread pane.
     pub(super) viewer_thread: Option<String>,
     /// The link dialog (Cmd+Shift+U), while open.
@@ -269,9 +273,11 @@ impl WsUi {
             reaction_tip: None,
             menu: None,
             form: None,
+            snippet: Default::default(),
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,
+            pdf_page: Default::default(),
             viewer_thread: None,
             link_dialog: None,
             creating: None,
