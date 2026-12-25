@@ -193,8 +193,6 @@ pub struct MessageRow {
     /// Your keywords in the text, highlighted: (index into `spans`, byte range of that text
     /// span), in order. Only plain text spans carry them.
     pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
-    /// What a screen reader says for the row: author, time, text, reactions, replies.
-    pub a11y_label: String,
     /// A theme written in the message, offered under it.
     pub theme: Option<crate::theme::SharedTheme>,
 }

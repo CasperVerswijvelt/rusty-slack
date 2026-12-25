@@ -118,7 +118,8 @@ mod words;
 mod workspaces;
 
 pub use a11y::{
-    ListCount, ListNoun, option_label, rail_tile_label, row_actions, spans_text, spoken_emoji,
+    ListCount, ListNoun, SEND_FAILED, feed_label, option_label, rail_tile_label, row_actions,
+    spans_text, spoken_emoji,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,

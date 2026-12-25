@@ -82,7 +82,8 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
             name.child(
                 text(m.time_label.clone())
                     .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary),
+                    .color(t.text_tertiary)
+                    .a11y_hidden(),
             )
         }
     });
@@ -113,7 +114,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     col()
         .key(format!("{pre}ephemeral-{id}"))
         .w_full()
-        .label(m.a11y_label.clone())
+        .label(r.a11y_label())
         .child(label)
         .child(
             row()
