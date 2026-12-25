@@ -1281,3 +1281,15 @@ flipping a constant alone does nothing useful. Only then set it to `true`:
 - `POSTING_PERMISSIONS_AVAILABLE` (`crates/core/src/channel_admin.rs`)
 
 Record the answers in docs/reference/slack-web-api.md with the date.
+
+## System options
+
+Only a real machine can confirm these. Use an installed copy.
+
+1. On each system: switch "Start at login" on, log out and in, and the app starts. On Windows and
+   Linux it starts without a window, behind the tray.
+2. Remove or turn off the login item in the system's settings: the switch follows when the window
+   gets focus again with General open.
+3. With a screen reader on and the window focused, a message arriving in the open conversation is spoken.
+4. Choose a download folder on a drive, unplug it and download: the file lands in Downloads and a
+   toast says so. Plug it in again: the next download goes to the drive.
