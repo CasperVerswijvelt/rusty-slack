@@ -368,7 +368,8 @@ fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
         "notif-mute-sounds",
         "Mute all sounds from Slack",
         muted,
-        move |s: &mut State| s.command(Command::SetMuteSounds(!muted)),
+        Some(move |s: &mut State| s.command(Command::SetMuteSounds(!muted))),
+        None,
         t,
     ))
 }

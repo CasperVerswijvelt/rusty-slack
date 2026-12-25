@@ -51,21 +51,23 @@ pub(super) fn sections(s: &State, t: &Theme) -> [El; 2] {
             "prefs-large-emoji",
             "Make emoji larger in messages without text",
             large,
-            move |s: &mut State| s.change_settings(|set| set.large_emoji = !large),
+            Some(move |s: &mut State| s.change_settings(|set| set.large_emoji = !large)),
+            None,
             t,
         ))
         .child(switch_row(
             "prefs-one-click",
             "Show one-click reactions on messages",
             shown,
-            move |s: &mut State| {
+            Some(move |s: &mut State| {
                 let next = if shown {
                     OneClick::Off
                 } else {
                     OneClick::MostUsed
                 };
                 s.set_choices(|set| set.one_click = next);
-            },
+            }),
+            None,
             t,
         ));
     if shown {

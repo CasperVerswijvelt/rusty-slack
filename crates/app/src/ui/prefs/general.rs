@@ -1,4 +1,4 @@
-//! Preferences > General: the tray (menu bar) icon and where downloads go.
+//! Preferences > General: the tray (menu bar) icon, starting at login and where downloads go.
 
 use super::{FONT, Prefs, Section, heading, notifications::note, page, rows::switch_row};
 use crate::ui::{State, modal, theme::*};
@@ -19,6 +19,7 @@ pub(super) fn shown(s: &mut State) {
         p.download_refused = false;
     }
     s.downloads.check(s.wake());
+    s.show_login();
 }
 
 impl State {
@@ -61,12 +62,41 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
             "prefs-tray-icon",
             tray_setting_label(cfg!(target_os = "macos")),
             on,
-            move |s: &mut State| s.set_tray_icon(!on),
+            Some(move |s: &mut State| s.set_tray_icon(!on)),
+            None,
             t,
         ))
+        .children(login(s, t))
         .child(el().h(8.0))
         .child(heading(t, "Downloads"))
         .children(downloads(s, p, t))
+}
+
+/// The "Start at login" switch, and the way to allow it where the system asks.
+fn login(s: &State, t: &Theme) -> Vec<El> {
+    let login = s.login_row();
+    let on = login.on;
+    let switch = switch_row(
+        "prefs-login",
+        "Start at login",
+        on,
+        login
+            .enabled
+            .then_some(move |s: &mut State| s.set_start_at_login(!on)),
+        login.note.as_deref(),
+        t,
+    );
+    let allow = login.open_settings.then(|| {
+        row().w_full().px(8.0).child(modal::button(
+            "prefs-login-settings",
+            "Open Login Items",
+            modal::Kind::Outline,
+            modal::SMALL,
+            t,
+            |s: &mut State, _: &mut Tx| s.open_login_settings(),
+        ))
+    });
+    std::iter::once(switch).chain(allow).collect()
 }
 
 /// The folder and its buttons, then what is wrong with it.

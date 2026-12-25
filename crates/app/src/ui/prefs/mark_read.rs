@@ -65,7 +65,8 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         "prefs-confirm-mark-all",
         "Prompt to confirm when marking everything as read",
         ask,
-        move |s: &mut State| s.change_settings(|set| set.confirm_mark_all = !ask),
+        Some(move |s: &mut State| s.change_settings(|set| set.confirm_mark_all = !ask)),
+        None,
         t,
     ))
 }

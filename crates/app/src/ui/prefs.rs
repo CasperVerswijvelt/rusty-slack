@@ -123,6 +123,17 @@ impl State {
         }
     }
 
+    /// The window got the focus back: the system's settings may have changed meanwhile.
+    pub(super) fn prefs_focused(&self) {
+        if self
+            .prefs
+            .as_ref()
+            .is_some_and(|p| p.section.nav == general::SECTION.nav)
+        {
+            self.read_login();
+        }
+    }
+
     pub(super) fn close_prefs(&mut self) {
         self.save_keywords();
         self.picker

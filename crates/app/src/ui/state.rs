@@ -375,6 +375,7 @@ pub struct State {
     pub(super) demo: bool,
     /// Where downloads are saved, shared with every workspace's core.
     pub(super) downloads: DownloadFolder,
+    pub(super) login: super::login::Login,
     /// The rail menu that is open: the active tile's or your avatar's.
     pub(super) rail_menu: Option<WhichMenu>,
     /// The list of shortcuts, while open.
@@ -604,6 +605,7 @@ impl State {
                 Some(Source::Demo { .. }) | None => downloads,
                 Some(_) => downloads_dir(),
             }),
+            login: Default::default(),
             rail_menu: None,
             shortcut_list: None,
             recent_open: false,

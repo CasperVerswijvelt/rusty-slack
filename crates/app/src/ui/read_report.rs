@@ -13,6 +13,7 @@ impl State {
         self.window_focused = focused;
         if focused {
             self.closed = false;
+            self.prefs_focused();
         }
         self.sync_focus();
         self.report_read();

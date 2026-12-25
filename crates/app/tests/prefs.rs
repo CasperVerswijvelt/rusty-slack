@@ -2,8 +2,10 @@
 
 mod support;
 use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::login::LoginItems;
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Days, Level, Settings, ThemeId, TrayCommand};
+use slack_core::{Command, Days, Level, LoginState, Settings, ThemeId, TrayCommand, not_installed};
+use std::sync::{Arc, Mutex};
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -451,4 +453,106 @@ fn a_bad_folder_is_noted_after_a_pick_and_when_the_pane_shows() {
     press(&mut rt, Key::Command(','), Mods::CMD);
     wait_key(&mut rt, "prefs-download-note");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The system's login item, kept in memory.
+struct FakeLogin {
+    state: Mutex<LoginState>,
+    /// A change is refused and leaves the state as it was.
+    refuses: bool,
+}
+
+impl LoginItems for FakeLogin {
+    fn status(&self) -> LoginState {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn set(&self, on: bool) -> Result<(), String> {
+        if self.refuses {
+            return Err("no".to_string());
+        }
+        *self.state.lock().unwrap() = if on { LoginState::On } else { LoginState::Off };
+        Ok(())
+    }
+
+    fn open_settings(&self) {}
+}
+
+/// Preferences > General with `items` as the system's login item.
+fn login_prefs(items: Result<Arc<dyn LoginItems>, String>) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.state.set_login_items(items);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    rt.click("prefs-nav-general");
+    settle(&mut rt);
+    rt
+}
+
+fn fake_login(state: LoginState, refuses: bool) -> Arc<FakeLogin> {
+    Arc::new(FakeLogin {
+        state: Mutex::new(state),
+        refuses,
+    })
+}
+
+/// The switch reads `on` and takes a press. The system is asked on a thread of its own: draws
+/// until then.
+fn wait_switch(rt: &mut Runtime<State>, on: bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let toggled = rt
+            .accessibility_tree()
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Start at login"))
+            .map(|(_, n)| format!("{:?}", n.toggled()));
+        let enabled = info(rt, "prefs-login").is_some_and(|i| !i.disabled);
+        if enabled && toggled == Some(format!("Some({})", if on { "True" } else { "False" })) {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "not {on}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rt.invalidate();
+        settle(rt);
+    }
+}
+
+#[test]
+fn the_switch_shows_the_system_state() {
+    let fake = fake_login(LoginState::On, false);
+    let mut rt = login_prefs(Ok(fake.clone()));
+    wait_switch(&mut rt, true);
+    rt.click("prefs-login");
+    wait_switch(&mut rt, false);
+    assert_eq!(fake.status(), LoginState::Off);
+    assert!(!has_key(&rt, "prefs-login-note"));
+}
+
+#[test]
+fn a_failed_change_flips_back_and_says_so() {
+    let mut rt = login_prefs(Ok(fake_login(LoginState::Off, true)));
+    wait_switch(&mut rt, false);
+    rt.click("prefs-login");
+    wait_key(&mut rt, "prefs-login-note");
+    wait_switch(&mut rt, false);
+}
+
+#[test]
+fn a_removed_login_item_shows_after_focus() {
+    let fake = fake_login(LoginState::On, false);
+    let mut rt = login_prefs(Ok(fake.clone()));
+    wait_switch(&mut rt, true);
+    *fake.state.lock().unwrap() = LoginState::Off;
+    rt.window_focus(false);
+    rt.window_focus(true);
+    wait_switch(&mut rt, false);
+}
+
+#[test]
+fn a_dev_build_draws_it_disabled() {
+    let exe = std::path::Path::new("/src/target/debug/rusty-slack");
+    let why = not_installed("linux", true, exe).unwrap();
+    let rt = login_prefs(Err(why.to_string()));
+    assert!(info(&rt, "prefs-login").unwrap().disabled);
+    assert!(has_text(&rt, why));
 }

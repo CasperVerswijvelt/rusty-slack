@@ -75,7 +75,8 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         "prefs-clock",
         "Show times with a 24-hour clock",
         on,
-        move |s: &mut State| s.set_display(|set| set.clock = other),
+        Some(move |s: &mut State| s.set_display(|set| set.clock = other)),
+        None,
         t,
     ));
     let keys = section("When writing a message, press Enter to...", t)
@@ -94,7 +95,8 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         "prefs-emoticons",
         "Convert typed emoticons to emoji",
         emoticons,
-        move |s: &mut State| s.change_settings(|set| set.emoticons = !emoticons),
+        Some(move |s: &mut State| s.change_settings(|set| set.emoticons = !emoticons)),
+        None,
         t,
     );
     let pictures = section("Pictures", t)
@@ -102,7 +104,8 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             "prefs-show-media",
             "Show pictures and previews",
             media,
-            move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx),
+            Some(move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx)),
+            None,
             t,
         ))
         .child(note(
@@ -113,7 +116,8 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             "prefs-animations",
             "Automatically play animations",
             animations,
-            move |s: &mut State| s.set_play_animations(!animations),
+            Some(move |s: &mut State| s.set_play_animations(!animations)),
+            None,
             t,
         ));
     page(22.0)
