@@ -568,3 +568,96 @@ async fn a_delete_while_its_page_loads_skips_no_file() {
         }
     }
 }
+
+/// Pages 1 and 2 listed, then F0 deleted while page 3 is on its way. `before`: that page was
+/// made before the delete. `fails`: the first page asked again fails and is retried.
+async fn delete_listed_during_load(n: usize, before: bool, fails: bool) {
+    let case = format!("{n} files, before: {before}, fails: {fails}");
+    let (r, tx) = paged_files(n).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    let second = r.search("plan", SearchTab::Files, 2).await;
+    let asked = Some(second.tabs.files.state.answered);
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    if before {
+        let file_id = "F0".to_string();
+        tx.send(GatewayEvent::Event(Event::FileDeleted { file_id }))
+            .unwrap();
+        r.until(|v| v.deleted_files.contains("F0")).await;
+    } else {
+        delete(&r, &tx, &["F0"]).await;
+    }
+    gate.add_permits(1);
+    let mut s = r
+        .found(|s| s.tabs.files.state.status == SearchStatus::Done)
+        .await;
+    if before {
+        r.s.files.lock().unwrap().as_mut().unwrap().remove(0);
+    }
+    assert!(s.tabs.files.state.has_more, "{case}");
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    let mut want: Vec<String> = (2..=(n - 1).div_ceil(20))
+        .map(|p| format!("files plan|{p}"))
+        .collect();
+    if fails {
+        r.s.fail("files plan|2");
+        let page = s.tabs.files.state.page + 1;
+        s = r.search("plan", SearchTab::Files, page).await;
+        let st = &s.tabs.files.state;
+        assert!(matches!(st.status, SearchStatus::Error(_)), "{case}");
+        // The retry button.
+        s = r.search("plan", SearchTab::Files, st.page + 1).await;
+        want.insert(0, "files plan|2".into());
+    }
+    all_listed_once(&r, s, asked).await;
+    assert_eq!(r.s.take(), want, "{case}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_file_deleted_while_the_next_page_loads_skips_no_file() {
+    for before in [true, false] {
+        delete_listed_during_load(100, before, false).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_file_deleted_while_the_last_page_loads_skips_no_file() {
+    for before in [true, false] {
+        delete_listed_during_load(60, before, false).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_page_asked_again_is_still_asked() {
+    for n in [60, 100] {
+        for before in [true, false] {
+            delete_listed_during_load(n, before, true).await;
+        }
+    }
+}
+
+/// The page on its way fails: the one before it is asked again, then it.
+#[tokio::test(start_paused = true)]
+async fn a_delete_while_a_failing_page_loads_skips_no_file() {
+    let (r, tx) = paged_files(60).await;
+    r.search("plan", SearchTab::Files, 1).await;
+    r.search("plan", SearchTab::Files, 2).await;
+    r.s.fail("files plan|3");
+    let gate = r.s.gate("files plan|3");
+    r.send("plan", SearchTab::Files, 3);
+    r.barrier().await;
+    delete(&r, &tx, &["F0"]).await;
+    gate.add_permits(1);
+    let s = r
+        .found(|s| matches!(s.tabs.files.state.status, SearchStatus::Error(_)))
+        .await;
+    r.s.gates.lock().unwrap().clear();
+    r.s.take();
+    let s = r
+        .search("plan", SearchTab::Files, s.tabs.files.state.page + 1)
+        .await;
+    all_listed_once(&r, s, None).await;
+    assert_eq!(r.s.take(), ["files plan|2", "files plan|3"]);
+}

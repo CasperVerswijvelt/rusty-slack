@@ -64,7 +64,8 @@ pub struct TabState {
     /// Another page exists: [`crate::Command::Search`] with the next page appends it.
     pub has_more: bool,
     /// The last page loaded, 0 before the first. The next page, and the retry of a failed
-    /// one, is `page + 1`.
+    /// one, is `page + 1`. One less when a listed file was deleted while it loaded: it is
+    /// asked again.
     pub page: u32,
     /// Numbers the request answered last, 0 before the first; a failed one is not counted.
     /// An answer may leave `page` as it was (a page asked again after a delete).

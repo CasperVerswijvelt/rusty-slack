@@ -84,6 +84,8 @@ struct Tab<D, T> {
     /// Those deleted while the last page asked was on its way, not counted in `gone`: that page
     /// may have been made before.
     unlisted: HashSet<(String, String)>,
+    /// A listed result was deleted while the last page asked was on its way.
+    shifted: bool,
     /// Rows and what they were built from; `None` once `data` changed.
     rows: Option<(RowsKey, Arc<Vec<T>>)>,
 }
@@ -98,6 +100,7 @@ impl<D, T> Default for Tab<D, T> {
             covering: 0,
             deleted: HashSet::new(),
             unlisted: HashSet::new(),
+            shifted: false,
             rows: None,
         }
     }
@@ -137,11 +140,14 @@ impl<D: Hit, T> Tab<D, T> {
                 .filter(|d| !deleted.contains(&d.key()) && seen.insert(d.key())),
         );
         self.rows = None;
+        // Whether this page was made before or after a delete during its load is unknown:
+        // count from the page before it, which is then asked again, and so on from there.
+        let shifted = std::mem::take(&mut self.shifted);
         self.state = TabState {
             status: SearchStatus::Done,
             total: a.total,
-            has_more: a.has_more,
-            page,
+            has_more: a.has_more || shifted,
+            page: if shifted { (page - 1).max(1) } else { page },
             answered: self.seq,
             partial: false,
         };
@@ -280,6 +286,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
     if tab == SearchTab::Files {
         s.files.covering = 0;
         s.files.unlisted.clear();
+        s.files.shifted = false;
     }
     let by_words = matches!(tab, SearchTab::Channels | SearchTab::People);
     let query = if by_words {
@@ -683,6 +690,7 @@ impl SearchState {
         }
         t.rows = None;
         t.gone += 1;
+        t.shifted |= t.state.status == SearchStatus::Loading;
         t.state.total = t.state.total.map(|n| n.saturating_sub(1));
     }
 
