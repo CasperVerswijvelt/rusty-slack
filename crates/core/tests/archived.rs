@@ -229,7 +229,8 @@ async fn forwards_and_shared_links_are_refused() {
             channel: "C1".into(),
             ts: T1.into(),
             to: "C1".into(),
-            note: "look".into(),
+            // A typed note is kept and the toast says so: tests/share.rs.
+            note: String::new(),
         },
     )
     .await;

@@ -137,7 +137,10 @@ async fn forward_falls_back_to_permalink_post() {
     r.open("C1").await;
     forward(&r, "x").await;
     let t = r.core.view().toast.clone().unwrap();
-    assert_eq!(t.text, "Could not forward the message.");
+    assert_eq!(
+        t.text,
+        "Could not forward the message. Your note is in Drafts."
+    );
     assert_eq!(t.undo, None);
     assert!(r.s.posts.lock().unwrap().is_empty());
 }
@@ -314,4 +317,116 @@ async fn show_toast_publishes_plain_toast() {
     let v: Arc<ViewState> = r.until(|v| v.toast.is_some()).await;
     let t = v.toast.as_ref().unwrap();
     assert_eq!((t.text.as_str(), t.undo.clone()), ("Link copied", None));
+}
+
+/// The note's way back into the boxes, as (composer, text).
+fn kept(r: &Run) -> Vec<(String, String)> {
+    let v = r.core.view();
+    let restores = v.composer_restores.iter();
+    restores.map(|c| (c.key.clone(), c.text.clone())).collect()
+}
+
+fn toast(r: &Run) -> String {
+    r.core.view().toast.as_ref().unwrap().text.clone()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_forward_to_an_archived_channel_keeps_the_note() {
+    let r = start(Shared::plain()).await;
+    r.open("D1").await;
+    r.event(slack_api::Event::ChannelArchived {
+        channel: "C1".into(),
+        archived: true,
+    });
+    r.settle().await;
+    for cmd in [
+        Command::ForwardMessage {
+            channel: "D1".into(),
+            ts: T1.into(),
+            to: "C1".into(),
+            note: "fyi".into(),
+        },
+        Command::ShareLink {
+            to: "C1".into(),
+            url: "https://a.io".into(),
+            note: "look".into(),
+        },
+    ] {
+        r.send(cmd);
+    }
+    r.until(|v| v.composer_restores.len() == 2).await;
+    assert_eq!(
+        kept(&r),
+        [("C1".into(), "fyi".into()), ("C1".into(), "look".into())]
+    );
+    r.settle().await;
+    assert_eq!(
+        toast(&r),
+        "This conversation is not available. Your note is in Drafts."
+    );
+    assert!(r.s.shares.lock().unwrap().is_empty());
+    assert!(r.s.posts.lock().unwrap().is_empty());
+}
+
+/// Also when the post of the link instead is refused, or the session never answers it. The
+/// note is kept as typed, not as sent.
+#[tokio::test(start_paused = true)]
+async fn a_refused_forward_keeps_the_note_alone() {
+    for code in ["channel_not_found", "unknown_method"] {
+        let s = Shared::plain();
+        *s.share_error.lock().unwrap() = Some(code);
+        let r = start(s).await;
+        r.open("C1").await;
+        forward(&r, "a <b> & c").await;
+        assert_eq!(kept(&r), [("D1".into(), "a <b> & c".into())], "{code}");
+        assert_eq!(
+            toast(&r),
+            "Could not forward the message. Your note is in Drafts."
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_share_keeps_the_note() {
+    let r = start(Shared::plain()).await;
+    share(&r, "https://a.io", "look").await;
+    assert_eq!(kept(&r), [("D1".into(), "look".into())]);
+    assert_eq!(toast(&r), "Could not share it. Your note is in Drafts.");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_kept_note_leaves_the_draft_already_there() {
+    let s = Shared::plain();
+    *s.share_error.lock().unwrap() = Some("channel_not_found");
+    let r = start(s).await;
+    r.open("C1").await;
+    r.send(Command::SaveDraft {
+        key: "D1".into(),
+        text: "already here".into(),
+    });
+    forward(&r, "fyi").await;
+    let v = r.core.view();
+    assert_eq!(v.drafts["D1"], "already here");
+    // What the box then holds.
+    assert_eq!(
+        merge_restore(&v.drafts["D1"], &v.composer_restores[0].text),
+        "already here\n\nfyi"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_note_or_a_success_keeps_nothing() {
+    let refused = Shared::plain();
+    *refused.share_error.lock().unwrap() = Some("channel_not_found");
+    for (s, note, words) in [
+        (refused, "  ", "Could not forward the message."),
+        (Shared::plain(), "fyi", "Message forwarded"),
+    ] {
+        let r = start(s).await;
+        r.open("C1").await;
+        forward(&r, note).await;
+        assert_eq!(toast(&r), words);
+        assert!(kept(&r).is_empty(), "{words}");
+        assert!(r.core.view().drafts.is_empty(), "{words}");
+    }
 }

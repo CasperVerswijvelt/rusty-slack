@@ -4,7 +4,7 @@
 use super::serve::Ctx;
 use super::{Command, jump_items_of};
 use crate::autocomplete::parse_skin_tone;
-use crate::compose::encode_outgoing;
+use crate::compose::{Outgoing, encode_outgoing};
 use crate::emoji_names::text_names;
 use crate::jump::{JUMP_LIMIT, JumpKind, jump_results};
 use crate::media::MediaKey;
@@ -57,8 +57,12 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ctx.model.lock().unwrap().forward_query = Some(String::new());
             ctx.publish();
         }
-        Command::ForwardMessage { to, .. } | Command::ShareLink { to, .. }
-            if ctx.refused_send(&to) => {}
+        Command::ForwardMessage { to, note, .. } | Command::ShareLink { to, note, .. }
+            if ctx.model.lock().unwrap().refuses_sends(&to) =>
+        {
+            let words = keep_note(ctx, &to, note, super::recording::NO_CONVERSATION);
+            ctx.toast(words, None);
+        }
         Command::ForwardMessage {
             channel,
             ts,
@@ -73,15 +77,28 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 let Some(link) = encode_outgoing(&url) else {
                     return;
                 };
-                let note = wire_note(&ctx, &note);
-                match post_link(&ctx, &to, &note, &link).await {
+                match post_link(&ctx, &to, &wire_note(&ctx, &note), &link).await {
                     Ok(()) => ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to))),
-                    Err(e) => ctx.write_failed(e, Some("Could not share it.")),
+                    Err(e) => {
+                        let words = keep_note(&ctx, &to, note, "Could not share it.");
+                        ctx.write_failed(e, Some(&words));
+                    }
                 }
             });
         }
         _ => {}
     }
+}
+
+/// Nothing went to `to`: its box gets `note` back, after what it holds. `why`, and where the
+/// note is now; an archived channel has no box, the Drafts list has it for both.
+fn keep_note<S>(ctx: &Ctx<S>, to: &str, note: String, why: &str) -> String {
+    if note.trim().is_empty() {
+        return why.into();
+    }
+    let out = Outgoing::Text(note);
+    ctx.model.lock().unwrap().uploads.restore(to, out);
+    format!("{why} Your note is in Drafts.")
 }
 
 /// `note` as a message sends it.
@@ -121,9 +138,9 @@ async fn forward<S: SlackSource + 'static>(
     channel: String,
     ts: String,
     to: String,
-    note: String,
+    typed: String,
 ) {
-    let note = wire_note(&ctx, &note);
+    let note = wire_note(&ctx, &typed);
     let mut r = ctx
         .source
         .chat_share_message(&channel, &ts, &to, &note)
@@ -142,7 +159,10 @@ async fn forward<S: SlackSource + 'static>(
     }
     match r {
         Ok(()) => ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to))),
-        Err(e) => ctx.write_failed(e, Some("Could not forward the message.")),
+        Err(e) => {
+            let words = keep_note(&ctx, &to, typed, "Could not forward the message.");
+            ctx.write_failed(e, Some(&words));
+        }
     }
 }
 
