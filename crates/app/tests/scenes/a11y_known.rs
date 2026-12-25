@@ -63,14 +63,7 @@ const Q2: &[Known] = &[
 ];
 
 #[rustfmt::skip]
-const Q3: &[Known] = &[
-    known(FocusRoleMismatch, "button: interactive button is not focusable", "arrange-custom-emoji"),
-    known(FocusRoleMismatch, "rail-tile-*", "arrange-custom-emoji"),
-    known(SmallTarget, "button: hit target *x13.0 pt *", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "rail-self", "rail_paused"),
-    known(LabelInNameMismatch, "rail-tile-*", "arrange-custom-emoji"),
-    known(LabelInNameMismatch, "workspace-tile-*", "rail-drag-tile"),
-];
+const Q3: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q4: &[Known] = &[

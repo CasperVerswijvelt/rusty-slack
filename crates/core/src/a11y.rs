@@ -28,6 +28,28 @@ pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool
     s
 }
 
+/// A rail item with its red count: "Activity", "Activity, 3 unread".
+pub fn rail_item_label(label: &str, count: u32) -> String {
+    match count {
+        0 => label.to_owned(),
+        n => format!("{label}, {n} unread"),
+    }
+}
+
+/// Your avatar on the rail: your name, presence and paused notifications.
+pub fn rail_self_label(name: &str, presence: Option<Presence>, paused: bool) -> String {
+    let mut s = name.to_owned();
+    match presence {
+        Some(Presence::Active) => s.push_str(", active"),
+        Some(Presence::Away) => s.push_str(", away"),
+        None => {}
+    }
+    if paused {
+        s.push_str(", notifications paused");
+    }
+    s
+}
+
 impl ChannelRow {
     /// "Ana, active, unread, 2 mentions, muted, draft": the name, then private (channels),
     /// presence (direct messages), unread, mentions, muted and draft when they apply. Built
@@ -266,6 +288,19 @@ pub fn row_actions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rail_item_says_its_count_and_you_your_state() {
+        assert_eq!(rail_item_label("Activity", 0), "Activity");
+        assert_eq!(rail_item_label("Activity", 3), "Activity, 3 unread");
+        let you = |p, paused| rail_self_label("Sam", p, paused);
+        assert_eq!(you(None, false), "Sam");
+        assert_eq!(you(Some(Presence::Away), false), "Sam, away");
+        assert_eq!(
+            you(Some(Presence::Active), true),
+            "Sam, active, notifications paused"
+        );
+    }
 
     #[test]
     fn a_count_is_a_sentence() {

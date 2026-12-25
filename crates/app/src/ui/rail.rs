@@ -17,8 +17,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, shown_tabs,
-    tile_badge,
+    Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, rail_item_label,
+    rail_self_label, shown_tabs, tile_badge,
 };
 use std::time::Duration;
 
@@ -221,7 +221,8 @@ pub(super) fn view(
         RailPress::More,
     )
     .badge(nav.hidden.iter().map(|&tab| nav.count(tab)).sum())
-    .opens_menu();
+    .opens_menu()
+    .current(hidden_on);
     more.pressable = !nav.more_open;
     let scrolling = scrolling.child(glides(more.view(t))).child(spacer());
     col()
@@ -378,7 +379,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
     let button = el()
         .key(SELF_KEY)
         .role("button")
-        .label(name.to_string())
+        .label(rail_self_label(name, me.presence, me.paused))
         .has_popup(rune::HasPopup::Menu)
         // Return on a button goes to the window otherwise.
         .press_on_return()
@@ -401,8 +402,8 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
 fn paused_badge(t: &Theme) -> El {
     let out = -RAIL_PAUSED_BADGE / 4.0;
     el().key("rail-paused")
-        .role("img")
-        .label("Notifications paused")
+        // The avatar's name says it.
+        .a11y_hidden()
         .pin(None, None, Some(out), Some(out))
         .size(RAIL_PAUSED_BADGE, RAIL_PAUSED_BADGE)
         .radius(RAIL_PAUSED_BADGE / 2.0)
@@ -428,7 +429,8 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
                 .font(TextStyle::new(RAIL_LABEL_FONT * 1.6, 700.0))
                 .color(t.frame_text)
                 // Gone as the icon lands, as the avatar's initial.
-                .transition(Transition::none()),
+                .transition(Transition::none())
+                .a11y_hidden(),
         ),
     };
     if tile.signed_out {
@@ -490,7 +492,10 @@ fn unread_dot(team: &str, t: &Theme) -> El {
 
 /// The red count at the tile's top right.
 fn count_badge(key: String, mentions: u32, top: f32, t: &Theme) -> El {
-    count_pill(key, mentions, t).pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
+    // The item's name says the count.
+    count_pill(key, mentions, t)
+        .pin(None, Some(top), Some(-RAIL_BADGE_OUT), None)
+        .a11y_hidden()
 }
 
 /// The red count of the rail and of a menu's item.
@@ -526,11 +531,14 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
     clickable(t.on_frame(tile), t.hover_rail, action)
 }
 
-/// A rail item. The selected item is the current place, so it has nothing to press.
+/// A rail item. The selected item is the current place, so it has nothing to press. The tile is
+/// the one button; its caption presses the same for the pointer only.
 struct RailItem {
     label: &'static str,
     glyph: &'static Glyph,
     selected: bool,
+    /// What a screen reader says is selected: not More for its open menu.
+    current: bool,
     pressable: bool,
     press: RailPress,
     /// A red count at the icon's top right; 0 draws none.
@@ -551,6 +559,7 @@ impl RailItem {
             label,
             glyph,
             selected,
+            current: selected,
             pressable: !selected,
             press,
             badge: 0,
@@ -560,6 +569,11 @@ impl RailItem {
 
     fn badge(mut self, count: u32) -> Self {
         self.badge = count;
+        self
+    }
+
+    fn current(mut self, current: bool) -> Self {
+        self.current = current;
         self
     }
 
@@ -573,6 +587,7 @@ impl RailItem {
             label,
             glyph,
             selected,
+            current,
             pressable,
             press,
             badge,
@@ -585,7 +600,10 @@ impl RailItem {
         let mut tile = el()
             .key(format!("rail-tile-{label}"))
             .role("button")
-            .label(label)
+            .label(rail_item_label(label, badge))
+            .a11y_selected(current)
+            // A click leaves the focus where a click on the rail does.
+            .keyboard_focus_only()
             .w(RAIL_ITEM_TILE)
             .h(RAIL_ITEM_TILE)
             .radius(RAIL_ITEM_RADIUS)
@@ -606,14 +624,15 @@ impl RailItem {
             ));
         }
         let mut name = text(label)
-            .role("button")
-            .label(label)
             .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
             .color(t.frame_text);
         if pressable {
             tile = clickable(t.on_frame(tile), t.hover_rail, Some(action));
-            name = clickable(t.on_frame(name), Color::TRANSPARENT, Some(action));
+            name = clickable(name, Color::TRANSPARENT, Some(action)).focusable(false);
+        } else {
+            tile = t.on_frame(tile).focusable(true);
         }
+        let name = name.a11y_hidden();
         col()
             .key(format!("rail-{label}"))
             .w_full()
