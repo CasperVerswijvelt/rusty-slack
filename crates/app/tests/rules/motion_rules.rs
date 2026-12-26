@@ -216,3 +216,20 @@ fn dialogs_go_through_the_shared_wrapper() {
         "build a dialog with modal::layer or modal::scrim (fades in and out), not .modal(): {bad:?}"
     );
 }
+
+/// Rune drops movement and scale under Reduce Motion by itself, unless the app says otherwise:
+/// a loop marked essential, or the flag set back.
+#[test]
+fn nothing_opts_out_of_reduce_motion() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rs_files(&src, &mut files);
+    let mut bad = Vec::new();
+    for file in files {
+        let (flat, _) = flatten(&fs::read_to_string(&file).unwrap());
+        if flat.contains(".essential(") || flat.contains("reduced_motion(false)") {
+            bad.push(file.strip_prefix(&src).unwrap().display().to_string());
+        }
+    }
+    assert!(bad.is_empty(), "these opt out of Reduce Motion: {bad:?}");
+}

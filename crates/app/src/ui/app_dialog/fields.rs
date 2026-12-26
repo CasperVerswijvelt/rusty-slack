@@ -5,7 +5,7 @@ use crate::ui::{
     Pane,
     attachments::spans,
     blocks::{self, Owner},
-    clickable::{DISABLED, clickable, waiting},
+    clickable::{DISABLED, clickable, roomy, waiting},
     controls::{self, choice_group},
     form_modal::{self, error_line},
     icons,
@@ -287,16 +287,21 @@ fn outside(s: &State, c: &Control, key: String, t: &Theme) -> El {
 fn clear_x(c: &Control, label: &str, key: &str, t: &Theme) -> El {
     let (c, anchor) = (c.clone(), key.to_string());
     let words = format!("Clear {label}");
-    clickable(
-        row()
-            .key(format!("{key}-clear"))
-            .role("button")
-            .label(words.clone())
-            .help(words)
-            .size(z(16.0), z(16.0))
-            .radius(z(8.0))
-            .center()
-            .child(icon(&icons::CLOSE_11, z(9.0)).color(t.text_secondary)),
+    let target = row()
+        .key(format!("{key}-clear"))
+        .role("button")
+        .label(words.clone())
+        .help(words)
+        .radius(z(10.0));
+    let drawn = row()
+        .size(z(16.0), z(16.0))
+        .radius(z(8.0))
+        .center()
+        .child(icon(&icons::CLOSE_11, z(9.0)).color(t.text_secondary));
+    roomy(
+        target,
+        drawn,
+        (z(2.0), z(2.0)),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.dialog_clear(&anchor, &anchor, &c, tx)),
     )

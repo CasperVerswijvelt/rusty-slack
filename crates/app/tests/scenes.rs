@@ -15,6 +15,8 @@ use support::step;
 mod a11y;
 #[path = "scenes/add_emoji.rs"]
 mod add_emoji;
+#[path = "scenes/app_dialogs.rs"]
+mod app_dialogs;
 #[path = "scenes/arrange.rs"]
 mod arrange;
 #[path = "scenes/autocomplete.rs"]
@@ -387,6 +389,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("vip-sidebar", vip::sidebar),
     ("vip-sidebar-small", vip::sidebar_small),
     ("vip-activity-menu", vip::activity_menu),
+    ("app-dialog", app_dialogs::form),
+    ("app-dialog-controls", app_dialogs::controls),
+    ("schedule-modal", app_dialogs::schedule),
+    ("toast-info", app_dialogs::toast),
+    ("sign-in", app_dialogs::sign_in),
 ];
 
 /// Scenes shot in a 700 px wide window.
@@ -431,6 +438,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "vip-sidebar",
     "vip-sidebar-small",
     "vip-activity-menu",
+    "app-dialog",
+    "app-dialog-controls",
+    "schedule-modal",
+    "toast-info",
+    "sign-in",
     "navigation-pane",
     "navigation-rail",
     "navigation-more",
@@ -641,6 +653,18 @@ const WHOLE_WINDOW: &[&str] = &[
 
 /// The app with scene `name` set up and settled.
 fn scene(name: &str, setup: Scene, dark: bool) -> Runtime<State> {
+    scene_with(name, setup, dark, false, |_| {})
+}
+
+/// [`scene`], with Reduce Motion asked for by the system when `reduced`, and `opened` looking
+/// at it before it settles.
+fn scene_with(
+    name: &str,
+    setup: Scene,
+    dark: bool,
+    reduced: bool,
+    opened: impl FnOnce(&mut Runtime<State>),
+) -> Runtime<State> {
     let state = State::new(
         None,
         Some(Source::Demo {
@@ -665,10 +689,12 @@ fn scene(name: &str, setup: Scene, dark: bool) -> Runtime<State> {
         (1200.0, 800.0)
     };
     let mut rt = Runtime::new(state, ui::view, size, Env::new(dark, 1.0));
+    rt.set_system_reduced_motion(reduced);
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     setup(&mut rt);
     rt.invalidate();
+    opened(&mut rt);
     // Let size changes finish, except where the state shown is a moment of an animation.
     if !HELD.contains(&name) {
         for _ in 0..40 {
