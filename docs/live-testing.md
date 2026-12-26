@@ -44,6 +44,8 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Profile popover and your own status; presence dots, typing, a muted channel.
 - Sections and sorting, compared with the phone and web client.
 - Unreads, Threads, Activity, Later (with reminders) and Files views.
+- A Later reminder falling due: whether `saved_due` arrives, and whether Slack or Slackbot also posts a direct message about it, from which user and with what link. One notification either way, and the Dock badge compared with Slack's own.
+- A due reminder completed or moved on the phone: its notification goes and the badge drops. One that falls due while this machine sleeps comes on wake.
 - New DM and group DM; Option+Up/Down, Cmd+[ and Cmd+], Cmd+J.
 - Search with modifiers, and jump to a result far back.
 - Zoom and theme survive a restart.

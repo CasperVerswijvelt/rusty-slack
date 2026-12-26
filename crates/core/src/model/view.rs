@@ -401,6 +401,7 @@ impl Model {
             side,
             top_items,
             activity_unread: self.views.activity.unread(),
+            later_due: self.views.saved.due_count(crate::saved::now_secs()),
             browser,
             create_channel: self.channels.create.clone(),
             people,

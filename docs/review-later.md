@@ -676,3 +676,14 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A preview reads "Sent a picture: name.png", your own "You sent a picture: name.png". A voice message is Slack's recorded audio only; other audio is "a file".
 - A thread reply's notification stays until the thread is marked read, from the Threads view or another client: opening the pane from the conversation marks nothing · alt: take it when the pane shows the reply.
 - A session Slack ends keeps its notifications; only signing out takes them.
+
+## Reminders that fall due
+
+- A due or overdue reminder counts on the Later tab, the workspace's tile, the tray and the Dock badge. Slack's help lists "overdue reminders" among what shows on its app icon. This adds to the decision of 2026-12-22 (docs/decisions.md), where the Dock counts mentions and unread direct messages · alt: the Later tab only · cost: an overdue item keeps the Dock at 1 or more until you complete or move it.
+- Each reminder gets its own notification, also several in one minute, with one sound: the one for direct messages · alt: a sound of its own in Preferences.
+- One that falls due while notifications are paused or off is never told later, only counted · alt: one notification when the pause ends.
+- One that fell due while the app was closed is told at the next start. The first start after this update tells no old ones.
+- The app asks Slack for the list before it notifies, so a reminder can come a few seconds late, up to about 15 with no connection.
+- If Slack itself posts a message with a link to the saved message within five minutes of its time, only the first of the two notifies.
+- A click opens the message, or Later when the message was deleted.
+- Slack's to-dos without a message are not in our Later list, so they do not notify either.

@@ -79,6 +79,8 @@ pub(crate) struct Model {
     pub messages: Messages,
     /// The signed-in user (D28).
     pub self_id: Option<String>,
+    /// The reminders of saved messages already told.
+    pub reminders: crate::reminders::Told,
     /// The selected conversation's read cursor as it was when it opened (D10).
     pub divider_cursor: Option<String>,
     /// The unread bar was seen or read, until the conversation opens again.

@@ -72,6 +72,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+mod reminders;
 pub use quick_reactions::{OneClick, base as emoji_base};
 mod rail_tab;
 mod reactors;
@@ -135,9 +136,9 @@ mod workspaces;
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
-    details_label, feed_label, menu_value_label, option_label, person_label, picture_name,
-    rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text,
-    spoken_emoji, top_item_label, upload_bar_label, upload_label,
+    details_label, feed_label, later_item_label, menu_value_label, option_label, person_label,
+    picture_name, rail_item_label, rail_self_label, rail_tile_label, row_actions,
+    schedule_time_name, spans_text, spoken_emoji, top_item_label, upload_bar_label, upload_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -239,7 +240,7 @@ pub use nav_prefs::{
     NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
     shown_tabs, step_tab,
 };
-pub use notify::{Notification, NotifyKind, batch_sounds};
+pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
     DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,
@@ -262,6 +263,7 @@ pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use reminders::Reminder;
 pub use replies::{LastReply, Replier};
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,

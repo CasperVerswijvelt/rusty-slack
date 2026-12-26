@@ -57,7 +57,7 @@ The channel browser (Cmd+Shift+L) sorts by name, age or number of members, shows
 
 ### Direct messages, Activity and Later
 
-The DMs list has "Find a DM", which matches people by any of their names, and an "Unreads" switch. Activity lists mentions, thread replies and reactions, with tabs per kind, the same "Unreads" switch and, on the All tab, a menu that chooses which kinds show. Later has In progress, Archived and Completed tabs. In progress items can be completed, given a reminder or removed, and completed items moved back. Archiving an item and moving it out of the archive are not built yet. The "Unreads" switches and the kinds menu are kept on this computer.
+The DMs list has "Find a DM", which matches people by any of their names, and an "Unreads" switch. Activity lists mentions, thread replies and reactions, with tabs per kind, the same "Unreads" switch and, on the All tab, a menu that chooses which kinds show. Later has In progress, Archived and Completed tabs. In progress items can be completed, given a reminder or removed, and completed items moved back. A reminder that falls due notifies you and counts on the Later tab and the Dock icon until you complete or move it. Archiving an item and moving it out of the archive are not built yet. The "Unreads" switches and the kinds menu are kept on this computer.
 
 ### Search
 

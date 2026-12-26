@@ -2,6 +2,7 @@
 //! writes (optimistic, put back with a toast on failure) and the rereads.
 
 use super::Command;
+use super::reminders;
 use super::reread::{List, Outcome, trigger};
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::{authors, fetch_users, records};
@@ -10,6 +11,7 @@ use crate::saved::{Entry, Placed, Saved, new_entry, now_secs};
 use crate::source::SlackSource;
 use crate::views::{LaterTab, ViewKind, ViewStatus};
 use slack_api::{SavedFilter, SavedUpdate};
+use slack_store::MessageRecord;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -146,6 +148,9 @@ async fn fetch<S: SlackSource>(ctx: &Ctx<S>, tab: LaterTab) -> slack_api::Result
 /// Takes Slack's list of `tab`. A read of it still running is dropped.
 fn apply(saved: &mut Saved, tab: LaterTab, (items, more): Items) {
     saved.set_all(tab, items, more);
+    if tab == LaterTab::InProgress {
+        saved.read_at = Some(tokio::time::Instant::now());
+    }
     let load = saved.tab_mut(tab);
     load.seq += 1;
     load.arrived = true;
@@ -186,6 +191,7 @@ pub(super) async fn reread<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Outco
         }
         m.views.touch();
     }
+    reminders::changed(ctx);
     fill_bodies(ctx);
     ctx.publish();
     Outcome::Applied
@@ -230,6 +236,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, tab: LaterTab, seq: u6
     if again {
         begin(&ctx, tab, quiet);
     }
+    reminders::changed(&ctx);
     fill_bodies(&ctx);
     after(&ctx, err);
 }
@@ -298,19 +305,32 @@ fn fill_bodies<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     tokio::spawn(fetch_bodies(ctx.clone(), ids));
 }
 
+/// Loads the authors of `recs` not known yet.
+pub(super) async fn know_authors<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    recs: &[MessageRecord],
+) -> Result<(), SyncError> {
+    let missing = ctx.known_users(authors(recs))?;
+    let fetched = fetch_users(&ctx.source, missing).await?;
+    ctx.add_users(fetched)
+}
+
+/// The messages `ids` from Slack, with their authors known. One that is gone is left out.
+pub(super) async fn fetch_records<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    ids: &[(String, Vec<String>)],
+) -> Result<Vec<MessageRecord>, SyncError> {
+    let found = ctx.source.messages_list(ids).await?;
+    let recs: Vec<_> = found
+        .into_iter()
+        .flat_map(|(channel, msgs)| records(&channel, msgs))
+        .collect();
+    know_authors(ctx, &recs).await?;
+    Ok(recs)
+}
+
 async fn fetch_bodies<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<(String, Vec<String>)>) {
-    let r = async {
-        let found = ctx.source.messages_list(&ids).await?;
-        let recs: Vec<_> = found
-            .into_iter()
-            .flat_map(|(channel, msgs)| records(&channel, msgs))
-            .collect();
-        let missing = ctx.known_users(authors(&recs))?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)?;
-        Ok::<_, SyncError>(recs)
-    }
-    .await;
+    let r = fetch_records(&ctx, &ids).await;
     let err = {
         let mut m = ctx.model.lock().unwrap();
         let s = &mut m.views.saved;
@@ -354,6 +374,8 @@ fn put<S: SlackSource + 'static>(
     // The write starts only after this lock.
     ctx.rereads.saved.changed();
     m.views.touch();
+    drop(m);
+    reminders::changed(ctx);
     (before, after)
 }
 
@@ -382,6 +404,7 @@ fn send<S, F>(
                 m.views.touch();
             }
         }
+        reminders::changed(&ctx);
         ctx.write_failed(e, Some(text));
         fill_bodies(&ctx);
     });

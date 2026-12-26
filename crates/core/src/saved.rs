@@ -155,6 +155,8 @@ pub(crate) struct Saved {
     /// The list load after the first sync was started.
     pub started: bool,
     loads: [TabLoad; 3],
+    /// When Slack's open items were last read.
+    pub read_at: Option<tokio::time::Instant>,
     /// Bodies fetched for items not loaded elsewhere, by (channel, ts).
     pub bodies: HashMap<(String, String), MessageRecord>,
     /// Bodies being fetched.
@@ -166,6 +168,30 @@ pub(crate) struct Saved {
 impl Saved {
     pub fn open(&self) -> &OpenSet {
         &self.open
+    }
+
+    /// Slack's open items arrived at least once.
+    pub fn known(&self) -> bool {
+        self.tab(LaterTab::InProgress).arrived
+    }
+
+    /// The items in progress with a reminder, each with its time.
+    pub fn reminders(&self) -> impl Iterator<Item = (i64, &Entry)> {
+        let open = |e: &&Entry| e.tab() == LaterTab::InProgress;
+        self.entries
+            .iter()
+            .filter(open)
+            .filter_map(|e| Some((e.due?, e)))
+    }
+
+    /// `channel`/`ts` is in progress with a reminder at `due`.
+    pub fn due_at(&self, channel: &str, ts: &str, due: i64) -> bool {
+        self.reminders().any(|(d, e)| d == due && e.is(channel, ts))
+    }
+
+    /// How many reminders are due or overdue at `now`.
+    pub fn due_count(&self, now: i64) -> u32 {
+        self.reminders().filter(|(d, _)| *d <= now).count() as u32
     }
 
     pub fn tab(&self, tab: LaterTab) -> &TabLoad {

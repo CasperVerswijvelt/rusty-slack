@@ -205,6 +205,8 @@ fn notification(
         m.notified.pop_front();
     }
     m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
+    let now = crate::saved::now_secs();
+    let reminded = m.slack_reminds(rec, now);
     let me = m.self_id.as_deref()?;
     let names = Names::new(&m.users, &m.convs, &m.groups, &m.emoji, Some(me), m.display);
     let looking = AnnounceCtx {
@@ -226,7 +228,6 @@ fn notification(
         }
     };
     let team_id = m.team_key();
-    let now = crate::saved::now_secs();
     let ctx = NotifyCtx {
         me,
         team_id: &team_id,
@@ -244,7 +245,7 @@ fn notification(
         vip: m.vip.breaks_through(rec.user.as_deref()),
         followed,
     };
-    let note = should_notify(rec, &ctx)?;
+    let note = should_notify(rec, &ctx).filter(|_| !reminded)?;
     if demo {
         let now = tokio::time::Instant::now();
         let recent = m

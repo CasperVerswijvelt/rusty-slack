@@ -7,7 +7,10 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::sound::RecordingPlayer;
 use rusty_slack::ui::State;
-use slack_core::{Command, DemoWorkspace, Notification, NotifyKind, Sound, Source};
+use slack_core::{
+    Command, DemoWorkspace, LaterTab, NoticeTarget, Notification, NotifyKind, Sound, Source,
+    ViewKind,
+};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::{demo_runtime_keys, press, settle, wait_state, wait_synced};
@@ -66,6 +69,49 @@ fn notification_click_opens_conversation() {
     );
 }
 
+#[test]
+fn a_due_reminder_notifies_once_and_its_click_opens_the_message() {
+    let notes = RecordingNotifier::default();
+    let mut s = state(&notes);
+    // The demo's overdue item was due before this run: counted, not told.
+    wait_state(&mut s, "the overdue item", |s| {
+        s.view_state().later_due == 1 && !s.view_state().messages.is_empty()
+    });
+    let channel = s.view_state().selected.clone().unwrap();
+    let ts = s.view_state().messages.last().unwrap().ts.clone();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    s.send(Command::SetDue {
+        channel: channel.clone(),
+        ts: ts.clone(),
+        due: Some(now.as_secs() as i64 + 2),
+    });
+    wait_state(&mut s, "the reminder", |_| !notes.posted().is_empty());
+    wait_state(&mut s, "its count", |s| s.view_state().later_due == 2);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+    let posted = notes.posted();
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    assert_eq!(posted[0].title, "Reminder");
+    let open = |s: &mut State, target| {
+        s.record_commands();
+        s.notice_clicked(&posted[0].team_id, target);
+        s.sent_commands().to_vec()
+    };
+    let opened = open(&mut s, posted[0].target());
+    let link = |c: &Command| {
+        matches!(c, Command::OpenLinked { channel: c, ts: Some(t), .. }
+            if *c == channel && *t == ts)
+    };
+    assert!(opened.iter().any(link), "{opened:?}");
+    let opened = open(&mut s, NoticeTarget::Later);
+    let later = Command::OpenView(ViewKind::Later(LaterTab::InProgress));
+    assert!(opened.contains(&later), "{opened:?}");
+}
+
 fn note(kind: NotifyKind, sound: Sound) -> Notification {
     Notification {
         title: "Ann".into(),
@@ -78,6 +124,7 @@ fn note(kind: NotifyKind, sound: Sound) -> Notification {
         subtitle: None,
         kind,
         sound,
+        reminder: None,
     }
 }
 

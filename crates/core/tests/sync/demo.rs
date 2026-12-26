@@ -46,7 +46,8 @@ fn second_demo_workspace_has_own_team_and_data() {
         v.rail_badge(),
         RailBadge {
             unread: true,
-            mentions: 1
+            mentions: 1,
+            reminders: 0,
         }
     );
     // No icon: the rail draws each workspace's initial.

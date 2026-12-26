@@ -335,7 +335,7 @@ mod tests {
         );
         assert_eq!(
             m.tooltip,
-            "Rusty Slack: 99+ unread mentions and direct messages"
+            "Rusty Slack: 99+ mentions, direct messages and reminders"
         );
         assert_eq!(at(DockBadge::Dot).count, None);
     }

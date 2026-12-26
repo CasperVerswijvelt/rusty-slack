@@ -17,10 +17,15 @@ pub(crate) struct Notice {
     pub root: Option<String>,
     /// It shows in the channel, so the channel's read mark reads it.
     pub in_channel: bool,
+    /// The time of a due reminder of the saved message; reading that message leaves it.
+    pub due: Option<i64>,
 }
 
 /// The id of the notification about `notice` in workspace `team`, the same in every run.
 pub(crate) fn id(team: &str, n: &Notice) -> String {
+    if let Some(due) = n.due {
+        return format!("due|{team}|{}|{}|{due}", n.channel, n.ts);
+    }
     let base = format!("msg|{team}|{}|{}", n.channel, n.ts);
     match &n.root {
         Some(root) if n.in_channel => format!("{base}|{root}|c"),
@@ -32,11 +37,22 @@ pub(crate) fn id(team: &str, n: &Notice) -> String {
 /// [`id`] read back: the team and what it is about. `None` for any other id.
 fn parse(id: &str) -> Option<(&str, Notice)> {
     let mut parts = id.split('|');
-    if parts.next() != Some("msg") {
-        return None;
-    }
+    let kind = parts.next()?;
     let team = parts.next()?;
     let (channel, ts) = (parts.next()?, parts.next()?);
+    if kind == "due" {
+        let notice = Notice {
+            channel: channel.into(),
+            ts: ts.into(),
+            root: None,
+            in_channel: false,
+            due: Some(parts.next()?.parse().ok()?),
+        };
+        return Some((team, notice));
+    }
+    if kind != "msg" {
+        return None;
+    }
     let root = parts.next();
     let in_channel = root.is_none() || parts.next() == Some("c");
     let notice = Notice {
@@ -44,6 +60,7 @@ fn parse(id: &str) -> Option<(&str, Notice)> {
         ts: ts.into(),
         root: root.map(Into::into),
         in_channel,
+        due: None,
     };
     Some((team, notice))
 }
@@ -130,6 +147,11 @@ impl Notices {
         self.withdraw(|n| n.channel == channel && n.ts == ts)
     }
 
+    /// The saved items changed: `open` says whether one still has a reminder at that time.
+    pub fn reminders(&mut self, open: impl Fn(&str, &str, i64) -> bool) -> bool {
+        self.withdraw(|n| n.due.is_some_and(|d| !open(&n.channel, &n.ts, d)))
+    }
+
     pub fn all(&mut self) -> bool {
         self.withdraw(|_| true)
     }
@@ -150,6 +172,7 @@ mod tests {
             ts: ts.into(),
             root: root.map(Into::into),
             in_channel,
+            due: None,
         }
     }
 
@@ -159,6 +182,10 @@ mod tests {
             notice("2.0", None, true),
             notice("2.0", Some("1.0"), false),
             notice("2.0", Some("1.0"), true),
+            Notice {
+                due: Some(1_800_000_000),
+                ..notice("2.0", None, false)
+            },
         ] {
             assert_eq!(parse(&id("T1", &n)), Some(("T1", n)));
         }

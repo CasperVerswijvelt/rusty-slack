@@ -363,30 +363,6 @@ impl State {
         self.updates = Some(checker);
     }
 
-    /// A notification was clicked: open its conversation, and its thread when it has one. The
-    /// caller brings the window forward.
-    pub fn notification_clicked(&mut self, channel: &str, thread_ts: Option<&str>) {
-        self.command(Command::OpenChannel(channel.to_string()));
-        if let Some(ts) = thread_ts {
-            self.command(Command::OpenThread {
-                channel: channel.to_string(),
-                ts: ts.to_string(),
-            });
-        }
-    }
-
-    /// As [`State::notification_clicked`] for a notification of workspace `team`: it becomes the
-    /// active one first.
-    pub fn notification_clicked_in(&mut self, team: &str, channel: &str, thread_ts: Option<&str>) {
-        // A team that is no longer a workspace has nothing to open.
-        let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) else {
-            return;
-        };
-        let menu_was_open = self.set_active(i);
-        self.blur_on_mount(menu_was_open);
-        self.notification_clicked(channel, thread_ts);
-    }
-
     /// Posts what every workspace's `Core` raised since the last wake.
     pub(super) fn post_notifications(&self) {
         let statuses: Vec<Status> = self

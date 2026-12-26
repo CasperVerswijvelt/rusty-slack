@@ -15,7 +15,7 @@ const BODY_MAX: usize = 150;
 /// Why a message notifies, which picks its sound. The order is the one that matters most first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NotifyKind {
-    /// A direct or group message, whatever it says.
+    /// A direct or group message, whatever it says, or a due reminder.
     Direct,
     /// A channel message naming you, your group, a broadcast or a keyword.
     Mention,
@@ -57,6 +57,26 @@ pub struct Notification {
     pub kind: NotifyKind,
     /// [`Sound::None`] with "Mute all sounds from Slack" (D12).
     pub sound: Sound,
+    /// It is a reminder of the saved message falling due, not a new message.
+    pub reminder: Option<crate::Reminder>,
+}
+
+/// What a click on a notification opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeTarget {
+    /// The conversation at its newest, and the thread of a reply.
+    Conversation {
+        channel: String,
+        thread_ts: Option<String>,
+    },
+    /// This message, wherever it is.
+    Message {
+        channel: String,
+        ts: String,
+        thread_ts: Option<String>,
+    },
+    /// The Later list.
+    Later,
 }
 
 impl Notification {
@@ -71,12 +91,26 @@ impl Notification {
         crate::notices::id(&self.team_id, &self.notice())
     }
 
+    pub fn target(&self) -> NoticeTarget {
+        let (channel, thread_ts) = (self.channel.clone(), self.thread_ts.clone());
+        match self.reminder {
+            None => NoticeTarget::Conversation { channel, thread_ts },
+            Some(r) if r.gone => NoticeTarget::Later,
+            Some(_) => NoticeTarget::Message {
+                channel,
+                ts: self.ts.clone(),
+                thread_ts,
+            },
+        }
+    }
+
     pub(crate) fn notice(&self) -> crate::notices::Notice {
         crate::notices::Notice {
             channel: self.channel.clone(),
             ts: self.ts.clone(),
-            root: self.thread_ts.clone(),
+            root: self.thread_ts.clone().filter(|_| self.reminder.is_none()),
             in_channel: self.in_channel,
+            due: self.reminder.map(|r| r.due),
         }
     }
 
@@ -249,6 +283,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         } else {
             Sound::None
         },
+        reminder: None,
     })
 }
 

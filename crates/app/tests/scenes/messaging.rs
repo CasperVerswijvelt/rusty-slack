@@ -248,6 +248,7 @@ pub fn rail_unread(rt: &mut Runtime<State>) {
             s.edit_view_in(team, |v| {
                 v.workspace_icon = None;
                 if v.team_id == "TDEMO2" {
+                    v.later_due = 0;
                     for row in v.sections.iter_mut().flat_map(|s| &mut s.rows) {
                         row.mentions = 0;
                         row.unread = true;

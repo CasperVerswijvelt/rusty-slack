@@ -77,6 +77,7 @@ mod modal;
 pub mod motion;
 mod nav_bar;
 mod new_message;
+mod notice_clicks;
 mod notify_menu;
 mod pane_widths;
 mod pending_edit;

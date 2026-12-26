@@ -94,7 +94,7 @@ impl DemoSource {
             sections: super::sections::DemoSections::new(data.profile.team_id),
             views: Default::default(),
             activity: Default::default(),
-            saved: Default::default(),
+            saved: super::saved::DemoSaved::new(live),
             channels: Default::default(),
             uploads: Default::default(),
             emoji: Default::default(),

@@ -50,6 +50,7 @@ mod profile;
 mod profile_full;
 mod read_marks;
 mod recording;
+mod reminders;
 mod reread;
 mod scheduled;
 mod scheduled_command;

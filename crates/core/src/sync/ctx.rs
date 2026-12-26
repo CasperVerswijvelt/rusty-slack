@@ -115,6 +115,8 @@ pub(crate) struct Ctx<S> {
     pub user_refresh: UserRefresh,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+    /// The saved items changed: the reminder timer ([`super::reminders::watch`]) looks again.
+    pub(super) reminders_wake: tokio::sync::Notify,
     /// A download ended: a "Download all" waiting for it looks again.
     pub(crate) downloads_settled: tokio::sync::Notify,
     /// The model changed: files waiting for their box ([`super::kept_files`]) look again.
@@ -216,6 +218,7 @@ impl<S> Ctx<S> {
             gateway: Mutex::default(),
             user_refresh: UserRefresh::default(),
             status_wake: tokio::sync::Notify::new(),
+            reminders_wake: tokio::sync::Notify::new(),
             downloads_settled: tokio::sync::Notify::new(),
             published: tokio::sync::Notify::new(),
         });
