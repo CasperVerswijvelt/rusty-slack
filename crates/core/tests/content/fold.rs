@@ -21,6 +21,7 @@ fn file(name: &str, image: bool) -> FileRow {
         text: None,
         pdf: false,
         downloadable: true,
+        can_delete: false,
     }
 }
 

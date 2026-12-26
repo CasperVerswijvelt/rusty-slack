@@ -5,7 +5,7 @@ use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::fetch_users;
 use super::views::{after, jump_to};
-use super::{FilesCommand, file_edit};
+use super::{FilesCommand, file_delete, file_edit};
 use crate::files::{Busy, Entry, FILES_PAGE};
 use crate::files_filter::{FilesFilter, FilesPeople};
 use crate::model::Model;
@@ -298,6 +298,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
         }
         FilesCommand::OpenDownloadsFolder => crate::media::open_downloads_folder(ctx),
         FilesCommand::DownloadViewFile { id } => download(ctx, id),
+        FilesCommand::Delete { id } => file_delete::start(ctx, id),
         FilesCommand::Filter(f) => filter(ctx, f, false),
         FilesCommand::FilterNow(f) => filter(ctx, f, true),
         FilesCommand::LoadMore => load_more(ctx),

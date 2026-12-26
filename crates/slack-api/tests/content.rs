@@ -618,10 +618,12 @@ fn odd_clip_field_types_do_not_drop_the_message() {
 fn text_file_fields_parse_and_odd_ones_read_as_missing() {
     let f: File = serde_json::from_value(json!({
         "id": "F1", "mode": "snippet", "preview": "a\nb", "lines": 9,
-        "preview_is_truncated": true, "is_external": false, "alt_txt": "A login form"
+        "preview_is_truncated": true, "is_external": false, "alt_txt": "A login form",
+        "user": "U1"
     }))
     .unwrap();
     assert_eq!(f.alt_txt.as_deref(), Some("A login form"));
+    assert_eq!(f.user.as_deref(), Some("U1"));
     assert_eq!(f.mode.as_deref(), Some("snippet"));
     assert_eq!(f.preview.as_deref(), Some("a\nb"));
     assert_eq!(f.lines, Some(9));

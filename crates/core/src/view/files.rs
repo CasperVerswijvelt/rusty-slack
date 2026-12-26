@@ -36,6 +36,8 @@ pub struct FileRow {
     pub pdf: bool,
     /// Its content can be saved: not a file kept outside Slack.
     pub downloadable: bool,
+    /// Yours: [`crate::FilesCommand::Delete`] takes it.
+    pub can_delete: bool,
 }
 
 /// The description of a picture; `None` for a blank one and for any other file.
@@ -99,6 +101,7 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         text: crate::text_files::preview(f),
         pdf: crate::pdf::offered(f),
         downloadable: crate::media::downloadable(f),
+        can_delete: false,
     }
 }
 

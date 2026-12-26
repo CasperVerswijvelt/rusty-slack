@@ -674,8 +674,7 @@ impl SlackSource for DemoSource {
     }
 
     async fn delete_file(&self, file_id: &str) -> slack_api::Result<()> {
-        self.upload_delete(file_id);
-        Ok(())
+        self.upload_delete(file_id)
     }
 
     async fn chat_delete_attachment(

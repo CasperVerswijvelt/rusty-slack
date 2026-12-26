@@ -42,7 +42,9 @@ impl DemoSource {
         if let Some(index) = self.search_index.lock().unwrap().clone() {
             return Ok(index);
         }
-        let index = Arc::new(self.read(|s| super::search::Index::build(s, self.p))?);
+        let mut index = self.read(|s| super::search::Index::build(s, self.p))?;
+        index.gone = self.uploads.deleted();
+        let index = Arc::new(index);
         *self.search_index.lock().unwrap() = Some(index.clone());
         Ok(index)
     }

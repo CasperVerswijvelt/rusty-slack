@@ -7,6 +7,9 @@ use super::*;
 use slack_api::{CompletedUpload, FilesShare, UploadSlot};
 use tokio::io::AsyncRead;
 
+/// Your `icons-270.zip` in #design: its delete is refused.
+const KEPT_FILE: &str = "FDEMO270F";
+
 /// How long one file takes in the live demo.
 const LIVE_UPLOAD: Duration = Duration::from_millis(1500);
 /// Progress steps over that time.
@@ -29,6 +32,8 @@ pub(super) struct DemoUploads(
     Mutex<HashMap<String, Vec<u8>>>,
     /// Files completed without a channel, waiting for `files.share`.
     Mutex<Vec<FileRecord>>,
+    /// The ids of deleted files.
+    Mutex<HashSet<String>>,
 );
 
 /// Width and height from a PNG header; `None` for any other bytes.
@@ -46,6 +51,10 @@ pub(super) fn upload_key(file_id: &str) -> String {
 }
 
 impl DemoUploads {
+    pub(super) fn deleted(&self) -> HashSet<String> {
+        self.3.lock().unwrap().clone()
+    }
+
     /// The bytes kept for an uploaded file's media key.
     pub(super) fn bytes(&self, key: &str) -> Option<Vec<u8>> {
         self.1.lock().unwrap().get(key).cloned()
@@ -170,9 +179,16 @@ impl DemoSource {
         Ok(ts)
     }
 
-    /// Drops a file kept by a channel-less complete.
-    pub(super) fn upload_delete(&self, file_id: &str) {
+    /// Deletes a file from every message and list, or one kept by a channel-less complete.
+    pub(super) fn upload_delete(&self, file_id: &str) -> slack_api::Result<()> {
+        if file_id == KEPT_FILE {
+            return Err(slack_api::Error::Slack {
+                code: "cant_delete_file".into(),
+            });
+        }
         self.uploads.2.lock().unwrap().retain(|r| r.id != file_id);
+        self.uploads.3.lock().unwrap().insert(file_id.into());
+        self.write(|s| s.drop_file(file_id))
     }
 
     fn file_records(&self, files: &[(String, String)]) -> slack_api::Result<Vec<FileRecord>> {
@@ -223,6 +239,7 @@ impl DemoSource {
                     preview_is_truncated: false,
                     is_external: false,
                     id: id.clone(),
+                    user: Some(self.p.self_id().into()),
                     name: Some(name.clone()),
                     title: Some(title.clone()),
                     alt: file.alt.clone(),

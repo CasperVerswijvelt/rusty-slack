@@ -236,6 +236,20 @@ impl Gallery {
         }
     }
 
+    /// The shown item's file is about to be deleted by you: steps to the next loaded one, or the
+    /// previous without one, and drops the file. `None` when it stood alone: close the viewer.
+    pub fn step_off(&mut self) -> Option<ImageViewer> {
+        let file = self.shown().file_id.clone();
+        let stays = |v: &&ImageViewer| v.file_id != file;
+        let after = self.items[self.at..].iter().find(stays);
+        let to = after.or_else(|| self.items[..self.at].iter().rfind(stays));
+        let to = to?.clone();
+        self.items.retain(|v| v.file_id != file);
+        self.at = self.items.iter().position(|v| same(v, &to))?;
+        (self.left, self.wait) = (false, None);
+        Some(to)
+    }
+
     /// The shown item.
     pub fn shown(&self) -> &ImageViewer {
         &self.items[self.at]

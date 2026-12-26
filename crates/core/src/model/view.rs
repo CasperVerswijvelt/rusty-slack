@@ -57,6 +57,7 @@ impl Model {
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
             display: self.display_gen,
+            hidden_files: self.hidden_files.generation,
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -132,6 +133,7 @@ impl Model {
             saved: Some(self.views.saved.open()),
             uses: Some(&self.uses),
             texts: Some(&self.texts),
+            hidden_files: Some(&self.hidden_files),
         };
         // A window that misses the latest messages has no newest message of yours to edit.
         let last_own_ts = (!self.window.newer)
@@ -222,6 +224,7 @@ impl Model {
         let status_key = self.status_key(tz);
         let search = self.search.as_mut().map(|s| {
             s.view(&crate::search_state::Parts {
+                hidden_files: &self.hidden_files,
                 names: &names,
                 convs: &self.convs,
                 users: &self.users,
@@ -403,7 +406,7 @@ impl Model {
             emoji_add: self.emoji_add.view.clone(),
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
-            deleted_files: self.deleted_files.clone(),
+            deleted_files: self.hidden_files.deleted.clone(),
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),

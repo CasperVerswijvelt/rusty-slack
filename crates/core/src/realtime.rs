@@ -487,10 +487,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
             crate::sync::file_event(ctx, &file_id);
             Ok(false)
         }
-        Event::FileDeleted { file_id } => {
-            ctx.model.lock().unwrap().file_gone(&file_id);
-            Ok(true)
-        }
+        Event::FileDeleted { file_id } => crate::sync::file_deleted(ctx, &file_id),
     }
 }
 

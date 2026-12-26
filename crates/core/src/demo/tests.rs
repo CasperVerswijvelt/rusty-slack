@@ -28,7 +28,8 @@ fn main_demo_unchanged() {
     // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty). Text previews added `mode`, `preview` and the
     // line fields to files (all empty), of which `lines_more` went again.
     // Files got `alt`: some of #design's pictures have a description (intended demo data).
-    assert_eq!(digest(&all), 13_005_604_549_592_319_664);
+    // Files got `user` (`None` here; `decorate::fill` sets the author).
+    assert_eq!(digest(&all), 12_308_915_576_596_164_976);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

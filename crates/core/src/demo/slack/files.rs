@@ -36,6 +36,7 @@ pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
         thumb_720_h: t720.as_ref().and_then(|t| t.h),
         thumb_720: t720.map(|t| t.url),
         id: f.id,
+        user: f.user,
         name: f.name,
         title: f.title,
         mimetype: f.mimetype,
@@ -143,6 +144,7 @@ pub(crate) fn posted(index: &Index) -> Vec<Posted<'_>> {
             }
         }
     }
+    out.retain(|p| !index.gone.contains(&p.file.id));
     out
 }
 

@@ -41,6 +41,7 @@ mod gifs;
 mod grid;
 mod groups;
 mod header;
+mod hidden_files;
 mod image_fold;
 pub mod interact;
 mod join_bar;

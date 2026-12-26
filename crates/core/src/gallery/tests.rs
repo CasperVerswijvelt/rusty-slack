@@ -178,6 +178,22 @@ fn a_deleted_shown_item_stays_and_steps_to_what_stood_beside_it() {
 }
 
 #[test]
+fn your_delete_steps_to_the_neighbour_or_ends() {
+    let messages = [msg(10, &["F1"]), msg(20, &["F2"]), msg(30, &["F2", "F3"])];
+    let v = view(&messages);
+    let mut g = open(&v, 20, "F2");
+    // Next first, and past the same file in another message.
+    assert_eq!(g.step_off().unwrap().file_id, "F3");
+    assert_eq!(ids(&g), ["10:F1", "30:F3"]);
+    // The view that still has it changes nothing on screen, nor does a refused delete.
+    assert_eq!(g.update(&v), GalleryStep::Stay);
+    assert_eq!((g.place(), g.shown().file_id.as_str()), ((4, 4), "F3"));
+    g.update(&view(&[msg(10, &["F1"]), msg(30, &["F3"])]));
+    assert_eq!(g.step_off().unwrap().file_id, "F1");
+    assert_eq!(g.step_off(), None);
+}
+
+#[test]
 fn a_lone_item_that_left_keeps_its_time_among_older_ones() {
     let v = view(&[msg(20, &["F2"])]);
     let mut g = open(&v, 20, "F2");

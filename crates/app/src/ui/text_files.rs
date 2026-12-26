@@ -309,6 +309,7 @@ mod tests {
             }),
             pdf: false,
             downloadable: true,
+            can_delete: false,
         }));
         Arc::new(m)
     }

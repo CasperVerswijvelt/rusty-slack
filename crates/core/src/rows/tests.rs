@@ -296,6 +296,7 @@ fn incremental_rows_match_full_rebuild() {
                 saved: Some(m.views.saved.open()),
                 uses: None,
                 texts: None,
+                hidden_files: None,
             };
             let full = rows_with_local(
                 &m.messages,
@@ -470,6 +471,7 @@ fn row_key_changes_when_attachments_change() {
         status: (0, 0),
         pins: 0,
         keywords: vec![],
+        hidden_files: 0,
     };
     let names = Names2;
     let mut plain = rec(1_700_000_000, "U1", "x");

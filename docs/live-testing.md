@@ -1324,6 +1324,14 @@ In rusty-slack (`scripts/run`), about 1 minute, nothing is posted. On a message 
 you do not mind saving, pick "Download all": every file lands in the downloads folder, images and
 documents alike, and one toast counts them.
 
+## Deleting your own file
+
+In your self-DM, about 2 minutes. Send a message with only a picture, one with two files and some
+words, and one more file. Delete the picture from its message: the row says "This file was
+deleted." and Slack shows the same or no message at all (note which). Delete one of the two files:
+the other and the words stay. Delete the last file in Slack: it leaves rusty-slack too. Restart:
+none of them is back.
+
 ## Channel admin
 
 Casper records these from the official web client with the browser's developer tools. `slack-live`

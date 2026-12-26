@@ -439,11 +439,15 @@ pub(super) fn message<S>(
     post: &Post,
     ts: String,
     comment: Option<String>,
-    files: Vec<File>,
+    mut files: Vec<File>,
 ) -> slack_api::Message {
+    let user = ctx.model.lock().unwrap().self_id.clone();
+    for f in &mut files {
+        f.user = f.user.take().or_else(|| user.clone());
+    }
     slack_api::Message {
         ts,
-        user: ctx.model.lock().unwrap().self_id.clone(),
+        user,
         text: comment.unwrap_or_default(),
         thread_ts: post.thread_ts.clone(),
         subtype: post.broadcast.then(|| "thread_broadcast".into()),

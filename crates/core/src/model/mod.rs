@@ -248,8 +248,7 @@ pub(crate) struct Model {
     /// Expanded text files and the one in the large view.
     pub texts: crate::text_files::TextFiles,
     pub pdf: crate::sync::Pdfs,
-    /// The files Slack said were deleted this run.
-    pub deleted_files: Arc<HashSet<String>>,
+    pub hidden_files: crate::hidden_files::HiddenFiles,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// [`crate::ViewState::failed_load`].

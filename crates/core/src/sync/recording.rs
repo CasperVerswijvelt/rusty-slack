@@ -13,6 +13,7 @@
 //! it first looks for the message.
 
 use super::attach::too_many_files;
+use super::file_delete::already_gone;
 use super::posted::show_posted;
 use super::serve::{Ctx, SyncError, user_message};
 use super::uploads::{Post, advance, message, post_files, start};
@@ -542,12 +543,8 @@ pub(super) fn unclear(e: &Api) -> bool {
 /// Slack refused the post. When it may be because the upload is gone, a retry uploads again.
 fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
     let auth = matches!(e, Api::InvalidAuth);
-    let code = match &e {
-        Api::Slack { code } => Some(code.as_str()),
-        _ => None,
-    };
-    let gone = matches!(code, Some("file_not_found" | "file_deleted"));
-    let refused = code.is_some();
+    let gone = already_gone(&e);
+    let refused = matches!(e, Api::Slack { .. });
     let why = user_message(&SyncError::Api(e));
     if let Some(kept) = ctx.model.lock().unwrap().uploads.recordings.get_mut(id)
         && (gone || refused && kept.file.completed.is_none())

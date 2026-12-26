@@ -263,7 +263,12 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
     for m in &data.messages {
         by_channel.entry(&m.channel).or_default().push(m.clone());
     }
-    for (channel, msgs) in by_channel {
+    for (channel, mut msgs) in by_channel {
+        for m in &mut msgs {
+            for f in &mut m.files {
+                f.user = m.user.clone();
+            }
+        }
         store.put_messages(channel, &msgs)?;
     }
     Ok(())

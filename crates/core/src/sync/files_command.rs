@@ -26,6 +26,10 @@ pub enum FilesCommand {
     /// conversation's "Files and links" tab, as
     /// [`FilesCommand::Download`].
     DownloadViewFile { id: String },
+    /// Deletes your own file `id` for everyone, where [`crate::FileRow::can_delete`] or
+    /// [`crate::FileItem::can_delete`]: it leaves messages and lists at once, and comes back with
+    /// a toast when Slack refuses. A downloaded copy stays.
+    Delete { id: String },
     /// Narrows the Files view. A type or person loads at once; changed search text waits
     /// for typing to rest. An unchanged filter only retries a failed load.
     Filter(FilesFilter),

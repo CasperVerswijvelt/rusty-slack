@@ -564,3 +564,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The description is a one line field, so a long one scrolls sideways · alt: a box of several lines · cost: a new form field.
 - A move by drag is not announced; a move by keys is · alt: announce both · cost: small.
 - With a file focused, Alt+Left and Right on Windows and Linux move it instead of going back in history · alt: other keys · cost: a second chord to learn.
+
+## Deleting your own file defaults
+
+- A file whose uploader is unknown offers no delete, such as in a message cached before this until it loads again · alt: guess from the message's author · cost: a Delete that Slack refuses.
+- A lost connection counts as a refusal: the file comes back with a toast · alt: delete once connected · cost: a kept queue.
+- A message that arrives with no text, files or anything else to draw says "This file was deleted." too, since that is what Slack leaves · alt: read Slack's marks for deleted files · cost: a new field; other hidden files may read wrong until then.
+- The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.

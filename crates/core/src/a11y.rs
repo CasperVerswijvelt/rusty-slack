@@ -200,6 +200,9 @@ impl MessageRow {
             let names: Vec<&str> = self.files.iter().map(|f| f.name.as_str()).collect();
             part(&names.join(", "));
         }
+        if let Some(note) = self.deleted_note {
+            part(note.trim_end_matches('.'));
+        }
         match self.send_state {
             SendState::Pending => part("sending"),
             SendState::Failed => part("not sent"),

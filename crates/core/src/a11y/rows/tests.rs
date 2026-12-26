@@ -38,6 +38,7 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         avatar_emoji: None,
         app: false,
         files: Vec::new(),
+        deleted_note: None,
         is_own: false,
         edit_text: None,
         edit_doc: None,
@@ -317,6 +318,7 @@ fn a_file_says_its_size_and_how_its_download_goes() {
         permalink: None,
         can_jump: false,
         external: false,
+        can_delete: false,
         large: None,
     };
     assert_eq!(

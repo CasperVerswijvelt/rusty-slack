@@ -387,6 +387,7 @@ impl Model {
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
             display: self.display_gen,
+            hidden_files: self.hidden_files.generation,
         }
     }
 
@@ -406,6 +407,7 @@ impl Model {
             saved: Some(self.views.saved.open()),
             uses: None,
             texts: None,
+            hidden_files: Some(&self.hidden_files),
         };
         let unread: std::collections::HashSet<String> =
             self.unread_group_ids().into_iter().collect();
@@ -446,6 +448,7 @@ impl Model {
             saved: Some(self.views.saved.open()),
             uses: None,
             texts: None,
+            hidden_files: Some(&self.hidden_files),
         };
         let convs = &self.convs;
         let t = &mut self.views.threads;

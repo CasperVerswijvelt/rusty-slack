@@ -306,6 +306,7 @@ fn file(full: Option<FullImage>) -> FileRow {
         text: None,
         pdf: false,
         downloadable: true,
+        can_delete: false,
     }
 }
 

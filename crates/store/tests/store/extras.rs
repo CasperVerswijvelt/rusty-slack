@@ -3,11 +3,36 @@ use slack_store::*;
 use crate::support::*;
 
 #[test]
+fn a_dropped_file_leaves_its_messages_and_does_not_come_back() {
+    let s = Store::open_in_memory().unwrap();
+    let file = |id: &str| FileRecord {
+        id: id.into(),
+        ..FileRecord::default()
+    };
+    let mut both = msg("100.000001", "two");
+    both.files = vec![file("F1"), file("F2")];
+    let mut other = msg("100.000002", "one");
+    other.files = vec![file("F11")];
+    s.put_messages("C1", &[both.clone(), other]).unwrap();
+    let ids = |s: &Store| -> Vec<Vec<String>> {
+        let rows = s.latest_messages("C1", 10).unwrap();
+        let of = |m: MessageRecord| m.files.into_iter().map(|f| f.id).collect();
+        rows.into_iter().map(of).collect()
+    };
+    s.drop_file("F1").unwrap();
+    assert_eq!(ids(&s), [["F2"], ["F11"]]);
+    // A page Slack answered before the delete.
+    s.put_messages("C1", &[both]).unwrap();
+    assert_eq!(ids(&s), [["F2"], ["F11"]]);
+}
+
+#[test]
 fn files_survive_store_roundtrip() {
     let s = Store::open_in_memory().unwrap();
     let mut m = parent("100.000001", "see attached");
     m.files = vec![
         FileRecord {
+            user: Some("U1".into()),
             id: "F1".into(),
             alt: Some("A shot of the app".into()),
             name: Some("shot.png".into()),

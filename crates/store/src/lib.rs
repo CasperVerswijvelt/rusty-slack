@@ -3,6 +3,7 @@
 
 mod content;
 mod elements;
+mod files;
 mod outbox;
 mod records;
 mod schema;
@@ -25,6 +26,8 @@ pub use records::{
 };
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -52,6 +55,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct Store {
     conn: Connection,
+    /// [`Store::drop_file`].
+    dropped_files: RefCell<HashSet<String>>,
 }
 
 /// Slack ts ("1700000000.000100") as microseconds, so ordering is numeric.
@@ -209,7 +214,10 @@ impl Store {
         conn.busy_timeout(Duration::ZERO)?;
         let _ = conn.execute_batch(schema::THREAD_INDEX);
         conn.busy_timeout(BUSY_TIMEOUT)?;
-        Ok(Store { conn })
+        Ok(Store {
+            conn,
+            dropped_files: RefCell::default(),
+        })
     }
 
     pub fn put_workspace(&self, w: &WorkspaceRecord) -> Result<()> {
@@ -553,7 +561,7 @@ impl Store {
     ) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
-        insert_messages(&tx, channel, m, &keys)?;
+        self.insert_messages(&tx, channel, m, &keys)?;
         if let Some(conv) = conv {
             insert_conversations(&tx, std::slice::from_ref(conv))?;
         }
@@ -578,7 +586,7 @@ impl Store {
             &format!("DELETE FROM messages WHERE channel = ?1 AND ts_key >= ?2 AND {TOP_LEVEL}"),
             params![channel, from],
         )?;
-        insert_messages(&tx, channel, m, &keys)?;
+        self.insert_messages(&tx, channel, m, &keys)?;
         tx.commit()?;
         Ok(())
     }
@@ -662,7 +670,7 @@ impl Store {
             ),
             params![channel, from, to],
         )?;
-        insert_messages(&tx, channel, m, &keys)?;
+        self.insert_messages(&tx, channel, m, &keys)?;
         tx.commit()?;
         Ok(())
     }
@@ -679,7 +687,7 @@ impl Store {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(DROP_REPLIES, params![channel, thread_ts])?;
-        insert_messages(&tx, channel, m, &keys)?;
+        self.insert_messages(&tx, channel, m, &keys)?;
         tx.commit()?;
         Ok(())
     }
@@ -703,47 +711,6 @@ fn insert_conversations(tx: &Transaction, c: &[ConversationRecord]) -> Result<()
             r.dm_peer,
             r.mpim_members.join(","),
             r.last_read,
-        ])?;
-    }
-    Ok(())
-}
-
-/// `keys` are the `ts_key`s of `m`, in order.
-fn insert_messages(
-    tx: &Transaction,
-    channel: &str,
-    m: &[MessageRecord],
-    keys: &[i64],
-) -> Result<()> {
-    let mut st = tx.prepare(
-        "INSERT OR REPLACE INTO messages
-         (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name,
-          thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text,
-          bot, bot_id, app_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
-    )?;
-    for (r, key) in m.iter().zip(keys) {
-        st.execute(params![
-            channel,
-            r.ts,
-            key,
-            r.user,
-            r.text,
-            r.edited,
-            r.reply_count,
-            r.subtype,
-            r.author_name,
-            r.thread_ts,
-            r.latest_reply,
-            serde_json::to_string(&r.reactions)?,
-            serde_json::to_string(&r.files)?,
-            serde_json::to_string(&r.attachments)?,
-            serde_json::to_string(&r.blocks)?,
-            serde_json::to_string(&r.pinned_to)?,
-            serde_json::to_string(&r.rich_text)?,
-            serde_json::to_string(&r.bot)?,
-            r.bot_id,
-            r.app_id,
         ])?;
     }
     Ok(())

@@ -59,12 +59,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: TextFiles
 pub(super) fn redraw(m: &mut Model, id: &str) {
     let thread = m.thread.as_mut().map(|t| &mut t.messages);
     for msgs in std::iter::once(&mut m.messages).chain(thread) {
-        let shows: Vec<String> = msgs
-            .iter()
-            .filter(|msg| msg.files.iter().any(|f| f.id == id))
-            .map(|msg| msg.ts.clone())
-            .collect();
-        for ts in shows {
+        for ts in msgs.with_file(id) {
             msgs.redraw(&ts);
         }
     }

@@ -151,7 +151,7 @@ pub(crate) fn start_all<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: St
     let key = (channel, ts);
     {
         let mut m = ctx.model.lock().unwrap();
-        files.retain(|f| downloadable(f) && !m.deleted_files.contains(&f.id));
+        files.retain(|f| downloadable(f) && !m.hidden_files.hides(&f.id));
         if files.is_empty() || !m.download_batches.insert(key.clone()) {
             return;
         }
@@ -210,7 +210,7 @@ async fn save_one<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: FileRecord)
         settled.as_mut().enable();
         let (state, path) = {
             let mut m = ctx.model.lock().unwrap();
-            if m.deleted_files.contains(&id) {
+            if m.hidden_files.hides(&id) {
                 m.downloads.insert(id, DownloadState::Failed);
                 drop(m);
                 ctx.publish();
