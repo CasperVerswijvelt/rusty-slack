@@ -1428,3 +1428,6 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
 
 Unreads: only a real account shows whether "Newest first" and "Oldest first" get a latest
 message for every conversation.
+
+Search: only a real account shows that Slack reads `with:<@id>` and `is:saved`, and what
+`search.files` does with `with:` and `is:`.

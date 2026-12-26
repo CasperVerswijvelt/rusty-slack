@@ -51,6 +51,7 @@ pub(super) fn chip_key(kind: FilterKind) -> &'static str {
         FilterKind::In => "search-chip-in",
         FilterKind::Date => "search-chip-date",
         FilterKind::Has => "search-chip-has",
+        FilterKind::With => "search-chip-with",
         FilterKind::OnlyMine => "search-chip-mine",
     }
 }
@@ -174,6 +175,8 @@ impl State {
         match kind {
             FilterKind::From | FilterKind::In => self.open_search_pick(kind, tx),
             FilterKind::OnlyMine => self.command(Command::SearchOnlyMine(!chip.active)),
+            // No chip shows it.
+            FilterKind::With => {}
             FilterKind::Date | FilterKind::Has => {
                 let prefix = if kind == FilterKind::Date {
                     "date"

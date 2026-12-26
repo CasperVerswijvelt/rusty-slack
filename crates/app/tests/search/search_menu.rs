@@ -499,3 +499,23 @@ fn a_click_in_the_resting_query_puts_the_caret_there() {
     type_text(&mut rt, "x");
     assert_eq!(rt.state.search_text(), "xlaunch");
 }
+
+#[test]
+fn is_completes_by_keys_like_from() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "is:");
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.search_text(), "is:saved ");
+    assert_eq!(searched(&rt, |_| true), 0);
+}
+
+#[test]
+fn enter_searches_a_hand_typed_date_as_it_is() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "on:2026-1");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |q| q == "on:2026-1"), 1);
+}

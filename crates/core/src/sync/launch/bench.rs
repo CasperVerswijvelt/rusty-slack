@@ -565,7 +565,7 @@ fn events(w: &World) {
 
     let view = w.core.view();
     bench(n, "keystroke: search box menu", |_, t| {
-        drop(t.run(|| view.search_menu("proj", 4, MenuOpen::Shortcut)));
+        drop(t.run(|| view.search_menu("proj", 4, MenuOpen::Shortcut, Default::default())));
     });
     bench(n, "keystroke: quick switcher", |_, t| {
         drop(t.run(|| jump_results("proj", &view.jump_items(), &view.recents, 10)));

@@ -57,7 +57,7 @@ The DMs list has "Find a DM", which matches people by any of their names, and an
 
 ### Search
 
-Cmd+K opens a menu to jump to a conversation, complete filters such as `in:` and `from:`, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context. Messages and files sort by relevance, newest or oldest. Chips under the tabs filter by person, channel or direct message, date and content without typing modifiers, and the channel results can show only your channels.
+Cmd+K opens a menu to jump to a conversation, complete filters such as `in:`, `from:`, `with:`, `is:` and dates, or repeat a recent search. Results are split into messages, files, channels and people, and a message opens in its context. Messages and files sort by relevance, newest or oldest. Chips under the tabs filter by person, channel or direct message, date and content without typing modifiers, and the channel results can show only your channels.
 
 <p align="center">
   <picture>

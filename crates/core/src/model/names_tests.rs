@@ -166,7 +166,12 @@ fn a_dm_is_found_by_every_name_in_both_modes() {
         let v = m.view(chrono_tz::UTC);
         for q in ["zoe", "ann arch", "qbit"] {
             for text in [q.to_string(), format!("from:{q}")] {
-                let menu = v.search_menu(&text, text.len(), crate::MenuOpen::Shortcut);
+                let menu = v.search_menu(
+                    &text,
+                    text.len(),
+                    crate::MenuOpen::Shortcut,
+                    Default::default(),
+                );
                 assert!(
                     menu.rows().any(
                         |r| matches!(&r.lead, crate::MenuLead::Conversation(c) if c.id == "D1")
@@ -217,7 +222,7 @@ fn a_name_written_into_the_search_means_that_person() {
                 "{names:?} {prefill}"
             );
         }
-        let menu = v.search_menu("from:jo", 7, crate::MenuOpen::Click);
+        let menu = v.search_menu("from:jo", 7, crate::MenuOpen::Click, Default::default());
         let mut picked: Vec<String> = menu
             .rows()
             .filter_map(|r| match &r.action {

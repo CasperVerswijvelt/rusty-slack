@@ -9,11 +9,12 @@ use super::{
     State, avatar, bounds, clickable::clickable, icons, motion::Motion, pick_list, search,
     switcher::fade_in_out, theme::*,
 };
+use chrono::NaiveDate;
 use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use slack_core::{
     Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuRow, SearchMenu,
 };
-use slack_core::{MenuOpen, ViewState};
+use slack_core::{MenuOpen, ViewState, today_in};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
@@ -81,6 +82,7 @@ struct Built {
     text: String,
     caret: usize,
     open: MenuOpen,
+    today: NaiveDate,
     menu: Rc<SearchMenu>,
 }
 
@@ -99,10 +101,11 @@ impl State {
     fn menu(&self) -> Rc<SearchMenu> {
         let f = &self.search.field;
         let (caret, open) = (f.range().1, self.search.open);
+        let today = today_in(self.tz);
         let mut last = self.search.menus.last.borrow_mut();
         if let Some(b) = last.as_ref().filter(|b| {
             std::ptr::eq(b.view.as_ptr(), Arc::as_ptr(&self.view))
-                && (b.caret, b.open) == (caret, open)
+                && (b.caret, b.open, b.today) == (caret, open, today)
                 && b.text == f.text
         }) {
             return b.menu.clone();
@@ -112,12 +115,13 @@ impl State {
             .menus
             .builds
             .set(self.search.menus.builds.get() + 1);
-        let menu = Rc::new(self.view.search_menu(&f.text, caret, open));
+        let menu = Rc::new(self.view.search_menu(&f.text, caret, open, today));
         *last = Some(Built {
             view: Arc::downgrade(&self.view),
             text: f.text.clone(),
             caret,
             open,
+            today,
             menu: menu.clone(),
         });
         menu
@@ -587,6 +591,9 @@ fn lead_el(s: &State, t: &Theme, key: &str, lead: &MenuLead) -> El {
             MenuModifier::In => &icons::CHANNELS_16,
             MenuModifier::Has => &icons::LINK_LINE_16,
             MenuModifier::Date => &icons::CLOCK_16,
+            MenuModifier::With => &icons::PEOPLE_16,
+            MenuModifier::Thread => &icons::THREADS_16,
+            MenuModifier::Saved => &icons::BOOKMARK_16,
         })),
         MenuLead::Conversation(i) => match i.kind {
             JumpKind::Channel => cell.child(mark_tile(false, t)),

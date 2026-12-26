@@ -549,3 +549,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - It sits in a "..." menu beside the find field.
 - A person Slack cannot name keeps it disabled.
+
+## Search suggestions
+
+- The empty search menu lists all nine modifiers, so it scrolls in a low window with recent searches.
+- The day modifiers offer today, yesterday, a week ago and a month ago. A date typed by hand gets no suggestion.
+- `is:saved` shows as "Saved" on the Has chip and is a choice in its menu. `with:` has no chip; "Clear filters" removes it too.
+- The Files tab sends `with:` and `is:` as the Messages tab does.
+- `during:this week` typed without quotes goes out as typed. Picking the suggestion quotes it.
