@@ -378,11 +378,11 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     if failed && picture {
         face = face.child(error_mark(t));
         // Over a picture: the ring of the other controls over one.
-        face = face.child(dark_ring(retry(t, pre, id, f), t).pin(
+        face = face.child(retry(t, pre, id, f, |b| dark_ring(b, t)).pin(
             Some(RETRY_LEFT),
             None,
             None,
-            Some(RING_W + RING_GAP),
+            Some(ring_room(t)),
         ));
     }
     // Over the picture, so the edge shows on a dark one too.
@@ -452,7 +452,7 @@ fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> E
                     .font(TextStyle::new(12.0, 400.0))
                     .color(t.danger),
             )
-            .child(retry(t, pre, id, f)),
+            .child(retry(t, pre, id, f, |b| t.off_fill(b))),
         None => row().child(
             text(f.kind_label.clone())
                 .font(TextStyle::new(12.0, 400.0))
@@ -494,6 +494,11 @@ fn error_mark(t: &Theme) -> El {
         )
 }
 
+/// How far inside a tile a control keeps, so its whole focus ring shows within the 1 px edge.
+fn ring_room(t: &Theme) -> f32 {
+    RING_W + t.ring_offset + 1.0
+}
+
 /// The remove button at the tile's top right, shown while the pointer is over the tile or, with
 /// `always`, at all times: Slack's dark round button with a white X.
 fn remove(
@@ -507,7 +512,7 @@ fn remove(
     let key = id.to_string();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
     // The tile clips: the ring is drawn on the circle, not on the larger target around it.
-    let inset = (RING_W + t.ring_offset).max(4.0);
+    let inset = ring_room(t);
     let target = row()
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
@@ -549,8 +554,9 @@ fn remove(
     )
 }
 
-/// A small "Retry" button, placed by the caller where it covers nothing.
-fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
+/// A small "Retry" button, placed by the caller where it covers nothing. `ring` draws its focus
+/// ring, on the button.
+fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(El) -> El) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
     let target = row()
         .key(format!("{pre}pending-retry-{local_id}"))
@@ -564,7 +570,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     );
     roomy_inner(
         target,
-        t.off_fill(button),
+        ring(button),
         (0.0, RETRY_GROW),
         10.0,
         t.hover_accent,

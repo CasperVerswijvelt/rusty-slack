@@ -2,7 +2,7 @@
 
 use super::{
     Pane, State,
-    clickable::{roomy_inner, tall_below},
+    clickable::{roomy_line, tall_below},
     compact_row, day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges, large, named},
     message_actions,
@@ -431,11 +431,8 @@ fn saved_label(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme) -> El 
 /// "N replies" under a thread's root: opens the thread pane.
 fn replies_link(m: &MessageRow, t: &Theme) -> El {
     let ts = m.ts.clone();
-    roomy_inner(
-        row()
-            .key(format!("replies-{}", m.ts))
-            .role("button")
-            .self_start(),
+    roomy_line(
+        row().key(format!("replies-{}", m.ts)).role("button"),
         row().child(
             text(reply_label(m.reply_count))
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
