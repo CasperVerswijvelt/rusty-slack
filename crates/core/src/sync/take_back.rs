@@ -9,11 +9,11 @@ use super::{Command, ScheduledCommand, SnippetCommand, THREAD_PAGE};
 use crate::drafts::composer_key;
 use crate::outbox;
 use crate::source::SlackSource;
-use crate::take_back::{Answer, Over, Sent};
+use crate::take_back::{Answer, LAST_WAITS, Over, Sent};
 use crate::view::ts_num;
 use std::sync::Arc;
 
-pub(super) fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
@@ -118,7 +118,18 @@ pub(super) fn take<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sent: Sent) {
         settle(&ctx, over);
         ctx.publish();
         check(&ctx, Some(&channel));
+        if answer == Answer::Lost {
+            check_last(ctx).await;
+        }
     });
+}
+
+/// One more look before the limit, and the end after it.
+async fn check_last<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    for wait in LAST_WAITS {
+        tokio::time::sleep(wait).await;
+        check(&ctx, None);
+    }
 }
 
 /// Ends a take back: its composer gets the text of a message that is gone, after what was typed
@@ -148,12 +159,13 @@ pub(crate) fn deleted<S>(ctx: &Ctx<S>, channel: &str, ts: &str) -> bool {
 pub(crate) fn connected<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     ctx.model.lock().unwrap().take_back.connected(now_ms());
     check(ctx, None);
+    tokio::spawn(check_last(ctx.clone()));
 }
 
 /// Asks Slack whether the messages of `channel` (`None`: any) whose delete got no answer are
 /// still there. After an answer that was lost, and whenever Slack is likely to answer again.
 pub(crate) fn check<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: Option<&str>) {
-    let sent = (ctx.model.lock().unwrap().take_back).unsettled(channel);
+    let sent = (ctx.model.lock().unwrap().take_back).unsettled(channel, now_ms());
     for sent in sent {
         tokio::spawn(look(ctx.clone(), sent));
     }
@@ -170,10 +182,12 @@ async fn look<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, sent: Sent) {
             break;
         }
     }
-    let over = (ctx.model.lock().unwrap().take_back).looked(&sent.channel, ts, there);
-    let gone = matches!(over, Some(Over::Back(..)));
+    let over = {
+        let mut m = ctx.model.lock().unwrap();
+        (m.take_back).looked(&sent.channel, ts, there, now_ms())
+    };
     settle(&ctx, over);
-    if gone {
+    if there == Some(false) {
         ctx.model.lock().unwrap().remove(&sent.channel, ts);
         let deleted = (ctx.store.lock().unwrap()).delete_message(&sent.channel, ts);
         if let Err(e) = deleted {

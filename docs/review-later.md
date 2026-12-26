@@ -128,7 +128,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Cmd+Z in the empty box deletes the message sent in the last 15 s and gives its text back, with no question (Slack asks, until told not to) · alt: ask once · cost: a dialog and a preference.
 - Messages with files, GIFs, snippets or recordings cannot be taken back that way, nor a retried message or the first one of the New message pane; any other send from the box, or leaving the conversation, ends it · alt: offer them · cost: the files would have to come back too.
 - The text comes back only once Slack has deleted the message. Quit before its answer, and the text is a draft at the next start even if the message stayed · alt: risk losing it.
-- When Slack's answer to that delete is lost, the app looks whether the message is still there, for up to 30 s after the connection is back. Never settled, the text is a draft at the next start; a deletion seen later counts as someone's own · alt: a longer wait.
+- When Slack's answer to that delete is lost, the app looks whether the message is still there, for up to 30 s of connected time, the last time after 20 s. Then it stops: a message found gone later counts as deleted by someone, and no text comes back. If it was never settled, the text is a draft at the next start, even if the message stayed · alt: drop the text, risking it when Slack did delete the message.
 - An open edit is not kept over a quit · alt: keep it as a draft · cost: a store value per message.
 - A reply also sent to the channel is taken back from both, and "Also send to channel" is off again · alt: tick it again.
 - The confirm before `@channel`, `@everyone`, `@here` covers composer sends only; scheduling needs it before it is switched on.

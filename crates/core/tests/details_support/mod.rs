@@ -710,6 +710,15 @@ pub async fn start(s: Shared) -> Run {
 
 /// [`start`] on `store`, which keeps what an earlier run left.
 pub async fn start_with(s: Shared, store: Store) -> Run {
+    let run = begin(s, store);
+    run.until(|v| v.status == Status::Ready).await;
+    run.gw.send(GatewayEvent::Connected).unwrap();
+    run.settle().await;
+    run
+}
+
+/// [`start_with`], not waiting for the first sync.
+pub fn begin(s: Shared, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
@@ -739,15 +748,11 @@ pub async fn start_with(s: Shared, store: Store) -> Run {
             notify.notify_one()
         },
     );
-    let run = Run {
+    Run {
         core,
         n,
         gw: tx,
         s,
         changes,
-    };
-    run.until(|v| v.status == Status::Ready).await;
-    run.gw.send(GatewayEvent::Connected).unwrap();
-    run.settle().await;
-    run
+    }
 }

@@ -2,6 +2,7 @@
 //! back), and that nothing goes to the wrong place.
 
 use super::*;
+use slack_store::Store;
 
 fn para(inlines: Vec<Inline>) -> Doc {
     Doc {
@@ -239,6 +240,32 @@ async fn remove_needs_no_member_list() {
     let toast = &v.toast.as_ref().unwrap().text;
     assert!(toast.contains("not in this channel"), "{toast}");
     assert_eq!(r.s.member_calls.load(Ordering::SeqCst), 0);
+}
+
+/// Before the first sync the server cannot be asked for others of that name.
+#[tokio::test(start_paused = true)]
+async fn a_name_that_could_not_be_checked_is_refused_and_a_pill_works() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = || Store::open(&tmp.path().join("cache.db")).unwrap();
+    let r = start_with(Shared::plain(), store()).await;
+    r.members("C2").await;
+    drop(r);
+    let s = Shared::plain();
+    s.hold_boot.store(true, Ordering::SeqCst);
+    let r = begin(s, store());
+    r.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    for line in ["/remove bob", "/msg @Bob hi", "/dm @Bob"] {
+        let why = refused(&r, "C2", typed(line)).await;
+        assert!(why.contains("Couldn't check"), "{line}: {why}");
+    }
+    assert!(r.core.view().slash_open.is_none());
+    nothing_done(&r);
+    run(&r, "C2", para(vec![text("/remove "), mention("U2")]));
+    let ask = asks(&r).await;
+    assert!(matches!(ask.open, SlashOpen::ConfirmRemove { user, .. } if user == "U2"));
+    run(&r, "C2", para(vec![text("/dm "), mention("U3")]));
+    r.until(|v| v.selected.as_deref() == Some("D2")).await;
 }
 
 #[tokio::test(start_paused = true)]

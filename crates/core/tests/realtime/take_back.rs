@@ -105,3 +105,12 @@ async fn a_lost_answer_and_a_missed_deletion_are_settled_later() {
         assert_eq!(r.core.view().messages.len(), 2);
     }
 }
+
+/// Nothing is told and nothing reopened: a last look before the limit finds out.
+#[tokio::test(start_paused = true)]
+async fn a_last_look_settles_a_lost_answer() {
+    let (r, lost) = lost(store_with_workspace()).await;
+    lost.store(false, Ordering::SeqCst);
+    let v = r.until(|v| v.taken_back == 1).await;
+    assert_eq!(v.composer_restores[0].text, "typo");
+}

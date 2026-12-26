@@ -4,13 +4,17 @@
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use std::collections::HashSet;
+use std::time::Duration;
 
 /// How long after Send, in ms: Slack's own limit.
 const LIMIT: i64 = 15_000;
 
-/// How long, in ms and while connected, a deletion Slack reports may be the delete that got no
-/// answer. One after that is someone's own.
+/// How long, in ms and while connected, a message found gone may be the delete that got no
+/// answer. After that it is someone's own, and the take back is over.
 const LATE: i64 = 30_000;
+
+/// The waits after a lost answer or a new connection: the last look, then the end.
+pub(crate) const LAST_WAITS: [Duration; 2] = [Duration::from_secs(20), Duration::from_secs(11)];
 
 /// A message this app sent from a message box.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,12 +51,24 @@ struct Taking {
     unanswered: Option<Unanswered>,
 }
 
-#[derive(Default)]
 struct Unanswered {
-    /// Until when a deletion counts as this one; `None` while there is no connection.
-    until: Option<i64>,
+    /// What was left of [`LATE`] at `since`.
+    left: i64,
+    /// Connected since then; `None` while there is no connection.
+    since: Option<i64>,
     /// Slack is being asked for the message.
     looking: bool,
+}
+
+impl Unanswered {
+    fn left(&self, now: i64) -> i64 {
+        // A clock set back gives no more time.
+        self.left - self.since.map_or(0, |since| (now - since).max(0))
+    }
+
+    fn over(&self, now: i64) -> bool {
+        self.left(now) < 0
+    }
 }
 
 /// A take back that is over, with the stored copy of its text.
@@ -185,7 +201,8 @@ impl TakeBack {
         self.taken.remove(&(channel.to_string(), ts.to_string()));
         if answer == Answer::Lost {
             self.taking[at].unanswered = Some(Unanswered {
-                until: connected.then_some(now + LATE),
+                left: LATE,
+                since: connected.then_some(now),
                 looking: false,
             });
             return None;
@@ -204,11 +221,20 @@ impl TakeBack {
     /// The connection is back at `now`: a deletion missed meanwhile is told soon.
     pub fn connected(&mut self, now: i64) {
         for u in self.taking.iter_mut().filter_map(|t| t.unanswered.as_mut()) {
-            u.until.get_or_insert(now + LATE);
+            u.since.get_or_insert(now);
         }
     }
 
-    /// Slack says at `now` that message `ts` was deleted.
+    /// The connection went at `now`: the limit waits for the next one.
+    pub fn disconnected(&mut self, now: i64) {
+        for u in self.taking.iter_mut().filter_map(|t| t.unanswered.as_mut()) {
+            u.left = u.left(now);
+            u.since = None;
+        }
+    }
+
+    /// Slack says at `now` that message `ts` was deleted. After the limit the text does not go
+    /// back; its stored copy stays, for the next start.
     pub fn deleted(&mut self, channel: &str, ts: &str, now: i64) -> Option<Over> {
         self.sent.retain(|s| !s.is(channel, ts));
         let at = self.taking.iter().position(|t| t.sent.is(channel, ts))?;
@@ -216,14 +242,20 @@ impl TakeBack {
             self.taking[at].gone = true;
             return None;
         };
-        if u.until.is_some_and(|until| now > until) {
-            return Some(Over::Drop(self.taking.remove(at).row));
+        if u.over(now) {
+            self.taking.remove(at);
+            return None;
         }
         Some(self.back(at))
     }
 
-    /// The messages of `channel` (`None`: any) to ask Slack for, once at a time.
-    pub fn unsettled(&mut self, channel: Option<&str>) -> Vec<Sent> {
+    /// The messages of `channel` (`None`: any) to ask Slack for, once at a time. Those past the
+    /// limit end here: nobody knows what became of them, so the stored copy stays.
+    pub fn unsettled(&mut self, channel: Option<&str>, now: i64) -> Vec<Sent> {
+        self.taking.retain(|t| {
+            let u = t.unanswered.as_ref();
+            u.is_none_or(|u| u.looking || !u.over(now))
+        });
         let mut found = Vec::new();
         for t in &mut self.taking {
             if let Some(u) = t.unanswered.as_mut().filter(|u| !u.looking)
@@ -236,15 +268,25 @@ impl TakeBack {
         found
     }
 
-    /// Whether Slack still has message `ts`; `None` when it could not say.
-    pub fn looked(&mut self, channel: &str, ts: &str, there: Option<bool>) -> Option<Over> {
+    /// Whether Slack still has message `ts`, told at `now`; `None` when it could not say. After
+    /// the limit as in [`TakeBack::deleted`].
+    pub fn looked(
+        &mut self,
+        channel: &str,
+        ts: &str,
+        there: Option<bool>,
+        now: i64,
+    ) -> Option<Over> {
         let at = self.unanswered(channel, ts)?;
+        let u = self.taking[at].unanswered.as_mut()?;
+        u.looking = false;
+        let over = u.over(now);
         match there {
             Some(true) => Some(Over::Drop(self.taking.remove(at).row)),
-            Some(false) => Some(self.back(at)),
-            None => {
-                if let Some(u) = &mut self.taking[at].unanswered {
-                    u.looking = false;
+            Some(false) if !over => Some(self.back(at)),
+            _ => {
+                if over {
+                    self.taking.remove(at);
                 }
                 None
             }
@@ -384,36 +426,79 @@ mod tests {
         assert_eq!(t.deleted("C1", "1.1", 4000), None);
 
         let mut t = lost(true);
-        assert_eq!(t.unsettled(Some("C2")), []);
-        assert_eq!(t.unsettled(Some("C1")).len(), 1);
-        assert_eq!(t.unsettled(None), [], "one look at a time");
-        assert_eq!(t.looked("C1", "1.1", None), None);
-        assert_eq!(t.unsettled(None).len(), 1);
-        assert_eq!(t.looked("C1", "1.1", Some(true)), Some(Over::Drop(7)));
+        assert_eq!(t.unsettled(Some("C2"), 4000), []);
+        assert_eq!(t.unsettled(Some("C1"), 4000).len(), 1);
+        assert_eq!(t.unsettled(None, 4000), [], "one look at a time");
+        assert_eq!(t.looked("C1", "1.1", None, 4000), None);
+        assert_eq!(t.unsettled(None, 4000).len(), 1);
+        assert_eq!(t.looked("C1", "1.1", Some(true), 4000), Some(Over::Drop(7)));
         assert_eq!(t.deleted("C1", "1.1", 4000), None);
 
         let mut t = lost(true);
-        assert!(back(t.looked("C1", "1.1", Some(false))));
+        assert!(back(t.looked("C1", "1.1", Some(false), 4000)));
 
         let mut t = lost(true);
         assert_eq!(t.end_message("C1", "1.1"), Some(7), "deleted by hand");
         assert_eq!(t.deleted("C1", "1.1", 4000), None);
     }
 
+    /// Nothing gives the text back at `now`, and the entry is over.
+    fn over(mut t: TakeBack, now: i64) {
+        assert_eq!(t.unsettled(None, now), [], "no look");
+        assert_eq!(t.deleted("C1", "1.1", now), None);
+        assert!(t.taking.is_empty());
+    }
+
     #[test]
-    fn a_deletion_long_after_a_lost_answer_is_someones_own() {
+    fn after_the_limit_nothing_gives_the_text_back() {
+        let end = 3000 + LATE;
+        over(lost(true), end + 1);
+        // The deletion is told first.
         let mut t = lost(true);
-        assert_eq!(t.deleted("C1", "1.1", 3001 + LATE), Some(Over::Drop(7)));
-        // Without a connection nothing could be told: the time runs from the next one.
+        assert_eq!(t.deleted("C1", "1.1", end + 1), None);
+        assert!(t.taking.is_empty());
+        // A look from before the limit ends it, and only a message still there drops the copy.
+        for (there, wanted) in [
+            (None, None),
+            (Some(false), None),
+            (Some(true), Some(Over::Drop(7))),
+        ] {
+            let mut t = lost(true);
+            assert_eq!(t.unsettled(None, end).len(), 1);
+            assert_eq!(t.unsettled(None, end + 1), []);
+            assert_eq!(t.looked("C1", "1.1", there, end + 1), wanted);
+            assert!(t.taking.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_limit_runs_while_connected() {
+        // Never connected: all of it is left at the first connection.
         let mut t = lost(false);
+        assert_eq!(t.unsettled(None, 8_000_000).len(), 1);
+        assert_eq!(t.looked("C1", "1.1", None, 8_000_000), None);
         t.connected(9_000_000);
         t.connected(9_900_000);
-        assert_eq!(
-            t.deleted("C1", "1.1", 9_000_001 + LATE),
-            Some(Over::Drop(7))
-        );
+        over(t, 9_000_001 + LATE);
         let mut t = lost(false);
         t.connected(9_000_000);
         assert!(back(t.deleted("C1", "1.1", 9_000_000 + LATE)));
+        // Down after 10 s: 20 s are left at the next connection.
+        for (after, ends) in [(LATE - 10_000, false), (LATE - 9_999, true)] {
+            let mut t = lost(true);
+            t.disconnected(13_000);
+            t.disconnected(5_000_000);
+            t.connected(9_000_000);
+            if ends {
+                over(t, 9_000_000 + after);
+            } else {
+                assert!(back(t.deleted("C1", "1.1", 9_000_000 + after)));
+            }
+        }
+        // An hour asleep, noticed at wake: a new connection does not revive it.
+        let mut t = lost(true);
+        t.disconnected(3_600_000);
+        t.connected(3_601_000);
+        over(t, 3_601_000);
     }
 }

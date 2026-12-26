@@ -331,7 +331,8 @@ async fn person<S: SlackSource + 'static>(
 ) -> Result<(String, usize), String> {
     let word = text.split_whitespace().next().unwrap_or_default();
     let scope = ctx.model.lock().unwrap().edge_scope.clone();
-    let mut incomplete = false;
+    // Not known before the first sync: nobody to ask who else has that name.
+    let mut incomplete = scope.is_none();
     let mut found = Vec::new();
     if let Some(scope) = scope {
         let search = ctx.source.edge_users_search(&scope, word, FOUND, None);
