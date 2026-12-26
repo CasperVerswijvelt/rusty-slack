@@ -122,7 +122,7 @@ mod workspaces;
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, bell_label, details_label, feed_label,
-    menu_value_label, option_label, picture_name, rail_item_label, rail_self_label,
+    menu_value_label, option_label, person_label, picture_name, rail_item_label, rail_self_label,
     rail_tile_label, row_actions, schedule_time_name, spans_text, spoken_emoji, top_item_label,
     upload_bar_label, upload_label,
 };

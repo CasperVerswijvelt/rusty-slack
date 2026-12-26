@@ -16,7 +16,6 @@ use slack_store::ConversationRecord;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::sync::Notify;
-use tokio::time::Instant;
 
 /// The Slack ts one microsecond before `ts`: the cursor that leaves the message at `ts`
 /// unread (D12).
@@ -105,7 +104,6 @@ pub(crate) enum Next {
 pub(crate) struct MarkAll {
     /// (conversation, read state before, cursor it set).
     pub entries: Vec<(String, ReadState, Option<String>)>,
-    pub since: Instant,
 }
 
 impl Model {
@@ -259,23 +257,17 @@ impl Model {
         }
         let n = entries.len();
         if n > 0 {
-            self.reads.all = Some(MarkAll {
-                entries,
-                since: Instant::now(),
-            });
+            self.reads.all = Some(MarkAll { entries });
         }
         (n, start)
     }
 
-    /// Ends the last mark all read within `window`: each conversation whose cursor is still
+    /// Ends the last mark all read: each conversation whose cursor is still
     /// the one it set goes back, and its old cursor becomes the wish (none: no wish). `None`
     /// when there is nothing to undo; else the conversations put back and whether the drain
     /// must start.
-    pub fn undo_mark_all(&mut self, window: std::time::Duration) -> Option<(Vec<String>, bool)> {
+    pub fn undo_mark_all(&mut self) -> Option<(Vec<String>, bool)> {
         let all = self.reads.all.take()?;
-        if all.since.elapsed() > window {
-            return None;
-        }
         let mut restored = Vec::new();
         let mut start = false;
         for (channel, before, after) in all.entries {

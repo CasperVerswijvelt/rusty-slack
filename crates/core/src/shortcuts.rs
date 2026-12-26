@@ -250,6 +250,8 @@ pub enum WindowAction {
     NewMessage,
     Upload,
     SetStatus,
+    /// Runs the undo of the toast shown.
+    UndoToast,
     Details,
     BrowseChannels,
     People,

@@ -260,6 +260,7 @@ pub(super) fn dialog_full(
     third: Option<El>,
 ) -> El {
     let title = text(d.title.clone())
+        .role("heading")
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
         .wrap_anywhere()
@@ -279,20 +280,22 @@ pub(super) fn dialog_full(
         ))
         .children(third)
         .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
-    scrim(
-        Frame {
-            key: format!("{}-confirm", d.prefix),
-            scrim_key: format!("{}-confirm-scrim", d.prefix),
-            role: "alertdialog",
-            label: d.title.clone(),
-            w: MODAL_W,
-            gap: z(8.0),
-            shadow: false,
-        },
-        t,
-        [title, d.body, col().h(z(11.2)), footer],
-        cancel,
-    )
+    let about = format!("{}-confirm-body", d.prefix);
+    let frame = Frame {
+        key: format!("{}-confirm", d.prefix),
+        scrim_key: format!("{}-confirm-scrim", d.prefix),
+        role: "alertdialog",
+        label: d.title.clone(),
+        w: MODAL_W,
+        gap: z(8.0),
+        shadow: false,
+    };
+    let scrim_key = frame.scrim_key.clone();
+    let surface = framed(frame, t)
+        .described_by(about.clone())
+        .scroll(ScrollSpec::default())
+        .children([title, d.body.key(about), col().h(z(11.2)), footer]);
+    layer(&scrim_key, None, true, t, surface, cancel)
 }
 
 /// What a modal surface is called and how it is laid out.
@@ -413,10 +416,12 @@ fn layer_tx(
     // A window smaller than the surface shrinks it, 8 px inside the window all round; its own
     // scroll areas or `scrim`'s scroll take the rest.
     let surface = surface.max_w_full().max_h_full().min_w(0.0).min_h(0.0);
+    // A press on plain content or a disabled button leaves the focus in its field.
+    let surface = surface.preserve_focus_on_press(true);
     dialog_scrim(l.child(dialog_panel(surface.modal_tx(click_outside, close))))
 }
 
-/// The square glyph button of a modal's title line. The fields keep the focus a modal gives.
+/// The square glyph button of a modal's title line. A click on it does not take the focus.
 pub(super) fn glyph_button(
     key: &str,
     label: &'static str,
@@ -437,5 +442,5 @@ pub(super) fn glyph_button(
         t.hover_pane,
         Some(action),
     )
-    .focusable(false)
+    .keyboard_focus_only()
 }

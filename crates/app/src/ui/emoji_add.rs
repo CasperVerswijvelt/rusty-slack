@@ -402,6 +402,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text("Add emoji")
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )

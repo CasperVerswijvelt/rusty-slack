@@ -188,6 +188,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::win(Ch(','))]
     ),
     window!(
+        UndoToast,
+        Basics,
+        "Undo what the notice at the bottom offers",
+        &[C::cmd(Ch('h')).shift()],
+        &[C::win(Ch('h')).shift()]
+    ),
+    window!(
         SetStatus,
         Basics,
         "Set your status",

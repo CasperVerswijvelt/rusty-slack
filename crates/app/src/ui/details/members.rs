@@ -17,7 +17,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextStyle, Tx, col, edit_access_opt, el, icon, row, text, text_input,
 };
 use rune_kit::Placement;
-use slack_core::{Command, DetailsTab, DetailsView, Loadable, MemberRow, initial};
+use slack_core::{Command, DetailsTab, DetailsView, Loadable, MemberRow, initial, person_label};
 use std::time::Duration;
 
 /// Key of the search field.
@@ -175,7 +175,12 @@ pub(in crate::ui) fn person(
 ) -> El {
     let user = m.user.clone();
     clickable(
-        member(s, m, t).role("button").label(m.name.clone()),
+        member(s, m, t).role("button").label(person_label(
+            &m.name,
+            &m.second_name,
+            m.status.as_ref().map_or("", |c| &c.label),
+            false,
+        )),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| open(s, &user, tx)),
     )
@@ -191,7 +196,8 @@ pub(in crate::ui) fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
         AVATAR_RADIUS,
         SECONDARY_FONT,
         (t.badge_text, t.badge_bg),
-    );
+    )
+    .a11y_hidden();
     let dot = avatar::Dot {
         place: avatar::Place::Pane,
         size: DOT,
@@ -214,17 +220,18 @@ pub(in crate::ui) fn member(s: &State, m: &MemberRow, t: &Theme) -> El {
                 .color(t.text_strong)
                 .truncate(),
         )
-        .children(
-            m.status
-                .as_ref()
-                .map(|c| profile::name_chip(s, c, format!("member-status-{}", m.user), t)),
-        );
+        .children(m.status.as_ref().map(|c| {
+            // In the row's name.
+            profile::name_chip(s, c, format!("member-status-{}", m.user), t).a11y_hidden()
+        }));
     if !m.second_name.is_empty() {
         names = names.child(
             text(m.second_name.clone())
                 .font(TextStyle::new(TEXT_FONT, 400.0).lh(TEXT_LINE))
                 .color(t.text_secondary)
-                .truncate(),
+                .truncate()
+                // In the row's name.
+                .a11y_hidden(),
         );
     }
     let mut line = row()

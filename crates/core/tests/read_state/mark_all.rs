@@ -76,8 +76,8 @@ async fn second_mark_all_after_window_undo_restores_only_new_batch() {
     let r = start().await;
     r.send(Command::MarkAllRead);
     r.until(|v| unread_ids(v).is_empty()).await;
-    // Every mark is sent and the undo window is over.
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    // Every mark is sent and the toast with its undo is gone.
+    tokio::time::sleep(Duration::from_secs(25)).await;
     let t4 = "1700000400.000000";
     r.gw.send(GatewayEvent::Event(Event::Message {
         channel: "C3".into(),
@@ -148,4 +148,91 @@ async fn new_mark_all_cancels_undo_remarks() {
         assert_eq!(landed(&r, id).last().map(String::as_str), Some(T3), "{id}");
     }
     assert!(unread_ids(&r.core.view()).is_empty());
+}
+
+/// Sleeps `secs` of the paused clock and says whether a toast still shows.
+async fn toast_after(r: &Run, secs: u64) -> bool {
+    tokio::time::sleep(Duration::from_secs(secs)).await;
+    r.core.view().toast.is_some()
+}
+
+async fn marked_all() -> (Run, u64) {
+    let r = start().await;
+    r.send(Command::MarkAllRead);
+    let v = r.until(|v| v.toast.is_some()).await;
+    let seq = v.toast.as_ref().unwrap().seq;
+    (r, seq)
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_undo_toast_stays_20_s_and_its_undo_goes_with_it() {
+    let (r, _) = marked_all().await;
+    assert!(toast_after(&r, 19).await);
+    assert!(!toast_after(&r, 2).await);
+    r.send(Command::UndoMarkAllRead);
+    r.settle().await;
+    assert!(unread_ids(&r.core.view()).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_toast_under_the_pointer_or_focus_waits_and_keeps_its_undo() {
+    let (r, seq) = marked_all().await;
+    assert!(toast_after(&r, 15).await);
+    r.send(Command::ToastOver { seq, over: true });
+    assert!(toast_after(&r, 60).await);
+    // Still undoable long after the clock's 20 s.
+    r.send(Command::UndoMarkAllRead);
+    r.until(|v| unread_ids(v) == ["C1", "C2", "D1"]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_held_toast_goes_on_with_the_time_left_at_least_3_s() {
+    let (r, seq) = marked_all().await;
+    assert!(toast_after(&r, 5).await);
+    r.send(Command::ToastOver { seq, over: true });
+    assert!(toast_after(&r, 30).await);
+    r.send(Command::ToastOver { seq, over: false });
+    assert!(toast_after(&r, 14).await);
+    assert!(!toast_after(&r, 2).await);
+
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.send(Command::MarkAllRead);
+    let seq = r
+        .until(|v| v.toast.is_some())
+        .await
+        .toast
+        .as_ref()
+        .unwrap()
+        .seq;
+    assert!(toast_after(&r, 19).await);
+    r.send(Command::ToastOver { seq, over: true });
+    assert!(toast_after(&r, 30).await);
+    r.send(Command::ToastOver { seq, over: false });
+    assert!(toast_after(&r, 2).await);
+    assert!(!toast_after(&r, 2).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reader_holds_only_toasts_with_an_action() {
+    let (r, _) = marked_all().await;
+    r.send(Command::ReaderActive(true));
+    assert!(toast_after(&r, 60).await);
+    // A newer toast replaces it, and without an action it goes as ever.
+    r.send(Command::ShowToast {
+        text: "Link copied".into(),
+    });
+    r.until(|v| v.toast.as_ref().is_some_and(|t| t.text == "Link copied"))
+        .await;
+    assert!(toast_after(&r, 4).await);
+    assert!(!toast_after(&r, 2).await);
+    // A hold on a toast that is gone holds nothing.
+    r.send(Command::ToastOver { seq: 1, over: true });
+    r.send(Command::ShowToast {
+        text: "Again".into(),
+    });
+    r.until(|v| v.toast.is_some()).await;
+    assert!(!toast_after(&r, 6).await);
 }

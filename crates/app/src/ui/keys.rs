@@ -369,6 +369,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         W::NewMessage => unless_modal(s, |s| s.open_new_message(tx)),
         W::Upload => s.upload_key_pressed(tx),
         W::SetStatus => unless_modal(s, |s| s.open_status_modal(tx)),
+        W::UndoToast => s.undo_toast(),
         W::Details => {
             s.open_details(DetailsTab::About);
             true

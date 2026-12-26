@@ -1,7 +1,12 @@
 //! What the lists that pick people, places or options share: the row, its mark and the chip of a
 //! pick. Used by forward, add people and the menus of app controls.
 
-use super::{State, avatar, clickable::clickable, icons, theme::*};
+use super::{
+    State, avatar,
+    clickable::{clickable, roomy},
+    icons,
+    theme::*,
+};
 use rune::{Color, El, IntoPressHandler, TextStyle, icon, row, text};
 use slack_core::{JumpKind, MediaKey};
 
@@ -135,16 +140,18 @@ pub(super) fn chip<M>(
                 .shrink(),
         )
         .child(
-            clickable(
+            roomy(
                 row()
                     .key(remove_key)
                     .role("button")
                     .label(format!("Remove {name}"))
-                    .help(format!("Remove {name}"))
+                    .help(format!("Remove {name}")),
+                row()
                     .size(scale(16.0), scale(16.0))
                     .radius(scale(8.0))
                     .center()
                     .child(icon(&icons::CLOSE_11, scale(9.0)).color(t.text_secondary)),
+                (scale(4.0), scale(4.0)),
                 t.hover_pane,
                 Some(remove),
             )

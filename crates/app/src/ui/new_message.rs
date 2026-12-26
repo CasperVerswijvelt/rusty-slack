@@ -7,8 +7,13 @@
 //! its Send waits or was refused.
 
 use super::{
-    Pane, State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
-    list_counts, pending_files, pick_list, richtext_edit, switcher::appear_now, theme::*,
+    Pane, State, avatar,
+    clickable::{clickable, roomy},
+    composer,
+    edit_flow::Return,
+    empty, fit, icons, list_counts, pending_files, pick_list, richtext_edit,
+    switcher::appear_now,
+    theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
@@ -530,16 +535,18 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                 .color(t.text_strong),
         )
         .child(
-            clickable(
+            roomy(
                 row()
                     .key(format!("new-chip-remove-{}", c.id))
                     .role("button")
                     .label(format!("Remove {name}"))
-                    .help(format!("Remove {name}"))
+                    .help(format!("Remove {name}")),
+                row()
                     .size(z(16.0), z(16.0))
                     .radius(z(8.0))
                     .center()
                     .child(icon(&icons::CLOSE_11, z(9.0)).color(t.text_secondary)),
+                (z(4.0), z(4.0)),
                 t.hover_pane,
                 Some(move |s: &mut State| s.remove_chip(&id)),
             )

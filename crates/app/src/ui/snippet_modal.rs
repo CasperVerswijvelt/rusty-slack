@@ -351,6 +351,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text(LABEL)
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -502,7 +503,7 @@ fn type_box(kind: &SnippetType, locked: bool, t: &Theme) -> El {
         .key(TYPE_KEY)
         .role("button")
         .has_popup(HasPopup::Menu)
-        .label(format!("Type: {}", kind.label))
+        .label(slack_core::menu_value_label(kind.label, "Type"))
         .child(
             text(kind.label)
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
