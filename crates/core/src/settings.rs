@@ -2,12 +2,12 @@
 //! pictures, pane widths, the active workspace, the download folder and the tray icon, in
 //! `<data dir>/settings.json`. No secrets.
 
-use crate::RailTab;
 use crate::arrange::{Newcomer, remembered};
 use crate::display::{Display, HourClock, NameForm};
 use crate::notify_sound::NotifyChoices;
 use crate::on_view::{Choices, OnView, Prefs};
 use crate::quick_reactions::OneClick;
+use crate::{RailTab, RemindTime};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
@@ -80,6 +80,25 @@ pub enum EnterKey {
     NewLine,
 }
 
+/// What Up does in an empty message box.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpArrow {
+    #[default]
+    EditLast,
+    MessageList,
+}
+
+/// The font of the interface.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiFont {
+    /// Lato, shipped with the app.
+    #[default]
+    App,
+    System,
+}
+
 /// How a message row is laid out.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,6 +134,10 @@ pub struct Settings {
     pub clock: HourClock,
     pub names: NameForm,
     pub enter: EnterKey,
+    pub up_arrow: UpArrow,
+    /// When "Tomorrow" and "Next week" remind.
+    pub reminder_time: RemindTime,
+    pub font: UiFont,
     /// Typed emoticons such as `:)` become emoji.
     pub emoticons: bool,
     /// Pictures and previews show; off, they start folded.
@@ -174,6 +197,9 @@ impl Default for Settings {
             clock: HourClock::default(),
             names: NameForm::default(),
             enter: EnterKey::default(),
+            up_arrow: UpArrow::default(),
+            reminder_time: RemindTime::default(),
+            font: UiFont::default(),
             emoticons: true,
             show_media: true,
             play_animations: true,
@@ -238,6 +264,15 @@ impl Settings {
             enter: field("enter")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.enter),
+            up_arrow: field("up_arrow")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.up_arrow),
+            reminder_time: field("reminder_time")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.reminder_time),
+            font: field("font")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.font),
             emoticons: field("emoticons")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.emoticons),

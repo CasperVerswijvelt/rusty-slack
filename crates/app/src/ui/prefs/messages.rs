@@ -9,7 +9,7 @@ use super::{
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
 use slack_core::shortcuts::{self, Action, BoxAction, Platform};
-use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings};
+use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings, UpArrow};
 use std::sync::LazyLock;
 
 /// The newline choice, naming the send chord as this platform does.
@@ -90,6 +90,21 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             NEW_LINE_LABEL.as_str(),
             EnterKey::NewLine,
         ));
+    let up = |key, label, choice: UpArrow| {
+        let pick = move |s: &mut State| s.change_settings(|set| set.up_arrow = choice);
+        radio_row(key, label, s.settings.up_arrow == choice, pick, t)
+    };
+    let arrow = section("In an empty message box, press Up to...", t)
+        .child(up(
+            "prefs-up-edit",
+            "Edit your last message",
+            UpArrow::EditLast,
+        ))
+        .child(up(
+            "prefs-up-list",
+            "Move to the message list",
+            UpArrow::MessageList,
+        ));
     let emoticons = s.settings.emoticons;
     let typed = switch_row(
         "prefs-emoticons",
@@ -126,6 +141,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(time)
         .children(emoji::sections(s, t))
         .child(keys)
+        .child(arrow)
         .child(typed)
         .child(pictures)
 }

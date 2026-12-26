@@ -557,3 +557,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - `is:saved` shows as "Saved" on the Has chip and is a choice in its menu. `with:` has no chip; "Clear filters" removes it too.
 - The Files tab sends `with:` and `is:` as the Messages tab does.
 - `during:this week` typed without quotes goes out as typed. Picking the suggestion quotes it.
+
+## Preferences: Up, reminder time, font
+
+- With Up on the message list, Shift+Up still focuses the newest message and Cmd+Up still edits.
+- The reminder time is set in half hours. A time a daylight saving change skips reminds an hour later.
+- The system font is the system's on macOS, Segoe UI on Windows and the first of Cantarell, Ubuntu, Noto Sans and DejaVu Sans on Linux; code keeps its monospace font.

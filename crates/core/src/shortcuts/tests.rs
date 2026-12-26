@@ -404,7 +404,7 @@ fn the_new_keys_are_listed_with_their_names() {
 }
 
 fn row(p: Platform, enter: EnterKey, label: &str) -> Vec<String> {
-    sections(p, enter, "")
+    sections(p, enter, UpArrow::EditLast, "")
         .into_iter()
         .flat_map(|s| s.rows)
         .find(|r| r.label == label)
@@ -430,7 +430,7 @@ fn the_enter_rows_follow_the_setting() {
 #[test]
 fn every_binding_is_listed_once() {
     for p in PLATFORMS {
-        let rows: usize = sections(p, EnterKey::Sends, "")
+        let rows: usize = sections(p, EnterKey::Sends, UpArrow::EditLast, "")
             .iter()
             .map(|s| s.rows.len())
             .sum();
@@ -444,7 +444,7 @@ fn every_binding_is_listed_once() {
 #[test]
 fn a_query_matches_label_or_key_name_in_any_case() {
     let found = |p, q: &str| -> Vec<String> {
-        sections(p, EnterKey::Sends, q)
+        sections(p, EnterKey::Sends, UpArrow::EditLast, q)
             .into_iter()
             .flat_map(|s| s.rows)
             .map(|r| r.label)
@@ -454,7 +454,15 @@ fn a_query_matches_label_or_key_name_in_any_case() {
     assert_eq!(found(Platform::Other, "ctrl+shift+x"), ["Strikethrough"]);
     assert_eq!(found(Platform::Mac, "\u{21e7}\u{2318}x"), ["Strikethrough"]);
     assert!(found(Platform::Other, "no such thing").is_empty());
-    assert!(sections(Platform::Other, EnterKey::Sends, "no such thing").is_empty());
+    assert!(
+        sections(
+            Platform::Other,
+            EnterKey::Sends,
+            UpArrow::EditLast,
+            "no such thing"
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -464,7 +472,7 @@ fn keys_of_a_focused_message_have_their_own_section_saying_how_to_focus_one() {
         (Platform::Other, "Shift+Up"),
     ] {
         for q in ["", "edit"] {
-            let all = sections(p, EnterKey::Sends, q);
+            let all = sections(p, EnterKey::Sends, UpArrow::EditLast, q);
             let s = all
                 .iter()
                 .find(|s| s.title == "With a message focused")
@@ -479,7 +487,7 @@ fn keys_of_a_focused_message_have_their_own_section_saying_how_to_focus_one() {
             );
         }
     }
-    let focused = sections(Platform::Other, EnterKey::Sends, "")
+    let focused = sections(Platform::Other, EnterKey::Sends, UpArrow::EditLast, "")
         .into_iter()
         .find(|s| s.title == "With a message focused")
         .unwrap();
@@ -520,7 +528,7 @@ fn alternates_are_listed_and_layout_forms_are_not() {
         }
     }
     let found = |q: &str| -> Vec<String> {
-        sections(other, EnterKey::Sends, q)
+        sections(other, EnterKey::Sends, UpArrow::EditLast, q)
             .into_iter()
             .flat_map(|s| s.rows)
             .map(|r| r.label)
@@ -569,7 +577,7 @@ fn the_list_names_the_enter_key_on_macos() {
         row(p, EnterKey::NewLine, "New line"),
         ["Enter", "\u{21e7}Enter"]
     );
-    let found: Vec<String> = sections(p, EnterKey::Sends, "enter")
+    let found: Vec<String> = sections(p, EnterKey::Sends, UpArrow::EditLast, "enter")
         .into_iter()
         .flat_map(|s| s.rows)
         .map(|r| r.label)
@@ -768,5 +776,53 @@ fn in_a_box_ctrl_shift_7_8_and_9_stay_the_boxs() {
             on_digit_key(p, shifted, typed, digit, base),
             Some(Action::Box(BoxAction::Format(format)))
         );
+    }
+}
+
+#[test]
+fn bare_up_follows_the_up_setting() {
+    for p in PLATFORMS {
+        let primary = match p {
+            Platform::Mac => Chord::cmd(Key::Up),
+            Platform::Other => Chord::win(Key::Up),
+        };
+        let primary = Chord::pressed(true, p == Platform::Other, false, false, false, primary.key);
+        let bare = Chord::bare(Key::Up);
+        let shift = Chord::bare(Key::Up).shift();
+        use BoxAction::{EditLast, FocusNewest};
+        for (up, plain) in [
+            (UpArrow::EditLast, EditLast),
+            (UpArrow::MessageList, FocusNewest),
+        ] {
+            assert_eq!(box_action(p, bare, up), Some(plain), "{p:?} {up:?}");
+            assert_eq!(box_action(p, shift, up), Some(FocusNewest));
+            assert_eq!(box_action(p, primary, up), Some(EditLast), "Cmd+Up stays");
+        }
+        let rows = |up| {
+            let all = sections(p, EnterKey::Sends, up, "");
+            let keys = |label: &str| {
+                let row = all.iter().flat_map(|s| &s.rows).find(|r| r.label == label);
+                row.expect(label).keys.clone()
+            };
+            let note = all.iter().find_map(|s| s.note.clone()).unwrap();
+            (
+                keys("Edit your last message (empty box)"),
+                keys("Focus the newest message (empty box)"),
+                note,
+            )
+        };
+        let name = |c: Chord| c.label(p);
+        let cmd_up = name(match p {
+            Platform::Mac => Chord::cmd(Key::Up),
+            Platform::Other => Chord::win(Key::Up),
+        });
+        let (edit, focus, note) = rows(UpArrow::EditLast);
+        assert_eq!(edit, [name(bare), cmd_up.clone()]);
+        assert_eq!(focus, [name(shift)]);
+        assert!(note.contains(&name(shift)), "{note}");
+        let (edit, focus, note) = rows(UpArrow::MessageList);
+        assert_eq!(edit, [cmd_up]);
+        assert_eq!(focus, [name(bare), name(shift)]);
+        assert!(note.contains(&format!("press {} in", name(bare))), "{note}");
     }
 }

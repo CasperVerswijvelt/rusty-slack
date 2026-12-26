@@ -1431,3 +1431,5 @@ message for every conversation.
 
 Search: only a real account shows that Slack reads `with:<@id>` and `is:saved`, and what
 `search.files` does with `with:` and `is:`.
+
+Preferences: only Windows and Linux machines show that "System font" picks the named family there.

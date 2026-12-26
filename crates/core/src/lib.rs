@@ -177,7 +177,7 @@ pub use details::{
 pub use display::{Display, HourClock, NameForm};
 pub use dm_notice::{DmNotice, NoticeIcon, NoticeId};
 pub use drafts::{composer_key, split_composer_key};
-pub use due::{due_label, remind_options, remind_options_now};
+pub use due::{RemindTime, due_label, remind_options, remind_options_now};
 pub use emoji_add::{
     AddPhase, AddSource, ChosenPicture, EMOJI_ADD_AVAILABLE, EMOJI_FRAMES_MAX, EMOJI_NAME_MAX,
     EMOJI_PICTURE_MAX, EmojiAddView, EmojiPicture, NameProblem, NewEmoji, PickedFile, PictureKind,
@@ -279,7 +279,8 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use section_rules::{SectionDrop, drop_on};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{
-    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
+    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, UiFont, UpArrow,
+    ZOOM_STEPS,
 };
 pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};

@@ -159,7 +159,12 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
         .child(field);
-    let sections = shortcuts::sections(Platform::here(), s.settings.enter, &list.query.text);
+    let sections = shortcuts::sections(
+        Platform::here(),
+        s.settings.enter,
+        s.settings.up_arrow,
+        &list.query.text,
+    );
     let (id, content) = if sections.is_empty() {
         ("none", nothing_found(t))
     } else {
