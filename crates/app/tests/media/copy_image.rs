@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::support;
-use support::{click, demo_runtime_keys, has_key, has_text, hover, press, settle, wait};
+use support::{click, demo_runtime_keys, has_key, has_text, hover, info, press, settle, wait};
 
 fn listed(s: &State) -> bool {
     let v = s.view_state();
@@ -220,4 +220,41 @@ fn the_large_view_copies_it_too() {
     click(&mut rt, "viewer-more");
     assert!(has_key(&rt, "viewer-menu-copy"));
     assert!(!has_key(&rt, "viewer-menu-copy-image"));
+}
+
+/// The timestamp and file of a picture in the open channel.
+fn pictured(rt: &Runtime<State>) -> Option<(String, String)> {
+    let rows = rt.state.view_state().messages.iter();
+    rows.rev().find_map(|m| {
+        let file = m.files.iter().find(|f| f.preview.is_some())?;
+        Some((m.ts.clone(), file.id.clone()))
+    })
+}
+
+#[test]
+fn a_right_click_on_a_message_picture_offers_it() {
+    for picks_word in [true, false] {
+        let mut rt = demo_runtime_keys();
+        rt.state.right_click_picks_word = picks_word;
+        rt.poll = Some(ui::poll);
+        rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+        ImageCache::set_gpu_budget(None);
+        click(&mut rt, "CDEMODSN");
+        wait(&mut rt, "a picture", |s| {
+            let rows = s.view_state().messages.iter();
+            s.view_state().selected.as_deref() == Some("CDEMODSN")
+                && rows.flat_map(|m| &m.files).any(|f| f.preview.is_some())
+        });
+        settle(&mut rt);
+        let (ts, file) = pictured(&rt).expect("a picture");
+        let key = format!("preview-{file}");
+        let r = info(&rt, &key).expect("drawn").rect;
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(&mut rt);
+        assert!(has_key(&rt, "menu-copy-image"), "{ts} {picks_word}");
+        click(&mut rt, "menu-copy-image");
+        assert!(finish(&mut rt).is_some(), "it is on the clipboard");
+    }
 }

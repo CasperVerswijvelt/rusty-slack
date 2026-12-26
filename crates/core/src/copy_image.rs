@@ -30,6 +30,11 @@ impl CopyImage {
         }
     }
 
+    /// A picture of a link or a block, drawn from the image itself: its size is not known here.
+    pub fn for_preview(preview: &crate::ImagePreview) -> Self {
+        Self::new(preview.key.clone(), None, None)
+    }
+
     /// The original of file `f`, when it is a picture of a type the app decodes.
     pub(crate) fn for_file(f: &FileRecord) -> Option<Self> {
         f.mimetype.as_deref().filter(|m| INLINE.contains(m))?;

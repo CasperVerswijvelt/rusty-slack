@@ -117,6 +117,8 @@ fn preview(
     let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
     let sent = m.send_state == SendState::Sent;
     let viewer = ImageViewer::open(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m));
+    // The original, not the preview drawn here.
+    let clicked = viewer.as_ref().and_then(|v| v.copy.clone());
     let b = el()
         .key(format!("preview-open-{}", f.id))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -146,7 +148,12 @@ fn preview(
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
     // The download button is the image's sibling: it works with or without the image's button.
-    super::attachments::fitted(s.plays_on_hover(el(), &p.key), p)
+    let boxed = super::attachments::fitted(s.plays_on_hover(el(), &p.key), p);
+    let boxed = match clicked {
+        Some(copy) => boxed.data(super::right_click::ClickedPicture(copy)),
+        None => boxed,
+    };
+    boxed
         .key(format!("preview-{}", f.id))
         .hover_group()
         // No margin below: the image is the end of the content, so the row's own bottom padding is

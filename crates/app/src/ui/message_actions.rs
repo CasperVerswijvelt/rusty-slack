@@ -22,7 +22,9 @@ use super::{
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Block, Command, ComposerBar, MessageLayout, MessageRow, VSpan, emoji_base};
+use slack_core::{
+    Block, Command, ComposerBar, CopyImage, MessageLayout, MessageRow, VSpan, emoji_base,
+};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -448,7 +450,14 @@ fn copy_item(text: String) -> Item {
 /// saved), then Edit message and Delete message for your own. From More it is anchored to the
 /// toolbar, so their right edges line up (the gap is the old one from the More button less the
 /// toolbar padding); from a right-click it opens at the pointer.
-fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<String>) -> Menu {
+fn more_menu(
+    s: &State,
+    pane: Pane,
+    ts: &str,
+    anchor: Anchor,
+    copy: Option<String>,
+    picture: Option<CopyImage>,
+) -> Menu {
     let channel = s.pane_channel(pane).unwrap_or_default().to_string();
     let reminder = s.message_in(pane, ts).is_some_and(|m| m.reminder);
     let live = s.messages_change(pane);
@@ -456,6 +465,10 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
         .message_in(pane, ts)
         .and_then(|m| files::download_all(s, m, pane));
     let mut items: Vec<Item> = copy.map(copy_item).into_iter().collect();
+    items.extend(picture.map(|image| {
+        Item::new("menu-copy-image", "Copy image")
+            .on(move |s: &mut State, tx: &mut Tx| s.copy_image(image.clone(), tx))
+    }));
     items.extend([
         Item::new("menu-remind", "Remind me about this")
             .submenu(remind_items(s, &channel, ts, reminder)),
@@ -569,8 +582,20 @@ impl State {
         anchor: Anchor,
         copy: Option<String>,
     ) {
+        self.open_message_menu_on(pane, ts, anchor, copy, None);
+    }
+
+    /// [`State::open_message_menu`] after a click on a picture, which offers "Copy image".
+    pub(super) fn open_message_menu_on(
+        &mut self,
+        pane: Pane,
+        ts: &str,
+        anchor: Anchor,
+        copy: Option<String>,
+        picture: Option<CopyImage>,
+    ) {
         self.msg_focus = None;
-        let menu = more_menu(self, pane, ts, anchor, copy);
+        let menu = more_menu(self, pane, ts, anchor, copy, picture);
         self.open_menu(menu);
     }
 

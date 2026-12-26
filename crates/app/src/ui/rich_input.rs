@@ -7,7 +7,7 @@
 use super::{State, format_strip::Field, keys, richtext_edit::holds_block_pill};
 use rune::{Block, ClipboardContent, InputCause, KeyEvent, Mark, Tx};
 use slack_core::shortcuts::{Held, Key as K};
-use slack_core::{Style, fence_trigger, markdown_trigger, pasted_url, quote_trigger};
+use slack_core::{Style, fence_trigger, list_trigger, markdown_trigger, pasted_url, quote_trigger};
 
 impl State {
     /// A paste into a rich field: a link address over a selection links it, HTML keeps its
@@ -68,7 +68,7 @@ impl State {
 
     /// The field was edited: when a typed marker closes a pair (`*b*`, `_i_`, `~s~`, `` `c` ``),
     /// the pair turns into the style. A typed `>` that starts a plain line makes it a quote, three
-    /// backticks there a code block.
+    /// backticks there a code block, `- `, `* ` or `1. ` a list item.
     /// Pasting, deleting, undo and typing inside code never convert.
     pub(super) fn typed_markdown(&mut self, field: &Field, tx: &Tx) {
         self.typed_emoticon(field, tx);
@@ -95,6 +95,21 @@ impl State {
             edit.undo_group(|e| {
                 e.set_block(Block::Quote);
                 e.set_selection(a - 1, a);
+                e.insert("");
+            });
+            return;
+        }
+        if edit.active_block() == Block::Paragraph
+            && let Some((ordered, len)) = list_trigger(before)
+        {
+            let block = match ordered {
+                true => Block::Numbered(0),
+                false => Block::Bullet(0),
+            };
+            // One undo step, back to the typed marker.
+            edit.undo_group(|e| {
+                e.set_block(block);
+                e.set_selection(a - len, a);
                 e.insert("");
             });
             return;

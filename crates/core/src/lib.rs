@@ -270,7 +270,7 @@ pub use reminders::Reminder;
 pub use replies::{LastReply, Replier};
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
-    link_url, markdown_trigger, pasted_url, quote_trigger,
+    link_url, list_trigger, markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,

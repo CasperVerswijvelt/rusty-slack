@@ -696,6 +696,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Copy image
 
-- In the menu of a picture in Files and the Files tab, and in the large view's More menu. The right click menu of a message does not have it.
+- In the menu of a picture in Files and the Files tab, in the large view's More menu, and first in the message menu when the right click was on a picture. A link's picture is copied from its own address, the one drawn.
 - No Cmd+C in the large view: no source found that Slack copies the picture with it · alt: add it.
 
+
+## Typed lists
+
+- `- `, `* ` and `1. ` alone before the caret on a plain line start a list, always, as quotes do (no preference for it exists). `1) ` and other numbers do not.
