@@ -261,8 +261,18 @@ pub(crate) fn plain(text: &str, names: &Names) -> String {
 /// [`plain`] with its line breaks and spaces kept.
 pub(crate) fn plain_lines(text: &str, names: &Names) -> String {
     let mut out = String::new();
+    // A quote's edges are line breaks between what surrounds them.
+    let mut edge = false;
     for s in parse_mrkdwn(text, names) {
+        if matches!(s, Span::QuoteStart | Span::QuoteEnd) {
+            edge = true;
+            continue;
+        }
+        if std::mem::take(&mut edge) && !out.is_empty() {
+            out.push('\n');
+        }
         match s {
+            Span::QuoteStart | Span::QuoteEnd => {}
             Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
                 out.push_str(&text)
             }

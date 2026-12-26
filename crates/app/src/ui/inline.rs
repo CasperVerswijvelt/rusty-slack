@@ -3,7 +3,7 @@
 use super::{Pane, State, avatar, profile, reactions, right_click::Words, theme::*};
 use rune::{
     Color, El, InlineAlign, InlineBox, InlineImage, Link, LinkPaint, Pixels, Span as Run,
-    TextStyle, col, rich, text,
+    TextStyle, col, el, rich, row, text,
 };
 use slack_core::{MessageRow, Span};
 use std::ops::Range;
@@ -240,6 +240,8 @@ fn build<'a>(
     t: &Theme,
 ) -> Vec<El> {
     let mut out = Vec::new();
+    // Where in `out` the open quote's boxes start.
+    let mut quote = None;
     // A mention in a dialog is plain: its card would open under the dialog.
     let mentions = s.view.dialog.is_none();
     for (span, hits) in spans {
@@ -252,6 +254,17 @@ fn build<'a>(
                     }
                     styled(r, style, &th)
                 });
+            }
+            Span::QuoteStart => {
+                cur.flush(t, &mut out);
+                quote = Some(out.len());
+            }
+            Span::QuoteEnd => {
+                cur.flush(t, &mut out);
+                if let Some(at) = quote.take() {
+                    let inner = out.split_off(at);
+                    out.push(quote_box(inner, t));
+                }
             }
             Span::CodeBlock(code) => {
                 cur.flush(t, &mut out);
@@ -380,10 +393,36 @@ fn build<'a>(
     }
     if edited {
         let c = t.text_tertiary;
-        cur.push(" (edited)", |r| r.color(c).size(SECONDARY_FONT));
+        // On a line of its own after a box, it starts at the edge.
+        let label = if cur.text.is_empty() {
+            "(edited)"
+        } else {
+            " (edited)"
+        };
+        cur.push(label, |r| r.color(c).size(SECONDARY_FONT));
     }
     cur.flush(t, &mut out);
     out
+}
+
+/// A quote: what it holds behind a bar, as the composer draws one. An empty one keeps a line.
+fn quote_box(inner: Vec<El>, t: &Theme) -> El {
+    let empty = inner.is_empty();
+    let mut body = col().grow(1.0).shrink().min_w(0.0).children(inner);
+    if empty {
+        body = body.h(BODY_LINE_H);
+    }
+    row()
+        .w_full()
+        .my(z(3.2))
+        .gap(z(9.6))
+        .child(
+            el().w(z(3.2))
+                .radius(z(3.2))
+                .fill(t.quote_bar)
+                .key("quote-bar"),
+        )
+        .child(body)
 }
 
 /// Bold, italic and strike of text, a mention or a link, over its own colour. Rune spans have no

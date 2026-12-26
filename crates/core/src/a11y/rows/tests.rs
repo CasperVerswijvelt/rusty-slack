@@ -358,3 +358,11 @@ fn a_search_tab_says_its_count_and_a_person_both_names() {
     };
     assert_eq!(person.a11y_label(), "radia, Radia Perlman");
 }
+
+#[test]
+fn a_quote_is_named_once() {
+    assert_eq!(
+        crate::spans_text(&spans("see\n&gt; one\n&gt; two\nok")),
+        "see quote: one two ok"
+    );
+}
