@@ -111,6 +111,16 @@ pub struct State {
     pub(super) sent_drafts: Vec<Command>,
     /// Aa hid the formatting strip: for every composer, for the run.
     pub(super) strip_hidden: bool,
+    /// What the window folds for its height, and whether Aa brought the strip back meanwhile.
+    pub(super) low: Cell<slack_core::LowWindow>,
+    pub(super) low_strip_shown: bool,
+    /// What the system and the settings say together, as the view last read them.
+    pub(super) text_scale: Cell<f32>,
+    pub(super) underline_links: Cell<bool>,
+    pub(super) animations_play: Cell<bool>,
+    /// What the pictures held and the window's minimum size were last set for.
+    pub(super) animations_applied: Cell<bool>,
+    pub(super) min_text_scale: f32,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
     pub(super) sound_player: Arc<dyn crate::sound::SoundPlayer>,
@@ -241,6 +251,13 @@ impl State {
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,
+            low: Cell::default(),
+            low_strip_shown: false,
+            text_scale: Cell::new(1.0),
+            underline_links: Cell::new(false),
+            animations_play: Cell::new(true),
+            animations_applied: Cell::new(true),
+            min_text_scale: 1.0,
             notifier: Arc::new(NoopNotifier),
             sound_player: Arc::new(crate::sound::SilentPlayer),
             window_title: String::new(),

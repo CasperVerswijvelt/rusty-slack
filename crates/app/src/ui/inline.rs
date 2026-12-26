@@ -213,7 +213,7 @@ pub(super) fn named<'a>(
 /// The words of a title that links to a website, underlined whole in `color` when links are.
 pub(super) fn linked_title(s: &State, spans: &[Span], color: Color, t: &Theme) -> Vec<El> {
     let cur = Inline {
-        lined: s.settings.underline_links.then_some(color),
+        lined: s.underline_links.get().then_some(color),
         ..Inline::default()
     };
     let spans = spans.iter().map(|sp| (sp, NO_HITS));
@@ -288,7 +288,7 @@ fn build<'a>(
             Span::Link { url, text, style } => {
                 let c = if flash { t.link_flash } else { t.link };
                 let start = cur.text.len();
-                let lined = s.settings.underline_links;
+                let lined = s.underline_links.get();
                 push_hits(&mut cur, text, hits, in_search, t, |r| {
                     let r = styled(r.color(c), *style, t);
                     if lined { r.underline(c) } else { r }

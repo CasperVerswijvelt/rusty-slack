@@ -564,8 +564,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     let n = s.new_msg.as_ref()?;
     let selected = n.selected.min(rows.len() - 1);
     // As wide as the field, which is laid out in window points; the overlay is in zoomed ones.
-    let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w)
-        / (f32::from(s.settings.zoom_percent) / 100.0);
+    let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w) / s.zoom_factor();
     let mut surface = col()
         .key("new-message-dropdown")
         .role("listbox")

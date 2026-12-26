@@ -289,11 +289,7 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
     let (x, y, w) = if open {
         let width = PANEL_W.min((window_w - 16.0).max(1.0));
         let x = ((window_w - width) / 2.0).max(8.0);
-        (
-            x,
-            panel_top(lights, f32::from(s.settings.zoom_percent) / 100.0),
-            width,
-        )
+        (x, panel_top(lights, s.zoom_factor()), width)
     } else {
         (bar_x, bar_y, bar_w)
     };

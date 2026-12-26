@@ -119,7 +119,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
     // A box too narrow for both left buttons builds only those that fit, from the left; Cancel
     // and Save always stay.
     let left_buttons = [
-        aa_button(format!("{prefix}-aa"), pane, f.clone(), !s.strip_hidden, t),
+        aa_button(format!("{prefix}-aa"), pane, f.clone(), s.strip_shown(), t),
         emoji_button(
             format!("{prefix}-emoji"),
             Some(Target::Field(f.clone(), pane)),

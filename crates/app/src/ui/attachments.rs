@@ -163,7 +163,7 @@ fn icon_label(s: &State, k: &str, l: &IconLabel, size: f32, owner: Owner, t: &Th
     let name = match &l.link {
         Some(url) => {
             let key = format!("{k}-link");
-            let style = (700.0, BODY_FONT, s.settings.underline_links);
+            let style = (700.0, BODY_FONT, s.underline_links.get());
             owner.link(link(key, &l.name, url.clone(), style, t), url)
         }
         None => text(l.name.clone())
@@ -481,7 +481,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
             let key = format!("title-{id}");
             let name = match url {
                 Some(url) => {
-                    let style = (700.0, BODY_FONT, s.settings.underline_links);
+                    let style = (700.0, BODY_FONT, s.underline_links.get());
                     owner.link(link(key, title, url.clone(), style, t), url)
                 }
                 None => text(title.clone())
