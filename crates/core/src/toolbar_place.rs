@@ -28,6 +28,33 @@ pub fn toolbar_rise(row: VSpan, area: VSpan, height: f32, rise: f32, overlap: f3
     Some(row.top - area.top)
 }
 
+/// A rectangle on screen: left and right edge, top and bottom.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Block {
+    pub x: [f32; 2],
+    pub y: VSpan,
+}
+
+/// `rise`, unless the toolbar (`bar_x` wide, `height` tall) would then lie over `chip` both
+/// across and down: then it drops to start at the chip's bottom, but at most `overlap` above the
+/// row's bottom, so that the pointer still reaches it from its row.
+pub fn clear_of_chip(
+    rise: f32,
+    row: VSpan,
+    bar_x: [f32; 2],
+    height: f32,
+    chip: Block,
+    overlap: f32,
+) -> f32 {
+    let top = row.top - rise;
+    let across = bar_x[0] < chip.x[1] && chip.x[0] < bar_x[1];
+    let down = top < chip.y.bottom && chip.y.top < top + height;
+    if !(across && down) {
+        return rise;
+    }
+    row.top - chip.y.bottom.min(row.bottom - overlap).max(top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,5 +100,52 @@ mod tests {
     fn a_row_that_fills_the_area_keeps_it_at_the_top() {
         assert_eq!(rise(110.0, 590.0), 10.0);
         assert_eq!(rise(-50.0, 800.0), -150.0);
+    }
+
+    /// A toolbar 40 tall, 39 above a row at y 130, under a chip from y 105 to 135.
+    fn cleared(row: VSpan, bar_x: [f32; 2]) -> f32 {
+        let chip = Block {
+            x: [200.0, 300.0],
+            y: VSpan {
+                top: 105.0,
+                bottom: 135.0,
+            },
+        };
+        clear_of_chip(39.0, row, bar_x, 40.0, chip, 1.0)
+    }
+
+    #[test]
+    fn drops_below_a_chip_it_would_cover() {
+        let row = VSpan {
+            top: 130.0,
+            bottom: 200.0,
+        };
+        assert_eq!(cleared(row, [250.0, 500.0]), -5.0);
+    }
+
+    #[test]
+    fn stays_where_it_does_not_meet_the_chip() {
+        let row = VSpan {
+            top: 130.0,
+            bottom: 200.0,
+        };
+        // Beside it.
+        assert_eq!(cleared(row, [300.0, 500.0]), 39.0);
+        // Far below it.
+        let low = VSpan {
+            top: 300.0,
+            bottom: 370.0,
+        };
+        assert_eq!(cleared(low, [250.0, 500.0]), 39.0);
+    }
+
+    #[test]
+    fn never_drops_off_its_row() {
+        let sliver = VSpan {
+            top: 110.0,
+            bottom: 125.0,
+        };
+        // Its top is at y 124, inside the row, not at the chip's bottom.
+        assert_eq!(cleared(sliver, [250.0, 500.0]), -14.0);
     }
 }

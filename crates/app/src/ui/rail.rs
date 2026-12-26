@@ -593,9 +593,13 @@ impl RailItem {
             badge,
             opens_menu,
         } = self;
-        let action = move |s: &mut State| match press {
+        let action = move |s: &mut State, tx: &mut Tx| match press {
             RailPress::Tab(tab) => s.open_view(tab.view()),
-            RailPress::More => s.open_more_menu(),
+            RailPress::More => {
+                // The menu gives the focus back here: a click alone leaves none.
+                tx.focus("rail-tile-More", false);
+                s.open_more_menu();
+            }
         };
         let mut tile = el()
             .key(format!("rail-tile-{label}"))

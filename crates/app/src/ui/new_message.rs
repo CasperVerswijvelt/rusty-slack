@@ -470,7 +470,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let header = row()
         .key("new-message-header")
         .w_full()
-        .h(CHANNEL_HEADER_H)
+        .h(VIEW_HEADER_H)
         .center_y()
         .pl(CHANNEL_TITLE_INSET)
         .child(

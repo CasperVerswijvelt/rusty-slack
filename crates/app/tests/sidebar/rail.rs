@@ -755,3 +755,23 @@ fn activity_says_its_count_and_you_your_state() {
     assert!(said.starts_with(&format!("{you}, ")), "{said}");
     assert!(said.ends_with(", notifications paused"), "{said}");
 }
+
+#[test]
+fn esc_in_the_more_menu_returns_to_the_more_button() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut rt = runtime();
+    rt.on_key = Some(ui::on_key);
+    rt.state.set_settings_dir(tmp.path().to_path_buf());
+    navigation(&mut rt);
+    rt.click("nav-tab-dms");
+    frames(&mut rt, 30);
+    close_prefs(&mut rt);
+    frames(&mut rt, 30);
+    rt.click("rail-tile-More");
+    frames(&mut rt, 30);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("more-dms"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    frames(&mut rt, 30);
+    assert!(find(&rt, "rail-more-menu").is_none());
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("rail-tile-More"));
+}

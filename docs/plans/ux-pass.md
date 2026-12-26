@@ -26,7 +26,7 @@ a channel (04cf2feb).
   b) A drag in the resting search bar selects text. The menu still opens on a click.
   c) A jump to a channel not yet named shows a neutral state, no box and no Join bar, until Slack answers; an
      answer that fails must not leave it stuck. The swap follows docs/motion.md.
-- [ ] T3 Conversation and pages.
+- [x] T3 Conversation and pages.
   a) The stuck day chip hides the hover toolbar in a narrow pane (U/day_chip.rs:94): the toolbar is on top and
      clickable, the chip still shows over the row's text.
   b) Loading rows sit 0 pt under the header line (U/messages.rs:250, U/views/mod.rs:434): the real rows' top padding.

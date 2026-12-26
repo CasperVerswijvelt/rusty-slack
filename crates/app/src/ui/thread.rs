@@ -38,6 +38,8 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         "Close thread",
         |s: &mut State| {
             s.close_thread();
+            // Else it lands on the channel header's first button.
+            s.focus_composer(Pane::Channel);
         },
         t,
     );

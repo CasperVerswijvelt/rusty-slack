@@ -253,6 +253,7 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
                     .font(TextStyle::new(SECONDARY_FONT, 400.0))
                     .color(t.text_tertiary)
                     .wrap()
+                    .shrink()
                     .min_w(0.0),
             )
     });
