@@ -195,6 +195,15 @@ impl Core {
     }
 
     pub fn send(&self, cmd: Command) {
+        let cmd = match &cmd {
+            Command::KeepEdit {
+                channel,
+                ts,
+                in_thread,
+                doc,
+            } => crate::kept_edits::as_draft(channel, ts, *in_thread, doc.as_ref()),
+            _ => cmd,
+        };
         let unsaved = &self.shared.unsaved;
         match &cmd {
             Command::SaveDraft { key, text } => unsaved.edited(key, text),

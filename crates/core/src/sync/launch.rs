@@ -368,7 +368,21 @@ impl Core {
         media: MediaOptions,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
+        Self::start_in_runtime_with(store, source, tz, media, Prefs::default(), on_change)
+    }
+
+    /// [`Core::start_in_runtime`] with `prefs`.
+    #[cfg(feature = "test-support")]
+    pub fn start_in_runtime_with<S: SlackSource + 'static>(
+        store: Store,
+        source: S,
+        tz: Tz,
+        media: MediaOptions,
+        prefs: Prefs,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Core {
         let mut model = load_cache(&store);
+        model.set_prefs(prefs);
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         tokio::spawn(serve(ctx, rx));
@@ -607,6 +621,7 @@ fn load_cache(store: &Store) -> Model {
     m.load_drafts(store.drafts_timed().unwrap_or_default());
     crate::outbox::load(store, &mut m);
     crate::unsent::load(store, &mut m);
+    m.kept_edits = crate::kept_edits::load(store);
     m.recents = store.recents().unwrap_or_default();
     m.searches = store.searches().unwrap_or_default();
     m.status_kept.recents = store.status_recents().unwrap_or_default();
@@ -638,7 +653,7 @@ mod lock_order;
 mod tests {
     use super::*;
     use crate::on_view::Choices;
-    use crate::{Display, OnView};
+    use crate::{Display, FilesCommand, OnView};
     use std::sync::atomic::AtomicBool;
 
     #[test]
@@ -654,12 +669,17 @@ mod tests {
                 on_view: OnView::NewestUnread,
                 ..Choices::default()
             },
+            no_window: false,
         };
         assert_ne!(prefs.display, Display::default());
         core.send(Command::SetChoices(prefs.choices.clone()));
         core.send(Command::SetDisplay(prefs.display));
+        core.send(Command::Files(FilesCommand::WindowOpened));
         core.send(Command::Refresh);
-        let mut kept = Prefs::default();
+        let mut kept = Prefs {
+            no_window: true,
+            ..Prefs::default()
+        };
         let m = &mut Model::default();
         wait_without_session(&mut rx, &core.shared, true, None, m, &mut kept);
         assert_eq!(kept, prefs);

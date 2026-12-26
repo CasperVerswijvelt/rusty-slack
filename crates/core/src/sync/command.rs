@@ -72,6 +72,15 @@ pub enum Command {
         ts: String,
         doc: Doc,
     },
+    /// The open edit of message `ts` holds `doc` now, kept for the next start as
+    /// [`Command::SaveDraft`] keeps a draft. `None`: nothing to keep.
+    KeepEdit {
+        channel: String,
+        ts: String,
+        /// It is open in the thread pane.
+        in_thread: bool,
+        doc: Option<Doc>,
+    },
     /// Forgets what was typed in a refused edit of message `ts` ([`ViewState::failed_edits`]).
     DropFailedEdit {
         channel: String,

@@ -25,12 +25,14 @@ impl State {
     /// The signed-in start: returns at once in the loading state. One workspace per team in
     /// `sessions.json`; reading each secret (which may wait on a Keychain prompt) and the cache
     /// run on that `Core`'s thread. With no session the sign-in screen shows. The workspace of
-    /// the saved `active_team` is the active one, else the first.
+    /// the saved `active_team` is the active one, else the first. `background`: no window yet
+    /// ([`State::start_in_background`] follows).
     pub fn launch(
         app: Option<AppHandle<State>>,
         data_dir: PathBuf,
         sessions: impl SessionStore + Clone + Send + 'static,
         tz: chrono_tz::Tz,
+        background: bool,
     ) -> State {
         let mut s = State::new(app, None, tz);
         // Only a real-account run gets here: a headless run is demo only (`startup::run_mode`),
@@ -41,7 +43,8 @@ impl State {
         s.apply_color_scheme();
         s.downloads = DownloadFolder::new(downloads_dir());
         s.downloads.set_chosen(s.settings.download_dir.clone());
-        let (downloads, prefs) = (s.downloads.clone(), s.settings.prefs());
+        let (downloads, mut prefs) = (s.downloads.clone(), s.settings.prefs());
+        prefs.no_window = background;
         let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref());

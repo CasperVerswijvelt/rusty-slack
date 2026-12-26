@@ -59,6 +59,12 @@ impl State {
 
     /// The window is on its way, however it was asked for.
     pub(super) fn end_background_start(&mut self) {
+        if self.background.hidden {
+            for i in 0..self.workspaces.len() {
+                let opened = Command::Files(slack_core::FilesCommand::WindowOpened);
+                self.at(i, |s| s.command(opened));
+            }
+        }
         self.background = Background::default();
     }
 

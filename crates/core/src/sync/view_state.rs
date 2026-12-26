@@ -232,6 +232,8 @@ pub struct ViewState {
     /// A New message Send an earlier run left before its conversation opened, or empty when
     /// only files waited in the pane: the pane opens with it, once.
     pub new_message_kept: Option<Arc<crate::unsent::KeptNewMessage>>,
+    /// The edits an earlier run left open, the last one typed in first: taken once.
+    pub kept_edits: Arc<Vec<crate::KeptEdit>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
     /// (channel, ts) of the messages with an edit Slack has not answered: their rows may

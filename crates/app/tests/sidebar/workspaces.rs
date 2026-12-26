@@ -75,7 +75,7 @@ impl SessionStore for FakeSessions {
 }
 
 fn launch(dir: &Path, sessions: FakeSessions) -> State {
-    State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC)
+    State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC, false)
 }
 
 #[test]
@@ -274,7 +274,7 @@ impl SessionStore for Locked {
 #[test]
 fn a_background_start_opens_when_the_session_cannot_be_read() {
     let (_tmp, dir) = support::scratch();
-    let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC);
+    let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC, true);
     s.start_in_background();
     support::wait_state(&mut s, "the window", |s| !s.is_window_closed());
 }

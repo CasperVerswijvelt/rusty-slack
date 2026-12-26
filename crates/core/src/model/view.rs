@@ -415,6 +415,7 @@ impl Model {
             recordings_sent: Default::default(),
             new_message: self.uploads.outcome.clone(),
             new_message_kept: self.kept_new_message.clone(),
+            kept_edits: self.kept_edits.clone(),
             failed_edits: self.failed_edits.list(),
             unconfirmed_edits: self.pending_edits.list(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {

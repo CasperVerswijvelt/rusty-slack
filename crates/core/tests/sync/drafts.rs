@@ -241,6 +241,80 @@ fn failed_draft_write_is_retried() {
     );
 }
 
+// Message edits not saved.
+
+fn keep_edit(ts: &str, doc: Option<Doc>) -> Command {
+    Command::KeepEdit {
+        channel: "C1".into(),
+        ts: ts.into(),
+        in_thread: ts == HELLO,
+        doc,
+    }
+}
+
+fn underlined(text: &str) -> Doc {
+    let style = Style {
+        underline: true,
+        ..Style::default()
+    };
+    let text = text.to_string();
+    Doc {
+        blocks: vec![DocBlock::Paragraph(vec![Inline::Text { text, style }])],
+    }
+}
+
+#[test]
+fn an_unsaved_edit_is_there_after_a_restart_as_it_was_typed() {
+    let (_tmp, store, path) = file_store();
+    let restart = |changes: &[(&str, Option<Doc>)]| {
+        let store = Store::open(&path).unwrap();
+        let (core, _rx) = ready_on(store, writes_fake(), "C1", 2);
+        let v = core.view();
+        for (ts, doc) in changes {
+            core.send(keep_edit(ts, doc.clone()));
+        }
+        core.flush_drafts();
+        assert!(v.drafts.is_empty(), "an edit is no draft");
+        let kept = v.kept_edits.iter();
+        kept.map(|e| (e.ts.clone(), e.in_thread, e.doc.clone()))
+            .collect::<Vec<_>>()
+    };
+    drop(store);
+    let none = restart(&[
+        (MINE, Some(Doc::from_draft("half"))),
+        // Emptied, and one with what a draft's text cannot say.
+        (HELLO, Some(Doc::default())),
+        (MINE, Some(underlined("half a thought"))),
+    ]);
+    assert!(none.is_empty());
+    let kept = restart(&[(HELLO, None)]);
+    assert_eq!(kept.len(), 2);
+    assert!(kept.contains(&(MINE.into(), false, underlined("half a thought"))));
+    assert!(kept.contains(&(HELLO.into(), true, Doc::default())));
+    assert_eq!(
+        restart(&[]),
+        [(MINE.into(), false, underlined("half a thought"))]
+    );
+}
+
+#[test]
+fn deleting_the_message_drops_its_unsaved_edit() {
+    let (_tmp, store, path) = file_store();
+    let (core, rx) = ready_on(store, writes_fake(), "C1", 2);
+    core.send(keep_edit(MINE, Some(Doc::from_draft("changed"))));
+    core.flush_drafts();
+    let edits = || Store::open(&path).unwrap().edits().unwrap().len();
+    assert_eq!(edits(), 1);
+    core.send(keep_edit(MINE, None));
+    core.send(Command::Delete {
+        channel: "C1".into(),
+        ts: MINE.into(),
+    });
+    wait_for(&core, &rx, |v| v.messages.len() == 1);
+    core.flush_drafts();
+    assert_eq!(edits(), 0);
+}
+
 // Drafts on quit while the core thread is busy (#19).
 
 /// `launch_team` for "T1" in `dir`.

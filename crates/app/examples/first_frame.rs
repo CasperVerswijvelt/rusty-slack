@@ -247,7 +247,7 @@ fn run() -> Result<(), String> {
     let data = dir.clone();
     app.init(move || {
         let start = Instant::now();
-        let mut state = State::launch(handle, data, NoSecret, chrono_tz::Tz::UTC);
+        let mut state = State::launch(handle, data, NoSecret, chrono_tz::Tz::UTC, false);
         let rows = loop {
             state.refresh();
             let sections = &state.view_state().sections;

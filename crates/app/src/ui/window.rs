@@ -122,6 +122,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let opened = s.poll_slash_open(tx);
     s.say_dm_notice(tx);
     s.keep_restored_new_message();
+    s.keep_open_edit();
     let jumped = super::day_jump::poll(s, clock, tx);
     jumped || clip_moved || refit || record_moved || invited || drafted || opened
 }

@@ -1,6 +1,7 @@
 //! Composer drafts, saved into the cache's `drafts` table 400 ms after the last edit
 //! (docs/decisions.md: kept over a schema bump), and recently opened conversations.
 
+use crate::kept_edits;
 use crate::richtext::Doc;
 use crate::sync::Ctx;
 use crate::uploads::merge_restore_doc;
@@ -316,6 +317,9 @@ fn now_ms() -> i64 {
 
 /// Saves `text` as `key`'s draft in `store`; blank deletes it.
 fn put(store: &Store, key: &str, text: &str) -> slack_store::Result<()> {
+    if let Some((channel, ts)) = kept_edits::message_of(key) {
+        return store.set_edit(channel, ts, (!text.is_empty()).then_some(text));
+    }
     if text.trim().is_empty() {
         store.delete_draft(key)
     } else {
@@ -350,7 +354,9 @@ pub(crate) fn save<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, key: String, tex
         );
         generation
     };
-    if ctx.model.lock().unwrap().set_draft(&key, &text) {
+    // An edit is no draft to show.
+    let draft = kept_edits::message_of(&key).is_none();
+    if draft && ctx.model.lock().unwrap().set_draft(&key, &text) {
         ctx.publish();
     }
     let ctx = ctx.clone();

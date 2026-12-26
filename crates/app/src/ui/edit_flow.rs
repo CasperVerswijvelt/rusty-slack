@@ -4,8 +4,16 @@ use super::format_strip::Field;
 use super::richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels};
 use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
 use rune::{TextEdit, Tx};
-use slack_core::{Command, Doc, MessageRow, ViewState};
+use slack_core::{Command, Doc, KeptEdit, MessageRow, ViewState};
 use std::sync::Arc;
+
+/// The pane the box of `edit` was open in.
+fn in_pane(edit: &KeptEdit) -> Pane {
+    match edit.in_thread {
+        true => Pane::Thread,
+        false => Pane::Channel,
+    }
+}
 
 /// The field a dialog or the search menu was opened from, to give the focus back on close.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,7 +42,7 @@ impl State {
     }
 
     /// The edit box of message `ts`, whose document is `doc`: the parked one, else with what
-    /// a refused edit of it typed, else `doc`. A box open before is parked.
+    /// an earlier run or a refused edit of it typed, else `doc`. A box open before is parked.
     fn open_edit(&mut self, pane: Pane, ts: &str, doc: Doc, focused: bool) {
         self.park_edit(false);
         let Some(at) = pane_info(&self.view, pane).map(|p| p.channel.to_string()) else {
@@ -47,22 +55,34 @@ impl State {
             self.editing = Some(e);
             return;
         }
+        let restored = self.restored_edits.as_mut().and_then(|all| {
+            let i =
+                (all.iter()).position(|(k, _)| k.channel == at && k.ts == ts && in_pane(k) == pane);
+            i.map(|i| all.remove(i).0.doc)
+        });
         let kept = self.kept_edit(ts);
         let channel = self.view.selected.as_ref();
         let confirmed =
             kept.is_none() && channel.is_some_and(|c| !self.view.edit_unconfirmed(c, ts));
         let source = kept.unwrap_or_else(|| doc.clone());
         let mut edit = edit_from_doc(&source, &self.view.pill_names);
+        let untouched = confirmed.then(|| doc_from_edit(&edit));
+        let strays = stray_labels(&edit);
+        if let Some(doc) = &restored {
+            edit = edit_from_doc(doc, &self.view.pill_names);
+        }
         edit.focused = focused;
         self.editing = Some(Editing {
             channel: at,
             pane,
             ts: ts.to_string(),
-            untouched: confirmed.then(|| doc_from_edit(&edit)),
+            untouched,
             source,
-            strays: stray_labels(&edit),
+            strays,
             edit,
             reopen: false,
+            // Forgotten when the message says the same by now.
+            kept: restored,
         });
     }
 
@@ -89,12 +109,63 @@ impl State {
         }
         e.edit.focused = false;
         e.reopen = reopen;
+        // Another box of the message may be kept meanwhile.
+        e.kept = None;
         let key = (e.channel.clone(), e.pane, e.ts.clone());
         self.parked_edits.insert(key, e);
     }
 
-    /// Reopens a parked box whose row is in the view and was not in `before`: in the commit
-    /// that brings the row, without the focus and without a scroll.
+    /// Core keeps the open edit for the next start, unless it is as it opened.
+    pub(super) fn keep_open_edit(&mut self) {
+        let Some(e) = &mut self.editing else {
+            return;
+        };
+        let doc = doc_from_edit(&e.edit);
+        let doc = (e.untouched.as_ref() != Some(&doc)).then_some(doc);
+        if e.kept == doc {
+            return;
+        }
+        e.kept = doc.clone();
+        let keep = Command::KeepEdit {
+            channel: e.channel.clone(),
+            ts: e.ts.clone(),
+            in_thread: e.pane == Pane::Thread,
+            doc,
+        };
+        self.command(keep);
+    }
+
+    /// The user is done with edits of message `ts`: no box of it comes back, now or at the next
+    /// start.
+    fn forget_edit(&mut self, channel: String, ts: String) {
+        (self.parked_edits).retain(|(c, _, t), _| *c != channel || *t != ts);
+        if let Some(all) = &mut self.restored_edits {
+            all.retain(|(k, _)| k.channel != channel || k.ts != ts);
+        }
+        self.command(Command::KeepEdit {
+            channel,
+            ts,
+            in_thread: false,
+            doc: None,
+        });
+    }
+
+    /// Takes the edits an earlier run left, once. The last one typed in of each channel opens
+    /// with its row.
+    pub(super) fn take_restored_edits(&mut self) {
+        if self.restored_edits.is_some() || self.view.kept_edits.is_empty() {
+            return;
+        }
+        let mut all: Vec<(KeptEdit, bool)> = Vec::new();
+        for k in self.view.kept_edits.iter() {
+            let first = all.iter().all(|(other, _)| other.channel != k.channel);
+            all.push((k.clone(), first));
+        }
+        self.restored_edits = Some(all);
+    }
+
+    /// Reopens a parked or restored box whose row is in the view and was not in `before`: in the
+    /// commit that brings the row, without the focus and without a scroll.
     pub(super) fn reopen_parked_edit(&mut self, before: &ViewState) {
         if self.editing.is_some() {
             return;
@@ -112,6 +183,17 @@ impl State {
         if let Some(e) = key.and_then(|k| self.parked_edits.remove(&k)) {
             self.saved_glide.clear();
             self.editing = Some(e);
+            return;
+        }
+        let restored = self.restored_edits.iter().flatten();
+        let mut keys = restored.filter(|(_, reopen)| *reopen).map(|(k, _)| {
+            let pane = in_pane(k);
+            (k.channel.clone(), pane, k.ts.clone())
+        });
+        if let Some((_, pane, ts)) = keys.find(|key| has(&self.view, key) && !has(before, key))
+            && let Some(doc) = self.message_in(pane, &ts).and_then(|m| m.edit_doc.clone())
+        {
+            self.open_edit(pane, &ts, doc, false);
         }
     }
 
@@ -260,14 +342,22 @@ impl State {
         }
         self.close_edit();
         // Parked for the other pane's row, an older text would come back over this one.
-        (self.parked_edits).retain(|(c, _, t), _| *c != channel || *t != ts);
+        self.forget_edit(channel, ts);
         self.focus_composer(pane);
     }
 
     pub(super) fn cancel_edit(&mut self) {
         let pane = self.editing.as_ref().map_or(Pane::Channel, |e| e.pane);
-        if let Some(ts) = self.editing.as_ref().map(|e| e.ts.clone()) {
+        if let Some((channel, ts)) =
+            (self.editing.as_ref()).map(|e| (e.channel.clone(), e.ts.clone()))
+        {
             self.drop_kept_edit(&ts);
+            self.command(Command::KeepEdit {
+                channel,
+                ts,
+                in_thread: pane == Pane::Thread,
+                doc: None,
+            });
         }
         self.close_edit();
         self.focus_composer(pane);
@@ -451,7 +541,7 @@ impl State {
             if self.editing.as_ref().is_some_and(|e| e.ts == ts) {
                 self.editing = None;
             }
-            (self.parked_edits).retain(|(c, _, t), _| *c != channel || *t != ts);
+            self.forget_edit(channel.clone(), ts.clone());
             self.command(Command::Delete { channel, ts });
             self.focus_composer(pane);
         }

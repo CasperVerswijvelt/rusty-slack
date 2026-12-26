@@ -63,4 +63,6 @@ pub enum FilesCommand {
     },
     /// The New message pane is on screen: files an earlier run left in it go up.
     NewMessageShown,
+    /// The window opened after a start in the background: restored files go up as their boxes show.
+    WindowOpened,
 }

@@ -112,7 +112,7 @@ pub struct State {
     pub(super) settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
     pub(super) settings_dir: Option<PathBuf>,
-    /// The `SaveDraft` commands sent, when a test asked for the record.
+    /// The `SaveDraft` and `KeepEdit` commands sent, when a test asked for the record.
     pub(super) sent_drafts: Vec<Command>,
     /// Aa hid the formatting strip: for every composer, for the run.
     pub(super) strip_hidden: bool,

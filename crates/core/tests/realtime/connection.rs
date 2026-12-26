@@ -712,3 +712,36 @@ async fn connected_makes_failed_media_due_again() {
     assert_eq!(r.core.media(&key), None);
     assert!(r.core.media_generation() > generation, "the UI is woken");
 }
+
+/// The unsaved edit goes with its message, written already or still waiting out its pause.
+#[tokio::test(start_paused = true)]
+async fn a_message_deleted_elsewhere_takes_its_unsaved_edit() {
+    let (_tmp, path, store) = file_store();
+    let (f, gw) = fake();
+    let r = start_on(store, f, gw).await;
+    r.open("C1", 2).await;
+    let kept = || {
+        let rows = Store::open(&path).unwrap().edits().unwrap().into_iter();
+        rows.map(|e| e.1).collect::<Vec<_>>()
+    };
+    let keep = |ts: &str| Command::KeepEdit {
+        channel: "C1".into(),
+        ts: ts.into(),
+        in_thread: false,
+        doc: Some(Doc::from_draft("changed")),
+    };
+    r.send(keep(A));
+    r.settle().await;
+    r.core.flush_drafts();
+    r.send(keep(B));
+    for ts in [A, B] {
+        r.event(Event::MessageDeleted {
+            channel: "C1".into(),
+            ts: ts.into(),
+        });
+    }
+    r.until(|v| v.messages.is_empty()).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    r.settle().await;
+    assert_eq!(kept(), [""; 0]);
+}

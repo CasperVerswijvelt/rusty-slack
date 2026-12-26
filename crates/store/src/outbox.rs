@@ -1,4 +1,4 @@
-//! Messages sent that Slack has not confirmed. Private: never log the texts.
+//! Messages sent that Slack has not confirmed, and edits not saved. Private: never log the texts.
 
 use crate::{OutboxRecord, Result, Store};
 use rusqlite::params;
@@ -59,6 +59,29 @@ impl Store {
                 .execute("DELETE FROM unsent WHERE name = ?1", params![name])?,
         };
         Ok(())
+    }
+
+    /// Keeps `value` as the open edit of message `ts`; `None` deletes it.
+    pub fn set_edit(&self, channel: &str, ts: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(value) => self.conn.execute(
+                "INSERT OR REPLACE INTO edits (channel, ts, value) VALUES (?1, ?2, ?3)",
+                params![channel, ts, value],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM edits WHERE channel = ?1 AND ts = ?2",
+                params![channel, ts],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// Every `(channel, ts, value)` of [`Store::set_edit`], the last one written first.
+    pub fn edits(&self) -> Result<Vec<(String, String, String)>> {
+        let sql = "SELECT channel, ts, value FROM edits ORDER BY rowid DESC";
+        let mut st = self.conn.prepare(sql)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Runs `write` in one transaction: all of it lands, or none.

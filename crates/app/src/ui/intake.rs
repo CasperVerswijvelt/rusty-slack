@@ -132,6 +132,7 @@ impl State {
         self.picker_emoji_taken(&before);
         self.snippets_taken(&before);
         // After the focus is back: the box that returns does not take it.
+        self.take_restored_edits();
         self.reopen_parked_edit(&before);
         self.clip_view_taken();
         if !Arc::ptr_eq(&before, &self.view) {

@@ -99,6 +99,7 @@ pub(super) fn wait_without_session(
                 }
             }
             Some(Command::Files(FilesCommand::NewMessageShown)) => m.uploads.pane_shown = true,
+            Some(Command::Files(FilesCommand::WindowOpened)) => prefs.no_window = false,
             Some(Command::Send {
                 channel,
                 thread_ts,

@@ -318,6 +318,10 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
             ctx.model.lock().unwrap().uploads.pane_shown = true;
             ctx.published.notify_one();
         }
+        FilesCommand::WindowOpened => {
+            ctx.model.lock().unwrap().uploads.no_window = false;
+            ctx.published.notify_one();
+        }
     }
 }
 

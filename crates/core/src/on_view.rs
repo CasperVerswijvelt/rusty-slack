@@ -43,6 +43,9 @@ pub struct Choices {
 pub struct Prefs {
     pub display: Display,
     pub choices: Choices,
+    /// The app started in the background: no message box shows until
+    /// [`crate::FilesCommand::WindowOpened`].
+    pub no_window: bool,
 }
 
 impl From<Display> for Prefs {

@@ -60,6 +60,34 @@ async fn a_restored_file_goes_up_once_its_box_is_open() {
     assert_eq!(names(&slots), ["a.txt", "b.txt", "c.txt"]);
 }
 
+/// Started in the background, no box is on screen until the window opens.
+#[tokio::test(start_paused = true)]
+async fn after_a_background_start_restored_files_wait_for_the_window() {
+    let cache = new_cache();
+    let run = cache.run(Fake::default()).await;
+    attached(&run, &cache, "C1", &["a.txt"]).await;
+    attached(&run, &cache, NEW, &["b.txt"]).await;
+    drop(run);
+
+    let f = Fake::default();
+    let slots = f.slots.clone();
+    let background = Prefs {
+        no_window: true,
+        ..Prefs::default()
+    };
+    let store = with_workspace(cache.open());
+    let run = Run::start_as(store, f, MediaOptions::default(), background).await;
+    run.core.send(Command::Files(FilesCommand::NewMessageShown));
+    run.settle().await;
+    assert_eq!(names(&slots), [""; 0], "no window");
+
+    run.core.send(Command::Files(FilesCommand::WindowOpened));
+    run.until(|_| slots.lock().unwrap().len() == 2).await;
+    run.core.send(Command::Files(FilesCommand::WindowOpened));
+    run.settle().await;
+    assert_eq!(names(&slots), ["a.txt", "b.txt"], "once each");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_restored_file_of_an_archived_channel_never_goes_up_and_can_be_removed() {
     let cache = new_cache();

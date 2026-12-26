@@ -27,7 +27,7 @@ impl State {
                 | Command::UnreadSeen { .. }
                 | Command::CheckMembers { .. }
         );
-        let draft = matches!(cmd, Command::SaveDraft { .. });
+        let draft = matches!(cmd, Command::SaveDraft { .. } | Command::KeepEdit { .. });
         let typing = matches!(cmd, Command::Typing { .. });
         let seen = matches!(cmd, Command::ConversationSeen(_));
         #[cfg(feature = "test-support")]
@@ -189,7 +189,7 @@ impl State {
         })
     }
 
-    /// The `SaveDraft` commands recorded since [`State::record_commands`].
+    /// The `SaveDraft` and `KeepEdit` commands recorded since [`State::record_commands`].
     #[cfg(feature = "test-support")]
     pub fn sent_drafts(&self) -> &[Command] {
         &self.sent_drafts

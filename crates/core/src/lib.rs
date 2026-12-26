@@ -47,6 +47,7 @@ mod image_fold;
 pub mod interact;
 mod join_bar;
 mod jump;
+mod kept_edits;
 mod left_off;
 mod link_route;
 mod login_start;
@@ -206,6 +207,7 @@ pub use join_bar::JoinBar;
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
+pub use kept_edits::KeptEdit;
 pub use link_route::{
     LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };

@@ -211,6 +211,9 @@ impl Model {
         if composer.is_some_and(|c| c.send.is_some()) {
             return true;
         }
+        if self.uploads.no_window {
+            return false;
+        }
         if key == NEW_MESSAGE_KEY {
             return self.uploads.pane_shown;
         }

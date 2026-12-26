@@ -281,6 +281,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
                 gone || lifted || sent || back
             };
+            crate::kept_edits::forget(ctx, &channel, &ts);
             ctx.store
                 .lock()
                 .unwrap()
