@@ -152,9 +152,9 @@ impl State {
             }
             MessageAction::Next => match next {
                 Some(next) => self.focus_message(pane, &next, tx),
-                None => self.focus_composer(pane),
+                None => self.leave_for_box(pane, tx),
             },
-            MessageAction::Leave => self.focus_composer(pane),
+            MessageAction::Leave => self.leave_for_box(pane, tx),
             MessageAction::First
             | MessageAction::Last
             | MessageAction::PageUp

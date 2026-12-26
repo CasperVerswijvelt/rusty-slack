@@ -46,7 +46,7 @@ impl State {
         let pane = Pane::Channel;
         if tx.focused().is_none() && self.focused().is_some_and(|(p, _)| p == pane) {
             if !back {
-                self.focus_composer(pane);
+                self.leave_for_box(pane, tx);
                 return true;
             }
             // Back to the region before the messages: the toolkit would loop to the box.
@@ -88,7 +88,7 @@ impl State {
             return false;
         }
         if shift {
-            self.focus_composer(pane);
+            self.leave_for_box(pane, tx);
             return true;
         }
         let toolbar = self

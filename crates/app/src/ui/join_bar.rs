@@ -27,6 +27,10 @@ fn bar_channel(bar: &ComposerBar) -> Option<&str> {
     }
 }
 
+fn close_key(pane: Pane) -> String {
+    format!("{}archived-close", pane.prefix())
+}
+
 /// Its button's action runs: the button is disabled.
 fn bar_busy(bar: Option<&ComposerBar>) -> bool {
     match bar {
@@ -117,7 +121,7 @@ fn close_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
             channel,
         }));
     });
-    let key = format!("{}archived-close", pane.prefix());
+    let key = close_key(pane);
     let kind = modal::Kind::Outline;
     modal::button_opt(&key, "Close channel", kind, modal::MEDIUM, t, go).shrink_by(0.0)
 }
@@ -194,6 +198,24 @@ fn viewing(name: &str, private: bool, after: Option<&str>, t: &Theme) -> El {
 }
 
 impl State {
+    /// A key that goes from a message of `pane` to its box. A bar in the box's place takes the
+    /// keyboard on its first working button, and with none the message keeps it.
+    pub(super) fn leave_for_box(&mut self, pane: Pane, tx: &mut Tx) {
+        let button = match self.composer_bar(pane) {
+            None => return self.focus_composer(pane),
+            Some(ComposerBar::Join(bar)) => (!bar.joining).then(|| button_key(pane)),
+            Some(ComposerBar::Archived(bar)) => Some(match bar.can_unarchive && !bar.unarchiving {
+                true => button_key(pane),
+                false => close_key(pane),
+            }),
+            Some(ComposerBar::Pending) => None,
+        };
+        if let Some(button) = button {
+            self.msg_focus = None;
+            tx.focus(button, true);
+        }
+    }
+
     /// The bar that stands in for `pane`'s composer now.
     pub(super) fn composer_bar(&self, pane: Pane) -> Option<&ComposerBar> {
         match pane {
