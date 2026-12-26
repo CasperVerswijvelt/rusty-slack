@@ -45,6 +45,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Sort messages and files by most relevant, newest or oldest.
 - Filter results by person, place, date and what they contain, with buttons that stay in step with what you type.
 - Show only your own channels on the Channels tab.
+- Suggestions for `with:`, `is:`, `on:`, `before:`, `after:` and `during:` while you type.
 
 **DMs, Activity and Later**
 - Find a direct message by name, and show only unread ones.
@@ -54,6 +55,9 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 **Sidebar**
 - Right-click a conversation to mark it read, star, move or mute it, set its notifications, copy its name or link, leave it or close a direct message.
 - Show all conversations, unreads only or mentions only, for the whole sidebar or per section, and hide muted ones.
+- Hide conversations without activity for 30 days with "Active only". It is off until you choose it.
+- Sort and filter Unread messages.
+- Copy the names of a channel's members.
 
 **Away and status**
 - Set yourself as away or active from the workspace menu.
@@ -69,6 +73,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A compact message layout, without photos and with more messages on screen.
 - Choose where a channel opens, whether viewing it marks it as read, and whether marking everything as read asks first.
 - Larger emoji in messages without text, your own one-click reactions, a default skin tone, and animations that play on their own or only on hover.
+- Choose what the Up arrow does, the default reminder time, and the app or system font, and turn off previews of links or files.
 - Start at login, and choose the folder downloads go to.
 - Accessibility: underline links, reduce motion, and have new messages in the open conversation announced to a screen reader.
 - Also open it from the workspace menu, the tray menu or, on macOS, the app menu.

@@ -125,10 +125,11 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | DM notices (piece 22) and #135 | on main (5e73fc79) | done, grade A, full gate green (4221), CI green (51851481036). Failed messages survive a restart, one notice above a DM's box, channels open from the browser without joining. Defaults: one notice at a time (away, then pause, then status), failed messages count as drafts. Leftovers go first in piece 23: three rare ways to lose text or a GIF, message box shown for a moment in an unjoined channel, history entries dropped |
 | Keys and commands (piece 23) | on main (579746ad) | done, grade A after 3 rounds, full gate 4393, CI green (51889342649). Left: an open edit is not kept over a quit. One composer test took 308 s under load, goes first in pieces 25 to 27 |
 | Second comparison with the official client | - | done 12-25 on main 798116bf, see "Second comparison" below |
-| Viewer and files (piece 24) and #136 | on main (3853bee0) | done, grade A, full gate 4518, CI run 51917469634 to confirm. #136 closed. Left: after a start in the background, restored New message files can upload before the window opens (nothing is sent) |
+| Viewer and files (piece 24) and #136 | on main (3853bee0) | done, grade A, full gate 4518, CI red (51917469634): word jump key off macOS and a Windows sign-out test, fixed on branch ci-fix. #136 closed. Left: after a start in the background, restored New message files can upload before the window opens (nothing is sent) |
 | UX and motion pass | ux-pass | started 08:55 on 12-26, with the small leftovers listed here |
-| Sidebar, search and preference leftovers (pieces 25 to 27) | sidebar-search-prefs | started on 12-26 |
-| Next to start | - | what is left from "Second comparison", with an issue batch in between, then multi-window. external-people (21) needs a probe |
+| Sidebar, search and preference leftovers (pieces 25 to 27) | on main (6913c07e) | done, grade A, full gate 4606, CI run 51934823108 to confirm |
+| Red main | ci-fix | Alt+Left stays in a text field off macOS; a cache that sign-out cannot delete goes at the next start |
+| Next to start | - | what a third comparison finds (scout, 12-26), a third speed and memory pass, then multi-window. external-people (21) needs a probe |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -383,6 +384,7 @@ The notary profile `rusty-slack` is also stored in the login keychain file (12-2
 - Drafts & sent and notification sounds: on the real account the order of Sent, how soon a new message is listed and a second page; how Ping, Chime, Knock and Pop sound on each system, also with Focus on (docs/live-testing.md).
 - Accessibility: a listening pass with VoiceOver (script in docs/live-testing.md), the bar beside the focused message, focus rings, the amber jump highlight in dark mode, how messages look while sending.
 - Notice above a DM's message box (paused, away, status) and previewing a channel before joining: on the real account whether a manual pause of someone else shows and whether an unjoined channel loads (docs/live-testing.md).
+- Sidebar "Active only" against Slack's own list, Unreads sort and filter, search with `with:` and `is:saved` on the real account, app or system font.
 - Viewer and files: stepping through pictures (cross-fade), reordering files before sending, and on the real account the description, title and order as Slack stores them, and deleting a file (docs/live-testing.md).
 - Keys and commands: Cmd+Z right after sending takes a message back (no question asked, Slack asks once), and on the real account the slash commands that change something (docs/live-testing.md).
 - Compact layout, Mark as read and Emoji settings: how it reads, hover toolbar, animation on hover (docs/live-testing.md).
