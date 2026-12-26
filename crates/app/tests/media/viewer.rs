@@ -86,7 +86,9 @@ fn the_download_button_on_the_image_downloads_and_does_not_open_the_viewer() {
     let r = info(&rt, &format!("preview-{id}")).expect("image").rect;
     rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
     rt.frame(1.0 / 60.0);
-    rt.click(&format!("preview-download-{id}"));
+    // Not `rt.click`: it finishes all animations first, which takes the list back to its end
+    // and the button under the stuck day chip.
+    support::click(&mut rt, &format!("preview-download-{id}"));
     settle(&mut rt);
     assert!(rt.state.sent_commands().iter().any(
         |c| matches!(c, Command::Files(FilesCommand::Download { file_id, .. }) if *file_id == id)
