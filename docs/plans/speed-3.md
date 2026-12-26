@@ -11,7 +11,7 @@ Rules for every change: a before and after number in docs/measurements.md, a cou
 
 - [x] A1 Toast text of a refused Activity action says what happened. "Try again." only where a retry can help (no connection, timeout, rate limit, server error). Sentence choice in slack-core with tests per error class.
 - [x] A2 The focus moves to the Join button when a join bar takes the message box's place and F6 or Shift+Tab from a message asks for the box. Test: both keys land on Join.
-- [ ] A3 The cause of the Tab walk tests failing once under load, reproduced or shown from the code, then fixed. No retry, no longer limit.
+- [x] A3 The cause of the Tab walk tests failing once under load, reproduced or shown from the code, then fixed. No retry, no longer limit.
 
 ## Measure
 
