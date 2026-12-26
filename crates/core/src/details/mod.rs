@@ -15,7 +15,9 @@ use crate::view_sidebar::channel_row;
 use slack_store::{ConversationKind, ConversationRecord};
 use std::collections::HashMap;
 
-pub(crate) use members::{app_row, id_rows, member_count, member_row, person_rows, record_row};
+pub(crate) use members::{
+    app_row, id_rows, member_count, member_names, member_row, person_rows, record_row,
+};
 pub(crate) use perms::{PERMISSIONS, Slack, can_remove, rights};
 pub(crate) use rename::rename_error;
 pub use rename::{normalize_rename_name, validate_rename_name};
@@ -94,6 +96,8 @@ pub struct DetailsView {
     /// The people matching [`DetailsView::member_query`]: you first, then by name.
     pub members: Loadable<Vec<MemberRow>>,
     pub member_query: String,
+    /// What "Copy member names" copies; `None` while the list loads or a name is missing.
+    pub copy_names: Option<MemberNames>,
     /// The channel's people, whatever the query.
     pub member_count: u32,
     pub integrations: Loadable<Vec<AppRow>>,
@@ -119,6 +123,15 @@ pub struct DetailsView {
     pub error: Option<String>,
 }
 
+/// The member list as text, with what to say once it is on the clipboard.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemberNames {
+    pub text: String,
+    pub toast: String,
+    /// The list is cut off: these are not all.
+    pub cut: bool,
+}
+
 /// What the client knows about a conversation from `conversations.info`, its people and the
 /// live events since.
 #[derive(Debug, Clone, Default)]
@@ -141,6 +154,8 @@ pub(crate) struct Facts {
     pub members: Option<Vec<String>>,
     /// When `members` was last read whole; `None` for a cut or possibly outdated list.
     pub complete_at: Option<tokio::time::Instant>,
+    /// The last load stopped before the list did.
+    pub cut: bool,
     /// When the member check last asked for the list.
     pub asked_at: Option<tokio::time::Instant>,
     /// The last member check could not read the list.
@@ -232,6 +247,7 @@ impl Details {
     pub fn set_members(&mut self, conversation: &str, ids: Vec<String>, complete: bool) {
         let f = self.facts.entry(conversation.into()).or_default();
         f.complete_at = complete.then(tokio::time::Instant::now);
+        f.cut &= !complete;
         f.count = ids.len() as u32;
         f.members = Some(ids);
         self.members_gen += 1;
@@ -397,6 +413,10 @@ impl Model {
                 Loadable::Ready(person_rows(self, &names, f, is_dm, is_private, &o.query))
             }
         };
+        let copy_names = match &members {
+            Loadable::Ready(shown) => member_names(self, &names, f, shown, &o.query),
+            _ => None,
+        };
         let created_by = f
             .creator
             .as_deref()
@@ -443,6 +463,7 @@ impl Model {
             created_by,
             members,
             member_query: o.query.clone(),
+            copy_names,
             member_count: f.count,
             integrations: o.apps.clone(),
             can_rename: rights.rename,

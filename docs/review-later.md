@@ -544,3 +544,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Newest and oldest go by the conversation's latest message, unknown ones last.
 - Changing sort or filter keeps loaded messages and fetches only new or moved conversations.
 - With unread conversations past the loaded ones the view says "More unread messages" with "Show them".
+
+## Copy member names
+
+- It sits in a "..." menu beside the find field.
+- A person Slack cannot name keeps it disabled.

@@ -30,6 +30,8 @@ pub struct Shared {
     /// The pages of `conversations.members`; the cursor is the next page's index.
     pub member_pages: Mutex<Vec<Vec<String>>>,
     pub member_calls: AtomicUsize,
+    /// `users.info` fails for this person.
+    pub unnamed: Mutex<Option<&'static str>>,
     /// An error code for `conversations.members`.
     pub members_error: Mutex<Option<&'static str>>,
     /// The edge `users/list` pages of everyone; the marker is `m<next index>`.
@@ -428,6 +430,9 @@ impl SlackSource for Fake {
     }
     async fn user_info(&self, id: &str) -> slack_api::Result<User> {
         self.s.user_calls.lock().unwrap().push(id.into());
+        if *self.s.unnamed.lock().unwrap() == Some(id) {
+            return Err(slack("user_not_found"));
+        }
         let mut u = user(id);
         // Ann has a picture here; the edge replies carry none.
         u.avatar_url = (id == "U1").then(|| ANN_PICTURE.into());

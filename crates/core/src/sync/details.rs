@@ -345,7 +345,7 @@ async fn load_members<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, conversation: 
         }
         Ok((found, all)) => {
             let complete = all && changes(&ctx, &conversation) == before;
-            show_members(&ctx, &conversation, found, complete).await
+            show_members(&ctx, &conversation, found, all, complete).await
         }
     };
     match r {
@@ -378,15 +378,18 @@ async fn show_members<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     conversation: &str,
     found: Found,
+    all: bool,
     complete: bool,
 ) -> Result<(), SyncError> {
     let ids = member_ids(ctx, found)?;
     let missing = ctx.known_users(ids.iter().cloned().collect())?;
-    ctx.model
-        .lock()
-        .unwrap()
-        .details
-        .set_members(conversation, ids, complete);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.details.set_members(conversation, ids, complete);
+        if let Some(f) = m.details.facts.get_mut(conversation) {
+            f.cut = !all;
+        }
+    }
     ctx.publish();
     if !missing.is_empty() {
         let fetched = fetch_users(&ctx.source, missing).await?;

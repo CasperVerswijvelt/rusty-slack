@@ -171,8 +171,8 @@ pub use demo::set_latency as set_demo_latency;
 pub use demo::set_older_activity as set_demo_older_activity;
 pub use demo::video as demo_video;
 pub use details::{
-    AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
-    validate_rename_name,
+    AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberNames, MemberRow,
+    normalize_rename_name, validate_rename_name,
 };
 pub use display::{Display, HourClock, NameForm};
 pub use dm_notice::{DmNotice, NoticeIcon, NoticeId};
