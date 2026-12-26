@@ -321,7 +321,7 @@ fn folding_eases_the_row_moves_no_row_in_one_frame_and_is_instant_when_reduced()
         assert_kept(&f, image, scrolled, &what);
     }
 
-    // Reduce Motion is one global switch: this runs last in the same test.
+    // With Reduce Motion.
     let mut rt = demo_runtime();
     rt.set_system_reduced_motion(true);
     rt.frame(1.0 / 60.0);

@@ -170,7 +170,7 @@ fn the_formatting_strip_eases_turns_back_and_is_instant_when_reduced() {
         assert!(mid >= 4, "edit {way}: eases over frames: {h:?}");
     }
 
-    // Reduce Motion is one global switch: this runs last in the same test.
+    // With Reduce Motion.
     let mut rt = demo_runtime();
     settle(&mut rt);
     rt.set_system_reduced_motion(true);

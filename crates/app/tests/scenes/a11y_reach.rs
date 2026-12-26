@@ -249,9 +249,6 @@ fn walk(scene_name: &str, mods: Mods) {
         rt.frame(0.05);
     }
     let expected = tab_stops(&rt);
-    // Those in the tree all the way round. A row out of sight may leave and come back: Rune
-    // builds them against a budget of real time, so a loaded machine has other rows.
-    let mut stayed: HashSet<String> = expected.iter().cloned().collect();
     let colours = ring_colours();
     let mut seen: Vec<String> = Vec::new();
     let mut stops = HashSet::new();
@@ -261,8 +258,6 @@ fn walk(scene_name: &str, mods: Mods) {
     // at the start.
     for _ in 0..expected.len() * 3 + 20 {
         press(&mut rt, Key::Tab, mods);
-        let now: HashSet<String> = tab_stops(&rt).into_iter().collect();
-        stayed.retain(|k| now.contains(k));
         let Here { node, stop, at } = here(&rt);
         assert_ne!(at, last, "{scene_name}: Tab sticks, after {seen:?}");
         // Round: what is left out of the loop shows below.
@@ -278,9 +273,10 @@ fn walk(scene_name: &str, mods: Mods) {
         last = at;
     }
     assert!(back, "{scene_name}: Tab does not come round: {seen:?}");
-    // A stop that left, also with the focus or the pointer (a message's toolbar), is not owed.
+    // A stop that left with the focus or the pointer (a message's toolbar) is none any more.
+    let still = tab_stops(&rt);
     let missed: Vec<&String> = (expected.iter())
-        .filter(|k| stayed.contains(*k) && !stops.contains(*k))
+        .filter(|k| still.contains(k) && !stops.contains(*k))
         .collect();
     assert!(
         missed.is_empty(),

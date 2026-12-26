@@ -363,7 +363,10 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
         );
     }
     let layer = layer.child(surface);
-    if Motion::reduced() {
+    let held = s.search.reduced.get().filter(|_| open);
+    let reduced = held.unwrap_or_else(Motion::reduced);
+    s.search.reduced.set(open.then_some(reduced));
+    if reduced {
         fade_in_out(layer.key(if open { "search-open" } else { "search-bar" }))
     } else {
         layer.key("search-layer")

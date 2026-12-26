@@ -280,7 +280,7 @@ fn expanding_and_folding_ease_the_row() {
     assert_eases(&frames(&mut rt, &ts, &below), "less");
     assert!(has_key(&rt, &more()));
 
-    // Reduce Motion is one global switch: this runs last in the same test.
+    // With Reduce Motion.
     rt.set_system_reduced_motion(true);
     rt.frame(1.0 / 60.0);
     let f = frames(&mut rt, &ts, &below);

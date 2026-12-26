@@ -5,15 +5,11 @@ use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::Status;
-use std::sync::{PoisonError, RwLock};
 use support::folds::{
     FRAME, HIDDEN, NEXT, answered, answered_with, biggest, click, click_section, in_a11y, press,
     ready, rect,
 };
 use support::{has_key, info, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 fn opened(rt: &mut Runtime<State>, id: &str) {
     answered(rt, id, |s| s.view_state().selected.as_deref() == Some(id));
@@ -77,7 +73,6 @@ fn collapsed_around_the_open_row() -> (Runtime<State>, String, f32, f32) {
 
 #[test]
 fn a_kept_row_eases_out_when_another_conversation_opens_and_back_in() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let (mut rt, other, kept, open) = collapsed_around_the_open_row();
     select(&mut rt, &other);
     assert!(
@@ -123,7 +118,6 @@ fn a_kept_row_eases_out_when_another_conversation_opens_and_back_in() {
 
 #[test]
 fn an_unread_that_is_read_eases_out_of_a_shut_section() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     click(&mut rt);
     settle(&mut rt);
@@ -147,7 +141,6 @@ fn an_unread_that_is_read_eases_out_of_a_shut_section() {
 /// What the cache showed changes when the first sync lands: no easing.
 #[test]
 fn a_row_that_stops_being_kept_while_loading_or_with_reduce_motion_leaves_at_once() {
-    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     for reduced in [false, true] {
         let (mut rt, other, kept, _) = collapsed_around_the_open_row();
         if reduced {
@@ -179,7 +172,6 @@ fn a_row_that_stops_being_kept_while_loading_or_with_reduce_motion_leaves_at_onc
 
 #[test]
 fn a_workspace_switch_eases_no_kept_row() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     let env = Env::new(true, 1.0);
@@ -219,7 +211,6 @@ fn row_height(rt: &Runtime<State>, id: &str) -> f32 {
 
 #[test]
 fn a_kept_row_that_stops_being_kept_while_easing_in_turns_back() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let h = hidden_channels(&rt);
     let (first, second) = (h[0].clone(), h[1].clone());
@@ -254,7 +245,6 @@ fn a_kept_row_that_stops_being_kept_while_easing_in_turns_back() {
 
 #[test]
 fn expanding_while_a_kept_row_leaves_opens_without_a_jump() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     for (row, wait) in [(0, 4), (0, 11), (0, 13), (2, 4), (2, 8), (2, 11), (2, 13)] {
         let mut rt = ready();
         let id = hidden_channels(&rt)[row].clone();
@@ -299,7 +289,6 @@ fn expanding_while_a_kept_row_leaves_opens_without_a_jump() {
 /// not split until the section is at rest, so what follows never jumps.
 #[test]
 fn a_row_kept_while_its_section_folds_jumps_nothing() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     for opening in [true, false] {
         let mut rt = ready();
         let id = hidden_channels(&rt)[1].clone();
