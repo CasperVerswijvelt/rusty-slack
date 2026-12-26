@@ -295,6 +295,7 @@ mod tests {
                 ..Default::default()
             }),
             pdf: false,
+            downloadable: true,
         }));
         Arc::new(m)
     }

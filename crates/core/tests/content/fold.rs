@@ -19,6 +19,7 @@ fn file(name: &str, image: bool) -> FileRow {
         clip: None,
         text: None,
         pdf: false,
+        downloadable: true,
     }
 }
 

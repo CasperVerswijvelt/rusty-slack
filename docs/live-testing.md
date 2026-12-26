@@ -1299,6 +1299,12 @@ In rusty-slack (`scripts/run`), about 2 minutes, nothing is posted. Open the new
 channel with many, press Left past the oldest one loaded: older messages load and the pictures go
 on, up to the channel's first. The demo only shows this with made-up pages.
 
+## Download all
+
+In rusty-slack (`scripts/run`), about 1 minute, nothing is posted. On a message with several files
+you do not mind saving, pick "Download all": every file lands in the downloads folder, images and
+documents alike, and one toast counts them.
+
 ## Channel admin
 
 Casper records these from the official web client with the browser's developer tools. `slack-live`

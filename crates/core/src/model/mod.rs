@@ -138,6 +138,8 @@ pub(crate) struct Model {
     pub reactors_asked: HashSet<String>,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// Messages whose "Download all" runs, by channel and ts.
+    pub download_batches: HashSet<(String, String)>,
     /// Where each `Done` download was saved. Only these paths are ever opened.
     pub download_paths: HashMap<String, Arc<std::path::Path>>,
     /// The clip loading or ready to play.

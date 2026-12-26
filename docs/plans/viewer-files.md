@@ -46,7 +46,7 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 - [x] 1
 - [x] 2a
 - [x] 2b
-- [ ] 3
+- [x] 3
 - [ ] 4
 - [ ] 5
 - [ ] review, fixes

@@ -99,6 +99,8 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// Messages whose "Download all" runs, by channel and ts.
+    pub download_batches: HashSet<(String, String)>,
     /// The Files view's filters and paging; its rows are in [`ViewState::view`].
     pub files_bar: crate::FilesBar,
     /// The open conversation's tab.

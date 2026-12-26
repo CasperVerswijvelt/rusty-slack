@@ -528,7 +528,7 @@ fn row_of(m: MessageRecord) -> crate::view::MessageRow {
 #[test]
 fn a_row_offers_only_the_actions_that_apply() {
     let names = |m: &crate::view::MessageRow, in_thread, live| -> Vec<String> {
-        let actions = crate::row_actions(m, in_thread, live, "Pin");
+        let actions = crate::row_actions(m, in_thread, live, "Pin", false);
         actions.into_iter().map(|(_, l)| l.to_string()).collect()
     };
     let mut m = row_of(rec(100, ME, "hi"));

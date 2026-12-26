@@ -334,6 +334,7 @@ impl Model {
             thread,
             connecting_banner: self.connecting_banner,
             downloads: self.downloads.clone(),
+            download_batches: self.download_batches.clone(),
             clip_load: self.clips.load.clone(),
             // Set when published (it depends on the media options, not the model).
             can_download: false,

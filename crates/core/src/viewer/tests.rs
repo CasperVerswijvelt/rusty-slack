@@ -292,6 +292,7 @@ fn file(full: Option<FullImage>) -> FileRow {
         clip: None,
         text: None,
         pdf: false,
+        downloadable: true,
     }
 }
 

@@ -111,6 +111,8 @@ pub(crate) struct Ctx<S> {
     pub user_refresh: UserRefresh,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+    /// A download ended: a "Download all" waiting for it looks again.
+    pub(crate) downloads_settled: tokio::sync::Notify,
 }
 
 /// One load the window draws from, in flight: counted in [`Core::pending_loads`] until
@@ -207,6 +209,7 @@ impl<S> Ctx<S> {
             gateway: Mutex::default(),
             user_refresh: UserRefresh::default(),
             status_wake: tokio::sync::Notify::new(),
+            downloads_settled: tokio::sync::Notify::new(),
         });
         sidebar_filter::serve_bells(&ctx);
         ctx

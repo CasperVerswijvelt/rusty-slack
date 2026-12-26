@@ -490,3 +490,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - After a step the opener's thumbnail shows again in the message (no shared element while stepping) · alt: keep it hidden · cost: a second flag.
 - Closing a file list on a picture whose row is out of sight focuses the row that opened the view · alt: scroll to the shown row · cost: the list moves by itself.
 - The side buttons read "Previous" and "Next", on a dark disc so they hold their contrast over any picture · alt: no disc · cost: low contrast on light pictures.
+
+## Download all defaults
+
+- The button's row keeps its height under the files while hidden, so nothing moves when it shows · alt: overlay the last file · cost: covers its buttons.
+- The menu item and the button stay, disabled, once every file is saved · alt: hide them · cost: the menu changes by state.
+- A file saved and then removed from disk still counts as saved until a single Open notices, so with all saved the item stays disabled · alt: look at the disk when the menu opens · cost: disk reads in the view.
+

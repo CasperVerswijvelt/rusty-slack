@@ -15,6 +15,7 @@ pub(crate) use download::PartGuard;
 pub(crate) use download::find_file;
 pub(crate) use download::start as download;
 pub(crate) use download::start_file as download_file;
+pub(crate) use download::{downloadable, start_all as download_all};
 pub(crate) use download::{open as open_download, restore as restore_downloads};
 pub use folder::{DownloadFolder, FolderRow, Resolved, folder_name_ok};
 pub use open::{OpenAction, Opener};

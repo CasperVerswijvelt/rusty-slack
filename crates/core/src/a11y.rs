@@ -215,6 +215,7 @@ pub fn row_actions<'a>(
     in_thread: bool,
     live: bool,
     pin: &'a str,
+    download_all: bool,
 ) -> Vec<(MessageAction, &'a str)> {
     use MessageAction as A;
     let save = if m.saved {
@@ -230,6 +231,7 @@ pub fn row_actions<'a>(
         (true, A::Save, save),
         (true, A::Remind, "Remind me about this"),
         (live, A::Pin, pin),
+        (download_all, A::DownloadAll, "Download all"),
         (!in_thread, A::MarkUnread, "Mark unread"),
         (own && m.edit_doc.is_some(), A::Edit, "Edit message"),
         (own, A::Delete, "Delete message"),

@@ -303,6 +303,8 @@ pub enum MessageAction {
     MarkUnread,
     Remind,
     OpenThread,
+    /// A screen reader's action only: no key sends it.
+    DownloadAll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

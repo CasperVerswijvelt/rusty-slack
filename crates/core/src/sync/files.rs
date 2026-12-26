@@ -292,6 +292,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
             ts,
             file_id,
         } => crate::media::download(ctx, channel, ts, file_id),
+        FilesCommand::DownloadAll { channel, ts } => crate::media::download_all(ctx, channel, ts),
         FilesCommand::OpenDownload { file_id, reveal } => {
             crate::media::open_download(ctx, file_id, reveal)
         }

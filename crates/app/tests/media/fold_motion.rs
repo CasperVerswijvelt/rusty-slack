@@ -147,6 +147,7 @@ fn big_image(id: &str) -> FileRow {
         clip: None,
         text: None,
         pdf: false,
+        downloadable: true,
     }
 }
 

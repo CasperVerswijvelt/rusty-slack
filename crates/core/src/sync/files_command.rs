@@ -12,6 +12,9 @@ pub enum FilesCommand {
         ts: String,
         file_id: String,
     },
+    /// Saves every downloadable file of message `ts`, one after another, skipping those still
+    /// on disk, with one toast for all. [`ViewState::download_all`] says whether to offer it.
+    DownloadAll { channel: String, ts: String },
     /// Opens the file saved for `file_id` with the system's app, or shows it in the file
     /// manager when `reveal`. Only a file this app saved in the downloads folder is opened;
     /// one gone from disk leaves [`ViewState::downloads`] (the card offers Download again).
