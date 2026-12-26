@@ -253,7 +253,7 @@ pub struct ViewState {
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
     /// The bookmark and channel settings Slack takes from this app.
     pub switches: crate::ChannelSwitches,
-    /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
+    /// The forward modal's destinations for the last [`ShareCommand::Query`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,
     /// The quick reaction chips (D19): three, or none when they are not shown.

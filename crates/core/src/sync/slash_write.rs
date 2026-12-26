@@ -3,15 +3,16 @@
 //! and whatever is not done gives the command back.
 
 use super::channel_admin::{self, keep_rights, read_rights};
-use super::details::{self, PAGES, fetch_info, fetch_members, member_ids};
+use super::details::{self, fetch_info};
 use super::outgoing::send_local;
 use super::serve::{Ctx, SyncError, open_recorded};
 use super::slash::{Place, refuse, when_taken};
-use super::users::{fetch_users, user_record};
+use super::users::user_record;
 use super::{channels, recording};
 use crate::channel_admin::PostingWho;
 use crate::compose::Outgoing;
 use crate::details::{Facts, normalize_rename_name, rights, validate_rename_name};
+use crate::drafts::composer_key;
 use crate::model::Model;
 use crate::richtext::Doc;
 use crate::send_check::{Audience, Sending, ask, words};
@@ -66,7 +67,7 @@ impl Message {
 }
 
 /// Has the app open `open` for the command `at`.
-fn opening(m: &mut Model, at: &Place, open: SlashOpen) -> u64 {
+pub(super) fn opening(m: &mut Model, at: &Place, open: SlashOpen) -> u64 {
     let seq = m.slash.opened.as_ref().map_or(0, |o| o.seq) + 1;
     m.slash.opened = Some(SlashOpened {
         seq,
@@ -268,24 +269,6 @@ fn names_of(u: &UserRecord) -> impl Iterator<Item = (&str, &str)> {
         .map(move |n| (u.id.as_str(), n.as_str()))
 }
 
-/// Every member of `channel`, loaded; `None` when not all of them could be read.
-async fn members<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: &str,
-) -> Result<Option<Vec<UserRecord>>, SyncError> {
-    let (found, all) = fetch_members(ctx, channel, PAGES).await?;
-    let ids = member_ids(ctx, found)?;
-    let missing = ctx.known_users(ids.iter().cloned().collect())?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
-    let m = ctx.model.lock().unwrap();
-    let records: Vec<_> = ids
-        .iter()
-        .filter_map(|id| m.users.get(id).cloned())
-        .collect();
-    Ok((all && records.len() == ids.len()).then_some(records))
-}
-
 pub(super) async fn remove<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     at: Place,
@@ -302,52 +285,27 @@ pub(super) async fn remove<S: SlackSource + 'static>(
     if f.archived {
         return refuse(&ctx, &at, recording::NO_CONVERSATION.into());
     }
-    let list = match members(&ctx, &channel).await {
-        Ok(list) => list,
-        Err(e) => {
-            if matches!(e, SyncError::Api(slack_api::Error::InvalidAuth)) {
-                at.failed(&ctx);
-                return ctx.fail(e);
-            }
-            let why = "Couldn't load the members. Try again.";
-            return refuse(&ctx, &at, why.into());
-        }
-    };
-    let typed = crate::slash::plain_name(&who);
+    if !crate::details::can_remove(&f, private, &id, admin, "") {
+        let why = "You don't have permission to remove people from this channel.";
+        return refuse(&ctx, &at, why.into());
+    }
     let user = match only_mention(&who) {
-        Some(user) => {
-            let there = list.as_ref().is_none_or(|l| l.iter().any(|u| u.id == user));
-            if !there {
-                return refuse(&ctx, &at, format!("They are not in #{name}."));
-            }
-            user.to_string()
-        }
+        Some(user) => user.to_string(),
         None => {
-            let Some(list) = &list else {
-                let why = "Couldn't read every member. Pick the person from the @ list.";
-                return refuse(&ctx, &at, why.into());
-            };
-            match match_names(&typed, list.iter().flat_map(names_of)) {
-                Matched::One(user, len) if len == typed.len() => user,
-                Matched::Several => {
-                    let why = format!(
-                        "More than one person here is called {typed}. Pick them from the @ list."
-                    );
-                    return refuse(&ctx, &at, why);
-                }
-                _ => {
-                    let why = format!("No one in #{name} is called {typed}.");
-                    return refuse(&ctx, &at, why);
-                }
+            let typed = crate::slash::plain_name(&who);
+            match person(&ctx, &typed).await {
+                Ok((user, len)) if len == typed.len() => user,
+                Ok(_) => return refuse(&ctx, &at, format!("No one is called {typed}.")),
+                Err(why) => return refuse(&ctx, &at, why),
             }
         }
     };
     if user == id {
         return refuse(&ctx, &at, "To leave the channel, use /leave.".into());
     }
-    if !crate::details::can_remove(&f, private, &id, admin, &user) {
-        let why = "You don't have permission to remove people from this channel.";
-        return refuse(&ctx, &at, why.into());
+    // Slack says it when the whole list is not known here.
+    if f.complete_at.is_some() && f.members.is_some_and(|l| !l.contains(&user)) {
+        return refuse(&ctx, &at, format!("They are not in #{name}."));
     }
     if switched(&ctx, &at) {
         return give_up(&ctx, &at);
@@ -387,9 +345,31 @@ async fn person<S: SlackSource + 'static>(
         }
     }
     channels::load_known(ctx);
-    let m = ctx.model.lock().unwrap();
+    let (id, len, new) = {
+        let m = ctx.model.lock().unwrap();
+        let (id, len) = the_one(&m, &found, text, word, incomplete)?;
+        let listed = m.channels.known.iter().flat_map(|k| k.1.iter());
+        let new = listed.chain(&found).find(|u| u.id == id).cloned();
+        let new = new.filter(|_| !m.users.contains_key(&id));
+        (id, len, new)
+    };
+    // What asks next shows their name.
+    if let Some(new) = new {
+        let _ = ctx.add_listed_users(vec![new]);
+    }
+    Ok((id, len))
+}
+
+/// [`person`] among everyone known and `found`.
+fn the_one(
+    m: &Model,
+    found: &[UserRecord],
+    text: &str,
+    word: &str,
+    incomplete: bool,
+) -> Result<(String, usize), String> {
     let known = m.channels.known.as_ref().map_or(&[][..], |k| &k.1[..]);
-    let all = known.iter().chain(m.users.values()).chain(&found);
+    let all = known.iter().chain(m.users.values()).chain(found);
     let people = all.filter(|u| !u.deleted).flat_map(names_of);
     match match_names(text, people) {
         Matched::One(id, len) if !incomplete => Ok((id, len)),
@@ -519,12 +499,20 @@ pub(super) fn arrived<S: SlackSource + 'static>(
     if !text.is_empty() && ctx.model.lock().unwrap().refuses_sends(&id) {
         return refuse(ctx, &at, recording::NO_CONVERSATION.into());
     }
+    if at.pane {
+        let mut m = ctx.model.lock().unwrap();
+        // Files of a Send that waits go with that one.
+        let unfit = m.uploads.pane_unfit(&composer_key(&id, None));
+        if let Some(why) = unfit.filter(|_| !m.uploads.opening) {
+            drop(m);
+            return refuse(ctx, &at, why);
+        }
+        // In the first view that shows `id`, so the app takes what is typed since along.
+        opening(&mut m, &at, SlashOpen::LeavePane(id.clone()));
+    }
     open_recorded(ctx, id.clone());
     if !text.is_empty() {
         send_local(ctx, id, None, Outgoing::Doc(text), false, None, Vec::new());
-    }
-    if at.pane {
-        opening(&mut ctx.model.lock().unwrap(), &at, SlashOpen::LeavePane);
     }
     at.succeeded(ctx);
     ctx.publish();

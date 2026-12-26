@@ -672,6 +672,9 @@ pub(super) fn remove<S: SlackSource + 'static>(
             slack_api::Error::Slack { code } if code == "cant_kick_from_general" => {
                 "You can't remove people from #general."
             }
+            slack_api::Error::Slack { code } if code == "not_in_channel" => {
+                "They are not in this channel."
+            }
             _ => "Couldn't remove them. Try again.",
         };
         ctx.write_failed(e, Some(words));

@@ -6,6 +6,7 @@ use crate::compose::{Outgoing, edit_doc_of, edit_text};
 use crate::drafts::{self, composer_key};
 use crate::model::{Local, Model, RichSend};
 use crate::sync::{Ctx, now_ts};
+use crate::unsent;
 use slack_store::{OutboxRecord, Store};
 
 /// What held a message's text before the outbox does.
@@ -15,6 +16,8 @@ pub(crate) enum Held {
     Draft(Option<u64>),
     /// The kept New message ([`crate::unsent`]).
     NewMessage,
+    /// The composer's kept GIFs, beside the draft of this generation.
+    Gifs(u64),
 }
 
 impl From<Option<u64>> for Held {
@@ -28,6 +31,16 @@ impl Held {
         match self {
             Held::Draft(draft) => draft,
             Held::NewMessage => None,
+            Held::Gifs(draft) => Some(draft),
+        }
+    }
+
+    /// What of `unsent` goes with it, for composer `key`.
+    fn kept(self, key: &str) -> Option<String> {
+        match self {
+            Held::Draft(_) => None,
+            Held::NewMessage => Some(unsent::NEW_MESSAGE.into()),
+            Held::Gifs(_) => Some(unsent::gifs_name(key)),
         }
     }
 }
@@ -42,11 +55,11 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
         .local_mut(id)
         .and_then(|l| record(l));
     let Some(rec) = rec else { return };
-    let Ok(row) = put(ctx, &rec, matches!(held, Held::NewMessage)) else {
+    let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
+    let Ok(row) = put(ctx, &rec, held.kept(&key).as_deref()) else {
         return;
     };
     let draft = held.draft();
-    let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, &key, draft).is_ok());
     if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
         l.stored = Some(row);
@@ -56,9 +69,9 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     }
 }
 
-fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: bool) -> slack_store::Result<i64> {
+fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: Option<&str>) -> slack_store::Result<i64> {
     let store = ctx.store.lock().unwrap();
-    crate::unsent::moving(&store, kept, || store.put_outbox(rec))
+    unsent::moving(&store, kept, || store.put_outbox(rec))
 }
 
 /// `None` when its document cannot be written.
@@ -102,7 +115,7 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
     let Some((rec, draft)) = found.filter(|(rec, _)| !rec.text.trim().is_empty()) else {
         return;
     };
-    let Ok(row) = put(ctx, &rec, kept) else {
+    let Ok(row) = put(ctx, &rec, kept.then_some(unsent::NEW_MESSAGE)) else {
         return;
     };
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, key, draft).is_ok());
@@ -136,7 +149,7 @@ pub(crate) fn keep_text<S>(
         files: true,
         rich: None,
     };
-    put(ctx, &rec, false)
+    put(ctx, &rec, None)
 }
 
 /// Composer `key` gets back `out`, a Send with files that did not go; `stored` is its row.
@@ -181,7 +194,7 @@ pub(crate) fn hand_back<S>(ctx: &Ctx<S>, id: u64) {
     }
     m.hand_back(id);
     drop(m);
-    crate::unsent::keep_gifs(ctx, &key);
+    unsent::keep_gifs(ctx, &key);
 }
 
 /// The text a box gets back is in memory until the app saves the box, so it joins the stored

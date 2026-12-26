@@ -55,8 +55,9 @@ pub enum SlashOpen {
     EditName,
     /// The details' description form.
     EditDescription,
-    /// A command from the New message pane opened its conversation: the pane closes.
-    LeavePane,
+    /// A command from the New message pane opened this conversation: the pane closes, and what
+    /// was typed in it since goes along ([`crate::Command::LeaveNewMessage`]).
+    LeavePane(String),
 }
 
 impl SlashOpen {

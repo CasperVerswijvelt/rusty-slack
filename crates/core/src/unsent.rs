@@ -12,7 +12,7 @@ use slack_store::Store;
 use std::sync::Arc;
 
 /// The name of the New message pane's Send; a composer's GIFs are under [`GIFS`] and its key.
-const NEW_MESSAGE: &str = NEW_MESSAGE_KEY;
+pub(crate) const NEW_MESSAGE: &str = NEW_MESSAGE_KEY;
 const GIFS: &str = "gifs:";
 
 #[derive(Serialize, Deserialize)]
@@ -54,16 +54,21 @@ pub(crate) fn write_message(store: &Store, value: &str) -> slack_store::Result<(
     store.set_unsent(NEW_MESSAGE, (!value.is_empty()).then_some(value))
 }
 
-/// Runs `write`; with `moved`, it takes over the kept New message, which goes with it in one
+/// The name of the GIFs composer `key` holds.
+pub(crate) fn gifs_name(key: &str) -> String {
+    format!("{GIFS}{key}")
+}
+
+/// Runs `write`; it takes over what is kept under `moved`, which goes with it in one
 /// transaction.
 pub(crate) fn moving<T>(
     store: &Store,
-    moved: bool,
+    moved: Option<&str>,
     write: impl FnOnce() -> slack_store::Result<T>,
 ) -> slack_store::Result<T> {
     match moved {
-        true => store.moving_unsent(NEW_MESSAGE, write),
-        false => write(),
+        Some(name) => store.moving_unsent(name, write),
+        None => write(),
     }
 }
 
@@ -127,7 +132,7 @@ pub(crate) fn keep_gifs<S>(ctx: &Ctx<S>, key: &str) {
         })
     };
     let store = ctx.store.lock().unwrap();
-    let _ = store.set_unsent(&format!("{GIFS}{key}"), saved.as_deref());
+    let _ = store.set_unsent(&gifs_name(key), saved.as_deref());
 }
 
 /// What an earlier run left, into `m`, whose people are loaded.

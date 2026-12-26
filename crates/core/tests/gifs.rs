@@ -370,3 +370,35 @@ async fn chosen_gifs_are_kept_over_a_restart() {
     drop(r);
     assert!(kept(&reopened(&path).await, "C1").is_empty());
 }
+
+/// The kept copy goes in the write that stores the message, or stays until Slack has it.
+#[tokio::test(start_paused = true)]
+async fn a_gif_the_outbox_cannot_take_stays_kept_until_it_is_posted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let r = reopened(&path).await;
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER block BEFORE INSERT ON outbox
+         BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+    )
+    .unwrap();
+    r.s.post_ok.store(false, Ordering::SeqCst);
+    r.send(attach(1));
+    r.send(send_text("look"));
+    let failed = |v: &ViewState| v.messages.iter().any(|m| m.send_state == SendState::Failed);
+    let v = r.until(failed).await;
+    r.settle().await;
+    let count = || {
+        let sql = "SELECT count(*) FROM unsent WHERE name = 'gifs:C1'";
+        db.query_row(sql, [], |r| r.get::<_, u32>(0)).unwrap()
+    };
+    assert_eq!(count(), 1);
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    let local_id = v.messages.iter().find_map(|m| m.local_id).unwrap();
+    r.send(Command::RetrySend { local_id });
+    r.until(|v| v.messages.iter().all(|m| m.local_id.is_none()))
+        .await;
+    r.settle().await;
+    assert_eq!(count(), 0);
+}

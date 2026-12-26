@@ -187,7 +187,7 @@ async fn remove_names_one_member_or_nobody() {
     nothing_done(&r);
     for (line, why) in [
         ("/remove zed", "No one"),
-        ("/remove bob now", "No one"),
+        ("/remove bob now", "No one is called bob now"),
         ("/remove me", "/leave"),
     ] {
         let got = refused(&r, "C2", typed(line)).await;
@@ -209,6 +209,47 @@ async fn remove_names_one_member_or_nobody() {
     answer(&r, v.slash_open.as_ref().unwrap().seq, true);
     r.settle().await;
     assert_eq!(r.s.writes(), ["kick C2 U2"]);
+}
+
+/// The member list is never read, so one that fails to load is in nobody's way.
+#[tokio::test(start_paused = true)]
+async fn remove_needs_no_member_list() {
+    let s = Shared::plain();
+    *s.members_error.lock().unwrap() = Some("fatal_error");
+    *s.edge_found.lock().unwrap() = Some(vec![user("U2")]);
+    let r = start(s).await;
+    r.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2")).await;
+    *r.s.write_error.lock().unwrap() = Some("not_in_channel");
+    run(&r, "C2", typed("/remove bob"));
+    let ask = asks(&r).await;
+    assert_eq!(
+        ask.open,
+        SlashOpen::ConfirmRemove {
+            user: "U2".into(),
+            person: "Bob".into(),
+            name: "project".into(),
+        }
+    );
+    // Slack says who is not there, and the line comes back.
+    answer(&r, ask.seq, true);
+    let v = r.until(|v| !v.composer_restores.is_empty()).await;
+    assert_eq!(v.composer_restores[0].doc, Some(typed("/remove bob")));
+    let v = r.until(|v| v.toast.is_some()).await;
+    let toast = &v.toast.as_ref().unwrap().text;
+    assert!(toast.contains("not in this channel"), "{toast}");
+    assert_eq!(r.s.member_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn remove_without_the_right_is_refused_before_anyone_is_looked_up() {
+    let r = start(Shared::plain()).await;
+    r.send(Command::OpenChannel("C3".into()));
+    r.until(|v| v.selected.as_deref() == Some("C3")).await;
+    let why = refused(&r, "C3", typed("/remove zed")).await;
+    assert!(why.contains("permission"), "{why}");
+    assert_eq!(r.s.member_calls.load(Ordering::SeqCst), 0);
+    nothing_done(&r);
 }
 
 #[tokio::test(start_paused = true)]
@@ -413,7 +454,7 @@ async fn the_new_message_pane_runs_what_needs_no_conversation() {
     r.until(|v| {
         v.slash_open
             .as_ref()
-            .is_some_and(|o| o.open == SlashOpen::LeavePane)
+            .is_some_and(|o| o.open == SlashOpen::LeavePane("D1".into()))
     })
     .await;
     r.settle().await;

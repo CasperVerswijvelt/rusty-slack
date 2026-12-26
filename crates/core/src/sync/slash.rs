@@ -17,8 +17,7 @@ use crate::drafts::{self, composer_key};
 use crate::gifs::GifOpen;
 use crate::image_fold::FoldAll;
 use crate::slash::{
-    PlanCtx, PresenceChange, SLACKBOT, SlashAction, SlashOpen, SlashOpened, command_error, parse,
-    plan,
+    PlanCtx, PresenceChange, SLACKBOT, SlashAction, SlashOpen, command_error, parse, plan,
 };
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
@@ -320,16 +319,7 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             send_outgoing(ctx, at.conversation, at.thread, Outgoing::Doc(doc), false);
         }
         SlashAction::Open(open) => {
-            {
-                let mut m = ctx.model.lock().unwrap();
-                let seq = m.slash.opened.as_ref().map_or(0, |o| o.seq) + 1;
-                m.slash.opened = Some(SlashOpened {
-                    seq,
-                    open,
-                    conversation: at.conversation.clone(),
-                    thread: at.thread.clone(),
-                });
-            }
+            slash_write::opening(&mut ctx.model.lock().unwrap(), &at, open);
             at.succeeded(ctx);
         }
         SlashAction::OpenStatus => {

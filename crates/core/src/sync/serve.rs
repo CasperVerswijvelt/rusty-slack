@@ -80,6 +80,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     open_recorded(&ctx, id);
                 }
             }
+            Command::LeaveNewMessage { to } => super::new_message::left(&ctx, &to),
             Command::KeepNewMessage { users, doc } => {
                 crate::unsent::edited(&ctx, users.is_empty() && doc.is_empty())
             }
@@ -159,10 +160,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetChannelTab(_)
             | Command::LoadMoreChannelFiles
             | Command::RetryChannelFiles => channel_files::handle(&ctx, cmd),
-            Command::ForwardMessage { .. }
-            | Command::ShareLink { .. }
-            | Command::ForwardQuery { .. }
-            | Command::OpenForward => share::handle(&ctx, cmd),
+            Command::Share(cmd) => share::handle(&ctx, cmd),
             Command::Files(cmd) => files::handle(&ctx, cmd),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }

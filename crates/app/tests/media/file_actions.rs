@@ -3,7 +3,7 @@
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, FileItem, FilesCommand, ViewBody, ViewStatus};
+use slack_core::{Command, FileItem, FilesCommand, ShareCommand, ViewBody, ViewStatus};
 
 use crate::support;
 use support::{
@@ -130,12 +130,15 @@ fn share_sends_the_link_with_the_note() {
     rt.click("forward-send");
     settle(&mut rt);
     assert_eq!(
-        sent(&rt, |c| matches!(c, Command::ShareLink { .. })),
-        [Command::ShareLink {
+        sent(&rt, |c| matches!(
+            c,
+            Command::Share(ShareCommand::Link { .. })
+        )),
+        [Command::Share(ShareCommand::Link {
             to,
             url: f.permalink.clone().unwrap(),
             note: "Worth a look".into(),
-        }]
+        })]
     );
     assert!(!has_key(&rt, "forward-modal"));
     let row = format!("file-row-{}", f.id);

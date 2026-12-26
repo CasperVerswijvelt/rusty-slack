@@ -51,7 +51,7 @@ impl State {
             self.search_closed_by_sign_in();
             self.new_msg_stash = None;
         }
-        let typed = self.new_message_taken(&view);
+        let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id);
             // The first conversation a start shows leaves a restored pane alone.

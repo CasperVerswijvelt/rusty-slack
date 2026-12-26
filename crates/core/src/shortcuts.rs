@@ -452,13 +452,22 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
 /// and Belgian AZERTY) type only with Shift; `base` is what the key types with no modifiers. The
 /// chord is the digit's, unless the typed character is a chord of its own (French "-" on the 6
 /// key zooms out). The digit so taken still works with Shift. Off macOS, Shift on the keys of 1
-/// to 5 and 0 is a view of the rail instead ([`Key::Row`]).
+/// to 5 and 0 is a view of the rail instead ([`Key::Row`]), under the same condition.
 pub fn by_digit_key(platform: Platform, pressed: Chord, digit: u8, base: Option<char>) -> Chord {
     // A character alone, or with Shift only, is text.
     if [pressed.primary, pressed.ctrl, pressed.alt] == [Held::No; 3] {
         return pressed;
     }
+    let taken = |chord| {
+        find(platform, Scope::Window, chord)
+            .or_else(|| find(platform, Scope::MessageBox, chord))
+            .is_some()
+    };
+    let digit_char = char::from_digit(u32::from(digit), 10).unwrap_or_default();
+    // A symbol with a chord of its own wins (Swiss German "+" on the 1 key with Shift).
+    let symbol = pressed.key != Key::Char(digit_char) && taken(pressed);
     let tab = platform == Platform::Other
+        && !symbol
         && digit <= 5
         && pressed.primary == Held::Yes
         && pressed.shift == Held::Yes
@@ -469,12 +478,6 @@ pub fn by_digit_key(platform: Platform, pressed: Chord, digit: u8, base: Option<
             ..pressed
         };
     }
-    let taken = |chord| {
-        find(platform, Scope::Window, chord)
-            .or_else(|| find(platform, Scope::MessageBox, chord))
-            .is_some()
-    };
-    let digit_char = char::from_digit(u32::from(digit), 10).unwrap_or_default();
     let unshifted = |key| Chord {
         key: Key::Char(key),
         shift: Held::No,

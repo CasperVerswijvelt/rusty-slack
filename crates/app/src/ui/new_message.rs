@@ -16,8 +16,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow, Status, ViewState,
-    initial, merge_restore_doc, new_message_can_send,
+    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow, SlashOpen, Status,
+    ViewState, initial, merge_restore_doc, new_message_can_send,
 };
 
 /// Key of the To field's text input: focused on open.
@@ -287,6 +287,30 @@ impl State {
         }
         let typed = richtext_edit::doc_from_edit(&n.text);
         (!typed.is_empty()).then(|| (id.clone(), typed))
+    }
+
+    /// A command from the pane opened its conversation: the pane goes, its files move there.
+    /// Returns the conversation and the text left in the pane, for its composer.
+    pub(super) fn new_message_left(&mut self, view: &ViewState) -> Option<(String, Doc)> {
+        let asked = view.slash_open.as_ref()?;
+        let SlashOpen::LeavePane(to) = &asked.open else {
+            return None;
+        };
+        if asked.seq == self.slash_seq {
+            return None;
+        }
+        // One whose Send waits as well is set aside, as when anything else opens.
+        let n = self.new_msg.take_if(|n| n.sent.is_none())?;
+        self.slash_seq = asked.seq;
+        self.command(Command::LeaveNewMessage { to: to.clone() });
+        if view.selected == self.view.selected {
+            self.report_seen();
+            if self.browser.is_none() {
+                self.composer_with(to, view).focused = true;
+            }
+        }
+        let typed = richtext_edit::doc_from_edit(&n.text);
+        (!typed.is_empty()).then(|| (to.clone(), typed))
     }
 
     /// What was typed in the pane while its Send waited goes after what composer `id` holds,

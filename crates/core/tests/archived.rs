@@ -225,22 +225,22 @@ async fn forwards_and_shared_links_are_refused() {
     archive(&r).await;
     refuses(
         &r,
-        Command::ForwardMessage {
+        Command::Share(ShareCommand::Message {
             channel: "C1".into(),
             ts: T1.into(),
             to: "C1".into(),
             // A typed note is kept and the toast says so: tests/share.rs.
             note: String::new(),
-        },
+        }),
     )
     .await;
     refuses(
         &r,
-        Command::ShareLink {
+        Command::Share(ShareCommand::Link {
             to: "C1".into(),
             url: "https://example.com/".into(),
             note: String::new(),
-        },
+        }),
     )
     .await;
 }

@@ -555,3 +555,65 @@ async fn a_delivered_new_message_is_never_stored_twice() {
         assert_eq!((kept, stored), (1, 0), "{case}");
     }
 }
+
+/// `/msg` from the pane sends nothing when files added meanwhile cannot come along.
+#[tokio::test]
+async fn a_command_that_leaves_the_pane_waits_for_room_for_its_files() {
+    let run = Run::start(Fake::default()).await;
+    let names: Vec<String> = (0..MAX_FILES).map(|i| format!("{i}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let _there = attached(&run, "D9", &names).await;
+    let _here = attached(&run, NEW, &["new.txt"]).await;
+    let word = |t: &str| Inline::Text {
+        text: t.into(),
+        style: Default::default(),
+    };
+    let to = Inline::User("U1".into(), Default::default());
+    let doc = Doc {
+        blocks: vec![DocBlock::Paragraph(vec![word("/msg "), to, word(" hi")])],
+    };
+    run.core.send(Command::RunPaneSlash(doc.clone()));
+    run.until(|v| !v.composer_restores.is_empty()).await;
+    run.settle().await;
+    let v = run.core.view();
+    let back = v.composer_restores.last().unwrap();
+    assert_eq!((back.key.as_str(), &back.doc), (NEW, &Some(doc)));
+    assert!(v.slash_open.is_none());
+    assert_ne!(v.selected.as_deref(), Some("D9"));
+    assert_eq!(run.strip(NEW).unwrap().files.len(), 1);
+    let toast = v.toast.as_ref().map(|t| t.text.as_str());
+    assert_eq!(toast, Some("You can attach up to 10 files to a message"));
+}
+
+/// Files added while `/msg` left the pane join its conversation unsent, or stay when they
+/// cannot.
+#[tokio::test]
+async fn files_added_while_the_pane_is_left_move_or_stay() {
+    let (_tmp, at) = scratch();
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    let leave = || run.core.send(Command::LeaveNewMessage { to: "D9".into() });
+    run.attach(NEW, vec![write(&at, "late.txt", b"abc")]);
+    leave();
+    run.until(|v| v.pending_files.contains_key("D9")).await;
+    assert!(run.strip(NEW).is_none());
+    gate.add_permits(20);
+    run.until(|v| uploaded_all(&v.pending_files.get("D9").cloned(), 1))
+        .await;
+    assert!(!run.strip("D9").unwrap().sending);
+
+    let names: Vec<String> = (0..MAX_FILES).map(|i| format!("{i}.txt")).collect();
+    let paths = names.iter().map(|n| write(&at, n, b"abc")).collect();
+    run.attach(NEW, paths);
+    run.until(|v| v.pending_files.contains_key(NEW)).await;
+    leave();
+    run.until(|v| v.toast.is_some()).await;
+    assert_eq!(run.strip(NEW).unwrap().files.len(), MAX_FILES);
+    assert_eq!(run.strip("D9").unwrap().files.len(), 1);
+    assert!(completed.lock().unwrap().is_empty());
+}

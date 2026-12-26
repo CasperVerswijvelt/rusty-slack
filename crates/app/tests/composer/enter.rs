@@ -5,8 +5,8 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
-    Command, Doc, DocBlock, Inline, ScheduledCommand, ScheduledRow, ScheduledView, ViewBody,
-    ViewData, ViewKind, ViewStatus,
+    Command, Doc, DocBlock, Inline, ScheduledCommand, ScheduledRow, ScheduledView, ShareCommand,
+    ViewBody, ViewData, ViewKind, ViewStatus,
 };
 use std::sync::Arc;
 use support::{
@@ -292,7 +292,7 @@ fn the_forward_note_and_search_keep_enter_as_send() {
     type_text(&mut rt, "note");
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
-    let forwarded = |c: &Command| matches!(c, Command::ForwardMessage { .. });
+    let forwarded = |c: &Command| matches!(c, Command::Share(ShareCommand::Message { .. }));
     assert_eq!(count(&rt, forwarded), 1);
     assert!(!has_key(&rt, "forward-modal"));
 

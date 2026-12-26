@@ -118,6 +118,7 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use sent::Sent;
 mod files_command;
+mod share_command;
 pub use emoji::EmojiAddCommand;
 pub(crate) use emoji::changed as emoji_changed;
 pub use files_command::FilesCommand;
@@ -133,6 +134,7 @@ pub(crate) use sections::{SORT_PREF, record as section_record, store_list as sto
 pub(crate) use serve::{Ctx, SyncError};
 pub use share::ForwardTarget;
 pub(crate) use share::targets as forward_targets;
+pub use share_command::ShareCommand;
 pub use snippet::SnippetCommand;
 pub use text_files::TextFilesCommand;
 pub use toast::Toast;

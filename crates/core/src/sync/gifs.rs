@@ -6,6 +6,7 @@ use super::serve::Ctx;
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::gifs::{GifResults, GifStatus, tiles};
+use crate::outbox::Held;
 use crate::richtext::Doc;
 use crate::source::SlackSource;
 use crate::unsent;
@@ -142,10 +143,8 @@ pub(super) fn send<S: SlackSource + 'static>(
         thread_ts,
         out,
         broadcast,
-        Some(draft),
+        Held::Gifs(draft),
         gifs,
     );
-    // Once the outbox holds them.
-    unsent::keep_gifs(ctx, &key);
     true
 }

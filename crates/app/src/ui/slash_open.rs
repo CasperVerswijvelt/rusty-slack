@@ -147,7 +147,7 @@ impl State {
             SlashOpen::Feedback => {
                 let _ = tx.open_url(FEEDBACK_URL);
             }
-            SlashOpen::LeavePane => self.close_new_message(),
+            SlashOpen::LeavePane(_) => self.close_new_message(),
             // `poll_slash_open` carries these out: they need the question's `seq`.
             SlashOpen::ConfirmArchive { .. }
             | SlashOpen::ConfirmRemove { .. }

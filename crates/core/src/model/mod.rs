@@ -270,7 +270,7 @@ pub(crate) struct Model {
     pub bookmark_add: Option<BookmarkAdd>,
     /// What the source takes, set once at the start.
     pub switches: crate::ChannelSwitches,
-    /// The forward modal's query; `None` until [`crate::Command::ForwardQuery`].
+    /// The forward modal's query; `None` until [`crate::ShareCommand::Query`].
     pub forward_query: Option<String>,
     /// The quick reaction names the last sync read; empty until then (the defaults show).
     pub quick_reactions: Vec<String>,

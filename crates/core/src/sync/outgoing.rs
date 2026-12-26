@@ -56,6 +56,9 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             drop(m);
             // The draft was kept for it: it goes too, unless edited since.
             let key = composer_key(&gone.rec.channel, gone.rec.thread_ts.as_deref());
+            if gone.rich.is_some_and(|r| !r.gifs.is_empty()) {
+                crate::unsent::keep_gifs(ctx, &key);
+            }
             match gone.draft.map(|draft| drafts::sent(ctx, &key, draft)) {
                 Some(Err(e)) => ctx.fail(e.into()),
                 _ => ctx.publish(),

@@ -111,8 +111,13 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
+    // Still kept when the outbox could not take them.
+    let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
     if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
+    }
+    if gifs {
+        crate::unsent::keep_gifs(&ctx, &key);
     }
     let (parent, asked) = {
         let mut m = ctx.model.lock().unwrap();

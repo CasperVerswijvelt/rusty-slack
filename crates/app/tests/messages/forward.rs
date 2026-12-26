@@ -4,7 +4,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{Command, ShareCommand};
 use support::{count, demo_runtime_keys, has_key, has_text, hover, press, settle, type_text, wait};
 
 const GENERAL: &str = "CDEMOGEN";
@@ -54,7 +54,10 @@ fn f_opens_forward_for_focused_message() {
     open_forward(&mut rt);
     assert!(has_key(&rt, "forward-modal"));
     assert!(has_text(&rt, "Forward this message"));
-    assert_eq!(count(&rt, |c| matches!(c, Command::OpenForward)), 1);
+    assert_eq!(
+        count(&rt, |c| matches!(c, Command::Share(ShareCommand::Open))),
+        1
+    );
     // Esc closes it.
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
@@ -76,14 +79,14 @@ fn forward_modal_sends_forward() {
         rt.state
             .sent_commands()
             .iter()
-            .filter(|c| matches!(c, Command::ForwardMessage { .. }))
+            .filter(|c| matches!(c, Command::Share(ShareCommand::Message { .. })))
             .collect::<Vec<_>>(),
-        [&Command::ForwardMessage {
+        [&Command::Share(ShareCommand::Message {
             channel: GENERAL.into(),
             ts,
             to: target.id,
             note: "Worth a look".into(),
-        }]
+        })]
     );
     assert!(!has_key(&rt, "forward-modal"));
 }
@@ -95,7 +98,10 @@ fn forward_button_disabled_without_destination() {
     rt.click("forward-send");
     settle(&mut rt);
     assert_eq!(
-        count(&rt, |c| matches!(c, Command::ForwardMessage { .. })),
+        count(&rt, |c| matches!(
+            c,
+            Command::Share(ShareCommand::Message { .. })
+        )),
         0
     );
     assert!(has_key(&rt, "forward-modal"));

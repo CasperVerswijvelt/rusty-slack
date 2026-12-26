@@ -303,8 +303,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, EmojiAddCommand,
-    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status,
-    TextFilesCommand, Toast, ViewState, VipCommand,
+    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, ShareCommand,
+    SnippetCommand, Status, TextFilesCommand, Toast, ViewState, VipCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{

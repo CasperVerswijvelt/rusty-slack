@@ -721,6 +721,12 @@ fn ctrl_shift_and_a_number_key_is_a_view_of_the_rail_off_macos_on_every_layout()
             window(ZoomReset)
         );
     }
+    // Swiss German types "+" and "=" there, which zoom; its other symbols are no shortcut.
+    for (typed, digit) in [('+', 1), ('=', 0)] {
+        let got = on_digit_key(p, shifted, typed, digit, char::from(b'0' + digit));
+        assert_eq!(got, window(WindowAction::ZoomIn), "{typed}");
+    }
+    assert_eq!(on_digit_key(p, shifted, '"', 2, '2'), tab(RailTab::Dms));
     // macOS digits are as they were.
     let mac = M {
         shift: true,
