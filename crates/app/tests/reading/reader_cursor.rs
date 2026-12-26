@@ -32,11 +32,12 @@ fn read(rt: &Runtime<State>) -> String {
 }
 
 #[test]
-fn the_reader_follows_the_arrows_of_activity_drafts_and_scheduled() {
+fn the_reader_follows_the_arrows_of_the_view_lists() {
     for kind in [
         ViewKind::Activity(slack_core::ActivityFilter::All),
         ViewKind::Drafts(DraftsTab::Drafts),
         ViewKind::Scheduled,
+        ViewKind::Unreads,
     ] {
         let mut rt = open(kind);
         key(&mut rt, Key::Down);

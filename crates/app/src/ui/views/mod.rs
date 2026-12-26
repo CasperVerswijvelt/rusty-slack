@@ -18,6 +18,7 @@ mod side_controls;
 mod side_hold;
 mod threads;
 mod unreads;
+pub(super) use unreads::{FILTER_KEY, MARK_ALL_KEY};
 
 pub(super) use files_bar::{FilesUi, picker as files_picker};
 pub(super) use people::PeopleUi;
@@ -228,7 +229,7 @@ impl State {
             // Nothing to mark here, and the conversation behind is not open.
             (Key::Escape, _) => true,
             (Key::Up | Key::Down, ViewKind::Unreads) => {
-                self.move_group_focus(&data, ev.key == Key::Down)
+                self.move_group_focus(&data, ev.key == Key::Down, tx)
             }
             (Key::Left | Key::Right, ViewKind::Unreads) => {
                 self.fold_focused_group(&data, ev.key == Key::Left, tx)

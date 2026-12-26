@@ -5,6 +5,7 @@ use super::{
     State,
     modal::{self, Kind, body_text},
     theme::*,
+    views,
 };
 use rune::{El, Tx};
 use slack_core::{Command, UnreadFilter};
@@ -42,6 +43,7 @@ impl State {
         if let Some((back, filter)) = self.confirm_mark_all.take() {
             self.mark_read_under(filter);
             self.restore_focus(back);
+            self.dialog_takes(views::MARK_ALL_KEY, views::FILTER_KEY);
         }
     }
 

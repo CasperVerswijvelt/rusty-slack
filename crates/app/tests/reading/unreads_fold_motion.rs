@@ -148,7 +148,9 @@ fn long_unreads(n: usize) -> Runtime<State> {
 /// Scrolls so that the top of `key` is `above` px over the top of the Unreads list, and gives
 /// that top.
 fn scroll_past(rt: &mut Runtime<State>, key: &str, above: f32) -> f32 {
-    // Not scrolled yet, the rows start at the viewport's top.
+    // Unscrolled (the arrows scroll), the rows start at the viewport's top.
+    rt.update(|_, tx| tx.scroll_to_y("unread-rows", 0.0));
+    settle(rt);
     let top = rect(rt, "unread-rows")[1];
     // Down a step at a time until it is drawn, then to its exact place.
     let by = |rt: &mut Runtime<State>, y: f32| {

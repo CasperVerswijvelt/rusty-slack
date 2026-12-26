@@ -77,6 +77,15 @@ impl State {
         }
     }
 
+    /// What the open dialog does takes the control `gone` away: the focus goes to `instead`.
+    pub(super) fn dialog_takes(&mut self, gone: &str, instead: &str) {
+        if let Some((At::Control(key), _)) = &mut self.opener.at
+            && key == gone
+        {
+            *key = instead.to_string();
+        }
+    }
+
     /// Focuses the control `key`, else the message box: a button left disabled, such as Send
     /// once its box is empty, takes no focus. Read off a later frame: the last one still has the
     /// dialog, and all under it is inert there, for up to `frames` of them.

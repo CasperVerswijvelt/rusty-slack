@@ -16,7 +16,8 @@ use slack_core::{
 use std::borrow::Cow;
 
 const SORT_KEY: &str = "unreads-sort";
-const FILTER_KEY: &str = "unreads-filter";
+pub(in crate::ui) const FILTER_KEY: &str = "unreads-filter";
+pub(in crate::ui) const MARK_ALL_KEY: &str = "unreads-mark-all";
 
 /// One line of the flattened list.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -102,12 +103,9 @@ pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
     let list = data.unread_list()?;
     let filter = list.filter;
     matches!(list.empty, None | Some(UnreadEmpty::More)).then(|| {
-        small_button(
-            "unreads-mark-all".into(),
-            filter.mark_label(),
-            t,
-            move |s, _| s.ask_mark(filter),
-        )
+        small_button(MARK_ALL_KEY.into(), filter.mark_label(), t, move |s, _| {
+            s.ask_mark(filter)
+        })
     })
 }
 
@@ -349,7 +347,7 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         let pill = count_pill(format!("unread-count-{}", g.channel), g.mentions, t);
         left = left.child(pill.a11y_hidden());
     }
-    let left = clickable(
+    let mut left = clickable(
         left.role("button").label(g.a11y_label()).expanded(!folded),
         if focused {
             Color::TRANSPARENT
@@ -358,6 +356,9 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         },
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_group(&id, tx)),
     );
+    if focused && !s.real_focus {
+        left = left.a11y_focused();
+    }
     let mark = g.channel.clone();
     let mut line = row()
         .w_full()
@@ -435,7 +436,7 @@ impl State {
     }
 
     /// Up or Down. False with no group.
-    pub(super) fn move_group_focus(&mut self, data: &ViewData, down: bool) -> bool {
+    pub(super) fn move_group_focus(&mut self, data: &ViewData, down: bool, tx: &mut Tx) -> bool {
         let groups = data.unreads();
         let Some(at) = self.focused_group(groups) else {
             return false;
@@ -445,6 +446,9 @@ impl State {
         } else {
             at.saturating_sub(1)
         };
+        // As `move_focus`: a control left focused would be read instead of the group.
+        tx.blur();
+        tx.scroll_into_view(format!("unread-header-{}", groups[to].channel));
         self.focus_group(groups, to);
         true
     }
