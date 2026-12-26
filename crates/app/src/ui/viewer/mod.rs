@@ -7,7 +7,9 @@
 //!
 //! The image flies between its place in the chat and its place here (`El::matched`,
 //! `Motion::VIEWER`) while the scrim fades; with the chat image gone from the tree (scrolled
-//! away), closing is the fade alone. A click on the image toggles fit and a zoom in (`Zoom::toggle_at`), scroll and pinch
+//! away), closing is the fade alone.
+//! Previous and next step through the list it was opened from (`steps`).
+//! A click on the image toggles fit and a zoom in (`Zoom::toggle_at`), scroll and pinch
 //! zoom around the pointer, a drag pans. Esc, Close or a press on the scrim closes it and the
 //! focus returns to the image it was opened from.
 
@@ -15,22 +17,24 @@ use super::{
     Pane, State, clip_large, clips,
     files::{card_button, overlay_dark, viewer_download},
     motion::Motion,
-    switcher::viewer_layer,
+    switcher::{cross_fade, viewer_layer},
     theme::*,
 };
 use rune::{
     Color, Drag, El, Image, KeyEvent, MagnifyEvent, Phase, SurfaceFit, TextStyle, Tx, WheelEvent,
     el, row, text,
 };
-use slack_core::{ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
+use slack_core::{GalleryList, ImageViewer, MediaKey, ViewerKind, pinch_factor, wheel_factor};
 use std::time::Duration;
 
 mod controls;
 mod pdf_view;
+mod steps;
 mod text_view;
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
 pub(in crate::ui) use controls::{bar_hover, dark_ring, glyph_box};
 pub(in crate::ui) use pdf_view::PdfPage;
+pub(in crate::ui) use steps::Steps;
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
 /// Room kept clear of the chrome above and below the image, and at its sides.
@@ -40,6 +44,8 @@ const STAGE_PAD_X: f32 = 24.0;
 /// Key of the Close button.
 pub(super) const CLOSE_KEY: &str = "viewer-close";
 const MENU_KEY: &str = "viewer-menu";
+/// The panel takes the focus from a side button that can do no more.
+const PANEL_KEY: &str = "viewer-panel";
 
 /// The id the chat image and the viewer image share, so the one flies to the other. The pane is
 /// in it: a file in both the channel and the thread flies from the image that was clicked.
@@ -74,6 +80,14 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
+        let list = match pane {
+            Pane::Channel => GalleryList::Conversation,
+            Pane::Thread => GalleryList::Thread,
+        };
+        self.open_steps(&[list]);
+        if pane == Pane::Thread {
+            self.viewer_thread = self.view.thread.as_ref().map(|t| t.root_ts.clone());
+        }
         match self.viewer.clone() {
             Some(v) if matches!(v.kind, ViewerKind::Text | ViewerKind::Pdf) => {
                 self.list_opened = tx.clock();
@@ -92,11 +106,25 @@ impl State {
         self.open_viewer(viewer, Pane::Channel, tx);
         if !was_open && self.viewer.is_some() {
             self.viewer_return = Some(back);
+            // Not the conversation's: the file list the row is in.
+            self.open_steps(&[
+                GalleryList::SearchFiles,
+                GalleryList::FilesView,
+                GalleryList::ChannelFiles,
+            ]);
         }
     }
 
     /// Closes the viewer; the focus goes back to what it was opened from.
     fn close_viewer(&mut self, tx: &mut Tx) {
+        if self.closing_on_step() {
+            return;
+        }
+        if self.stepping() {
+            self.close_stepped(tx);
+            return;
+        }
+        self.steps = None;
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
             match v.kind {
@@ -159,9 +187,12 @@ impl State {
 
     /// Whether the viewer is open on file `id`, opened from `pane`.
     pub(super) fn viewer_shows(&self, pane: Pane, id: &str) -> bool {
-        self.viewer_return.is_none()
-            && self.viewer_pane == pane
-            && self.viewer.as_ref().is_some_and(|v| v.file_id == id)
+        self.viewer_return.is_none() && self.viewer_pane == pane && self.flight_home() == Some(id)
+    }
+
+    /// Whether the file the viewer shows now is `id`, of `pane`.
+    pub(super) fn viewer_on(&self, pane: Pane, id: &str) -> bool {
+        self.viewer_pane == pane && self.viewer.as_ref().is_some_and(|v| v.file_id == id)
     }
 
     /// The open viewer's file (tests).
@@ -242,7 +273,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
         .center()
         .rotate(v.zoom.radians())
         .rotate_motion(Motion::size(Motion::MEDIUM));
-    if s.viewer_return.is_none() {
+    if s.viewer_return.is_none() && !s.stepping() {
         image = image
             .matched(matched_id(s.viewer_pane, &v.file_id))
             .matched_motion(Motion::viewer_flight());
@@ -314,10 +345,17 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 true
             });
     }
+    s.fetch_ahead();
     let stage = stage.child(if pdf {
         pdf_view::layer(s, v, image, t)
     } else {
-        image
+        // A step cross-fades the pictures; the first one is there with the view.
+        let fill = || el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+        let item = format!("viewer-item-{}-{}", v.ts, v.file_id);
+        fill()
+            .key("viewer-pictures")
+            .mount_whole()
+            .child(cross_fade(item, fill().child(image)))
     });
     // The chrome rests invisible and shows while the pointer (or the keyboard) is in the viewer.
     let kept = s.menu_is_keyed(MENU_KEY);
@@ -346,6 +384,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 .map(chrome),
         )
         .child(chrome(actions(s, v, t)))
+        .children(s.side_buttons(panel, t).into_iter().map(chrome))
         .child(hairline());
     let kind = match v.kind {
         ViewerKind::Video => "Video",
@@ -355,24 +394,28 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     let layer = backdrop(v, kind, panel_el);
     let layer = if pdf {
         layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| s.pdf_key(ev))
-    } else if video {
-        // Space, unless a focused button took it.
-        layer.key_layer(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
-            let space = clips::is_space(ev);
+    } else {
+        // Left and Right step, Space plays a video, unless a focused control took the key.
+        layer.key_layer(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if s.step_key(ev, tx) {
+                return true;
+            }
+            let space = video && clips::is_space(ev);
             if space {
                 s.toggle_large_clip();
             }
             space
         })
-    } else {
-        layer
     };
     Some(modal_layer(layer))
 }
 
 /// The panel the large view draws in.
 fn panel_box() -> El {
-    el().key("viewer-panel")
+    el().key(PANEL_KEY)
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
         .pin(
             Some(PANEL_INSET),
             Some(TITLE_BAR_H),

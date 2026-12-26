@@ -19,4 +19,5 @@ mod support;
 mod text_cards;
 mod viewer;
 mod viewer_pdf;
+mod viewer_steps;
 mod viewer_text;

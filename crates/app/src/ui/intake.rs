@@ -127,6 +127,9 @@ impl State {
         // After the focus is back: the box that returns does not take it.
         self.reopen_parked_edit(&before);
         self.clip_view_taken();
+        if !Arc::ptr_eq(&before, &self.view) {
+            self.steps_view_taken();
+        }
         self.take_failed_edits();
         self.unfocus_barred();
         self.track_browser();
@@ -466,6 +469,7 @@ impl State {
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
         self.announce_messages(tx);
+        self.say_step(tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
         let placed = self.dialog_focus(tx);

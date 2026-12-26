@@ -166,7 +166,9 @@ impl Clip<'_> {
                 },
             }
         };
-        let large = self.s.viewer_shows(self.pane, &self.f.id);
+        // Stepped to in the viewer, a video that plays there draws only there.
+        let large = self.s.viewer_shows(self.pane, &self.f.id)
+            || self.view.player.is_some() && self.s.viewer_on(self.pane, &self.f.id);
         let mut frame = full().radius(IMAGE_RADIUS);
         if c.padded() {
             frame = frame.fill(overlay_dark());

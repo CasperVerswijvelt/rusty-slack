@@ -171,7 +171,8 @@ fn a_deleted_shown_item_stays_and_steps_to_what_stood_beside_it() {
     g.update(&after);
     assert_eq!(ids(&g), ["20:F2", "30:F3", "40:F4"]);
     assert_eq!(shown(g.press(Toward::Next)), "F3");
-    // Once left, it is gone.
+    // Once left, it is gone, and the count with it.
+    assert_eq!((g.place(), ids(&g).len()), ((1, 2), 2));
     g.update(&after);
     assert_eq!(ids(&g), ["30:F3", "40:F4"]);
 }

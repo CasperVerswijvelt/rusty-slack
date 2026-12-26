@@ -129,6 +129,8 @@ pub struct Gallery {
     /// Listed order; the shown one is always among them, also once deleted.
     items: Vec<ImageViewer>,
     at: usize,
+    /// The shown item left the list: it goes once the view steps off it.
+    left: bool,
     previous: Option<Paging>,
     next: Option<Paging>,
     wait: Option<Wait>,
@@ -155,6 +157,7 @@ impl Gallery {
             home,
             items,
             at,
+            left: false,
             previous,
             next,
             wait: None,
@@ -300,7 +303,11 @@ impl Gallery {
         }
     }
 
-    fn show(&mut self, i: usize) -> GalleryStep {
+    fn show(&mut self, mut i: usize) -> GalleryStep {
+        if std::mem::take(&mut self.left) {
+            self.items.remove(self.at);
+            i -= usize::from(i > self.at);
+        }
         self.at = i;
         GalleryStep::Show(Box::new(self.items[i].clone()))
     }
@@ -330,6 +337,7 @@ impl Gallery {
                 }
             }
         };
+        self.left = at.is_err();
         self.at = match at {
             Ok(i) => i,
             Err(i) => {

@@ -97,6 +97,18 @@ pub(super) fn instant(id: impl Into<String>, content: El) -> El {
     outer.child(content.key(id).transition(Transition::none()).mount_whole())
 }
 
+/// Two pictures in one place: the old one fades out as the new one fades in, both over `SHORT`,
+/// so something is drawn at every frame. The caller places both, and mounts the first whole.
+pub(super) fn cross_fade(id: impl Into<String>, content: El) -> El {
+    content
+        .key(id.into())
+        .transition(Transition::opacity())
+        .transition_opacity_motion(
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+}
+
 /// A menu, tooltip or modal layer: it shows at once and fades out over `Motion::SHORT`.
 pub(super) fn appear_now(content: El) -> El {
     content

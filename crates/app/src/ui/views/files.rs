@@ -153,7 +153,12 @@ pub(in crate::ui) const DOT: &str = " \u{b7} ";
 
 /// The key of the row of `f`.
 pub(in crate::ui) fn row_key(f: &FileItem) -> String {
-    format!("file-row-{}", f.id)
+    file_row_key(&f.id)
+}
+
+/// As [`row_key`], by the file's id.
+pub(in crate::ui) fn file_row_key(id: &str) -> String {
+    format!("file-row-{id}")
 }
 
 /// "sharer · #channel · date", leaving out what is not known, and the channel without `place`.

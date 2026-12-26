@@ -45,7 +45,7 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 ## Status
 - [x] 1
 - [x] 2a
-- [ ] 2b
+- [x] 2b
 - [ ] 3
 - [ ] 4
 - [ ] 5

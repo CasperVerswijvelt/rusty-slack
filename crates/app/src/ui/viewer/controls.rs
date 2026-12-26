@@ -16,14 +16,14 @@ use slack_core::{Command, ImageViewer, ViewerKind, initial};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.
-const EDGE: f32 = 12.5;
+pub(super) const EDGE: f32 = 12.5;
 const AVATAR: f32 = 36.0;
 const AVATAR_RADIUS: f32 = 6.0;
 const HEADER_GAP: f32 = 8.0;
 const NAME_FONT: f32 = 14.0;
 const SUB_FONT: f32 = 12.0;
 /// A glyph button's box.
-const BUTTON: f32 = 32.0;
+pub(super) const BUTTON: f32 = 32.0;
 const CLOSE_GLYPH: f32 = 14.0;
 const GLYPH: f32 = 16.0;
 const BOTTOM: f32 = 10.5;
@@ -138,10 +138,21 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
                         .truncate(),
                 )
                 .child(
-                    text(v.subtitle(now))
-                        .font(TextStyle::new(SUB_FONT, 400.0))
-                        .color(Color::WHITE)
-                        .truncate(),
+                    row()
+                        .gap(HEADER_GAP)
+                        .child(
+                            text(v.subtitle(now))
+                                .font(TextStyle::new(SUB_FONT, 400.0))
+                                .color(Color::WHITE)
+                                .shrink()
+                                .truncate(),
+                        )
+                        .children(s.step_count().map(|count| {
+                            text(count)
+                                .key("viewer-count")
+                                .font(TextStyle::new(SUB_FONT, 400.0))
+                                .color(Color::WHITE)
+                        })),
                 ),
         )
 }

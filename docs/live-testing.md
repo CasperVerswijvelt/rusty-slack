@@ -1293,6 +1293,12 @@ In rusty-slack on macOS (`scripts/run`), about 2 minutes, nothing is posted. Ope
 its first page shows in the large view and Left and Right turn it. A protected PDF says "Can't show
 this PDF" and offers the download.
 
+## Previous and next
+
+In rusty-slack (`scripts/run`), about 2 minutes, nothing is posted. Open the newest picture of a
+channel with many, press Left past the oldest one loaded: older messages load and the pictures go
+on, up to the channel's first. The demo only shows this with made-up pages.
+
 ## Channel admin
 
 Casper records these from the official web client with the browser's developer tools. `slack-live`

@@ -487,3 +487,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The buttons and the count stay with one picture loaded while older ones can still load · alt: hide with one item · cost: the older ones are out of reach.
 - A press while another load of the list runs counts as the first of its five pages · alt: not count it · cost: small.
 - In "Files and links", Next asks while older files or links can load, so it may stay enabled after the last picture until the list ends · alt: track the files alone · cost: a field.
+- After a step the opener's thumbnail shows again in the message (no shared element while stepping) · alt: keep it hidden · cost: a second flag.
+- Closing a file list on a picture whose row is out of sight focuses the row that opened the view · alt: scroll to the shown row · cost: the list moves by itself.
+- The side buttons read "Previous" and "Next", on a dark disc so they hold their contrast over any picture · alt: no disc · cost: low contrast on light pictures.

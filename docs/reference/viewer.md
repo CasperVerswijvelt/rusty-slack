@@ -65,6 +65,19 @@ Click on the image toggles fit and the larger of 100% and twice the fit (within 
 pointer, a drag pans, the zoom clamps at 400%. The header and both control groups fade out when
 the pointer is not over the viewer. Math in `slack_core::viewer`.
 
+## Previous and next (ours)
+
+Images, GIFs and videos of one list; a PDF and a text file have none of this. Round buttons,
+32 x 32, lie over the stage 12.5 from the panel's left and right sides, vertically centred, on a
+black disc at 70% with a white 16 glyph. They fade with the controls, are disabled at the ends
+(no wrap) and spin while older or newer pictures load. "3 of 7" follows the subtitle. A list of
+one picture has neither buttons nor count.
+
+Left and Right step too. A step fits and unturns the new picture, stops a video that played
+and crossfades. A video stepped to does not start by itself. Closing goes to the thumbnail of
+the shown picture when it is on screen, else the view fades and the focus returns to what
+opened it.
+
 ## A PDF (ours, D13)
 
 macOS only. The page is a picture (longest side 2400 px): zoom and pan as for images, up to the
