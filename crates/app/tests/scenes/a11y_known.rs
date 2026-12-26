@@ -1,5 +1,5 @@
-//! What the audit finds today, grouped by the task of `docs/plans/a11y-2.md` that fixes it, then
-//! what stays and why. One entry per line: its rule, the key (or `role: detail`) and a scene.
+//! What the audit finds today, grouped by the task (Q1 to Q10) that fixes it, then what stays
+//! and why. One entry per line: its rule, the key (or `role: detail`) and a scene.
 
 use super::{Known, known};
 use rune::A11yAuditRule::*;
