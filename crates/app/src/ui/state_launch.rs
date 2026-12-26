@@ -18,7 +18,7 @@ impl State {
         s.downloads = DownloadFolder::new(downloads);
         let prefs = s.settings.prefs();
         let cores = Core::demo_workspaces(live, tz, s.downloads.clone(), prefs, s.wake());
-        s.add_cores(cores, None);
+        s.add_cores(cores, None, true);
         s
     }
 
@@ -44,10 +44,11 @@ impl State {
         s.downloads = DownloadFolder::new(downloads_dir());
         s.downloads.set_chosen(s.settings.download_dir.clone());
         let (downloads, mut prefs) = (s.downloads.clone(), s.settings.prefs());
-        prefs.no_window = background;
+        // Restored files wait until their workspace is on screen (`workspace_shown`).
+        prefs.no_window = true;
         let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
         let active = s.settings.active_team.clone();
-        s.add_cores(cores, active.as_deref());
+        s.add_cores(cores, active.as_deref(), !background);
         s
     }
 

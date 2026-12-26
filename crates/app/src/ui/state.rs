@@ -104,6 +104,9 @@ pub struct State {
     /// The teams told their New message pane is shown, since [`State::record_commands`].
     #[cfg(feature = "test-support")]
     pub(super) pane_shown_teams: Vec<String>,
+    /// The teams told their message boxes are on screen, likewise.
+    #[cfg(feature = "test-support")]
+    pub(super) opened_teams: Vec<String>,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
     /// The Preferences section shown last in this run.
@@ -243,6 +246,8 @@ impl State {
             placing_cores: false,
             #[cfg(feature = "test-support")]
             pane_shown_teams: Vec::new(),
+            #[cfg(feature = "test-support")]
+            opened_teams: Vec::new(),
             prefs: None,
             prefs_last: None,
             settings: Settings::default(),

@@ -11,6 +11,7 @@ mod editing;
 mod editing_parked;
 mod forward;
 mod group;
+mod late_bar_save;
 mod lost_text;
 mod message_a11y;
 mod message_focus;

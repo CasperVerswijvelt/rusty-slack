@@ -338,5 +338,20 @@ fn only_the_saved_active_workspace_says_its_restored_pane_is_shown() {
         s.add_launched(cores, Some(active));
         assert_eq!(s.new_message_text(), Some("half"));
         assert_eq!(s.pane_shown_teams(), [active]);
+        // Its restored files go up now, the other one's once it is switched to.
+        assert_eq!(s.opened_teams(), [active]);
+        let other = if active == "TA" { "TB" } else { "TA" };
+        s.notification_clicked_in(other, "C1", None);
+        assert_eq!(s.opened_teams(), [active, other]);
     }
+}
+
+#[test]
+fn a_background_start_opens_only_the_active_workspace() {
+    let (_tmp, dir) = support::scratch();
+    let mut s = State::launch(None, dir.clone(), LockedPair, chrono_tz::Tz::UTC, true);
+    s.record_commands();
+    s.start_in_background();
+    s.window_reopened();
+    assert_eq!(s.opened_teams(), ["TA"]);
 }

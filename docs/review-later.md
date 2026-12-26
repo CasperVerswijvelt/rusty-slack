@@ -293,7 +293,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No "Recommended" sort, opens A to Z, archived only under Archived · alt: none known.
 - A browser row shows topic, else purpose · alt: purpose first.
 - A press on a browser or search row of a channel you are not in opens a preview; only Join joins · alt: the press joins.
-- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet still shows the box until Slack names it.
+- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet shows an empty card until Slack names it, and the box if Slack cannot say.
 - The browser stays open until the channel a row opens shows, and closing it drops the lookup · alt: close at once, with no box focused meanwhile.
 - Back and Forward look a preview up again, so offline they toast and stay; a channel only reached by a jump from search is still skipped once left · alt: keep its record.
 - A search message hit in a channel you are not in shows the message box until Slack says you are not a member · alt: ask before the jump · cost: a failed or overtaken `conversations.info` then loses the jump.

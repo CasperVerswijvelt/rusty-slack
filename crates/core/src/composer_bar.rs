@@ -13,6 +13,8 @@ pub enum ComposerBar {
     /// You are not in the channel.
     Join(JoinBar),
     Archived(ArchivedBar),
+    /// Slack has not named the visited channel yet: neither a box nor a claim about it.
+    Pending,
 }
 
 /// "You are viewing #name, an archived channel", with "Unarchive" and "Close Channel".
@@ -38,14 +40,14 @@ impl ComposerBar {
     pub fn join(&self) -> Option<&JoinBar> {
         match self {
             ComposerBar::Join(bar) => Some(bar),
-            ComposerBar::Archived(_) => None,
+            ComposerBar::Archived(_) | ComposerBar::Pending => None,
         }
     }
 
     pub fn archived(&self) -> Option<&ArchivedBar> {
         match self {
             ComposerBar::Archived(bar) => Some(bar),
-            ComposerBar::Join(_) => None,
+            ComposerBar::Join(_) | ComposerBar::Pending => None,
         }
     }
 }
@@ -65,7 +67,9 @@ impl Model {
     /// The bar in place of the composers of `channel`.
     pub(crate) fn composer_bar(&self, channel: &str) -> Option<ComposerBar> {
         let archived = self.archived_bar(channel).map(ComposerBar::Archived);
-        archived.or_else(|| self.join_bar(channel).map(ComposerBar::Join))
+        archived
+            .or_else(|| self.join_bar(channel).map(ComposerBar::Join))
+            .or_else(|| self.unnamed(channel).then_some(ComposerBar::Pending))
     }
 
     /// Whether nothing can be sent to `channel`: it is archived. Every send asks this.

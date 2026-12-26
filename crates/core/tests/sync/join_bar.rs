@@ -196,7 +196,7 @@ fn a_jump_into_a_channel_you_are_not_in_offers_to_join() {
         ts: TS.into(),
         thread_ts: None,
     });
-    let v = wait_for(&core, &rx, |v| v.composer_bar.is_some());
+    let v = wait_for(&core, &rx, |v| bar(v).is_some());
     // Named as Slack names it, not by its id.
     assert_eq!(bar(&v).unwrap().name, "elsewhere");
     assert!(v.channel_title.contains("elsewhere"), "{}", v.channel_title);
@@ -208,6 +208,47 @@ fn jump_far(core: &Core) {
         ts: TS.into(),
         thread_ts: None,
     });
+}
+
+/// Until Slack names it there is neither a box nor a claim: then the box or the Join bar, and
+/// the box too when Slack cannot say.
+#[test]
+fn a_jump_to_an_unnamed_channel_waits_for_slack() {
+    for (member, known) in [(false, true), (true, true), (false, false)] {
+        let mut f = elsewhere(|i| i.is_member = Some(member));
+        if !known {
+            f.infos.clear();
+        }
+        let gate = Arc::new(Semaphore::new(0));
+        f.info_gate = Some(gate.clone());
+        let (core, rx, views) = recorded(f);
+        views.lock().unwrap().clear();
+        jump_far(&core);
+        wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
+        assert_eq!(send_snippet(&core, &rx), unavailable());
+        // No view before the answer offers a box or a bar.
+        for v in views.lock().unwrap().iter() {
+            if v.selected.as_deref() == Some("C9") {
+                assert_eq!(v.composer_bar, Some(ComposerBar::Pending));
+            }
+        }
+        gate.add_permits(10);
+        let v = wait_for(&core, &rx, |v| v.composer_bar != Some(ComposerBar::Pending));
+        assert_eq!(bar(&v).is_some(), !member && known);
+        // A second try after a failure waits again.
+        if !known {
+            let seen = views.lock().unwrap().len();
+            core.send(Command::OpenChannel("C2".into()));
+            wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+            jump_far(&core);
+            settle_quiet(&core, &rx);
+            let again = views.lock().unwrap()[seen..]
+                .iter()
+                .find(|v| v.selected.as_deref() == Some("C9"))
+                .map(|v| v.composer_bar.clone());
+            assert_eq!(again, Some(Some(ComposerBar::Pending)));
+        }
+    }
 }
 
 /// A jump to a conversation the sidebar lacks cannot know what it is until Slack says.
@@ -241,7 +282,7 @@ fn a_second_jump_names_the_channel_again_and_so_does_a_failed_join() {
     f.join_fails = true;
     let (core, rx) = ready(f);
     jump_far(&core);
-    wait_for(&core, &rx, |v| v.composer_bar.is_some());
+    wait_for(&core, &rx, |v| bar(v).is_some());
     core.send(Command::OpenChannel("C2".into()));
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
     settle_quiet(&core, &rx);
@@ -314,15 +355,15 @@ fn a_second_jump_shows_no_bar_named_by_the_id() {
     f.info_gate = Some(gate.clone());
     let (core, rx) = ready(f);
     jump_far(&core);
-    wait_for(&core, &rx, |v| v.composer_bar.is_some());
+    wait_for(&core, &rx, |v| bar(v).is_some());
     core.send(Command::OpenChannel("C2".into()));
     wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
     jump_far(&core);
     let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C9"));
-    assert_eq!(v.composer_bar, None);
+    assert_eq!(v.composer_bar, Some(ComposerBar::Pending));
     // One for #general's facts, queued first.
     gate.add_permits(2);
-    let v = wait_for(&core, &rx, |v| v.composer_bar.is_some());
+    let v = wait_for(&core, &rx, |v| bar(v).is_some());
     assert_eq!(bar(&v).unwrap().name, "elsewhere");
 }
 

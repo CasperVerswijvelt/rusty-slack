@@ -93,7 +93,7 @@ impl State {
 
     /// The menu shows while the field has focus, unless dismissed.
     pub(super) fn search_menu_open(&self) -> bool {
-        self.search.field.focused && !self.shows_signin()
+        self.search.field.focused && !self.search.resting && !self.shows_signin()
     }
 
     fn menu(&self) -> Rc<SearchMenu> {

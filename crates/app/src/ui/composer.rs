@@ -25,7 +25,7 @@ use rune::{
 };
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
 use slack_core::shortcuts::BoxAction;
-use slack_core::{NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
+use slack_core::{ComposerBar, NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
@@ -64,7 +64,13 @@ fn build(
 ) -> El {
     let v = s.view_state();
     if let Some(bar) = s.composer_bar(pane).filter(|_| !new) {
-        let card = join_bar::card(bar, pane, t);
+        let card = match bar {
+            ComposerBar::Pending => {
+                let below = also_send.map(|(l, to)| also_send_row(s.thread_broadcast, l, to, t));
+                join_bar::blank(s, pane, t, below)
+            }
+            _ => join_bar::card(bar, pane, t),
+        };
         return framed(
             s,
             pane,
@@ -292,6 +298,11 @@ fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
             .thread_shown()
             .map(|t| t.root_ts.clone())
             .unwrap_or_default(),
+    };
+    // The neutral card goes at once, with no swap.
+    let which = match kind {
+        "pending-bar" => format!("{which}-pending"),
+        _ => which,
     };
     // The list runs under the top of the block (`COMPOSER_OVERLAP`); the New message pane has
     // no list under it.

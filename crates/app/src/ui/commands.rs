@@ -31,13 +31,15 @@ impl State {
         let typing = matches!(cmd, Command::Typing { .. });
         let seen = matches!(cmd, Command::ConversationSeen(_));
         #[cfg(feature = "test-support")]
-        if matches!(
-            cmd,
-            Command::Files(slack_core::FilesCommand::NewMessageShown)
-        ) && self.sent.is_some()
+        if let Command::Files(files) = &cmd
+            && self.sent.is_some()
             && let Some(team) = self.ws().map(|w| w.core.view().team_id.clone())
         {
-            self.pane_shown_teams.push(team);
+            match files {
+                slack_core::FilesCommand::NewMessageShown => self.pane_shown_teams.push(team),
+                slack_core::FilesCommand::WindowOpened => self.opened_teams.push(team),
+                _ => {}
+            }
         }
         if let Some(sent) = &mut self.sent {
             if typing {
@@ -701,10 +703,16 @@ impl State {
         &self.pane_shown_teams
     }
 
+    /// The teams told their boxes came on screen, since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn opened_teams(&self) -> &[String] {
+        &self.opened_teams
+    }
+
     /// Takes `cores` as [`State::launch`] does, so a test can have their views ready first.
     #[cfg(feature = "test-support")]
     pub fn add_launched(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
-        self.add_cores(cores, preferred);
+        self.add_cores(cores, preferred, true);
     }
 
     /// As [`State::publish_view`] for workspace `team`, drawn or not.

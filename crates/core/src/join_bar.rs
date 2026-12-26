@@ -30,6 +30,18 @@ impl JoinBar {
 }
 
 impl Model {
+    /// `channel` is visited by its id alone and Slack's answer about it is still out. A failed
+    /// answer ends this, and so does knowing that you are in it.
+    pub(crate) fn unnamed(&self, channel: &str) -> bool {
+        let visiting = self.window.visiting.as_ref();
+        !self.convs.iter().any(|c| c.id == channel)
+            && visiting.is_some_and(|v| {
+                v.id == channel && v.kind == ConversationKind::Channel && v.name == channel
+            })
+            && !self.details.info_failed.contains(channel)
+            && self.details.facts.get(channel).and_then(|f| f.member) != Some(true)
+    }
+
     /// The bar of `channel`: only for a visited channel you are not in, and that is not
     /// archived. Until Slack says, a public channel the joined list lacks counts as one, so
     /// no message box shows first; a list not loaded yet lacks nothing.

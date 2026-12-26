@@ -35,6 +35,8 @@ pub(super) struct SearchUi {
     /// The input took the focus and we have not ended its menu: a focus loss inside the window
     /// ends it. Set by the focus change, whichever way the menu opened.
     live: bool,
+    /// The input has the focus for a selection in the resting query: the menu stays shut.
+    pub(super) resting: bool,
     /// The field holds what opening the menu put there, not something typed.
     prefilled: bool,
     /// The keys of the items the menu showed last, and whether the change to the ones it shows
@@ -74,6 +76,7 @@ impl SearchUi {
             sel: None,
             from: Return::Composer(Pane::Channel),
             live: false,
+            resting: false,
             prefilled: false,
             shown: Vec::new(),
             glide: true,
@@ -143,6 +146,7 @@ impl State {
     fn end_menu(&mut self, restore: bool) -> bool {
         let was_open = std::mem::take(&mut self.search.live) || self.search.field.focused;
         self.search.field.focused = false;
+        self.search.resting = false;
         self.search.sel = None;
         self.search.shown.clear();
         self.search.open = MenuOpen::Click;
@@ -159,6 +163,7 @@ impl State {
     /// The field takes the focus, which opens the menu.
     fn raise_menu(&mut self) {
         self.search.field.focused = true;
+        self.search.resting = false;
     }
 
     /// Replaces the field's text, the caret at its end, and opens the menu.
@@ -435,21 +440,31 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
             esc
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.menu_enter(tx))
-        // A press on the resting query. Left to Rune it would open the menu in an instant
-        // commit, without motion: the bar takes it, the caret where it landed.
-        .on_input_press(|s: &mut State, press: &InputPress, tx: &mut Tx| {
-            let at = press.offset().filter(|_| !s.search_menu_open());
-            if let Some(at) = at {
-                s.bar_pressed(at, tx);
+        // A press on the resting query is left to Rune, so a drag selects. The menu waits for
+        // the release, and opens then only with nothing selected.
+        .on_input_press(|s: &mut State, _: &InputPress, _: &mut Tx| {
+            s.search.resting = !s.search_menu_open();
+            false
+        })
+        .on_pressing_change(|s: &mut State, down: bool, tx: &mut Tx| {
+            if down || !s.search.resting {
+                return;
             }
-            at.is_some()
+            // A frame later: Rune places the caret in an instant commit, which would take this
+            // one's motion with it when the press and the release come in one frame.
+            tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
+                let (from, to) = s.search.field.range();
+                if s.search.resting && from == to {
+                    s.bar_pressed(to, tx);
+                }
+            });
         })
         .on_focus_change(move |s: &mut State, focused: bool, tx: &mut Tx| {
             // A click into a text field commits at once: the growth needs this.
             tx.animated();
             // With Reduce Motion the bar's input is replaced by the panel's: what it loses
             // then ends no menu.
-            if focused || in_menu {
+            if focused || in_menu || s.search.resting {
                 s.field_focus_changed(focused);
             }
         });
@@ -457,6 +472,7 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
     list_counts::counted(input, |s, tx| {
         tx.animated();
         s.search.prefilled = false;
+        s.search.resting = false;
         s.search.sel = None;
         s.menu_changed();
         s.menu_show_selected(tx);

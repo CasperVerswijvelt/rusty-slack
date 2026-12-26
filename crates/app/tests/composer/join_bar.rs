@@ -236,6 +236,81 @@ fn a_bar_that_goes_leaves_a_focused_message_alone() {
     assert_ne!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
 
+/// While Slack has not named a channel the card stands exactly where the box does, with nothing
+/// to type in or press, and the box comes back in the same place with the focus.
+#[test]
+fn the_neutral_card_gives_way_to_the_box_without_a_jump() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let channel = rt.state.view_state().selected.clone().unwrap();
+    let root = rt.state.view_state().messages[0].ts.clone();
+    rt.state.notification_clicked(&channel, Some(&root));
+    woken(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    let rect = |rt: &Runtime<State>, key: &str| info(rt, key).expect(key).rect;
+    for strip in [true, false] {
+        if !strip {
+            click(&mut rt, "composer-aa");
+            settle(&mut rt);
+        }
+        let boxes = [rect(&rt, "composer"), rect(&rt, "thread-composer")];
+        let list = rect(&rt, "message-list");
+        rt.state.edit_view(|v| {
+            v.composer_bar = Some(ComposerBar::Pending);
+            if let Some(thread) = &mut v.thread {
+                thread.composer_bar = Some(ComposerBar::Pending);
+            }
+        });
+        rt.invalidate();
+        settle(&mut rt);
+        let cards = [rect(&rt, "pending-bar"), rect(&rt, "thread-pending-bar")];
+        assert_eq!(cards, boxes, "strip {strip}");
+        assert_eq!(rect(&rt, "message-list"), list, "strip {strip}");
+        for gone in ["composer-input", "thread-composer-input", "join-button"] {
+            assert!(!has_key(&rt, gone), "{gone}");
+        }
+        rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+        rt.frame(1.0 / 60.0);
+        assert!(!has_key(&rt, "pending-bar"), "it goes at once");
+        assert_eq!([rect(&rt, "composer"), rect(&rt, "thread-composer")], boxes);
+        settle(&mut rt);
+        let focused = focused_key(&rt).unwrap_or_default();
+        assert!(focused.ends_with("composer-input"), "{focused}");
+    }
+}
+
+/// A jump there again, its name not at hand yet: the card, then the Join bar, never a box.
+#[test]
+fn a_jump_before_the_name_waits_in_the_card() {
+    let mut rt = visit(demo_runtime_keys());
+    let ts = rt.state.view_state().messages[0].ts.clone();
+    rt.state.open_channel("CDEMOENG");
+    woken(&mut rt, "another channel", |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some("CDEMOENG") && !v.messages.is_empty()
+    });
+    slack_core::set_demo_hold(true);
+    rt.state.send(Command::JumpToMessage {
+        channel: BOOK_CLUB.into(),
+        ts,
+        thread_ts: None,
+    });
+    woken(&mut rt, "the jump", |s| {
+        s.view_state().selected.as_deref() == Some(BOOK_CLUB)
+    });
+    assert!(has_key(&rt, "pending-bar"));
+    for gone in ["composer-input", "join-bar"] {
+        assert!(!has_key(&rt, gone), "{gone}");
+    }
+    slack_core::set_demo_hold(false);
+    woken(&mut rt, "the name", |s| {
+        let bar = s.view_state().composer_bar.as_ref();
+        assert!(bar.is_some(), "a box");
+        bar.is_some_and(|b| b.join().is_some())
+    });
+    assert!(has_key(&rt, "join-bar"));
+    assert!(!has_key(&rt, "pending-bar"));
+}
+
 /// The open conversation and the open thread as archived ones.
 fn archive(rt: &mut Runtime<State>) {
     rt.state.edit_view(|v| {

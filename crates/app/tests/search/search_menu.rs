@@ -499,3 +499,34 @@ fn a_click_in_the_resting_query_puts_the_caret_there() {
     type_text(&mut rt, "x");
     assert_eq!(rt.state.search_text(), "xlaunch");
 }
+
+/// A drag in the resting query selects it: no menu opens under the pointer and the text stays
+/// where it is. Typing then replaces what is selected, in the menu.
+#[test]
+fn a_drag_in_the_resting_query_selects_it() {
+    let mut rt = with_window_buttons();
+    rt.click("search-box");
+    type_text(&mut rt, "launch");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the results", |s| s.view_state().search.is_some());
+    let field = rect(&rt, "search-field");
+    let [x, y, w, h] = field;
+    let y = y + h / 2.0;
+    rt.pointer_move(x + 0.5, y);
+    rt.pointer_down(x + 0.5, y);
+    step(&mut rt, FRAME);
+    assert!(!has_key(&rt, "search-menu"), "opened on the press");
+    for to in [x + 20.0, x + w - 1.0] {
+        rt.pointer_move(to, y);
+        step(&mut rt, FRAME);
+        assert_eq!(rect(&rt, "search-field"), field);
+        assert!(!has_key(&rt, "search-menu"), "opened under the drag");
+    }
+    rt.pointer_up(x + w - 1.0, y);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "search-menu"), "opened on the release");
+    type_text(&mut rt, "x");
+    settle(&mut rt);
+    assert_eq!(rt.state.search_text(), "x");
+    assert!(has_key(&rt, "search-menu"));
+}

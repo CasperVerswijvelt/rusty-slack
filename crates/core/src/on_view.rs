@@ -43,8 +43,8 @@ pub struct Choices {
 pub struct Prefs {
     pub display: Display,
     pub choices: Choices,
-    /// The app started in the background: no message box shows until
-    /// [`crate::FilesCommand::WindowOpened`].
+    /// No message box of this workspace is on screen yet (a start in the background, or another
+    /// workspace is the active one): none shows until [`crate::FilesCommand::WindowOpened`].
     pub no_window: bool,
 }
 

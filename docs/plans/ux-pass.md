@@ -20,7 +20,7 @@ a channel (04cf2feb).
      window is open and their box shows.
   Tests: edit reopened after a restart with its text; row gone after save, cancel, delete; a closed window
   uploads nothing, opening it uploads once.
-- [ ] T2 Jumps and states.
+- [x] T2 Jumps and states.
   a) List 5, 20 and 30 pt from its end, late bookmarks bar, then a save (saved toggle, and an edit): the last
      row does not move. Reproduce first, drop when it holds.
   b) A drag in the resting search bar selects text. The menu still opens on a click.
@@ -54,5 +54,20 @@ a channel (04cf2feb).
 Defaults: the Mac app menu keeps "Settings…" (Mac convention). A value recorded in docs/reference or
 docs/decisions.md wins over a finding. Anything that would change an approved look goes to
 docs/review-later.md in one line. A file of the two other branches is touched only by one-line edits.
+
+Rulings after the plan review (they win over the task text):
+- T2 b) the menu opens on release when nothing got selected. c) the swap from the neutral state is instant
+  (docs/motion.md: opening a channel is instant, bar or box); a failed answer shows what shows today.
+  d) added: a workspace that is not the active one also holds its selected channel's draft files at start.
+- T3 a) where they would overlap, the toolbar drops below the stuck chip; the paint order stays and both stay
+  clickable. b) the padding of a real row with a header. e) without a composer the focus stays as today.
+- T4 a) "Try again." only where retrying can help; the sourced rename failure stays. b) the rule test scans UI
+  string literals of app and core, not tests, demo data or logs. d) the title stays "Delete file", like
+  "Delete message". e) sourced capitals stay: Save Changes, Add an App, Leave Channel, Archive Channel, Clear
+  Search, Start a Call. "Record audio clip" and "Voice clip" stay.
+- T5 upload tiles and failed messages keep "Retry"; the GIF picker keeps its two lines.
+- T6 fields are 44 tall with 15 text (recorded). Channel details keeps its 36 close button, sharing glyph and
+  tooltip. Add link: 24 above the footer in total. The gap of 15 is between body blocks only. No new search
+  field helper: only the two identical fields (Manage channels, Shortcuts) share one, icon sizes align.
 
 Open questions: none.

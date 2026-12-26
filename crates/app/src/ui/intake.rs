@@ -2,7 +2,7 @@
 
 use super::folds::row_fold;
 use super::motion::Motion;
-use super::saved_toggle::saved_toggled;
+use super::saved_toggle::{saved_line_change, saved_toggled};
 use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
@@ -542,7 +542,10 @@ impl State {
                 // something else grows in this same commit, such as a saved line.
                 tx.scroll_to_bottom_instant(messages::LIST_KEY);
             } else if came {
-                tx.scroll_by_f64(messages::LIST_KEY, None, Some(by));
+                // This step replaces a saved toggle's hold of the rows below, so it takes the
+                // saved line's height too.
+                let line = saved_line_change(&saved, &self.view);
+                tx.scroll_by_f64(messages::LIST_KEY, None, Some(by + line));
             } else if self.at_bottom == Some(false) {
                 // The bar going gives its room back. A list at its end stays there by itself (a
                 // step would let go of it). Nearer the end than the bar's height, Rune has

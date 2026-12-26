@@ -227,7 +227,7 @@ fn close_on_the_sign_in_screen_quits() {
     assert_eq!(s.close_requested(false), CloseAction::Quit);
 }
 
-/// Restored files wait in core for the window: every workspace hears of it, once.
+/// Restored files wait in core for the window: the workspace in it hears of it, once.
 #[test]
 fn the_first_window_after_a_background_start_is_told_once() {
     let (mut s, _) = demo();
@@ -240,8 +240,8 @@ fn the_first_window_after_a_background_start_is_told_once() {
     assert!(s.is_window_closed());
     assert_eq!(told(&s), 0);
     s.window_reopened();
-    assert_eq!(told(&s), 2, "both workspaces");
+    assert_eq!(told(&s), 1, "the workspace on screen");
     s.window_closed();
     s.window_reopened();
-    assert_eq!(told(&s), 2, "a later close holds nothing back");
+    assert_eq!(told(&s), 1, "a later close holds nothing back");
 }
