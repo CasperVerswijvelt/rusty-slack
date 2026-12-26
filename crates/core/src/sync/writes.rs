@@ -1,16 +1,19 @@
 //! Commands that write: post, edit, delete, reactions and read marks.
 
 use super::VIEWED_DELAY;
+use super::recording::unclear;
 use super::serve::Ctx;
 use super::users::records;
 use crate::compose::{Outgoing, rich_values};
 use crate::custom_emoji::CustomEmoji;
 use crate::drafts::{self, composer_key};
 use crate::emoji_names::send_name;
+use crate::model::Model;
 use crate::outbox;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
-use slack_store::ReactionRecord;
+use crate::take_back::Answer;
+use slack_store::{MessageRecord, ReactionRecord};
 use std::sync::Arc;
 
 /// Now as a Slack ts: the time label of a message being sent.
@@ -73,6 +76,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         Err(e) => {
             let archived = is_archived(&e);
             let mut m = ctx.model.lock().unwrap();
+            m.take_back.failed(id);
             // Its echo arrived by text: Slack has it after all. A fallback echo, or one that
             // belongs to another send already posted, may not be this one, so the send fails
             // visibly and that message stays (D29).
@@ -107,10 +111,19 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
+    // Still kept when the outbox could not take them.
+    let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
     if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
     }
-    let parent = ctx.model.lock().unwrap().posted(id, rec.clone());
+    if gifs {
+        crate::unsent::keep_gifs(&ctx, &key);
+    }
+    let (parent, asked) = {
+        let mut m = ctx.model.lock().unwrap();
+        let asked = m.take_back.posted(id, &rec.ts);
+        (m.posted(id, rec.clone()), asked)
+    };
     let stored = ctx.store.lock().unwrap().put_messages(
         &channel,
         &[rec].into_iter().chain(parent).collect::<Vec<_>>(),
@@ -121,8 +134,13 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         None => Ok(()),
     });
     match stored {
+        // Never shown as sent: it goes at once.
+        Ok(()) if asked.is_some() => {}
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e.into()),
+    }
+    if let Some(sent) = asked {
+        super::take_back::take(&ctx, sent);
     }
 }
 
@@ -192,38 +210,60 @@ pub(super) fn edit<S: SlackSource + 'static>(
 /// Hides the message at once; deletes it from the store once Slack confirms (D33), puts it
 /// back if not.
 pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let removed = {
-        let mut m = ctx.model.lock().unwrap();
-        m.pending_edits.deleting(&channel, &ts);
-        m.remove(&channel, &ts)
-    };
-    let Some((mut rec, in_channel, in_thread)) = removed else {
+    let hidden = hide(&mut ctx.model.lock().unwrap(), &channel, &ts);
+    if hidden.is_none() {
         return;
-    };
+    }
     ctx.publish();
     let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = ctx.source.delete_message(&channel, &ts).await;
-        let mut m = ctx.model.lock().unwrap();
-        let stored = m.pending_edits.delete_answered(&mut rec, r.is_err());
-        match r {
-            Ok(()) => {
-                drop(m);
-                // The store guard ends here: `publish` locks the model.
-                let deleted = ctx.store.lock().unwrap().delete_message(&channel, &ts);
-                match deleted {
-                    Ok(()) => ctx.publish(),
-                    Err(e) => ctx.fail(e.into()),
-                }
+    tokio::spawn(async move { send_delete(&ctx, &channel, &ts, hidden).await });
+}
+
+/// What [`Model::remove`] took of a message being deleted; `None` when it was not loaded.
+type Hidden = Option<(MessageRecord, bool, bool)>;
+
+pub(super) fn hide(m: &mut Model, channel: &str, ts: &str) -> Hidden {
+    m.pending_edits.deleting(channel, ts);
+    m.remove(channel, ts)
+}
+
+/// The delete of a message that [`hide`] took, published either way.
+pub(super) async fn send_delete<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+    mut hidden: Hidden,
+) -> Answer {
+    let r = ctx.source.delete_message(channel, ts).await;
+    let mut m = ctx.model.lock().unwrap();
+    let stored = hidden
+        .as_mut()
+        .and_then(|(rec, ..)| m.pending_edits.delete_answered(rec, r.is_err()));
+    match r {
+        Ok(()) => {
+            drop(m);
+            // The store guard ends here: `publish` locks the model.
+            let deleted = ctx.store.lock().unwrap().delete_message(channel, ts);
+            match deleted {
+                Ok(()) => ctx.publish(),
+                Err(e) => ctx.fail(e.into()),
             }
-            Err(e) => {
-                m.restore(rec, in_channel, in_thread);
-                drop(m);
-                ctx.fail(e.into());
-                ctx.store_message(stored);
-            }
+            Answer::Deleted
         }
-    });
+        Err(e) => {
+            if let Some((rec, in_channel, in_thread)) = hidden {
+                m.restore(rec, in_channel, in_thread);
+            }
+            drop(m);
+            let answer = match unclear(&e) {
+                true => Answer::Lost,
+                false => Answer::Refused,
+            };
+            ctx.fail(e.into());
+            ctx.store_message(stored);
+            answer
+        }
+    }
 }
 
 /// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,

@@ -51,10 +51,13 @@ impl State {
             self.search_closed_by_sign_in();
             self.new_msg_stash = None;
         }
-        let typed = self.new_message_taken(&view);
+        let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id);
-            self.drop_new_message();
+            // The first conversation a start shows leaves a restored pane alone.
+            if self.view.selected.is_some() {
+                self.drop_new_message();
+            }
             self.saved_glide.clear();
             // An edit, menu or confirm belongs to the conversation it was opened in. The
             // edit waits there.
@@ -82,7 +85,7 @@ impl State {
                 c.focused = false;
             }
             if let Some(id) = &view.selected {
-                self.composer_with(id, &view).focused = true;
+                self.composer_with(id, &view).focused = self.new_msg.is_none();
             }
         }
         // Older rows arrived above: the list keeps the same message in place, so it is no longer
@@ -92,6 +95,7 @@ impl State {
         {
             self.near_top = false;
         }
+        self.restore_new_message(&view);
         self.apply_restore(&view);
         if let Some((id, typed)) = typed {
             self.append_typed(&id, &typed, &view);
@@ -104,6 +108,7 @@ impl State {
         }
         self.take_fold_all(&view);
         self.take_gif_open(&view);
+        self.slash_open_hidden(&view);
         self.apply_cleared(&view);
         self.ac_view_taken(&view);
         self.view_swapped(&view);
@@ -472,6 +477,7 @@ impl State {
         self.take_recording_outcomes(tx);
         self.announce_messages(tx);
         self.say_step(tx);
+        self.announce_taken_back(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
         let placed = self.dialog_focus(tx);

@@ -188,6 +188,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
     match r {
         Ok(resync) => {
             ctx.publish();
+            super::take_back::check(ctx, Some(&id));
             on_view::start_timer(ctx, timer);
             if let Some(cursor) = left_off {
                 window::jump_after(ctx, id, cursor, LeftOff::Window);
@@ -333,7 +334,10 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
     window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
     match fetched {
-        Ok(()) => ctx.publish(),
+        Ok(()) => {
+            ctx.publish();
+            super::take_back::check(&ctx, Some(&channel));
+        }
         Err(e) => {
             load_failed(&ctx, &channel, Some(&ts));
             thread_fetch_failed(&ctx, e)

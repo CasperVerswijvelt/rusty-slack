@@ -60,8 +60,13 @@ pub struct Fake {
     pub user_gate: Gate,
     /// When set, `conversations_close` waits for a permit before Slack closes it.
     pub close_gate: Gate,
+    /// When set, `conversations.info` answers for any id, after a permit: a channel outside the
+    /// sidebar.
+    pub info_gate: Gate,
     /// When set, `leave` waits for a permit after it is recorded.
     pub leave_gate: Gate,
+    /// `delete_message` and `history_range` get no clear answer.
+    pub lost: Arc<AtomicBool>,
     /// `leave` fails.
     pub leave_fails: Arc<AtomicBool>,
     /// `conversations_close` fails.
@@ -111,6 +116,14 @@ pub async fn pass(gate: &Gate) {
 impl Fake {
     pub fn call(&self, c: String) {
         self.calls.lock().unwrap().push(c);
+    }
+
+    fn lose(&self) -> slack_api::Result<()> {
+        let code = "internal_error".into();
+        let lost = self.lost.load(Ordering::SeqCst);
+        (!lost)
+            .then_some(())
+            .ok_or(slack_api::Error::Slack { code })
     }
 }
 
@@ -183,6 +196,38 @@ impl SlackSource for Fake {
         pass(&self.boot_gate).await;
         Ok(boot)
     }
+    async fn conversation_info(
+        &self,
+        channel: &str,
+    ) -> slack_api::Result<slack_api::ConversationInfo> {
+        if self.info_gate.lock().unwrap().is_none() {
+            return Err(slack_api::Error::Unsupported);
+        }
+        pass(&self.info_gate).await;
+        let note = || slack_api::ConversationNote {
+            value: String::new(),
+            creator: None,
+            last_set: None,
+        };
+        Ok(slack_api::ConversationInfo {
+            id: channel.into(),
+            name: "elsewhere".into(),
+            is_private: false,
+            is_general: false,
+            is_archived: false,
+            is_member: Some(false),
+            is_im: false,
+            is_mpim: false,
+            is_org_mandatory: false,
+            is_starred: false,
+            creator: None,
+            user: None,
+            created: None,
+            topic: note(),
+            purpose: note(),
+            num_members: None,
+        })
+    }
     async fn counts(&self) -> slack_api::Result<Counts> {
         self.call("counts".into());
         limited(&self.counts_limits)?;
@@ -229,6 +274,7 @@ impl SlackSource for Fake {
         _inclusive: bool,
         _limit: u32,
     ) -> slack_api::Result<HistoryPage> {
+        self.lose()?;
         let key = (channel.to_string(), latest.unwrap_or_default().to_string());
         Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
     }
@@ -292,7 +338,7 @@ impl SlackSource for Fake {
         Ok(())
     }
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+        self.lose()
     }
     async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
         Err(slack_api::Error::Slack {
@@ -568,7 +614,9 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         boot_gate: Arc::default(),
         user_gate: Arc::default(),
         close_gate: Arc::default(),
+        info_gate: Arc::default(),
         leave_gate: Arc::default(),
+        lost: Arc::default(),
         leave_fails: Arc::default(),
         close_fails: Arc::default(),
         own: Arc::default(),
@@ -590,7 +638,10 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
 }
 
 pub fn store_with_workspace() -> Store {
-    let store = Store::open_in_memory().unwrap();
+    with_workspace(Store::open_in_memory().unwrap())
+}
+
+pub fn with_workspace(store: Store) -> Store {
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),

@@ -231,6 +231,7 @@ impl<S> Ctx<S> {
             if self.shared.signed_out.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
+            super::take_back::shown_only(&mut m);
             crate::outbox::clear(&mut m, &self.store);
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
@@ -274,6 +275,11 @@ impl<S> Ctx<S> {
 
     pub fn media(&self) -> &MediaCache {
         &self.shared.media
+    }
+
+    /// Ask while holding [`Unsaved::lock_disk`]: nothing is written to the cache after it.
+    pub(crate) fn signed_out(&self) -> bool {
+        self.shared.signed_out.load(Ordering::SeqCst)
     }
 
     pub(crate) fn unsaved(&self) -> &Unsaved {

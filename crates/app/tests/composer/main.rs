@@ -20,9 +20,12 @@ mod pending_edit;
 mod schedule;
 mod scheduled;
 mod slash;
+mod slash_open;
+mod slash_write;
 mod snippet_dialog;
 mod spellcheck;
 #[path = "../support/mod.rs"]
 mod support;
+mod take_back;
 mod targets;
 mod uploads;

@@ -1,12 +1,15 @@
 //! `/` rows: the built-in commands and the loaded command list.
 
 use super::{AcData, AcIcon, AcKind, AcRow, Entry, Insertion, score};
+use crate::slash::TABLE;
 
 /// A slash command the list can offer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AcCommand {
     /// Without the slash.
     pub name: String,
+    /// Typing one finds the command too.
+    pub aliases: Vec<String>,
     pub description: String,
     pub usage: String,
     /// The app that owns it; `None` for the built-ins.
@@ -27,41 +30,18 @@ impl CommandSource for NoCommands {
     }
 }
 
-/// The commands this client runs itself (decision D6).
+/// The commands of this client's own table.
 pub fn builtin_commands() -> Vec<AcCommand> {
-    let c = |name: &str, usage: &str, description: &str| AcCommand {
-        name: name.into(),
-        description: description.into(),
-        usage: usage.into(),
-        app: None,
-    };
-    vec![
-        c("away", "", "Toggle your away status"),
-        c("collapse", "", "Collapse the images in this channel"),
-        c("dnd", "[some time]", "Pause notifications for a while"),
-        c("expand", "", "Expand the images in this channel"),
-        c("gif", "[search]", "Attach a GIF"),
-        c("invite", "@user", "Invite people to this channel"),
-        c("leave", "", "Leave this channel"),
-        c("me", "[your message]", "Display action text"),
-        c("mute", "", "Mute this channel"),
-        c(
-            "remind",
-            "[@someone or #channel] [what] [when]",
-            "Set a reminder",
-        ),
-        c(
-            "shrug",
-            "[your message]",
-            "Append \u{af}\\_(\u{30c4})_/\u{af} to your message",
-        ),
-        c(
-            "status",
-            "[clear] or [:emoji:] [text]",
-            "Set or clear your status",
-        ),
-        c("topic", "[text]", "Set the channel topic"),
-    ]
+    TABLE
+        .iter()
+        .map(|c| AcCommand {
+            name: c.name.into(),
+            aliases: c.aliases.iter().map(|a| (*a).into()).collect(),
+            description: c.description.into(),
+            usage: c.hint.into(),
+            app: None,
+        })
+        .collect()
 }
 
 /// The built-ins (`/gif` only when `runs_gif`), then `source`'s commands that do not share a
@@ -70,7 +50,11 @@ pub fn all_commands(source: &impl CommandSource, runs_gif: bool) -> Vec<AcComman
     let mut all = builtin_commands();
     all.retain(|c| runs_gif || c.name != "gif");
     for c in source.loaded() {
-        if !all.iter().any(|b| b.name.eq_ignore_ascii_case(&c.name)) {
+        let ours = |n: &String| n.eq_ignore_ascii_case(&c.name);
+        if !all
+            .iter()
+            .any(|b| ours(&b.name) || b.aliases.iter().any(ours))
+        {
             all.push(c);
         }
     }
@@ -83,7 +67,13 @@ pub(super) fn entries(query: &str, data: &AcData) -> Vec<Entry> {
     let mut found: Vec<(u8, String, &AcCommand)> = data
         .commands
         .iter()
-        .filter_map(|c| Some((score(&q, &[&c.name], false)?, c.name.to_lowercase(), c)))
+        .filter_map(|c| {
+            let names: Vec<&str> = std::iter::once(&c.name)
+                .chain(&c.aliases)
+                .map(String::as_str)
+                .collect();
+            Some((score(&q, &names, false)?, c.name.to_lowercase(), c))
+        })
         .collect();
     found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     found

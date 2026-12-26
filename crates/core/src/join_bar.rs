@@ -30,8 +30,9 @@ impl JoinBar {
 }
 
 impl Model {
-    /// The bar of `channel`: only for a visited channel Slack said you are not in, and that
-    /// is not archived. While that is unknown the composer stays.
+    /// The bar of `channel`: only for a visited channel you are not in, and that is not
+    /// archived. Until Slack says, a public channel the joined list lacks counts as one, so
+    /// no message box shows first; a list not loaded yet lacks nothing.
     pub(crate) fn join_bar(&self, channel: &str) -> Option<JoinBar> {
         if self.convs.iter().any(|c| c.id == channel) {
             return None;
@@ -45,16 +46,57 @@ impl Model {
         if visiting.name == channel {
             return None;
         }
-        let facts = self.details.facts.get(channel)?;
-        if facts.member != Some(false) || facts.archived {
+        let facts = self.details.facts.get(channel);
+        if facts.is_some_and(|f| f.archived) {
             return None;
+        }
+        let private = visiting.is_private || facts.is_some_and(|f| f.private);
+        match facts.and_then(|f| f.member) {
+            Some(false) => {}
+            None if !private && !self.convs.is_empty() => {}
+            _ => return None,
         }
         Some(JoinBar {
             channel: channel.into(),
             name: visiting.name.clone(),
-            private: visiting.is_private || facts.private,
+            private,
             joining: self.channels.joining.contains(channel),
             button_label: format!("Join #{}", visiting.name),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::Model;
+    use slack_store::{ConversationKind, ConversationRecord};
+
+    fn conv(id: &str, private: bool) -> ConversationRecord {
+        ConversationRecord {
+            id: id.into(),
+            name: format!("name-{id}"),
+            kind: ConversationKind::Channel,
+            is_private: private,
+            unread: false,
+            mentions: 0,
+            latest_ts: None,
+            dm_peer: None,
+            mpim_members: Vec::new(),
+            last_read: None,
+        }
+    }
+
+    #[test]
+    fn unknown_membership_offers_to_join_only_a_public_channel_missing_from_a_loaded_list() {
+        let mut m = Model::default();
+        m.window.visiting = Some(conv("C9", false));
+        // The joined list is not loaded: nothing says you are not in it.
+        assert_eq!(m.join_bar("C9"), None);
+        m.convs = vec![conv("C1", false)];
+        assert!(m.join_bar("C9").is_some());
+        m.window.visiting = Some(conv("C9", true));
+        assert_eq!(m.join_bar("C9"), None);
+        m.window.visiting = Some(conv("C1", false));
+        assert_eq!(m.join_bar("C1"), None);
     }
 }

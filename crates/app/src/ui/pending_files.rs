@@ -261,6 +261,9 @@ impl State {
 
     /// Puts unsent text back into composer `key`, keeping what was typed since.
     pub(super) fn merge_back(&mut self, key: &str, restored: &Doc, view: &ViewState) {
+        if key == NEW_MESSAGE_KEY {
+            return self.merge_new_message(restored, view);
+        }
         // A composer not opened yet starts from its stored draft.
         let e = self.composer_with(key, view);
         let (focused, anchor, focus) = (e.focused, e.anchor, e.focus);

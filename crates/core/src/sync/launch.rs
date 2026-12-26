@@ -1,20 +1,16 @@
 //! Starting a core: the launch variants, session and store plumbing, and sign-out cleanup.
 
-use super::recording::{refuse_queued, refuse_signed_out};
+use super::no_session::{Waited, wait_without_session};
+use super::recording::refuse_queued;
 use super::sections::SORT_PREF;
 #[cfg(feature = "test-support")]
 use super::serve::serve;
 use super::serve::{Ctx, run};
 use super::users::{authors, peers};
-use super::{
-    ClosedDms, Command, Core, FlushTicket, KEYCHAIN_UNREADABLE, Shared, Status, ViewState,
-};
+use super::{ClosedDms, Command, Core, KEYCHAIN_UNREADABLE, Status, ViewState};
 use crate::autocomplete::AcPerson;
-use crate::compose::Outgoing;
 use crate::custom_emoji::CustomEmoji;
 use crate::demo::{self, DemoSource};
-use crate::drafts::composer_key;
-use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::media::{DownloadFolder, MediaOptions};
 use crate::model::Model;
 use crate::on_view::Prefs;
@@ -464,85 +460,6 @@ impl Core {
     }
 }
 
-/// What a core without a session got while it waited.
-enum Waited {
-    /// "Try again": read the session again.
-    Retry,
-    SignOut,
-    /// The [`Core`] was dropped.
-    Gone,
-}
-
-/// Waits for a command a core without a session can act on: [`Command::SignOut`], and
-/// [`Command::Refresh`] when `retry`. Drafts go into `store` (the team's cache) at once, so a
-/// flush has nothing left to wait for. A message goes back to its box through `uploads`.
-fn wait_without_session(
-    rx: &mut UnboundedReceiver<Command>,
-    shared: &Shared,
-    retry: bool,
-    store: Option<&Store>,
-    uploads: &mut Uploads,
-    prefs: &mut Prefs,
-) -> Waited {
-    let write = || {
-        if let Some(store) = store {
-            let _disk = shared.unsaved.lock_disk();
-            shared.unsaved.write_into(store);
-        }
-    };
-    let mut unsent = |channel: &str, thread: Option<&str>, out: Outgoing| {
-        write();
-        let key = composer_key(channel, thread);
-        shared.unsaved.taken(&key, &out.typed());
-        uploads.restore(&key, out);
-        shared.republish(|v| v.composer_restores = uploads.restores.list());
-    };
-    loop {
-        match rx.blocking_recv() {
-            Some(Command::Refresh) if retry => return Waited::Retry,
-            Some(Command::SignOut) => return Waited::SignOut,
-            // The cached rows show: a clip pressed there must not wait for ever.
-            Some(Command::LoadClip(key)) => refuse_clip(shared, key),
-            Some(cmd @ Command::SendRecording { .. }) => refuse_signed_out(shared, cmd),
-            Some(Command::Send {
-                channel,
-                thread_ts,
-                text,
-                ..
-            }) => unsent(&channel, thread_ts.as_deref(), Outgoing::Text(text)),
-            Some(Command::SendDoc {
-                conversation,
-                thread,
-                doc,
-                ..
-            }) => unsent(&conversation, thread.as_deref(), Outgoing::Doc(doc)),
-            Some(Command::SaveDraft { key, .. }) => {
-                shared.unsaved.handled(&key);
-                write();
-            }
-            Some(Command::FlushDrafts(FlushTicket(t))) => {
-                write();
-                shared.flushed(t);
-            }
-            Some(Command::SetChoices(c)) => prefs.choices = c,
-            Some(Command::SetDisplay(d)) => prefs.display = d,
-            Some(_) => {}
-            None => return Waited::Gone,
-        }
-    }
-}
-
-/// Publishes the shown view again with `key`'s load failed.
-fn refuse_clip(shared: &Shared, key: ClipKey) {
-    shared.republish(|view| {
-        view.clip_load = Some(ClipLoad {
-            key,
-            state: ClipLoadState::Failed,
-            seq: next_seq(),
-        });
-    });
-}
-
 /// What [`Command::SignOut`] removes from disk once the cache is closed.
 pub(super) type Forget = Box<dyn FnOnce() + Send>;
 
@@ -691,6 +608,7 @@ fn load_cache(store: &Store) -> Model {
     m.cached_names = Arc::new(cached_names(&known));
     m.load_drafts(store.drafts_timed().unwrap_or_default());
     crate::outbox::load(store, &mut m);
+    crate::unsent::load(store, &mut m);
     m.recents = store.recents().unwrap_or_default();
     m.searches = store.searches().unwrap_or_default();
     m.status_kept.recents = store.status_recents().unwrap_or_default();

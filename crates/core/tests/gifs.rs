@@ -144,6 +144,11 @@ async fn a_gif_goes_with_or_without_text() {
         *r.s.gif_posts.lock().unwrap(),
         [vec![gif(1)], vec![gif(1), gif(2)]]
     );
+    // Taking it back would lose the GIFs.
+    r.send(Command::TakeBack("C1".into()));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!((v.taken_back, v.composer_restores.len()), (0, 0));
 }
 
 #[tokio::test(start_paused = true)]
@@ -309,4 +314,91 @@ async fn closing_the_picker_drops_a_waiting_search() {
     assert!(r.s.gif_calls.lock().unwrap().is_empty());
     r.settle().await;
     assert!(r.core.view().gifs.is_none());
+}
+
+async fn reopened(path: &std::path::Path) -> Run {
+    let s = Shared::plain();
+    s.post_ok.store(true, Ordering::SeqCst);
+    let r = start_with(s, slack_store::Store::open(path).unwrap()).await;
+    r.open("C1").await;
+    r
+}
+
+fn kept(r: &Run, key: &str) -> Vec<String> {
+    let v = r.core.view();
+    let gifs = v.pending_files.get(key).map(|s| s.gifs.clone());
+    gifs.into_iter().flatten().map(|g| g.tile.gif.alt).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn chosen_gifs_are_kept_over_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let thread = composer_key("C1", Some(T2));
+    let r = reopened(&path).await;
+    r.send(attach(1));
+    r.send(attach(2));
+    r.send(Command::AttachGif {
+        key: thread.clone(),
+        tile: tile(3),
+    });
+    r.settle().await;
+    let chosen = strip(&r.core.view()).unwrap().gifs[0].tile.clone();
+    drop(r);
+
+    let r = reopened(&path).await;
+    assert_eq!(kept(&r, "C1"), ["gif 1", "gif 2"]);
+    assert_eq!(kept(&r, &thread), ["gif 3"]);
+    let v = r.core.view();
+    assert_eq!(strip(&v).unwrap().gifs[0].tile.gif, chosen.gif);
+    r.send(Command::RemovePending {
+        key: "C1".into(),
+        local_id: strip(&v).unwrap().gifs[0].local_id,
+    });
+    r.send(Command::DiscardPending {
+        key: thread.clone(),
+    });
+    r.settle().await;
+    drop(r);
+
+    let r = reopened(&path).await;
+    assert_eq!(kept(&r, "C1"), ["gif 2"]);
+    assert!(kept(&r, &thread).is_empty());
+    r.send(send_text(""));
+    r.until(|_| r.s.gif_posts.lock().unwrap().len() == 1).await;
+    r.settle().await;
+    drop(r);
+    assert!(kept(&reopened(&path).await, "C1").is_empty());
+}
+
+/// The kept copy goes in the write that stores the message, or stays until Slack has it.
+#[tokio::test(start_paused = true)]
+async fn a_gif_the_outbox_cannot_take_stays_kept_until_it_is_posted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let r = reopened(&path).await;
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER block BEFORE INSERT ON outbox
+         BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+    )
+    .unwrap();
+    r.s.post_ok.store(false, Ordering::SeqCst);
+    r.send(attach(1));
+    r.send(send_text("look"));
+    let failed = |v: &ViewState| v.messages.iter().any(|m| m.send_state == SendState::Failed);
+    let v = r.until(failed).await;
+    r.settle().await;
+    let count = || {
+        let sql = "SELECT count(*) FROM unsent WHERE name = 'gifs:C1'";
+        db.query_row(sql, [], |r| r.get::<_, u32>(0)).unwrap()
+    };
+    assert_eq!(count(), 1);
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    let local_id = v.messages.iter().find_map(|m| m.local_id).unwrap();
+    r.send(Command::RetrySend { local_id });
+    r.until(|v| v.messages.iter().all(|m| m.local_id.is_none()))
+        .await;
+    r.settle().await;
+    assert_eq!(count(), 0);
 }

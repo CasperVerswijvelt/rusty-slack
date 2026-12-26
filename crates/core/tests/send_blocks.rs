@@ -452,6 +452,11 @@ async fn send_with_files_uses_mrkdwn_comment() {
     );
     assert_eq!(hello().to_mrkdwn(), "hi *there* &amp; you");
     assert!(r.s.block_posts.lock().unwrap().is_empty());
+    // Only a message without files can be taken back.
+    r.send(Command::TakeBack("C1".into()));
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!((v.taken_back, v.composer_restores.len()), (0, 0));
 }
 
 #[tokio::test(start_paused = true)]

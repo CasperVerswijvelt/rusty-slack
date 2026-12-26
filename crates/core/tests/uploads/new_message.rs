@@ -379,3 +379,246 @@ fn can_send_needs_someone_and_something() {
     // A failed or busy file blocks Send, text or not.
     assert!(!new_message_can_send(true, true, Some(&strip(1, false))));
 }
+
+struct File(tempfile::TempDir);
+
+impl File {
+    fn new() -> File {
+        File(tempfile::tempdir().unwrap())
+    }
+
+    fn open(&self) -> Store {
+        Store::open(&self.0.path().join("cache.sqlite")).unwrap()
+    }
+
+    async fn run(&self, f: Fake) -> Run {
+        Run::start_on(with_workspace(self.open()), f, MediaOptions::default()).await
+    }
+
+    fn draft(&self, key: &str) -> Option<String> {
+        let mut drafts = self.open().drafts_timed().unwrap().into_iter();
+        drafts.find(|d| d.0 == key).map(|d| d.1)
+    }
+}
+
+fn kept(run: &Run) -> Option<(Vec<String>, Doc)> {
+    let v = run.core.view();
+    let k = v.new_message_kept.as_ref()?;
+    let people = k.people.iter().map(|p| p.id.clone()).collect();
+    Some((people, k.doc.clone()))
+}
+
+fn opening() -> Fake {
+    Fake {
+        open_gate: Some(Arc::new(Semaphore::new(0))),
+        ..Fake::default()
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_while_the_conversation_opens_keeps_people_and_text() {
+    let file = File::new();
+    file.open().save_draft("D9", "their own draft", 1).unwrap();
+    let run = file.run(opening()).await;
+    send_new(&run, &["U1", "U2"], "hello");
+    run.settle().await;
+    run.core.flush_drafts();
+    drop(run);
+
+    let f = Fake::default();
+    let (completed, posts) = (f.completed.clone(), f.posts.clone());
+    let run = file.run(f).await;
+    let want = (
+        vec!["U1".to_string(), "U2".into()],
+        Doc::from_mrkdwn("hello"),
+    );
+    assert_eq!(kept(&run), Some(want));
+    assert_eq!(file.draft("D9").as_deref(), Some("their own draft"));
+    assert!(completed.lock().unwrap().is_empty() && posts.lock().unwrap().is_empty());
+    // Closing the pane gives it up.
+    run.core.send(Command::DiscardPending { key: NEW.into() });
+    run.settle().await;
+    assert_eq!(kept(&run), None);
+    drop(run);
+    assert_eq!(kept(&file.run(Fake::default()).await), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_message_queued_for_a_busy_core_at_quit_is_kept() {
+    let file = File::new();
+    let run = file.run(opening()).await;
+    send_new(&run, &["U1"], "hello");
+    run.core.flush_drafts_within(Duration::ZERO);
+    drop(run);
+    let run = file.run(Fake::default()).await;
+    assert_eq!(kept(&run).unwrap().1, Doc::from_mrkdwn("hello"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_kept_new_message_goes_once_opened_or_back_in_the_pane() {
+    for (name, fail) in [("opened", 0), ("failed", 1)] {
+        let file = File::new();
+        let f = Fake {
+            fail_open: AtomicUsize::new(fail),
+            ..Fake::default()
+        };
+        let run = file.run(f).await;
+        send_new(&run, &["U1"], "hello");
+        run.until(|v| v.new_message.is_some()).await;
+        run.settle().await;
+        run.core.flush_drafts();
+        drop(run);
+        assert_eq!(kept(&file.run(Fake::default()).await), None, "{name}");
+    }
+}
+
+/// The text joins the files waiting there: it is in that draft before the kept copy goes.
+#[tokio::test(start_paused = true)]
+async fn a_text_handed_to_waiting_files_is_in_their_draft() {
+    let file = File::new();
+    file.open().save_draft("D9", "their own draft", 1).unwrap();
+    let run = file.run(Fake::default()).await;
+    let _there = attached(&run, "D9", &["old.txt"]).await;
+    let _here = attached(&run, NEW, &["new.txt"]).await;
+    send_new(&run, &["U1"], "hello");
+    run.until(|v| v.new_message.is_some()).await;
+    run.settle().await;
+    let both = Doc::from_draft("their own draft\n\nhello").to_draft();
+    assert_eq!(file.draft("D9"), Some(both));
+}
+
+fn keep_edit(run: &Run, users: &[&str], text: &str) {
+    run.core.send(Command::KeepNewMessage {
+        users: users.iter().map(|u| u.to_string()).collect(),
+        doc: Doc::from_mrkdwn(text),
+    });
+}
+
+/// A New message kept from a quit, then changed in its pane.
+#[tokio::test(start_paused = true)]
+async fn a_restored_panes_text_and_people_stay_kept() {
+    let file = File::new();
+    let run = file.run(opening()).await;
+    send_new(&run, &["U1"], "hello");
+    run.settle().await;
+    run.core.flush_drafts();
+    drop(run);
+
+    let run = file.run(Fake::default()).await;
+    keep_edit(&run, &["U1", "U2"], "hello again");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    drop(run);
+    let want = |text: &str| {
+        let people = vec!["U1".to_string(), "U2".into()];
+        Some((people, Doc::from_mrkdwn(text)))
+    };
+    let run = file.run(Fake::default()).await;
+    assert_eq!(kept(&run), want("hello again"));
+    // A quit inside the delay.
+    keep_edit(&run, &["U1", "U2"], "and more");
+    run.core.flush_drafts_within(Duration::ZERO);
+    drop(run);
+    let run = file.run(Fake::default()).await;
+    assert_eq!(kept(&run), want("and more"));
+    // Emptied: nothing is kept.
+    keep_edit(&run, &[], "");
+    run.settle().await;
+    drop(run);
+    assert_eq!(kept(&file.run(Fake::default()).await), None);
+}
+
+/// The kept copy goes in the same write that stores the text elsewhere: a quit between two
+/// writes would show it twice.
+#[tokio::test(start_paused = true)]
+async fn a_delivered_new_message_is_never_stored_twice() {
+    for case in ["text", "files", "handed"] {
+        let file = File::new();
+        let run = file.run(Fake::default()).await;
+        let _there = match case {
+            "handed" => Some(attached(&run, "D9", &["old.txt"]).await),
+            _ => None,
+        };
+        let _here = match case {
+            "text" => None,
+            _ => Some(attached(&run, NEW, &["new.txt"]).await),
+        };
+        // The kept copy cannot be removed, and a stored message stays stored.
+        let db = rusqlite::Connection::open(file.0.path().join("cache.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER t1 BEFORE DELETE ON unsent WHEN old.name = 'new-message'
+                 BEGIN SELECT RAISE(ABORT, 'no'); END;
+             CREATE TRIGGER t2 BEFORE DELETE ON outbox BEGIN SELECT RAISE(ABORT, 'no'); END;",
+        )
+        .unwrap();
+        send_new(&run, &["U1"], "hello");
+        run.until(|v| v.new_message.is_some()).await;
+        run.settle().await;
+        let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, u32>(0)).unwrap();
+        let kept = count("SELECT count(*) FROM unsent WHERE name = 'new-message'");
+        let stored = count("SELECT count(*) FROM outbox WHERE text = 'hello'")
+            + count("SELECT count(*) FROM drafts WHERE text LIKE '%hello%'");
+        assert_eq!((kept, stored), (1, 0), "{case}");
+    }
+}
+
+/// `/msg` from the pane sends nothing when files added meanwhile cannot come along.
+#[tokio::test]
+async fn a_command_that_leaves_the_pane_waits_for_room_for_its_files() {
+    let run = Run::start(Fake::default()).await;
+    let names: Vec<String> = (0..MAX_FILES).map(|i| format!("{i}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let _there = attached(&run, "D9", &names).await;
+    let _here = attached(&run, NEW, &["new.txt"]).await;
+    let word = |t: &str| Inline::Text {
+        text: t.into(),
+        style: Default::default(),
+    };
+    let to = Inline::User("U1".into(), Default::default());
+    let doc = Doc {
+        blocks: vec![DocBlock::Paragraph(vec![word("/msg "), to, word(" hi")])],
+    };
+    run.core.send(Command::RunPaneSlash(doc.clone()));
+    run.until(|v| !v.composer_restores.is_empty()).await;
+    run.settle().await;
+    let v = run.core.view();
+    let back = v.composer_restores.last().unwrap();
+    assert_eq!((back.key.as_str(), &back.doc), (NEW, &Some(doc)));
+    assert!(v.slash_open.is_none());
+    assert_ne!(v.selected.as_deref(), Some("D9"));
+    assert_eq!(run.strip(NEW).unwrap().files.len(), 1);
+    let toast = v.toast.as_ref().map(|t| t.text.as_str());
+    assert_eq!(toast, Some("You can attach up to 10 files to a message"));
+}
+
+/// Files added while `/msg` left the pane join its conversation unsent, or stay when they
+/// cannot.
+#[tokio::test]
+async fn files_added_while_the_pane_is_left_move_or_stay() {
+    let (_tmp, at) = scratch();
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let completed = f.completed.clone();
+    let run = Run::start(f).await;
+    let leave = || run.core.send(Command::LeaveNewMessage { to: "D9".into() });
+    run.attach(NEW, vec![write(&at, "late.txt", b"abc")]);
+    leave();
+    run.until(|v| v.pending_files.contains_key("D9")).await;
+    assert!(run.strip(NEW).is_none());
+    gate.add_permits(20);
+    run.until(|v| uploaded_all(&v.pending_files.get("D9").cloned(), 1))
+        .await;
+    assert!(!run.strip("D9").unwrap().sending);
+
+    let names: Vec<String> = (0..MAX_FILES).map(|i| format!("{i}.txt")).collect();
+    let paths = names.iter().map(|n| write(&at, n, b"abc")).collect();
+    run.attach(NEW, paths);
+    run.until(|v| v.pending_files.contains_key(NEW)).await;
+    leave();
+    run.until(|v| v.toast.is_some()).await;
+    assert_eq!(run.strip(NEW).unwrap().files.len(), MAX_FILES);
+    assert_eq!(run.strip("D9").unwrap().files.len(), 1);
+    assert!(completed.lock().unwrap().is_empty());
+}

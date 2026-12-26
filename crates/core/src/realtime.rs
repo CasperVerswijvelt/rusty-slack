@@ -127,6 +127,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
             crate::sync::dm_notice_on_connect(ctx);
             crate::sync::reread_on_connect(ctx);
+            crate::sync::take_back::connected(ctx);
             ctx.model.lock().unwrap().details.stale_members();
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);
@@ -153,6 +154,7 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let generation = {
         let mut m = ctx.model.lock().unwrap();
         m.connected = false;
+        m.take_back.disconnected(crate::sync::take_back::now_ms());
         m.link_gen += 1;
         m.dnd.known = false;
         // An earlier gap still waiting for its page stays.
@@ -268,6 +270,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         Event::Message { channel, message } => on_message(ctx, &channel, message),
         Event::MessageChanged { channel, message } => on_changed(ctx, &channel, message),
         Event::MessageDeleted { channel, ts } => {
+            let back = crate::sync::take_back::deleted(ctx, &channel, &ts);
             let removed = {
                 let mut m = ctx.model.lock().unwrap();
                 let sent = m.views.sent.deleted(&channel, &ts);
@@ -276,7 +279,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 }
                 let lifted = m.vip.section.deleted(&channel, &ts);
                 let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
-                gone || lifted || sent
+                gone || lifted || sent || back
             };
             ctx.store
                 .lock()

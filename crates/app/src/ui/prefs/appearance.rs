@@ -41,7 +41,7 @@ const APPEARANCES: [(Appearance, &str, &str); 3] = [
 
 impl State {
     /// Light, dark or the system's: applied and saved.
-    fn pick_appearance(&mut self, choice: Appearance) {
+    pub(in crate::ui) fn pick_appearance(&mut self, choice: Appearance) {
         self.change_settings(|s: &mut Settings| s.appearance = choice);
         self.apply_color_scheme();
     }

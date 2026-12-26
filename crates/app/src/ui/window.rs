@@ -119,9 +119,11 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let record_moved = s.record_poll(clock, tx);
     let invited = s.absent_poll(tx);
     let drafted = s.drafts_poll(tx);
+    let opened = s.poll_slash_open(tx);
     s.say_dm_notice(tx);
+    s.keep_restored_new_message();
     let jumped = super::day_jump::poll(s, clock, tx);
-    jumped || clip_moved || refit || record_moved || invited || drafted
+    jumped || clip_moved || refit || record_moved || invited || drafted || opened
 }
 
 impl State {
@@ -150,6 +152,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The saved choice, or the system's appearance: Rune re-runs the view when that changes.
     // On macOS it stays the real system value under `apply_color_scheme`'s override.
     let dark = s.settings.appearance.is_dark(cx.system_dark());
+    s.system_dark.set(cx.system_dark());
     let contrast = cx.system_increased_contrast() || s.force_contrast;
     let zoom = f32::from(s.settings.zoom_percent) / 100.0;
     s.track_scale(cx.env().scale, zoom);

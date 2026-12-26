@@ -6,8 +6,10 @@ use super::serve::Ctx;
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::gifs::{GifResults, GifStatus, tiles};
+use crate::outbox::Held;
 use crate::richtext::Doc;
 use crate::source::SlackSource;
+use crate::unsent;
 use crate::uploads::MIXED;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +42,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 }
                 m.uploads.add_gif(&key, tile);
             }
+            unsent::keep_gifs(ctx, &key);
             ctx.publish();
         }
         _ => {}
@@ -140,7 +143,7 @@ pub(super) fn send<S: SlackSource + 'static>(
         thread_ts,
         out,
         broadcast,
-        Some(draft),
+        Held::Gifs(draft),
         gifs,
     );
     true

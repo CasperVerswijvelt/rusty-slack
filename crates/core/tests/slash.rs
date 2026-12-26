@@ -5,6 +5,8 @@
 mod app_ephemerals;
 #[path = "slash/away.rs"]
 mod away;
+#[path = "slash/open.rs"]
+mod open;
 mod pins_support;
 #[path = "slash/restore.rs"]
 mod restore;

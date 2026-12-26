@@ -253,6 +253,11 @@ impl History {
         self.entries.get(self.index).cloned()
     }
 
+    /// A step still waits for its preview to be looked up.
+    pub fn stepping(&self) -> bool {
+        self.left.is_some()
+    }
+
     /// Ends a step: what it opened is `shown`, or the entry left is the current one again.
     pub fn settle(&mut self, shown: bool) {
         let left = self.left.take().filter(|_| !shown);
@@ -310,6 +315,23 @@ mod tests {
 
     fn can(h: &History, forward: bool, exists: impl Fn(&NavTarget) -> bool) -> bool {
         h.can_step(forward, |p| exists(&p.target))
+    }
+
+    /// A step ended before something else opens leaves every entry in place.
+    #[test]
+    fn a_step_ended_before_a_push_keeps_the_entry_left() {
+        let mut h = History::default();
+        for id in ["C1", "C9", "D1"] {
+            h.push(conv(id));
+        }
+        assert!(!h.stepping());
+        go(&mut h, false, |_| true);
+        assert!(h.stepping());
+        h.settle(false);
+        assert!(!h.stepping());
+        h.push(conv("G1"));
+        assert_eq!(go(&mut h, false, |_| true), Some(conv("D1")));
+        assert_eq!(go(&mut h, false, |_| true), Some(conv("C9")));
     }
 
     fn row(id: &str, unread: bool, mentions: u32, hidden: bool) -> ChannelRow {

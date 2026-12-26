@@ -4,7 +4,9 @@
 use crate::support;
 use rune::{ClipboardContent, ClipboardImage, Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ComposerRestore, Doc, NEW_MESSAGE_KEY, NewMessageOutcome};
+use slack_core::{
+    Command, ComposerRestore, Doc, NEW_MESSAGE_KEY, NewMessageOutcome, SlashOpen, SlashOpened,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use support::{count, demo_runtime_keys, focused_key, has_key, press, settle, type_text, wait};
@@ -523,4 +525,35 @@ fn esc_discards_a_refused_new_message() {
     wait(&mut rt, "the files gone", |s| pending(s) == 0);
     open(&mut rt);
     assert_eq!(rt.state.new_message_people(), Some(Vec::new()));
+}
+
+/// `/msg` ran in the pane and its conversation is there: what was typed and added since goes
+/// along, unsent.
+#[test]
+fn what_is_added_while_a_command_leaves_the_pane_goes_along() {
+    let mut rt = ready();
+    open(&mut rt);
+    let (_tmp, notes) = file();
+    attach(&mut rt, notes);
+    rt.click("composer-input");
+    type_text(&mut rt, "and one more thing");
+    let to = rt.state.view_state().selected.clone().unwrap();
+    let mut v = rt.state.view_state().clone();
+    v.slash_open = Some(SlashOpened {
+        seq: 1,
+        open: SlashOpen::LeavePane(to.clone()),
+        conversation: String::new(),
+        thread: None,
+    });
+    rt.state.publish_view(Arc::new(v));
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(!has_key(&rt, "new-message-header"));
+    assert_eq!(rt.state.composer_text(), "and one more thing");
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    wait(&mut rt, "the file", |s| {
+        let strip = s.view_state().pending_files.get(&to);
+        strip.is_some_and(|p| p.files.len() == 1 && !p.sending)
+    });
+    assert_eq!(pending(&rt.state), 0);
 }

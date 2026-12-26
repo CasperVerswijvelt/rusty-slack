@@ -38,6 +38,10 @@ CREATE TABLE sidebar_local (
     name TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE unsent (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE workspace (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     team_id TEXT NOT NULL,
@@ -156,4 +160,5 @@ INSERT INTO recents VALUES ('C1', 10);
 INSERT INTO recents VALUES ('C2', 11);
 INSERT INTO searches VALUES ('budget', 10);
 INSERT INTO searches VALUES ('roadmap', 11);
+INSERT INTO unsent VALUES ('gifs:C1', 'waiting');
 PRAGMA user_version = 22;

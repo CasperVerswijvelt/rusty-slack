@@ -419,3 +419,51 @@ async fn close_is_ignored_for_channels() {
     assert!(has_row(&v, "C1") && v.selected.as_deref() == Some("C1"));
     assert!(writes(&calls).is_empty());
 }
+
+/// The screen moves by itself while Back still looks a channel up: the lookup is over, so its
+/// late answer moves nothing, and the history loses no entry.
+#[tokio::test(start_paused = true)]
+async fn a_back_still_looking_up_ends_when_the_shown_conversation_goes() {
+    for how in ["closed", "closed elsewhere", "left"] {
+        let (f, gw) = fake();
+        let info = f.info_gate.clone();
+        let r = start(f, gw).await;
+        let gate = Arc::new(tokio::sync::Semaphore::new(1));
+        *info.lock().unwrap() = Some(gate.clone());
+        r.send(Command::OpenLinked {
+            channel: "C9".into(),
+            ts: None,
+            thread_ts: None,
+        });
+        r.until(|v| v.selected.as_deref() == Some("C9")).await;
+        let shown = if how == "left" { "C2" } else { "D1" };
+        r.send(Command::OpenChannel(shown.into()));
+        r.until(|v| v.selected.as_deref() == Some(shown)).await;
+        r.send(Command::Back);
+        r.settle().await;
+        match how {
+            "closed" => r.send(close(shown)),
+            "closed elsewhere" => r.event(im_close(shown)),
+            _ => r.send(Command::Leave {
+                channel: shown.into(),
+            }),
+        }
+        r.settle().await;
+        let after = r.core.view().selected.clone().expect("something shows");
+        assert_ne!(after, "C9", "{how}");
+        gate.add_permits(10);
+        r.settle().await;
+        assert_eq!(r.core.view().selected.as_deref(), Some(&*after), "{how}");
+        // Back goes through what was opened: the DM closed here is entry enough to return to.
+        let mut back = vec![];
+        if how == "closed" {
+            back.push("D1");
+        }
+        back.push("C9");
+        for want in back {
+            r.send(Command::Back);
+            r.until(|v| v.selected.as_deref() == Some(want)).await;
+            r.settle().await;
+        }
+    }
+}

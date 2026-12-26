@@ -23,12 +23,12 @@ fn names(v: &ViewState) -> Vec<&str> {
 }
 
 async fn forward(r: &Run, note: &str) {
-    r.send(Command::ForwardMessage {
+    r.send(Command::Share(ShareCommand::Message {
         channel: "C1".into(),
         ts: T1.into(),
         to: "D1".into(),
         note: note.into(),
-    });
+    }));
     r.until(|v| v.toast.is_some()).await;
 }
 
@@ -166,7 +166,7 @@ async fn forward_targets_match_switcher_order() {
     r.open("C1").await;
     r.open("D1").await;
     for q in ["", "g", "an", "zzz"] {
-        r.send(Command::ForwardQuery { text: q.into() });
+        r.send(Command::Share(ShareCommand::Query { text: q.into() }));
         r.settle().await;
         let v = r.core.view();
         let want: Vec<String> = jump_results(q, &v.jump_items(), &v.recents, JUMP_LIMIT)
@@ -176,7 +176,7 @@ async fn forward_targets_match_switcher_order() {
         let got: Vec<String> = v.forward_targets.iter().map(|t| t.id.clone()).collect();
         assert_eq!(got, want, "query {q:?}");
     }
-    r.send(Command::ForwardQuery { text: "gen".into() });
+    r.send(Command::Share(ShareCommand::Query { text: "gen".into() }));
     let v = r.until(|v| v.forward_targets.len() == 1).await;
     assert_eq!(v.forward_targets[0].label, "general");
     assert_eq!(v.forward_targets[0].kind, JumpKind::Channel);
@@ -187,10 +187,10 @@ async fn forward_query_resets_on_open() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;
     r.open("D1").await;
-    r.send(Command::ForwardQuery { text: "zzz".into() });
+    r.send(Command::Share(ShareCommand::Query { text: "zzz".into() }));
     r.settle().await;
     assert!(r.core.view().forward_targets.is_empty());
-    r.send(Command::OpenForward);
+    r.send(Command::Share(ShareCommand::Open));
     let v = r.until(|v| !v.forward_targets.is_empty()).await;
     let want: Vec<String> = jump_results("", &v.jump_items(), &v.recents, JUMP_LIMIT)
         .into_iter()
@@ -241,11 +241,11 @@ async fn quick_reactions_from_emoji_use_when_no_frecency() {
 
 /// Shares `url` with D1.
 async fn share(r: &Run, url: &str, note: &str) {
-    r.send(Command::ShareLink {
+    r.send(Command::Share(ShareCommand::Link {
         to: "D1".into(),
         url: url.into(),
         note: note.into(),
-    });
+    }));
     r.until(|v| v.toast.is_some()).await;
 }
 
@@ -340,17 +340,17 @@ async fn a_forward_to_an_archived_channel_keeps_the_note() {
     });
     r.settle().await;
     for cmd in [
-        Command::ForwardMessage {
+        Command::Share(ShareCommand::Message {
             channel: "D1".into(),
             ts: T1.into(),
             to: "C1".into(),
             note: "fyi".into(),
-        },
-        Command::ShareLink {
+        }),
+        Command::Share(ShareCommand::Link {
             to: "C1".into(),
             url: "https://a.io".into(),
             note: "look".into(),
-        },
+        }),
     ] {
         r.send(cmd);
     }

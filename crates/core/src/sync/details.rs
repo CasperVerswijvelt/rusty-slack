@@ -18,9 +18,10 @@ use slack_store::ConversationKind;
 use slack_store::ConversationRecord;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 
 /// Most pages of people or apps read for one list.
-const PAGES: usize = 50;
+pub(super) const PAGES: usize = 50;
 
 const LOAD_FAILED: &str = "Couldn't load the details. Try again.";
 const MEMBERS_FAILED: &str = "Couldn't load the members. Try again.";
@@ -49,18 +50,18 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::SetTopic {
             conversation,
             topic,
-        } => set_note(ctx, conversation, topic, false),
+        } => drop(set_note(ctx, conversation, topic, false)),
         Command::SetPurpose {
             conversation,
             purpose,
-        } => set_note(ctx, conversation, purpose, true),
-        Command::Rename { conversation, name } => rename(ctx, conversation, name),
+        } => drop(set_note(ctx, conversation, purpose, true)),
+        Command::Rename { conversation, name } => drop(rename(ctx, conversation, name)),
         Command::Invite {
             conversation,
             users,
         } => invite(ctx, conversation, users),
-        Command::Remove { conversation, user } => remove(ctx, conversation, user),
-        Command::Archive { conversation } => channel_admin::archive(ctx, conversation),
+        Command::Remove { conversation, user } => drop(remove(ctx, conversation, user)),
+        Command::Archive { conversation } => drop(channel_admin::archive(ctx, conversation)),
         _ => {}
     }
 }
@@ -167,7 +168,7 @@ fn spawn_info<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
 }
 
 /// `conversations.info` into the facts, and the creator's name; publishes.
-async fn fetch_info<S: SlackSource + 'static>(
+pub(super) async fn fetch_info<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: &str,
 ) -> Result<(), SyncError> {
@@ -440,14 +441,14 @@ fn show_error<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: &str, t
 
 /// [`Command::SetTopic`] and [`Command::SetPurpose`]: shown at once, put back with a toast
 /// when Slack refuses.
-fn set_note<S: SlackSource + 'static>(
+pub(super) fn set_note<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     conversation: String,
     text: String,
     purpose: bool,
-) {
+) -> Option<JoinHandle<bool>> {
     if !ctx.has_conversation(&conversation) {
-        return;
+        return None;
     }
     let text = text_names(&text, &ctx.model.lock().unwrap().emoji);
     let prev = {
@@ -462,13 +463,13 @@ fn set_note<S: SlackSource + 'static>(
     };
     ctx.publish();
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         let r = if purpose {
             ctx.source.set_purpose(&conversation, &text).await
         } else {
             ctx.source.set_topic(&conversation, &text).await
         };
-        let Err(e) = r else { return };
+        let Err(e) = r else { return true };
         {
             let mut m = ctx.model.lock().unwrap();
             if let Some(f) = m.details.facts.get_mut(&conversation) {
@@ -498,7 +499,8 @@ fn set_note<S: SlackSource + 'static>(
             ),
         };
         ctx.write_failed(e, Some(&words));
-    });
+        false
+    }))
 }
 
 /// Puts `name` on the sidebar row of `conversation` and in the loaded channel list; whether
@@ -521,7 +523,11 @@ fn apply_rename<S>(ctx: &Ctx<S>, conversation: &str, name: &str) -> Result<bool,
 }
 
 /// [`Command::Rename`]: checked here (D8), then written; the row changes once Slack accepts.
-fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, raw: String) {
+pub(super) fn rename<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: String,
+    raw: String,
+) -> Option<JoinHandle<bool>> {
     let name = normalize_rename_name(&raw);
     let current = {
         let m = ctx.model.lock().unwrap();
@@ -530,15 +536,16 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, raw
             .find(|c| c.id == conversation)
             .map(|c| c.name.clone())
     };
-    let Some(current) = current else { return };
+    let current = current?;
     if name == current {
-        return;
+        return None;
     }
     if let Err(words) = validate_rename_name(&name) {
-        return show_error(ctx, &conversation, words.into());
+        show_error(ctx, &conversation, words.into());
+        return None;
     }
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         match ctx.source.conversation_rename(&conversation, &name).await {
             Ok(stored) => {
                 if let Some(o) = ctx.model.lock().unwrap().details.open_on(&conversation) {
@@ -548,6 +555,7 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, raw
                     Ok(_) => ctx.publish(),
                     Err(e) => ctx.fail(e),
                 }
+                return true;
             }
             Err(e @ slack_api::Error::InvalidAuth) => ctx.fail(e.into()),
             Err(slack_api::Error::Slack { code }) => {
@@ -555,7 +563,8 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, raw
             }
             Err(_) => show_error(&ctx, &conversation, rename_error("", &name)),
         }
-    });
+        false
+    }))
 }
 
 /// The people named are fetched when unknown, then the view publishes.
@@ -629,19 +638,23 @@ fn invite<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, use
 }
 
 /// [`Command::Remove`]: gone from the list at once, back with a toast when Slack refuses.
-fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, user: String) {
+pub(super) fn remove<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    conversation: String,
+    user: String,
+) -> Option<JoinHandle<bool>> {
     let removed = {
         let mut m = ctx.model.lock().unwrap();
         if m.self_id.as_deref() == Some(user.as_str()) || m.details_conv(&conversation).is_none() {
-            return;
+            return None;
         }
         m.details.remove_member(&conversation, &user)
     };
     ctx.publish();
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         let Err(e) = ctx.source.conversation_kick(&conversation, &user).await else {
-            return;
+            return true;
         };
         if removed {
             ctx.model
@@ -659,10 +672,14 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, use
             slack_api::Error::Slack { code } if code == "cant_kick_from_general" => {
                 "You can't remove people from #general."
             }
+            slack_api::Error::Slack { code } if code == "not_in_channel" => {
+                "They are not in this channel."
+            }
             _ => "Couldn't remove them. Try again.",
         };
         ctx.write_failed(e, Some(words));
-    });
+        false
+    }))
 }
 
 /// A live `channel_rename`: the row and the open details take the name.

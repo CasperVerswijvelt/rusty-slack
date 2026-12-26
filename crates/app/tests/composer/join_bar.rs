@@ -110,6 +110,31 @@ fn joining_brings_the_box_back_with_the_focus() {
     assert!(!rt.state.sent_drafts().is_empty());
 }
 
+/// Through a message link, no view offers a box for the channel you are not in.
+#[test]
+fn a_message_link_there_never_shows_a_box() {
+    let mut rt = visit(demo_runtime_keys());
+    let ts = rt.state.view_state().messages[0].ts.clone();
+    rt.state.open_channel("CDEMOENG");
+    woken(&mut rt, "another channel", |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some("CDEMOENG") && !v.messages.is_empty()
+    });
+    rt.state.send(Command::OpenLinked {
+        channel: BOOK_CLUB.into(),
+        ts: Some(ts),
+        thread_ts: None,
+    });
+    woken(&mut rt, "the message", |s| {
+        let v = s.view_state();
+        let there = v.selected.as_deref() == Some(BOOK_CLUB);
+        assert!(!there || v.composer_bar.is_some(), "a box");
+        there && !v.messages.is_empty()
+    });
+    assert!(has_key(&rt, "join-bar"));
+    assert!(!has_key(&rt, "composer-input"));
+}
+
 #[test]
 fn a_thread_there_shows_the_bar_too() {
     let mut rt = visit(demo_runtime_keys());

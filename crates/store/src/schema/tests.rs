@@ -140,6 +140,7 @@ fn a_version_22_file_keeps_what_only_this_computer_knows() {
         assert_eq!(s.sidebar_local("order").unwrap().unwrap(), r#"["L1"]"#);
         assert_eq!(s.drafts_timed().unwrap().len(), 1);
         assert_eq!(s.outbox().unwrap().len(), 1);
+        assert_eq!(s.unsent().unwrap().len(), 1);
         assert_eq!(s.downloads().unwrap().len(), 1);
         assert_eq!(s.scheduled_thread("Q1").unwrap().unwrap(), "1.000001");
         assert_eq!(s.status_recents().unwrap().len(), 1);

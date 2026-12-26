@@ -10,7 +10,7 @@ use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
     BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
-    ScheduledCommand, SnippetCommand, TextFilesCommand, VipCommand,
+    ScheduledCommand, ShareCommand, SnippetCommand, TextFilesCommand, VipCommand,
 };
 use crate::window;
 use std::path::PathBuf;
@@ -81,6 +81,8 @@ pub enum Command {
         channel: String,
         ts: String,
     },
+    /// Cmd+Z in empty composer `.0`: rules in `take_back.rs`.
+    TakeBack(String),
     /// Adds the signed-in user's reaction `name` to message `ts`, or removes it.
     ToggleReaction {
         channel: String,
@@ -586,22 +588,8 @@ pub enum Command {
         query: String,
         picked: Vec<String>,
     },
-    /// Forwards message `ts` of `channel` to conversation `to` with `note` (empty for none).
-    /// A toast says how it went; its "View" action opens `to`. Where Slack has no forward the
-    /// note and the message's link are posted instead (D16).
-    ForwardMessage {
-        channel: String,
-        ts: String,
-        to: String,
-        note: String,
-    },
-    /// Posts `url`, a file's page or a link, to conversation `to` under `note` (empty for none).
-    /// A toast says how it went; its "View" action opens `to`.
-    ShareLink {
-        to: String,
-        url: String,
-        note: String,
-    },
+    /// Forwarding a message, or a file or link.
+    Share(ShareCommand),
     /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").
     ShowToast {
         text: String,
@@ -613,14 +601,6 @@ pub enum Command {
     },
     /// That action. The app carries it out: it may be in another workspace.
     OpenComposer(RecordTarget),
-    /// The forward modal's destinations for `text`, in [`ViewState::forward_targets`]: the
-    /// switcher's matcher and order. An empty text lists the recents.
-    ForwardQuery {
-        text: String,
-    },
-    /// The forward modal opened: the query starts over, so the recents show, not the last
-    /// query's matches.
-    OpenForward,
     /// Scheduling and the Scheduled list.
     Scheduled(ScheduledCommand),
     /// The "Drafts & sent" view.
@@ -661,6 +641,17 @@ pub enum Command {
     /// being posted from it.
     DiscardPending {
         key: String,
+    },
+    /// A command from the New message pane opened conversation `to` and the pane closed: files
+    /// added meanwhile move to its composer, unsent. Rules: `sync/new_message.rs`.
+    LeaveNewMessage {
+        to: String,
+    },
+    /// The New message pane an earlier run left ([`super::ViewState::new_message_kept`]) holds
+    /// this now: kept for the next start. Both empty: nothing is.
+    KeepNewMessage {
+        users: Vec<String>,
+        doc: Doc,
     },
     /// Drops a pending GIF or file, cancelling its upload. Ignored while its message is being posted.
     RemovePending {
@@ -719,6 +710,10 @@ pub enum Command {
         thread: Option<String>,
         doc: Doc,
     },
+    /// A New message pane command that needs no conversation ([`crate::PaneCommand::Run`]).
+    RunPaneSlash(Doc),
+    /// `(seq, yes)` to a command's question ([`crate::SlashOpen::asks`]). No gives it back.
+    SlashAnswer(u64, bool),
     /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
     DismissEphemeral(u64),
     /// Presses the button of ephemeral row `id` that carries this [`crate::ControlPress`], as it

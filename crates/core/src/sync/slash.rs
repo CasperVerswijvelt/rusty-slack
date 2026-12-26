@@ -5,17 +5,20 @@
 //! conversation or its thread: built-ins locally, the rest through Slack. The reply or
 //! error shows as [`ViewState::ephemerals`]; the conversation's earlier command feedback
 //! goes. A document that is no command is ignored. `/status` without text bumps
-//! [`ViewState::open_status_seq`].
+//! [`ViewState::open_status_seq`]; a command that only opens something sets
+//! [`ViewState::slash_open`].
 
 use super::interact::{ANSWER_WAIT, Call, report, send};
 use super::outgoing::{give_back, send_outgoing, unknown};
 use super::serve::Ctx;
-use super::{Command, channels, dnd, mute, presence, status};
+use super::{Command, channels, dnd, mute, presence, slash_write, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::gifs::GifOpen;
 use crate::image_fold::FoldAll;
-use crate::slash::{PlanCtx, PresenceChange, SLACKBOT, SlashAction, command_error, parse, plan};
+use crate::slash::{
+    PlanCtx, PresenceChange, SLACKBOT, SlashAction, SlashOpen, command_error, parse, plan,
+};
 use crate::source::SlackSource;
 use crate::status::ClearAfter;
 use slack_api::{AppRef, Bot, Container, ElementValue};
@@ -24,9 +27,14 @@ use tokio::task::JoinHandle;
 use tokio::time::Duration;
 
 /// Where a command ran, for its feedback.
-struct Place {
-    conversation: String,
-    thread: Option<String>,
+pub(super) struct Place {
+    /// Empty from the New message pane.
+    pub(super) conversation: String,
+    pub(super) thread: Option<String>,
+    /// From the New message pane.
+    pub(super) pane: bool,
+    /// What was on screen: a command that has to wait is cancelled by a switch.
+    pub(super) seen: slash_write::Seen,
     /// The command as typed.
     disp: String,
     /// The composer's draft key and the draft's generation as the command was submitted.
@@ -38,7 +46,11 @@ struct Place {
 impl Place {
     /// The command worked: its draft goes, unless the composer was edited since. The app
     /// emptied the composer on submit, so until then the draft is all that is left of the text.
-    fn succeeded<S>(&self, ctx: &Arc<Ctx<S>>) {
+    pub(super) fn succeeded<S>(&self, ctx: &Arc<Ctx<S>>) {
+        // The pane has no draft of its own.
+        if self.pane {
+            return ctx.publish();
+        }
         let (key, generation) = &self.draft;
         match drafts::sent(ctx, key, *generation) {
             Ok(()) => ctx.publish(),
@@ -47,7 +59,7 @@ impl Place {
     }
 
     /// The command did not work: its text goes back to its composer. The caller publishes.
-    fn failed<S>(&self, ctx: &Arc<Ctx<S>>) {
+    pub(super) fn failed<S>(&self, ctx: &Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         let out = Outgoing::Doc(self.doc.clone());
         m.uploads.restore(&self.draft.0, out);
@@ -61,6 +73,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             thread,
             doc,
         } => run(ctx, conversation, thread, &doc),
+        Command::RunPaneSlash(doc) => run_pane(ctx, &doc),
+        Command::SlashAnswer(seq, yes) => slash_write::answer(ctx, seq, yes),
         Command::DismissEphemeral(id) if ctx.model.lock().unwrap().slash.dismiss(id) => {
             ctx.publish();
         }
@@ -202,7 +216,7 @@ fn run<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         m.slash.drop_feedback(&conversation);
         // These two go as text of yours. Other commands get the arguments as typed.
-        if matches!(input.command.as_str(), "me" | "topic") {
+        if matches!(input.command.as_str(), "me" | "topic" | "description") {
             input.args_doc = input.args_doc.with_slack_names(&m.emoji);
         }
         let pctx = PlanCtx {
@@ -214,7 +228,14 @@ fn run<S: SlackSource + 'static>(
             muted: &m.muted_ids(),
             recent_unknown: &m.slash.recent_unknown(&conversation),
         };
-        plan(&input, &pctx)
+        match plan(&input, &pctx) {
+            // The search takes names, not the ids a pill stands for.
+            SlashAction::Open(SlashOpen::Search(_)) => {
+                let terms = crate::slash::search_terms(&input.args_doc, &m.names());
+                SlashAction::Open(SlashOpen::Search(terms))
+            }
+            action => action,
+        }
     };
     // The earlier feedback is gone, whatever this command shows.
     ctx.publish();
@@ -226,6 +247,8 @@ fn run<S: SlackSource + 'static>(
     }
     let generation = drafts::submit(ctx, &key);
     let place = Place {
+        pane: false,
+        seen: slash_write::seen(&ctx.model.lock().unwrap()),
         draft: (key, generation),
         conversation,
         thread,
@@ -235,12 +258,56 @@ fn run<S: SlackSource + 'static>(
     execute(ctx, place, action);
 }
 
+/// [`Command::RunPaneSlash`]: no conversation, so no draft, and what it says is a toast.
+fn run_pane<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, doc: &crate::Doc) {
+    let Some(input) = parse(doc) else {
+        return;
+    };
+    let (action, seen) = {
+        let m = ctx.model.lock().unwrap();
+        let pctx = PlanCtx {
+            conversation: "",
+            thread: None,
+            commands: &[],
+            runs_gif: false,
+            self_away: crate::presence::is_away(&m),
+            muted: &[],
+            recent_unknown: &[],
+        };
+        (plan(&input, &pctx), slash_write::seen(&m))
+    };
+    let at = Place {
+        conversation: String::new(),
+        thread: None,
+        pane: true,
+        seen,
+        disp: input.disp,
+        draft: (crate::uploads::NEW_MESSAGE_KEY.into(), 0),
+        doc: doc.clone(),
+    };
+    execute(ctx, at, action);
+}
+
 fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: SlashAction) {
     let c = ctx.clone();
     match action {
         SlashAction::Error(text) => {
-            at.failed(ctx);
-            feedback(ctx, &at, text);
+            refuse(ctx, &at, text);
+        }
+        SlashAction::Archive(channel) => {
+            tokio::spawn(slash_write::archive(c, at, channel));
+        }
+        SlashAction::Remove { channel, who } => {
+            tokio::spawn(slash_write::remove(c, at, channel, who));
+        }
+        SlashAction::Rename { channel, name } => {
+            tokio::spawn(slash_write::rename(c, at, channel, name));
+        }
+        SlashAction::Description { channel, text } => {
+            tokio::spawn(slash_write::description(c, at, channel, text));
+        }
+        SlashAction::Msg { to, message } => {
+            tokio::spawn(slash_write::message(c, at, to, message));
         }
         SlashAction::Me(text) => {
             tokio::spawn(async move {
@@ -249,7 +316,11 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
             });
         }
         SlashAction::PostDoc(doc) => {
-            send_outgoing(ctx, at.conversation, at.thread, Outgoing::Doc(doc), false)
+            send_outgoing(ctx, at.conversation, at.thread, Outgoing::Doc(doc), false);
+        }
+        SlashAction::Open(open) => {
+            slash_write::opening(&mut ctx.model.lock().unwrap(), &at, open);
+            at.succeeded(ctx);
         }
         SlashAction::OpenStatus => {
             ctx.model.lock().unwrap().slash.open_status_seq += 1;
@@ -331,9 +402,15 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
     }
 }
 
+/// Nothing was done: the text goes back, and why is said.
+pub(super) fn refuse<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, text: String) {
+    at.failed(ctx);
+    feedback(ctx, at, text);
+}
+
 /// A write that shows its own failure: `call` answers whether Slack took it. `None` when
 /// nothing was sent.
-fn when_taken<S: SlackSource + 'static>(
+pub(super) fn when_taken<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     at: Place,
     call: Option<JoinHandle<bool>>,
@@ -422,6 +499,9 @@ fn done<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, r: slack_api::R
 }
 
 fn feedback<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, text: String) {
+    if at.pane {
+        return ctx.toast(text, None);
+    }
     let mut m = ctx.model.lock().unwrap();
     let ts = m.slash.feedback_ts();
     let message = slack_api::Message {

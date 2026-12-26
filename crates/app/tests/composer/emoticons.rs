@@ -4,7 +4,9 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, ComposerCleared, Doc, DocBlock, Inline, Style, composer_key};
+use slack_core::{
+    Command, ComposerCleared, Doc, DocBlock, Inline, ShareCommand, Style, composer_key,
+};
 use std::sync::Arc;
 use support::{channel, count, demo_runtime_keys, press, settle, type_text, wait};
 
@@ -327,7 +329,7 @@ fn the_forward_note_is_converted() {
     settle(&mut rt);
     type_text(&mut rt, "see :)");
     press(&mut rt, Key::Enter, Mods::NONE);
-    let note = |c: &Command| matches!(c, Command::ForwardMessage { note, .. } if note == "see :slightly_smiling_face:");
+    let note = |c: &Command| matches!(c, Command::Share(ShareCommand::Message { note, .. }) if note == "see :slightly_smiling_face:");
     assert_eq!(count(&rt, note), 1);
 }
 

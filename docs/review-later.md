@@ -125,6 +125,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Drafts save 400 ms after the last edit and at quit (3 s wait); a send moves the text from the draft to the outbox (it stays a draft when that cannot be written); without a session each edit writes at once.
 - A busy core at quit: drafts, and messages it has not taken yet, are written as drafts through a second SQLite connection (not possible before the cache path is known).
 - A failed send's text is added after what you typed since, never over it · alt: ask.
+- Cmd+Z in the empty box deletes the message sent in the last 15 s and gives its text back, with no question (Slack asks, until told not to) · alt: ask once · cost: a dialog and a preference.
+- Messages with files, GIFs, snippets or recordings cannot be taken back that way, nor a retried message or the first one of the New message pane; any other send from the box, or leaving the conversation, ends it · alt: offer them · cost: the files would have to come back too.
+- The text comes back only once Slack has deleted the message. Quit before its answer, and the text is a draft at the next start even if the message stayed · alt: risk losing it.
+- When Slack's answer to that delete is lost, the app looks whether the message is still there, for up to 30 s of connected time, the last time after 20 s. Then it stops: a message found gone later counts as deleted by someone, and no text comes back. If it was never settled, the text is a draft at the next start, even if the message stayed · alt: drop the text, risking it when Slack did delete the message.
+- An open edit is not kept over a quit · alt: keep it as a draft · cost: a store value per message.
+- A reply also sent to the channel is taken back from both, and "Also send to channel" is off again · alt: tick it again.
 - The confirm before `@channel`, `@everyone`, `@here` covers composer sends only; scheduling needs it before it is switched on.
 - People loaded in channel details rank first in `@` · alt: posters only.
 - Built-in slash commands (`/me`, `/shrug`, `/away`, `/status`, `/dnd` up to 24 h, `/mute`, `/leave`, `/invite`, `/topic`) run here; a bad use shows `Usage:` without a call.
@@ -135,6 +141,19 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - `/status` opens the Set status modal · alt: a command result channel.
 - The Dismiss gap is 8 px, unmeasured.
 - Sending in an archived channel is refused with "This conversation is not available." and keeps the text, files or recording · alt: only hide the composer, as Slack. Slash commands that write to it too; `/mute` still works.
+
+## Shortcuts
+
+- Cmd+Shift+J opens the downloads folder in the system's file manager · alt: a list of downloads as Slack's · cost: a new view and stored history.
+- F1 opens the shortcut list, as there are no help pages · alt: open Slack's or a GitHub page.
+- Shift+Page Up goes to the first loaded message of the day before, Shift+Page Down of the day after; with no such day, to the first or newest loaded one · alt: first stop at the top of the own day · cost: one condition.
+- Page Up and Down move the focus by one less than the messages in sight · alt: scroll a page and focus what shows.
+- Left in a thread that covers the channel (a narrow window) closes it, so the focused message shows · alt: do nothing there.
+- Ctrl+W, Ctrl+Q and full screen do nothing behind an open dialog, as the other window keys · alt: act anyway, as macOS's Cmd+W and Cmd+Q do.
+- Ctrl+Shift and the number keys 1 to 5 and 0 (by place) show rail views on Windows and Linux, unless the symbol typed has a shortcut (Swiss `+` and `=` zoom in); a key with no known place keeps zoom reset for 0.
+- Ctrl+W on Windows and Linux does what the window's close button does (keep running, or quit).
+- X clears an item in Activity, beside C.
+- Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
 
 ## Sending files and GIFs
 
@@ -274,6 +293,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No "Recommended" sort, opens A to Z, archived only under Archived · alt: none known.
 - A browser row shows topic, else purpose · alt: purpose first.
 - A press on a browser or search row of a channel you are not in opens a preview; only Join joins · alt: the press joins.
+- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet still shows the box until Slack names it.
 - The browser stays open until the channel a row opens shows, and closing it drops the lookup · alt: close at once, with no box focused meanwhile.
 - Back and Forward look a preview up again, so offline they toast and stay; a channel only reached by a jump from search is still skipped once left · alt: keep its record.
 - A search message hit in a channel you are not in shows the message box until Slack says you are not a member · alt: ask before the jump · cost: a failed or overtaken `conversations.info` then loses the jump.
@@ -300,6 +320,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - People search needs a query, leaves you out, ranks prefix first, 20 at most · alt: recent DMs on a blank query.
 - An existing DM opens without a call; a new group DM syncs first; over 8 people toasts.
 - The pane is not modal and drops its draft when left; a send shows "Sending" and a refused one is kept until Esc · alt: keep a draft per pane · cost: a stored draft.
+- People and text of a Send whose conversation had not opened at quit are back in the pane at the next start, and nothing is sent. They are forgotten once the pane is emptied, closed or sent · alt: keep every New message draft · cost: a list of them.
 - Send needs a chip; Enter in To picks or opens; the list stops at 8 people.
 - The emoji button is disabled there · alt: make the picker write into it.
 
@@ -483,10 +504,30 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message Slack refuses as archived goes back to its box, and at once into the stored draft, so into Drafts, with no failed row, as one refused before sending · alt: keep a failed row, as other failures · cost: the text lives in two places.
 - A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete, and never sent by itself · alt: send again at start.
 - A failed message is also a row in the Drafts tab, marked "Not sent": a press opens its place, which has Retry, and Delete drops it. It counts in the Drafts count and gives its conversation's row the pencil, a thread reply none, as with drafts · alt: Retry in the list; a mark of its own in the sidebar.
-- A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: keep GIFs with drafts · cost: a store table.
+- A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: put it back in the box, which keeps GIFs now · cost: small.
 - A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
-- The text sent with a recording is still only the box's draft until it is posted: text typed since replaces it at a quit · alt: keep it as with files · cost: small.
-- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.
+- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen in a box come back after a restart; files waiting there do not · alt: keep the file paths too · cost: files may have moved or changed.
+
+## Slash commands
+
+- `/downloads` opens the downloads folder · alt: Slack's list of downloaded files · cost: a view of its own.
+- `/feedback` opens our GitHub issues, not Slack's support · alt: Slack's help page · cost: one line.
+- `/browse`, `/create` and `/dm` take only Slack's listed words; anything else gives the text back with the usage. · alt: open the thing and drop the rest.
+- `/darkmode` from "follow system" picks the opposite of what shows and stays there · alt: back to "follow system" on the second use.
+- A command that opens something also runs with files waiting, which stay · alt: send the text as their comment, as other commands do.
+- In the New message pane these run (`/snippet` and `/notifications` say they need a conversation) instead of going out as a message. Those that need no conversation run there (`/status`, `/away`, `/dnd`); `/shrug` goes to the people; the rest, `/me` and unknown ones say why not and the text stays · alt: run none there · cost: small.
+- `/notifications` with a thread covering the conversation opens the menu at the thread's box.
+- A No to the question of `/archive`, `/remove` or a mention of everyone puts the command back in its box. So does a newer question, or leaving the conversation while one loads or waits.
+- `/msg` takes a pill, or `@` or `#` before a typed name. A name two people could mean, or a person search that fails or fills its page, sends nothing · alt: pick from a list · cost: a dialog.
+- `/msg` does not ask to invite a mentioned person who is not in the target · alt: ask, as the box does · cost: a second question.
+- `/msg` knows a channel only admins post in once its details were loaded; else the message is a failed row.
+- `/msg` leaves typed emoticons in its message as typed.
+- `/msg` to a channel you are not in, or a person not found, gives the text back with the reason · alt: join it, or open its preview.
+- What you type or attach in the New message pane while its `/msg` opens the conversation waits in that conversation's box. When the files cannot go there (over 10, a GIF waiting, still sending), nothing is sent and the pane stays.
+- `/remove` with a typed name looks among everyone in the workspace, not only the members; whether they are in the channel is Slack's answer unless the member list is loaded · alt: read all members first · cost: slow in big channels.
+- `/leave` leaves without a question, as before · alt: ask.
+- `/huddle` and `/create workflow` still go to Slack.
+- `/archive` with words after it shows its usage; bare `/rename` and `/description` open the channel details with the form over them.
 
 ## Previous and next in the viewer defaults
 
