@@ -729,17 +729,11 @@ pub fn message_saved(rt: &mut Runtime<State>) {
 /// The M key's menu on the focused message.
 pub fn remind_menu(rt: &mut Runtime<State>) {
     rt.on_key = Some(ui::on_key);
-    for k in ["Up", "m"] {
-        rt.key(KeyEvent {
-            key: if k == "Up" {
-                Key::Up
-            } else {
-                Key::Text(k.into())
-            },
-            mods: Mods::NONE,
-        });
+    for (key, mods) in [(Key::Up, Mods::SHIFT), (Key::Text("m".into()), Mods::NONE)] {
+        rt.key(KeyEvent { key, mods });
         rt.frame(1.0 / 60.0);
     }
+    assert!(rt.state.menu_open(), "M opened no menu");
 }
 
 /// The message More menu with its Remind me submenu open beside it.

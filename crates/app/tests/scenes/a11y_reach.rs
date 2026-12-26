@@ -26,6 +26,7 @@ const CATCHERS: Known = &[
     ("viewer-stage", "pdf-viewer"),
     ("viewer-pager", "pdf-viewer"),
     ("viewer-pdf-note", "pdf-viewer-error"),
+    ("viewer-*-disc", "image-viewer"),
 ];
 
 /// A second place to press for the pointer: the keys have the control it stands for.

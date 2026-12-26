@@ -32,6 +32,7 @@ mod controls;
 mod day_chip;
 mod day_jump;
 mod details;
+mod dialog_focus;
 mod dm_notice;
 mod draft_intent;
 mod edit_flow;

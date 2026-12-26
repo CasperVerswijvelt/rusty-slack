@@ -1,9 +1,11 @@
-//! Each kind of dialog, opened from its own control: Esc closes it and the focus is back on
-//! that control, or in the message box for one opened from it or by a shortcut.
+//! Each kind of dialog: Esc closes it and the focus is back on the control it was opened from
+//! by keyboard, or in the message box for one opened from it, by a shortcut there or by mouse.
 
 use crate::support;
 use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::State;
+use rusty_slack::ui::{self, State};
+use slack_core::{Loadable, Span};
+use std::time::{Duration, Instant};
 use support::{demo_runtime_keys, focused_key, press, primary, settle, wait};
 
 struct Case {
@@ -104,7 +106,7 @@ const CASES: &[Case] = &[
             press_on(rt, "header-name", Key::Text(" ".into()), Mods::NONE);
             wait(rt, "the details", |s| s.view_state().details.is_some());
         },
-        "composer-input",
+        "header-name",
     ),
     case(
         "create channel",
@@ -112,7 +114,7 @@ const CASES: &[Case] = &[
             press_on(rt, "add-channels", Key::Text(" ".into()), Mods::NONE);
             press_on(rt, "add-channels-create", Key::Text(" ".into()), Mods::NONE);
         },
-        "composer-input",
+        "add-channels",
     ),
     case(
         "new section",
@@ -126,7 +128,7 @@ const CASES: &[Case] = &[
             );
             press_on(rt, "section-menu-new", Key::Text(" ".into()), Mods::NONE);
         },
-        "composer-input",
+        "section-header-LDEMOCHAN",
     ),
     case(
         "custom time of Remind me",
@@ -148,7 +150,189 @@ const CASES: &[Case] = &[
         "emoji-search",
     )
     .over(1),
+    case(
+        "preferences from a sidebar row",
+        |rt| {
+            rt.update(|_, tx| tx.focus("CDEMOGEN", true));
+            settle(rt);
+            shortcut(rt, ',');
+        },
+        "CDEMOGEN",
+    ),
+    case(
+        "preferences from a row that goes",
+        |rt| {
+            rt.update(|_, tx| tx.focus("CDEMOGEN", true));
+            settle(rt);
+            shortcut(rt, ',');
+            rt.state.edit_view(|v| {
+                for section in &mut v.sections {
+                    section.rows.retain(|r| r.id != "CDEMOGEN");
+                }
+            });
+            rt.invalidate();
+            settle(rt);
+        },
+        "composer-input",
+    ),
+    case(
+        "details by mouse",
+        |rt| {
+            in_channel(rt, "CDEMOGEN");
+            click(rt, "header-name");
+            wait(rt, "the details", |s| s.view_state().details.is_some());
+        },
+        "composer-input",
+    ),
+    case(
+        "app",
+        |rt| {
+            rt.update(|s, tx| s.wake_refresh(tx, false));
+            rt.state.open_channel("dialog-form");
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !rt.elements().iter().any(|e| e.role == "dialog") {
+                assert!(Instant::now() < deadline, "no app dialog");
+                rt.update(|s, tx| s.wake_refresh(tx, false));
+                std::thread::sleep(Duration::from_millis(10));
+                settle(rt);
+            }
+        },
+        "composer-input",
+    ),
+    case(
+        "snippet",
+        |rt| {
+            press_on(rt, "composer-plus", Key::Text(" ".into()), Mods::NONE);
+            press_on(rt, "create-snippet", Key::Text(" ".into()), Mods::NONE);
+        },
+        "composer-plus",
+    ),
+    case(
+        "forward",
+        |rt| {
+            press(rt, Key::Up, Mods::SHIFT);
+            press(rt, Key::Text("f".into()), Mods::NONE);
+            settle(rt);
+        },
+        MESSAGE,
+    ),
+    case(
+        "group",
+        |rt| {
+            wait(rt, "a message", |s| !s.view_state().messages.is_empty());
+            rt.state.edit_view(|v| {
+                let m = v.messages.last_mut().expect("a message");
+                std::sync::Arc::make_mut(m).spans = vec![Span::GroupMention {
+                    id: "SDEMODSN".into(),
+                    name: "design".into(),
+                    is_self: true,
+                    style: Default::default(),
+                }];
+            });
+            rt.invalidate();
+            settle(rt);
+            click(rt, &slack_core::group_link("SDEMODSN"));
+            wait(rt, "the group", |s| s.view_state().group.is_some());
+        },
+        "composer-input",
+    ),
+    case(
+        "sign out",
+        |rt| {
+            press_on(rt, "rail-self", Key::Text(" ".into()), Mods::NONE);
+            press_on(
+                rt,
+                "profile-menu-signout",
+                Key::Text(" ".into()),
+                Mods::NONE,
+            );
+        },
+        "rail-self",
+    ),
+    case(
+        "profile edit",
+        |rt| {
+            press_on(rt, "rail-self", Key::Text(" ".into()), Mods::NONE);
+            press_on(
+                rt,
+                "profile-menu-profile",
+                Key::Text(" ".into()),
+                Mods::NONE,
+            );
+            wait(rt, "your profile", |s| {
+                let p = s.view_state().full_profile.as_ref();
+                p.is_some_and(|p| p.load == Loadable::Ready(()) && !p.fields.is_empty())
+            });
+            press_on(rt, "full-profile-edit", Key::Text(" ".into()), Mods::NONE);
+        },
+        "full-profile-edit",
+    ),
+    case(
+        "image viewer",
+        |rt| {
+            design(rt);
+            press_on(rt, PREVIEW, Key::Text(" ".into()), Mods::NONE);
+        },
+        PREVIEW,
+    ),
+    case(
+        "delete file",
+        |rt| {
+            design(rt);
+            press_on(rt, PREVIEW, Key::Text(" ".into()), Mods::NONE);
+            press_on(rt, "viewer-more", Key::Text(" ".into()), Mods::NONE);
+            press_on(rt, "viewer-menu-delete", Key::Text(" ".into()), Mods::NONE);
+        },
+        "viewer-more",
+    )
+    .over(1),
+    case(
+        "edit a waiting file",
+        |rt| {
+            let dir = tempfile::tempdir().expect("a folder");
+            let path = dir.path().join("notes.txt");
+            std::fs::write(&path, "notes").expect("a file");
+            click(rt, "composer-input");
+            shortcut(rt, 'o');
+            rt.resolve_file_dialog_files(Some(vec![path]))
+                .expect("a file dialog");
+            settle(rt);
+            wait(rt, "the upload", |s| {
+                let mut files = s.view_state().pending_files.values();
+                files.any(|p| p.files.iter().any(|f| f.can_edit))
+            });
+            settle(rt);
+            let edit = rt.elements().into_iter().find_map(|e| {
+                let key = e.key?;
+                key.starts_with("pending-edit-").then_some(key)
+            });
+            press_on(rt, &edit.expect("Edit"), Key::Text(" ".into()), Mods::NONE);
+        },
+        "pending-edit-*",
+    ),
 ];
+
+/// Yours, in #design.
+const PREVIEW: &str = "preview-open-FDEMO270I";
+/// The newest message, focused: no element has the keys then.
+const MESSAGE: &str = "the newest message";
+
+/// #design with the message of [`PREVIEW`] in view.
+fn design(rt: &mut Runtime<State>) {
+    rt.state.open_channel("CDEMODSN");
+    wait(rt, "#design", |s| {
+        let rows = &s.view_state().messages;
+        rows.iter()
+            .any(|m| m.files.iter().any(|f| f.id == "FDEMO270I"))
+    });
+    let rows = &rt.state.view_state().messages;
+    let row = rows
+        .iter()
+        .find(|m| m.files.iter().any(|f| f.id == "FDEMO270I"));
+    let ts = row.expect("yours").ts.clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts));
+    settle(rt);
+}
 
 fn dialogs(rt: &Runtime<State>) -> usize {
     (rt.elements().into_iter())
@@ -161,6 +345,7 @@ fn esc_closes_each_dialog_and_gives_focus_back() {
     let mut wrong = Vec::new();
     for c in CASES {
         let mut rt = demo_runtime_keys();
+        rt.poll = Some(ui::poll);
         (c.open)(&mut rt);
         let open = dialogs(&rt);
         assert!(open > 0, "{}: no dialog opened", c.name);
@@ -170,7 +355,18 @@ fn esc_closes_each_dialog_and_gives_focus_back() {
         rt.invalidate();
         settle(&mut rt);
         let at = (dialogs(&rt), focused_key(&rt));
-        if at.0 != c.left || at.1.as_deref() != Some(c.back) {
+        let back = match c.back {
+            MESSAGE => {
+                let newest = rt.state.view_state().messages.last();
+                let focused = rt.state.focused_message();
+                at.1.is_none() && focused == newest.map(|m| m.ts.as_str())
+            }
+            back => match back.strip_suffix('*') {
+                Some(start) => at.1.as_deref().is_some_and(|k| k.starts_with(start)),
+                None => at.1.as_deref() == Some(back),
+            },
+        };
+        if at.0 != c.left || !back {
             wrong.push((c.name, open, at));
         }
     }

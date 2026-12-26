@@ -76,7 +76,7 @@ impl State {
     }
 
     /// The shown image shares no id with a thumbnail now.
-    pub(super) fn stepping(&self) -> bool {
+    pub(in crate::ui) fn stepping(&self) -> bool {
         self.steps.as_ref().is_some_and(|s| s.stepped && !s.closing)
     }
 

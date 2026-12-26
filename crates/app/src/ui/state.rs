@@ -147,6 +147,8 @@ pub struct State {
     pub(super) reader_on: std::cell::Cell<bool>,
     /// Draws as if a screen reader listened. Tests set it.
     pub reader_listening: bool,
+    /// What gets the focus back when a dialog closes (`dialog_focus.rs`).
+    pub(super) opener: super::dialog_focus::Opener,
     /// The pointer and the focus on the toast.
     pub(super) toast_hold: super::toast::Hold,
     /// Some element has the real keyboard focus (`message_focus.rs`).
@@ -279,6 +281,7 @@ impl State {
             system_dark: Default::default(),
             reader_on: Default::default(),
             reader_listening: false,
+            opener: Default::default(),
             toast_hold: Default::default(),
             real_focus: false,
             focus_in_row: false,
