@@ -536,3 +536,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A muted conversation that is unread but not mentioned can go once quiet: it is not drawn as unread.
 - Rows age out at the next update, there is no timer.
 - The demo's clock for this stops where its data ends, and its starred quiet group message is in the second workspace.
+
+## Unreads sort and filter
+
+- The filter is by kind (Slack filters by sidebar section). Mentions takes conversations with a mention count.
+- "Mark ... Read" under a filter marks what the filter takes, past the 25 too. Muted conversations without a mention stay.
+- Newest and oldest go by the conversation's latest message, unknown ones last.
+- Changing sort or filter keeps loaded messages and fetches only new or moved conversations.
+- With unread conversations past the loaded ones the view says "More unread messages" with "Show them".

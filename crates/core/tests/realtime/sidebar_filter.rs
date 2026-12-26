@@ -155,7 +155,7 @@ async fn cmd_k_badge_and_unreads_view_ignore_filters() {
     let r = start(f, gw).await;
     r.send(Command::OpenView(ViewKind::Unreads));
     let groups = |v: &ViewState| match v.view.as_ref().map(|v| &v.body) {
-        Some(ViewBody::Unreads(g)) => g.iter().map(|g| g.channel.clone()).collect(),
+        Some(ViewBody::Unreads(l)) => l.groups.iter().map(|g| g.channel.clone()).collect(),
         _ => Vec::new(),
     };
     let before = r.until(|v| !groups(v).is_empty()).await;

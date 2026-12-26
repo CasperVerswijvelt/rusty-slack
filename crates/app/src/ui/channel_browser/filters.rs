@@ -75,7 +75,7 @@ impl State {
 }
 
 /// A menu button: its choice and a caret.
-fn chooser(
+pub(in crate::ui) fn chooser(
     key: &'static str,
     label: String,
     t: &Theme,

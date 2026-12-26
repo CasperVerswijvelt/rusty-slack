@@ -1425,3 +1425,6 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
     The row says "sending", then "Message not sent" is heard once. Retry and Remove name the
     conversation. Turn Wi-Fi on and Retry: it sends, and a slow send shows "Sending..." after a
     second.
+
+Unreads: only a real account shows whether "Newest first" and "Oldest first" get a latest
+message for every conversation.

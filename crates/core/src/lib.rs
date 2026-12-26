@@ -338,8 +338,8 @@ pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sid
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
-    ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus,
-    Visible, name_matches,
+    ThreadItem, ThreadList, TopItem, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadList,
+    UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use words::word_at;

@@ -41,7 +41,7 @@ Preferences chooses the layout: Clean, or Compact without profile photos and wit
 
 ### Sidebar
 
-Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only, mentions only or active only (something in the last 30 days, and always what is unread, starred, open or has a draft), and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
+The Unread messages view can be sorted and filtered, and then marks read only what the filter shows. Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only, mentions only or active only (something in the last 30 days, and always what is unread, starred, open or has a draft), and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
 
 Unread direct messages from your VIPs, and mentions by them that arrive while the app runs, gather in "VIP unreads" at the top of the sidebar.
 

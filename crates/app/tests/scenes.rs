@@ -10,6 +10,7 @@ use settings::*;
 use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
+use unreads::*;
 
 #[path = "scenes/a11y.rs"]
 mod a11y;
@@ -69,6 +70,8 @@ mod snippet_dialog;
 mod snippets;
 mod support;
 #[cfg(target_os = "macos")]
+#[path = "scenes/unreads.rs"]
+mod unreads;
 #[path = "scenes/viewer_pdf.rs"]
 mod viewer_pdf;
 #[path = "scenes/viewer_text.rs"]
@@ -232,6 +235,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("navigation-drag-row", sidebar_drag::tab),
     ("view-unreads", view_unreads),
     ("view-unreads-empty", view_unreads_empty),
+    ("view-unreads-filtered", view_unreads_filtered),
+    ("view-unreads-filtered-empty", view_unreads_filtered_empty),
     ("view-threads", view_threads),
     ("view-loading", view_loading),
     ("view-dms", view_dms),
@@ -567,6 +572,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "create-section-modal",
     "view-unreads",
     "view-unreads-empty",
+    "view-unreads-filtered",
+    "view-unreads-filtered-empty",
     "view-threads",
     "view-loading",
     "view-dms",

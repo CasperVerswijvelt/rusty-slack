@@ -304,7 +304,7 @@ pub enum Command {
     },
     /// "VIP unreads" and the VIP list.
     Vip(VipCommand),
-    /// Changes a filter of the DMs or Activity list; kept on this computer.
+    /// Changes a filter of the DMs or Activity list or of Unreads; kept on this computer.
     SetSideChoice(crate::SideChoice),
     /// Marks message `ts` of `channel` and every later one unread (D12): the cursor moves to
     /// just before it, with the divider when open. Seeing the newest message does not mark it
@@ -316,6 +316,8 @@ pub enum Command {
     /// Marks every conversation read at once; Slack hears of them one by one (D11). Shows a
     /// toast with [`Command::UndoMarkAllRead`].
     MarkAllRead,
+    /// [`Command::MarkAllRead`] for what Unreads shows under a filter, every match.
+    MarkShownRead(crate::UnreadFilter),
     /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed where
     /// nothing moved it since, and sends the old cursors.
     UndoMarkAllRead,

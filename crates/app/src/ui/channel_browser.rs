@@ -8,6 +8,7 @@
 //! `None`), and this module follows (`track_browser`).
 
 mod filters;
+pub(super) use filters::chooser;
 
 use super::details::Confirm;
 use super::edit_flow::Return;

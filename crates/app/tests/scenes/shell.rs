@@ -586,32 +586,6 @@ pub fn open_view(rt: &mut Runtime<State>, key: char, ready: impl Fn(&State) -> b
     wait(rt, "the view", ready);
 }
 
-pub fn unreads_ready(s: &State) -> bool {
-    s.view_state().view.as_ref().is_some_and(|d| {
-        d.unreads().len() > 1
-            && d.unreads()
-                .iter()
-                .all(|g| g.state == slack_core::ViewStatus::Ready)
-    })
-}
-
-pub fn view_unreads(rt: &mut Runtime<State>) {
-    open_view(rt, 'a', unreads_ready);
-}
-
-/// Mark all as read: "You're all caught up", with the toast and its Undo.
-pub fn view_unreads_empty(rt: &mut Runtime<State>) {
-    open_view(rt, 'a', unreads_ready);
-    rt.click("unreads-mark-all");
-    wait(rt, "all read", |s| {
-        s.view_state()
-            .view
-            .as_ref()
-            .is_some_and(|d| d.unreads().is_empty())
-            && s.view_state().toast.is_some()
-    });
-}
-
 pub fn threads_ready(s: &State) -> bool {
     s.view_state().view.as_ref().is_some_and(|d| {
         d.threads().is_some_and(|t| !t.items.is_empty()) && d.state == slack_core::ViewStatus::Ready
