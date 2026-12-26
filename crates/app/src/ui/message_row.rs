@@ -331,7 +331,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
 }
 
-/// "Sending..." at the row's lower right, over its padding: it takes no room. It fades in only
+/// "Sending…" at the row's lower right, over its padding: it takes no room. It fades in only
 /// once the send takes long. The row's sentence says "sending" at once.
 fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
     let fade_in = Motion::fade(Motion::MEDIUM, Motion::SENDING_AFTER);
@@ -347,7 +347,7 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
         .transition(Transition::opacity())
         .transition_opacity_motion(fade_in, fade_out)
         .child(
-            text("Sending...")
+            text("Sending…")
                 .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
                 .color(t.text_tertiary),
         )

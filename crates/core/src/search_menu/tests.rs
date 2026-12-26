@@ -54,7 +54,7 @@ fn world() -> Vec<JumpItem> {
         item("C1", "growth", JumpKind::Channel),
         person("D1", "Greta", "Greta Lindqvist"),
         item("C2", "grafana-alerts", JumpKind::Channel),
-        group("G1", "Greta, Grigor", 3, "17 Apr"),
+        group("G1", "Greta, Grigor", 3, "Apr 17"),
         item("C3", "grants-private", JumpKind::PrivateChannel),
         person("D2", "grigor", "Grigor Petrov"),
         item("C4", "design", JumpKind::Channel),
@@ -165,7 +165,7 @@ fn typed_text_gives_search_rows_then_people_channels_groups() {
     assert_eq!(greta.tail, "Greta Lindqvist");
     assert_eq!(greta.hits, [0, 1]);
     let g = rows.iter().find(|r| r.label == "Greta, Grigor").unwrap();
-    assert_eq!(g.tail, "17 Apr");
+    assert_eq!(g.tail, "Apr 17");
     assert!(matches!(&g.lead, MenuLead::Conversation(i) if i.members == 3));
 }
 

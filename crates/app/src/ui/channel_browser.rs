@@ -279,7 +279,7 @@ impl State {
     /// The Add channels row: Create a new channel, Browse channels.
     pub(super) fn open_add_channels_menu(&mut self) {
         let items = vec![
-            Item::new("add-channels-create", "Create a new channel")
+            Item::new("add-channels-create", "Create channel")
                 .on(|s, tx| s.open_create_channel(tx)),
             Item::new("add-channels-browse", "Browse channels").on(|s, tx| s.open_browser(tx)),
         ];

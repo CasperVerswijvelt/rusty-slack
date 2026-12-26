@@ -122,13 +122,11 @@ impl State {
             BulkTarget::Home,
         ));
         items.push(Item::separator());
-        items.push(
-            Item::new("bulk-move-new", "New section\u{2026}").on(|s, tx| {
-                let channels = s.bulk_checked();
-                s.close_bulk_manage();
-                s.ask_new_section(channels, tx);
-            }),
-        );
+        items.push(Item::new("bulk-move-new", "Create section").on(|s, tx| {
+            let channels = s.bulk_checked();
+            s.close_bulk_manage();
+            s.ask_new_section(channels, tx);
+        }));
         let anchor = Anchor::Element {
             key: MOVE_KEY.into(),
             placement: Placement::TopEnd,

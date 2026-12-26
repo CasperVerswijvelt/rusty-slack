@@ -112,9 +112,9 @@ fn sign_in_item(s: &State, key: &str, t: &Theme) -> Option<El> {
     })
 }
 
-/// "Preferences..." and "Sign out of <workspace>", in both menus.
+/// "Preferences…" and "Sign out of <workspace>", in both menus.
 fn prefs_item(key: &str, t: &Theme) -> El {
-    let words = "Preferences...".into();
+    let words = "Preferences…".into();
     item(key, words, t.text_strong, Some(preferences), t)
 }
 

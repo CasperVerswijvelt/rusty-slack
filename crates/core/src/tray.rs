@@ -143,13 +143,13 @@ pub fn tray_view(i: &TrayInput) -> TrayView {
                     .iter()
                     .map(|o| match o.kind {
                         Some(k) => (TrayCommand::Pause(k), o.label.clone()),
-                        None => (TrayCommand::PauseCustom, format!("{}...", o.label)),
+                        None => (TrayCommand::PauseCustom, format!("{}…", o.label)),
                     })
                     .collect(),
             }
         });
-        entries.push(item(TrayCommand::SetStatus, "Set status...", i.connected));
-        entries.push(item(TrayCommand::Preferences, "Preferences...", true));
+        entries.push(item(TrayCommand::SetStatus, "Set status…", i.connected));
+        entries.push(item(TrayCommand::Preferences, "Preferences…", true));
     }
     entries.push(TrayEntry::Separator);
     entries.push(item(TrayCommand::Quit, "Quit", true));
@@ -249,8 +249,8 @@ mod tests {
             [
                 "Open Rusty Slack",
                 "Pause notifications",
-                "Set status...",
-                "Preferences...",
+                "Set status…",
+                "Preferences…",
                 "Quit"
             ]
         );
@@ -268,7 +268,7 @@ mod tests {
                     TrayCommand::Pause(PauseFor::Minutes(30)),
                     "30 minutes".into()
                 ),
-                (TrayCommand::PauseCustom, "Custom...".into()),
+                (TrayCommand::PauseCustom, "Custom…".into()),
             ]
         );
     }
@@ -291,8 +291,8 @@ mod tests {
             [
                 "Open Rusty Slack",
                 "Resume notifications",
-                "Set status...",
-                "Preferences...",
+                "Set status…",
+                "Preferences…",
                 "Quit"
             ]
         );

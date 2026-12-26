@@ -197,7 +197,7 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
         };
     }
     let footer = files.loading_more.then(|| {
-        let line = secondary("Loading more", t).key("tab-loading-more");
+        let line = secondary("Loading more…", t).key("tab-loading-more");
         col()
             .w_full()
             .items_center()

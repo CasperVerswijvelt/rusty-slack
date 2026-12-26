@@ -194,7 +194,7 @@ pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
             title: format!("Sign out of {name}?"),
             body: body_text(s.sign_out_note().text(), t),
             ok_key: SIGN_OUT_KEY,
-            ok_label: "Sign Out".into(),
+            ok_label: "Sign out".into(),
             cancel_label: "Cancel".into(),
             ok_kind: Kind::Danger,
         },

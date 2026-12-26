@@ -234,7 +234,7 @@ impl State {
             }
             let c = channel.clone();
             sub.push(
-                Item::new("row-menu-new-section", "New section\u{2026}")
+                Item::new("row-menu-new-section", "Create section")
                     .on(move |s, tx| s.ask_new_section(vec![c.clone()], tx)),
             );
             mv = mv.submenu(sub);
@@ -348,7 +348,7 @@ impl State {
         if !items.is_empty() {
             items.push(Item::separator());
         }
-        let mut new = Item::new("section-menu-new", "Create new section");
+        let mut new = Item::new("section-menu-new", "Create section");
         if view.sections_editable {
             new = new.on(|s, tx| s.ask_new_section(Vec::new(), tx));
         }

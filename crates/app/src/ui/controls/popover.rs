@@ -395,7 +395,7 @@ fn body(
             return line(format!("Type at least {n} character{s}"));
         }
         Some(MenuState::Failed) => {
-            return line("Could not load".into())
+            return line("Couldn't load.".into())
                 .child(spacer())
                 .child(modal::button(
                     "control-pop-retry",

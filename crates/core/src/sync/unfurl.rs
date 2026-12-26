@@ -91,6 +91,6 @@ pub(super) fn hide<S: SlackSource + 'static>(
         let restored = restored.map(|r| m.pending_edits.cached(r));
         drop(m);
         ctx.store_message(restored);
-        ctx.write_failed(e, Some("Couldn't remove the preview."));
+        ctx.write_failed(e, Some("Couldn't remove the preview. Try again."));
     });
 }

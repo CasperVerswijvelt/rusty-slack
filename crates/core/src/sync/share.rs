@@ -80,7 +80,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ShareComm
                 match post_link(&ctx, &to, &wire_note(&ctx, &note), &link).await {
                     Ok(()) => ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to))),
                     Err(e) => {
-                        let words = keep_note(&ctx, &to, note, "Could not share it.");
+                        let words = keep_note(&ctx, &to, note, "Couldn't share it. Try again.");
                         ctx.write_failed(e, Some(&words));
                     }
                 }
@@ -159,7 +159,7 @@ async fn forward<S: SlackSource + 'static>(
     match r {
         Ok(()) => ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to))),
         Err(e) => {
-            let words = keep_note(&ctx, &to, typed, "Could not forward the message.");
+            let words = keep_note(&ctx, &to, typed, "Couldn't forward the message. Try again.");
             ctx.write_failed(e, Some(&words));
         }
     }

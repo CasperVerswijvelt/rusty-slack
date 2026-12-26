@@ -184,7 +184,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
     match what {
         Confirm::Unarchive => Copy {
             title: "Unarchive this channel?".into(),
-            ok: "Unarchive Channel",
+            ok: "Unarchive channel",
             kind: Kind::Primary,
             paragraphs: vec![UNARCHIVE_BODY],
             said: None,
@@ -192,7 +192,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
         },
         Confirm::MakePrivate => Copy {
             title: format!("Change {channel} to a private channel?"),
-            ok: "Change to Private",
+            ok: "Change to private",
             kind: Kind::Danger,
             paragraphs: vec![],
             said: None,

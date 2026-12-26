@@ -47,7 +47,7 @@ impl Motion {
     /// Rune lands an animation in a subtree nobody sees yet.
     pub const ENTRANCE: Duration = Self::MEDIUM.saturating_add(Self::HALF_MEDIUM);
 
-    /// Not motion: how long a send takes before its row shows "Sending...", so a quick one does
+    /// Not motion: how long a send takes before its row shows "Sending…", so a quick one does
     /// not flicker.
     pub const SENDING_AFTER: Duration = Duration::from_secs(1);
 

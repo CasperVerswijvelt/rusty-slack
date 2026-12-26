@@ -5,7 +5,7 @@
 /// as typed.
 pub(crate) fn command_error(e: &slack_api::Error, disp: &str) -> Option<String> {
     let slack_api::Error::Slack { code } = e else {
-        return Some(format!("{disp} could not run. Try again."));
+        return Some(format!("{disp} couldn't run. Try again."));
     };
     Some(match code.as_str() {
         "silence_error" => return None,

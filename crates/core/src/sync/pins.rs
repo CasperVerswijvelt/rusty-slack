@@ -166,9 +166,9 @@ fn toggle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
                     }
                 }
                 let text = if pin {
-                    "Could not pin the message."
+                    "Couldn't pin the message. Try again."
                 } else {
-                    "Could not unpin the message."
+                    "Couldn't unpin the message. Try again."
                 };
                 ctx.write_failed(e, Some(text));
             }

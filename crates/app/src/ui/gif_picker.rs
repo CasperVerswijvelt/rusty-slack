@@ -181,9 +181,9 @@ pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         ),
         Some((GifStatus::Ready, r)) => grid(r, t),
         Some((GifStatus::Failed, _)) => note(
-            "GIFs could not be loaded",
+            "Couldn't load GIFs.",
             "Try again in a moment.",
-            ("Try Again", State::search_gifs),
+            ("Try again", State::search_gifs),
             t,
         ),
         Some((GifStatus::Loading, _)) | None => loading(t),

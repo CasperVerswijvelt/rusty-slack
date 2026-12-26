@@ -51,7 +51,7 @@ impl SyncError {
 pub(super) fn user_message(e: &SyncError) -> String {
     use slack_api::Error as Api;
     match e {
-        SyncError::Api(Api::Http(_)) => "Cannot reach Slack.".into(),
+        SyncError::Api(Api::Http(_)) => "Can't reach Slack.".into(),
         SyncError::Api(Api::RateLimited { .. }) => {
             "Slack is rate limiting requests. Try again in a minute.".into()
         }

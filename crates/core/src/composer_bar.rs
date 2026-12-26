@@ -17,7 +17,7 @@ pub enum ComposerBar {
     Pending,
 }
 
-/// "You are viewing #name, an archived channel", with "Unarchive" and "Close Channel".
+/// "You are viewing #name, an archived channel", with "Unarchive" and "Close channel".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchivedBar {
     pub channel: String,

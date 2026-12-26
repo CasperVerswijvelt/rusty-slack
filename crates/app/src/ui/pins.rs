@@ -129,8 +129,8 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         (list, rows.len())
     } else {
         let (key, label) = match status {
-            PinsStatus::Loading => ("pins-loading", "Loading pinned messages"),
-            PinsStatus::Failed => ("pins-failed", "Could not load the pinned messages"),
+            PinsStatus::Loading => ("pins-loading", "Loading pinned messages…"),
+            PinsStatus::Failed => ("pins-failed", "Couldn't load the pinned messages."),
             PinsStatus::Ready => ("pins-empty", "No pinned messages yet"),
         };
         let note = row().key(key).w_full().h(ROW_H).px(PAD_X).center_y().child(

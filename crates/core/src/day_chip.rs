@@ -52,6 +52,19 @@ pub fn day_chip_label(day: NaiveDate, today: NaiveDate) -> String {
     }
 }
 
+/// A short date, month first: "Dec 14".
+pub(crate) fn short_date(day: NaiveDate) -> String {
+    day.format("%b %-d").to_string()
+}
+
+/// [`short_date`], with the year when it is not `today`'s: "Dec 14, 2025".
+pub(crate) fn short_date_from(day: NaiveDate, today: NaiveDate) -> String {
+    match day.year() == today.year() {
+        true => short_date(day),
+        false => format!("{}, {}", short_date(day), day.year()),
+    }
+}
+
 /// The local day of instant `at` in `tz`.
 pub fn day_in(at: DateTime<Utc>, tz: chrono_tz::Tz) -> NaiveDate {
     tz.from_utc_datetime(&at.naive_utc()).date_naive()

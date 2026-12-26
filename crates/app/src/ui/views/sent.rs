@@ -96,7 +96,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     None => match footer(data, list) {
                         Some(Footer::Failed(msg)) => failed_line(msg, &t),
                         Some(Footer::Loading) => {
-                            footer_line("sent-more-line".into(), "Loading more", &t)
+                            footer_line("sent-more-line".into(), "Loading more…", &t)
                         }
                         None => el(),
                     },

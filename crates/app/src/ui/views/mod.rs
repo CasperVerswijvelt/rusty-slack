@@ -485,7 +485,7 @@ fn list_scroll() -> El {
         })
 }
 
-/// A status line under a list ("Loading more").
+/// A status line under a list ("Loading more…").
 fn footer_line(key: String, line: &str, t: &Theme) -> El {
     row().key(key).w_full().h(VIEW_MORE_H).center().child(
         text(line.to_string())

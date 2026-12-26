@@ -119,7 +119,7 @@ fn close_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
     });
     let key = format!("{}archived-close", pane.prefix());
     let kind = modal::Kind::Outline;
-    modal::button_opt(&key, "Close Channel", kind, modal::MEDIUM, t, go).shrink_by(0.0)
+    modal::button_opt(&key, "Close channel", kind, modal::MEDIUM, t, go).shrink_by(0.0)
 }
 
 fn frame(key: String, t: &Theme) -> El {

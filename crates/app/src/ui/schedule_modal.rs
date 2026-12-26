@@ -1,5 +1,5 @@
 //! The send button's schedule menu and the custom date and time modal (slack-ui.md "Send-button
-//! menu and custom schedule modal"), also behind Remind me's "Custom...". The rows, defaults,
+//! menu and custom schedule modal"), also behind Remind me's "Custom…". The rows, defaults,
 //! parsing and limits are `slack_core::schedule`; this draws them and sends the command. The
 //! modal shows at once and fades out over `Motion::SHORT`, like every modal.
 
@@ -58,7 +58,7 @@ impl Target {
 pub(super) struct ScheduleModal {
     target: Target,
     date: TextEdit,
-    /// "Other date...": the date field is the typed text input, not the select.
+    /// "Other date…": the date field is the typed text input, not the select.
     typing: bool,
     time: (u32, u32),
     /// The field that had the focus: it gets it back on close.
@@ -155,7 +155,7 @@ impl State {
         })
     }
 
-    /// Remind me's "Custom...": the modal for message `ts` of `channel`.
+    /// Remind me's "Custom…": the modal for message `ts` of `channel`.
     pub(super) fn open_remind_modal(&mut self, channel: String, ts: String, _tx: &mut Tx) {
         self.open_schedule_modal(Target::Remind { channel, ts });
     }
@@ -186,7 +186,7 @@ impl State {
         });
     }
 
-    /// The days menu under the date field: the next 14 days and "Other date...".
+    /// The days menu under the date field: the next 14 days and "Other date…".
     fn open_date_menu(&mut self) {
         let Some(current) = self.schedule_modal.as_ref().map(|m| m.date.text.clone()) else {
             return;
@@ -205,7 +205,7 @@ impl State {
             })
             .collect();
         items.push(menu::Item::separator());
-        items.push(menu::Item::new("schedule-date-other", "Other date...").on(
+        items.push(menu::Item::new("schedule-date-other", "Other date…").on(
             |s: &mut State, tx: &mut Tx| {
                 if let Some(m) = &mut s.schedule_modal {
                     m.typing = true;
@@ -308,7 +308,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let (title, primary) = match m.target {
         Target::Remind { .. } => ("Remind me", "Save"),
         Target::Reschedule { .. } => ("Reschedule message", "Reschedule"),
-        Target::Message { .. } => ("Schedule message", "Schedule Message"),
+        Target::Message { .. } => ("Schedule message", "Schedule message"),
         Target::Pause => ("Pause notifications", "Pause"),
     };
     let close = clickable(

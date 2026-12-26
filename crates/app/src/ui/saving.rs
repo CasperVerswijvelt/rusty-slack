@@ -62,7 +62,7 @@ pub(super) fn remind_items(s: &State, channel: &str, ts: &str, clear: bool) -> V
         .collect();
     let (c, t) = (channel.to_string(), ts.to_string());
     items.push(
-        Item::new("remind-custom", "Custom...")
+        Item::new("remind-custom", "Custom…")
             .on(move |s: &mut State, tx: &mut Tx| s.open_remind_modal(c.clone(), t.clone(), tx)),
     );
     if clear {

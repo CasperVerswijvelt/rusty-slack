@@ -408,7 +408,7 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_add(&c, &t, None).await.map(drop) };
-    let text = "Could not save the message.";
+    let text = "Couldn't save the message. Try again.";
     send(ctx, channel, ts, moved, text, call);
 }
 
@@ -422,7 +422,7 @@ fn unsave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_delete(&c, &t).await };
-    let text = "Could not remove the saved item.";
+    let text = "Couldn't remove the saved item. Try again.";
     send(ctx, channel, ts, moved, text, call);
 }
 
@@ -443,7 +443,7 @@ fn set_due<S: SlackSource + 'static>(
         .cloned();
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
-    let text = "Could not set the reminder.";
+    let text = "Couldn't set the reminder. Try again.";
     match prev {
         Some(e) if e.due == due => {}
         Some(mut e) => {
@@ -503,8 +503,14 @@ fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: St
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let (update, text) = match done {
-        true => (SavedUpdate::Complete, "Could not complete the item."),
-        false => (SavedUpdate::Uncomplete, "Could not reopen the item."),
+        true => (
+            SavedUpdate::Complete,
+            "Couldn't complete the item. Try again.",
+        ),
+        false => (
+            SavedUpdate::Uncomplete,
+            "Couldn't reopen the item. Try again.",
+        ),
     };
     let call = async move { source.source.saved_update(&c, &t, update).await };
     send(ctx, channel, ts, moved, text, call);

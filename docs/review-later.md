@@ -30,7 +30,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A dragged item dims to 40% in place; the drop line is white on the rail, blue in the sidebar · alt: hide it; blue on both.
 - Preferences > Navigation rows move at once · alt: glide them.
 - Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden.
-- "New section..." from bulk manage closes that dialog first · alt: name it inside.
+- "Create section" from bulk manage closes that dialog first · alt: name it inside.
 - A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, New section, Filter, Sort, Collapse all · alt: Slack's full menus.
 - Section collapse animates its height; views swap at once · alt: no animation.
 - A draft pencil marks channel rows only, not threads; a mention badge wins · alt: thread drafts too.
@@ -180,7 +180,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "This week" ends Friday night, or Sunday on a weekend · alt: Slack's unknown rule.
 - Custom date accepts ISO, day-first and words; a passed date without a year is next year; a time in a clock gap is refused · alt: month first.
 - Dialogs default to tomorrow 9:00 (reminder: an hour ahead), show the time zone, check live; Cancel keeps the text.
-- Times are a list of quarter hours (no typing, no scroll to current); dates list 14 days plus "Other date..."; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
+- Times are a list of quarter hours (no typing, no scroll to current); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
 - The list is soonest first with "Today at", "Tomorrow at", weekday or "Dec 24th at" (no year) · alt: newest first.
 - Scheduling clears the text only if unchanged and deletes the saved draft.
 - Send now posts directly and hands the text back on failure · alt: the normal failed row.
@@ -404,7 +404,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The first Up or Down there starts at the first cell on screen · alt: the first cell of the grid.
 - Focus rings: blue on the pane and popups, white or dark on the rail, sidebar and selected rows, inside the row in the sidebar, 2 pt off filled buttons · alt: the system ring · cost: it is under 3:1 on several of these.
 - Colours changed to read: muted rows (per theme), the star, the composer border, light inline code, danger text, mention text and the dark selected row · alt: Slack's values · cost: the contrast table test fails.
-- A message being sent is drawn at 0.93 opacity, not 0.5, and gets a "Sending..." mark after 1 s; a screen reader is told "sending" at once · alt: Slack's 0.5; the mark at once.
+- A message being sent is drawn at 0.93 opacity, not 0.5, and gets a "Sending…" mark after 1 s; a screen reader is told "sending" at once · alt: Slack's 0.5; the mark at once.
 - Tinted rows: saved and pinned rows have a weaker hover (darker in dark), the dark jump tint is amber, and a hovered row under the tint gets darker in dark and paler in light · alt: Slack's shades · cost: the contrast table test fails.
 - A picked row of a multi-select list is read with ", chosen" after its name · alt: the selected state, which here means the row Enter takes.
 - A list's count is not said while its search is still out · alt: say the old rows' count too.
@@ -601,7 +601,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A file whose uploader is unknown offers no delete, such as in a message cached before this until it loads again · alt: guess from the message's author · cost: a Delete that Slack refuses.
 - A lost connection counts as a refusal: the file comes back with a toast · alt: delete once connected · cost: a kept queue.
 - The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.
-- A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file..." alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
+- A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file" alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
 - With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
 - On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
@@ -650,3 +650,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
 - "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
 - The Files view and tab are file lists, not messages, and keep their thumbnails.
+
+## Wording
+
+- The Mac app menu says "Settings…", the rest "Preferences" · alt: one name.

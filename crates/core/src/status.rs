@@ -307,7 +307,7 @@ fn end_label(end: i64, now: i64, tz: Tz, clock: HourClock) -> String {
     } else if (end.date_naive() - now.date_naive()).num_days() < 7 {
         end.format("%A").to_string()
     } else {
-        end.format("%b %-d").to_string()
+        crate::day_chip::short_date(end.date_naive())
     };
     format!("{day} at {}", clock.padded(end.hour(), end.minute()))
 }
@@ -319,7 +319,7 @@ fn until_label(end: i64, now: i64, tz: Tz, clock: HourClock) -> String {
     } else if (end.date_naive() - now.date_naive()).num_days() < 7 {
         format!("Until {}", end.format("%A"))
     } else {
-        format!("Until {}", end.format("%b %-d"))
+        format!("Until {}", crate::day_chip::short_date(end.date_naive()))
     }
 }
 

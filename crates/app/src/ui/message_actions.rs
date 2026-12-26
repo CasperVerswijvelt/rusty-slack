@@ -507,8 +507,8 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
         .iter()
         .map(|f| {
             let label = match own.len() {
-                1 => "Delete file...".to_string(),
-                _ => format!("Delete {}...", f.name),
+                1 => "Delete file".to_string(),
+                _ => format!("Delete {}", f.name),
             };
             let key = format!("menu-delete-file-{}", f.id);
             file_delete::item(key, label, &f.id, &f.name, at.clone())

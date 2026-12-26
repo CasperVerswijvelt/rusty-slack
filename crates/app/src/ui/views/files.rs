@@ -55,7 +55,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         Some(msg) => Some(load_error(msg, t).py(SEARCH_RETRY_PAD_Y)),
         None => bar
             .loading_more
-            .then(|| footer_line("files-loading-more".into(), "Loading more", t)),
+            .then(|| footer_line("files-loading-more".into(), "Loading more…", t)),
     };
     let t = *t;
     let growth = GrowthSpec {

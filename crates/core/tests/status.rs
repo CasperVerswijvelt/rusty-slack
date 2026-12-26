@@ -435,7 +435,10 @@ async fn set_status_is_optimistic_and_reverts_on_error() {
     let v = r
         .until(|v| v.self_status.is_none() && v.toast.is_some())
         .await;
-    assert_eq!(v.toast.as_ref().unwrap().text, "Could not set the status.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't set the status. Try again."
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -90,7 +90,7 @@ fn keychain_read_failure_is_an_error_not_sign_in() {
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     // The store's name in the text differs per OS.
     assert!(
-        matches!(&v.status, Status::Error(m) if m.starts_with("Could not read your saved Slack session")),
+        matches!(&v.status, Status::Error(m) if m.starts_with("Couldn't read your saved Slack session")),
         "{:?}",
         v.status
     );

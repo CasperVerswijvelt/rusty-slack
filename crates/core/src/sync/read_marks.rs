@@ -151,9 +151,9 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                     m.reads.settle(channel);
                 }
                 let text = if matches!(wish.1, Wish::Unread | Wish::Undo) {
-                    "Could not mark as unread."
+                    "Couldn't mark as unread. Try again."
                 } else {
-                    "Could not mark as read."
+                    "Couldn't mark as read. Try again."
                 };
                 return ctx.write_failed(e, Some(text));
             }

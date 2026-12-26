@@ -377,7 +377,7 @@ async fn send_now_keeps_blocks_and_deletes_after_post() {
     r.until(|v| {
         v.toast
             .as_ref()
-            .is_some_and(|t| t.text.starts_with("Could not"))
+            .is_some_and(|t| t.text.starts_with("Couldn't"))
     })
     .await;
     assert_eq!(delete(), 0);

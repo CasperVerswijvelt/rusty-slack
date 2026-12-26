@@ -17,7 +17,7 @@ const TEXT_MAX: usize = 256;
 const LONG_TEXT_MAX: usize = 5000;
 
 pub(crate) const LOAD_FAILED: &str = "Couldn't load the profile. Try again.";
-pub(crate) const NOT_SAVED: &str = "Couldn't save your profile.";
+pub(crate) const NOT_SAVED: &str = "Couldn't save your profile. Try again.";
 pub(crate) const NOT_TAKEN: &str = "Slack did not take the change.";
 /// The answer was lost and the profile could not be read again.
 pub(crate) const UNSURE: &str = "Couldn't tell if the profile was saved. Try again.";
@@ -329,7 +329,7 @@ pub(crate) fn save_error(e: &Error) -> &'static str {
     let code = match e {
         Error::Slack { code } => code.as_str(),
         Error::RateLimited { .. } => "ratelimited",
-        Error::Http(_) => return "Cannot reach Slack. Your profile was not saved.",
+        Error::Http(_) => return "Can't reach Slack. Your profile was not saved.",
         _ => "",
     };
     match code {

@@ -50,7 +50,7 @@ enum Subject {
 impl Subject {
     fn title(&self) -> &str {
         match self {
-            Subject::Message { .. } => "Forward this message",
+            Subject::Message { .. } => "Forward message",
             Subject::Link { title, .. } => title,
         }
     }
