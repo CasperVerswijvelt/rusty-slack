@@ -1407,7 +1407,7 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
     says your presence, and paused notifications when they are.
 11. Open DMs and Activity, save a message and open Later, open the Pins tab of a channel with pins,
     and open "Drafts & sent" with a draft in it. Each row is one sentence (who or where, unread,
-    preview, time or due date), and the row that is open is said as selected. In Drafts & sent
+    preview, time or due date). In DMs the row that is open is also said as selected. In Drafts & sent
     reach a row's actions by keyboard: each names its draft.
 12. Open a picture. It is read by its alt text or file name. Tab to the zoom slider and use the
     arrows: the percentage is heard. Back on the picture, zoomed, the arrows pan; at fit, Left and

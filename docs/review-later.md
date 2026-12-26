@@ -390,7 +390,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A custom theme's dot is corrected when drawn and the typed value stays · alt: draw it as typed.
 - Message row actions are on every drawn row only while a screen reader is active, else on the focused row · alt: always on every row · cost: closures per drawn row.
 - A message is read as author, time, text (cut at 300 with "message continues"), then file names, "sending" or "not sent", "edited", "pinned", "saved for later", reactions with counts and the reply count · alt: states before the text.
-- The message list and a thread are feeds named after their conversation, with each message an article; the sidebar and the side and main views are lists · alt: lists everywhere.
+- The message list and a thread are feeds named after their conversation, with each message an article; the sidebar is a list · alt: lists everywhere.
 - A rail item's tile and caption are one button and one Tab stop · alt: the caption as a second target for a reader.
 - The arrows pan a zoomed picture or PDF page; at fit, Left and Right go to the previous or next file or page · alt: pan with a modifier, so the arrows always step.
 - The accessibility audit test keeps a list of accepted findings. Lasting ones: a text field is smaller than the box drawn round it, Rune's 6 pt pane grips (the keys step them too), an option the arrows reach while the field keeps the keys, and a custom emoji's picture reading :name: while its control says the name · alt: patch Rune or grow the fields · cost: every field, or a Rune change.
