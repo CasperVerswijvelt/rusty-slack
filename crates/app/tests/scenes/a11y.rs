@@ -3,8 +3,10 @@
 
 use super::{SCENES, scene};
 use known::KNOWN;
+use rune::a11y::{Action, Node, NodeId, Role};
 use rune::{A11yAuditRule, ElementInfo, Pick, Runtime};
 use rusty_slack::ui::State;
+use std::collections::HashMap;
 
 #[path = "a11y_known.rs"]
 mod known;
@@ -128,6 +130,44 @@ fn covered(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// What a reader says of a node: its label or value, else what its children say.
+fn spoken(nodes: &HashMap<NodeId, Node>, n: &Node) -> String {
+    if let Some(label) = n.label().or(n.value()) {
+        return label.to_string();
+    }
+    let under = n.children().iter().filter_map(|c| nodes.get(c));
+    let under: Vec<String> = under.map(|c| spoken(nodes, c)).collect();
+    under.join(" ").trim().to_string()
+}
+
+/// What takes a press and has no role or no name, unkeyed elements too: Rune's audit only
+/// checks the size of those.
+fn unnamed(rt: &Runtime<State>) -> Vec<String> {
+    let update = rt.accessibility_tree();
+    let nodes: HashMap<NodeId, Node> = update.nodes.into_iter().collect();
+    let modal = nodes.iter().find(|(_, n)| n.is_modal()).map(|(id, _)| *id);
+    let mut open = vec![modal.unwrap_or_else(|| update.tree.expect("a whole tree").root)];
+    let mut found = Vec::new();
+    while let Some(id) = open.pop() {
+        let Some(n) = nodes.get(&id) else {
+            continue;
+        };
+        if n.is_hidden() {
+            continue;
+        }
+        open.extend_from_slice(n.children());
+        if !n.supports_action(Action::Click) || n.is_disabled() {
+            continue;
+        }
+        let name = spoken(&nodes, n);
+        if name.trim().is_empty() || n.role() == Role::GenericContainer {
+            let key = n.author_id().unwrap_or("no key");
+            found.push(format!("no role or name: {key} {:?} {name:?}", n.role()));
+        }
+    }
+    found
+}
+
 /// The buttons of dialog title lines (`modal::glyph_button`).
 const TITLE_BUTTONS: &[&str] = &[
     "app-dialog-back",
@@ -168,7 +208,8 @@ fn audit(part: usize) {
         // Shown with a failure: a setup that panics does not name its scene.
         eprintln!("scene {name}");
         let rt = scene(name, *setup, false);
-        failures.extend(covered(&rt).into_iter().map(|c| format!("{name}: {c}")));
+        let found = covered(&rt).into_iter().chain(unnamed(&rt));
+        failures.extend(found.map(|c| format!("{name}: {c}")));
         if let Some(key) = opened_on_title_button(&rt) {
             failures.push(format!(
                 "{name}: the dialog opened on its title button {key}"

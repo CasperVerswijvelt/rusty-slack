@@ -1,56 +1,16 @@
-//! What the audit finds today, grouped by the task (Q1 to Q10) that fixes it, then what stays
-//! and why. One entry per line: its rule, the key (or `role: detail`) and a scene.
+//! What the audit finds and what stays, grouped by why. One entry per line: its rule, the key
+//! (or `role: detail`) and a scene.
 
 use super::{Known, known};
 use rune::A11yAuditRule::*;
 
 pub(super) const KNOWN: &[&[Known]] = &[
-    Q1,
-    Q2,
-    Q3,
-    Q4,
-    Q5,
-    Q6,
-    Q7,
-    Q8,
-    Q9,
-    Q10,
     TEXT_FIELDS,
     GRIPS,
     ACTIVE_OPTIONS,
     PICTURE_EMOJI,
     START_TITLES,
 ];
-
-#[rustfmt::skip]
-const Q1: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q2: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q3: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q4: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q5: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q6: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q7: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q8: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q9: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q10: &[Known] = &[];
 
 // Lasting: a text field is one line of text, and the box drawn round it is larger.
 #[rustfmt::skip]
