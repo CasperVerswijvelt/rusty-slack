@@ -1,5 +1,6 @@
 //! Which row a new view's saved state toggled, so that it eases.
 
+use super::theme::SAVED_LABEL_H;
 use super::*;
 
 /// A row of the open conversation or of its thread changed its saved state and no row came or
@@ -45,6 +46,28 @@ pub(super) fn saved_toggled(
         );
     }
     found
+}
+
+/// How much taller a row of the channel list with rows below it got with the toggle. Nothing
+/// for a row under all of `shown`: it moves none of the rows on screen.
+pub(super) fn saved_line_change(
+    toggled: &Option<(String, Vec<String>)>,
+    after: &ViewState,
+    shown: &[String],
+) -> f64 {
+    let Some((ts, below)) = toggled else {
+        return 0.0;
+    };
+    if shown.last().is_some_and(|last| ts > last) {
+        return 0.0;
+    }
+    let in_list = |ts: &String| after.messages.iter().find(|m| m.ts == *ts);
+    match in_list(ts) {
+        Some(row) if below.iter().any(|k| in_list(k).is_some()) => {
+            f64::from(SAVED_LABEL_H) * if row.saved { 1.0 } else { -1.0 }
+        }
+        _ => 0.0,
+    }
 }
 
 #[cfg(test)]

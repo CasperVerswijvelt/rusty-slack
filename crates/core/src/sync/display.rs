@@ -11,6 +11,7 @@ impl Model {
     pub(super) fn set_prefs(&mut self, prefs: Prefs) {
         self.set_display(prefs.display);
         self.set_choices(prefs.choices);
+        self.uploads.no_window = prefs.no_window;
     }
 
     /// Returns whether anything changed.

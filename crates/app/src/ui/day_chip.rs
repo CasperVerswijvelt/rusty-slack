@@ -12,7 +12,7 @@
 
 use super::{Pane, State, clickable::clickable, icons, theme::*};
 use chrono::NaiveDate;
-use rune::{Color, El, TextStyle, col, el, icon, row, text};
+use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
 
 /// The chip's text size.
 const FONT: f32 = 13.0;
@@ -26,6 +26,10 @@ const ROW_H: f32 = 36.0;
 const STICK_INSET: f32 = 2.5;
 /// The pill's bottom below the list's top while stuck: a revealed row stops this far down.
 pub(super) const CLEAR_OF_CHIP: f32 = STICK_INSET + ROW_H - (ROW_H - CHIP_H) / 2.0;
+/// The same for the pill's top.
+pub(super) const STUCK_PILL_TOP: f32 = CLEAR_OF_CHIP - CHIP_H;
+/// No pill is wider: "Wednesday, 30 September 2025" and its chevron.
+pub(super) const MAX_PILL_W: f32 = 260.0;
 const LINE_GAP: f32 = 8.0;
 /// The chevron icon's box. Its stroke spans half the box (6 to 18 of 24), so the glyph is 5 wide
 /// with 2.5 of empty box either side.
@@ -88,9 +92,15 @@ pub(super) fn key(pane: Pane, ts: &str) -> String {
 /// toolbar, which reaches up into the chip. Only the chip itself takes the pointer.
 const CHIP_ORDER: i16 = super::message_row::HOVERED_ORDER + 1;
 
-/// The sticky row of a day: only its chip, centred. Its pointer events pass to the messages it
-/// covers while stuck.
+/// Reports where the pill of a sticky row is, for the toolbar under it to keep clear.
+fn reports(pill: El, pane: Pane) -> El {
+    pill.on_layout_tx(move |s: &mut State, r, tx: &mut Tx| s.chip_moved(pane, r, tx))
+}
+
+/// The sticky row of a thread's day: only its chip, centred. Its pointer events pass to the
+/// messages it covers while stuck.
 pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
+    let pill = chip(label, t, false).key(format!("pill-{key}"));
     row()
         .key(key)
         .role("heading")
@@ -101,7 +111,7 @@ pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
         .inert()
         .sticky_top(STICK_INSET)
         .paint_order(CHIP_ORDER)
-        .child(chip(label, t, false))
+        .child(reports(pill, Pane::Thread))
 }
 
 /// The sticky row of a day whose chip opens the jump menu. Only the chip takes the
@@ -129,7 +139,10 @@ pub(super) fn jump_row(
             col()
                 .h_full()
                 .child(pass().w_full())
-                .child(button(format!("jump-{key}"), day, label, t))
+                .child(reports(
+                    button(format!("jump-{key}"), day, label, t),
+                    Pane::Channel,
+                ))
                 .child(pass().w_full()),
         )
         .child(pass().h_full())

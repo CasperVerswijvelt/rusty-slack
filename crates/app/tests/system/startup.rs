@@ -50,6 +50,7 @@ fn startup_does_not_block_on_session_load() {
             dir.clone(),
             SlowSessions(Arc::new(Mutex::new(wait)), loaded.clone()),
             chrono_tz::Tz::UTC,
+            false,
         );
         let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), Env::new(true, 1.0));
         rt.frame(0.0);

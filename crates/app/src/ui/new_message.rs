@@ -174,8 +174,13 @@ impl State {
         self.command(Command::Files(FilesCommand::NewMessageShown));
     }
 
-    /// The workspace came on screen: so did the pane it has open.
-    pub(super) fn new_message_back(&mut self) {
+    /// The workspace came on screen: its message boxes did, and the pane it has open.
+    pub(super) fn workspace_shown(&mut self) {
+        // A hidden start has no window yet: `end_background_start` comes back here.
+        if self.background.hidden {
+            return;
+        }
+        self.command(Command::Files(FilesCommand::WindowOpened));
         if self.new_msg.is_some() {
             self.new_message_shown();
         }
@@ -470,7 +475,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let header = row()
         .key("new-message-header")
         .w_full()
-        .h(CHANNEL_HEADER_H)
+        .h(VIEW_HEADER_H)
         .center_y()
         .pl(CHANNEL_TITLE_INSET)
         .child(

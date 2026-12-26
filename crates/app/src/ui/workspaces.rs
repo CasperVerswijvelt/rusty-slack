@@ -11,7 +11,8 @@ use std::path::PathBuf;
 
 impl State {
     /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.
-    pub(super) fn add_cores(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
+    /// `on_screen`: there is a window to show it in.
+    pub(super) fn add_cores(&mut self, cores: Vec<Core>, preferred: Option<&str>, on_screen: bool) {
         let first = self.workspaces.len();
         self.placing_cores = true;
         for core in cores {
@@ -24,7 +25,9 @@ impl State {
             .position(|t| Some(t.as_str()) == preferred);
         self.active = pick.unwrap_or(first);
         self.sync_focus();
-        self.new_message_back();
+        if on_screen {
+            self.workspace_shown();
+        }
     }
 
     pub(super) fn team_ids(&self) -> Vec<String> {
@@ -165,7 +168,7 @@ impl State {
         self.fit_panes();
         self.layout_full = self.pane_full();
         self.report_read();
-        self.new_message_back();
+        self.workspace_shown();
         self.save_active_team();
         self.prefs_theme_moved();
         menu_was_open
@@ -235,7 +238,7 @@ impl State {
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();
-            self.new_message_back();
+            self.workspace_shown();
             self.prefs_theme_moved();
         }
         self.save_active_team();

@@ -48,6 +48,7 @@ mod image_fold;
 pub mod interact;
 mod join_bar;
 mod jump;
+mod kept_edits;
 mod left_off;
 mod link_route;
 mod login_start;
@@ -210,6 +211,7 @@ pub use join_bar::JoinBar;
 pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
+pub use kept_edits::KeptEdit;
 pub use link_route::{
     LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
@@ -329,7 +331,7 @@ pub use theme::{
     Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
     palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
 };
-pub use toolbar_place::{VSpan, toolbar_rise};
+pub use toolbar_place::{Block, VSpan, clear_of_chip, may_meet_chip, toolbar_rise};
 pub use tray::{
     TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,
     must_reopen, tray_live, tray_setting_label, tray_view,

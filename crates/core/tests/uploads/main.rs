@@ -629,10 +629,15 @@ impl Run {
     }
 
     async fn start_on(store: Store, f: Fake, media: MediaOptions) -> Run {
+        Run::start_as(store, f, media, Prefs::default()).await
+    }
+
+    async fn start_as(store: Store, f: Fake, media: MediaOptions, prefs: Prefs) -> Run {
         let n = Arc::new(Notify::new());
         let notify = n.clone();
-        let core =
-            Core::start_in_runtime(store, f, chrono_tz::UTC, media, move || notify.notify_one());
+        let core = Core::start_in_runtime_with(store, f, chrono_tz::UTC, media, prefs, move || {
+            notify.notify_one()
+        });
         let run = Run { core, n };
         run.until(|v| v.status == Status::Ready).await;
         run.core.send(Command::OpenChannel("C1".into()));

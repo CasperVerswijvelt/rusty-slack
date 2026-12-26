@@ -114,7 +114,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let header = row()
         .key("search-header")
         .w_full()
-        .h(CHANNEL_HEADER_H)
+        .h(VIEW_HEADER_H)
         .center_y()
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)

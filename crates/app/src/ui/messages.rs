@@ -252,6 +252,8 @@ pub(super) fn placeholders(t: &Theme) -> El {
     col()
         .w_full()
         .grow(1.0)
+        // As a real row with a header starts, so nothing shifts when the rows come.
+        .pt(HEADER_PAD_Y)
         .children((0..PLACEHOLDER_ROWS).map(|i| {
             row()
                 .key(format!("placeholder-{i}"))

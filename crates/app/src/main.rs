@@ -91,7 +91,13 @@ fn main() {
         let devices = microphone::devices_for(|k| std::env::var_os(k), mode, handle.is_some());
         let mut state = match KeychainStore::new() {
             _ if demo => ui::State::demo(handle, live, tz, ui::demo_downloads(mode)),
-            Ok(store) => ui::State::launch(handle, store.data_dir().to_path_buf(), store, tz),
+            Ok(store) => ui::State::launch(
+                handle,
+                store.data_dir().to_path_buf(),
+                store,
+                tz,
+                background,
+            ),
             // No data directory: the sign-in screen.
             Err(_) => ui::State::new(handle, None, tz),
         };

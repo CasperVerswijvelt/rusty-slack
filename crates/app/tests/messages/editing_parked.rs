@@ -5,7 +5,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Doc, SearchStatus};
+use slack_core::{Command, Doc, KeptEdit, SearchStatus};
 use std::sync::Arc;
 use support::{
     channel, count, demo_runtime_keys, focused_key, has_key, hover, info, press, settle, type_text,
@@ -364,6 +364,37 @@ fn a_save_forgets_the_box_parked_in_the_other_pane() {
     assert_eq!(rt.state.edit_field_text(), Some("root new"));
 }
 
+/// The box open in the thread cancelled, or put back to how it opened: the text parked for the
+/// channel's row is what core keeps.
+#[test]
+fn a_cancel_keeps_the_box_parked_in_the_other_pane() {
+    let mut rt = start();
+    let ts = send(&mut rt, "root");
+    edit_from_menu(&mut rt, &ts);
+    type_text(&mut rt, " old");
+    let parked = rt.state.edit_field_doc().unwrap();
+    rt.state.notification_clicked(HOME, Some(&ts));
+    wait(&mut rt, "the thread", |s| {
+        (s.view_state().thread.as_ref()).is_some_and(|t| !t.rows.is_empty())
+    });
+    let row = format!("thread-{ts}");
+    hover(&mut rt, &row);
+    rt.click(&format!("thread-more-{ts}"));
+    settle(&mut rt);
+    rt.click("menu-edit");
+    settle(&mut rt);
+    type_text(&mut rt, "x");
+    assert_eq!(kept(&rt, &ts), Some(rt.state.edit_field_doc()));
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    assert_eq!(kept(&rt, &ts), Some(Some(parked.clone())), "put back");
+    type_text(&mut rt, " new");
+    assert_eq!(kept(&rt, &ts), Some(rt.state.edit_field_doc()));
+    rt.click("edit-cancel");
+    settle(&mut rt);
+    assert_eq!(kept(&rt, &ts), Some(Some(parked)), "cancelled");
+    nothing_sent(&rt);
+}
+
 /// The link dialog belongs to the box it was opened for.
 #[test]
 fn the_link_dialog_goes_with_its_edit() {
@@ -381,4 +412,99 @@ fn the_link_dialog_goes_with_its_edit() {
     assert!(!has_key(&rt, "link-dialog"));
     open(&mut rt, HOME);
     assert_eq!(rt.state.edit_field_doc(), Some(doc));
+}
+
+// Edits an earlier run left.
+
+/// What core was last told to keep of message `ts`; `None` before it was told anything.
+fn kept(rt: &Runtime<State>, ts: &str) -> Option<Option<Doc>> {
+    rt.state.sent_drafts().iter().rev().find_map(|c| match c {
+        Command::KeepEdit { ts: t, doc, .. } if t == ts => Some(doc.clone()),
+        _ => None,
+    })
+}
+
+/// Goes away and back in a run that starts with the unsaved edits `left`, the newest first.
+fn start_with_left(rt: &mut Runtime<State>, left: &[(&str, &str)]) {
+    open(rt, AWAY);
+    let mut view = rt.state.view_state().clone();
+    let left = left.iter().map(|(ts, text)| KeptEdit {
+        channel: HOME.into(),
+        ts: ts.to_string(),
+        in_thread: false,
+        doc: Doc::from_draft(text),
+    });
+    view.kept_edits = Arc::new(left.collect());
+    rt.state.publish_view(Arc::new(view));
+    open(rt, HOME);
+}
+
+#[test]
+fn core_keeps_an_edit_while_its_text_differs() {
+    let mut rt = start();
+    let ts = send(&mut rt, "words");
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(kept(&rt, &ts), None, "nothing typed");
+    type_text(&mut rt, "x");
+    assert_eq!(kept(&rt, &ts), Some(rt.state.edit_field_doc()));
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    assert_eq!(kept(&rt, &ts), Some(None), "as it was");
+}
+
+#[test]
+fn an_edit_of_an_earlier_run_opens_with_its_row() {
+    let mut rt = start();
+    let first = send(&mut rt, "one");
+    let ts = send(&mut rt, "two");
+    start_with_left(&mut rt, &[(&ts, "two more"), (&first, "one more")]);
+    came_back(&rt, &ts, &Doc::from_draft("two more"));
+
+    // As after a channel switch and back.
+    open(&mut rt, AWAY);
+    open(&mut rt, HOME);
+    came_back(&rt, &ts, &Doc::from_draft("two more"));
+    nothing_sent(&rt);
+
+    // The older one waits until its edit is started. Saved, neither is kept.
+    edit_from_menu(&mut rt, &first);
+    assert_eq!(rt.state.edit_field_text(), Some("one more"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(kept(&rt, &first), Some(None));
+    let saved = |c: &Command| matches!(c, Command::EditDoc { ts, .. } if *ts == first);
+    assert_eq!(count(&rt, saved), 1);
+    assert!(matches!(kept(&rt, &ts), Some(Some(_))), "still open");
+}
+
+#[test]
+fn cancel_escape_and_delete_forget_an_edit_of_an_earlier_run() {
+    for how in ["cancel", "escape", "delete"] {
+        let mut rt = start();
+        let ts = send(&mut rt, "words");
+        start_with_left(&mut rt, &[(&ts, "words more")]);
+        came_back(&rt, &ts, &Doc::from_draft("words more"));
+        match how {
+            "cancel" => rt.click("edit-cancel"),
+            "escape" => {
+                press(&mut rt, Key::Up, Mods::NONE);
+                press(&mut rt, Key::Escape, Mods::NONE);
+            }
+            _ => {
+                // An emptied box asks to delete.
+                press(&mut rt, Key::Up, Mods::NONE);
+                settle(&mut rt);
+                clear(&mut rt);
+                press(&mut rt, Key::Enter, Mods::NONE);
+                settle(&mut rt);
+                rt.click("delete-confirm-delete");
+            }
+        }
+        settle(&mut rt);
+        assert_eq!(rt.state.editing(), None, "{how}");
+        assert_eq!(kept(&rt, &ts), Some(None), "{how}");
+        open(&mut rt, AWAY);
+        open(&mut rt, HOME);
+        assert_eq!(rt.state.editing(), None, "{how}");
+    }
 }

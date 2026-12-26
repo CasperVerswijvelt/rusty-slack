@@ -11,7 +11,7 @@ use slack_core::{
 #[derive(Default)]
 pub(super) struct Background {
     /// The window has not been asked for yet.
-    hidden: bool,
+    pub(super) hidden: bool,
     /// The tray still has its time to appear: its absence opens nothing.
     awaits_tray: bool,
 }
@@ -59,7 +59,11 @@ impl State {
 
     /// The window is on its way, however it was asked for.
     pub(super) fn end_background_start(&mut self) {
+        let hidden = self.background.hidden;
         self.background = Background::default();
+        if hidden {
+            self.workspace_shown();
+        }
     }
 
     fn start_wants_window(&self) -> bool {

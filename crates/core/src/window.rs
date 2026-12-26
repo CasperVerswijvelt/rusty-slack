@@ -163,6 +163,8 @@ pub(crate) fn jump<S: SlackSource + 'static>(
             search_state::close(&mut m);
         }
         m.scrolled_away(&channel);
+        // It is asked about again: an earlier failure says nothing about this visit.
+        m.details.info_failed.remove(&channel);
         m.jump_seq += 1;
         m.thread_seq += 1;
         m.open(channel.clone(), Vec::new(), false);

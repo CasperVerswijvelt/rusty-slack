@@ -2,6 +2,7 @@
 
 use super::edit_flow::Return;
 use super::*;
+use slack_core::KeptEdit;
 
 /// One signed-in workspace: its `Core` and everything the UI keeps for it.
 pub(crate) struct Workspace {
@@ -31,8 +32,11 @@ pub struct WsUi {
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
     pub(super) editing: Option<Editing>,
-    /// Boxes left with changed text, by conversation, pane and message. In memory only.
+    /// Boxes left with changed text, by conversation, pane and message.
     pub(super) parked_edits: HashMap<(String, Pane, String), Editing>,
+    /// The edits an earlier run left whose box has not opened yet, each with whether it opens
+    /// with its row, or only when its edit is started. `None`: core's not taken yet.
+    pub(super) restored_edits: Option<Vec<(KeptEdit, bool)>>,
     /// The pane each saved edit came from, by ts: a refused one reopens there.
     pub(super) saved_edit_panes: HashMap<String, Pane>,
     /// The `seq` of the newest refused edit taken (`ViewState::failed_edits`).
@@ -279,6 +283,7 @@ impl WsUi {
             composers: HashMap::new(),
             editing: None,
             parked_edits: HashMap::new(),
+            restored_edits: None,
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
             recording_seen: 0,
@@ -421,4 +426,6 @@ pub(super) struct Editing {
     /// While parked: whether the box comes back with its row, or only when its edit is
     /// started again.
     pub(super) reopen: bool,
+    /// The text core was last told to keep over a quit.
+    pub(super) kept: Option<Doc>,
 }

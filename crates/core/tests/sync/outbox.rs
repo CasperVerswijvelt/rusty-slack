@@ -308,14 +308,25 @@ fn a_message_sent_without_a_session_goes_back_and_sign_out_clears_all() {
     wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
     core.send(save_draft("C1", "first"));
     core.send(send("C1", "first"));
+    core.send(Command::KeepEdit {
+        channel: "C1".into(),
+        ts: HELLO.into(),
+        in_thread: false,
+        doc: Some(Doc::from_draft("changed")),
+    });
     let v = wait_for(&core, &rx, |v| !v.composer_restores.is_empty());
     assert_eq!(v.composer_restores[0].text, "first");
     assert_eq!(stored_drafts(&path), [("C1".into(), "first".into())]);
     assert_eq!(outbox(&path), ["old"]);
+    core.flush_drafts();
+    assert_eq!(Store::open(&path).unwrap().edits().unwrap().len(), 1);
     core.send(Command::SignOut);
     wait_for(&core, &rx, |v| {
         v.status == Status::SignedOut { by_user: true }
     });
-    assert!(!path.exists(), "the outbox goes with the cache file");
+    assert!(
+        !path.exists(),
+        "the outbox and unsaved edits go with the cache file"
+    );
     drop(core);
 }

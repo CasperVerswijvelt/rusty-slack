@@ -75,7 +75,7 @@ impl SessionStore for FakeSessions {
 }
 
 fn launch(dir: &Path, sessions: FakeSessions) -> State {
-    State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC)
+    State::launch(None, dir.to_path_buf(), sessions, chrono_tz::Tz::UTC, false)
 }
 
 #[test]
@@ -274,7 +274,7 @@ impl SessionStore for Locked {
 #[test]
 fn a_background_start_opens_when_the_session_cannot_be_read() {
     let (_tmp, dir) = support::scratch();
-    let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC);
+    let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC, true);
     s.start_in_background();
     support::wait_state(&mut s, "the window", |s| !s.is_window_closed());
 }
@@ -338,5 +338,22 @@ fn only_the_saved_active_workspace_says_its_restored_pane_is_shown() {
         s.add_launched(cores, Some(active));
         assert_eq!(s.new_message_text(), Some("half"));
         assert_eq!(s.pane_shown_teams(), [active]);
+        // Its restored files go up now, the other one's once it is switched to.
+        assert_eq!(s.opened_teams(), [active]);
+        let other = if active == "TA" { "TB" } else { "TA" };
+        s.notification_clicked_in(other, "C1", None);
+        assert_eq!(s.opened_teams(), [active, other]);
     }
+}
+
+#[test]
+fn a_background_start_opens_only_the_active_workspace() {
+    let (_tmp, dir) = support::scratch();
+    let mut s = State::launch(None, dir.clone(), LockedPair, chrono_tz::Tz::UTC, true);
+    // Restored files wait for a window, and none was told of one.
+    assert!(s.launched_no_window());
+    assert_eq!(s.opened_teams(), [""; 0]);
+    s.start_in_background();
+    s.window_reopened();
+    assert_eq!(s.opened_teams(), ["TA"]);
 }

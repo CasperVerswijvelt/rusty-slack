@@ -8,8 +8,9 @@
 pub const VERSION: i32 = 23;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 12] = [
+pub const KEPT: [(&str, &str); 13] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
+    (EDITS_TABLE, EDITS_SQL),
     (OUTBOX_TABLE, OUTBOX_SQL),
     (DOWNLOADS_TABLE, DOWNLOADS_SQL),
     (SCHEDULED_THREADS_TABLE, SCHEDULED_THREADS_SQL),
@@ -40,6 +41,17 @@ CREATE TABLE IF NOT EXISTS drafts (
     key TEXT PRIMARY KEY,
     text TEXT NOT NULL,
     updated_at INTEGER NOT NULL
+);
+";
+
+/// Message edits not saved: user-authored like drafts, and kept the same way.
+const EDITS_TABLE: &str = "edits";
+const EDITS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS edits (
+    channel TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (channel, ts)
 );
 ";
 

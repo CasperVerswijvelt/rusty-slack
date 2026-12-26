@@ -297,6 +297,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::LoadClip(key) => media::load_clip(&ctx, key),
             Command::CancelClip(key) => media::cancel_clip(&ctx, &key),
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
+            // `Core::send` made it a `SaveDraft`.
+            Command::KeepEdit { .. } => {}
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
                 crate::unsent::write_waiting(&ctx);

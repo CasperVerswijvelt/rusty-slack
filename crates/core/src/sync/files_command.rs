@@ -63,4 +63,7 @@ pub enum FilesCommand {
     },
     /// The New message pane is on screen: files an earlier run left in it go up.
     NewMessageShown,
+    /// The workspace came on screen for the first time or again: restored files go up as their
+    /// boxes show.
+    WindowOpened,
 }

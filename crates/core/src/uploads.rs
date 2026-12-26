@@ -391,6 +391,9 @@ pub(crate) struct Uploads {
     /// What an earlier run left and cannot come back, by composer key and name, until it is said.
     pub lost: Vec<(String, String)>,
     next_id: u64,
+    /// This workspace's message boxes have not been on screen since the start
+    /// ([`crate::on_view::Prefs`]).
+    pub no_window: bool,
     /// The New message pane came on screen this run.
     pub pane_shown: bool,
     /// The New message pane's Send waits for its conversation to open.

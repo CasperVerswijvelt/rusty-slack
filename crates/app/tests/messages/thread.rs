@@ -450,3 +450,63 @@ fn a_narrow_column_keeps_the_reply_count_whole() {
         "{count:?} {bar:?}"
     );
 }
+
+#[test]
+fn closing_a_thread_from_the_dms_view_gives_the_composer_the_focus() {
+    let mut rt = demo_runtime_keys();
+    rt.click("rail-tile-DMs");
+    wait(&mut rt, "the DMs list", |s| s.view_state().side.is_some());
+    rt.click("dm-row-DDEMO1");
+    wait(&mut rt, "the dm", |s| {
+        s.view_state().selected.as_deref() == Some("DDEMO1")
+    });
+    settle(&mut rt);
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    hover(&mut rt, &ts);
+    rt.click(&format!("reply-{ts}"));
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    support::click_title_bar(&mut rt);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), None);
+    support::click(&mut rt, "thread-close");
+    wait(&mut rt, "the thread to close", |s| {
+        s.view_state().thread.is_none()
+    });
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+
+    // The same by the shortcut.
+    hover(&mut rt, &ts);
+    rt.click(&format!("reply-{ts}"));
+    wait(&mut rt, "the thread again", |s| {
+        s.view_state().thread.is_some()
+    });
+    settle(&mut rt);
+    support::click_title_bar(&mut rt);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), None);
+    support::press(&mut rt, Key::Command('.'), support::primary());
+    wait(&mut rt, "the thread to close", |s| {
+        s.view_state().thread.is_none()
+    });
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+
+    // And for a full profile.
+    let user_id = "UDEMO2".to_string();
+    rt.state.send(Command::OpenFullProfile { user_id });
+    wait(&mut rt, "the profile", |s| {
+        s.view_state().full_profile.is_some()
+    });
+    settle(&mut rt);
+    support::click_title_bar(&mut rt);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), None);
+    support::press(&mut rt, Key::Command('.'), support::primary());
+    wait(&mut rt, "the profile to close", |s| {
+        s.view_state().full_profile.is_none()
+    });
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}

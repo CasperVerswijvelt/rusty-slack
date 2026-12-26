@@ -25,7 +25,7 @@ pub use records::{
     UserRecord, WorkspaceRecord,
 };
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -593,12 +593,33 @@ impl Store {
         let from = from_ts.map(ts_key).transpose()?.unwrap_or(i64::MIN);
         let tx = self.conn.unchecked_transaction()?;
         let m = self.keeping_roots(channel, m)?;
-        tx.execute(
-            &format!("DELETE FROM messages WHERE channel = ?1 AND ts_key >= ?2 AND {TOP_LEVEL}"),
-            params![channel, from],
-        )?;
+        let dropped = format!("channel = ?1 AND ts_key >= ?2 AND {TOP_LEVEL}");
+        self.drop_rows(channel, &dropped, params![channel, from], &m)?;
         self.insert_messages(&tx, channel, &m, &keys)?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Drops the cached messages `dropped` picks, before the fetched `m` goes in. The unsaved edit
+    /// of one Slack no longer has goes too.
+    fn drop_rows(
+        &self,
+        channel: &str,
+        dropped: &str,
+        args: &[&dyn ToSql],
+        m: &[MessageRecord],
+    ) -> Result<()> {
+        let edited =
+            format!("SELECT ts FROM edits JOIN messages USING (channel, ts) WHERE {dropped}");
+        let mut st = self.conn.prepare(&edited)?;
+        let edited = st.query_map(args, |r| r.get::<_, String>(0))?;
+        for ts in edited.collect::<std::result::Result<Vec<_>, _>>()? {
+            if !m.iter().any(|m| m.ts == ts) {
+                self.set_edit(channel, &ts, None)?;
+            }
+        }
+        let sql = format!("DELETE FROM messages WHERE {dropped}");
+        self.conn.execute(&sql, args)?;
         Ok(())
     }
 
@@ -647,7 +668,9 @@ impl Store {
             .optional()?)
     }
 
+    /// Its unsaved edit goes with it.
     pub fn delete_message(&self, channel: &str, ts: &str) -> Result<()> {
+        self.set_edit(channel, ts, None)?;
         self.conn.execute(
             "DELETE FROM messages WHERE channel = ?1 AND ts = ?2",
             params![channel, ts],
@@ -712,12 +735,8 @@ impl Store {
         let (from, to) = (ts_key(from_ts)?, ts_key(to_ts)?);
         let tx = self.conn.unchecked_transaction()?;
         let m = self.keeping_roots(channel, m)?;
-        tx.execute(
-            &format!(
-                "DELETE FROM messages WHERE channel = ?1 AND ts_key > ?2 AND ts_key < ?3 AND {TOP_LEVEL}"
-            ),
-            params![channel, from, to],
-        )?;
+        let dropped = format!("channel = ?1 AND ts_key > ?2 AND ts_key < ?3 AND {TOP_LEVEL}");
+        self.drop_rows(channel, &dropped, params![channel, from, to], &m)?;
         self.insert_messages(&tx, channel, &m, &keys)?;
         tx.commit()?;
         Ok(())

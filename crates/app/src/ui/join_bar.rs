@@ -3,7 +3,7 @@
 //! width as the message box.
 
 use super::{Pane, State, details::Confirm, icons, modal, pane_info, theme::*};
-use rune::{El, TextStyle, Tx, icon, row, text};
+use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
 /// The key of `pane`'s first button: "Join channel" or "Unarchive".
@@ -18,10 +18,12 @@ fn pane_bar(view: &ViewState, pane: Pane) -> Option<&ComposerBar> {
     }
 }
 
-fn bar_channel(bar: &ComposerBar) -> &str {
+/// The channel of a bar with a button.
+fn bar_channel(bar: &ComposerBar) -> Option<&str> {
     match bar {
-        ComposerBar::Join(bar) => &bar.channel,
-        ComposerBar::Archived(bar) => &bar.channel,
+        ComposerBar::Join(bar) => Some(&bar.channel),
+        ComposerBar::Archived(bar) => Some(&bar.channel),
+        ComposerBar::Pending => None,
     }
 }
 
@@ -30,7 +32,7 @@ fn bar_busy(bar: Option<&ComposerBar>) -> bool {
     match bar {
         Some(ComposerBar::Join(bar)) => bar.joining,
         Some(ComposerBar::Archived(bar)) => bar.unarchiving,
-        None => false,
+        Some(ComposerBar::Pending) | None => false,
     }
 }
 
@@ -39,6 +41,7 @@ pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
     match bar {
         ComposerBar::Join(_) => "join-bar",
         ComposerBar::Archived(_) => "archived-bar",
+        ComposerBar::Pending => "pending-bar",
     }
 }
 
@@ -60,7 +63,27 @@ pub(super) fn card(bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
             // A narrow pane puts the buttons on a line of their own.
             frame(key, t).flex_wrap().child(line).child(buttons)
         }
+        ComposerBar::Pending => unreachable!("drawn by `blank`"),
     }
+}
+
+/// The card while Slack has not named the channel: empty, as tall as the resting box, so that
+/// the box comes without a jump. `below` is a reply box's checkbox row, for its height.
+pub(super) fn blank(s: &State, pane: Pane, t: &Theme, below: Option<El>) -> El {
+    let strip = if s.strip_shown() {
+        COMPOSER_STRIP_H
+    } else {
+        0.0
+    };
+    let h = strip + 2.0 * COMPOSER_INPUT_PAD_Y + BODY_LINE_H + COMPOSER_BOTTOM_H;
+    col()
+        .key(format!("{}pending-bar", pane.prefix()))
+        .w_full()
+        .radius(COMPOSER_RADIUS)
+        .border(HAIRLINE, t.composer_border)
+        .fill(t.composer_fill)
+        .child(el().w_full().h(h))
+        .children(below.map(|row| row.opacity(0.0).inert()))
 }
 
 fn join_button(bar: &JoinBar, pane: Pane, t: &Theme) -> El {
@@ -220,13 +243,14 @@ impl State {
         if let Some(pane) = waits {
             self.bar_wait = self
                 .composer_bar(pane)
-                .map(|b| (pane, bar_channel(b).to_string()));
+                .and_then(bar_channel)
+                .map(|c| (pane, c.to_string()));
             tx.blur();
             held = None;
         }
         if let Some((pane, channel)) = self.bar_wait.clone() {
             let bar = self.composer_bar(pane);
-            let bar = bar.filter(|b| bar_channel(b) == channel);
+            let bar = bar.filter(|b| bar_channel(b) == Some(channel.as_str()));
             if !bar_busy(bar) {
                 let failed = bar.is_some();
                 self.bar_wait = None;
@@ -245,6 +269,10 @@ impl State {
         if let Some(pane) = to {
             self.focus_composer(pane);
         }
-        (same_channel && channel.0 != channel.1) || (same_thread && thread.0 != thread.1)
+        // The neutral card gives way at once: opening a channel is instant.
+        let swapped = |(a, b): (Option<&str>, Option<&str>)| {
+            a != b && a != Some("pending-bar") && b != Some("pending-bar")
+        };
+        (same_channel && swapped(channel)) || (same_thread && swapped(thread))
     }
 }

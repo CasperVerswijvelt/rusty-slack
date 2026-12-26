@@ -214,6 +214,7 @@ fn what_only_this_computer_knows_survives_a_schema_bump() {
         s.put_outbox(&unsent("not sent")).unwrap();
         s.put_outbox(&with_files()).unwrap();
         s.delete_outbox(gone).unwrap();
+        s.set_edit("C1", "1.000001", Some("an edit")).unwrap();
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
         s.touch_recent("C1", 10).unwrap();
@@ -232,6 +233,7 @@ fn what_only_this_computer_knows_survives_a_schema_bump() {
     let s = Store::open(&path).unwrap();
     assert!(s.latest_messages("C1", 10).unwrap().is_empty());
     assert!(s.sections().unwrap().is_empty(), "sections are cache");
+    assert_eq!(edits(&s), ["C1 1.000001 an edit"]);
     assert_eq!(s.recents().unwrap(), ["C1"]);
     assert_eq!(s.searches().unwrap(), ["budget"]);
     assert_eq!(s.collapsed().unwrap(), ["L1"]);
@@ -545,4 +547,55 @@ fn drafts_come_with_the_time_of_their_last_save() {
             ("C2".into(), "b again".into(), 9)
         ]
     );
+}
+
+fn edits(s: &Store) -> Vec<String> {
+    let rows = s.edits().unwrap().into_iter();
+    rows.map(|(channel, ts, value)| format!("{channel} {ts} {value}"))
+        .collect()
+}
+
+#[test]
+fn unsaved_edits_are_kept_one_per_message_until_the_message_goes() {
+    let s = Store::open_in_memory().unwrap();
+    let (a, b, c) = (
+        msg("1.000001", "a"),
+        msg("2.000001", "b"),
+        msg("3.000001", "c"),
+    );
+    s.put_messages("C1", &[a.clone(), b.clone(), c.clone()])
+        .unwrap();
+    for (ts, value) in [
+        ("1.000001", "a1"),
+        ("2.000001", "b1"),
+        ("3.000001", "c1"),
+        ("1.000001", "a2"),
+        // Of a message not cached.
+        ("0.000001", "old"),
+    ] {
+        s.set_edit("C1", ts, Some(value)).unwrap();
+    }
+    s.set_edit("C2", "1.000001", Some("other")).unwrap();
+    let old = "C1 0.000001 old";
+    assert_eq!(
+        edits(&s),
+        [
+            "C2 1.000001 other",
+            old,
+            "C1 1.000001 a2",
+            "C1 3.000001 c1",
+            "C1 2.000001 b1"
+        ],
+        "the last one written first"
+    );
+    s.set_edit("C2", "1.000001", None).unwrap();
+    s.delete_message("C1", "1.000001").unwrap();
+    assert_eq!(edits(&s), [old, "C1 3.000001 c1", "C1 2.000001 b1"]);
+
+    // Deleted while the app was closed: a fetch without it tells.
+    s.replace_messages("C1", &[a.clone(), c.clone()], None)
+        .unwrap();
+    assert_eq!(edits(&s), [old, "C1 3.000001 c1"]);
+    s.replace_range("C1", &[a], "0", "9.000000").unwrap();
+    assert_eq!(edits(&s), [old]);
 }

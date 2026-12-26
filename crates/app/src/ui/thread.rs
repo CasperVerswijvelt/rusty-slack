@@ -38,6 +38,8 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         "Close thread",
         |s: &mut State| {
             s.close_thread();
+            // New message stands over the composer `track_thread` focuses: its field takes it.
+            s.focus_composer(Pane::Channel);
         },
         t,
     );

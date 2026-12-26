@@ -72,6 +72,14 @@ pub enum Command {
         ts: String,
         doc: Doc,
     },
+    /// The open edit of `ts` holds `doc` (`None`: nothing to keep), saved as a draft is.
+    KeepEdit {
+        channel: String,
+        ts: String,
+        /// It is open in the thread pane.
+        in_thread: bool,
+        doc: Option<Doc>,
+    },
     /// Forgets what was typed in a refused edit of message `ts` ([`ViewState::failed_edits`]).
     DropFailedEdit {
         channel: String,
@@ -203,11 +211,10 @@ pub enum Command {
     },
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
-    /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25
-    /// after it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`)
-    /// centres on its parent and opens the thread, the reply in
-    /// [`ViewState::thread_highlight`]. The window is not cached; while
-    /// [`ViewState::has_newer`], live messages wait and `ViewedLatest` marks nothing.
+    /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25 after
+    /// it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`) centres on its
+    /// parent and opens the thread, the reply in [`ViewState::thread_highlight`]. The window is not
+    /// cached; while [`ViewState::has_newer`], live messages wait and `ViewedLatest` marks nothing.
     JumpToMessage {
         channel: String,
         ts: String,
@@ -342,8 +349,7 @@ pub enum Command {
         channel: String,
         ts: String,
     },
-    /// Activity view: loads the shown filter's next page, while
-    /// [`crate::ActivityList::has_more`].
+    /// Activity view: loads the shown filter's next page, while [`crate::ActivityList::has_more`].
     LoadMoreActivity,
     /// Activity: marks item `key` read or unread at once, then on Slack; a failure puts it
     /// back and shows a toast.
@@ -779,9 +785,8 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
-    /// left in the strips (once each), then acknowledges the ticket.
-    /// Only the core can make a ticket.
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files left
+    /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).

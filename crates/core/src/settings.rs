@@ -378,6 +378,7 @@ impl Settings {
         Prefs {
             display: self.display(),
             choices: self.choices(),
+            no_window: false,
         }
     }
 

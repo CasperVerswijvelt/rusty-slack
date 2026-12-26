@@ -6,8 +6,8 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
 use slack_core::{ListItem, list_items};
 use support::{
-    demo_runtime, demo_runtime_keys, demo_state, has_key, info, message_rows, overlap_points,
-    press, settle, step, topmost_in, wait,
+    click, demo_runtime, demo_runtime_keys, demo_state, has_key, hover, info, message_rows,
+    overlap_points, press, settle, step, topmost_in, wait,
 };
 
 const LIST: &str = "message-list";
@@ -335,11 +335,43 @@ fn repeated_up_keeps_the_focused_row_clear_of_the_chip() {
     }
 }
 
-/// The message right under the stuck chip has a toolbar reaching up into the chip: the chip is
-/// painted over it and takes the click.
-#[test]
-fn the_chip_over_the_toolbar_of_the_row_under_it_takes_the_clicks() {
-    let mut rt = Runtime::new(demo_state(), ui::view, MIN_WINDOW, Env::new(true, 1.0));
+/// Scrolls until a message starts just under the stuck chip and hovers it. Returns its ts, the
+/// chip's pill and the toolbar.
+fn hover_under_the_chip(rt: &mut Runtime<State>) -> (String, [f32; 4], [f32; 4]) {
+    let top = rect_of(rt, LIST).expect("the list")[1];
+    let is_ts = |k: &str| k.chars().all(|c| c.is_ascii_digit() || c == '.') && k.contains('.');
+    let mut found = None;
+    let mut y = 300.0;
+    while found.is_none() && y < 3000.0 {
+        scroll_to(rt, y);
+        y += 7.0;
+        found = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| Some((e.key.filter(|k| is_ts(k))?, e.rect)))
+            .find(|(_, r)| r[1] >= top + 34.0 && r[1] <= top + 46.0 && r[3] > 40.0);
+    }
+    let (ts, row) = found.expect("a message right under the chip");
+    rt.pointer_move(row[0] + 4.0, row[1] + row[3] / 2.0);
+    settle(rt);
+    let pill = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .find(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with("jump-day-")) && e.rect[1] < top + 40.0
+        })
+        .expect("the stuck chip")
+        .rect;
+    let bar = info(rt, &format!("actions-{ts}"))
+        .expect("the toolbar")
+        .rect;
+    (ts, pill, bar)
+}
+
+fn under_chip_runtime(size: (f32, f32)) -> Runtime<State> {
+    let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     rt.state.open_channel("CDEMOFIRE");
@@ -348,22 +380,79 @@ fn the_chip_over_the_toolbar_of_the_row_under_it_takes_the_clicks() {
             && s.view_state().messages.len() > 20
     });
     settle(&mut rt);
+    rt
+}
+
+fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+}
+
+fn click_at(rt: &mut Runtime<State>, r: [f32; 4]) {
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+/// In a narrow pane (a thread open, or a small window) the toolbar of the row under the stuck
+/// chip drops below the chip: both can be hovered and clicked.
+#[test]
+fn a_narrow_pane_drops_the_toolbar_below_the_stuck_chip() {
+    for (size, thread) in [(MIN_WINDOW, false), ((1200.0, 800.0), true)] {
+        let mut rt = under_chip_runtime(size);
+        if thread {
+            let ts = rt.state.view_state().messages.iter().rev().nth(1);
+            let ts = ts.expect("a message").ts.clone();
+            hover(&mut rt, &ts);
+            click(&mut rt, &format!("reply-{ts}"));
+            wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+        }
+        let (ts, pill, bar) = hover_under_the_chip(&mut rt);
+        assert!(!overlaps(bar, pill), "{size:?}: {bar:?} over {pill:?}");
+        let react = info(&rt, &format!("react-{ts}")).expect("React").rect;
+        assert!(!overlaps(react, pill), "{size:?}: React under the chip");
+        // Down the row to the button, as a hand does.
+        let (x, y) = (react[0] + react[2] / 2.0, react[1] + react[3] / 2.0);
+        rt.pointer_move(x, y);
+        settle(&mut rt);
+        assert!(
+            topmost_in(&rt, x, y, &format!("react-{ts}")),
+            "{size:?}: React cannot be hovered"
+        );
+        click_at(&mut rt, react);
+        assert!(
+            has_key(&rt, "emoji-picker"),
+            "{size:?}: React took no click"
+        );
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        let (_, pill, _) = hover_under_the_chip(&mut rt);
+        click_at(&mut rt, pill);
+        assert!(has_key(&rt, "day-menu"), "{size:?}: the chip took no click");
+    }
+}
+
+/// A row hovered while the pane is wide reports nothing: narrowed, it has to take that up.
+#[test]
+fn a_toolbar_hovered_wide_drops_below_the_chip_once_the_pane_narrows() {
+    let mut rt = under_chip_runtime((1200.0, 800.0));
+    let (ts, _, _) = hover_under_the_chip(&mut rt);
+    rt.set_viewport(MIN_WINDOW, 1.0);
+    settle(&mut rt);
     let top = rect_of(&rt, LIST).expect("the list")[1];
-    let is_ts = |k: &str| k.chars().all(|c| c.is_ascii_digit() || c == '.') && k.contains('.');
-    let mut found = None;
+    // The same row back under the chip, the pointer not moved.
+    rt.update(|_, tx| tx.scroll_into_view(ts.clone()));
+    settle(&mut rt);
     let mut y = 300.0;
-    while found.is_none() && y < 3000.0 {
+    let under = |r: [f32; 4]| r[1] >= top + 34.0 && r[1] <= top + 46.0;
+    while !rect_of(&rt, &ts).is_some_and(under) {
+        assert!(y < 3000.0, "the row never came under the chip");
         scroll_to(&mut rt, y);
         y += 7.0;
-        found = rt
-            .elements()
-            .into_iter()
-            .filter(|e| !e.exiting)
-            .filter_map(|e| Some((e.key.filter(|k| is_ts(k))?, e.rect)))
-            .find(|(_, r)| r[1] >= top + 34.0 && r[1] <= top + 46.0 && r[3] > 20.0);
     }
-    let (ts, row) = found.expect("a message right under the chip");
-    rt.pointer_move(row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
     settle(&mut rt);
     let pill = rt
         .elements()
@@ -377,29 +466,17 @@ fn the_chip_over_the_toolbar_of_the_row_under_it_takes_the_clicks() {
     let bar = info(&rt, &format!("actions-{ts}"))
         .expect("the toolbar")
         .rect;
-    let (x0, x1) = (
-        pill[0].max(bar[0]),
-        (pill[0] + pill[2]).min(bar[0] + bar[2]),
-    );
-    let (y0, y1) = (
-        pill[1].max(bar[1]),
-        (pill[1] + pill[3]).min(bar[1] + bar[3]),
-    );
-    assert!(
-        x1 > x0 && y1 > y0,
-        "toolbar {bar:?} and chip {pill:?} do not overlap"
-    );
-    let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    rt.pointer_move(x, y);
-    rt.frame(1.0 / 60.0);
-    rt.pointer_down(x, y);
-    rt.frame(1.0 / 60.0);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    assert!(
-        has_key(&rt, "day-menu"),
-        "the toolbar took the click meant for the chip"
-    );
+    assert!(!overlaps(bar, pill), "{bar:?} over {pill:?}");
+}
+
+/// Where the chip is not across the toolbar, the toolbar stays where it always is.
+#[test]
+fn a_wide_pane_keeps_the_toolbar_up_beside_the_chip() {
+    let mut rt = under_chip_runtime((1200.0, 800.0));
+    let (ts, pill, bar) = hover_under_the_chip(&mut rt);
+    assert!(pill[0] + pill[2] <= bar[0], "{pill:?} {bar:?}");
+    let row = rect_of(&rt, &ts).expect("the row");
+    assert!(bar[1] < row[1], "the toolbar dropped: {bar:?} {row:?}");
 }
 
 #[test]

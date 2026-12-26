@@ -104,6 +104,12 @@ pub struct State {
     /// The teams told their New message pane is shown, since [`State::record_commands`].
     #[cfg(feature = "test-support")]
     pub(super) pane_shown_teams: Vec<String>,
+    /// The teams told their message boxes are on screen, likewise.
+    #[cfg(feature = "test-support")]
+    pub(super) opened_teams: Vec<String>,
+    /// [`State::launch`] told its cores no window is up yet. For tests.
+    #[cfg(feature = "test-support")]
+    pub(super) launched_no_window: bool,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
     /// The Preferences section shown last in this run.
@@ -112,7 +118,7 @@ pub struct State {
     pub(super) settings: Settings,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
     pub(super) settings_dir: Option<PathBuf>,
-    /// The `SaveDraft` commands sent, when a test asked for the record.
+    /// The `SaveDraft` and `KeepEdit` commands sent, when a test asked for the record.
     pub(super) sent_drafts: Vec<Command>,
     /// Aa hid the formatting strip: for every composer, for the run.
     pub(super) strip_hidden: bool,
@@ -257,6 +263,10 @@ impl State {
             placing_cores: false,
             #[cfg(feature = "test-support")]
             pane_shown_teams: Vec::new(),
+            #[cfg(feature = "test-support")]
+            opened_teams: Vec::new(),
+            #[cfg(feature = "test-support")]
+            launched_no_window: false,
             prefs: None,
             prefs_last: None,
             settings: Settings::default(),

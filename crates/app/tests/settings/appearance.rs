@@ -215,7 +215,7 @@ fn the_saved_choice_is_on_the_first_frame() {
             ..Settings::default()
         };
         saved.save(&dir).unwrap();
-        let state = State::launch(None, dir.clone(), NoSessions, chrono_tz::Tz::UTC);
+        let state = State::launch(None, dir.clone(), NoSessions, chrono_tz::Tz::UTC, false);
         let env = Env::new(system_dark, 1.0);
         let mut rt = Runtime::new(state, ui::view, (800.0, 600.0), env);
         rt.frame(0.0);

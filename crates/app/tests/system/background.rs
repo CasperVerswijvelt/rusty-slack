@@ -7,7 +7,7 @@ use crate::support;
 use rusty_slack::badge::RecordingBadge;
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::ui::{self, State};
-use slack_core::{CloseAction, Command, DockBadge, Status};
+use slack_core::{CloseAction, Command, DockBadge, FilesCommand, Status};
 use std::sync::Arc;
 use support::{demo_runtime, type_text, wait};
 
@@ -225,4 +225,23 @@ fn close_on_the_sign_in_screen_quits() {
     // An account but no way back (Windows and Linux before the tray): quits too.
     let (s, _) = demo();
     assert_eq!(s.close_requested(false), CloseAction::Quit);
+}
+
+/// Restored files wait in core for the window: the workspace in it hears of it, once.
+#[test]
+fn the_first_window_after_a_background_start_is_told_once() {
+    let (mut s, _) = demo();
+    let told = |s: &State| {
+        let opened = |c: &&Command| matches!(c, Command::Files(FilesCommand::WindowOpened));
+        s.sent_commands().iter().filter(opened).count()
+    };
+    s.start_in_background();
+    s.refresh();
+    assert!(s.is_window_closed());
+    assert_eq!(told(&s), 0);
+    s.window_reopened();
+    assert_eq!(told(&s), 1, "the workspace on screen");
+    s.window_closed();
+    s.window_reopened();
+    assert_eq!(told(&s), 1, "a later close holds nothing back");
 }
