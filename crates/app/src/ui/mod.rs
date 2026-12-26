@@ -179,7 +179,7 @@ pub(crate) use recorder::RecorderMic;
 pub use recorder::{Devices, FakeCamera, FakeDevices, MicCapture};
 pub use state::State;
 pub use state_launch::demo_downloads;
-pub use window::{on_placement, on_visibility, on_window, poll, view};
+pub use window::{on_placement, on_visibility, on_window, placement_of, poll, view};
 pub use workspace::WsUi;
 use workspace::{Editing, Workspace};
 

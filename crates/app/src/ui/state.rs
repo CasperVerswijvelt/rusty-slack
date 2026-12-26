@@ -169,6 +169,12 @@ pub struct State {
     pub right_click_picks_word: bool,
     /// The screen area the window minimum was last set for (None inside: unknown); None until the first sync.
     pub(super) min_screen: Option<Option<(f32, f32)>>,
+    /// The window's place goes into the settings: the real app only.
+    pub(super) keeps_window: bool,
+    /// The window opened at a saved place and is not yet checked against its screen.
+    pub(super) fit_window: bool,
+    /// The place as last written.
+    pub(super) saved_window: Option<slack_core::SavedWindow>,
 }
 
 impl Deref for State {
@@ -299,6 +305,9 @@ impl State {
             force_contrast: false,
             right_click_picks_word: cfg!(target_os = "macos"),
             min_screen: None,
+            keeps_window: false,
+            fit_window: false,
+            saved_window: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz);

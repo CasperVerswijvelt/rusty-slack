@@ -140,6 +140,12 @@ pub struct RunMode {
     pub headless: bool,
 }
 
+/// Whether the window's place is read at launch and written back: the real app only, never a
+/// demo or a tooling run.
+pub fn remembers_window(mode: RunMode) -> bool {
+    !mode.demo && !mode.headless
+}
+
 /// The run mode from the environment and arguments: demo is `--demo` or `RUSTY_SLACK_DEMO=1`.
 /// Tooling flags and `RUNE_INSPECT_*` variables are refused without demo data (a socket could
 /// drive a signed-in session, a snap would read the Keychain), in every build.
@@ -224,6 +230,15 @@ mod tests {
         let frames = args(&["--script", "s.json", "--out", "dir"]);
         assert_eq!(capture_name(&frames), "dir");
         assert_eq!(capture_name(&args(&["--tree"])), "the capture");
+    }
+
+    #[test]
+    fn only_the_real_app_remembers_its_window() {
+        let mode = |demo, headless| RunMode { demo, headless };
+        assert!(remembers_window(mode(false, false)));
+        assert!(!remembers_window(mode(true, false)));
+        assert!(!remembers_window(mode(true, true)));
+        assert!(!remembers_window(mode(false, true)));
     }
 
     #[test]

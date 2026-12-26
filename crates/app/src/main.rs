@@ -45,11 +45,15 @@ fn main() {
     let budget = Cell::new(startup::SettleBudget::new(ui::motion::Motion::SNAP_SETTLE));
     // Started at login on Windows or Linux: no window until the tray or the person asks.
     let background = startup::background_start(std::env::consts::OS, &args, mode);
-    // Read here so the first frame is in the chosen font; the demo keeps the app's.
-    let font = match slack_auth::data_dir() {
-        Ok(dir) if !demo => Settings::load(&dir).font,
-        _ => UiFont::default(),
+    // Read here so the first frame is in the chosen font and the window where it was; the demo
+    // keeps the app's and reads nothing.
+    let saved = match slack_auth::data_dir() {
+        Ok(dir) if !demo => Some(Settings::load(&dir)),
+        _ => None,
     };
+    let font = saved.as_ref().map_or_else(UiFont::default, |s| s.font);
+    let remembers = startup::remembers_window(mode);
+    let window = saved.and_then(|s| s.window).filter(|_| remembers);
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
     // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
@@ -61,7 +65,14 @@ fn main() {
         families: ui::font_families(font),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
-        ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)
+        ..AppSpec::without_init(
+            slack_core::APP_NAME,
+            // Off macOS only the size comes back, not the place.
+            window
+                .filter(|_| !cfg!(target_os = "macos"))
+                .map_or((1200.0, 800.0), |w| w.points(ui::theme::MIN_WINDOW)),
+            ui::view,
+        )
     })
     .keep_running()
     .release_gpu_when_closed()
@@ -73,6 +84,12 @@ fn main() {
         badge::window_created(w);
     })
     .on_window_released(badge::window_released);
+    let app = match window {
+        // Rune drops a place no connected screen shows.
+        Some(w) if cfg!(target_os = "macos") => app.window_placement(ui::placement_of(w)),
+        Some(w) => app.maximized(w.maximized).full_screen(w.full_screen),
+        None => app,
+    };
     let app = if background { app.windowless() } else { app };
     #[cfg(target_os = "macos")]
     let app = app.menu_item(ui::settings_menu_item(true));
@@ -124,6 +141,9 @@ fn main() {
                 version,
                 url: "https://github.com/CasperVerswijvelt/rusty-slack/releases".into(),
             }));
+        }
+        if remembers {
+            state.remember_window(window);
         }
         state.set_notifier(notifier);
         // The only place our sounds can reach the speakers from.

@@ -1502,3 +1502,6 @@ send `root` with a `thread_broadcast`, and how a reply sent to the channel after
 Message text: only a real account shows that Slack's `text` carries `>` and `>>>` as `&gt;` and
 that the underlined words of a sent message are found (a message with underline, a link and a
 quote).
+
+Window: only a real window shows that it opens where and as large as it was quit, also after the
+display it was on is gone, and after quitting in full screen.

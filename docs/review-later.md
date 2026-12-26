@@ -687,3 +687,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - If Slack itself posts a message with a link to the saved message within five minutes of its time, only the first of the two notifies.
 - A click opens the message, or Later when the message was deleted.
 - Slack's to-dos without a message are not in our Later list, so they do not notify either.
+
+## The window's place and size
+
+- Kept in the app's own settings through Rune's window placement, not with `rune-mac`'s `remember_frame`: that names every window of the app, not only the main one, and does not return after closing the window.
+- Written when the window is hidden or closed and at quit, so a forced quit loses the last move · alt: also a moment after each move.
+- Full screen and maximised keep the last normal frame and open full screen or maximised again.
