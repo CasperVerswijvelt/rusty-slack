@@ -1,0 +1,136 @@
+//! What the audit finds today, grouped by the task (Q1 to Q10) that fixes it, then what stays
+//! and why. One entry per line: its rule, the key (or `role: detail`) and a scene.
+
+use super::{Known, known};
+use rune::A11yAuditRule::*;
+
+pub(super) const KNOWN: &[&[Known]] = &[
+    Q1,
+    Q2,
+    Q3,
+    Q4,
+    Q5,
+    Q6,
+    Q7,
+    Q8,
+    Q9,
+    Q10,
+    TEXT_FIELDS,
+    GRIPS,
+    ACTIVE_OPTIONS,
+    PICTURE_EMOJI,
+];
+
+#[rustfmt::skip]
+const Q1: &[Known] = &[];
+
+#[rustfmt::skip]
+const Q2: &[Known] = &[];
+
+#[rustfmt::skip]
+const Q3: &[Known] = &[];
+
+#[rustfmt::skip]
+const Q4: &[Known] = &[];
+
+#[rustfmt::skip]
+const Q5: &[Known] = &[
+    known(LabelInNameMismatch, "ac-row-*", "autocomplete_commands"),
+];
+
+#[rustfmt::skip]
+const Q6: &[Known] = &[
+    known(SmallTarget, "form-toggle", "create-channel"),
+    known(SmallTarget, "posting-mentions", "channel-admin-posting"),
+    known(SmallTarget, "status-pause", "status-custom"),
+    known(SmallTarget, "full-profile-link-*", "full-profile"),
+    known(SmallTarget, "forward-chip-remove", "files-share"),
+    known(SmallTarget, "new-chip-remove-*", "new-message-chips"),
+    known(LabelInNameMismatch, "status-clear-after", "status-custom"),
+    known(LabelInNameMismatch, "status-date", "status-custom"),
+    known(LabelInNameMismatch, "status-time", "status-custom"),
+    known(LabelInNameMismatch, "snippet-type", "snippet-dialog-empty"),
+    known(LabelInNameMismatch, "full-profile-vip", "full-profile"),
+    known(LabelInNameMismatch, "profile-vip", "vip-card"),
+    known(LabelInNameMismatch, "profile-edit-*", "full-profile-edit"),
+    known(LabelInNameMismatch, "member-*", "full-profile"),
+    known(LabelInNameMismatch, "bulk-row-*", "bulk-checked"),
+    known(LabelInNameMismatch, "vip-match-*", "vip-prefs-small"),
+    known(SmallTarget, "add-people-chip-remove-*", "add_people"),
+    known(LabelInNameMismatch, "add-people-person-*", "add_people"),
+];
+
+#[rustfmt::skip]
+const Q7: &[Known] = &[
+    known(SmallTarget, "toast-undo", "view-unreads-empty"),
+];
+
+#[rustfmt::skip]
+const Q8: &[Known] = &[];
+
+#[rustfmt::skip]
+const Q9: &[Known] = &[];
+
+#[rustfmt::skip]
+const Q10: &[Known] = &[];
+
+// Lasting: a text field is one line of text, and the box drawn round it is larger.
+#[rustfmt::skip]
+const TEXT_FIELDS: &[Known] = &[
+    known(SmallTarget, "files-pick-field", "files-picker"),
+    known(SmallTarget, "forward-to", "t12-forward-dropdown"),
+    known(SmallTarget, "add-people-field", "add_people"),
+    known(SmallTarget, "search-field", "arrange-custom-emoji"),
+    known(SmallTarget, "search-pick-field", "search-controls-from-picker"),
+    known(SmallTarget, "browser-input", "browser"),
+    known(SmallTarget, "bulk-find", "bulk-checked"),
+    known(SmallTarget, "details-member-search", "status-members"),
+    known(SmallTarget, "dm-find", "side-dms-picked"),
+    known(SmallTarget, "edit-input", "compact-edit"),
+    known(SmallTarget, "scheduled-edit-input", "scheduled-edit"),
+    known(SmallTarget, "emoji-add-name", "emoji-add-alias"),
+    known(SmallTarget, "emoji-search", "emoji-add-footer"),
+    known(SmallTarget, "files-find", "files-filtered"),
+    known(SmallTarget, "form-input*", "bookmark-edit"),
+    known(SmallTarget, "forward-note", "files-share"),
+    known(SmallTarget, "gif-search", "gif-picker"),
+    known(SmallTarget, "link-text", "link_dialog"),
+    known(SmallTarget, "link-url", "link_dialog"),
+    known(SmallTarget, "new-message-to", "new-message"),
+    known(SmallTarget, "people-find", "people"),
+    known(SmallTarget, "prefs-keywords", "prefs_notifications"),
+    known(SmallTarget, "profile-edit-*", "full-profile-edit"),
+    known(SmallTarget, "shortcuts-find", "shortcuts"),
+    known(SmallTarget, "snippet-title", "snippet-dialog-empty"),
+    known(SmallTarget, "status-input", "status-low"),
+    known(SmallTarget, "theme-hex-*", "prefs"),
+    known(SmallTarget, "theme-import", "prefs"),
+    known(SmallTarget, "vip-search", "vip-prefs-no-match"),
+];
+
+// Lasting: Rune's own pane grips, 6 pt wide; the keys step them too.
+#[rustfmt::skip]
+const GRIPS: &[Known] = &[
+    known(SmallTarget, "sidebar-grip", "arrange-custom-emoji"),
+    known(SmallTarget, "inspector-grip", "emoji-only-thread"),
+];
+
+// Lasting: an option the arrows reach while the field keeps the keys.
+#[rustfmt::skip]
+const ACTIVE_OPTIONS: &[Known] = &[
+    known(FocusRoleMismatch, "files-opt-*", "files-picker"),
+    known(FocusRoleMismatch, "forward-target-*", "t12-forward-dropdown"),
+    known(FocusRoleMismatch, "add-people-person-*", "add_people"),
+    known(FocusRoleMismatch, "sm-*", "search-hints"),
+    known(FocusRoleMismatch, "search-opt-*", "search-controls-from-picker"),
+    known(FocusRoleMismatch, "new-person-*", "new-message-chips"),
+    known(FocusRoleMismatch, "vip-match-*", "vip-prefs-small"),
+];
+
+// Lasting: a custom emoji's picture reads :name:, its control says the name.
+#[rustfmt::skip]
+const PICTURE_EMOJI: &[Known] = &[
+    known(LabelInNameMismatch, "emoji-*", "emoji-add-footer"),
+    known(LabelInNameMismatch, "reaction-*", "compact-day-line"),
+    known(LabelInNameMismatch, "section-header-*", "arrange-custom-emoji"),
+];

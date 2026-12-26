@@ -31,7 +31,7 @@ fn image_file_preview_box_fits_288_design_units() {
 fn a_described_picture_is_called_by_its_description() {
     let described = |mime: &str, alt: &str| FileRecord {
         mimetype: Some(mime.into()),
-        alt_txt: Some(alt.into()),
+        alt: Some(alt.into()),
         ..image("cat", 600, 400, 720)
     };
     let rows = file_rows(vec![
@@ -39,7 +39,9 @@ fn a_described_picture_is_called_by_its_description() {
         described("image/png", "  "),
         described("application/pdf", "A plan"),
     ]);
-    let spoken: Vec<_> = rows.iter().map(|r| r.spoken_name()).collect();
+    let spoken: Vec<_> = (rows.iter())
+        .map(|r| picture_name(r.alt.as_deref(), Some(&r.name)))
+        .collect();
     assert_eq!(spoken, ["A cat asleep", "cat.png", "cat.png"]);
     assert_eq!(rows[0].name, "cat.png", "what is drawn stays the name");
     let viewer = ImageViewer::open(Some("C1"), "1.1", "Ada", true, &rows[0]).unwrap();

@@ -73,13 +73,13 @@ pub struct Message {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct File {
     pub id: String,
+    /// A picture's description, as its uploader wrote it.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub alt_txt: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
-    /// The description a picture was given.
-    #[serde(default, deserialize_with = "lenient_str")]
-    pub alt_txt: Option<String>,
     #[serde(default)]
     pub mimetype: Option<String>,
     #[serde(default)]

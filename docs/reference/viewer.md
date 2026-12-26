@@ -65,6 +65,10 @@ Click on the image toggles fit and the larger of 100% and twice the fit (within 
 pointer, a drag pans, the zoom clamps at 400%. The header and both control groups fade out when
 the pointer is not over the viewer. Math in `slack_core::viewer`.
 
+Keys on a zoomed picture or page: the arrows pan. On the focused zoom slider the arrows zoom one
+step, Page Up and Page Down three (on a PDF they turn the page), Home and End go to fit and the
+limit.
+
 ## Previous and next (ours)
 
 Images, GIFs and videos of one list; a PDF and a text file have none of this. Round buttons,
@@ -73,7 +77,8 @@ black disc at 70% with a white 16 glyph. They fade with the controls, are disabl
 (no wrap) and spin while older or newer pictures load. "3 of 7" follows the subtitle. A list of
 one picture has neither buttons nor count.
 
-Left and Right step too. A step fits and unturns the new picture, stops a video that played
+Left and Right step too on a fitted picture; on a zoomed one the arrows pan, and only the side
+buttons step. A step fits and unturns the new picture, stops a video that played
 and crossfades. A video stepped to does not start by itself. Closing goes to the thumbnail of
 the shown picture when it is on screen, else the view fades and the focus returns to what
 opened it.
@@ -82,8 +87,8 @@ opened it.
 
 macOS only. The page is a picture (longest side 2400 px): zoom and pan as for images, up to the
 drawn pixels, no rotate. Bottom centre: Previous, "2 of 14", Next, in a box like the controls
-beside it (150 x 31.5, level with them). Left and Right, Page Up and Page Down turn the page; the
-old page stays until the new one is drawn. Failure: "Can't show this PDF" with Download.
+beside it (150 x 31.5, level with them). Page Up and Page Down turn the page, also from the zoom
+slider. Left and Right turn it on a fitted page and pan a zoomed one; the old page stays until the new one is drawn. Failure: "Can't show this PDF" with Download.
 
 Each open PDF is drawn by a child process: the app started again with a hidden argument
 (`crates/pdf`), ended when the view closes. An answer that takes over 15 s, a child over 1 GB or a

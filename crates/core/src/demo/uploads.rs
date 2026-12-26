@@ -225,7 +225,7 @@ impl DemoSource {
                     id: id.clone(),
                     name: Some(name.clone()),
                     title: Some(title.clone()),
-                    alt_txt: file.alt.clone(),
+                    alt: file.alt.clone(),
                     mimetype: Some(
                         crate::uploads::image_mime(name)
                             .or(clip)

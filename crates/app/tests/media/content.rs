@@ -418,8 +418,8 @@ fn an_image_block_stays_folded_when_blocks_before_it_come_and_go() {
 fn upload(id: &str) -> FileRow {
     FileRow {
         id: id.into(),
-        name: format!("{id}.png"),
         alt: None,
+        name: format!("{id}.png"),
         size_label: String::new(),
         kind_label: "PNG".into(),
         info: "PNG".into(),

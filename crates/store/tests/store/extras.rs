@@ -9,9 +9,9 @@ fn files_survive_store_roundtrip() {
     m.files = vec![
         FileRecord {
             id: "F1".into(),
+            alt: Some("A shot of the app".into()),
             name: Some("shot.png".into()),
             title: Some("Shot".into()),
-            alt_txt: Some("A login form".into()),
             mimetype: Some("image/png".into()),
             filetype: Some("png".into()),
             size: Some(1_234_567),
@@ -137,7 +137,7 @@ fn a_file_cached_without_a_description_loads() {
     }
     let s = Store::open(&path).unwrap();
     let files = s.latest_messages("C1", 10).unwrap().remove(0).files;
-    assert_eq!((files[0].id.as_str(), &files[0].alt_txt), ("F1", &None));
+    assert_eq!((files[0].id.as_str(), &files[0].alt), ("F1", &None));
     drop(s);
 }
 

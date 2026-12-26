@@ -261,6 +261,7 @@ fn the_texts_of_the_controls() {
     assert_eq!(position_name(12.0, Some(64.0)), "Position, 0:12 of 1:04");
     assert_eq!(control_name("Speed 1x", "chime.mp3"), "Speed 1x, chime.mp3");
     assert_eq!(position_name(0.0, None), "Position, 0:00");
+    assert_eq!(speed_name(1.5, "chime.mp3"), "1.5x speed, chime.mp3");
     assert_eq!(speed_label(1.0), "1x");
     assert_eq!(speed_label(1.5), "1.5x");
 }

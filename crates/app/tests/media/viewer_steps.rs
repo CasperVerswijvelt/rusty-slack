@@ -158,7 +158,10 @@ fn a_step_resets_the_zoom_and_the_turn() {
     assert_eq!(rt.state.viewer_turns(), Some(1));
     let zoomed = rt.state.viewer_percent(size);
     key(&mut rt, Key::Left);
-    key(&mut rt, Key::Right);
+    assert_eq!(rt.state.viewer_file(), Some(MIDDLE), "zoomed: it pans");
+    click(&mut rt, "viewer-prev");
+    assert_eq!(rt.state.viewer_file(), Some(FIRST));
+    click(&mut rt, "viewer-next");
     assert_eq!(rt.state.viewer_turns(), Some(0));
     assert_ne!(rt.state.viewer_percent(size), zoomed);
     assert!(disabled(&rt, "viewer-zoom-out"), "fitted");

@@ -543,15 +543,15 @@ fn every_control_has_a_name() {
     assert_eq!(
         controls(&rt, &voice),
         [
+            "1x speed, audio_message.m4a",
             "Download",
             "Play audio_message.m4a",
             "Position, 0:00 of 0:09, audio_message.m4a",
-            "Speed 1x, audio_message.m4a",
         ]
     );
     rt.click(&format!("clip-speed-{VOICE}"));
     redraw(&mut rt);
-    assert!(controls(&rt, &voice).contains(&"Speed 1.5x, audio_message.m4a".to_string()));
+    assert!(controls(&rt, &voice).contains(&"1.5x speed, audio_message.m4a".to_string()));
 }
 
 #[test]

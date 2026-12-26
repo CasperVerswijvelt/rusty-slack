@@ -7,7 +7,7 @@ use crate::ui::{
     clickable::clickable, compact_row, fit, messages, motion::Motion, switcher, theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
-use slack_core::{Command, UnreadGroup, ViewData, ViewKind, ViewStatus};
+use slack_core::{Command, MessageLayout, UnreadGroup, ViewData, ViewKind, ViewStatus, has_links};
 use std::borrow::Cow;
 
 /// One line of the flattened list.
@@ -181,7 +181,11 @@ fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
             let thread = m.thread_ts.clone().filter(|root| *root != m.ts);
             // Opens its conversation on the message, as a search result does.
             clickable(
-                messages::view_message(s, m, t),
+                super::opening_row(
+                    messages::view_message(s, m, t),
+                    has_links(&m.spans) || s.settings.layout == MessageLayout::Compact,
+                )
+                .label(m.a11y_label()),
                 t.row_hover,
                 Some(move |s: &mut State| {
                     s.jump_to_message(channel.clone(), ts.clone(), thread.clone())
@@ -241,7 +245,7 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         .gap(z(6.0))
         .pl(GUTTER)
         .child(switcher::caret(VIEW_GROUP_GLYPH, folded).color(t.text_secondary))
-        .child(conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t));
+        .child(conversation_name(s, g.kind, &g.title, g.avatar.as_ref(), t).a11y_hidden());
     if g.more {
         left = left.child(
             text("Showing the first 20 unread")
@@ -250,18 +254,16 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
                 // Takes what the name leaves, so the name never gives way to it.
                 .w(0.0)
                 .grow(1.0)
-                .truncate(),
+                .truncate()
+                .a11y_hidden(),
         );
     }
     if g.mentions > 0 {
-        left = left.child(count_pill(
-            format!("unread-count-{}", g.channel),
-            g.mentions,
-            t,
-        ));
+        let pill = count_pill(format!("unread-count-{}", g.channel), g.mentions, t);
+        left = left.child(pill.a11y_hidden());
     }
     let left = clickable(
-        left,
+        left.role("button").label(g.a11y_label()).expanded(!folded),
         if focused {
             Color::TRANSPARENT
         } else {

@@ -227,7 +227,7 @@ fn profile_button(s: &State, peer: &str, picture: El, t: &Theme) -> El {
         .label("View profile")
         .help("View profile")
         .radius(LEAD_RADIUS)
-        .child(picture);
+        .child(picture.a11y_hidden());
     clickable(
         super::profile::track(button, s, AVATAR_KEY),
         t.hover_pane,
@@ -247,6 +247,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     let natural = measured(
         text(h.title.clone())
             .key("header-name-natural")
+            .a11y_hidden()
             .font(font)
             .absolute(0.0, 0.0)
             .opacity(0.0),
@@ -256,7 +257,8 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
     let status = h
         .status
         .as_ref()
-        .map(|c| super::profile::name_chip(s, c, "header-status".into(), t).ml(2.0));
+        .map(|c| super::profile::name_chip(s, c, "header-status".into(), t).ml(2.0))
+        .map(El::a11y_hidden);
     let lock = h
         .private
         .then(|| icon(&icons::LOCK_16, LOCK).color(t.text_strong));
@@ -272,7 +274,11 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
             row()
                 .key(NAME_KEY)
                 .role("button")
-                .label("Conversation details")
+                .label(slack_core::details_label(
+                    &h.title,
+                    h.status.as_ref().map(|c| c.label.as_str()),
+                    h.private,
+                ))
                 .help("Conversation details")
                 .help_keys(shortcuts::keycaps(
                     Platform::here(),
@@ -386,7 +392,9 @@ fn huddle_button(t: &Theme) -> El {
 
 /// The bell: opens the conversation's notification menu. Shown once its bell is known.
 fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
-    let glyph = match v.bell.as_ref()?.choice() {
+    let bell = v.bell.as_ref()?;
+    let said = slack_core::bell_label(bell.choice(), bell.temp_muted_until_label.as_deref());
+    let glyph = match bell.choice() {
         BellChoice::AllNewPosts => &icons::BELL_20,
         BellChoice::JustMentions => &icons::BELL_AT_20,
         BellChoice::MuteAndHide => &icons::BELL_OFF_20,
@@ -394,18 +402,15 @@ fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
     let el = row()
         .key(HEADER_BELL)
         .role("button")
-        .label("Notifications")
+        .label(said)
         .help("Notifications")
         .has_popup(rune::HasPopup::Menu)
         .size(BUTTON, BUTTON)
         .radius(MODAL_BUTTON_RADIUS)
         .center()
         .child(icon(glyph, GLYPH).color(t.toolbar_glyph));
-    Some(clickable(
-        el,
-        t.hover_pane,
-        Some(|s: &mut State| s.open_header_bell()),
-    ))
+    let bell = clickable(el, t.hover_pane, Some(|s: &mut State| s.open_header_bell()));
+    Some(bell.press_on_return())
 }
 
 /// Search in the conversation: the title bar field with `in:#name ` typed (Cmd+F does the same).

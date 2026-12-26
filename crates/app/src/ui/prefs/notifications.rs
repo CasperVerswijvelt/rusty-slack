@@ -15,11 +15,13 @@ use crate::ui::{
     theme::*,
 };
 use rune::{
-    El, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer, text, text_input,
+    El, FocusGroupAxis, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer, text,
+    text_input,
 };
 use rune_kit::Placement;
 use slack_core::{
     Choice, Command, DayFrom, DayMode, DayRowView, DndSchedule, Level, ScheduleView, TimeSelect,
+    menu_value_label, schedule_time_name,
 };
 
 pub(super) const SECTION: Section = Section {
@@ -113,7 +115,9 @@ pub(super) fn body_text(label: &str, t: &Theme) -> El {
 // What to notify you about.
 
 fn level_section(current: Level, t: &Theme) -> El {
-    section("What to notify you about", t).children(LEVELS.map(|(level, key)| {
+    // Tab enters on the checked one.
+    let checked = LEVELS.iter().find(|(level, _)| *level == current);
+    let rows = LEVELS.map(|(level, key)| {
         radio_row(
             key,
             level.pane_label(),
@@ -121,7 +125,19 @@ fn level_section(current: Level, t: &Theme) -> El {
             move |s: &mut State| s.command(Command::SetGlobalLevel(level)),
             t,
         )
-    }))
+    });
+    // One Tab stop. The arrows only move: a choice goes to Slack at once.
+    let group = col()
+        .role("radiogroup")
+        .label("What to notify you about")
+        .w_full()
+        .gap(8.0)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
+        .no_focus_follows()
+        .focus_group_active(checked.map_or("", |(_, key)| *key))
+        .children(rows);
+    section("What to notify you about", t).child(group)
 }
 
 // Channel keywords.
@@ -150,10 +166,11 @@ fn keywords_section(p: &Prefs, t: &Theme) -> El {
 
 // Notification schedule.
 
-/// A box that shows `label` and opens `items` as a menu under it.
+/// A box that shows `label` and opens `items` as a menu under it. `what` names what it sets.
 pub(super) fn select(
     key: &str,
     label: &str,
+    what: &str,
     w: f32,
     enabled: bool,
     t: &Theme,
@@ -161,12 +178,12 @@ pub(super) fn select(
 ) -> El {
     let menu_key = format!("{key}-menu");
     let anchor = key.to_string();
-    clickable(
+    let field = clickable(
         row()
             .key(key.to_string())
             .role("button")
             .has_popup(rune::HasPopup::Menu)
-            .label(label.to_string())
+            .label(menu_value_label(label, what))
             .w(w)
             .h(FIELD_H)
             .px(10.0)
@@ -191,7 +208,8 @@ pub(super) fn select(
                     .max_height(MENU_MAX_H),
             );
         }),
-    )
+    );
+    field.press_on_return()
 }
 
 /// Menu rows keyed `{key}-{h}-{m}` from core's options; `pick` sets the chosen time.
@@ -216,11 +234,12 @@ fn time_items(
 fn time_select(
     key: &str,
     sel: &TimeSelect,
+    what: &str,
     t: &Theme,
     pick: fn(&mut DndSchedule, (u32, u32)),
 ) -> El {
     let (k, options) = (key.to_string(), sel.options.clone());
-    select(key, &sel.label, TIME_W, true, t, move || {
+    select(key, &sel.label, what, TIME_W, true, t, move || {
         time_items(&k, &options, pick)
     })
 }
@@ -228,24 +247,33 @@ fn time_select(
 fn schedule_section(v: &ScheduleView, t: &Theme) -> El {
     let days = {
         let options = v.days_options.clone();
-        select("notif-days", &v.days_label, SELECT_W, true, t, move || {
-            let keys = ["any", "every", "weekdays", "custom"];
-            options
-                .iter()
-                .zip(keys)
-                .map(|(c, k)| {
-                    let (enabled, days) = c.value;
-                    Item::new(format!("notif-days-{k}"), c.label.clone())
-                        .checked(c.checked)
-                        .on(move |s: &mut State, _: &mut Tx| {
-                            s.change_schedule(|sc| {
-                                sc.enabled = enabled;
-                                sc.days = days;
+        let what = "Allow notifications";
+        select(
+            "notif-days",
+            &v.days_label,
+            what,
+            SELECT_W,
+            true,
+            t,
+            move || {
+                let keys = ["any", "every", "weekdays", "custom"];
+                options
+                    .iter()
+                    .zip(keys)
+                    .map(|(c, k)| {
+                        let (enabled, days) = c.value;
+                        Item::new(format!("notif-days-{k}"), c.label.clone())
+                            .checked(c.checked)
+                            .on(move |s: &mut State, _: &mut Tx| {
+                                s.change_schedule(|sc| {
+                                    sc.enabled = enabled;
+                                    sc.days = days;
+                                })
                             })
-                        })
-                })
-                .collect()
-        })
+                    })
+                    .collect()
+            },
+        )
     };
     let mut c = section("Notification schedule", t)
         .key(SCHEDULE_KEY)
@@ -281,9 +309,21 @@ fn schedule_section(v: &ScheduleView, t: &Theme) -> El {
                 .flex_wrap()
                 .center_y()
                 .child(body_text("from", t))
-                .child(time_select("notif-from", &h.from, t, |sc, at| sc.end = at))
+                .child(time_select(
+                    "notif-from",
+                    &h.from,
+                    &schedule_time_name(None, false),
+                    t,
+                    |sc, at| sc.end = at,
+                ))
                 .child(body_text("to", t))
-                .child(time_select("notif-to", &h.to, t, |sc, at| sc.start = at)),
+                .child(time_select(
+                    "notif-to",
+                    &h.to,
+                    &schedule_time_name(None, true),
+                    t,
+                    |sc, at| sc.start = at,
+                )),
         );
     }
     if v.weekend_note {
@@ -303,7 +343,8 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
         let key = format!("{key}-from");
         let k = key.clone();
         let options = day.from_options.clone();
-        select(&key, &day.from_label, TIME_W, true, t, move || {
+        let what = schedule_time_name(Some(day.name), false);
+        select(&key, &day.from_label, &what, TIME_W, true, t, move || {
             options
                 .iter()
                 .map(|c| {
@@ -343,6 +384,7 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
         r = r.child(body_text("to", t)).child(select(
             &key,
             &to.label,
+            &schedule_time_name(Some(day.name), true),
             TIME_W,
             true,
             t,

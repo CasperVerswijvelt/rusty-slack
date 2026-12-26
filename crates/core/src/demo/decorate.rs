@@ -31,7 +31,7 @@ pub(super) fn attach_files(top: &mut [MessageRecord]) {
                 id: format!("FDEMO{i}I"),
                 name: Some(name.clone()),
                 title: Some(name),
-                alt_txt: alt.map(Into::into),
+                alt: alt.map(Into::into),
                 mimetype: Some("image/png".into()),
                 filetype: Some("png".into()),
                 size: Some(180_000 + 937 * i as u64),

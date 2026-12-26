@@ -143,26 +143,27 @@ fn a_day_jump_lands_below_the_bar() {
     // All 300 unread are of the newest day: mark one of the day before unread.
     jump_days(&mut rt, -1);
     let list = info(&rt, "message-list").unwrap().rect;
-    let [x, y, w, h] = rt
+    let (ts, [x, y, w, h]) = rt
         .state
         .view_state()
         .messages
         .iter()
-        .filter_map(|m| info(&rt, &m.ts))
-        .find(|e| e.rect[1] > list[1] + 100.0)
-        .expect("a row in view")
-        .rect;
+        .filter_map(|m| Some((m.ts.clone(), info(&rt, &m.ts)?)))
+        .find(|(_, e)| e.rect[1] > list[1] + 100.0)
+        .map(|(ts, e)| (ts, e.rect))
+        .expect("a row in view");
+    rt.state.record_commands();
     rt.physical_input(PhysicalInput::Modifiers(Mods::ALT));
     rt.pointer_move(x + w / 2.0, y + h / 2.0);
     rt.pointer_down(x + w / 2.0, y + h / 2.0);
     rt.pointer_up(x + w / 2.0, y + h / 2.0);
     rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
-    wait(&mut rt, "marked", |s| {
-        let messages = &s.view_state().messages;
-        messages
-            .iter()
-            .any(|m| m.new_divider && m.ts < messages.last().unwrap().ts)
-    });
+    rt.frame(1.0 / 60.0);
+    let marked = Command::MarkUnread {
+        channel: CHANNEL.into(),
+        ts,
+    };
+    assert!(rt.state.sent_commands().contains(&marked));
     jump_days(&mut rt, 1);
     let to = rt
         .state

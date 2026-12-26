@@ -1422,3 +1422,19 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
 9. VoiceOver off. With Tab and F6, check that the ring is clear on the rail, the sidebar, the
    selected row, a button and inside a dialog. Repeat in light and dark, and with Increase
    contrast (System Settings > Accessibility > Display).
+10. VoiceOver on again. Tab to the rail: each item is one stop, read with its unread count; "You"
+    says your presence, and paused notifications when they are.
+11. Open DMs and Activity, save a message and open Later, open the Pins tab of a channel with pins,
+    and open "Drafts & sent" with a draft in it. Each row is one sentence (who or where, unread,
+    preview, time or due date). In DMs the row that is open is also said as selected. In Drafts & sent
+    reach a row's actions by keyboard: each names its draft.
+12. Open a picture. It is read by its alt text or file name. Tab to the zoom slider and use the
+    arrows: the percentage is heard. Back on the picture, zoomed, the arrows pan; at fit, Left and
+    Right change the file. On a PDF, Page Up and Page Down turn the page. Esc gives the focus back.
+13. Quit and run `RUSTY_SLACK_DEMO_CAMERA=send-fails scripts/run --demo`. Attach a file: its tile
+    is read with its name and "upload failed", and Retry and Remove are reachable with a visible
+    ring. "Couldn't upload" and the file's name is heard once.
+14. On the real account (`scripts/run`), in your self-DM only, turn Wi-Fi off and send a message.
+    The row says "sending", then "Message not sent" is heard once. Retry and Remove name the
+    conversation. Turn Wi-Fi on and Retry: it sends, and a slow send shows "Sending..." after a
+    second.

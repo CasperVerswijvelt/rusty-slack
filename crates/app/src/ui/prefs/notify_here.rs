@@ -104,5 +104,13 @@ fn menu_row(
         .flex_wrap()
         .center_y()
         .child(el().w(LABEL_W).child(body_text(label, t)))
-        .child(select(key, current.label(), SELECT_W, enabled, t, items))
+        .child(select(
+            key,
+            current.label(),
+            label,
+            SELECT_W,
+            enabled,
+            t,
+            items,
+        ))
 }

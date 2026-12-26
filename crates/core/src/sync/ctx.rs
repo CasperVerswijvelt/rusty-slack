@@ -291,6 +291,15 @@ impl<S> Ctx<S> {
         self.shared.announcements.lock().unwrap().push(text);
     }
 
+    /// Queues the word that a send failed, apart from the arriving messages.
+    pub fn announce_send_failure(&self) {
+        self.shared
+            .announcements
+            .lock()
+            .unwrap()
+            .push_send_failure();
+    }
+
     /// Wakes the UI without a new view.
     pub fn wake(&self) {
         (self.shared.on_change)();

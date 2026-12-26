@@ -53,11 +53,7 @@ async fn app_ephemeral_shows_its_content_and_buttons() {
         .await;
     let row = &v.ephemerals[0];
     assert!(row.message.app && row.message.avatar.is_some());
-    assert!(
-        row.message
-            .a11y_label
-            .starts_with("Only visible to you. giphy, ")
-    );
+    assert!(row.a11y_label().starts_with("Only visible to you. giphy, "));
     assert_eq!(title(row), "one");
     let press = |button| {
         Some(ControlPress {

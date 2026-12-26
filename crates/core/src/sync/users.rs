@@ -180,9 +180,9 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
     FileRecord {
         clip,
         id: f.id,
+        alt: f.alt_txt,
         name: f.name,
         title: f.title,
-        alt_txt: f.alt_txt,
         mimetype: f.mimetype,
         filetype: f.filetype,
         size: f.size,

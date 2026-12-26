@@ -23,7 +23,7 @@ use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
 use rune_kit::Placement;
 use slack_core::{
     Command, Doc, EditOutcome, EditStatus, ScheduledCommand, ScheduledRow, THREAD_UNKNOWN,
-    ViewData, ViewKind, ViewStatus, initial,
+    ViewData, ViewKind, ViewStatus, has_links, initial,
 };
 use std::time::Duration;
 
@@ -140,7 +140,8 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         (t.badge_text, t.badge_bg),
     )
     // Level with the author line, under "Scheduled for".
-    .mt(WHEN_LINE_H);
+    .mt(WHEN_LINE_H)
+    .a11y_hidden();
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let (c, i) = (r.channel.clone(), r.id.clone());
     // Where it goes is unknown: only Delete works (D9).
@@ -161,7 +162,8 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
                         }))
                     }
                 }),
-            ),
+            )
+            .label(r.action_label("Send")),
             on,
         ))
         .child(in_slack(
@@ -174,7 +176,8 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
                     let i = i.clone();
                     move |s: &mut State, tx: &mut Tx| s.start_scheduled_edit(&i, tx)
                 }),
-            ),
+            )
+            .label(r.action_label("Edit")),
             on,
         ))
         .child(in_slack(
@@ -189,18 +192,22 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
                         s.open_reschedule_modal(c.clone(), i.clone(), tx)
                     }
                 }),
-            ),
+            )
+            .label(r.action_label("Reschedule")),
             on,
         ))
-        .child(hover_action(
-            format!("scheduled-delete-{id}"),
-            "Delete",
-            &icons::TRASH_16,
-            t,
-            Some(move |s: &mut State, tx: &mut Tx| {
-                s.ask_delete_scheduled(c.clone(), i.clone(), tx)
-            }),
-        ));
+        .child(
+            hover_action(
+                format!("scheduled-delete-{id}"),
+                "Delete",
+                &icons::TRASH_16,
+                t,
+                Some(move |s: &mut State, tx: &mut Tx| {
+                    s.ask_delete_scheduled(c.clone(), i.clone(), tx)
+                }),
+            )
+            .label(r.action_label("Delete")),
+        );
     let line = row()
         .w_full()
         .min_h(SCHEDULED_ROW_MIN_H)
@@ -209,7 +216,18 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         .py(SCHEDULED_ROW_PAD_Y)
         .gap(AVATAR_GAP)
         .child(face)
-        .child(lines);
+        // A link stays reachable; plain text is in the row's name.
+        .child(if editing.is_none() && !has_links(&r.spans) {
+            lines.a11y_hidden()
+        } else {
+            lines
+        });
+    // While edited, the row's text is the box.
+    let line = if editing.is_none() {
+        line.role("group").label(r.a11y_label())
+    } else {
+        line
+    };
     let line = match (editing.is_some(), focused) {
         (true, _) => line.fill(t.row_editing),
         (false, true) => line.fill(t.row_hover),

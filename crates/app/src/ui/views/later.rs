@@ -248,12 +248,12 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
     let line = row()
         .key(item_key(i))
         .role("button")
-        .label(i.title.clone())
+        .label(i.a11y_label())
         .w_full()
         .px(SIDE_ROW_PAD_X)
         .py(z(7.0))
         .radius(SIDEBAR_ROW_RADIUS)
-        .child(lines);
+        .child(lines.a11y_hidden());
     let content = clickable(
         t.sidebar_row(line, false),
         t.hover_sidebar,
@@ -275,6 +275,7 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         .border(TOOLBAR_RING, t.popup_ring)
         // A press on a disabled action must not open the message under it.
         .on_press(|_: &mut State| {})
+        .role("group")
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
         .children(self::actions(i, tab, t));

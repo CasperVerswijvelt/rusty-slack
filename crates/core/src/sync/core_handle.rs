@@ -183,6 +183,12 @@ impl Core {
         self.shared.announcements.lock().unwrap().take()
     }
 
+    /// What to say for a send that failed since the last call, if one did.
+    pub fn take_send_failure(&self) -> Option<&'static str> {
+        let mut waiting = self.shared.announcements.lock().unwrap();
+        waiting.take_send_failure().then_some(crate::SEND_FAILED)
+    }
+
     /// The chosen download folder changed: publishes [`ViewState::can_download`] anew.
     pub fn downloads_folder_changed(&self) {
         self.shared.republish(|_| {});

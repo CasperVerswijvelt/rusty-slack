@@ -2,7 +2,7 @@
 
 use super::{
     Pane, State,
-    clickable::clickable,
+    clickable::{roomy_line, tall_below},
     compact_row, day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges, large, named},
     message_actions,
@@ -14,7 +14,9 @@ use super::{
     theme_offer,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
-use slack_core::{MessageLayout, MessageRow, SendState, reply_label, starts_with_paragraph};
+use slack_core::{
+    MessageLayout, MessageRow, SendState, has_links, reply_label, starts_with_paragraph,
+};
 use std::time::Duration;
 
 /// One message row of `pane`'s list.
@@ -29,6 +31,9 @@ pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
 }
 
 fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
+    // A view row is named by the press target around it, so its plain text is not read again.
+    let quiet = list.is_none();
+    let hush = |e: El| if quiet { e.a11y_hidden() } else { e };
     // The view row's pane only scopes keys it never uses.
     let pane = list.unwrap_or(Pane::Channel);
     // Only the rows whose saved toggle or fold plays carry the height glide (a view row sits in no
@@ -77,8 +82,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else {
         el().w(AVATAR)
     };
+    let lead = hush(lead);
     if own_name {
-        text_col = text_col.child(profile::author_name(s, m, pane, t).key("name"));
+        text_col = text_col.child(profile::author_name(s, m, pane, quiet, t).key("name"));
     }
     // Editing replaces the name line: the box starts at the avatar's top.
     if m.show_header && !compact {
@@ -87,11 +93,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .w_full()
             .gap(TIMESTAMP_GAP)
             .center_y()
-            .child(profile::author_name(s, m, pane, t))
+            .child(profile::author_name(s, m, pane, quiet, t))
             .child(
                 text(m.time_label.clone())
                     .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary),
+                    .color(t.text_tertiary)
+                    .a11y_hidden(),
             );
         text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
             // Yours: the line fades out as the box opens and back in as it closes.
@@ -137,6 +144,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             )
         }
     };
+    // A link stays reachable; so does a name in front of the text.
+    let body = if has_links(&m.spans) || inline_name {
+        body
+    } else {
+        hush(body)
+    };
     text_col = text_col.child(body.w_full().key("body"));
     if list.is_some() {
         text_col = text_col.children(
@@ -153,7 +166,11 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.child(replies_link(m, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
-        text_col = text_col.child(failed_line(id, t));
+        let place = match (pane, s.thread_shown()) {
+            (Pane::Thread, Some(th)) => format!("Thread in {}", th.title),
+            _ => s.view_state().channel_title.clone(),
+        };
+        text_col = text_col.child(failed_line(id, &place, t));
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)
@@ -210,7 +227,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let pinned_label = m
         .pinned_by
         .as_ref()
-        .map(|by| super::pins::pinned_label(m, by, list, inset, t));
+        .map(|by| hush(super::pins::pinned_label(m, by, list, inset, t)));
+    let saved_slot = hush(saved_slot);
     let message_line = row()
         .w_full()
         .items_start()
@@ -239,8 +257,6 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         c = c.paint_order(HOVERED_ORDER);
     }
     let mut line = eased(col(), glide)
-        .role("article")
-        .label(m.a11y_label.clone())
         .w_full()
         .hover_group()
         .hover_motion(fade, fade)
@@ -253,6 +269,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(saved_slot)
         .child(eased(message_line, glide))
         .children(toolbar);
+    if !quiet {
+        line = line.role("article").label(m.a11y_label());
+    }
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
     }
@@ -299,8 +318,31 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // Sending: dimmed until the real message replaces it (D7).
     if m.send_state == SendState::Pending {
         line = line.opacity(PENDING_OPACITY);
+        line = line.children(list.map(|pane| sending_mark(pane, &m.ts, t)));
     }
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
+}
+
+/// "Sending..." at the row's lower right, over its padding: it takes no room. It fades in only
+/// once the send takes long. The row's sentence says "sending" at once.
+fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
+    let fade_in = Motion::fade(Motion::MEDIUM, Motion::SENDING_AFTER);
+    let fade_out = Motion::fade(Motion::INSTANT, Duration::ZERO);
+    row()
+        .key(format!("{}sending-{ts}", pane.prefix()))
+        .a11y_hidden()
+        .inert()
+        .pin(None, None, Some(GUTTER), Some(0.0))
+        .px(z(4.0))
+        .radius(z(3.0))
+        .fill(t.pane_bg)
+        .transition(Transition::opacity())
+        .transition_opacity_motion(fade_in, fade_out)
+        .child(
+            text("Sending...")
+                .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+                .color(t.text_tertiary),
+        )
 }
 
 /// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.
@@ -389,16 +431,15 @@ fn saved_label(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme) -> El 
 /// "N replies" under a thread's root: opens the thread pane.
 fn replies_link(m: &MessageRow, t: &Theme) -> El {
     let ts = m.ts.clone();
-    clickable(
-        row()
-            .key(format!("replies-{}", m.ts))
-            .role("button")
-            .radius(z(3.0))
-            .child(
-                text(reply_label(m.reply_count))
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.link),
-            ),
+    roomy_line(
+        row().key(format!("replies-{}", m.ts)).role("button"),
+        row().child(
+            text(reply_label(m.reply_count))
+                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .color(t.link),
+        ),
+        tall_below(),
+        z(3.0),
         t.hover_pane,
         Some(move |s: &mut State| s.open_thread(&ts)),
     )

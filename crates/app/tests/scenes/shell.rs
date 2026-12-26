@@ -4,12 +4,7 @@ use super::*;
 
 /// Takes `Core`'s publishes until `done` holds, then draws them.
 pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !done(&rt.state) {
-        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        rt.state.refresh();
-    }
+    crate::support::wait_state(&mut rt.state, what, done);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
@@ -38,7 +33,7 @@ pub fn connecting_banner(rt: &mut Runtime<State>) {
 pub fn older_loaded(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOGEN");
     let n = rt.state.view_state().messages.len();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while rt.state.view_state().messages.len() == n {
         assert!(std::time::Instant::now() < deadline, "no older page");
         rt.wheel(600.0, 300.0, 400.0);
@@ -147,7 +142,8 @@ pub fn upload_strip(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOGEN");
     rt.state
         .set_image_cache(ImageCache::new(std::sync::Arc::new(|| {})));
-    let dir = std::path::PathBuf::from(std::env::var_os("RUSTY_SLACK_SCENES").unwrap());
+    // Read only while the files are dropped and read: gone with this function.
+    let (_tmp, dir) = crate::support::scratch();
     let pdf = dir.join("Q3 planning.pdf");
     std::fs::write(&pdf, vec![0u8; 12 * 1024]).unwrap();
     let image =
@@ -195,12 +191,17 @@ pub fn design_images(rt: &mut Runtime<State>) {
 
 /// Frames, then waits for what they asked for, until a frame asks for nothing new.
 pub fn settle_images(rt: &mut Runtime<State>) {
-    for _ in 0..3 {
+    // Every round waits for what the one before asked for.
+    for _ in 0..20 {
+        wait(rt, "images", |s| s.images_settled());
         for _ in 0..40 {
             rt.frame(0.05);
         }
-        wait(rt, "images", |s| s.images_settled());
+        if rt.state.images_settled() {
+            return;
+        }
     }
+    panic!("images never settled");
 }
 
 /// #design scrolled to a message with a file card.

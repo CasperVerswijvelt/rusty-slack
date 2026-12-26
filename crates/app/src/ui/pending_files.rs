@@ -7,7 +7,7 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
     Pane, State,
-    clickable::clickable,
+    clickable::{Grow, roomy_inner},
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
@@ -41,10 +41,14 @@ const CARD_PAD: f32 = 12.0;
 const CARD_GAP: f32 = 10.0;
 /// A thumbnail's Retry button: left offset that centres it.
 const RETRY_LEFT: f32 = 14.0;
+/// What Retry is pressed on above and below: 24 pt, and no further up than the name above it.
+const RETRY_GROW: f32 = 2.0;
 /// Slack's dark round remove button.
 const REMOVE_FILL: u32 = 0x1d1c1dff;
 const REMOVE: f32 = 20.0;
 const REMOVE_GLYPH: f32 = 10.0;
+/// What Remove is pressed on beyond its circle, to make 24 pt.
+const REMOVE_GROW: f32 = 2.0;
 const BAR_H: f32 = 3.0;
 impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
@@ -374,11 +378,11 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     if failed && picture {
         face = face.child(error_mark(t));
         // Over a picture: the ring of the other controls over one.
-        face = face.child(dark_ring(retry(t, pre, id, f), t).pin(
+        face = face.child(retry(t, pre, id, f, |b| dark_ring(b, t)).pin(
             Some(RETRY_LEFT),
             None,
             None,
-            Some(RING_W + RING_GAP),
+            Some(ring_room(t)),
         ));
     }
     // Over the picture, so the edge shows on a dark one too.
@@ -401,7 +405,10 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
                 .w(w * fraction)
                 .h(BAR_H)
                 .radius(BAR_H / 2.0)
-                .fill(t.accent_blue),
+                .fill(t.accent_blue)
+                .role("progressbar")
+                .label(slack_core::upload_bar_label(&f.title))
+                .range_value(f64::from(fraction), 0.0, 1.0),
         );
     }
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
@@ -409,7 +416,13 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     let named = (f.local_id, f.title.as_str());
     face = face.child(remove(t, pre, id, named, failed, !f.completing));
     face.key(key)
-        .label(f.title.clone())
+        .label(slack_core::upload_label(
+            &f.title,
+            f.progress,
+            failed,
+            f.completing,
+            sending,
+        ))
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
 }
@@ -439,7 +452,7 @@ fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> E
                     .font(TextStyle::new(12.0, 400.0))
                     .color(t.danger),
             )
-            .child(retry(t, pre, id, f)),
+            .child(retry(t, pre, id, f, |b| t.off_fill(b))),
         None => row().child(
             text(f.kind_label.clone())
                 .font(TextStyle::new(12.0, 400.0))
@@ -481,6 +494,11 @@ fn error_mark(t: &Theme) -> El {
         )
 }
 
+/// How far inside a tile a control keeps, so its whole focus ring shows within the 1 px edge.
+fn ring_room(t: &Theme) -> f32 {
+    RING_W + t.ring_offset + 1.0
+}
+
 /// The remove button at the tile's top right, shown while the pointer is over the tile or, with
 /// `always`, at all times: Slack's dark round button with a white X.
 fn remove(
@@ -493,28 +511,38 @@ fn remove(
 ) -> El {
     let key = id.to_string();
     let fade_in = Motion::fade(Motion::SHORT, Duration::ZERO);
-    // The tile clips: a ring that stands off needs more room.
-    let inset = (RING_W + t.ring_offset).max(4.0);
-    let button = row()
+    // The tile clips: the ring is drawn on the circle, not on the larger target around it.
+    let inset = ring_room(t);
+    let target = row()
         .key(format!("{pre}pending-remove-{local_id}"))
         .role("button")
         .label(format!("Remove {name}"))
         .help(format!("Remove {name}"))
-        .pin(None, Some(inset), Some(inset), None)
+        .pin(None, Some(inset), Some(inset), None);
+    let drawn = row()
         .size(REMOVE, REMOVE)
-        .radius(REMOVE / 2.0)
         .center()
         .fill(Color::srgba(REMOVE_FILL))
         .child(icon(&icons::CLOSE_11, REMOVE_GLYPH).color(Color::WHITE));
-    let button = if always {
-        button
+    let target = if always {
+        target
     } else {
-        button
+        target
             .group_opacity(0.0, 1.0)
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
     };
-    clickable(
-        dark_ring(button, t),
+    // Up and to the right only: the name is right under the circle.
+    let grow = Grow {
+        left: 0.0,
+        right: 2.0 * REMOVE_GROW,
+        top: 2.0 * REMOVE_GROW,
+        bottom: 0.0,
+    };
+    roomy_inner(
+        target,
+        dark_ring(drawn, t),
+        grow,
+        REMOVE / 2.0,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
         enabled.then_some(move |s: &mut State| {
@@ -526,26 +554,25 @@ fn remove(
     )
 }
 
-/// A small "Retry" button, placed by the caller where it covers nothing.
-fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
+/// A small "Retry" button, placed by the caller where it covers nothing. `ring` draws its focus
+/// ring, on the button.
+fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(El) -> El) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
-    let button = row()
+    let target = row()
         .key(format!("{pre}pending-retry-{local_id}"))
         .role("button")
         .label(format!("Retry {}", f.title))
-        .help(f.failed.clone().unwrap_or_default())
-        .px(8.0)
-        .h(20.0)
-        .radius(10.0)
-        .center()
-        .fill(t.danger_fill)
-        .child(
-            text("Retry")
-                .font(TextStyle::new(11.0, 700.0))
-                .color(Color::WHITE),
-        );
-    clickable(
-        t.off_fill(button),
+        .help(f.failed.clone().unwrap_or_default());
+    let button = row().px(8.0).h(20.0).center().fill(t.danger_fill).child(
+        text("Retry")
+            .font(TextStyle::new(11.0, 700.0))
+            .color(Color::WHITE),
+    );
+    roomy_inner(
+        target,
+        ring(button),
+        (0.0, RETRY_GROW),
+        10.0,
         t.hover_accent,
         Some(move |s: &mut State| {
             s.command(Command::RetryPending {

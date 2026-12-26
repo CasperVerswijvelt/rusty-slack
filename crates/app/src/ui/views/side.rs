@@ -114,7 +114,7 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
         // The shown tab is the current place: nothing to press, and not dimmed like a disabled
         // control (as the rail's selected item).
         if selected {
-            return tab;
+            return tab.focusable(true);
         }
         let open = move |s: &mut State| s.open_view(kind);
         clickable(t.on_sidebar(tab), t.hover_sidebar, Some(open)).press_on_return()
@@ -232,10 +232,13 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         .gap(z(8.0))
         .center_y()
         .radius(SIDEBAR_ROW_RADIUS)
-        .children(l.lead)
-        .child(l.face)
+        .a11y_selected(l.selected)
+        // The label says what the row shows.
+        .children(l.lead.map(|e| e.a11y_hidden()))
+        .child(l.face.a11y_hidden())
         .child(
             col()
+                .a11y_hidden()
                 .w(0.0)
                 .grow(1.0)
                 .min_w(0.0)

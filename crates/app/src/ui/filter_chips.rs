@@ -92,7 +92,8 @@ pub(super) fn chip<M, N>(
             open = open.child(icon(&icons::CHECK, SEARCH_CHIP_ICON).color(ink));
         }
     }
-    open = open.child(words(shown, if c.active { 700.0 } else { 600.0 }, ink));
+    // The button's name says it.
+    open = open.child(words(shown, if c.active { 700.0 } else { 600.0 }, ink).a11y_hidden());
     if !c.toggle && !c.active {
         open = open.child(icon(&icons::CHEVRON_DOWN_14, SEARCH_CHIP_ICON).color(ink));
     }
@@ -130,7 +131,7 @@ pub(super) fn clear_button<M>(key: &'static str, clear: impl IntoPressHandler<M>
     clickable(
         pill(key, "Clear filters".into())
             .px(SEARCH_CHIP_PAD_X)
-            .child(words("Clear filters".into(), 600.0, t.link)),
+            .child(words("Clear filters".into(), 600.0, t.link).a11y_hidden()),
         t.hover_pane,
         Some(clear),
     )
@@ -202,7 +203,7 @@ pub(super) fn pick_row<M>(
 ) -> El {
     let line = pick_list::row_line(key)
         .label(slack_core::option_label(name, "", checked))
-        .child(lead)
+        .child(lead.a11y_hidden())
         .child(
             text(name.to_string())
                 .font(TextStyle::new(pick_list::TEXT_SIZE, 400.0))

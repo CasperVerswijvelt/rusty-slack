@@ -57,7 +57,7 @@ pub(super) fn camera(s: &State, t: &Theme, (pre, composer): (&str, &str), view: 
             ),
             t,
         ))
-        .child(stop(t, (pre, composer), view));
+        .child(dark_ring(stop(t, (pre, composer), view), t));
     shell(format!("{pre}record-camera"), view)
         // Until the first picture.
         .fill(Color::srgba(0x3b4252ff))

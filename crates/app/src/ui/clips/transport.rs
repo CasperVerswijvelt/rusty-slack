@@ -260,10 +260,10 @@ impl<'a> Transport<'a> {
     /// The position bar: a track, its played part and a knob.
     pub(in crate::ui) fn track(&self, rest: Color, done: Color) -> El {
         let played = fraction(self.view.position, self.duration);
-        let visual = el()
-            .grow(1.0)
-            .shrink()
-            .min_w(KNOB)
+        // The press area is 24 px high around the KNOB high drawing.
+        let room = (24.0 - KNOB) / 2.0;
+        let drawn = el()
+            .pin(Some(0.0), Some(room), Some(0.0), None)
             .h(KNOB)
             .child(
                 el().pin(Some(0.0), Some((KNOB - TRACK_H) / 2.0), Some(0.0), None)
@@ -285,6 +285,13 @@ impl<'a> Transport<'a> {
                     .child(el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(done))
                     .child(el().grow(1.0 - played)),
             );
+        let visual = el()
+            .grow(1.0)
+            .shrink()
+            .min_w(KNOB)
+            .h(24.0)
+            .my(-room)
+            .child(drawn);
         self.slider(visual, KNOB)
     }
 

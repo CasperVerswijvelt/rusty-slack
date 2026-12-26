@@ -95,6 +95,7 @@ impl State {
             placement,
             gap: super::theme::MENU_GAP,
         };
-        self.open_menu(Menu::new("bell-menu", anchor, items).width(WIDTH));
+        let menu = Menu::new("bell-menu", anchor, items).named("Notifications");
+        self.open_menu(menu.width(WIDTH));
     }
 }

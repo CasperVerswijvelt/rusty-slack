@@ -3,7 +3,12 @@
 //! (`form_modal`); what each person may edit is core's `can_*`.
 
 use super::{CARD_RADIUS, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
-use crate::ui::{State, clickable::clickable, form_modal, icons, modal, theme::*};
+use crate::ui::{
+    State,
+    clickable::{clickable, roomy_inner, tall_above},
+    form_modal, icons, modal,
+    theme::*,
+};
 use rune::{El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{Command, DetailsView, normalize_rename_name};
 use std::sync::Arc;
@@ -151,12 +156,14 @@ pub(super) fn edit_link(
     action: Option<impl Fn(&mut State, &mut Tx) + 'static>,
     t: &Theme,
 ) -> El {
-    clickable(
+    roomy_inner(
         row()
             .key(format!("details-edit-{name}"))
             .role("button")
-            .label(format!("Edit {}", label.to_lowercase()))
-            .child(link("Edit", t)),
+            .label(format!("Edit {}", label.to_lowercase())),
+        row().child(link("Edit", t)),
+        tall_above(),
+        0.0,
         rune::Color::TRANSPARENT,
         action,
     )

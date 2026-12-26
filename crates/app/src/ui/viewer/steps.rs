@@ -274,6 +274,7 @@ impl State {
                     .radius(BUTTON / 2.0)
                     .fill(Color::srgba(DISC))
                     .on_press(|_: &mut State| {})
+                    .role("group")
                     .child(clickable(dark_ring(button, t), bar_hover(), press))
             })
             .collect()

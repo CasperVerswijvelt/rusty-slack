@@ -27,8 +27,8 @@ fn main_demo_unchanged() {
     // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
     // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty). Text previews added `mode`, `preview` and the
     // line fields to files (all empty), of which `lines_more` went again.
-    // Files got `alt_txt`: some of #design's pictures have a description (intended demo data).
-    assert_eq!(digest(&all), 9_318_625_930_639_968_130);
+    // Files got `alt`: some of #design's pictures have a description (intended demo data).
+    assert_eq!(digest(&all), 13_005_604_549_592_319_664);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -360,7 +360,7 @@ async fn demo_uploaded_image_posts_as_preview() {
         .unwrap()
         .files[0];
     assert_eq!(f.title.as_deref(), Some("wide"));
-    assert_eq!(f.alt_txt.as_deref(), Some("Low sun"));
+    assert_eq!(f.alt.as_deref(), Some("Low sun"));
     let key = f.url_private.clone().expect("a media key");
     assert!(key.starts_with("demo:"));
     assert_eq!((f.original_w, f.original_h), (Some(720), Some(405)));

@@ -54,9 +54,11 @@ impl Core {
                 std::thread::Builder::new()
                     .name("slack-core".into())
                     .spawn(move || {
-                        // Once per start: it reads the whole temp folder.
+                        // Once a process: it reads the whole temp folder, and the tests start
+                        // hundreds of demos in one.
+                        static SWEPT: std::sync::Once = std::sync::Once::new();
                         if workspace == DemoWorkspace::Main {
-                            demo::remove_dead_media();
+                            SWEPT.call_once(demo::remove_dead_media);
                         }
                         run(ctx, rx)
                     })

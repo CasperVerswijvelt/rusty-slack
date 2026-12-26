@@ -218,23 +218,8 @@ pub(crate) fn build_row(
     let only_emoji =
         blocks.is_empty() && attachments.is_empty() && m.files.is_empty() && only_emoji(&spans);
     let time_label = clock_label(&m.ts, tz, names.clock());
-    let flags = crate::a11y::MessageFlags {
-        edited: m.edited,
-        files: m.files.len(),
-        saved: saved_entry.is_some(),
-        failed: pending.is_some_and(|l| l.1 == SendState::Failed),
-    };
-    let a11y_label = crate::a11y::message_label(
-        &author,
-        &time_label,
-        &spans,
-        &reactions,
-        m.reply_count,
-        &flags,
-    );
     MessageRow {
         theme: crate::theme::theme_in_message(&spans, &blocks),
-        a11y_label,
         ts: m.ts.clone(),
         author,
         time_label,

@@ -192,6 +192,7 @@ fn table(t: &Theme) -> Vec<Line> {
     add("new marker".into(), fg, bg, 4.5);
     // A message being sent is one layer over the pane: its fills fade with its text.
     for (name, c, fill) in [
+        ("mention", t.mention_text, Some(t.mention_tint)),
         ("body", t.text_body, None),
         ("secondary", t.text_secondary, None),
         ("timestamp", t.text_tertiary, None),

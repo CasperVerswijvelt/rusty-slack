@@ -1,13 +1,18 @@
-//! What is said to a screen reader unasked: a message that arrived on screen, a list's count.
+//! What is said to a screen reader unasked: a message that arrived on screen, a failed send, a
+//! list's count.
 
 use super::State;
 use rune::{LiveRegion, Tx};
 
 impl State {
     /// Takes what every workspace's core has to say and says the one on screen's. The rest is
-    /// dropped, as is everything with the switch off: nothing is said later.
+    /// dropped, as are arriving messages with the switch off: nothing is said later.
     pub(super) fn announce_messages(&mut self, tx: &mut Tx) {
         for (i, w) in self.workspaces.iter().enumerate() {
+            let failed = w.core.take_send_failure();
+            if let Some(text) = failed.filter(|_| i == self.active) {
+                tx.announce(text, LiveRegion::Polite);
+            }
             let said = w.core.take_announcement();
             if let Some(text) = said.filter(|_| i == self.active && self.settings.announce_messages)
             {

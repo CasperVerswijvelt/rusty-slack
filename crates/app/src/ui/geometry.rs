@@ -538,8 +538,8 @@ pub const GIF_TILE_RADIUS: f32 = z(6.4);
 pub const GIF_TILE_HOVER_OPACITY: f32 = 0.7;
 
 /// Opacity of a message or file being sent. Slack dims to about half; this is the faintest that
-/// keeps body and secondary text readable.
-pub const PENDING_OPACITY: f32 = 0.9;
+/// keeps all its text readable, the mention chip in light last.
+pub const PENDING_OPACITY: f32 = 0.93;
 
 /// Opacity of a control without a working action. Slack dims a disabled control to 0.67
 /// (`.c-tabs__tab--disabled`), the same in light and dark. See `slack-ui.md`, "Disabled controls".

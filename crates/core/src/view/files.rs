@@ -13,7 +13,7 @@ use slack_store::FileRecord;
 pub struct FileRow {
     pub id: String,
     pub name: String,
-    /// The description a picture was given.
+    /// A picture's alt text, where Slack gave one.
     pub alt: Option<String>,
     /// "1.2 MB"; empty when the size is not known.
     pub size_label: String,
@@ -38,17 +38,10 @@ pub struct FileRow {
     pub downloadable: bool,
 }
 
-impl FileRow {
-    /// What a screen reader calls it: the description, else the name.
-    pub fn spoken_name(&self) -> &str {
-        self.alt.as_deref().unwrap_or(&self.name)
-    }
-}
-
 /// The description of a picture; `None` for a blank one and for any other file.
 fn description(f: &FileRecord) -> Option<String> {
     let picture = (f.mimetype.as_deref()).is_some_and(|m| m.starts_with("image/"));
-    let alt = f.alt_txt.as_deref().map(str::trim);
+    let alt = f.alt.as_deref().map(str::trim);
     alt.filter(|a| picture && !a.is_empty()).map(Into::into)
 }
 

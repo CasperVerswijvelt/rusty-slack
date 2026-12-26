@@ -222,8 +222,7 @@ fn a_downloaded_file_opens_and_shows_from_the_menu() {
     settle(&mut rt);
     assert!(has_text(&rt, "Downloaded"));
     let label = info(&rt, &format!("file-row-{}", f.id)).unwrap().label;
-    let says = [&f.name, &f.kind_label, &f.sharer, &f.date_label].map(|p| p.as_str());
-    assert_eq!(label, Some(format!("{}, Downloaded", says.join(", "))));
+    assert_eq!(label, Some(f.a11y_label(true, "Downloaded")));
     open_menu(&mut rt, &f.id);
     assert!(disabled(&rt, "row-action-download"));
     assert!(!disabled(&rt, "row-action-open"));

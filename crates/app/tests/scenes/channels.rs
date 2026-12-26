@@ -117,3 +117,21 @@ pub fn create_channel_error(rt: &mut Runtime<State>) {
             .is_some_and(|c| c.error.is_some())
     });
 }
+
+/// A public channel you are not in: its history, with Join where the box is.
+pub fn preview(rt: &mut Runtime<State>) {
+    open_browser(rt);
+    type_text(rt, "book");
+    wait(rt, "the one row", |s| {
+        s.view_state()
+            .browser
+            .as_ref()
+            .is_some_and(|b| b.rows.len() == 1)
+    });
+    rt.click("browse-CDEMOBOOK");
+    rt.frame(1.0 / 60.0);
+    wait(rt, "the preview", |s| {
+        let v = s.view_state();
+        v.browser.is_none() && v.composer_bar.is_some() && !v.messages.is_empty()
+    });
+}

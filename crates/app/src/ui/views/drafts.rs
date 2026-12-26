@@ -149,11 +149,11 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
     let line = col()
         .key(format!("draft-open-{key}"))
         .role("button")
-        .label(r.spoken())
+        .label(r.a11y_label())
         .w_full()
         .px(SCHEDULED_ROW_PAD_X)
         .py(SCHEDULED_ROW_PAD_Y)
-        .child(lines);
+        .child(lines.a11y_hidden());
     let line = if focused {
         line.fill(t.row_hover)
     } else {
@@ -185,6 +185,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             t,
             Some(press),
         )
+        .label(r.action_label("Copy text of"))
     });
     // A failed message is no draft: its place has its Retry.
     let draft = r.failed.is_none();
@@ -197,6 +198,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
                 t,
                 edit,
             )
+            .label(r.action_label("Edit"))
         }))
         .children(draft.then(|| {
             hover_action(
@@ -206,15 +208,19 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
                 t,
                 send,
             )
+            .label(r.action_label("Send"))
         }))
         .children(copy)
-        .child(hover_action(
-            format!("draft-delete-{key}"),
-            "Delete",
-            &icons::TRASH_16,
-            t,
-            delete,
-        ));
+        .child(
+            hover_action(
+                format!("draft-delete-{key}"),
+                "Delete",
+                &icons::TRASH_16,
+                t,
+                delete,
+            )
+            .label(r.action_label("Delete")),
+        );
     col()
         .key(format!("draft-row-{key}"))
         .w_full()

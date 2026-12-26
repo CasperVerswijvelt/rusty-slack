@@ -23,11 +23,12 @@ pub(super) fn card(bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
     let key = format!("{}{}", pane.prefix(), card_key(bar));
     match bar {
         ComposerBar::Join(bar) => {
-            let line = viewing(&bar.name, bar.private, None, t);
+            let line = said(viewing(&bar.name, bar.private, None, t), bar.a11y_label());
             frame(key, t).child(line).child(join_button(bar, pane, t))
         }
         ComposerBar::Archived(bar) => {
             let line = viewing(&bar.name, bar.private, Some(", an archived channel"), t);
+            let line = said(line, bar.a11y_label());
             let buttons = row()
                 .shrink_by(0.0)
                 .gap(COMPOSER_INSET)
@@ -86,6 +87,16 @@ fn frame(key: String, t: &Theme) -> El {
         .radius(COMPOSER_RADIUS)
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
+}
+
+/// The bar's line, read as one sentence.
+fn said(line: El, sentence: String) -> El {
+    row()
+        .shrink()
+        .min_w(0.0)
+        .role("note")
+        .label(sentence)
+        .child(line.a11y_hidden())
 }
 
 /// "You are viewing #name", then `after`. A long name is cut, the buttons stay whole.

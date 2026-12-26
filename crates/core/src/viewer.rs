@@ -98,8 +98,8 @@ pub struct ImageViewer {
     pub file_id: String,
     pub sender: String,
     pub name: String,
-    /// The description a picture was given.
-    pub alt: Option<String>,
+    /// A picture's alt text, where Slack gave one.
+    alt: Option<String>,
     /// The full-size image, through the one media cache.
     pub key: MediaKey,
     /// The size in px of `key`'s image.
@@ -279,11 +279,6 @@ impl ImageViewer {
         }
     }
 
-    /// What a screen reader calls it: the description, else the name.
-    pub fn spoken_name(&self) -> &str {
-        self.alt.as_deref().unwrap_or(&self.name)
-    }
-
     pub fn is_video(&self) -> bool {
         self.kind == ViewerKind::Video
     }
@@ -360,8 +355,7 @@ impl ImageViewer {
             file_id: id.to_string(),
             sender: sender.to_string(),
             name: p.title_text().unwrap_or_else(|| "Image".into()),
-            // As in the message: its title names it, else what describes it.
-            alt: p.alt.clone().filter(|_| p.title.is_none()),
+            alt: p.alt.clone(),
             key: p.preview.key.clone(),
             loaded: natural,
             original: None,
@@ -376,6 +370,11 @@ impl ImageViewer {
             kind: ViewerKind::Picture,
             sized: true,
         })
+    }
+
+    /// What a screen reader calls it in the large view.
+    pub fn spoken_name(&self) -> String {
+        crate::a11y::picture_name(self.alt.as_deref(), Some(&self.name))
     }
 
     /// Adds what the message gives: the sender's picture, its thread and its date.
@@ -405,8 +404,12 @@ impl ImageViewer {
 pub const MAX_SCALE: f32 = 4.0;
 /// A press that travels no further than this (px) is a click, not a pan.
 pub const CLICK_SLOP: f32 = 4.0;
+/// How far one arrow key pans, in px.
+const PAN_STEP: f32 = 80.0;
 /// One press of a zoom button.
 const STEP: f32 = 1.25;
+/// The zoom steps of one Page Up or Page Down on the slider.
+const PAGE_STEPS: i32 = 3;
 /// Closer to fit than this is fit.
 const EPS: f32 = 1e-3;
 
@@ -553,6 +556,36 @@ impl Zoom {
     /// Zoom in (`1`) or out (`-1`) one step around the centre.
     pub fn step(&mut self, dir: i32, avail: (f32, f32)) {
         self.zoom_by(STEP.powi(dir), (0.0, 0.0), avail);
+    }
+
+    /// A key on the slider: `delta` is the system's, one step for an arrow and more than one
+    /// for Page Up and Page Down, which zoom three steps.
+    pub fn step_key(&mut self, delta: i32, avail: (f32, f32)) {
+        let steps = if delta.abs() > 1 { PAGE_STEPS } else { 1 };
+        self.step(delta.signum() * steps, avail);
+    }
+
+    /// Fit and the limit as percentages: the ends of the zoom slider.
+    pub fn percent_range(&self, avail: (f32, f32)) -> (u32, u32) {
+        let as_percent = |s: f32| (s * 100.0).round() as u32;
+        (as_percent(self.fit(avail)), as_percent(self.limit(avail)))
+    }
+
+    /// The zoom as the slider's value: "150%".
+    pub fn percent_text(&self, avail: (f32, f32)) -> String {
+        format!("{}%", self.percent(avail))
+    }
+
+    /// One arrow key while zoomed: looks one step further towards `toward` (x right, y down),
+    /// up to the image's edge. False at fit, where there is nothing to pan.
+    pub fn pan_step(&mut self, toward: (f32, f32), avail: (f32, f32)) -> bool {
+        if self.is_fit(avail) {
+            return false;
+        }
+        let at = self.offset(avail);
+        let pan = (at.0 - toward.0 * PAN_STEP, at.1 - toward.1 * PAN_STEP);
+        self.pan = self.clamp_pan(pan, self.scale(avail), avail);
+        true
     }
 
     /// The drawn size in px.

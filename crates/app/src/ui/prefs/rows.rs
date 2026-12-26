@@ -36,7 +36,7 @@ pub(super) fn radio_row<M>(
         .border(1.5, ring)
         .center()
         .child(dot);
-    choice(key, "radio", label, checked, mark, Some(action), t)
+    choice(key, "radio", label, checked, mark, Some(action), t).press_on_return()
 }
 
 /// A labelled on and off switch; a press runs `action`, `None` draws it disabled. `words` go
