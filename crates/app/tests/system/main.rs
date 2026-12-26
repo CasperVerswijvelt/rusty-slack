@@ -4,6 +4,7 @@ mod a11y;
 mod background;
 mod demo_snaps;
 mod dialog_names;
+mod dialog_returns;
 mod list_focus;
 mod new_keys;
 mod notifications;
