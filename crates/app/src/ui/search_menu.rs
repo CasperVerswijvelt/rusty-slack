@@ -374,6 +374,19 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
     }
 }
 
+/// The height of the list showing `items` and nothing after them.
+fn list_h(items: &[MenuItem], px_per_pt: f32) -> f32 {
+    let line = hairline_h(px_per_pt);
+    let height = |(i, item): (usize, &MenuItem)| match item {
+        MenuItem::Row(_) => ROW_H,
+        // No space above the one that heads the list.
+        MenuItem::Heading(_) if i == 0 => HEADING_H,
+        MenuItem::Heading(_) => HEADING_GAP + HEADING_H,
+        MenuItem::Divider => 2.0 * DIVIDER_PAD + line,
+    };
+    LIST_TOP + items.iter().enumerate().map(height).sum::<f32>() + LIST_BOTTOM
+}
+
 /// Everything under the field: it fades in as the surface starts to grow, which uncovers it.
 fn body(s: &State, t: &Theme) -> El {
     let m = s.menu();
@@ -405,6 +418,11 @@ fn body(s: &State, t: &Theme) -> El {
             }
         });
     }
+    let px_per_pt = s.px_scale.get()[1];
+    let mut list = bounds::scrolling(list);
+    if let Some(n) = m.in_view {
+        list = list.max_h(list_h(&m.items[..n], px_per_pt));
+    }
     col()
         .key("search-menu")
         .role("listbox")
@@ -413,8 +431,8 @@ fn body(s: &State, t: &Theme) -> El {
         .shrink()
         .min_h(0.0)
         .child(hairline(t.row_hover).w_full())
-        .child(bounds::scrolling(list).frame_motion(ease()))
-        .child(footer(t, s.px_scale.get()[1]).frame_motion(ease()))
+        .child(list.frame_motion(ease()))
+        .child(footer(t, px_per_pt).frame_motion(ease()))
         .transition(Transition::opacity())
         .transition_opacity_motion(fade(Motion::SHORT), fade(Motion::HALF_MEDIUM))
 }

@@ -118,6 +118,10 @@ fn empty_field_shows_searches_conversations_and_modifiers() {
             "in:", "from:", "before:", "after:", "has:", "with:", "is:", "on:", "during:"
         ]
     );
+    // The menu is as tall as with the usual modifiers: the four others scroll into view.
+    assert_eq!(m.in_view, Some(m.items.len() - 4));
+    assert_eq!(menu("gr", MenuOpen::Click).in_view, None);
+    assert_eq!(menu("is:", MenuOpen::Click).in_view, None);
     let rows: Vec<_> = m.rows().collect();
     assert_eq!(rows[0].action, MenuAction::Search("a".into()));
     assert_eq!(rows[3].action, MenuAction::Open("C4".into()));

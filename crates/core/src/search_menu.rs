@@ -9,6 +9,10 @@ use crate::search_ui::{
 use crate::sync::ViewState;
 use chrono::NaiveDate;
 
+/// The modifiers the empty field has height for, the first it lists: `in:`, `from:`, `before:`,
+/// `after:` and `has:`.
+const USUAL_MODIFIERS: usize = 5;
+
 /// Recent searches the empty field shows.
 pub const SHOWN_SEARCHES: usize = 3;
 /// Recent conversations the empty field shows: with the searches and the modifiers the whole
@@ -89,6 +93,9 @@ pub struct SearchMenu {
     pub items: Vec<MenuItem>,
     /// The row that starts selected, counting rows only.
     pub selected: usize,
+    /// The menu is as tall as its first items, this many, and scrolls to the rest. `None`: as
+    /// tall as all of them.
+    pub in_view: Option<usize>,
 }
 
 impl SearchMenu {
@@ -174,12 +181,18 @@ pub fn search_menu(
                 .map(|r| MenuItem::Row(conv_row(r.item, r.matched))),
         );
         out.push(MenuItem::Heading("Narrow your search"));
+        let hints = search_hints("", 0, items, today);
+        let folded = hints.len().saturating_sub(USUAL_MODIFIERS);
         out.extend(
-            search_hints("", 0, items, today)
+            hints
                 .into_iter()
                 .map(|h| MenuItem::Row(hint_row(h, "", items))),
         );
-        return finish(out, best, open);
+        let in_view = Some(out.len() - folded);
+        return SearchMenu {
+            in_view,
+            ..finish(out, best, open)
+        };
     }
     let caret = text.floor_char_boundary(caret.min(text.len()));
     let token = word_at_caret(text, caret);
@@ -281,7 +294,11 @@ fn finish(items: Vec<MenuItem>, best: Option<String>, open: MenuOpen) -> SearchM
         (MenuOpen::Shortcut, Some(id)) => at(id).unwrap_or(0),
         _ => 0,
     };
-    SearchMenu { items, selected }
+    SearchMenu {
+        items,
+        selected,
+        in_view: None,
+    }
 }
 
 fn search_row(key: &str, lead: MenuLead, prefix: &str, query: &str, action: MenuAction) -> MenuRow {

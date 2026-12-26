@@ -610,7 +610,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Search suggestions
 
-- The empty search menu lists all nine modifiers, so it scrolls in a low window with recent searches.
+- The empty search menu is as tall as with in:, from:, before:, after: and has:, the other modifiers scroll · alt: grow in a tall window · cost: the height depends on what the panel may cover.
 - The day modifiers offer today, yesterday, a week ago and a month ago. A date typed by hand gets no suggestion.
 - `is:saved` shows as "Saved" on the Has chip and is a choice in its menu. `with:` has no chip; "Clear filters" removes it too.
 - The Files tab sends `with:` and `is:` as the Messages tab does.
@@ -627,4 +627,3 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
 - "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
 - The Files view and tab are file lists, not messages, and keep their thumbnails.
-- Since the search menu lists with:, is: and on:, it can reach a voice recorder in an 800 px high window, which stops the recording and keeps it (the recorder must stay in sight).
