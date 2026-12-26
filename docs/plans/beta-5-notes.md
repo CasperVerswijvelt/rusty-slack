@@ -82,6 +82,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Screen readers hear the message you are on with its actions, and the chosen entry in suggestions, search, people lists and the emoji picker.
 - Arrow keys in the emoji picker, and a clear ring around whatever has the keyboard focus.
 - Better contrast for quiet rows, borders, stars and warnings, in every theme.
+- The sidebar and the tab rail are one Tab stop each, with arrow keys inside. F6 moves between the parts of the window, and a dialog gives the focus back when it closes.
+- More room for messages when zoomed in, and the system text size counts.
 
 **Arranging things**
 - Drag a conversation to another section, and drag sections into the order you want.
