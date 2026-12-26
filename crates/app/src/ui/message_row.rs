@@ -80,7 +80,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else if m.show_header {
         profile::avatar_lead(s, m, pane, AVATAR, t)
     } else {
-        el().w(AVATAR)
+        lead_time(s, m, list, pane, t)
     };
     let lead = hush(lead);
     if own_name {
@@ -94,12 +94,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .gap(TIMESTAMP_GAP)
             .center_y()
             .child(profile::author_name(s, m, pane, quiet, t))
-            .child(
-                text(m.time_label.clone())
-                    .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary)
-                    .a11y_hidden(),
-            );
+            .child(compact_row::time_of(&m.time_label, m, t));
         text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
             // Yours: the line fades out as the box opens and back in as it closes.
             fade_through_slot(editing.is_none().then(|| ("name".to_string(), name)))
@@ -329,6 +324,20 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         line = line.children(list.map(|pane| sending_mark(pane, &m.ts, t)));
     }
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
+}
+
+/// The empty avatar column of a message that follows another: the time in it on hover. It takes
+/// no height and the time lies over the row, so nothing moves.
+fn lead_time(s: &State, m: &MessageRow, list: Option<Pane>, pane: Pane, t: &Theme) -> El {
+    let time = || compact_row::time_of(m.lead_time(), m, t).key("lead-time");
+    let line = compact_row::follow_up(s, m, list, pane, time).map(|time| {
+        row()
+            .pin(Some(0.0), None, Some(0.0), None)
+            .h(BODY_LINE_H)
+            .center_y()
+            .child(time)
+    });
+    col().w(AVATAR).h(0.0).children(line)
 }
 
 /// "Sending..." at the row's lower right, over its padding: it takes no room. It fades in only

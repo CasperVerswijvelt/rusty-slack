@@ -29,6 +29,7 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         date_label: String::new(),
         day: None,
         show_header: true,
+        full_time: String::new(),
         spans: spans(text),
         only_emoji: false,
         edited: false,

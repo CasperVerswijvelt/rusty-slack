@@ -10,7 +10,7 @@ use crate::reactors::reactors;
 use crate::rows::content::{attachment_rows, block_rows, body_spans};
 use crate::view::{FileRow, MessageRow, ReactionRow, RowContext, SendState, file_row};
 use chrono::{DateTime, Datelike, TimeZone, Timelike};
-use slack_store::{FileRecord, MessageRecord};
+use slack_store::{BotRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
 
 const GROUP_SECS: i64 = 5 * 60;
@@ -250,9 +250,8 @@ pub(crate) fn build_row(
     let local = local_time(&m.ts, tz);
     let date = local.date_naive();
     let new_day = prev.is_none_or(|p| local_time(&p.ts, tz).date_naive() != date);
-    let same_author = prev.is_some_and(|p| {
-        m.user.is_some() && p.user == m.user && secs - ts_secs(&p.ts) <= GROUP_SECS
-    });
+    let same_author =
+        prev.is_some_and(|p| same_sender(p, m, names) && secs - ts_secs(&p.ts) <= GROUP_SECS);
     let author = match &m.user {
         Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
         None => m
@@ -260,11 +259,7 @@ pub(crate) fn build_row(
             .clone()
             .unwrap_or_else(|| "unknown".to_string()),
     };
-    // A person's message sent through an app names the app too: it stays the person's.
-    let bot = m
-        .bot
-        .as_ref()
-        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)));
+    let bot = shown_bot(m, names);
     let saved_entry = ctx
         .saved
         .and_then(|s| s.get(&m.channel))
@@ -306,6 +301,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author,
         time_label,
+        full_time: crate::search_state::full_stamp(&local, names.clock()),
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
         day: new_day.then_some(date),
         show_header: new_day || !same_author,
@@ -348,6 +344,29 @@ pub(crate) fn build_row(
         author_id: m.user.clone(),
         keyword_hits: Vec::new(),
     }
+}
+
+/// The bot whose picture `m` shows. A person's message sent through an app names the app too:
+/// it stays the person's.
+fn shown_bot<'a>(m: &'a MessageRecord, names: &impl NameLookup) -> Option<&'a BotRecord> {
+    m.bot
+        .as_ref()
+        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)))
+}
+
+/// Whether `p` and `m` are of one sender who looks the same: the same user, else the same bot,
+/// under one name and picture.
+fn same_sender(p: &MessageRecord, m: &MessageRecord, names: &impl NameLookup) -> bool {
+    let one = match (&p.user, &m.user) {
+        (Some(p), Some(m)) => p == m,
+        // Without a user the row is named by the message itself.
+        (None, None) => {
+            m.bot_id.is_some() && p.bot_id == m.bot_id && p.author_name == m.author_name
+        }
+        _ => false,
+    };
+    let picture = |m| shown_bot(m, names).map(|b| (b.image.as_deref(), b.emoji.as_deref()));
+    one && picture(p).unwrap_or_default() == picture(m).unwrap_or_default()
 }
 
 pub(crate) fn ts_key(ts: &Option<String>) -> (i64, i64) {

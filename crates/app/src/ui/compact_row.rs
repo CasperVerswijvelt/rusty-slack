@@ -1,7 +1,7 @@
 //! What the compact layout adds to a message row: the time column, the placeholders, the height
 //! estimate and the switch between layouts. The row itself is `message_row`'s.
 
-use super::{Pane, State, messages, motion::Motion, theme::*, views};
+use super::{Pane, State, messages, motion::Motion, theme::*, tooltip, views};
 use rune::{El, ElementInfo, TextStyle, Tx, col, el, row, spacer, text};
 use slack_core::{MessageLayout, MessageRow, Settings};
 use std::time::Duration;
@@ -16,13 +16,18 @@ pub(super) fn stamp(s: &State, line: f32, time: Option<El>) -> El {
     slot.children(time)
 }
 
-/// The time of message `m`, as its column draws it. The row's sentence says it.
-pub(super) fn time_text(m: &MessageRow, t: &Theme) -> El {
-    text(m.time_label.clone())
-        .key("compact-time")
+/// A message time: hovering it shows the full date. The row's sentence says the time.
+pub(super) fn time_of(label: &str, m: &MessageRow, t: &Theme) -> El {
+    let time = text(label.to_string())
         .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
         .color(t.text_tertiary)
-        .a11y_hidden()
+        .a11y_hidden();
+    tooltip::tip(time, m.full_time.clone(), Vec::new())
+}
+
+/// The time of message `m`, as its column draws it.
+pub(super) fn time_text(m: &MessageRow, t: &Theme) -> El {
+    time_of(&m.time_label, m, t).key("compact-time")
 }
 
 /// A row's time column. A message that follows another shows its time on hover and with the
@@ -38,15 +43,27 @@ pub(super) fn time(
     if m.show_header {
         return stamp(s, line, Some(time_text(m, t)));
     }
+    stamp(s, line, follow_up(s, m, list, pane, || time_text(m, t)))
+}
+
+/// The time of a message that follows another, if its row shows it now: on hover, with the
+/// keyboard focus and with its menu open.
+pub(super) fn follow_up(
+    s: &State,
+    m: &MessageRow,
+    list: Option<Pane>,
+    pane: Pane,
+    time: impl Fn() -> El,
+) -> Option<El> {
     let on_hover = || {
         let fade = |d| Motion::fade(d, Duration::ZERO);
-        time_text(m, t)
+        time()
             .group_opacity(0.0, 1.0)
             .group_motion(fade(Motion::INSTANT), fade(Motion::SHORT))
     };
     // A view row has no toolbar and reports no hover: its group shows the time.
     if list.is_none() {
-        return stamp(s, line, Some(on_hover()));
+        return Some(on_hover());
     }
     let kept = s.menu_is_for(pane, &m.ts)
         || s.picker.as_ref().is_some_and(|p| p.is_for(pane, &m.ts))
@@ -58,12 +75,11 @@ pub(super) fn time(
             .flatten()
             .any(|(p, ts)| *p == pane && *ts == m.ts)
     };
-    let child = if kept {
-        Some(time_text(m, t))
+    if kept {
+        Some(time())
     } else {
         hovered().then(on_hover)
-    };
-    stamp(s, line, child)
+    }
 }
 
 /// The height a list guesses for a row it has not drawn: `clean`, or one compact line.

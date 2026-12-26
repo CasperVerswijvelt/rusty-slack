@@ -100,7 +100,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         .iter()
         .filter(|m| m.channel == "CDEMOLNK")
         .collect();
-    assert_eq!(msgs.len(), 10);
+    assert_eq!(msgs.len(), 12);
     let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
     assert_eq!(attachments.len(), 8);
     assert!(msgs.iter().any(|m| !m.blocks.is_empty()));

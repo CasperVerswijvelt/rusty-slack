@@ -424,6 +424,7 @@ mod tests {
             only_emoji: false,
             author: String::new(),
             time_label: String::new(),
+            full_time: String::new(),
             date_label: String::new(),
             day: None,
             show_header: true,

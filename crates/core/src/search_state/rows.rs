@@ -51,6 +51,15 @@ where
     format!("{} at {time}", day_label(t, None))
 }
 
+/// "Monday, December 14, 2026 at 16:28:05": the tooltip of a message's time.
+pub(crate) fn full_stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>, clock: HourClock) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let time = clock.with_seconds(t.hour(), t.minute(), t.second());
+    format!("{} at {time}", t.format("%A, %B %-d, %Y"))
+}
+
 /// One result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchRow {

@@ -18,6 +18,7 @@ mod message_keys;
 mod message_links;
 mod reactions;
 mod reply_in_thread;
+mod row_time;
 mod save_while_loading;
 mod saved_motion;
 mod show_more_motion;

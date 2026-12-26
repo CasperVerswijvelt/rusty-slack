@@ -230,12 +230,14 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                                 .a11y_hidden()
                         })),
                     )
-                    .child(
+                    .child(super::tooltip::tip(
                         text(m.time_label.clone())
                             .font(TextStyle::new(TIME_FONT, 400.0))
                             .color(t.text_tertiary)
                             .a11y_hidden(),
-                    ),
+                        m.full_time.clone(),
+                        Vec::new(),
+                    )),
             )
             // The formatted text on one line, cut with an ellipsis.
             .child({

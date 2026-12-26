@@ -631,3 +631,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
 - "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
 - The Files view and tab are file lists, not messages, and keep their thumbnails.
+
+## Message times and bot grouping
+
+- A grouped message's time in the avatar column leaves AM or PM off in the 12-hour setting, as Slack does.
+- The full date is "Monday, December 14, 2026 at 16:28:05", in English, under the time · alt: above it.
+- Messages of one bot group only under one name and picture.

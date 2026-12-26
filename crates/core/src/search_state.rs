@@ -31,7 +31,7 @@ use chrono::TimeZone;
 pub(crate) use refine::{only_mine, people_options, refine};
 #[cfg(test)]
 use rows::spans;
-pub(crate) use rows::{Parts, day_label, mpdm_handles, stamp};
+pub(crate) use rows::{Parts, day_label, full_stamp, mpdm_handles, stamp};
 pub use rows::{SearchRow, SearchSpan};
 
 /// Results asked for per page.

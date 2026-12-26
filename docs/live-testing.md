@@ -1466,3 +1466,6 @@ Search: only a real account shows that Slack reads `with:<@id>` and `is:saved` i
 (`search.modules`) and in file search (`search.files`).
 
 Preferences: only Windows and Linux machines show that "System font" picks the named family there.
+
+Message rows: only a real account shows that a bot's messages arriving over the realtime socket
+carry the same bot id, name and picture as those from history, and so group.

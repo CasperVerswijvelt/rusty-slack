@@ -143,6 +143,8 @@ pub struct MessageRow {
     pub ts: String,
     pub author: String,
     pub time_label: String,
+    /// "Monday, December 14, 2026 at 16:28:05": the time's tooltip.
+    pub full_time: String,
     /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
     pub date_label: String,
     /// The local day this message opens: the first of its day in the list, else `None`.
@@ -201,6 +203,16 @@ pub struct MessageRow {
     pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
     /// A theme written in the message, offered under it.
     pub theme: Option<crate::theme::SharedTheme>,
+}
+
+impl MessageRow {
+    /// The time as the avatar's column has room for it: without AM or PM, as Slack shows it.
+    pub fn lead_time(&self) -> &str {
+        let t = self.time_label.as_str();
+        t.strip_suffix(" AM")
+            .or_else(|| t.strip_suffix(" PM"))
+            .unwrap_or(t)
+    }
 }
 
 impl MessageRow {
