@@ -144,7 +144,7 @@ fn search_error_is_plain_words() {
     let s = &v.search.as_ref().unwrap().tabs.messages;
     assert_eq!(
         s.state.status,
-        SearchStatus::Error("Couldn't search. Try again.".into())
+        SearchStatus::Error("Couldn't search.".into())
     );
     assert!(s.rows.is_empty());
     // A failed search is not a failed workspace.

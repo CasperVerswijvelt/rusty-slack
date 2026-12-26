@@ -3,7 +3,7 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
-use super::{State, activity, dms, later, retry_button, side_controls};
+use super::{State, activity, dms, later, side_controls};
 use crate::ui::empty;
 use crate::ui::{clickable::clickable, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
@@ -315,9 +315,11 @@ fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
         .px(SIDE_ROW_PAD_X)
         .gap(SEARCH_HEADER_GAP)
         .child(copy(msg, t))
-        .child(t.on_sidebar(
-            retry_button("side-retry", t, move |s| s.open_view(kind)).press_on_return(),
-        ))
+        .child(t.on_sidebar(empty::retry_button(
+            "side-retry",
+            t,
+            Some(move |s: &mut State| s.open_view(kind)),
+        )))
 }
 
 fn copy(line: &str, t: &Theme) -> El {

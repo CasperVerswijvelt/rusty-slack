@@ -6,6 +6,7 @@ use super::{
     Pane, State, bounds,
     clickable::clickable,
     emoji_picker::{Picker, Tab, Target, search_box},
+    empty,
     motion::Motion,
     pane_info,
     switcher::fade_through,
@@ -176,14 +177,14 @@ pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         Some((GifStatus::Ready, r)) if r.tiles.is_empty() => note(
             "No GIFs to show",
             "You've stumped the GIF search. Impressive.",
-            ("Clear Search", State::clear_gif_search),
+            clear_button(t),
             t,
         ),
         Some((GifStatus::Ready, r)) => grid(r, t),
         Some((GifStatus::Failed, _)) => note(
             "Couldn't load GIFs.",
             "Try again in a moment.",
-            ("Try again", State::search_gifs),
+            empty::retry_button("gif-note-button", t, Some(State::search_gifs)),
             t,
         ),
         Some((GifStatus::Loading, _)) | None => loading(t),
@@ -275,7 +276,7 @@ fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
 }
 
 /// Why there is no grid, and the button that may bring one.
-fn note(title: &str, words: &str, (label, act): (&'static str, fn(&mut State)), t: &Theme) -> El {
+fn note(title: &str, words: &str, button: El, t: &Theme) -> El {
     col()
         .w_full()
         .grow(1.0)
@@ -291,22 +292,27 @@ fn note(title: &str, words: &str, (label, act): (&'static str, fn(&mut State)), 
                 .font(TextStyle::new(PICKER_SEARCH_FONT, 400.0))
                 .color(t.text_secondary),
         )
-        .child(clickable(
-            row()
-                .key("gif-note-button")
-                .role("button")
-                .label(label)
-                .px(GIF_PICKER_PAD)
-                .h(PICKER_SEARCH_H)
-                .radius(PICKER_SEARCH_RADIUS)
-                .border(1.0, t.composer_border)
-                .center()
-                .child(
-                    text(label)
-                        .font(TextStyle::new(PICKER_SEARCH_FONT, 700.0))
-                        .color(t.text_body),
-                ),
-            t.hover_pane,
-            Some(move |s: &mut State| act(s)),
-        ))
+        .child(button)
+}
+
+fn clear_button(t: &Theme) -> El {
+    let label = "Clear Search";
+    clickable(
+        row()
+            .key("gif-note-button")
+            .role("button")
+            .label(label)
+            .px(GIF_PICKER_PAD)
+            .h(PICKER_SEARCH_H)
+            .radius(PICKER_SEARCH_RADIUS)
+            .border(1.0, t.composer_border)
+            .center()
+            .child(
+                text(label)
+                    .font(TextStyle::new(PICKER_SEARCH_FONT, 700.0))
+                    .color(t.text_body),
+            ),
+        t.hover_pane,
+        Some(State::clear_gif_search),
+    )
 }

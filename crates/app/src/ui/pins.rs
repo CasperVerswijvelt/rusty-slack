@@ -5,7 +5,7 @@
 use super::{
     Pane, State, attachments, avatar, bounds,
     clickable::clickable,
-    fit, icons,
+    empty, fit, icons,
     motion::Motion,
     profile,
     switcher::{appear_now, fade_through},
@@ -128,16 +128,27 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         );
         (list, rows.len())
     } else {
-        let (key, label) = match status {
-            PinsStatus::Loading => ("pins-loading", "Loading pinned messages…"),
-            PinsStatus::Failed => ("pins-failed", "Couldn't load the pinned messages."),
-            PinsStatus::Ready => ("pins-empty", "No pinned messages yet"),
-        };
-        let note = row().key(key).w_full().h(ROW_H).px(PAD_X).center_y().child(
-            text(label)
+        let note = |key: &str, label: &str| {
+            let words = text(label.to_string())
                 .font(TextStyle::new(TEXT_FONT, 400.0))
-                .color(t.text_secondary),
-        );
+                .color(t.text_secondary);
+            row().key(key.to_string()).w_full().center_y().child(words)
+        };
+        let note = match status {
+            PinsStatus::Loading => note("pins-loading", "Loading pinned messages…"),
+            PinsStatus::Ready => note("pins-empty", "No pinned messages yet"),
+            PinsStatus::Failed => {
+                let channel = channel.to_string();
+                let again = move |s: &mut State| {
+                    s.command(Command::LoadPins {
+                        channel: channel.clone(),
+                    })
+                };
+                let words = "Couldn't load the pinned messages.";
+                empty::failed("pins-failed", "pins-retry", words, false, Some(again), t)
+            }
+        };
+        let note = note.h(ROW_H).px(PAD_X);
         (col().w_full().child(note), 1)
     };
     let list = bounds::scrolling(

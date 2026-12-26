@@ -1,9 +1,9 @@
 //! The Sent tab of "Drafts & sent": your messages, newest first, drawn as search results. A
 //! click opens the message where it was sent. The next page loads as the end shows.
 
-use super::{State, empty_state, error_line, footer_line, loading, retry_button};
-use crate::ui::{search_results, theme::*};
-use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, text};
+use super::{State, empty_state, error_line, footer_line, loading};
+use crate::ui::{empty, search_results, theme::*};
+use rune::{El, GrowthSpec, Spring, col, el};
 use slack_core::{Command, DraftsCommand, SearchRow, SentList, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
 
@@ -106,23 +106,12 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     ("list", super::list_scroll().key("sent-scroll").child(rows))
 }
 
-/// Why the rows end here, and a Retry that keeps them.
+/// Why the rows end here, and a retry that keeps them.
 fn failed_line(msg: String, t: &Theme) -> El {
-    let retry = retry_button("sent-retry", t, |s| {
-        s.command(Command::Drafts(DraftsCommand::RetrySent))
-    });
-    row()
-        .key("sent-failed")
-        .w_full()
+    let again = |s: &mut State| s.command(Command::Drafts(DraftsCommand::RetrySent));
+    empty::failed("sent-failed", "sent-retry", &msg, false, Some(again), t)
         .h(VIEW_MORE_H)
         .center()
-        .gap(SEARCH_HEADER_GAP)
-        .child(
-            text(msg)
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        )
-        .child(retry)
 }
 
 impl State {

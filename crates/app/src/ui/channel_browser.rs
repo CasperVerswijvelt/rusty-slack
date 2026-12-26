@@ -666,25 +666,13 @@ fn empty_state(v: &Browser, t: &Theme) -> El {
 
 fn error_state(error: &str, s: &State, t: &Theme) -> El {
     let query = s.browser_query();
-    empty::block("browser-error")
+    let again = move |s: &mut State| {
+        s.command(Command::BrowseChannels {
+            query: query.clone(),
+        })
+    };
+    let (key, retry) = ("browser-error", "browser-retry");
+    empty::failed(key, retry, error, true, Some(again), t)
         .grow(0.0)
         .h(ROW_H * 3.0)
-        .gap(z(12.0))
-        .child(empty::line(
-            error,
-            TextStyle::new(ROW_FONT, 400.0),
-            t.danger,
-        ))
-        .child(modal::button(
-            "browser-retry",
-            "Try again",
-            Kind::Outline,
-            modal::MEDIUM,
-            t,
-            move |s: &mut State, _: &mut Tx| {
-                s.command(Command::BrowseChannels {
-                    query: query.clone(),
-                })
-            },
-        ))
 }

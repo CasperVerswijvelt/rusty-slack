@@ -487,3 +487,33 @@ fn a_link_in_a_folder_opens_its_own_menu() {
         })]
     );
 }
+
+#[test]
+fn a_failed_pinned_list_asks_again() {
+    let mut rt = open_general();
+    rt.click("header-pins");
+    wait(&mut rt, "the pinned list", |s| {
+        s.view_state()
+            .pins
+            .as_ref()
+            .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+    });
+    rt.state.edit_view(|v| {
+        let p = v.pins.as_mut().expect("the pinned list");
+        p.status = slack_core::PinsStatus::Failed;
+        p.rows.clear();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(has_text(&rt, "Couldn't load the pinned messages."));
+    let loads = |rt: &Runtime<State>| {
+        count(
+            rt,
+            |c| matches!(c, Command::LoadPins { channel } if channel == GENERAL),
+        )
+    };
+    let before = loads(&rt);
+    rt.click("pins-retry");
+    assert_eq!(loads(&rt), before + 1);
+    assert!(has_key(&rt, "pins-popover"), "the list stays open");
+}

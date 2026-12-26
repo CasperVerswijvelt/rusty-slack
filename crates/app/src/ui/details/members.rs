@@ -2,11 +2,11 @@
 //! `Command::SetMemberQuery`), the "Add people" row, and a row per person. "Remove from channel"
 //! sits behind a "…" button on hover, only on rows core marks `can_remove`.
 
-use super::{Confirm, INSET, SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
+use super::{Confirm, INSET, TEXT_FONT, TEXT_LINE};
 use crate::ui::{
     State,
     clickable::clickable,
-    icons,
+    empty, icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
     switcher::fade_through_slot,
@@ -159,25 +159,9 @@ fn note(label: &str, t: &Theme) -> El {
 
 /// A failed load: core's line and a way to ask again (showing the tab asks).
 fn failed(error: &str, t: &Theme) -> El {
-    row()
-        .key("details-members-error")
-        .w_full()
-        .gap(8.0)
-        .py(16.0)
-        .child(
-            text(error.to_string())
-                .font(TextStyle::new(SMALL_FONT, 400.0).lh(SMALL_LINE))
-                .color(t.danger)
-                .wrap(),
-        )
-        .child(clickable(
-            row()
-                .key("details-members-retry")
-                .role("button")
-                .child(link("Try again", t)),
-            rune::Color::TRANSPARENT,
-            Some(|s: &mut State| s.command(Command::SetDetailsTab(DetailsTab::Members))),
-        ))
+    let again = |s: &mut State| s.command(Command::SetDetailsTab(DetailsTab::Members));
+    let (key, retry) = ("details-members-error", "details-members-retry");
+    empty::failed(key, retry, error, false, Some(again), t).py(16.0)
 }
 
 /// The first row: a plus tile and "Add people".

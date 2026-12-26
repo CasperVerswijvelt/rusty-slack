@@ -14,7 +14,7 @@ mod settings;
 pub(super) use confirm::{Alone, Confirm, confirm};
 pub(super) use members::person as person_row;
 
-use super::{State, avatar, clickable::clickable, icons, modal, switcher, theme::*};
+use super::{State, avatar, clickable::clickable, empty, icons, modal, switcher, theme::*};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{BellChoice, Command, DetailsTab, DetailsView, initial};
 
@@ -459,32 +459,23 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
 /// A load that failed: core's line and a way to ask again.
 fn load_error(d: &DetailsView, error: &str, t: &Theme) -> El {
     let (conversation, tab) = (d.conversation.clone(), d.tab);
-    row()
-        .key("details-error")
-        .w_full()
-        .gap(8.0)
-        .child(
-            text(error.to_string())
-                .font(TextStyle::new(SMALL_FONT, 400.0).lh(SMALL_LINE))
-                .color(t.danger)
-                .wrap(),
-        )
-        .child(clickable(
-            row()
-                .key("details-retry")
-                .role("button")
-                .child(link("Try again", t)),
-            Color::TRANSPARENT,
-            Some(move |s: &mut State| {
-                s.command(Command::OpenDetails {
-                    conversation: conversation.clone(),
-                    tab,
-                })
-            }),
-        ))
+    let again = move |s: &mut State| {
+        s.command(Command::OpenDetails {
+            conversation: conversation.clone(),
+            tab,
+        })
+    };
+    empty::failed(
+        "details-error",
+        "details-retry",
+        error,
+        false,
+        Some(again),
+        t,
+    )
 }
 
-/// A blue 13 bold word (Edit, Try again).
+/// A blue 13 bold word (Edit).
 pub(super) fn link(label: &str, t: &Theme) -> El {
     text(label.to_string())
         .font(TextStyle::new(SMALL_FONT, 700.0).lh(SMALL_LINE))

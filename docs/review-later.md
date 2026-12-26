@@ -279,7 +279,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The forward lock icon is 0.8 of the tile · alt: bolder #.
 - Pins and bookmarks load once per channel per run, DMs too, failing quietly · alt: channels only.
 - File pins are ignored; a pin whose message is not loaded cannot be toggled; Later and Activity show plain "Pinned".
-- Pins popover: closes on Esc, outside press, jump or switch, reloads on open, fixed row heights, no retry button.
+- Pins popover: closes on Esc, outside press, jump or switch, reloads on open, fixed row heights; "Try again" after a failed load keeps the line while it asks · alt: show Loading · cost: core clears the failure.
 - Popover rows show the first paragraph only; the two header rules stay separate drawings.
 - Add bookmark closes on success; a link must start with http:// or https:// · alt: add https://.
 - Folders show as chips without links, linkless chips stay disabled · alt: a folder menu.

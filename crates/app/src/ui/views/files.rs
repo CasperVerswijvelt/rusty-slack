@@ -5,7 +5,7 @@ use super::{
     State, error_line, files_bar::clear_filters, footer_line, loading, message_line, not_ready,
 };
 use crate::ui::{
-    clickable::{clickable, roomy_inner, tall},
+    clickable::clickable,
     empty,
     file_actions::{Listed, item_key, joined, row_with_actions},
     files::{REVEAL_LABEL, card_button},
@@ -102,7 +102,7 @@ fn load_error(msg: &str, t: &Theme) -> El {
     more_error(msg, "files-more-error", "files-retry", Some(load), t)
 }
 
-/// A page failed: what Slack said and Retry, which sends `again`; `None` while it is asked.
+/// A page failed: what Slack said and "Try again", which sends `again`; `None` while it is asked.
 pub(in crate::ui) fn more_error(
     msg: &str,
     key: &'static str,
@@ -110,42 +110,10 @@ pub(in crate::ui) fn more_error(
     again: Option<Command>,
     t: &Theme,
 ) -> El {
-    let outline = row()
-        .px(SEARCH_RETRY_PAD_X)
-        .py(SEARCH_RETRY_PAD_Y)
-        .border(SEARCH_RETRY_BORDER, t.border_strong)
-        .child(
-            text("Retry")
-                .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                .color(t.text_strong),
-        );
     let load = again.map(|again| move |s: &mut State| s.command(again.clone()));
-    let enabled = load.is_some();
-    let retry = roomy_inner(
-        row().key(retry_key).role("button").label("Retry"),
-        outline,
-        tall(),
-        SEARCH_RETRY_RADIUS,
-        t.hover_pane,
-        load,
-    );
-    let retry = match enabled {
-        true => retry.press_on_return(),
-        false => retry,
-    };
-    row()
-        .key(key)
-        .w_full()
-        .flex_wrap()
+    empty::failed(key, retry_key, msg, false, load, t)
         .center()
-        .gap(SEARCH_HEADER_GAP)
         .px(GUTTER)
-        .child(empty::line(
-            msg,
-            TextStyle::new(SECONDARY_FONT, 400.0),
-            t.text_tertiary,
-        ))
-        .child(retry)
 }
 
 /// The next page is asked when this many rows are left below those in sight.

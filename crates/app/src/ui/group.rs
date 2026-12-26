@@ -1,7 +1,7 @@
 //! The user group dialog a group mention opens: name, handle, description and members. Core
 //! owns what is open (`ViewState.group`).
 
-use super::{State, details::person_row, icons, modal, switcher::fade_through, theme::*};
+use super::{State, details::person_row, empty, icons, modal, switcher::fade_through, theme::*};
 use rune::{El, TextStyle, Tx, col, row, spacer, text};
 use slack_core::{Command, GroupView, Loadable};
 
@@ -102,10 +102,7 @@ fn body(s: &State, g: &GroupView, t: &Theme) -> El {
     let rows = match &g.members {
         Loadable::Loading => return modal::body_line("Loading members\u{2026}", t.text_secondary),
         Loadable::Failed(e) => {
-            return col()
-                .w_full()
-                .child(modal::body_line(e, t.danger))
-                .child(retry(g, t));
+            return failed(g, e, t);
         }
         Loadable::Ready(rows) => rows,
     };
@@ -116,9 +113,7 @@ fn body(s: &State, g: &GroupView, t: &Theme) -> El {
         .scroll(rune::ScrollSpec::default())
         .children(rows.iter().map(|m| person_row(s, m, t, State::open_person)));
     if let Some(error) = &g.error {
-        out = out
-            .child(modal::body_line(error, t.danger))
-            .child(retry(g, t));
+        out = out.child(failed(g, error, t));
     }
     if g.more > 0 {
         out = out.child(button(
@@ -132,11 +127,10 @@ fn body(s: &State, g: &GroupView, t: &Theme) -> El {
 }
 
 /// Asks again: opening the group reads its list.
-fn retry(g: &GroupView, t: &Theme) -> El {
+fn failed(g: &GroupView, error: &str, t: &Theme) -> El {
     let id = g.id.clone();
-    button("group-retry", "Try again", t, move |s: &mut State| {
-        s.command(Command::OpenGroup { id: id.clone() })
-    })
+    let again = move |s: &mut State| s.command(Command::OpenGroup { id: id.clone() });
+    empty::failed("group-error", "group-retry", error, false, Some(again), t).py(8.0)
 }
 
 fn button(key: &str, label: &str, t: &Theme, action: impl Fn(&mut State) + 'static) -> El {

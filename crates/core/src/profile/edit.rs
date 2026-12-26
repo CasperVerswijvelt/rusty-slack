@@ -16,7 +16,7 @@ const DISPLAY_NAME_MAX: usize = 80;
 const TEXT_MAX: usize = 256;
 const LONG_TEXT_MAX: usize = 5000;
 
-pub(crate) const LOAD_FAILED: &str = "Couldn't load the profile. Try again.";
+pub(crate) const LOAD_FAILED: &str = "Couldn't load the profile.";
 pub(crate) const NOT_SAVED: &str = "Couldn't save your profile. Try again.";
 pub(crate) const NOT_TAKEN: &str = "Slack did not take the change.";
 /// The answer was lost and the profile could not be read again.
