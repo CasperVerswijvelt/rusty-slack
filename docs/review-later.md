@@ -188,7 +188,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A scheduled row shows you as author, then "in #channel" or "to person" · alt: the destination's avatar.
 - A scheduled reply's thread is stored locally (Slack omits it); one made elsewhere still posts top level · alt: disable actions for unknown threads.
 - An unknown thread refuses the edit and disables Edit, Reschedule and Send now · alt: read the thread · cost: a new web-only read.
-- Remind me offers 20 minutes, 1 hour, 3 hours, tomorrow 9:00, next week; it only sets the due date · alt: Slack's times with clock labels.
+- (superseded in part 2026-12-26: the time is a preference) Remind me offers 20 minutes, 1 hour, 3 hours, tomorrow 9:00, next week; it only sets the due date · alt: Slack's times with clock labels.
 - Remind me on an unsaved message saves it; Save on a completed item reopens it; Complete has Undo.
 - Due labels follow your clock setting and tick each minute while shown.
 - A Later item shows conversation, due label (red when overdue), author and two lines; hover has Complete, Remind me, Remove · alt: a More menu.
@@ -198,7 +198,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Unreads, Activity and DMs views
 
-- Unreads: mentions first then sidebar order, 20 messages a group, 25 groups, Esc marks a group, Undo for 10 s · alt: Slack's sort options.
+- (superseded in part 2026-12-26: sort and filter, see "Unreads sort and filter") Unreads: mentions first then sidebar order, 20 messages a group, 25 groups, Esc marks a group, Undo for 10 s · alt: Slack's sort options.
 - Mark all read empties Unreads at once; Undo brings the groups back · alt: leave them until reopened.
 - Unreads starts focused on the first group; Esc marks and moves on; folds reset on open · alt: no initial focus.
 - Views load with message-shaped placeholders · alt: sidebar-style bars.
@@ -590,6 +590,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Sidebar "Active only"
 
+- "Active only" is offered and off: the filter starts at "All conversations" · alt: start on it.
 - A channel busy only in threads counts as quiet: the last activity is its newest channel message.
 - A muted conversation that is unread but not mentioned can go once quiet: it is not drawn as unread.
 - Rows age out at the next update, there is no timer.
@@ -619,12 +620,14 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Preferences: Up, reminder time, font
 
+- Up starts on editing your last message, the reminder time at 9:00 and the font on the app's.
 - With Up on the message list, Shift+Up still focuses the newest message and Cmd+Up still edits.
 - The reminder time is set in half hours. A time a daylight saving change skips reminds an hour later.
 - The system font is the system's on macOS, Segoe UI on Windows and the first of Cantarell, Ubuntu, Noto Sans and DejaVu Sans on Linux; code keeps its monospace font.
 
 ## Preferences: previews off
 
+- Link previews and file and picture previews are two switches, both on at the start · alt: one switch.
 - With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
 - "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
 - The Files view and tab are file lists, not messages, and keep their thumbnails.

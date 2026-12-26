@@ -21,7 +21,7 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Update notice once a newer GitHub release is published.
 - Windows and Linux: build, sign in, store round-trip (docs/platforms.md).
 - Two real workspaces: switch with Cmd+1..9 and Ctrl+Tab, sign out, notifications from both.
-- "Manage my sidebar", Filter, Active only: what goes has had nothing for 30 days, and no conversation in use is missing.
+- "Manage my sidebar", Filter, Active only: compare with Slack's own list; what goes has had nothing for 30 days, and no conversation in use is missing.
 - Scroll a long channel, the sidebar and a picture-heavy channel at 120 Hz.
 - Sending, inline edit and delete; threads with "Also send to channel"; reactions and emoji picker.
 - Older messages on scroll up without a jump; live updates, and catch-up after Wi-Fi was off; no doubled or false "Not sent" rows.
@@ -1462,7 +1462,7 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
 Unreads: only a real account shows whether "Newest first" and "Oldest first" get a latest
 message for every conversation.
 
-Search: only a real account shows that Slack reads `with:<@id>` and `is:saved`, and what
-`search.files` does with `with:` and `is:`.
+Search: only a real account shows that Slack reads `with:<@id>` and `is:saved` in message search
+(`search.modules`) and in file search (`search.files`).
 
 Preferences: only Windows and Linux machines show that "System font" picks the named family there.
