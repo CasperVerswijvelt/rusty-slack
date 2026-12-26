@@ -59,6 +59,21 @@ fn menu_keyboard_moves_and_enters() {
 }
 
 #[test]
+fn tab_moves_the_menu_highlight_and_enter_runs_it() {
+    let mut rt = menu_runtime();
+    for _ in 0..3 {
+        press(&mut rt, Key::Tab, Mods::NONE);
+    }
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.sent_commands(), [open("delete")]);
+
+    let mut rt = menu_runtime();
+    press(&mut rt, Key::Tab, Mods::SHIFT);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.sent_commands(), [open("delete")]);
+}
+
+#[test]
 fn menu_esc_closes() {
     let mut rt = menu_runtime();
     press(&mut rt, Key::Escape, Mods::NONE);

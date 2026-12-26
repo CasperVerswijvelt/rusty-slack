@@ -611,8 +611,8 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                 t.hover_pane,
                 Some(move |s: &mut State| s.remove_chip(&id)),
             )
-            // The field keeps the focus.
-            .focusable(false),
+            // A press leaves the focus in the field; Tab still comes here.
+            .keyboard_focus_only(),
         )
 }
 

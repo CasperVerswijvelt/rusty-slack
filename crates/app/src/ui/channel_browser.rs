@@ -322,7 +322,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                 Some(|s: &mut State| s.close_browser()),
             )
             // The field keeps the focus a modal gives its first control.
-            .focusable(false),
+            .keyboard_focus_only(),
         );
     let field = text_input(&b.query, TextStyle::new(ROW_FONT, 400.0))
         .key(INPUT_KEY)

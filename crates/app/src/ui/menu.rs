@@ -470,7 +470,8 @@ impl State {
             }
             return true;
         }
-        if ev.mods != Mods::NONE {
+        let tab = ev.key == Key::Tab && (ev.mods == Mods::NONE || ev.mods == Mods::SHIFT);
+        if ev.mods != Mods::NONE && !tab {
             return false;
         }
         // The highlighted row stays in view in a menu that scrolls.
@@ -481,8 +482,8 @@ impl State {
         };
         match &ev.key {
             Key::Escape => self.menu = None,
-            Key::Down | Key::Up => {
-                m.step(ev.key == Key::Down);
+            Key::Down | Key::Up | Key::Tab => {
+                m.step(ev.key == Key::Down || (tab && ev.mods == Mods::NONE));
                 reveal(m, tx);
             }
             Key::Text(typed) if m.letters && m.step_to(typed) => reveal(m, tx),
@@ -558,6 +559,10 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     // whether the pointer is over it.
     let surface = surface
         .modal(true, |s: &mut State| s.menu = None)
+        // Before Rune's own Tab, which would move the focus and leave the highlight.
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            ev.key == Key::Tab && s.menu_key(ev, tx)
+        })
         .on_unmount(|_: &mut State, tx: &mut Tx| {
             tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
                 s.release_hold(tx);

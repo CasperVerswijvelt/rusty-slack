@@ -532,6 +532,7 @@ fn content_box(edit: &TextEdit, error: bool, locked: bool, t: &Theme) -> El {
     .no_focus_ring()
     .wrap_anywhere()
     .label("Content")
+    .description(slack_core::TAB_IS_TEXT)
     .return_inserts_newline(true)
     .read_only(locked)
     .on_edit_opt(edit_access_opt(|s: &mut State| {

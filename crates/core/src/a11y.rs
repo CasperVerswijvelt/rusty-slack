@@ -168,6 +168,9 @@ pub fn upload_bar_label(name: &str) -> String {
 /// What a row that is not a button says a press does.
 pub const OPENS_CONVERSATION: &str = "Opens the conversation";
 
+/// The description of a code box, where Tab types: how to leave it.
+pub const TAB_IS_TEXT: &str = "Tab inserts a tab. Shift and Tab leaves the field.";
+
 /// The name of a message list: the channel's, or a thread's.
 pub fn feed_label(conversation: &str, thread: bool) -> String {
     let what = if thread { "Thread" } else { "Messages" };

@@ -323,7 +323,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 Some(|s: &mut State| s.close_status_modal()),
             )
             // The field keeps the focus a modal gives its first control.
-            .focusable(false),
+            .keyboard_focus_only(),
         );
     let face = match &m.emoji {
         Some(e) => emoji_box(s, e, PRESET_EMOJI, "status-field", t),

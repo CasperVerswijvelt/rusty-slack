@@ -265,7 +265,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 t.hover_pane,
                 Some(|s: &mut State, tx: &mut Tx| s.close_forward(tx)),
             )
-            .focusable(false),
+            .keyboard_focus_only(),
         );
     let dest = match &f.chosen {
         Some(c) => chip(s, c, t),

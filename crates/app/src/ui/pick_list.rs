@@ -155,6 +155,7 @@ pub(super) fn chip<M>(
                 t.hover_pane,
                 Some(remove),
             )
-            .focusable(false),
+            // A press leaves the focus in the field; Tab still comes here.
+            .keyboard_focus_only(),
         )
 }

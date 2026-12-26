@@ -164,7 +164,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 t.hover_pane,
                 Some(|s: &mut State| s.close_link_dialog()),
             )
-            .focusable(false),
+            .keyboard_focus_only(),
         );
     let text_field = input("Text", TEXT_KEY, &d.text, d.locked, t, |s| {
         s.link_dialog.as_mut().map(|d| &mut d.text)

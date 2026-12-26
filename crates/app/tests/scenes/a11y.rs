@@ -1,5 +1,6 @@
 //! The accessibility rule test: Rune's audit over every scene, so a new scene is covered by
-//! itself. What fails today is listed in `a11y_known.rs`.
+//! itself. What fails today is listed in `a11y_known.rs`. Keyboard reach and focus marks,
+//! which the audit does not look at, are checked in the same run (`a11y_reach.rs`).
 
 use super::{SCENES, scene};
 use known::KNOWN;
@@ -10,6 +11,8 @@ use std::collections::HashMap;
 
 #[path = "a11y_known.rs"]
 mod known;
+#[path = "a11y_reach.rs"]
+mod reach;
 
 /// One accepted issue, in whatever scene it turns up.
 struct Known {
@@ -210,6 +213,7 @@ fn audit(part: usize) {
         let rt = scene(name, *setup, false);
         let found = covered(&rt).into_iter().chain(unnamed(&rt));
         failures.extend(found.map(|c| format!("{name}: {c}")));
+        failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {
             failures.push(format!(
                 "{name}: the dialog opened on its title button {key}"
