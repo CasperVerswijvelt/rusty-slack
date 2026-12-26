@@ -34,5 +34,6 @@ libc.workspace = true
 tempfile.workspace = true
 rusqlite.workspace = true
 secrecy.workspace = true
+reqwest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 slack-core = { path = ".", features = ["test-support"] }
