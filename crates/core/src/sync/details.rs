@@ -23,9 +23,9 @@ use tokio::task::JoinHandle;
 /// Most pages of people or apps read for one list.
 pub(super) const PAGES: usize = 50;
 
-const LOAD_FAILED: &str = "Couldn't load the details. Try again.";
-const MEMBERS_FAILED: &str = "Couldn't load the members. Try again.";
-const APPS_FAILED: &str = "Couldn't load the apps. Try again.";
+const LOAD_FAILED: &str = "Couldn't load the details.";
+const MEMBERS_FAILED: &str = "Couldn't load the members.";
+const APPS_FAILED: &str = "Couldn't load the apps.";
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {

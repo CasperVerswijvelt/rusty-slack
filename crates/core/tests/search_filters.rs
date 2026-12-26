@@ -274,7 +274,7 @@ async fn a_range_with_no_day_in_it_names_both_bounds() {
         let q = format!("after:{after} before:2001-12-18");
         let s = r.search(&q, SearchTab::Messages, 1).await;
         let day = &after[8..];
-        let want = format!("After {day} Dec 2001, before 18 Dec 2001");
+        let want = format!("After Dec {day}, 2001, before Dec 18, 2001");
         assert_eq!(chip(&s, FilterKind::Date), Some(want.as_str()));
     }
 }

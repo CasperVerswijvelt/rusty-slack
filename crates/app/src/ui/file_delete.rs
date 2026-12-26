@@ -1,4 +1,4 @@
-//! "Delete file..." for your own file: the menu item, the confirm, and where the focus and the
+//! "Delete file" for your own file: the menu item, the confirm, and where the focus and the
 //! large view go. Which files are yours and what the delete does are `slack_core`'s.
 
 use super::{

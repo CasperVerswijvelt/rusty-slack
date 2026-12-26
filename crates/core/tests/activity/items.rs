@@ -104,7 +104,10 @@ async fn activity_mark_failure_restores_and_toasts() {
     });
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(unread_of(&v, KEY_M), Some(true));
-    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as read.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't mark as read. Try again."
+    );
     assert_eq!(v.activity_unread, 2);
 }
 

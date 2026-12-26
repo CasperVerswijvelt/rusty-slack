@@ -118,7 +118,10 @@ async fn mark_failure_toasts_drops_wish_and_shows_next_server_value() {
         ts: T3.into(),
     });
     let v = r.until(|v| v.toast.is_some()).await;
-    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as unread.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't mark as unread. Try again."
+    );
     assert_eq!(v.status, Status::Ready);
     assert_eq!(landed(&r, "C1"), [T3]);
     // No wish is left: the next server value shows.

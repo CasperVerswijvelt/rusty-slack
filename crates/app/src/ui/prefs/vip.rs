@@ -211,7 +211,7 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
     let boxed = input_box(false, t)
         .w_full()
         .gap(8.0)
-        .child(icon(&icons::SEARCH, 14.0).color(t.text_tertiary))
+        .child(icon(&icons::SEARCH, 15.0).color(t.text_tertiary))
         .child(field);
     let matches = s.vip_matches();
     let found = if !matches.is_empty() {

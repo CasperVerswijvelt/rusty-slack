@@ -51,7 +51,7 @@ impl SyncError {
 pub(super) fn user_message(e: &SyncError) -> String {
     use slack_api::Error as Api;
     match e {
-        SyncError::Api(Api::Http(_)) => "Cannot reach Slack.".into(),
+        SyncError::Api(Api::Http(_)) => "Can't reach Slack.".into(),
         SyncError::Api(Api::RateLimited { .. }) => {
             "Slack is rate limiting requests. Try again in a minute.".into()
         }
@@ -67,8 +67,24 @@ pub(super) fn user_message(e: &SyncError) -> String {
         SyncError::Api(Api::InvalidAuth) => "Your session has ended. Sign in again.".into(),
         SyncError::Api(Api::Unsupported) => "This is not available here.".into(),
         SyncError::Api(Api::Status(_) | Api::Stalled) => "The upload did not go through.".into(),
-        SyncError::Store(_) => "The local cache could not be read or written.".into(),
+        SyncError::Store(_) => "Couldn't read or write the local cache.".into(),
         SyncError::Unreadable => "Slack sent a conversation list this app cannot read.".into(),
+    }
+}
+
+/// `why` a write failed, with "Try again." unless Slack refused it: a retry cannot succeed then.
+pub(super) fn try_again(e: &slack_api::Error, why: &str) -> String {
+    use slack_api::Error as Api;
+    const SERVER: [&str; 4] = [
+        "internal_error",
+        "fatal_error",
+        "service_unavailable",
+        "request_timeout",
+    ];
+    match e {
+        Api::Slack { code } if !SERVER.contains(&code.as_str()) => why.into(),
+        Api::Unsupported => why.into(),
+        _ => format!("{why} Try again."),
     }
 }
 
@@ -398,6 +414,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_refusal_gets_no_try_again() {
+        use slack_api::Error as Api;
+        let said = |e: Api| try_again(&e, "No.");
+        let slack = |code: &str| Api::Slack { code: code.into() };
+        for code in ["no_permission", "message_not_found"] {
+            assert_eq!(said(slack(code)), "No.");
+        }
+        assert_eq!(said(slack("internal_error")), "No. Try again.");
+        assert_eq!(said(Api::Status(503)), "No. Try again.");
+        let retry_after = std::time::Duration::from_secs(5);
+        assert_eq!(said(Api::RateLimited { retry_after }), "No. Try again.");
+    }
+
+    #[test]
     fn error_messages_are_plain_words() {
         let rate = SyncError::Api(slack_api::Error::RateLimited {
             retry_after: std::time::Duration::from_secs(5),
@@ -416,7 +446,7 @@ mod tests {
         let cache = SyncError::Store(slack_store::Error::Corrupt("row"));
         assert_eq!(
             user_message(&cache),
-            "The local cache could not be read or written."
+            "Couldn't read or write the local cache."
         );
     }
 }

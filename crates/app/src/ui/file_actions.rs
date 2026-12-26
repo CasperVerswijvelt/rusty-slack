@@ -196,11 +196,11 @@ fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
 
 fn delete_item(id: &str, name: &str, row_key: &str) -> Item {
     let at = AskedAt::Row(row_key.to_string());
-    file_delete::item("row-action-delete", "Delete file...", id, name, at)
+    file_delete::item("row-action-delete", "Delete file", id, name, at)
 }
 
 /// A file of the search results, whose look `content` has its own press. Yours gets a More
-/// button beside it, and a right-click, with "Delete file...".
+/// button beside it, and a right-click, with "Delete file".
 pub(in crate::ui) fn search_row(s: &State, f: &FileItem, content: El, t: &Theme) -> El {
     let key = file_row_key(&f.id);
     // The virtual list keys what this returns as its own row: the look keeps its key inside,

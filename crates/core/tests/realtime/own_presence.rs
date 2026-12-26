@@ -59,7 +59,7 @@ async fn set_presence_shows_at_once_and_is_undone_on_refusal() {
     let v = r.until(|v| own(v) == ACTIVE && v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Could not change your availability."
+        "Couldn't change your availability. Try again."
     );
 }
 

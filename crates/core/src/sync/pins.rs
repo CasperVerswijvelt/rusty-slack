@@ -2,6 +2,7 @@
 //! written at once and put back with a toast when Slack refuses, and live `pin_*` events.
 
 use super::Command;
+use super::ctx::try_again;
 use super::serve::{Ctx, SyncError};
 use super::users::{authors, fetch_users, records};
 use crate::pins::{PinItem, set_pinned};
@@ -166,11 +167,12 @@ fn toggle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
                     }
                 }
                 let text = if pin {
-                    "Could not pin the message."
+                    "Couldn't pin the message."
                 } else {
-                    "Could not unpin the message."
+                    "Couldn't unpin the message."
                 };
-                ctx.write_failed(e, Some(text));
+                let text = try_again(&e, text);
+                ctx.write_failed(e, Some(&text));
             }
         }
     });

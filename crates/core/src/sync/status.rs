@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
-const REFUSED: &str = "Could not set the status.";
+const REFUSED: &str = "Couldn't set the status.";
 
 /// Sets the status, empty to clear it, and with `pause` holds notifications until its end. The
 /// handle answers whether Slack took the status; `None` when nothing was sent.
@@ -68,9 +68,9 @@ pub(super) fn set<S: SlackSource + 'static>(
         m.status_kept.undo.push((id, prev, next));
     }
     let failed = if clearing {
-        "Could not clear the status."
+        "Couldn't clear the status. Try again."
     } else {
-        REFUSED
+        "Couldn't set the status. Try again."
     };
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {

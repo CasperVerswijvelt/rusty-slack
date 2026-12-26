@@ -8,7 +8,7 @@ use slack_api::Presence;
 use std::future::Future;
 use std::sync::Arc;
 
-const REFUSED: &str = "Could not change your availability.";
+const REFUSED: &str = "Couldn't change your availability. Try again.";
 
 /// Sets you as away or active: shown at once, put back when Slack refuses. The caller shows the
 /// error; a change that a later one overtook has none. `None` while you are unknown.

@@ -269,13 +269,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         )
         .child(spacer())
         .child(
-            modal::glyph_button("form-close", "Cancel", &icons::CLOSE_16, t, |_| {})
+            modal::glyph_button("form-close", "Close", &icons::CLOSE_16, t, |_| {})
                 .on_press(|s: &mut State, tx: &mut Tx| s.dismiss_form(tx)),
         );
     let label = text(f.spec.label.clone())
         .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
         .color(t.text_strong);
-    let field = text_input(&f.field, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+    let field = text_input(&f.field, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(INPUT_KEY)
         .grow(1.0)
         .color(t.text_body)
@@ -314,7 +314,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .children(button)
         .children(f.spec.hash.then(|| {
             text("#")
-                .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+                .font(TextStyle::new(MODAL_FIELD_FONT, 400.0))
                 .color(t.text_tertiary)
         }))
         .child(field)
@@ -395,7 +395,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             role: "dialog",
             label: f.spec.title.clone(),
             w: MODAL_W,
-            gap: z(12.0),
+            gap: FORM_DIALOG_GAP,
             shadow: true,
         },
         t,
@@ -469,7 +469,7 @@ pub(super) fn field_box(error: bool, t: &Theme) -> El {
 
 /// [`field_box`] of one line.
 pub(super) fn field_frame(error: bool, t: &Theme) -> El {
-    field_box(error, t).h(z(34.0)).gap(z(4.0)).center_y()
+    field_box(error, t).h(MODAL_FIELD_H).gap(z(4.0)).center_y()
 }
 
 /// What is wrong, under its field.
@@ -492,7 +492,7 @@ fn second_field(
     (before, after): (Option<El>, Option<El>),
     t: &Theme,
 ) -> El {
-    let input = text_input(edit, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+    let input = text_input(edit, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(SECOND_KEY)
         .grow(1.0)
         .color(t.text_body)

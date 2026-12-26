@@ -22,6 +22,7 @@ pub(crate) use keywords::span_hits;
 pub use keywords::{keyword_ranges, parse_keywords};
 pub use levels::{BellChoice, Level};
 
+use crate::day_chip::short_date;
 use crate::display::HourClock;
 use crate::model::Model;
 use levels::level_of;
@@ -278,7 +279,7 @@ fn until_label(until: i64, now: i64, tz: chrono_tz::Tz, clock: HourClock) -> Str
         0 => format!("Muted until {clock}"),
         1 => format!("Muted until tomorrow at {clock}"),
         2..7 => format!("Muted until {} at {clock}", end.format("%A")),
-        _ => format!("Muted until {} at {clock}", end.format("%b %-d")),
+        _ => format!("Muted until {} at {clock}", short_date(end.date_naive())),
     }
 }
 

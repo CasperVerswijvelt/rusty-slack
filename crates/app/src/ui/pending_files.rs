@@ -605,7 +605,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(E
     )
 }
 
-/// Makes `pane` a drop target: files dropped on it attach, and a tint with "Upload to ..." fades
+/// Makes `pane` a drop target: files dropped on it attach, and a tint with "Upload to …" fades
 /// in over `SHORT` while a drag hovers it.
 pub(super) fn drop_target(s: &State, t: &Theme, pane: Pane, e: El) -> El {
     e.on_drop_files(move |s: &mut State, paths: &[PathBuf], _: &mut Tx| {

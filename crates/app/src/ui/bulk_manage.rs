@@ -32,10 +32,8 @@ const W: f32 = 520.0;
 /// The modal is as tall as the window less this, up to `MAX_H`.
 const WINDOW_GAP: f32 = 96.0;
 const MAX_H: f32 = 640.0;
-const PAD: f32 = 20.0;
 const ROW_H: f32 = 36.0;
 const ROW_INSET: f32 = z(8.0);
-const FIELD_H: f32 = 36.0;
 const FONT: f32 = 15.0;
 const META_FONT: f32 = 12.5;
 const BOX: f32 = z(14.0);
@@ -122,13 +120,11 @@ impl State {
             BulkTarget::Home,
         ));
         items.push(Item::separator());
-        items.push(
-            Item::new("bulk-move-new", "New section\u{2026}").on(|s, tx| {
-                let channels = s.bulk_checked();
-                s.close_bulk_manage();
-                s.ask_new_section(channels, tx);
-            }),
-        );
+        items.push(Item::new("bulk-move-new", "Create section").on(|s, tx| {
+            let channels = s.bulk_checked();
+            s.close_bulk_manage();
+            s.ask_new_section(channels, tx);
+        }));
         let anchor = Anchor::Element {
             key: MOVE_KEY.into(),
             placement: Placement::TopEnd,
@@ -177,17 +173,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             }
             false
         });
-    let search = row()
-        .w_full()
-        .h(FIELD_H)
-        .px(z(10.0))
-        .gap(z(8.0))
-        .radius(MODAL_BUTTON_RADIUS)
-        .border(z(0.8), t.composer_border)
-        .center_y()
-        .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
-        .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
-        .child(field);
+    let search = modal::search_field(field, t);
 
     let entries: Rc<[BulkEntry]> = bulk_entries(&s.view.sections, &b.query.text).into();
     let (list_id, list) = if entries.is_empty() {
@@ -201,13 +187,19 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
-        .child(fade_through(list_id, col().w_full().px(PAD - ROW_INSET).child(list)).w_full());
+        .child(
+            fade_through(
+                list_id,
+                col().w_full().px(MODAL_PAD_X - ROW_INSET).child(list),
+            )
+            .w_full(),
+        );
 
     let count = s.bulk_checked().len();
     let can_move = count > 0 && s.view.sections_editable;
     let footer = row()
         .w_full()
-        .px(PAD)
+        .px(MODAL_PAD_X)
         .py(z(12.0))
         .gap(MODAL_BUTTON_GAP)
         .center_y()
@@ -247,9 +239,9 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .child(
             col()
                 .w_full()
-                .px(PAD)
-                .pt(PAD * 0.8)
-                .pb(PAD * 0.6)
+                .px(MODAL_PAD_X)
+                .pt(MODAL_TITLE_TOP)
+                .pb(12.0)
                 .gap(z(14.0))
                 .child(title)
                 .child(search),

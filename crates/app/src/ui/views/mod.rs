@@ -27,13 +27,8 @@ pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
 
 use super::{
-    Pane, State, avatar,
-    clickable::{roomy_inner, tall},
-    compact_row, empty, fit, icons, messages, modal,
-    motion::Motion,
-    pane_info, switcher,
-    theme::*,
-    toast,
+    Pane, State, avatar, compact_row, empty, fit, icons, messages, modal, motion::Motion,
+    pane_info, switcher, theme::*, toast,
 };
 use rune::{
     El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
@@ -370,16 +365,10 @@ fn message_line(key: &'static str, line: &str, t: &Theme) -> El {
     empty::message(key, line, t)
 }
 
-/// An error in one line and a Retry button that opens the view again.
+/// A view that failed to load, with the button that opens it again.
 fn error_line(key: &'static str, msg: &str, kind: ViewKind, t: &Theme) -> El {
-    empty::block(key)
-        .gap(SEARCH_HEADER_GAP)
-        .child(empty::line(
-            msg,
-            TextStyle::new(BODY_FONT, 400.0),
-            t.text_tertiary,
-        ))
-        .child(retry_button("view-retry", t, move |s| s.open_view(kind)))
+    let again = move |s: &mut State| s.open_view(kind);
+    empty::failed(key, "view-retry", msg, true, Some(again), t)
 }
 
 /// Names a row that opens on a press. One whose text stays readable (links in it, or in Compact
@@ -392,31 +381,6 @@ pub(in crate::ui) fn opening_row(e: El, readable: bool) -> El {
     } else {
         e.role("button")
     }
-}
-
-/// "Try again": `action` asks once more.
-pub(in crate::ui) fn retry_button(
-    key: &str,
-    t: &Theme,
-    action: impl Fn(&mut State) + 'static,
-) -> El {
-    let outline = row()
-        .px(SEARCH_RETRY_PAD_X)
-        .py(SEARCH_RETRY_PAD_Y)
-        .border(SEARCH_RETRY_BORDER, t.border_strong)
-        .child(
-            text("Try again")
-                .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                .color(t.text_strong),
-        );
-    roomy_inner(
-        row().key(key.to_string()).role("button"),
-        outline,
-        tall(),
-        SEARCH_RETRY_RADIUS,
-        t.hover_pane,
-        Some(action),
-    )
 }
 
 /// The actions a hovered row shows at its right edge.
@@ -485,7 +449,7 @@ fn list_scroll() -> El {
         })
 }
 
-/// A status line under a list ("Loading more").
+/// A status line under a list ("Loading more…").
 fn footer_line(key: String, line: &str, t: &Theme) -> El {
     row().key(key).w_full().h(VIEW_MORE_H).center().child(
         text(line.to_string())

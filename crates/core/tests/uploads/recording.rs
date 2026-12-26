@@ -147,9 +147,9 @@ async fn every_refused_send_reports_failed() {
         (
             "C1",
             dir.join("gone.m4a"),
-            "The recording's file could not be read.",
+            "Couldn't read the recording's file.",
         ),
-        ("C1", dir.clone(), "The recording's file could not be read."),
+        ("C1", dir.clone(), "Couldn't read the recording's file."),
         ("C1", empty, "The recording is empty."),
         ("C1", huge, "The recording is over 1 GB."),
         (
@@ -160,7 +160,7 @@ async fn every_refused_send_reports_failed() {
         (
             &broken,
             path.clone(),
-            "Another file here could not be uploaded. Try that one again or remove it.",
+            "Couldn't upload another file here. Try that one again or remove it.",
         ),
     ] {
         run.record(ID, key, &file, "keep me", false);
@@ -268,7 +268,7 @@ async fn a_send_that_is_dropped_reports_failed() {
     run.record(ID, "C1", &path, "one", false);
     gate.add_permits(2);
     let o = run.outcome(0).await;
-    assert!(failed(&o).starts_with("Another file here"));
+    assert!(failed(&o).starts_with("Couldn't upload another file here"));
     // The composer closes.
     let thread = composer_key("C1", Some(ROOT));
     run.record("two", &thread, &path, "two", false);

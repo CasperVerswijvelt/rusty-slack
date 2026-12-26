@@ -1,5 +1,5 @@
 //! The send button's schedule menu and the custom date and time modal (slack-ui.md "Send-button
-//! menu and custom schedule modal"), also behind Remind me's "Custom...". The rows, defaults,
+//! menu and custom schedule modal"), also behind Remind me's "Custom…". The rows, defaults,
 //! parsing and limits are `slack_core::schedule`; this draws them and sends the command. The
 //! modal shows at once and fades out over `Motion::SHORT`, like every modal.
 
@@ -23,10 +23,8 @@ const DATE_SELECT_KEY: &str = "schedule-date-select";
 /// Pixels at 100% (slack-ui.md "Send-button menu and custom schedule modal").
 const MENU_WIDTH: f32 = 260.0;
 const MODAL_WIDTH: f32 = 520.0;
-const FIELD_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_GAP: f32 = 12.0;
-const TEXT_SIZE: f32 = 15.0;
 const NOTE_SIZE: f32 = 13.0;
 
 /// What the modal sets a time for.
@@ -58,7 +56,7 @@ impl Target {
 pub(super) struct ScheduleModal {
     target: Target,
     date: TextEdit,
-    /// "Other date...": the date field is the typed text input, not the select.
+    /// "Other date…": the date field is the typed text input, not the select.
     typing: bool,
     time: (u32, u32),
     /// The field that had the focus: it gets it back on close.
@@ -155,7 +153,7 @@ impl State {
         })
     }
 
-    /// Remind me's "Custom...": the modal for message `ts` of `channel`.
+    /// Remind me's "Custom…": the modal for message `ts` of `channel`.
     pub(super) fn open_remind_modal(&mut self, channel: String, ts: String, _tx: &mut Tx) {
         self.open_schedule_modal(Target::Remind { channel, ts });
     }
@@ -186,7 +184,7 @@ impl State {
         });
     }
 
-    /// The days menu under the date field: the next 14 days and "Other date...".
+    /// The days menu under the date field: the next 14 days and "Other date…".
     fn open_date_menu(&mut self) {
         let Some(current) = self.schedule_modal.as_ref().map(|m| m.date.text.clone()) else {
             return;
@@ -205,7 +203,7 @@ impl State {
             })
             .collect();
         items.push(menu::Item::separator());
-        items.push(menu::Item::new("schedule-date-other", "Other date...").on(
+        items.push(menu::Item::new("schedule-date-other", "Other date…").on(
             |s: &mut State, tx: &mut Tx| {
                 if let Some(m) = &mut s.schedule_modal {
                     m.typing = true;
@@ -308,7 +306,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let (title, primary) = match m.target {
         Target::Remind { .. } => ("Remind me", "Save"),
         Target::Reschedule { .. } => ("Reschedule message", "Reschedule"),
-        Target::Message { .. } => ("Schedule message", "Schedule Message"),
+        Target::Message { .. } => ("Schedule message", "Schedule message"),
         Target::Pause => ("Pause notifications", "Pause"),
     };
     let close = clickable(
@@ -342,7 +340,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         );
     let heading = row().w_full().items_start().child(title_col).child(close);
     let (date_w, time_w) = field_widths();
-    let date = text_input(&m.date, TextStyle::new(TEXT_SIZE, 400.0))
+    let date = text_input(&m.date, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(DATE_KEY)
         .grow(1.0)
         .color(t.text_body)
@@ -363,7 +361,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let date_field = if m.typing {
         row()
             .w(date_w)
-            .h(FIELD_H)
+            .h(MODAL_FIELD_H)
             .px(12.0)
             .radius(FIELD_RADIUS)
             .border(z(0.8), t.composer_border)
@@ -415,6 +413,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .then_some(|s: &mut State, _: &mut Tx| s.save_schedule());
     let footer = row()
         .w_full()
+        // The footer keeps its 20 under the body.
+        .pt(z(16.0 - 12.0))
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
         .child(modal::button(
@@ -440,7 +440,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             role: "dialog",
             label: title.into(),
             w: MODAL_WIDTH,
-            gap: z(16.0),
+            gap: z(12.0),
             shadow: true,
         },
         t,

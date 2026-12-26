@@ -20,7 +20,7 @@ use std::fmt;
 
 /// Slack's own limit for the dialogs of one stack (`push_limit_reached`).
 const MAX_DEPTH: usize = 3;
-const UNREADABLE: &str = "This form could not be read.";
+const UNREADABLE: &str = "Couldn't read this form.";
 const TOO_DEEP: &str = "The app opened too many dialogs.";
 
 #[derive(Default)]

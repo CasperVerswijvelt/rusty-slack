@@ -239,3 +239,14 @@ fn a_low_window_keeps_save_and_the_calendar_inside() {
         whole(&rt, &day);
     }
 }
+
+#[test]
+fn a_long_status_stays_on_one_line() {
+    let mut rt = open_at((1200.0, 800.0));
+    type_text(&mut rt, "Away");
+    settle(&mut rt);
+    let line = info(&rt, "status-input").expect("the field").rect[3];
+    type_text(&mut rt, &" until the afternoon".repeat(4));
+    settle(&mut rt);
+    assert_eq!(info(&rt, "status-input").expect("the field").rect[3], line);
+}

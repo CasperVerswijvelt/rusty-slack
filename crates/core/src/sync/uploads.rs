@@ -113,7 +113,7 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
             auth = matches!(e, Api::InvalidAuth);
             UploadState::Failed(user_message(&SyncError::Api(e)))
         }
-        Err(None) => UploadState::Failed("The file could not be read.".into()),
+        Err(None) => UploadState::Failed("Couldn't read the file.".into()),
     };
     let failed = matches!(state, UploadState::Failed(_));
     let mut title = String::new();

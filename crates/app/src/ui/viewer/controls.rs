@@ -375,7 +375,7 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
         items.push(Item::separator());
         items.push(file_delete::item(
             "viewer-menu-delete",
-            "Delete file...",
+            "Delete file",
             &v.file_id,
             name,
             AskedAt::Viewer,

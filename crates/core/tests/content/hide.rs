@@ -338,7 +338,7 @@ async fn hide_unfurl_removes_optimistically_and_reverts_on_error() {
         .until(|v| {
             v.toast
                 .as_ref()
-                .is_some_and(|t| t.text == "Couldn't remove the preview.")
+                .is_some_and(|t| t.text == "Couldn't remove the preview. Try again.")
         })
         .await;
     assert_eq!(

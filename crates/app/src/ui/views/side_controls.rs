@@ -149,7 +149,7 @@ pub(super) fn field_box<M>(
         .fill(t.pane_bg)
         .border(z(0.8), t.composer_border)
         .focus_within_ring(z(0.8), 0.0, t.focus_ring)
-        .child(icon(&icons::SEARCH, z(14.0)).color(t.text_tertiary))
+        .child(icon(&icons::SEARCH, z(12.0)).color(t.text_tertiary))
         .child(field);
     if let Some(action) = clear {
         let x = row()

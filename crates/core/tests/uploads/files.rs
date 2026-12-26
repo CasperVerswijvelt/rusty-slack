@@ -148,7 +148,7 @@ async fn stub_file_is_refetched_on_file_change() {
             m.ts == POSTED
                 && m.files
                     .first()
-                    .is_some_and(|f| f.kind_label == "Plain Text")
+                    .is_some_and(|f| f.kind_label == "Plain text")
         })
     })
     .await;
@@ -227,14 +227,14 @@ async fn find_reply_pages_older_until_found() {
                 .is_some_and(|t| t.rows.iter().any(|m| m.ts == POSTED))
         })
         .await;
-        assert!(!posted(&run.core.view(), "Plain Text"), "stub first");
+        assert!(!posted(&run.core.view(), "Plain text"), "stub first");
         cursors.lock().unwrap().clear();
         tx.send(GatewayEvent::Event(Event::FileChange {
             file_id: "F1".into(),
         }))
         .unwrap();
         if found {
-            run.until(|v| posted(v, "Plain Text")).await;
+            run.until(|v| posted(v, "Plain text")).await;
         } else {
             for _ in 0..100 {
                 if cursors.lock().unwrap().len() >= 2 {
@@ -246,7 +246,7 @@ async fn find_reply_pages_older_until_found() {
         }
         let got = cursors.lock().unwrap().clone();
         assert_eq!(got, [None, Some("older".to_string())], "found: {found}");
-        assert_eq!(posted(&run.core.view(), "Plain Text"), found);
+        assert_eq!(posted(&run.core.view(), "Plain text"), found);
     }
 }
 

@@ -60,7 +60,10 @@ async fn toggle_pin_is_optimistic_and_reverts() {
         })
         .await;
     assert_eq!(row(&v, T1).pinned_by, None);
-    assert_eq!(v.toast.as_ref().unwrap().text, "Could not pin the message.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't pin the message. Try again."
+    );
 }
 
 #[tokio::test(start_paused = true)]

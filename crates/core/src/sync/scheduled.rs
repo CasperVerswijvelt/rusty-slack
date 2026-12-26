@@ -167,7 +167,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
 
 /// Why Slack refused a schedule, in plain words.
 fn refusal(e: &slack_api::Error) -> &'static str {
-    refusal_or(e, "Could not schedule the message.")
+    refusal_or(e, "Couldn't schedule the message. Try again.")
 }
 
 /// As [`refusal`], with `other` for a reason that has no words of its own.
@@ -264,7 +264,7 @@ async fn delete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id:
             ctx.toast("Scheduled message deleted", None);
             begin(&ctx, true);
         }
-        Err(e) => ctx.write_failed(e, Some("Could not delete the scheduled message.")),
+        Err(e) => ctx.write_failed(e, Some("Couldn't delete the scheduled message. Try again.")),
     }
 }
 
@@ -338,7 +338,7 @@ async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, i
             .map(|_| ())
     };
     if let Err(e) = r {
-        return ctx.write_failed(e, Some("Could not send the message now."));
+        return ctx.write_failed(e, Some("Couldn't send the message now. Try again."));
     }
     let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel.as_str());
     if open {
@@ -447,7 +447,7 @@ async fn replace<S: SlackSource + 'static>(
                 m.views.touch();
             }
             let why = match edit {
-                true => refusal_or(&e, "Could not edit the scheduled message."),
+                true => refusal_or(&e, "Couldn't edit the scheduled message. Try again."),
                 false => refusal(&e),
             };
             return ctx.write_failed(e, Some(why));

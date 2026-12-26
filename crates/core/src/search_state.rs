@@ -40,7 +40,7 @@ pub(crate) const SEARCH_PAGE: u32 = 20;
 /// event that comes an answer late.
 const LATE_DELETE_PAGES: u32 = 2;
 /// Shown when a search fails.
-const SEARCH_ERROR: &str = "Couldn't search. Try again.";
+const SEARCH_ERROR: &str = "Couldn't search.";
 
 /// What rows read besides their data: generations of what names them, the signed-in user, and
 /// [`Model::status_key`] for the rows that show a status.

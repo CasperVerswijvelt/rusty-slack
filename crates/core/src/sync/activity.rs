@@ -381,9 +381,9 @@ fn send<S: SlackSource + 'static>(
         }
         let Err(e) = r else { return };
         let text = if read {
-            "Could not mark as read."
+            "Couldn't mark as read. Try again."
         } else {
-            "Could not mark as unread."
+            "Couldn't mark as unread. Try again."
         };
         ctx.write_failed(e, Some(text));
     });
