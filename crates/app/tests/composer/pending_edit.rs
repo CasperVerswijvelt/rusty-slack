@@ -240,6 +240,33 @@ fn alt_left_in_the_box_jumps_a_word_and_stays_in_the_conversation() {
     assert_eq!(rt.state.composer_text(), "two Xwords");
 }
 
+/// With a message focused Alt+Left is Back off macOS; on macOS it is nothing.
+#[test]
+fn alt_left_on_a_message_goes_back_off_macos() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMORND");
+    wait(&mut rt, "another channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    settle(&mut rt);
+    open_channel(&mut rt);
+    rt.click("composer-input");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    assert!(rt.state.focused_message().is_some());
+    press(&mut rt, Key::Left, Mods::ALT);
+    let want = if cfg!(target_os = "macos") {
+        "CDEMOGEN"
+    } else {
+        "CDEMORND"
+    };
+    wait(&mut rt, "the conversation", |s| {
+        s.view_state().selected.as_deref() == Some(want)
+    });
+}
+
 #[test]
 fn a_dragged_tile_of_a_thread_reply_takes_its_new_place() {
     let mut rt = demo_runtime_keys();

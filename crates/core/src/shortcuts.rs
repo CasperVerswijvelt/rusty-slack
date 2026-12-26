@@ -236,7 +236,7 @@ fn join(platform: Platform, caps: Vec<String>) -> String {
 /// Where a chord is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Wherever the focus is.
+    /// Wherever the focus is, but for the chords a text field keeps ([`field_takes`]).
     Window,
     /// A message has the focus.
     Message,
@@ -578,7 +578,12 @@ fn shown(platform: Platform, enter: EnterKey, b: &Binding) -> Option<Vec<String>
         },
         _ => (b.chords(platform).iter())
             .filter(|c| c.listed)
-            .map(|c| c.label(platform))
+            .map(|c| match c.label(platform) {
+                l if b.scope == Scope::Window && field_takes(platform, *c) => {
+                    format!("{l} (outside text fields)")
+                }
+                l => l,
+            })
             .collect(),
     })
 }

@@ -79,6 +79,8 @@ pub(crate) struct Ctx<S> {
     pub(super) shared: Arc<Shared>,
     pub(super) tz: Tz,
     pub(super) syncing: AtomicBool,
+    /// A sign-out has deleted its files: from then on every view says signed out.
+    forgotten: AtomicBool,
     /// A sync was asked for while one ran: another follows it ([`sync_fresh`]).
     pub(super) sync_again: AtomicBool,
     /// A Refresh came while a sync ran: the next run refetches the open conversation (#25).
@@ -195,6 +197,7 @@ impl<S> Ctx<S> {
             shared,
             tz,
             syncing: AtomicBool::new(false),
+            forgotten: AtomicBool::new(false),
             sync_again: AtomicBool::new(false),
             refetch_again: AtomicBool::new(false),
             sync_ok: AtomicBool::new(false),
@@ -231,7 +234,7 @@ impl<S> Ctx<S> {
         {
             let mut m = self.model.lock().unwrap();
             // A task still in flight at sign-out must not bring the workspace back.
-            if self.shared.signed_out.load(Ordering::SeqCst) {
+            if self.forgotten.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
             }
             super::take_back::shown_only(&mut m);
@@ -263,6 +266,7 @@ impl<S> Ctx<S> {
             // Keychain and file calls block.
             let _ = tokio::task::spawn_blocking(forget).await;
         }
+        self.forgotten.store(true, Ordering::SeqCst);
         {
             let mut m = self.model.lock().unwrap();
             m.connecting_banner = false;

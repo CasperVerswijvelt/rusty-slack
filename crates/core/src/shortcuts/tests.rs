@@ -504,8 +504,15 @@ fn alternates_are_listed_and_layout_forms_are_not() {
         on(mac, "Edit your last message (empty box)"),
         ["\u{2191}", "\u{2318}\u{2191}"]
     );
-    assert_eq!(on(other, "Back in history"), ["Ctrl+[", "Alt+Left"]);
-    assert_eq!(on(other, "Forward in history"), ["Ctrl+]", "Alt+Right"]);
+    let outside = |key: &str| format!("{key} (outside text fields)");
+    assert_eq!(
+        on(other, "Back in history"),
+        ["Ctrl+[".to_string(), outside("Alt+Left")]
+    );
+    assert_eq!(
+        on(other, "Forward in history"),
+        ["Ctrl+]".to_string(), outside("Alt+Right")]
+    );
     assert_eq!(on(mac, "Back in history"), ["\u{2318}["]);
     for p in PLATFORMS {
         for (label, keys) in [
@@ -531,8 +538,10 @@ fn alternates_are_listed_and_layout_forms_are_not() {
     assert_eq!(found("alt+right"), ["Forward in history", moves]);
     for hidden in ["|", "`", "#", "~", "&", "*", "("] {
         let hits = found(hidden);
+        // The history rows name a condition in brackets on their Alt keys.
+        let ours = |l: &String| hidden == "(" && l.ends_with("in history");
         assert!(
-            hits.iter().all(|l| l.contains(hidden)),
+            hits.iter().all(|l| l.contains(hidden) || ours(l)),
             "{hidden}: {hits:?}"
         );
     }

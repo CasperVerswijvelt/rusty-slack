@@ -384,7 +384,8 @@ pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     window_action(ev) == Some(WindowAction::HideRightPane) && s.close_right_pane()
 }
 
-/// Keys that work whatever has focus: the window's chords of the shortcut table.
+/// The window's chords of the shortcut table. They work whatever has focus, but for those a
+/// text field keeps ([`shortcuts::field_takes`]).
 pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let handled = global_keys_inner(s, ev, tx);
     s.blur_if_search_closed(tx);
