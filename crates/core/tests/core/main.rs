@@ -59,6 +59,7 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),

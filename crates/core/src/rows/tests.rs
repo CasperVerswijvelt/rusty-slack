@@ -86,6 +86,7 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: Vec::new(),
         files: vec![],
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),

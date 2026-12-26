@@ -299,6 +299,7 @@ mod tests {
             latest_reply: None,
             reactions: vec![],
             files: vec![],
+            files_deleted: false,
             attachments: vec![],
             blocks: vec![],
             pinned_to: vec![],

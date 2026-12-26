@@ -3,6 +3,19 @@
 use super::{FileRecord, MessageRecord, Result, Store};
 use rusqlite::{Transaction, params};
 
+/// Stands in the `files` column for the files of a message that were deleted: one without an id.
+fn mark(files: &mut Vec<FileRecord>) {
+    take_mark(files);
+    files.push(FileRecord::default());
+}
+
+/// Takes the [`mark`] out of `files`; whether it was there.
+pub(super) fn take_mark(files: &mut Vec<FileRecord>) -> bool {
+    let before = files.len();
+    files.retain(|f| !f.id.is_empty());
+    files.len() != before
+}
+
 impl Store {
     /// File `id` was deleted: it leaves every kept message, and until the next start any message
     /// written with it, such as a page asked for before.
@@ -16,6 +29,7 @@ impl Store {
         for (row, files) in with_it {
             let mut files: Vec<FileRecord> = serde_json::from_str(&files)?;
             files.retain(|f| f.id != id);
+            mark(&mut files);
             tx.execute(
                 "UPDATE messages SET files = ?2 WHERE rowid = ?1",
                 params![row, serde_json::to_string(&files)?],
@@ -41,8 +55,12 @@ impl Store {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
     )?;
         let dropped = self.dropped_files.borrow();
-        let kept = |r: &&FileRecord| !dropped.contains(&r.id);
         for (r, key) in m.iter().zip(keys) {
+            let mut files = r.files.clone();
+            files.retain(|f| !dropped.contains(&f.id));
+            if r.files_deleted || files.len() < r.files.len() {
+                mark(&mut files);
+            }
             st.execute(params![
                 channel,
                 r.ts,
@@ -56,7 +74,7 @@ impl Store {
                 r.thread_ts,
                 r.latest_reply,
                 serde_json::to_string(&r.reactions)?,
-                serde_json::to_string(&r.files.iter().filter(kept).collect::<Vec<_>>())?,
+                serde_json::to_string(&files)?,
                 serde_json::to_string(&r.attachments)?,
                 serde_json::to_string(&r.blocks)?,
                 serde_json::to_string(&r.pinned_to)?,

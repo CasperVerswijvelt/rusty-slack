@@ -4,7 +4,7 @@
 
 use crate::model::Model;
 use crate::sync::Ctx;
-use crate::uploads::{PendingFile, Source, image_mime};
+use crate::uploads::{PendingFile, Source, UploadState, image_mime};
 use serde::{Deserialize, Serialize};
 use slack_store::Store;
 use std::fs::Metadata;
@@ -23,6 +23,7 @@ struct SavedFile {
     alt: Option<String>,
     size: u64,
     modified: Option<i64>,
+    added_at: i64,
 }
 
 impl SavedFile {
@@ -37,6 +38,7 @@ impl SavedFile {
             alt: f.alt.clone(),
             size: f.size,
             modified: f.modified,
+            added_at: f.added_at,
         }
     }
 }
@@ -65,7 +67,11 @@ pub(crate) fn json<'a>(files: impl IntoIterator<Item = &'a PendingFile>) -> Opti
 /// row of a Send that ended, which holds them no more.
 pub(crate) fn keep<S>(ctx: &Ctx<S>, keys: &[&str], ended: Option<i64>) {
     let m = ctx.model.lock().unwrap();
-    let store = ctx.store.lock().unwrap();
+    write(&m, &ctx.store.lock().unwrap(), keys, ended);
+}
+
+/// [`keep`] with the model and the store at hand.
+pub(crate) fn write(m: &Model, store: &Store, keys: &[&str], ended: Option<i64>) {
     let _ = store.in_one_write(|| {
         if let Some(row) = ended {
             store.set_outbox_rich(row, None)?;
@@ -118,6 +124,8 @@ pub(super) fn load(m: &mut Model, key: &str, value: &str) {
         file.title = saved.title;
         file.alt = saved.alt;
         file.modified = saved.modified;
+        file.added_at = saved.added_at;
+        file.state = UploadState::Held { checked: false };
         let composer = m.uploads.composers.entry(key.into()).or_default();
         composer.files.push(file);
     }

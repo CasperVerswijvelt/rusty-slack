@@ -32,6 +32,7 @@ mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
 mod file_edit;
+mod file_lists;
 mod files;
 mod files_filter;
 mod folds;

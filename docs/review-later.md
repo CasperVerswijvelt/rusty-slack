@@ -550,6 +550,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A file whose size or modified time changed does not come back · alt: attach the new version · cost: you may send what you did not check.
 - A quit while Slack is posting the message brings its text back but not its files, since Slack may have them · alt: bring both back · cost: a possible double send.
 - The New message pane brings back its files, but its people and text only when its Send was waiting or it had come back already · alt: save them while typing · cost: writes while typing.
+- Files that wait in a message box list it in Drafts, also when they were added in this run · alt: only files that came back · cost: a second rule for the list.
+- A file that came back waits, with no word on its tile, until its box is opened or a Send; when the channel's details cannot be loaded it waits for the next opening · alt: a "Waiting" label · cost: a state to explain.
+- What cannot come back is named after at most 2 seconds; a drive that answers later gets a second toast · alt: one toast when all answered · cost: a hung drive hides the rest.
 - Files that come back with no connection fail and wait for Retry · alt: upload once connected · cost: a wait state.
 
 ## Name, description and order of files defaults
@@ -569,7 +572,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - A file whose uploader is unknown offers no delete, such as in a message cached before this until it loads again · alt: guess from the message's author · cost: a Delete that Slack refuses.
 - A lost connection counts as a refusal: the file comes back with a toast · alt: delete once connected · cost: a kept queue.
-- A message that arrives with no text, files or anything else to draw says "This file was deleted." too, since that is what Slack leaves · alt: read Slack's marks for deleted files · cost: a new field; other hidden files may read wrong until then.
 - The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.
 - A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file..." alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.

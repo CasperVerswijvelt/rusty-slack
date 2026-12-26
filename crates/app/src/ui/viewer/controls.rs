@@ -346,13 +346,13 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
         });
     }
     items.push(copy);
-    if let Some(name) = s.own_file_name(&v.file_id) {
+    if let Some(name) = s.view_state().own_file_name(&v.file_id) {
         items.push(Item::separator());
         items.push(file_delete::item(
             "viewer-menu-delete",
             "Delete file...",
             &v.file_id,
-            &name,
+            name,
             AskedAt::Viewer,
         ));
     }

@@ -29,6 +29,7 @@ impl DemoSource {
             latest_reply: None,
             reactions: Vec::new(),
             files: Vec::new(),
+            files_deleted: false,
             attachments,
             blocks: Vec::new(),
             pinned_to: Vec::new(),

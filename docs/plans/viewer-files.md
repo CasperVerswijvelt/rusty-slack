@@ -102,5 +102,3 @@ Task 4c. Model: opus
 - A file that is gone or changed (size or time) is not attached; one toast names what could not come back. Nothing is ever sent by itself. A send moves the files out of `unsent` in the same transaction as the text rule of main, so a quit during a send never both sends and restores.
 - Bytes without a path (pasted pictures): kept only if an existing folder for recordings or the like can hold them at small cost, otherwise not kept, noted in docs/review-later.md.
 - Shortcut list gets rows for moving an attached file and for the viewer's Left and Right.
-
-Small leftover of task 1 for the fix wave: folding a section while Slack still creates it is lost when it gets its id.

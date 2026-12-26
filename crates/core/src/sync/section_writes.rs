@@ -368,6 +368,11 @@ fn create<S: SlackSource + 'static>(
             Err(e) => {
                 let text = "Couldn't create the section. Try again.";
                 section_layout::forget(&ctx, &pending);
+                section_layout::move_fold(&ctx, &pending, None);
+                let shown = (ctx.model.lock().unwrap().layout.section_show).remove(&pending);
+                if shown.is_some() {
+                    sidebar_filter::save_sections(&ctx);
+                }
                 return failed(&ctx, e, text, |m| {
                     m.section_writes.created();
                     moved.iter().for_each(|x| settle(m, &x.channel));
@@ -405,6 +410,7 @@ fn create<S: SlackSource + 'static>(
             section_layout::follow(&mut m, &pending, &id);
             sidebar_filter::follow(&mut m, &pending, &id)
         };
+        section_layout::move_fold(&ctx, &pending, Some(&id));
         if chosen {
             sidebar_filter::save_sections(&ctx);
         }

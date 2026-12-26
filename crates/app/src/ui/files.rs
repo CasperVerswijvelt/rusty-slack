@@ -78,8 +78,7 @@ pub(super) fn download_all(s: &State, m: &MessageRow, pane: Pane) -> Option<Opti
     let channel = s
         .pane_channel(pane)
         .or(s.view_state().selected.as_deref())?;
-    let can =
-        (s.view_state().download_all(channel, m)).filter(|_| m.send_state == SendState::Sent)?;
+    let can = s.view_state().download_all(channel, m)?;
     Some(can.then(|| {
         Command::Files(FilesCommand::DownloadAll {
             channel: channel.to_string(),

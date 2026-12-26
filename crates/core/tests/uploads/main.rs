@@ -113,6 +113,8 @@ struct Fake {
     /// Thread `ROOT` pages as Slack does (newest first, cursor older, parent on every page);
     /// `Some(true)`: the posted reply is on page 2 once completed.
     thread: Option<bool>,
+    /// `conversations.info` says the channel is archived.
+    archived: bool,
     /// The cursor of each `replies` call.
     reply_cursors: Arc<Mutex<Vec<Option<String>>>>,
 }
@@ -410,6 +412,15 @@ impl SlackSource for Fake {
         self.media_calls.fetch_add(1, Ordering::SeqCst);
         Err(MediaError::Status(404))
     }
+    async fn conversation_info(&self, id: &str) -> slack_api::Result<slack_api::ConversationInfo> {
+        Ok(slack_api::ConversationInfo {
+            id: id.into(),
+            name: "general".into(),
+            is_member: Some(true),
+            is_archived: self.archived,
+            ..Default::default()
+        })
+    }
     async fn open_conversation(&self, _: &[String]) -> slack_api::Result<String> {
         if let Some(g) = &self.open_gate {
             g.acquire().await.unwrap().forget();
@@ -691,6 +702,7 @@ mod archived;
 mod broadcast;
 mod edit;
 mod files;
+mod held_files;
 mod kept_files;
 mod kept_text;
 mod new_message;

@@ -82,7 +82,7 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
         // The file may have changed since it was attached: its length now is the one sent.
         let size = match &source {
             // An unreadable file has no API error to show.
-            Source::Path(p) => std::fs::metadata(p).map_err(|_| None)?.len(),
+            Source::Path(p) => tokio::fs::metadata(p).await.map_err(|_| None)?.len(),
             Source::Bytes(_) => job.size,
         };
         if size != job.size {

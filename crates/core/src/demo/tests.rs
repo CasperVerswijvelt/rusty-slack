@@ -29,7 +29,8 @@ fn main_demo_unchanged() {
     // line fields to files (all empty), of which `lines_more` went again.
     // Files got `alt`: some of #design's pictures have a description (intended demo data).
     // Files got `user` (`None` here; `decorate::fill` sets the author).
-    assert_eq!(digest(&all), 12_308_915_576_596_164_976);
+    // Messages got `files_deleted` (all false).
+    assert_eq!(digest(&all), 17_434_921_430_628_034_636);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

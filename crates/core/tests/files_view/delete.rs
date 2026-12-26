@@ -219,6 +219,12 @@ async fn two_deletes_at_once_end_each_on_their_own() {
     assert_eq!(in_rows(&v), [["F1", "F3"]]);
 }
 
+/// A message with one file that Slack only marks.
+fn marked(ts: &str, mode: &str) -> Message {
+    let files = [serde_json::json!({"id": "F9", "mode": mode})];
+    serde_json::from_value(serde_json::json!({"ts": ts, "user": ME, "files": files})).unwrap()
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_message_left_with_nothing_says_so() {
     let note = |v: &ViewState, at: usize| v.messages[at].deleted_note;
@@ -226,12 +232,13 @@ async fn a_message_left_with_nothing_says_so() {
     let messages = vec![
         with_files("1700000400.000000", "", vec![file("F1", Some(ME))]),
         with_files(TS, "a caption", vec![file("F2", Some("U1"))]),
-        // Slack marks the deleted files of an older message; the client drops the marks.
-        with_files("1700000600.000000", "", vec![]),
+        // Slack marks a deleted file of an older message, and one past the plan's limit.
+        marked("1700000600.000000", "tombstone"),
+        marked("1700000700.000000", "hidden_by_limit"),
     ];
     let (r, gw) = on(messages).await;
     let v = r.core.view();
-    assert_eq!([0, 1, 2].map(|i| note(&v, i)), [None, None, said]);
+    assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), [None, None, said, None]);
     let gate = r.s.gate("delete F1");
     r.delete("F1");
     r.until(|v| note(v, 0) == said).await;
@@ -242,8 +249,8 @@ async fn a_message_left_with_nothing_says_so() {
     };
     gw.send(GatewayEvent::Event(e)).unwrap();
     let v = r.until(|v| v.deleted_files.len() == 2).await;
-    assert_eq!(in_rows(&v), [[""; 0]; 3]);
-    assert_eq!([0, 1, 2].map(|i| note(&v, i)), [said, None, said]);
+    assert_eq!(in_rows(&v), [[""; 0]; 4]);
+    assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), [said, None, said, None]);
     assert!(
         v.messages[0]
             .a11y_label()

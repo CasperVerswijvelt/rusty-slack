@@ -1,14 +1,15 @@
 //! Naming, describing and moving pending files.
 use super::*;
 
-/// A run with these files uploaded in composer `key`.
+/// A run with these files uploaded in composer `key`, in turn: "F1" is the first.
 async fn uploaded(f: Fake, key: &str, names: &[&str]) -> (tempfile::TempDir, Run) {
     let (tmp, dir) = scratch();
     let run = Run::start(f).await;
-    let paths = names.iter().map(|n| write(&dir, n, b"abc")).collect();
-    run.attach(key, paths);
-    run.until(|v| uploaded_all(&v.pending_files.get(key).cloned(), names.len()))
-        .await;
+    for (i, name) in names.iter().enumerate() {
+        run.attach(key, vec![write(&dir, name, b"abc")]);
+        run.until(|v| uploaded_all(&v.pending_files.get(key).cloned(), i + 1))
+            .await;
+    }
     (tmp, run)
 }
 

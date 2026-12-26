@@ -76,7 +76,10 @@ impl Model {
         let thread = self.thread.as_mut().map(|t| &mut t.messages);
         for list in std::iter::once(&mut self.messages).chain(thread) {
             for ts in list.with_file(id) {
-                list.update(&ts, |m| m.files.retain(|f| f.id != id));
+                list.update(&ts, |m| {
+                    m.files.retain(|f| f.id != id);
+                    m.files_deleted = true;
+                });
             }
         }
         true

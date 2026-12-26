@@ -53,7 +53,8 @@ pub struct PendingFileRow {
     /// An image under the media cap: its bytes load through [`crate::Command::LoadMedia`],
     /// from the file or the pasted bytes, never the network.
     pub preview: Option<MediaKey>,
-    /// 0 to 1 while waiting or uploading; `None` once uploaded or failed.
+    /// 0 to 1 while waiting or uploading; `None` once uploaded or failed, and for a file an
+    /// earlier run left whose upload waits for its message box to open.
     pub progress: Option<f32>,
     /// Why the upload failed, in plain words; Retry or remove it.
     pub failed: Option<String>,
@@ -172,9 +173,18 @@ pub(crate) enum Source {
 }
 
 pub(crate) enum UploadState {
+    /// An earlier run left it: it goes up once its box is open (`sync/kept_files.rs`). `checked`:
+    /// it is still the file that was chosen.
+    Held {
+        checked: bool,
+    },
     Queued,
-    Uploading { sent: u64 },
-    Uploaded { file_id: String },
+    Uploading {
+        sent: u64,
+    },
+    Uploaded {
+        file_id: String,
+    },
     Failed(String),
 }
 
@@ -192,6 +202,8 @@ pub(crate) struct PendingFile {
     pub state: UploadState,
     /// When the file was last changed, as it was attached ([`crate::unsent::files::modified`]).
     pub modified: Option<i64>,
+    /// When it was attached, in milliseconds, for the Drafts list.
+    pub added_at: i64,
     /// The running upload; aborting it drops the request.
     pub task: Option<AbortHandle>,
     /// Bumped at each start: an answer from an earlier attempt is dropped.
@@ -228,6 +240,7 @@ impl PendingFile {
             source,
             state: UploadState::Queued,
             modified: None,
+            added_at: chrono::Utc::now().timestamp_millis(),
             task: None,
             attempt: 0,
             completed: None,
@@ -378,6 +391,8 @@ pub(crate) struct Uploads {
     /// What an earlier run left and cannot come back, by composer key and name, until it is said.
     pub lost: Vec<(String, String)>,
     next_id: u64,
+    /// The New message pane came on screen this run.
+    pub pane_shown: bool,
     /// The New message pane's Send waits for its conversation to open.
     pub opening: bool,
     pub outcome: Option<NewMessageOutcome>,
@@ -582,7 +597,7 @@ fn row(f: &PendingFile, fixed: bool) -> PendingFileRow {
     let (progress, failed) = match &f.state {
         UploadState::Queued => (Some(0.0), None),
         UploadState::Uploading { sent } => (Some(*sent as f32 / f.size.max(1) as f32), None),
-        UploadState::Uploaded { .. } => (None, None),
+        UploadState::Held { .. } | UploadState::Uploaded { .. } => (None, None),
         UploadState::Failed(why) => (None, Some(why.clone())),
     };
     PendingFileRow {

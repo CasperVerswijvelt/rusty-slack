@@ -232,6 +232,7 @@ fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
             Vec::new()
         },
         files: Vec::new(),
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),

@@ -5,8 +5,10 @@ use super::{Command, FlushTicket, Shared};
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
+use crate::model::Model;
 use crate::on_view::Prefs;
-use crate::uploads::{NEW_MESSAGE_KEY, Uploads};
+use crate::uploads::NEW_MESSAGE_KEY;
+use crate::{FilesCommand, unsent};
 use slack_store::Store;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -21,13 +23,14 @@ pub(super) enum Waited {
 
 /// Waits for a command a core without a session can act on: [`Command::SignOut`], and
 /// [`Command::Refresh`] when `retry`. Drafts go into `store` (the team's cache) at once, so a
-/// flush has nothing left to wait for. A message goes back to its box through `uploads`.
+/// flush has nothing left to wait for. A message goes back to its box, and the files waiting
+/// there change, in `m`: a cache's model.
 pub(super) fn wait_without_session(
     rx: &mut UnboundedReceiver<Command>,
     shared: &Shared,
     retry: bool,
     store: Option<&Store>,
-    uploads: &mut Uploads,
+    m: &mut Model,
     prefs: &mut Prefs,
 ) -> Waited {
     let write = || {
@@ -36,12 +39,12 @@ pub(super) fn wait_without_session(
             shared.unsaved.write_into(store);
         }
     };
-    let unsent = |uploads: &mut Uploads, channel: &str, thread: Option<&str>, out: Outgoing| {
+    let give_back = |m: &mut Model, channel: &str, thread: Option<&str>, out: Outgoing| {
         write();
         let key = composer_key(channel, thread);
         shared.unsaved.taken(&key, &out.typed());
-        uploads.restore(&key, out);
-        shared.republish(|v| v.composer_restores = uploads.restores.list());
+        m.uploads.restore(&key, out);
+        shared.republish(|v| v.composer_restores = m.uploads.restores.list());
     };
     loop {
         match rx.blocking_recv() {
@@ -58,38 +61,56 @@ pub(super) fn wait_without_session(
             }
             // Kept for the next start: nothing opens a conversation here.
             Some(Command::OpenDmAndSendDoc { .. } | Command::KeepNewMessage { .. }) => write(),
-            Some(Command::DiscardPending { key }) if key == NEW_MESSAGE_KEY => {
-                if let Some(store) = store {
+            Some(Command::DiscardPending { key }) => {
+                if key == NEW_MESSAGE_KEY {
                     let _disk = shared.unsaved.lock_disk();
                     shared.unsaved.forget_new_message();
-                    crate::unsent::delete_new_message(store);
-                    let files = crate::unsent::files::name(NEW_MESSAGE_KEY);
-                    let _ = store.set_unsent(&files, None);
+                    if let Some(store) = store {
+                        unsent::delete_new_message(store);
+                    }
+                    m.kept_new_message = None;
                 }
-                uploads.composers.remove(NEW_MESSAGE_KEY);
+                m.uploads.composers.remove(&key);
+                files_changed(shared, store, m, &key);
             }
+            Some(Command::RemovePending { key, local_id }) => {
+                if m.uploads.take_out(&key, local_id).is_some() {
+                    files_changed(shared, store, m, &key);
+                }
+            }
+            Some(Command::Files(FilesCommand::EditPending {
+                local_id,
+                title,
+                description,
+            })) => {
+                // Nothing uploads here. The dialog refuses what does not fit.
+                let edited = m.uploads.edit(local_id, &title, &description, None);
+                if let Ok(Some(edited)) = edited {
+                    files_changed(shared, store, m, &edited.key);
+                }
+            }
+            Some(Command::Files(FilesCommand::MovePending {
+                local_id,
+                anchor,
+                side,
+            })) => {
+                if let Some(key) = m.uploads.shift(local_id, anchor, side) {
+                    files_changed(shared, store, m, &key);
+                }
+            }
+            Some(Command::Files(FilesCommand::NewMessageShown)) => m.uploads.pane_shown = true,
             Some(Command::Send {
                 channel,
                 thread_ts,
                 text,
                 ..
-            }) => unsent(
-                uploads,
-                &channel,
-                thread_ts.as_deref(),
-                Outgoing::Text(text),
-            ),
+            }) => give_back(m, &channel, thread_ts.as_deref(), Outgoing::Text(text)),
             Some(Command::SendDoc {
                 conversation,
                 thread,
                 doc,
                 ..
-            }) => unsent(
-                uploads,
-                &conversation,
-                thread.as_deref(),
-                Outgoing::Doc(doc),
-            ),
+            }) => give_back(m, &conversation, thread.as_deref(), Outgoing::Doc(doc)),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write();
@@ -104,6 +125,19 @@ pub(super) fn wait_without_session(
             None => return Waited::Gone,
         }
     }
+}
+
+/// What waits in composer `key` changed: kept for the next start, and shown.
+fn files_changed(shared: &Shared, store: Option<&Store>, m: &mut Model, key: &str) {
+    if let Some(store) = store {
+        let _disk = shared.unsaved.lock_disk();
+        unsent::write_gifs(m, store, key);
+        unsent::files::write(m, store, &[key], None);
+    }
+    shared.republish(|v| {
+        v.pending_files = m.uploads.view();
+        v.new_message_kept = m.kept_new_message.clone();
+    });
 }
 
 /// Publishes the shown view again with `key`'s load failed.

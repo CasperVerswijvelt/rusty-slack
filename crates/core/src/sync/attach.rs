@@ -152,19 +152,8 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
 
 /// Drops pending GIF or file `local_id` and cancels its upload, unless its message is being posted.
 fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64) {
-    let file = {
-        let mut m = ctx.model.lock().unwrap();
-        let Some(c) = m.uploads.composers.get_mut(key) else {
-            return;
-        };
-        if c.send.as_ref().is_some_and(|s| s.completing) {
-            return;
-        }
-        c.gifs.retain(|g| g.local_id != local_id);
-        let at = c.files.iter().position(|f| f.local_id == local_id);
-        let file = at.map(|at| c.files.remove(at));
-        m.uploads.tidy(key);
-        file
+    let Some(file) = ctx.model.lock().unwrap().uploads.take_out(key, local_id) else {
+        return;
     };
     unsent::keep_gifs(ctx, key);
     kept::keep(ctx, &[key], None);

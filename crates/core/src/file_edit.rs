@@ -2,7 +2,7 @@
 //! and tiles share with `sync/file_edit.rs`.
 
 use crate::arrange::{Side, moved, stepped};
-use crate::uploads::PendingStrip;
+use crate::uploads::{PendingFile, PendingStrip, UploadState, Uploads};
 use crate::{Command, FilesCommand};
 
 /// Most characters in a picture's description: Slack refuses more.
@@ -48,6 +48,79 @@ pub(crate) fn title_of(name: &str, typed: &str) -> String {
             "" => name.into(),
             stem => format!("{stem}.{ext}"),
         },
+    }
+}
+
+/// What [`Uploads::edit`] changed.
+pub(crate) struct Edited {
+    /// The composer that holds the file.
+    pub key: String,
+    /// Its description is new, so it uploads again; not when its upload still waits for its box.
+    pub upload: bool,
+}
+
+/// The changes of a pending file that need no Slack: also what a core without a session does.
+impl Uploads {
+    /// Names and describes file `local_id` as typed; `None` when it was removed or sent meanwhile.
+    /// `closed`: why its conversation takes no upload.
+    pub(crate) fn edit(
+        &mut self,
+        local_id: u64,
+        title: &str,
+        description: &str,
+        closed: Option<&'static str>,
+    ) -> Result<Option<Edited>, &'static str> {
+        let Some(key) = self.strip_of(local_id) else {
+            return Ok(None);
+        };
+        let fixed = self.fixed(&key);
+        let Some(f) = self.file_mut(&key, local_id) else {
+            return Ok(None);
+        };
+        if !f.can_edit(fixed) {
+            return Err("This file is already on its way and can't be changed");
+        }
+        let alt = description_of(description).filter(|_| f.describable());
+        let changed = alt != f.alt;
+        let upload = changed && !matches!(f.state, UploadState::Held { .. });
+        if changed && let Some(problem) = description_problem(description) {
+            return Err(problem);
+        }
+        if upload && let Some(why) = closed {
+            return Err(why);
+        }
+        f.alt = alt;
+        f.title = title_of(&f.name, title);
+        Ok(Some(Edited { key, upload }))
+    }
+
+    /// Moves file `local_id` to `side` of `anchor`. The composer it is in, unless its files are
+    /// fixed.
+    pub(crate) fn shift(&mut self, local_id: u64, anchor: u64, side: Side) -> Option<String> {
+        let key = self.strip_of(local_id)?;
+        if self.fixed(&key) {
+            return None;
+        }
+        let c = self.composers.get_mut(&key)?;
+        let ids: Vec<u64> = c.files.iter().map(|f| f.local_id).collect();
+        let order = moved(&ids, &local_id, &anchor, side);
+        c.files
+            .sort_by_key(|f| order.iter().position(|id| *id == f.local_id));
+        Some(key)
+    }
+
+    /// Takes GIF or file `local_id` out of composer `key`, with the file; `None` when there is no
+    /// such composer or its message is being posted.
+    pub(crate) fn take_out(&mut self, key: &str, local_id: u64) -> Option<Option<PendingFile>> {
+        let c = self.composers.get_mut(key)?;
+        if c.send.as_ref().is_some_and(|s| s.completing) {
+            return None;
+        }
+        c.gifs.retain(|g| g.local_id != local_id);
+        let at = c.files.iter().position(|f| f.local_id == local_id);
+        let file = at.map(|at| c.files.remove(at));
+        self.tidy(key);
+        Some(file)
     }
 }
 

@@ -125,8 +125,13 @@ pub(crate) fn delete_new_message(store: &Store) {
 
 /// Writes the GIFs composer `key` holds now.
 pub(crate) fn keep_gifs<S>(ctx: &Ctx<S>, key: &str) {
+    let m = ctx.model.lock().unwrap();
+    write_gifs(&m, &ctx.store.lock().unwrap(), key);
+}
+
+/// [`keep_gifs`] with the model and the store at hand.
+pub(crate) fn write_gifs(m: &Model, store: &Store, key: &str) {
     let saved = {
-        let m = ctx.model.lock().unwrap();
         let c = m.uploads.composers.get(key).filter(|c| !c.gifs.is_empty());
         c.and_then(|c| {
             serde_json::to_string(&SavedGifs {
@@ -136,7 +141,6 @@ pub(crate) fn keep_gifs<S>(ctx: &Ctx<S>, key: &str) {
             .ok()
         })
     };
-    let store = ctx.store.lock().unwrap();
     let _ = store.set_unsent(&gifs_name(key), saved.as_deref());
 }
 

@@ -35,6 +35,7 @@ impl Model {
                 latest_reply: None,
                 reactions: Vec::new(),
                 files: Vec::new(),
+                files_deleted: false,
                 attachments: rich
                     .iter()
                     .flat_map(|r| &r.gifs)

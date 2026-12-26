@@ -18,8 +18,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow, Status, ViewState,
-    initial, new_message_can_send,
+    Command, Doc, FilesCommand, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow,
+    Status, ViewState, initial, new_message_can_send,
 };
 
 /// Key of the To field's text input: focused on open.
@@ -155,8 +155,14 @@ impl State {
             let stashed = self.new_msg_stash.take();
             self.new_msg = Some(stashed.unwrap_or_else(NewMessage::empty));
             self.report_seen();
+            self.new_message_shown();
         }
         tx.focus(TO_KEY, true);
+    }
+
+    /// The files an earlier run left in the pane go up now.
+    fn new_message_shown(&mut self) {
+        self.command(Command::Files(FilesCommand::NewMessageShown));
     }
 
     /// The conversation whose sidebar row looks selected: none while a view or the New message
@@ -216,6 +222,10 @@ impl State {
             return;
         }
         self.new_msg_restored = true;
+        // One set aside shows them once it is opened.
+        if self.new_msg_stash.is_none() {
+            self.new_message_shown();
+        }
         if self.new_msg.is_some() || self.new_msg_stash.is_some() {
             return;
         }

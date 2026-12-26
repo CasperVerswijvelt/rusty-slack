@@ -7,8 +7,8 @@
 use crate::search_tabs::{SearchStatus, SearchTab};
 use crate::view::{MessageRow, ts_num};
 use crate::{
-    ChannelFileRow, ClipKind, Command, FileItem, FilesCommand, ImageViewer, MediaKey, SendState,
-    ViewState, ViewerKind,
+    ClipKind, Command, FileItem, FilesCommand, ImageViewer, MediaKey, SendState, ViewState,
+    ViewerKind,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -398,7 +398,7 @@ fn listing(home: &Home, view: &ViewState) -> Option<Listing> {
             (of_rows(channel, &thread.rows), None, None)
         }
         Home::FilesView => {
-            let files = view.view.as_ref()?.files()?;
+            let files = view.files_of(GalleryList::FilesView)?;
             let bar = &view.files_bar;
             let more = Paging {
                 more: bar.has_more,
@@ -427,10 +427,7 @@ fn listing(home: &Home, view: &ViewState) -> Option<Listing> {
                     false => Command::LoadMoreChannelFiles,
                 },
             };
-            let files = tab.rows.iter().filter_map(|r| match r {
-                ChannelFileRow::File(f) => Some(f),
-                ChannelFileRow::Link(_) => None,
-            });
+            let files = view.files_of(GalleryList::ChannelFiles)?;
             (of_files(files), None, Some(more))
         }
         Home::Search(query) => {
@@ -449,7 +446,8 @@ fn listing(home: &Home, view: &ViewState) -> Option<Listing> {
                     page: state.page + 1,
                 },
             };
-            (of_files(search.tabs.files.rows.iter()), None, Some(more))
+            let files = view.files_of(GalleryList::SearchFiles)?;
+            (of_files(files), None, Some(more))
         }
     };
     items.retain(|v| !view.deleted_files.contains(&v.file_id));

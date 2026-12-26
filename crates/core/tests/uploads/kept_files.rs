@@ -6,7 +6,7 @@ use slack_core::arrange::Side;
 
 const NEW: &str = NEW_MESSAGE_KEY;
 
-fn new_cache() -> Cache {
+pub fn new_cache() -> Cache {
     Cache(tempfile::tempdir().unwrap())
 }
 
@@ -15,8 +15,16 @@ fn waits(run: &Run, key: &str) -> Vec<(String, Option<String>)> {
     files.into_iter().map(|f| (f.title, f.alt)).collect()
 }
 
-fn titles(run: &Run, key: &str) -> Vec<String> {
+pub fn titles(run: &Run, key: &str) -> Vec<String> {
     waits(run, key).into_iter().map(|f| f.0).collect()
+}
+
+/// Shows thread `ROOT` of C1.
+pub fn open_thread(run: &Run) {
+    run.core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ROOT.into(),
+    });
 }
 
 async fn uploaded(run: &Run, key: &str, n: usize) {
@@ -24,18 +32,18 @@ async fn uploaded(run: &Run, key: &str, n: usize) {
         .await;
 }
 
-async fn attached(run: &Run, cache: &Cache, key: &str, names: &[&str]) {
+pub async fn attached(run: &Run, cache: &Cache, key: &str, names: &[&str]) {
     let at = cache.0.path();
     run.attach(key, names.iter().map(|n| write(at, n, b"abc")).collect());
     uploaded(run, key, names.len()).await;
 }
 
-fn id_of(run: &Run, key: &str, at: usize) -> u64 {
+pub fn id_of(run: &Run, key: &str, at: usize) -> u64 {
     run.strip(key).unwrap().files[at].local_id
 }
 
 /// The rows of `unsent` and of `outbox` that hold files.
-fn held(cache: &Cache) -> (Vec<String>, usize) {
+pub fn held(cache: &Cache) -> (Vec<String>, usize) {
     let store = cache.open();
     let mut names: Vec<String> = store.unsent().unwrap().into_iter().map(|r| r.0).collect();
     names.retain(|n| n.starts_with("files:"));
@@ -85,7 +93,9 @@ async fn name_description_and_order_come_back_and_nothing_is_sent() {
     let f = Fake::default();
     let (alts, completed) = (f.alts.clone(), f.completed.clone());
     let run = cache.run(f).await;
+    open_thread(&run);
     uploaded(&run, "C1", 3).await;
+    run.until(|_| alts.lock().unwrap().len() == 4).await;
     uploaded(&run, &thread, 1).await;
     let plain = |name: &str| (name.to_string(), None);
     let beach = ("Beach.png".to_string(), Some("Two boats".to_string()));
@@ -371,7 +381,7 @@ async fn files_sent_with_a_recording_are_kept_until_it_is_posted() {
     }
 }
 
-struct NoSessions;
+pub struct NoSessions;
 
 impl slack_auth::SessionStore for NoSessions {
     fn save(&self, _: &slack_auth::StoredSession) -> slack_auth::Result<()> {

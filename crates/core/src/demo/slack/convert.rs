@@ -33,6 +33,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
             })
             .collect(),
         files: Some(m.files.into_iter().map(super::api_file).collect()),
+        files_deleted: m.files_deleted,
         attachments: Some(super::links::api_attachments(m.attachments)),
         blocks: Some(super::links::api_blocks(m.blocks)),
         pinned_to: m.pinned_to,

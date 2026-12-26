@@ -75,13 +75,12 @@ async fn send_waits_for_uploads_then_completes_once_with_all_ids_and_text() {
     let calls = completed.lock().unwrap().clone();
     assert_eq!(calls.len(), 1, "one complete call");
     let (files, channel, thread, comment) = &calls[0];
-    assert_eq!(
-        *files,
-        [
-            ("F1".to_string(), "a.txt".to_string()),
-            ("F2".to_string(), "b.pdf".to_string())
-        ]
-    );
+    let (mut ids, titles): (Vec<&str>, Vec<&str>) =
+        files.iter().map(|(i, t)| (i.as_str(), t.as_str())).unzip();
+    assert_eq!(titles, ["a.txt", "b.pdf"]);
+    // The uploads run side by side.
+    ids.sort_unstable();
+    assert_eq!(ids, ["F1", "F2"]);
     assert_eq!(channel.as_deref(), Some("C1"));
     assert_eq!(*thread, None);
     assert_eq!(comment.as_deref(), Some("hello &lt;there&gt;"));

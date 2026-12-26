@@ -48,6 +48,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
                 })
                 .collect(),
             files: m.files.into_iter().flatten().map(file_record).collect(),
+            files_deleted: m.files_deleted,
             attachments: attachment_records(m.attachments),
             blocks: block_records(m.blocks),
             pinned_to: m.pinned_to,

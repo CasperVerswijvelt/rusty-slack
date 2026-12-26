@@ -14,16 +14,27 @@ fn a_dropped_file_leaves_its_messages_and_does_not_come_back() {
     let mut other = msg("100.000002", "one");
     other.files = vec![file("F11")];
     s.put_messages("C1", &[both.clone(), other]).unwrap();
+    let deleted = |s: &Store| -> Vec<bool> {
+        let rows = s.latest_messages("C1", 10).unwrap();
+        rows.into_iter().map(|m| m.files_deleted).collect()
+    };
     let ids = |s: &Store| -> Vec<Vec<String>> {
         let rows = s.latest_messages("C1", 10).unwrap();
         let of = |m: MessageRecord| m.files.into_iter().map(|f| f.id).collect();
         rows.into_iter().map(of).collect()
     };
+    assert_eq!(deleted(&s), [false, false]);
     s.drop_file("F1").unwrap();
     assert_eq!(ids(&s), [["F2"], ["F11"]]);
+    assert_eq!(deleted(&s), [true, false]);
     // A page Slack answered before the delete.
     s.put_messages("C1", &[both]).unwrap();
     assert_eq!(ids(&s), [["F2"], ["F11"]]);
+    assert_eq!(deleted(&s), [true, false]);
+    let mut marked = msg("100.000002", "");
+    marked.files_deleted = true;
+    s.put_messages("C1", &[marked]).unwrap();
+    assert_eq!(deleted(&s), [true, true]);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use crate::model::{Model, Thread};
 use crate::search_tabs::{SearchView, TabState};
 use crate::sync::records;
 use crate::views::{ViewBody, ViewData, ViewKind, ViewStatus};
-use crate::{ChannelFilesView, MessageRow, ThreadView};
+use crate::{ChannelFileRow, ChannelFilesView, MessageRow, ThreadView};
 use serde_json::{Value, json};
 
 const CH: &str = "C1";
@@ -383,21 +383,25 @@ fn a_file_list_pages_at_its_end() {
     assert_eq!(shown(g.update(&more)), "F3");
 }
 
+fn channel_files(file: FileItem, failed: bool) -> Option<Arc<ChannelFilesView>> {
+    Some(Arc::new(ChannelFilesView {
+        status: ViewStatus::Ready,
+        rows: vec![ChannelFileRow::File(file)],
+        files_error: failed.then_some("no"),
+        links_error: None,
+        links_note: None,
+        more: !failed,
+        loading_more: false,
+        answered: 0,
+    }))
+}
+
 #[test]
 fn the_files_tab_retries_a_failed_page() {
     let tab = |failed: bool| {
         let mut v = ViewState::default();
         v.selected = Some(CH.into());
-        v.channel_files = Some(Arc::new(ChannelFilesView {
-            status: ViewStatus::Ready,
-            rows: vec![ChannelFileRow::File(item("F1"))],
-            files_error: failed.then_some("no"),
-            links_error: None,
-            links_note: None,
-            more: !failed,
-            loading_more: false,
-            answered: 0,
-        }));
+        v.channel_files = channel_files(item("F1"), failed);
         v
     };
     let first = ImageViewer::for_item(&item("F1")).unwrap();
@@ -449,4 +453,23 @@ fn text_files_and_unknown_items_have_no_gallery() {
     let mut text = viewer(&v, 10, "F1");
     text.kind = ViewerKind::Text;
     assert!(Gallery::open(GalleryList::Conversation, &text, &v).is_none());
+}
+
+/// The search is looked through first, then the Files view, then the channel's tab.
+#[test]
+fn a_listed_file_is_found_with_the_one_beside_it() {
+    let mut v = files_view(&["a", "b", "c"]);
+    assert_eq!(v.file_beside("a"), Some("b"));
+    assert_eq!(v.file_beside("c"), Some("b"));
+    assert_eq!(v.file_beside("x"), None);
+    v.channel_files = channel_files(item("alone"), false);
+    assert_eq!(v.file_beside("alone"), None);
+    assert_eq!(v.own_file_name("alone"), None, "not yours");
+    let mine = FileItem {
+        name: "plan.pdf".into(),
+        can_delete: true,
+        ..item("alone")
+    };
+    v.channel_files = channel_files(mine, false);
+    assert_eq!(v.own_file_name("alone"), Some("plan.pdf"));
 }

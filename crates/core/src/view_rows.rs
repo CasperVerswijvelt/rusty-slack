@@ -226,18 +226,14 @@ fn only_emoji(spans: &[Span]) -> bool {
 
 const FILE_DELETED: &str = "This file was deleted.";
 
-/// Whether `m`, none of whose files show, had nothing but files. Slack keeps such a message, and
-/// its files as marks the client does not read, so one with no content at all counts too.
+/// Whether `m`, none of whose files show, had nothing but files and one of them was deleted: a
+/// file still in the record is hidden as this app deletes it.
 fn lost_its_files(m: &MessageRecord) -> bool {
-    let holds_files = matches!(
-        m.subtype.as_deref(),
-        None | Some("file_share" | "thread_broadcast" | "bot_message")
-    );
     let empty = m.text.trim().is_empty()
         && m.attachments.is_empty()
         && m.blocks.is_empty()
         && m.rich_text.is_empty();
-    empty && (holds_files || !m.files.is_empty())
+    empty && (m.files_deleted || !m.files.is_empty())
 }
 
 /// The row of `m`, which follows `prev`. `pending`: its local id and state when not sent yet.

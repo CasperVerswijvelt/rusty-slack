@@ -288,6 +288,7 @@ impl DemoSource {
             latest_reply: None,
             reactions: Vec::new(),
             files: records.to_vec(),
+            files_deleted: false,
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),

@@ -110,6 +110,8 @@ fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusq
 }
 
 fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
+    let mut files: Vec<FileRecord> = json_col(r, 11)?;
+    let files_deleted = files::take_mark(&mut files);
     Ok(MessageRecord {
         channel: r.get(0)?,
         ts: r.get(1)?,
@@ -122,7 +124,8 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         thread_ts: r.get(8)?,
         latest_reply: r.get(9)?,
         reactions: json_col(r, 10)?,
-        files: json_col(r, 11)?,
+        files,
+        files_deleted,
         attachments: json_col(r, 12)?,
         blocks: json_col(r, 13)?,
         pinned_to: json_col(r, 14)?,

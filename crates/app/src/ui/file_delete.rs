@@ -6,12 +6,11 @@ use super::{
     menu::Item,
     message_actions::more_key,
     modal::{self, Dialog, Kind},
-    pane_info,
     theme::*,
     views::files::file_row_key,
 };
 use rune::{El, Tx};
-use slack_core::{ChannelFileRow, Command, FileItem, FilesCommand, ViewState, ViewerKind};
+use slack_core::{Command, FilesCommand, ViewerKind};
 
 /// Key of the Delete button: focused on open, so Enter confirms.
 const OK_KEY: &str = "file-delete-confirm-delete";
@@ -48,50 +47,7 @@ pub(in crate::ui) fn item(
         .on(move |s: &mut State, tx: &mut Tx| s.ask_file_delete(&id, &name, at.clone(), tx))
 }
 
-/// The files of each list that can show: the search results, the Files view and the channel's
-/// tab, each in its order.
-fn lists(v: &ViewState) -> [Vec<&FileItem>; 3] {
-    let search = v.search.iter().flat_map(|s| s.tabs.files.rows.iter());
-    let view = v.view.iter().filter_map(|d| d.files());
-    let tab = v.channel_files.iter().flat_map(|f| f.rows.iter());
-    let tab = tab.filter_map(|r| match r {
-        ChannelFileRow::File(f) => Some(f),
-        ChannelFileRow::Link(_) => None,
-    });
-    [
-        search.collect(),
-        view.flat_map(|rows| rows.iter()).collect(),
-        tab.collect(),
-    ]
-}
-
-/// The row beside the row of file `id`: the next one, else the one before.
-fn row_beside(v: &ViewState, id: &str) -> Option<String> {
-    let mut lists = lists(v).into_iter();
-    let ids = lists.find(|l| l.iter().any(|f| f.id == id))?;
-    let at = ids.iter().position(|f| f.id == id)?;
-    let beside = ids.get(at + 1).or_else(|| ids.get(at.checked_sub(1)?));
-    beside.map(|f| file_row_key(&f.id))
-}
-
 impl State {
-    /// The name of file `id` when some loaded copy of it is yours.
-    pub(in crate::ui) fn own_file_name(&self, id: &str) -> Option<String> {
-        let v = &self.view;
-        let messages = [Pane::Channel, Pane::Thread]
-            .into_iter()
-            .filter_map(|p| pane_info(v, p))
-            .flat_map(|p| p.rows.iter())
-            .flat_map(|m| &m.files)
-            .find(|f| f.id == id && f.can_delete);
-        if let Some(f) = messages {
-            return Some(f.name.clone());
-        }
-        let mut listed = lists(v).into_iter().flatten();
-        let mine = listed.find(|f| f.id == id && f.can_delete);
-        mine.map(|f| f.name.clone())
-    }
-
     fn ask_file_delete(&mut self, id: &str, name: &str, at: AskedAt, tx: &mut Tx) {
         self.menu = None;
         self.msg_focus = None;
@@ -120,7 +76,7 @@ impl State {
             return;
         };
         // Read before the command: the file leaves the lists with it.
-        let beside = row_beside(&self.view, &c.id);
+        let beside = self.view.file_beside(&c.id).map(file_row_key);
         match c.at {
             AskedAt::Message { pane, ts } => self.focus_message(pane, &ts, tx),
             AskedAt::Row(_) => {

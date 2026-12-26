@@ -61,4 +61,6 @@ pub enum FilesCommand {
         anchor: u64,
         side: Side,
     },
+    /// The New message pane is on screen: files an earlier run left in it go up.
+    NewMessageShown,
 }

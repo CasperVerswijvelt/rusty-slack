@@ -48,6 +48,9 @@ pub struct Message {
     /// (or null), so a partial update can keep the known files; `Some(empty)` when
     /// every listed file was filtered out (the last file was deleted).
     pub files: Option<Vec<File>>,
+    /// The payload marks a file of it as deleted (`mode: tombstone`), unlike one past the plan's
+    /// limit.
+    pub files_deleted: bool,
     /// Attachments (unfurls, bot cards, forwards). `None` when the payload has no
     /// `attachments` array (a `message_replied` parent has none), so a partial update keeps
     /// the known ones; `Some(empty)` when the last one was removed.
@@ -274,13 +277,11 @@ impl From<RawMessage> for Message {
             username: raw.username,
             icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
             reactions: raw.reactions,
+            files_deleted: (raw.files.iter().flatten()).any(|f| mode(f) == Some("tombstone")),
             files: raw.files.map(|files| {
                 files
                     .into_iter()
-                    .filter(|f| {
-                        let mode = f.get("mode").and_then(|m| m.as_str());
-                        !matches!(mode, Some("tombstone" | "hidden_by_limit"))
-                    })
+                    .filter(|f| !matches!(mode(f), Some("tombstone" | "hidden_by_limit")))
                     .filter_map(|f| File::deserialize(f).ok())
                     .collect()
             }),
@@ -305,6 +306,10 @@ impl From<RawMessage> for Message {
             parent_user_id: raw.parent_user_id,
         }
     }
+}
+
+fn mode(file: &serde_json::Value) -> Option<&str> {
+    file.get("mode")?.as_str()
 }
 
 fn strs_of(v: &serde_json::Value) -> Vec<String> {

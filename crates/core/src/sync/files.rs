@@ -314,6 +314,10 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
             anchor,
             side,
         } => file_edit::shift(ctx, local_id, anchor, side),
+        FilesCommand::NewMessageShown => {
+            ctx.model.lock().unwrap().uploads.pane_shown = true;
+            ctx.published.notify_one();
+        }
     }
 }
 

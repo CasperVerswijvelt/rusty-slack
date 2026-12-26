@@ -94,7 +94,11 @@ async fn a_batch_saves_every_file_and_says_so_once() {
     let (_tmp, dir) = scratch();
     let f = fake(&[("F1", "a.pdf"), ("F2", "b.pdf"), ("F3", "c.pdf")], &[]);
     let run = on_channel(f, &dir).await;
-    assert_eq!(offered(&run.core.view()), Some(true));
+    let v = run.core.view();
+    assert_eq!(offered(&v), Some(true));
+    let mut sending = (*v.messages[0]).clone();
+    sending.send_state = SendState::Pending;
+    assert_eq!(v.download_all("C1", &sending), None);
     download_all(&run.core);
     assert_eq!(toast_of(&run).await, "3 files saved");
     assert_eq!(names(&dir), ["a.pdf", "b.pdf", "c.pdf"]);

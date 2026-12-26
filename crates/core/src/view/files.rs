@@ -4,7 +4,7 @@ use crate::ViewState;
 use crate::clip::ClipRow;
 use crate::media::{DownloadState, MediaKey};
 use crate::text_files::TextPreview;
-use crate::view::MessageRow;
+use crate::view::{MessageRow, SendState};
 use crate::viewer::FullImage;
 use slack_store::FileRecord;
 
@@ -49,7 +49,7 @@ fn description(f: &FileRecord) -> Option<String> {
 
 impl ViewState {
     /// "Download all" for message `m` of `channel`: `None` with fewer than 2 files that can be
-    /// saved, else whether it can be pressed. Not while it runs, with no downloads folder, or
+    /// saved or while it is not sent, else whether it can be pressed. Not while it runs, with no downloads folder, or
     /// when every one is saved.
     pub fn download_all(&self, channel: &str, m: &MessageRow) -> Option<bool> {
         let files: Vec<&FileRow> = (m.files.iter())
@@ -57,7 +57,8 @@ impl ViewState {
             .collect();
         let running = || (self.download_batches.iter()).any(|(c, ts)| c == channel && *ts == m.ts);
         let unsaved = |f: &&FileRow| self.downloads.get(&f.id) != Some(&DownloadState::Done);
-        (files.len() >= 2).then(|| self.can_download && !running() && files.iter().any(unsaved))
+        let offered = m.send_state == SendState::Sent && files.len() >= 2;
+        offered.then(|| self.can_download && !running() && files.iter().any(unsaved))
     }
 }
 

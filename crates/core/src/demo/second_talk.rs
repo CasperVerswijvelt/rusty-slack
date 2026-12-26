@@ -139,6 +139,7 @@ fn message(channel: &str, secs: i64, seq: usize, user: &str, text: &str) -> Mess
         latest_reply: None,
         reactions: Vec::new(),
         files: Vec::new(),
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
