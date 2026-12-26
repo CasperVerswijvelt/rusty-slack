@@ -479,8 +479,9 @@ impl SlackSource for DemoSource {
         sort: SearchSort,
     ) -> slack_api::Result<slack_api::FilePage> {
         let index = self.index()?;
+        let marks = self.marks()?;
         Ok(super::search::files(
-            &index, &self.pins, query, page, self.tz, sort,
+            &index, &marks, query, page, self.tz, sort,
         ))
     }
     async fn search_files(&self, query: &str, page: u32) -> slack_api::Result<slack_api::FilePage> {

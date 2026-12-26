@@ -4,10 +4,12 @@
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme};
-use slack_core::{Command, first_unread_ts};
+use slack_core::{Command, UnreadFilter, first_unread_ts};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::{channel, demo_runtime_keys, demo_state, info, launch, press, settle, step, wait};
+use support::{
+    channel, demo_runtime_keys, demo_state, has_text, info, launch, press, settle, step, wait,
+};
 
 /// 300 unread messages: the first one is not loaded at open.
 const FIREHOSE: &str = "CDEMOFIRE";
@@ -252,4 +254,39 @@ fn the_unreads_button_asks_too() {
     assert_eq!(rt.state.sent_commands(), []);
     rt.click("mark-all-confirm-ok");
     assert_eq!(rt.state.sent_commands(), [Command::MarkAllRead]);
+}
+
+#[test]
+fn a_filtered_mark_asks_about_what_it_shows() {
+    let mut rt = demo_runtime_keys();
+    ask_first(&mut rt);
+    let shift = Mods {
+        shift: true,
+        ..Mods::CMD
+    };
+    press(&mut rt, Key::Command('a'), shift);
+    wait(&mut rt, "unreads", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| !d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    rt.click("unreads-filter");
+    settle(&mut rt);
+    rt.click("unreads-filter-1");
+    wait(&mut rt, "channels", |s| {
+        let view = s.view_state().view.as_ref();
+        let list = view.and_then(|d| d.unread_list());
+        list.is_some_and(|l| l.filter == UnreadFilter::Channels)
+    });
+    settle(&mut rt);
+    rt.state.record_commands();
+    rt.click("unreads-mark-all");
+    settle(&mut rt);
+    assert_eq!(rt.state.sent_commands(), []);
+    assert!(has_text(&rt, "Mark channels as read?"));
+    rt.click("mark-all-confirm-ok");
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::MarkShownRead(UnreadFilter::Channels)]
+    );
 }

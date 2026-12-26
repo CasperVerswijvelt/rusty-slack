@@ -229,6 +229,8 @@ mod tests {
                     has_file: !m.files.is_empty(),
                     has_link: m.text.contains("<http"),
                     pinned: false,
+                    saved: false,
+                    with: &[],
                 }
             })
             .collect();

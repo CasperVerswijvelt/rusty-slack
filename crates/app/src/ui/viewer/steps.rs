@@ -54,7 +54,10 @@ impl State {
     pub(super) fn open_steps(&mut self, list: &[GalleryList]) {
         let view = self.view.clone();
         let Some(v) = self.viewer.clone() else { return };
-        let gallery = list.iter().find_map(|l| Gallery::open(*l, &v, &view));
+        let links = self.settings.link_previews;
+        let gallery = list
+            .iter()
+            .find_map(|l| Gallery::open(*l, &v, &view, links));
         self.steps = gallery.map(|gallery| {
             Box::new(Steps {
                 gallery,

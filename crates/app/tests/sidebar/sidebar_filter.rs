@@ -18,6 +18,8 @@ const ENG: &str = "CDEMOENG";
 const DSN: &str = HIDDEN;
 /// A DM, read.
 const DM: &str = "DDEMO2";
+/// A group message nobody has written in for months.
+const QUIET: &str = "GDEMOIDLE";
 const PROJECTS_HEADER: &str = "section-header-LDEMOPROJ";
 
 fn right_click(rt: &mut Runtime<State>, key: &str) {
@@ -82,7 +84,11 @@ fn read_eng(rt: &mut Runtime<State>, then: impl Fn(&mut Runtime<State>)) {
 
 /// The height of row `id`'s fold.
 fn height(rt: &Runtime<State>, id: &str) -> f32 {
-    let section = if id == DM { "LDEMODMS" } else { "LDEMOPROJ" };
+    let section = if id == DM || id == QUIET {
+        "LDEMODMS"
+    } else {
+        "LDEMOPROJ"
+    };
     info(rt, &format!("fold-row-{section}-{id}")).map_or(0.0, |e| e.rect[3])
 }
 
@@ -247,6 +253,59 @@ fn the_open_conversation_stays_and_leaves_after_moving_on() {
     assert!(height(&rt, DSN) > 27.0, "held under the pointer");
     pointer_away(&mut rt);
     assert_folds_away(&mut rt, DSN);
+}
+
+#[test]
+fn active_only_folds_quiet_rows_away_and_keeps_the_open_one() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    pointer_away(&mut rt);
+    show_all_sidebar(&mut rt, "manage-filter-active", Show::Active);
+    assert!(!has_key(&rt, QUIET));
+    for kept in ["GDEMODRAFT", "GDEMONEW", "CDEMOGEN", DM, DSN] {
+        assert!(has_key(&rt, kept), "{kept}");
+    }
+    // It folds rows away as the other filters do.
+    show_all_sidebar(&mut rt, "manage-filter-all", Show::All);
+    manage(&mut rt, Some("manage-filter"), "manage-filter-active");
+    answered(&mut rt, "active", |s| out_of_sight(s, QUIET));
+    assert_folds_away(&mut rt, QUIET);
+    // Open, it stays; it goes once another conversation opens.
+    show_all_sidebar(&mut rt, "manage-filter-all", Show::All);
+    // The last rows of the list.
+    let max = rt.scroll_max_f64("sidebar-rows").unwrap().1;
+    rt.update(|_, tx| tx.scroll_to_instant("sidebar-rows", 0.0, max as f32));
+    settle(&mut rt);
+    rt.click(QUIET);
+    answered(&mut rt, "open", |s| {
+        s.view_state().selected.as_deref() == Some(QUIET)
+    });
+    show_all_sidebar(&mut rt, "manage-filter-active", Show::Active);
+    assert!(height(&rt, QUIET) > 27.0, "the open one shows");
+    rt.click(DSN);
+    rt.frame(FRAME);
+    pointer_away(&mut rt);
+    answered(&mut rt, "another", |s| {
+        s.view_state().selected.as_deref() == Some(DSN)
+    });
+    assert_folds_away(&mut rt, QUIET);
+}
+
+#[test]
+fn a_section_set_to_active_only_says_so() {
+    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
+    let mut rt = ready();
+    right_click(&mut rt, "section-header-LDEMODMS");
+    support::hover(&mut rt, "section-menu-filter");
+    settle(&mut rt);
+    rt.click("section-menu-filter-active");
+    rt.frame(FRAME);
+    pointer_away(&mut rt);
+    answered(&mut rt, "the section's filter", |s| out_of_sight(s, QUIET));
+    settle(&mut rt);
+    let label = info(&rt, "section-header-LDEMODMS").unwrap().label;
+    assert_eq!(label.as_deref(), Some("Direct messages, active only"));
+    assert!(!has_key(&rt, QUIET));
 }
 
 #[test]

@@ -10,7 +10,7 @@ use crate::nav::NavTarget;
 use crate::search_state;
 use crate::source::SlackSource;
 use crate::view::ts_num;
-use crate::views::{DraftsTab, UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
+use crate::views::{DraftsTab, FetchedFor, UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
 use slack_api::ThreadCounts;
 use slack_store::ConversationKind;
 use std::future::Future;
@@ -189,35 +189,67 @@ pub(super) fn after<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, err: Option<Syn
     }
 }
 
-fn start_unreads<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let (seq, jobs) = {
-        let mut m = ctx.model.lock().unwrap();
-        let groups = m.unread_groups();
-        let jobs: Vec<(String, Option<String>)> = groups
-            .iter()
-            .map(|g| {
-                let cursor = m.convs.iter().find(|c| c.id == g.channel);
-                (g.channel.clone(), cursor.and_then(|c| c.last_read.clone()))
-            })
-            .collect();
-        m.views.unreads = groups;
-        m.views.unreads_seq += 1;
-        (m.views.unreads_seq, jobs)
-    };
+/// The groups an Unreads load still has to fetch, each with what it fetches for.
+pub(super) struct UnreadLoad {
+    seq: u64,
+    jobs: Vec<(String, FetchedFor)>,
+}
+
+/// Chooses the groups of the Unreads view. With `keep`, one chosen before stays as loaded, and
+/// is fetched again only when its conversation moved since.
+pub(super) fn regroup(m: &mut Model, keep: bool) -> UnreadLoad {
+    let mut groups = m.unread_groups();
+    let mut old = std::mem::take(&mut m.views.unreads);
+    let mut jobs = Vec::new();
+    for g in &mut groups {
+        let conv = m.convs.iter().find(|c| c.id == g.channel);
+        let now = conv.map_or((None, None), |c| (c.last_read.clone(), c.latest_ts.clone()));
+        if keep && let Some(i) = old.iter().position(|o| o.channel == g.channel) {
+            let kept = old.swap_remove(i);
+            if kept.state == ViewStatus::Ready {
+                (g.state, g.msgs, g.more, g.fetched) =
+                    (kept.state, kept.msgs, kept.more, kept.fetched);
+            }
+        }
+        if g.fetched.as_ref() != Some(&now) {
+            jobs.push((g.channel.clone(), now));
+        }
+    }
+    m.views.unreads = groups;
+    m.views.unreads_seq += 1;
+    m.views.touch();
+    UnreadLoad {
+        seq: m.views.unreads_seq,
+        jobs,
+    }
+}
+
+pub(super) fn fetch_unreads<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, load: UnreadLoad) {
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let job = |(channel, oldest)| unread_group(ctx.clone(), seq, channel, oldest);
-        limited(jobs, job).await;
+        let seq = load.seq;
+        let job = |(channel, now)| unread_group(ctx.clone(), seq, channel, now);
+        limited(load.jobs, job).await;
     });
 }
 
-/// Fetches the messages of one Unreads group after its read cursor (`oldest`).
+fn start_unreads<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let load = regroup(&mut ctx.model.lock().unwrap(), false);
+    fetch_unreads(ctx, load);
+}
+
+/// Fetches the messages of one Unreads group after its read cursor, the first of `fetched`.
 async fn unread_group<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     seq: u64,
     channel: String,
-    oldest: Option<String>,
+    fetched: FetchedFor,
 ) {
+    // A newer choice replaced the groups while this one waited its turn.
+    if ctx.model.lock().unwrap().views.unreads_seq != seq {
+        return;
+    }
+    let oldest = fetched.0.clone();
     let r = async {
         let page = ctx
             .source
@@ -261,10 +293,14 @@ async fn unread_group<S: SlackSource + 'static>(
                 g.msgs.set(recs);
                 g.more = more;
                 g.state = ViewStatus::Ready;
+                g.fetched = Some(fetched);
                 None
             }
             Err(e) => {
-                g.state = ViewStatus::Error(user_message(&e));
+                // What an earlier load got stays shown.
+                if g.state != ViewStatus::Ready {
+                    g.state = ViewStatus::Error(user_message(&e));
+                }
                 Some(e)
             }
         };

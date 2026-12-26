@@ -27,7 +27,8 @@ pub(super) fn filter_tokens(query: &str) -> Vec<Token> {
             let (kind, negate) = match &filter {
                 Filter::From { negate, .. } => (FilterKind::From, *negate),
                 Filter::In { negate, .. } => (FilterKind::In, *negate),
-                Filter::Has(_) | Filter::IsThread => (FilterKind::Has, false),
+                Filter::Has(_) | Filter::IsThread | Filter::IsSaved => (FilterKind::Has, false),
+                Filter::With { .. } => (FilterKind::With, false),
                 _ => (FilterKind::Date, false),
             };
             Some(Token {

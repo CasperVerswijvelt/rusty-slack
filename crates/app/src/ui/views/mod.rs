@@ -316,6 +316,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         // Outside the fade: the controls stay while the list loads.
         .children((data.kind == ViewKind::Files).then(|| files_bar::controls(s, t)))
+        .children(unreads::controls(data, t))
         .children(data.people().map(|p| people::head(s, p, t)))
         .children((slug == "drafts").then(|| drafts::head(data.kind, t)))
         .child(

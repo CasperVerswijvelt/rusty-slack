@@ -99,6 +99,22 @@ impl State {
         tx.focus(CLOSE_KEY, tx.focus_visible());
     }
 
+    /// Opens the viewer from a message's card keyed `back`: no picture to fly from, and the
+    /// focus returns to the card. A picture steps as from its thumbnail.
+    pub(super) fn open_card_viewer(
+        &mut self,
+        viewer: ImageViewer,
+        pane: Pane,
+        back: String,
+        tx: &mut Tx,
+    ) {
+        let was_open = self.viewer.is_some();
+        self.open_viewer(viewer, pane, tx);
+        if !was_open && self.viewer.is_some() {
+            self.viewer_return = Some(back);
+        }
+    }
+
     /// Opens the viewer from a list row keyed `back`: no picture to fly from, and the focus
     /// returns to the row.
     pub(super) fn open_listed_viewer(&mut self, viewer: ImageViewer, back: String, tx: &mut Tx) {

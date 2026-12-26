@@ -6,6 +6,7 @@ use super::toast::UNDO_TOAST_FOR;
 use crate::read_state::Next;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
+use crate::views::UnreadFilter;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,10 +34,29 @@ pub(super) fn mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         m.views.touch();
         m.mark_all()
     };
+    marked(ctx, UnreadFilter::All, n, start);
+}
+
+/// [`Command::MarkShownRead`]: as mark all read, for what the Unreads filter takes.
+pub(super) fn mark_shown_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, filter: UnreadFilter) {
+    let (n, start) = {
+        let mut m = ctx.model.lock().unwrap();
+        m.views.touch();
+        m.mark_filtered(filter)
+    };
+    marked(ctx, filter, n, start);
+}
+
+fn marked<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    filter: UnreadFilter,
+    n: usize,
+    start: bool,
+) {
     if n == 0 {
         return;
     }
-    ctx.toast("Marked all as read", Some(Command::UndoMarkAllRead));
+    ctx.toast(filter.marked_toast(), Some(Command::UndoMarkAllRead));
     send_wishes(ctx, start);
 }
 

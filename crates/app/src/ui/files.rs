@@ -6,8 +6,8 @@ use super::{
 };
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use slack_core::{
-    Command, DownloadState, FILES_FOLD_ID, FileRow, FilesCommand, ImagePreview, ImageViewer,
-    MessageRow, SendState, image_fold, picture_name,
+    Command, DownloadState, FILES_FOLD_ID, FileLook, FileRow, FilesCommand, ImagePreview,
+    ImageViewer, MessageRow, SendState, card_open_label, image_fold, picture_name,
 };
 use std::time::Duration;
 
@@ -32,21 +32,19 @@ const CARD_ICON: f32 = z(18.0);
 pub(super) const CARD_GAP: f32 = z(8.0);
 
 /// The files of `m`, in order. The image files share the title line core gives them
-/// (`slack_core::image_fold`), with a caret that folds them, above the first.
+/// (`slack_core::image_fold`), with a caret that folds them, above the first. With file previews
+/// off each is a plain card, sound apart ([`FileRow::look`]).
 pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El> {
-    let line = image_fold(&m.files);
+    let previews = s.settings.file_previews;
+    let line = previews.then(|| image_fold(&m.files)).flatten();
     let fold = format!("{}|{FILES_FOLD_ID}", m.ts);
     let folded = line.is_some() && s.is_folded(&fold, pane);
     let mut out = Vec::new();
     let mut after_image = false;
     for (i, f) in m.files.iter().enumerate() {
-        if let Some(c) = &f.clip {
-            out.extend(super::clips::clip(s, m, f, c, t, pane));
-            after_image = false;
-            continue;
-        }
-        match &f.preview {
-            Some(p) => {
+        match f.look(previews) {
+            FileLook::Clip(c) => out.extend(super::clips::clip(s, m, f, c, t, pane)),
+            FileLook::Image(p) => {
                 if let Some(line) = line.as_ref().filter(|l| l.first == i) {
                     out.push(super::picture::file_title(s, pane, &fold, &line.title, t));
                 }
@@ -56,15 +54,12 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
                     out.push(preview(s, m, f, p, t, pane, after_image));
                     after_image = true;
                 }
+                continue;
             }
-            None => {
-                after_image = false;
-                out.push(match super::text_files::preview(f) {
-                    Some(text) => super::text_files::card(s, m, f, text, t, pane),
-                    None => card(s, m, f, t, pane),
-                });
-            }
+            FileLook::Text(text) => out.push(super::text_files::card(s, m, f, text, t, pane)),
+            FileLook::Card => out.push(card(s, m, f, t, pane)),
         }
+        after_image = false;
     }
     if let Some(command) = download_all(s, m, pane) {
         out.push(download_all_row(m, command, t, pane));
@@ -355,10 +350,24 @@ fn pdf_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<Imag
         .map(|v| v.from_message(m))
 }
 
+/// The large view a picture drawn as a card opens in.
+fn picture_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<ImageViewer> {
+    if s.settings.file_previews {
+        return None;
+    }
+    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let sent = m.send_state == SendState::Sent;
+    ImageViewer::open(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m))
+}
+
 /// A card's one line: tile, name and kind, and its buttons.
 pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
-    // A text file or a PDF opens in the large view; the card's button stays its own.
-    let viewer = text_viewer(s, m, f, pane).or_else(|| pdf_viewer(s, m, f, pane));
+    // A text file, a PDF or a picture opens in the large view; the card's button stays its own.
+    let picture = picture_viewer(s, m, f, pane);
+    let steps = picture.is_some();
+    let viewer = text_viewer(s, m, f, pane)
+        .or_else(|| pdf_viewer(s, m, f, pane))
+        .or(picture);
     let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
     let name = text(f.name.clone())
         .font(TextStyle::new(BODY_FONT, 700.0))
@@ -393,12 +402,16 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
                     card_face(body, t)
                         .key(key)
                         .role("button")
-                        .label(format!("Open {}", f.name))
+                        .label(card_open_label(&f.name, f.alt.as_deref()))
                         .append_control_description(f.info.clone())
                         .radius(CARD_TILE_RADIUS),
                     t.row_hover,
                     Some(move |s: &mut State, tx: &mut Tx| {
-                        s.open_listed_viewer(v.clone(), back.clone(), tx)
+                        let (v, back) = (v.clone(), back.clone());
+                        match steps {
+                            true => s.open_card_viewer(v, pane, back, tx),
+                            false => s.open_listed_viewer(v, back, tx),
+                        }
                     }),
                 )
             }

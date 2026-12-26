@@ -9,11 +9,12 @@ use super::{
     State, avatar, bounds, clickable::clickable, icons, motion::Motion, pick_list, search,
     switcher::fade_in_out, theme::*,
 };
+use chrono::NaiveDate;
 use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
 use slack_core::{
     Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuRow, SearchMenu,
 };
-use slack_core::{MenuOpen, ViewState};
+use slack_core::{MenuOpen, ViewState, today_in};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
@@ -81,6 +82,7 @@ struct Built {
     text: String,
     caret: usize,
     open: MenuOpen,
+    today: NaiveDate,
     menu: Rc<SearchMenu>,
 }
 
@@ -99,10 +101,11 @@ impl State {
     fn menu(&self) -> Rc<SearchMenu> {
         let f = &self.search.field;
         let (caret, open) = (f.range().1, self.search.open);
+        let today = today_in(self.tz);
         let mut last = self.search.menus.last.borrow_mut();
         if let Some(b) = last.as_ref().filter(|b| {
             std::ptr::eq(b.view.as_ptr(), Arc::as_ptr(&self.view))
-                && (b.caret, b.open) == (caret, open)
+                && (b.caret, b.open, b.today) == (caret, open, today)
                 && b.text == f.text
         }) {
             return b.menu.clone();
@@ -112,12 +115,13 @@ impl State {
             .menus
             .builds
             .set(self.search.menus.builds.get() + 1);
-        let menu = Rc::new(self.view.search_menu(&f.text, caret, open));
+        let menu = Rc::new(self.view.search_menu(&f.text, caret, open, today));
         *last = Some(Built {
             view: Arc::downgrade(&self.view),
             text: f.text.clone(),
             caret,
             open,
+            today,
             menu: menu.clone(),
         });
         menu
@@ -370,6 +374,26 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
     }
 }
 
+/// The height of the list showing `items` and nothing after them.
+fn list_h(all: &[MenuItem], n: usize, px_per_pt: f32) -> f32 {
+    let items = &all[..n];
+    let line = hairline_h(px_per_pt);
+    let height = |(i, item): (usize, &MenuItem)| match item {
+        MenuItem::Row(_) => ROW_H,
+        // No space above the one that heads the list.
+        MenuItem::Heading(_) if i == 0 => HEADING_H,
+        MenuItem::Heading(_) => HEADING_GAP + HEADING_H,
+        MenuItem::Divider => 2.0 * DIVIDER_PAD + line,
+    };
+    // A cut list ends halfway through its last row, which shows that more follows.
+    let end = if n < all.len() {
+        -ROW_H / 2.0
+    } else {
+        LIST_BOTTOM
+    };
+    LIST_TOP + items.iter().enumerate().map(height).sum::<f32>() + end
+}
+
 /// Everything under the field: it fades in as the surface starts to grow, which uncovers it.
 fn body(s: &State, t: &Theme) -> El {
     let m = s.menu();
@@ -401,6 +425,11 @@ fn body(s: &State, t: &Theme) -> El {
             }
         });
     }
+    let px_per_pt = s.px_scale.get()[1];
+    let mut list = bounds::scrolling(list);
+    if let Some(n) = m.in_view {
+        list = list.max_h(list_h(&m.items, n, px_per_pt));
+    }
     col()
         .key("search-menu")
         .role("listbox")
@@ -409,8 +438,8 @@ fn body(s: &State, t: &Theme) -> El {
         .shrink()
         .min_h(0.0)
         .child(hairline(t.row_hover).w_full())
-        .child(bounds::scrolling(list).frame_motion(ease()))
-        .child(footer(t, s.px_scale.get()[1]).frame_motion(ease()))
+        .child(list.frame_motion(ease()))
+        .child(footer(t, px_per_pt).frame_motion(ease()))
         .transition(Transition::opacity())
         .transition_opacity_motion(fade(Motion::SHORT), fade(Motion::HALF_MEDIUM))
 }
@@ -587,6 +616,9 @@ fn lead_el(s: &State, t: &Theme, key: &str, lead: &MenuLead) -> El {
             MenuModifier::In => &icons::CHANNELS_16,
             MenuModifier::Has => &icons::LINK_LINE_16,
             MenuModifier::Date => &icons::CLOCK_16,
+            MenuModifier::With => &icons::PEOPLE_16,
+            MenuModifier::Thread => &icons::THREADS_16,
+            MenuModifier::Saved => &icons::BOOKMARK_16,
         })),
         MenuLead::Conversation(i) => match i.kind {
             JumpKind::Channel => cell.child(mark_tile(false, t)),

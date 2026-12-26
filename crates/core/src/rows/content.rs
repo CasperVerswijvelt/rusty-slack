@@ -102,6 +102,14 @@ pub struct AttachmentRow {
     pub picture: Option<Picture>,
 }
 
+impl AttachmentRow {
+    /// Whether it is drawn: with link previews off, what Slack or an app unfurled from a link
+    /// is not. Forwarded messages and app messages stay.
+    pub fn drawn(&self, link_previews: bool) -> bool {
+        link_previews || self.kind != AttachmentKind::Unfurl
+    }
+}
+
 /// A picture-only attachment or image block: an optional title (the link it opens) and an
 /// image. The title carries the fold caret.
 #[derive(Debug, Clone, PartialEq)]

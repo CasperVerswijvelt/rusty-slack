@@ -126,6 +126,8 @@ struct Wait {
 #[derive(Debug, Clone)]
 pub struct Gallery {
     home: Home,
+    /// Pictures of link previews are items: they are drawn.
+    link_previews: bool,
     /// Listed order; the shown one is always among them, also once deleted.
     items: Vec<ImageViewer>,
     at: usize,
@@ -138,8 +140,13 @@ pub struct Gallery {
 
 impl Gallery {
     /// The sequence of `list` around `shown`, the viewer just opened. `None` when `shown` is
-    /// no picture or video of it.
-    pub fn open(list: GalleryList, shown: &ImageViewer, view: &ViewState) -> Option<Gallery> {
+    /// no picture or video of it. `link_previews` is the setting: what it hides is no item.
+    pub fn open(
+        list: GalleryList,
+        shown: &ImageViewer,
+        view: &ViewState,
+        link_previews: bool,
+    ) -> Option<Gallery> {
         if !matches!(shown.kind, ViewerKind::Picture | ViewerKind::Video) {
             return None;
         }
@@ -151,10 +158,11 @@ impl Gallery {
             GalleryList::ChannelFiles => Home::ChannelFiles(view.selected.clone()),
             GalleryList::SearchFiles => Home::Search(view.search.as_ref()?.query.clone()),
         };
-        let (items, previous, next) = listing(&home, view)?;
+        let (items, previous, next) = listing(&home, view, link_previews)?;
         let at = items.iter().position(|v| same(v, shown))?;
         Some(Gallery {
             home,
+            link_previews,
             items,
             at,
             left: false,
@@ -166,7 +174,7 @@ impl Gallery {
 
     /// Takes a changed view: the sequence, and what a waiting press does now.
     pub fn update(&mut self, view: &ViewState) -> GalleryStep {
-        match listing(&self.home, view) {
+        match listing(&self.home, view, self.link_previews) {
             Some((items, previous, next)) => {
                 self.take(items);
                 (self.previous, self.next) = (previous, next);
@@ -379,7 +387,7 @@ fn same(a: &ImageViewer, b: &ImageViewer) -> bool {
 type Listing = (Vec<ImageViewer>, Option<Paging>, Option<Paging>);
 
 /// What `home` lists now, without deleted files; `None` when the view does not hold it.
-fn listing(home: &Home, view: &ViewState) -> Option<Listing> {
+fn listing(home: &Home, view: &ViewState, link_previews: bool) -> Option<Listing> {
     let (mut items, previous, next) = match home {
         Home::Conversation(channel) => {
             view.selected.as_ref().filter(|s| *s == channel)?;
@@ -395,12 +403,13 @@ fn listing(home: &Home, view: &ViewState) -> Option<Listing> {
                     channel: channel.clone(),
                 },
             };
-            (of_rows(channel, &view.messages), Some(older), Some(newer))
+            let items = of_rows(channel, &view.messages, link_previews);
+            (items, Some(older), Some(newer))
         }
         Home::Thread(channel, root) => {
             let thread = view.thread.as_ref();
             let thread = thread.filter(|t| t.channel == *channel && t.root_ts == *root)?;
-            (of_rows(channel, &thread.rows), None, None)
+            (of_rows(channel, &thread.rows, link_previews), None, None)
         }
         Home::FilesView => {
             let files = view.files_of(GalleryList::FilesView)?;
@@ -469,7 +478,7 @@ fn of_files<'a>(files: impl IntoIterator<Item = &'a FileItem>) -> Vec<ImageViewe
 
 /// The pictures and videos of `rows` that open, each message's in the order it draws them:
 /// image blocks, picture attachments, then files.
-fn of_rows(channel: &str, rows: &[Arc<MessageRow>]) -> Vec<ImageViewer> {
+fn of_rows(channel: &str, rows: &[Arc<MessageRow>], link_previews: bool) -> Vec<ImageViewer> {
     let mut out = Vec::new();
     let channel = Some(channel);
     for m in rows {
@@ -477,7 +486,8 @@ fn of_rows(channel: &str, rows: &[Arc<MessageRow>]) -> Vec<ImageViewer> {
         let mut ids = BlockPictureIds::default();
         let blocks = m.blocks.iter().filter_map(|b| b.picture());
         let blocks = blocks.map(|p| (ids.id(&p.preview.key.0), p));
-        let attached = m.attachments.iter().filter_map(|a| {
+        let drawn = m.attachments.iter().filter(|a| a.drawn(link_previews));
+        let attached = drawn.filter_map(|a| {
             let p = a.picture.clone()?;
             Some((attachment_picture_id(a.id), p))
         });

@@ -129,7 +129,7 @@ fn folding_in_a_scrolled_sidebar_never_jumps() {
     const AFTER: &str = "section-header-LDEMODMS";
     for part in [0.0, 0.5, 1.0] {
         let env = Env::new(true, 1.0);
-        let mut rt = Runtime::new(support::demo_state(), ui::view, (1200.0, 530.0), env);
+        let mut rt = Runtime::new(support::demo_state(), ui::view, (1200.0, 614.0), env);
         rt.frame(0.0);
         wait(&mut rt, "sections", |s| s.view_state().sections_editable);
         let max = rt.scroll_max_f64(LIST).unwrap().1;

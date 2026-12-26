@@ -160,7 +160,7 @@ Documented:
 
 Chosen here (details in `docs/decisions.md`):
 
-- The filters are "All conversations", "Unreads only" and "Mentions only", a section also "Same as sidebar". Slack's "Active only" is not built.
+- The filters are "All conversations", "Unreads only", "Mentions only" and "Active only", a section also "Same as sidebar". "Active only" hides conversations with nothing for 30 days (the age is our choice).
 - The sidebar's sort is in "Manage my sidebar", a section's own in its menu (Priority is not built).
 - The open conversation always shows. A row that stops matching because its state changed stays while the pointer is over the sidebar or its menu is open.
 - A section where nothing matches keeps its header.

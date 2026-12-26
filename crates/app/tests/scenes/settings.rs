@@ -89,6 +89,18 @@ pub fn pictures_folded(rt: &mut Runtime<State>) {
     design_images(rt);
 }
 
+/// File previews off: every file a plain card.
+pub fn files_as_cards(rt: &mut Runtime<State>) {
+    prefs_messages(rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-file-previews"));
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+    rt.click("prefs-file-previews");
+    close(rt);
+    design_images(rt);
+}
+
 /// The list of shortcuts over the conversation.
 pub fn shortcut_list(rt: &mut Runtime<State>) {
     cmd(rt, '/');

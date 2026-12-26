@@ -33,7 +33,7 @@ async fn demo_has_starred_and_projects_sections() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     let v = core.view();
     assert_eq!(titles(&v), ["Starred", "Channels", "Direct messages"]);
-    assert_eq!(v.sections[0].rows.len(), 1);
+    assert_eq!(v.sections[0].rows.len(), 2);
 }
 
 #[tokio::test(start_paused = true)]

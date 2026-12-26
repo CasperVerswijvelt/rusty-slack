@@ -22,6 +22,7 @@ use std::time::Duration;
 
 /// Key of the search field.
 pub(super) const SEARCH_KEY: &str = "details-member-search";
+const LIST_MORE_KEY: &str = "details-members-more";
 
 const ROW_H: f32 = 60.0;
 const AVATAR: f32 = 36.0;
@@ -48,13 +49,14 @@ impl State {
 /// The search row, which stays above the scrolling list; present on the Members tab only, and
 /// fading with the tab swap.
 pub(super) fn sticky(s: &State, d: &DetailsView, t: &Theme) -> El {
-    fade_through_slot(
-        (d.tab == DetailsTab::Members).then(|| ("details-search-row".into(), search(s, t))),
-    )
+    fade_through_slot((d.tab == DetailsTab::Members).then(|| {
+        let ready = d.copy_names.is_some();
+        ("details-search-row".into(), search(s, ready, t))
+    }))
     .w_full()
 }
 
-fn search(s: &State, t: &Theme) -> El {
+fn search(s: &State, names_ready: bool, t: &Theme) -> El {
     let field = text_input(&s.member_search, TextStyle::new(TEXT_FONT, 400.0))
         .key(SEARCH_KEY)
         .grow(1.0)
@@ -71,18 +73,60 @@ fn search(s: &State, t: &Theme) -> El {
             }
             false
         });
-    row().w_full().px(INSET).py(16.0).child(
+    let find = row()
+        .w(0.0)
+        .grow(1.0)
+        .h(SEARCH_H)
+        .px(12.0)
+        .gap(8.0)
+        .radius(8.0)
+        .border(z(0.8), t.composer_border)
+        .center_y()
+        .focus_within_ring(z(0.8), 0.0, t.focus_ring)
+        .child(icon(&icons::SEARCH_16, 16.0).color(t.text_secondary))
+        .child(field);
+    row()
+        .w_full()
+        .px(INSET)
+        .py(16.0)
+        .gap(8.0)
+        .center_y()
+        .child(find)
+        .child(list_button(names_ready, t))
+}
+
+/// The "…" button beside the find field: what can be done with the whole list.
+fn list_button(names_ready: bool, t: &Theme) -> El {
+    clickable(
         row()
-            .w_full()
-            .h(SEARCH_H)
-            .px(12.0)
-            .gap(8.0)
-            .radius(8.0)
-            .border(z(0.8), t.composer_border)
-            .center_y()
-            .focus_within_ring(z(0.8), 0.0, t.focus_ring)
-            .child(icon(&icons::SEARCH_16, 16.0).color(t.text_secondary))
-            .child(field),
+            .key(LIST_MORE_KEY)
+            .role("button")
+            .label("Member list actions")
+            .help("Member list actions")
+            .size(SEARCH_H, SEARCH_H)
+            .radius(MODAL_BUTTON_RADIUS)
+            .center()
+            .child(icon(&icons::MORE, 16.0).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(move |s: &mut State, tx: &mut Tx| {
+            let copy = Item::new("member-list-copy", "Copy member names").on_if(
+                names_ready,
+                |s: &mut State, tx: &mut Tx| {
+                    let details = s.view_state().details.as_ref();
+                    let Some(names) = details.and_then(|d| d.copy_names.clone()) else {
+                        return;
+                    };
+                    s.copy_confirmed(names.text, &names.toast, tx);
+                },
+            );
+            let anchor = Anchor::Element {
+                key: LIST_MORE_KEY.into(),
+                placement: Placement::BottomEnd,
+                gap: MENU_GAP,
+            };
+            let menu = Menu::new("member-list-menu", anchor, vec![copy]).target(LIST_MORE_KEY);
+            s.open_menu(if tx.by_keys() { menu.keyed() } else { menu });
+        }),
     )
 }
 

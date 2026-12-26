@@ -4,19 +4,28 @@
 use crate::autocomplete::{AcData, AcPerson};
 use crate::jump::{JumpItem, JumpKind, jump_results};
 use crate::media::MediaKey;
+use crate::search::{date, during};
 use crate::sync::ViewState;
+use chrono::NaiveDate;
 use std::sync::Arc;
+use values::values;
+
+mod values;
 
 /// Hints a dropdown lists at most.
-pub const HINT_LIMIT: usize = 8;
+pub const HINT_LIMIT: usize = MODIFIERS.len();
 
 /// Modifiers the field offers: name and what follows it.
-const MODIFIERS: [(&str, &str); 5] = [
+const MODIFIERS: [(&str, &str); 9] = [
     ("in:", "a channel or conversation"),
     ("from:", "a person"),
     ("before:", "a date"),
     ("after:", "a date"),
     ("has:", "link, file, reaction or pin"),
+    ("with:", "a person in a thread or DM"),
+    ("is:", "thread or saved"),
+    ("on:", "a date"),
+    ("during:", "a week, month or year"),
 ];
 
 /// Values `has:` takes that are checked locally.
@@ -155,7 +164,7 @@ fn token_end(text: &str, start: usize) -> usize {
 }
 
 /// Whether the word the caret (byte `caret`) is in is a filter whose value is complete: `me`
-/// after `from:`, a `has:` value, or the whole name of a sidebar entry (`items`), of a loaded
+/// after `from:` or `with:`, a `has:` or `is:` value, a date or period, or the whole name of a sidebar entry (`items`), of a loaded
 /// user or channel, or of any user the disk cache held at launch (`known`). It needs no
 /// completion, so Enter can search.
 pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known: &AcData) -> bool {
@@ -190,17 +199,26 @@ pub(crate) fn names_in_full(text: &str, caret: usize, items: &[JumpItem], known:
     let channel =
         || mark != Some('@') && (listed(false) || known.channels.iter().any(|c| is(&c.name)));
     match name.to_lowercase().as_str() {
-        "from" | "-from" => (value == "me" && mark != Some('#')) || person(),
+        "from" | "-from" | "with" => (value == "me" && mark != Some('#')) || person(),
         "in" | "-in" => person() || channel(),
         "has" => mark.is_none() && HAS_VALUES.contains(&value.as_str()),
+        "is" => mark.is_none() && matches!(value.as_str(), "thread" | "saved"),
+        // Whether a value reads as a date does not depend on the day.
+        "before" | "after" | "on" => date(&value, NaiveDate::default()).is_some(),
+        "during" => during(&value, NaiveDate::default()).is_some(),
         _ => false,
     }
 }
 
 /// The hints for the field holding `text` with its caret at byte `caret`, for the word at the
 /// caret. Picking one replaces only that word. `items` are the conversations people and
-/// channels are taken from.
-pub fn search_hints(text: &str, caret: usize, items: &[JumpItem]) -> Vec<SearchHint> {
+/// channels are taken from, `today` what the offered dates count from.
+pub fn search_hints(
+    text: &str,
+    caret: usize,
+    items: &[JumpItem],
+    today: NaiveDate,
+) -> Vec<SearchHint> {
     let caret = text.floor_char_boundary(caret.min(text.len()));
     let start = last_token_start(&text[..caret]);
     let end = token_end(text, start).max(caret);
@@ -215,6 +233,7 @@ pub fn search_hints(text: &str, caret: usize, items: &[JumpItem]) -> Vec<SearchH
         let value = value.trim_matches('"');
         match name.as_str() {
             "from" => people(head, neg, "from", value, items, &mut out),
+            "with" if neg.is_empty() => people(head, neg, "with", value, items, &mut out),
             "in" => {
                 if !value.starts_with('@') {
                     channels(head, neg, value, items, &mut out);
@@ -223,16 +242,13 @@ pub fn search_hints(text: &str, caret: usize, items: &[JumpItem]) -> Vec<SearchH
                     people(head, neg, "in", value, items, &mut out);
                 }
             }
-            "has" if neg.is_empty() => {
-                for v in HAS_VALUES
-                    .iter()
-                    .filter(|v| v.starts_with(&value.to_lowercase()))
-                {
+            _ if neg.is_empty() => {
+                for (v, detail) in values(&name, value, today) {
                     out.push(hint(
                         HintKind::Modifier,
-                        format!("has:{v}"),
-                        "",
-                        format!("{head}has:{v} "),
+                        format!("{name}:{v}"),
+                        &detail,
+                        format!("{head}{name}:{} ", quoted(&v)),
                     ));
                 }
             }
@@ -336,7 +352,11 @@ mod tests {
 
     /// The hints with the caret at the end of the field.
     fn hints(text: &str, items: &[JumpItem]) -> Vec<SearchHint> {
-        search_hints(text, text.len(), items)
+        search_hints(text, text.len(), items, today())
+    }
+
+    fn today() -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()
     }
 
     fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
@@ -348,6 +368,7 @@ mod tests {
             mentions: 0,
             avatar: None,
             has_draft: false,
+            last_activity: None,
             member_count: 0,
             muted: false,
             presence: None,
@@ -462,7 +483,10 @@ mod tests {
     fn empty_field_lists_the_modifiers() {
         let h = hints("", &[]);
         let labels: Vec<_> = h.iter().map(|h| h.label.as_str()).collect();
-        assert_eq!(labels, ["in:", "from:", "before:", "after:", "has:"]);
+        let all = [
+            "in:", "from:", "before:", "after:", "has:", "with:", "is:", "on:", "during:",
+        ];
+        assert_eq!(labels, all);
         assert_eq!(h[1].insert, "from:");
     }
 
@@ -510,23 +534,120 @@ mod tests {
         assert_eq!(h.len(), 4);
         let h = hints("has:re", &[]);
         assert_eq!(h[0].insert, "has:reaction ");
-        assert!(hints("before:2024", &[]).is_empty());
+        assert!(hints("-is:", &[]).is_empty());
+        assert!(hints("-with:a", &view("C1").jump_items()).is_empty());
+    }
+
+    /// Label, what the line says and what picking it puts in the field.
+    fn rows(text: &str) -> Vec<(String, String, String)> {
+        let h = hints(text, &view("C1").jump_items());
+        h.into_iter()
+            .map(|h| (h.label, h.detail, h.insert))
+            .collect()
+    }
+
+    fn line(label: &str, detail: &str, insert: &str) -> (String, String, String) {
+        (label.into(), detail.into(), insert.into())
+    }
+
+    #[test]
+    fn with_lists_people() {
+        let h = rows("x with:a");
+        assert_eq!(h[0], line("with:@Ann Lee", "", "x with:@\"Ann Lee\" "));
+    }
+
+    #[test]
+    fn is_lists_thread_and_saved() {
+        assert_eq!(
+            rows("is:"),
+            [
+                line("is:thread", "replies in threads", "is:thread "),
+                line("is:saved", "your saved items", "is:saved "),
+            ]
+        );
+        assert_eq!(rows("is:s").len(), 1);
+    }
+
+    #[test]
+    fn date_modifiers_offer_days_with_what_they_mean() {
+        for m in ["before", "after", "on"] {
+            let at = |v: &str, d: &str| line(&format!("{m}:{v}"), d, &format!("{m}:{v} "));
+            assert_eq!(
+                rows(&format!("{m}:")),
+                [
+                    at("today", "24 Dec"),
+                    at("yesterday", "23 Dec"),
+                    at("2026-12-17", "A week ago"),
+                    at("2026-11-24", "A month ago"),
+                ]
+            );
+        }
+        assert_eq!(rows("on:Tod"), [line("on:today", "24 Dec", "on:today ")]);
+        // A day typed by hand is never offered another.
+        for text in ["on:2", "on:2026-1", "on:2026-12-24", "before:2026-12"] {
+            assert!(rows(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn during_offers_periods() {
+        let q = |v: &str, d: &str| {
+            let text = format!("during:\"{v}\"");
+            line(&format!("during:{v}"), d, &format!("{text} "))
+        };
+        assert_eq!(
+            rows("during:"),
+            [
+                q("this week", "21 Dec to 27 Dec"),
+                q("this month", "December 2026"),
+                q("last month", "November 2026"),
+                q("this year", "2026"),
+                q("last year", "2025"),
+            ]
+        );
+        assert_eq!(rows("during:\"this m"), [q("this month", "December 2026")]);
+        for text in ["during:aug", "during:2026"] {
+            assert!(rows(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_complete_value_is_full() {
+        let v = cached();
+        for text in [
+            "with:me",
+            "with:@Bob",
+            "is:thread",
+            "is:saved",
+            "on:today",
+            "before:yesterday",
+            "after:2026-12-24",
+            "during:\"this week\"",
+            "during:august",
+            "during:2026",
+        ] {
+            assert!(full(&v, text), "{text}");
+            assert!(has_filter(text), "{text}");
+        }
+        for text in ["with:@Bo", "is:thr", "on:tod", "during:\"this", "-is:saved"] {
+            assert!(!full(&v, text), "{text}");
+        }
     }
 
     #[test]
     fn hints_use_word_at_caret() {
         // The caret inside the first word: only that word is replaced, the rest stays.
-        let h = search_hints("fr in:#general", 2, &[]);
+        let h = search_hints("fr in:#general", 2, &[], today());
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].insert, "from: in:#general");
         assert_eq!(h[0].caret, 5);
         // A caret in the middle of a middle word.
         let items = view("C1").jump_items();
-        let h = search_hints("x in:ran tail", 7, &items);
+        let h = search_hints("x in:ran tail", 7, &items, today());
         assert_eq!(h[0].insert, "x in:#random tail");
         assert_eq!(h[0].caret, "x in:#random ".len());
         // A caret in a later word does not look at the earlier ones.
-        let h = search_hints("from:bob has:", "from:bob has:".len(), &[]);
+        let h = search_hints("from:bob has:", "from:bob has:".len(), &[], today());
         assert!(h.iter().all(|h| h.label.starts_with("has:")));
     }
     /// Whether the value of `text`'s last word is complete.
@@ -598,7 +719,7 @@ mod tests {
     fn enter_keeps_a_complete_name_over_a_longer_one() {
         let v = cached();
         for text in ["from:me", "from:@me", "from:@Bob"] {
-            let menu = v.search_menu(text, text.len(), crate::MenuOpen::Click);
+            let menu = v.search_menu(text, text.len(), crate::MenuOpen::Click, today());
             let first = menu.rows().next().expect("a row");
             assert_eq!(first.key, "show", "{text}");
         }

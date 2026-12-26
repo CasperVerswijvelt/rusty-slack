@@ -229,7 +229,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                 "partial".into(),
                 empty::message("search-partial", PARTIAL_NOTE, t),
             ),
-            SearchStatus::Done if search_controls::filtered(v) => (
+            SearchStatus::Done if v.filtered() => (
                 "empty-filtered".into(),
                 empty::block("search-empty")
                     .gap(SEARCH_HEADER_GAP)

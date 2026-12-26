@@ -32,10 +32,10 @@ fn main() -> Vec<DemoSection> {
     ]
 }
 
-/// Northwind: Starred with one channel, then the built-ins.
+/// Northwind: Starred with a channel and a quiet group message, then the built-ins.
 fn second() -> Vec<DemoSection> {
     vec![
-        ("LNWLSTAR", "", SectionKind::Stars, &["CNWLREL"]),
+        ("LNWLSTAR", "", SectionKind::Stars, &["CNWLREL", "GNWLKEPT"]),
         ("LNWLCHAN", "", SectionKind::Channels, &[]),
         ("LNWLDMS", "", SectionKind::DirectMessages, &[]),
     ]

@@ -41,7 +41,7 @@ fn rows(view: &ViewState) -> Vec<std::sync::Arc<MessageRow>> {
 /// The viewer on item `file` of message `secs`, as the app opens it.
 fn viewer(view: &ViewState, secs: u32, file: &str) -> ImageViewer {
     let ts = format!("{secs}.000100");
-    let all = of_rows(CH, &rows(view));
+    let all = of_rows(CH, &rows(view), true);
     all.into_iter()
         .find(|v| v.ts == ts && v.file_id == file)
         .unwrap()
@@ -49,7 +49,7 @@ fn viewer(view: &ViewState, secs: u32, file: &str) -> ImageViewer {
 
 fn open(view: &ViewState, secs: u32, file: &str) -> Gallery {
     let shown = viewer(view, secs, file);
-    Gallery::open(GalleryList::Conversation, &shown, view).unwrap()
+    Gallery::open(GalleryList::Conversation, &shown, view, true).unwrap()
 }
 
 /// "secs:file" of every item, by stepping from the first.
@@ -104,6 +104,31 @@ fn pictures_of_blocks_attachments_and_files_list_as_drawn() {
     assert_eq!(ids(&g), want);
     assert_eq!(g.place(), (1, 6));
     assert_eq!(g.announcement(), "F1.png, 1 of 6");
+}
+
+#[test]
+fn a_link_preview_picture_is_no_item_with_link_previews_off() {
+    let mut unfurl = json!({"id": 1, "fallback": "u", "image_url": "https://example.com/u.png",
+        "image_width": 100, "image_height": 50});
+    unfurl["from_url"] = "https://example.com/page".into();
+    let message = json!({"ts": "20.000100", "user": "U1", "text": "", "attachments": [unfurl,
+        {"id": 2, "fallback": "b", "image_url": "https://example.com/b.png",
+            "image_width": 100, "image_height": 50}]});
+    let v = view(&[msg(10, &["F1"]), message]);
+    let shown = viewer(&v, 10, "F1");
+    let listed = |previews| {
+        let g = Gallery::open(GalleryList::Conversation, &shown, &v, previews).unwrap();
+        (ids(&g), g.fetch_ahead().len())
+    };
+    let (on, _) = listed(true);
+    assert_eq!(on, ["10:F1", "20:pic-20.000100-a1", "20:pic-20.000100-a2"]);
+    let (off, ahead) = listed(false);
+    assert_eq!(off, ["10:F1", "20:pic-20.000100-a2"]);
+    assert_eq!(ahead, 1);
+    let mut g = Gallery::open(GalleryList::Conversation, &shown, &v, false).unwrap();
+    // A changed view keeps leaving it out.
+    g.update(&v);
+    assert_eq!(ids(&g), off);
 }
 
 #[test]
@@ -339,7 +364,7 @@ fn a_thread_steps_through_its_own_rows() {
         ..t
     });
     let first = viewer(&replies, 20, "F2");
-    let mut g = Gallery::open(GalleryList::Thread, &first, &v).unwrap();
+    let mut g = Gallery::open(GalleryList::Thread, &first, &v, true).unwrap();
     assert_eq!(ids(&g), ["20:F2", "21:F3"]);
     assert_eq!(g.button(Toward::Previous), GalleryButton::Disabled);
     assert_eq!(shown(g.press(Toward::Next)), "F3");
@@ -373,7 +398,7 @@ fn files_view(ids: &[&str]) -> ViewState {
 fn a_file_list_pages_at_its_end() {
     let v = files_view(&["F1", "F2"]);
     let first = ImageViewer::for_item(&item("F1")).unwrap();
-    let mut g = Gallery::open(GalleryList::FilesView, &first, &v).unwrap();
+    let mut g = Gallery::open(GalleryList::FilesView, &first, &v, true).unwrap();
     assert_eq!(g.button(Toward::Previous), GalleryButton::Disabled);
     assert_eq!(shown(g.press(Toward::Next)), "F2");
     let load = Command::Files(FilesCommand::LoadMore);
@@ -405,10 +430,10 @@ fn the_files_tab_retries_a_failed_page() {
         v
     };
     let first = ImageViewer::for_item(&item("F1")).unwrap();
-    let mut g = Gallery::open(GalleryList::ChannelFiles, &first, &tab(false)).unwrap();
+    let mut g = Gallery::open(GalleryList::ChannelFiles, &first, &tab(false), true).unwrap();
     let load = GalleryStep::Load(Command::LoadMoreChannelFiles);
     assert_eq!(g.press(Toward::Next), load);
-    let mut g = Gallery::open(GalleryList::ChannelFiles, &first, &tab(true)).unwrap();
+    let mut g = Gallery::open(GalleryList::ChannelFiles, &first, &tab(true), true).unwrap();
     let retry = GalleryStep::Load(Command::RetryChannelFiles);
     assert_eq!(g.press(Toward::Next), retry);
 }
@@ -430,7 +455,7 @@ fn search_files_ask_the_next_page() {
     };
     v.search = Some(search.clone());
     let first = ImageViewer::for_item(&item("F1")).unwrap();
-    let mut g = Gallery::open(GalleryList::SearchFiles, &first, &v).unwrap();
+    let mut g = Gallery::open(GalleryList::SearchFiles, &first, &v, true).unwrap();
     let load = Command::Search {
         query: "plan".into(),
         tab: SearchTab::Files,
@@ -449,10 +474,10 @@ fn text_files_and_unknown_items_have_no_gallery() {
     let v = view(&[msg(10, &["F1"])]);
     let mut other = viewer(&v, 10, "F1");
     other.file_id = "F9".into();
-    assert!(Gallery::open(GalleryList::Conversation, &other, &v).is_none());
+    assert!(Gallery::open(GalleryList::Conversation, &other, &v, true).is_none());
     let mut text = viewer(&v, 10, "F1");
     text.kind = ViewerKind::Text;
-    assert!(Gallery::open(GalleryList::Conversation, &text, &v).is_none());
+    assert!(Gallery::open(GalleryList::Conversation, &text, &v, true).is_none());
 }
 
 /// The search is looked through first, then the Files view, then the channel's tab.

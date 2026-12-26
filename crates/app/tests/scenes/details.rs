@@ -85,6 +85,13 @@ fn tab(rt: &mut Runtime<State>, key: &str, want: DetailsTab) {
     });
 }
 
+/// The Members tab with the list's menu open.
+pub fn members_menu(rt: &mut Runtime<State>) {
+    members_tab(rt);
+    rt.click("details-members-more");
+    rt.frame(1.0 / 60.0);
+}
+
 pub fn members_tab(rt: &mut Runtime<State>) {
     open(rt, "CDEMORND");
     tab(rt, "details-tab-members", DetailsTab::Members);

@@ -8,7 +8,7 @@ use super::{
 use crate::sound::SoundPlayer;
 use crate::ui::{State, menu::Item, theme::*};
 use rune::{El, Tx, el, row};
-use slack_core::{NotifyKind, Sound};
+use slack_core::{NotifyKind, RemindTime, Sound};
 use std::sync::Arc;
 
 const LABEL_W: f32 = 180.0;
@@ -75,6 +75,44 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         "Sounds other than the system default also play while your computer is on Do not disturb.",
         t,
     ))
+    .child(remind_row(s, t))
+}
+
+/// The time "Tomorrow" and "Next week" of "Remind me" go by.
+fn remind_row(s: &State, t: &Theme) -> El {
+    const LABEL: &str = "Default reminder time";
+    let (clock, current) = (s.settings.clock, s.settings.reminder_time);
+    let items = move || {
+        RemindTime::choices(clock, current)
+            .into_iter()
+            .map(|c| {
+                let at = c.value;
+                let key = format!("here-remind-{}", String::from(at).replace(':', "-"));
+                Item::new(key, c.label)
+                    .checked(c.checked)
+                    .on(move |s: &mut State, _: &mut Tx| {
+                        s.change_settings(|set| set.reminder_time = at)
+                    })
+            })
+            .collect()
+    };
+    let label = current.label(clock);
+    row()
+        .w_full()
+        .px(8.0)
+        .gap(12.0)
+        .flex_wrap()
+        .center_y()
+        .child(el().w(LABEL_W).child(body_text(LABEL, t)))
+        .child(select(
+            "here-remind",
+            &label,
+            LABEL,
+            SELECT_W,
+            true,
+            t,
+            items,
+        ))
 }
 
 /// The name of a kind of notification and the menu of its sound.

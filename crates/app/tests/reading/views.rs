@@ -4,9 +4,11 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, LaterTab, ViewBody, ViewKind, ViewStatus};
+use slack_core::{
+    Command, LaterTab, SideChoice, UnreadFilter, UnreadSort, ViewBody, ViewKind, ViewStatus,
+};
 use std::sync::Arc;
-use support::{demo_runtime_keys, has_key, has_text, press, settle, wait};
+use support::{demo_runtime_keys, focused_key, has_key, has_text, press, settle, wait};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -386,4 +388,120 @@ fn opening_a_view_closes_search_text() {
     support::settle(&mut rt);
     assert_eq!(rt.state.search_text(), "");
     assert!(!rt.state.search_focused());
+}
+
+/// Picks entry `i` of the Unreads chooser `key`.
+fn choose(rt: &mut Runtime<State>, key: &str, i: usize) {
+    rt.click(key);
+    settle(rt);
+    rt.click(&format!("{key}-{i}"));
+    settle(rt);
+}
+
+fn filtered(rt: &Runtime<State>) -> Option<UnreadFilter> {
+    let d = rt.state.view_state().view.as_ref()?;
+    Some(d.unread_list()?.filter)
+}
+
+#[test]
+fn unreads_filter_scopes_the_list_and_the_button() {
+    let mut rt = open_unreads();
+    let all = group_channels(&rt);
+    rt.state.record_commands();
+    // Entry 2: direct messages.
+    choose(&mut rt, "unreads-filter", 2);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::SetSideChoice(SideChoice::UnreadFilter(
+            UnreadFilter::DirectMessages
+        ))]
+    );
+    wait(&mut rt, "only DMs", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| {
+            let g = d.unreads();
+            !g.is_empty() && g.iter().all(|g| g.channel.starts_with('D'))
+        })
+    });
+    assert!(group_channels(&rt).len() < all.len());
+    assert!(has_text(&rt, "Filter: Direct messages"));
+    assert!(has_text(&rt, "Mark Direct Messages Read"));
+    rt.click("unreads-mark-all");
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::MarkShownRead(UnreadFilter::DirectMessages))
+    );
+    wait(&mut rt, "nothing left under the filter", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    assert!(has_text(&rt, "No unread direct messages"));
+    assert!(!has_key(&rt, "unreads-mark-all"), "nothing to mark");
+    rt.click("unreads-show-all");
+    wait(&mut rt, "the others", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| !d.unreads().is_empty())
+    });
+    assert_eq!(filtered(&rt), Some(UnreadFilter::All));
+}
+
+#[test]
+fn unreads_sort_goes_back_to_the_top() {
+    let mut rt = open_unreads();
+    press(&mut rt, Key::Down, Mods::NONE);
+    rt.update(|_, tx| tx.scroll_to_instant("unread-rows", 0.0, 80.0));
+    settle(&mut rt);
+    let offset = |rt: &Runtime<State>| rt.scroll_offset_f64("unread-rows").unwrap().1;
+    assert!(offset(&rt) > 0.0, "the list scrolls");
+    // Entry 4: alphabetical.
+    choose(&mut rt, "unreads-sort", 4);
+    wait(&mut rt, "sorted", |s| {
+        let d = s.view_state().view.as_ref();
+        let list = d.and_then(|d| d.unread_list());
+        list.is_some_and(|l| l.sort == UnreadSort::Alphabetical) && unreads_loaded(s)
+    });
+    settle(&mut rt);
+    assert_eq!(offset(&rt), 0.0);
+    // The first group again has the keys.
+    let first = group_channels(&rt)[0].clone();
+    rt.state.record_commands();
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::MarkGroupRead { channel: first }]
+    );
+}
+
+#[test]
+fn show_all_by_keys_leaves_the_focus_on_the_filter() {
+    let mut rt = open_unreads();
+    // Entry 3: mentions; marking them leaves other conversations unread.
+    choose(&mut rt, "unreads-filter", 3);
+    wait(&mut rt, "only mentions", |s| {
+        let d = s.view_state().view.as_ref();
+        let list = d.and_then(|d| d.unread_list());
+        list.is_some_and(|l| l.filter == UnreadFilter::Mentions)
+    });
+    rt.click("unreads-mark-all");
+    wait(&mut rt, "nothing left under the filter", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    for _ in 0..80 {
+        if focused_key(&rt).as_deref() == Some("unreads-show-all") {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+        settle(&mut rt);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some("unreads-show-all"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the others", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| !d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("unreads-filter"));
 }

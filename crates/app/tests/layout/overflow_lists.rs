@@ -290,7 +290,7 @@ fn view_headings_keep_mark_as_read() {
         if let Some(d) = v.view.as_mut()
             && let ViewBody::Unreads(g) = &mut Arc::make_mut(d).body
         {
-            for g in g {
+            for g in &mut g.groups {
                 g.title = name.clone();
                 g.mentions = 1234;
             }
@@ -335,7 +335,7 @@ fn view_headings_keep_mark_as_read() {
             if let Some(d) = v.view.as_mut()
                 && let ViewBody::Unreads(g) = &mut Arc::make_mut(d).body
             {
-                for (i, g) in g.iter_mut().enumerate() {
+                for (i, g) in g.groups.iter_mut().enumerate() {
                     g.kind = if i % 2 == 0 {
                         slack_core::ChannelKind::Channel
                     } else {

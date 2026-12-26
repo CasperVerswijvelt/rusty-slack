@@ -26,10 +26,18 @@ async fn choices_survive_a_version_change_and_slacks_values_are_read_again() {
         r.open("C2", 0).await;
         r.open("C1", 2).await;
         for cmd in [
+            Command::SetSidebarShow { show: Show::Active },
             Command::SetSectionShow {
                 section: "channels".into(),
-                show: Some(Show::Mentions),
+                show: Some(Show::Active),
             },
+            // Its own choice, so that the sidebar's does not fold its quiet rows.
+            Command::SetSectionShow {
+                section: "direct_messages".into(),
+                show: Some(Show::All),
+            },
+            Command::SetSideChoice(SideChoice::UnreadSort(UnreadSort::Oldest)),
+            Command::SetSideChoice(SideChoice::UnreadFilter(UnreadFilter::Channels)),
             Command::SetHideMuted { hide: true },
             Command::SetCollapsed {
                 section: "direct_messages".into(),
@@ -69,7 +77,8 @@ async fn choices_survive_a_version_change_and_slacks_values_are_read_again() {
     r.settle().await;
     let v = r.core.view();
     let section = |id: &str| v.sections.iter().find(|s| s.id == id).unwrap();
-    assert_eq!(section("channels").show, Some(Show::Mentions));
+    assert_eq!(section("channels").show, Some(Show::Active));
+    assert_eq!(section("direct_messages").show, Some(Show::All));
     assert!(v.hide_muted);
     assert!(section("direct_messages").collapsed);
     assert_eq!(v.recents[..2], ["C1", "C2"]);
@@ -77,10 +86,22 @@ async fn choices_survive_a_version_change_and_slacks_values_are_read_again() {
     let rows = &section("direct_messages").rows;
     let dms: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(dms, ["G1"], "D1 stays closed");
-    // Slack's values are not the ones from before, and its people are known again.
-    assert_eq!((v.show, v.sort), (Show::All, Sort::Alphabetical));
+    // The filter chosen here beats Slack's. Slack's values are not the ones from before, and
+    // its people are known again.
+    assert_eq!((v.show, v.sort), (Show::Active, Sort::Alphabetical));
     assert_eq!(v.vip.rows.len(), 1);
     assert_ne!(v.vip.rows[0].name, "U9", "the VIP has a name");
+
+    r.send(Command::OpenView(ViewKind::Unreads));
+    r.settle().await;
+    let v = r.core.view();
+    let Some(ViewBody::Unreads(list)) = v.view.as_ref().map(|s| &s.body) else {
+        panic!("the Unreads view");
+    };
+    assert_eq!(
+        (list.sort, list.filter),
+        (UnreadSort::Oldest, UnreadFilter::Channels)
+    );
 
     r.send(Command::OpenView(ViewKind::Dms));
     r.settle().await;

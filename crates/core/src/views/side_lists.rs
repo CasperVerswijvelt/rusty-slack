@@ -6,7 +6,9 @@ use crate::activity::{ActivityKind, ActivityList};
 use crate::autocomplete::score;
 use std::collections::HashSet;
 
-/// A change of a side list's filters, sent with [`crate::Command::SetSideChoice`].
+use super::{UnreadFilter, UnreadSort};
+
+/// A change of a side list's or the Unreads view's filters, sent with [`crate::Command::SetSideChoice`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SideChoice {
     /// DMs: only the unread ones.
@@ -17,6 +19,10 @@ pub enum SideChoice {
     ActivityKind { kind: ActivityKind, on: bool },
     /// Activity's All tab: only what VIPs wrote or did.
     ActivityVipOnly(bool),
+    /// Unreads: the order of the groups.
+    UnreadSort(UnreadSort),
+    /// Unreads: which conversations it takes.
+    UnreadFilter(UnreadFilter),
 }
 
 /// The choices of this workspace.
@@ -26,6 +32,8 @@ pub(crate) struct SideChoices {
     pub activity_unreads: bool,
     pub kinds: ActivityKinds,
     pub vip_only: bool,
+    pub unread_sort: UnreadSort,
+    pub unread_filter: UnreadFilter,
 }
 
 impl SideChoices {
@@ -35,6 +43,8 @@ impl SideChoices {
             SideChoice::ActivityUnreads(on) => self.activity_unreads = on,
             SideChoice::ActivityKind { kind, on } => self.kinds.set(kind, on),
             SideChoice::ActivityVipOnly(on) => self.vip_only = on,
+            SideChoice::UnreadSort(sort) => self.unread_sort = sort,
+            SideChoice::UnreadFilter(filter) => self.unread_filter = filter,
         }
     }
 

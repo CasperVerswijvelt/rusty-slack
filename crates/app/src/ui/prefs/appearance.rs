@@ -6,9 +6,11 @@ use super::{
     FIELD_H, FONT, Prefs, Section, custom_theme, heading, page,
     rows::{radio_row, switch_row},
 };
-use crate::ui::{State, clickable::clickable, icons, theme::*, window};
+use crate::ui::{State, clickable::clickable, font_families, icons, theme::*, window};
 use rune::{Color, El, Icon, TextStyle, Tx, col, el, icon, row, text};
-use slack_core::{Appearance, PRESETS, Palette, Settings, ThemeId, effective_theme, palette};
+use slack_core::{
+    Appearance, PRESETS, Palette, Settings, ThemeId, UiFont, effective_theme, palette,
+};
 
 pub(super) const SECTION: Section = Section {
     label: "Appearance",
@@ -46,6 +48,13 @@ impl State {
         self.apply_color_scheme();
     }
 
+    /// The app's font or the system's, in every window: applied and saved.
+    fn pick_font(&mut self, font: UiFont, tx: &mut Tx) {
+        self.change_settings(|s: &mut Settings| s.font = font);
+        let (sans, mono) = font_families(font);
+        tx.set_font_families(sans, mono);
+    }
+
     /// A preset, or the saved custom theme: applied and saved.
     fn pick_theme(&mut self, id: ThemeId) {
         self.edit_theme(|c| c.theme = id);
@@ -62,6 +71,8 @@ impl State {
 fn pane(s: &State, p: &Prefs, t: &Theme, dark: bool) -> El {
     page(12.0)
         .child(colour_mode(s.settings.appearance, t))
+        .child(el().h(8.0))
+        .child(font_choice(s.settings.font, t))
         .child(el().h(8.0))
         .child(heading(t, "Zoom"))
         .child(zoom(&s.settings, t))
@@ -146,6 +157,19 @@ fn colour_mode(current: Appearance, t: &Theme) -> El {
                 t,
             )
         }))
+}
+
+fn font_choice(current: UiFont, t: &Theme) -> El {
+    let choice = |key, label, font: UiFont| {
+        let pick = move |s: &mut State, tx: &mut Tx| s.pick_font(font, tx);
+        radio_row(key, label, current == font, pick, t)
+    };
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(heading(t, "Font"))
+        .child(choice("prefs-font-app", "App font (Lato)", UiFont::App))
+        .child(choice("prefs-font-system", "System font", UiFont::System))
 }
 
 /// Out, the percentage, in and reset: the steps of Cmd - and Cmd +. A button with no step left

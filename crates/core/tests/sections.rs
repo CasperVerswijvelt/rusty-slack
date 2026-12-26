@@ -296,7 +296,7 @@ fn collapsed_section_keeps_unread_selected_and_mentions() {
         .rows
         .iter()
         .map(|r| {
-            let hidden = out_of_sight(r, Some("C2"), true, Show::All, false);
+            let hidden = out_of_sight(r, Some("C2"), true, Show::All, false, 0);
             (r.id.as_str(), hidden)
         })
         .collect();

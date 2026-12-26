@@ -5,6 +5,8 @@ mod channel_admin;
 mod details_support;
 #[path = "details/header.rs"]
 mod header;
+#[path = "details/member_names.rs"]
+mod member_names;
 #[path = "details/slash.rs"]
 mod slash;
 
@@ -151,33 +153,6 @@ async fn pictureless_members_reply_keeps_known_pictures() {
     let avatar = |id: &str| rows(&v).into_iter().find(|m| m.user == id).unwrap().avatar;
     assert_eq!(avatar("U1"), Some(MediaKey(ANN_PICTURE.into())));
     assert_eq!(avatar("U3"), Some(MediaKey(cy.into())));
-}
-
-#[tokio::test(start_paused = true)]
-async fn member_query_filters() {
-    let r = start(Shared::plain()).await;
-    r.members("C2").await;
-    r.send(Command::SetMemberQuery { query: "BO".into() });
-    let v = r.until(|v| details(v).member_query == "BO").await;
-    assert_eq!(names(&v), ["Bob"]);
-    // The real name matches too.
-    r.send(Command::SetMemberQuery {
-        query: " archer".into(),
-    });
-    let v = r.until(|v| details(v).member_query == " archer").await;
-    assert_eq!(names(&v), ["Ann"]);
-    r.send(Command::SetMemberQuery {
-        query: "zzz".into(),
-    });
-    let v = r.until(|v| details(v).member_query == "zzz").await;
-    assert!(names(&v).is_empty());
-    // The count stays the channel's.
-    assert_eq!(details(&v).member_count, 5);
-    r.send(Command::SetMemberQuery {
-        query: String::new(),
-    });
-    let v = r.until(|v| details(v).member_query.is_empty()).await;
-    assert_eq!(names(&v).len(), 5);
 }
 
 #[tokio::test(start_paused = true)]

@@ -34,6 +34,8 @@ struct Shared {
     extra: usize,
     /// Messages `history_range` answers per call.
     range_count: usize,
+    /// G1 is unread too, and the latest messages differ.
+    varied: bool,
     /// `threads.has_unreads` in counts.
     threads_unread: AtomicBool,
     marks: Mutex<Vec<(String, String)>>,
@@ -201,7 +203,7 @@ impl SlackSource for Fake {
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
         let mut channels = vec![
-            counts("C1", true, 0, T3),
+            counts("C1", true, 0, if self.s.varied { T4 } else { T3 }),
             counts("C2", true, 2, T3),
             counts("C3", false, 0, T1),
         ];
@@ -210,7 +212,12 @@ impl SlackSource for Fake {
         }
         Ok(Counts {
             channels,
-            mpims: vec![counts("G1", false, 0, T1)],
+            mpims: vec![counts(
+                "G1",
+                self.s.varied,
+                0,
+                if self.s.varied { T5 } else { T1 },
+            )],
             ims: vec![counts("D1", true, 1, T2), counts("D2", false, 0, T3)],
             threads: ThreadCounts {
                 has_unreads: self.s.threads_unread.load(Ordering::SeqCst),

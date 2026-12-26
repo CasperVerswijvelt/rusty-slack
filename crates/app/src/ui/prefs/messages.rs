@@ -9,7 +9,7 @@ use super::{
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
 use slack_core::shortcuts::{self, Action, BoxAction, Platform};
-use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings};
+use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings, UpArrow};
 use std::sync::LazyLock;
 
 /// The newline choice, naming the send chord as this platform does.
@@ -90,6 +90,21 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
             NEW_LINE_LABEL.as_str(),
             EnterKey::NewLine,
         ));
+    let up = |key, label, choice: UpArrow| {
+        let pick = move |s: &mut State| s.change_settings(|set| set.up_arrow = choice);
+        radio_row(key, label, s.settings.up_arrow == choice, pick, t)
+    };
+    let arrow = section("In an empty message box, press Up to...", t)
+        .child(up(
+            "prefs-up-edit",
+            "Edit your last message",
+            UpArrow::EditLast,
+        ))
+        .child(up(
+            "prefs-up-list",
+            "Move to the message list",
+            UpArrow::MessageList,
+        ));
     let emoticons = s.settings.emoticons;
     let typed = switch_row(
         "prefs-emoticons",
@@ -99,10 +114,31 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     );
-    let pictures = section("Pictures", t)
+    let (links, files) = (s.settings.link_previews, s.settings.file_previews);
+    let pictures = section("Pictures and previews", t)
+        .child(switch_row(
+            "prefs-link-previews",
+            "Show link previews",
+            links,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.change_row_heights(move |set| set.link_previews = !links, tx)
+            }),
+            None,
+            t,
+        ))
+        .child(switch_row(
+            "prefs-file-previews",
+            "Show file and picture previews",
+            files,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.change_row_heights(move |set| set.file_previews = !files, tx)
+            }),
+            (!files).then_some("Files are plain cards. Pictures in app messages stay."),
+            t,
+        ))
         .child(switch_row(
             "prefs-show-media",
-            "Show pictures and previews",
+            "Show pictures unfolded",
             media,
             Some(move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx)),
             None,
@@ -126,6 +162,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(time)
         .children(emoji::sections(s, t))
         .child(keys)
+        .child(arrow)
         .child(typed)
         .child(pictures)
 }

@@ -47,7 +47,8 @@ pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane, menu: bool)
     };
     let scope = super::blocks::message_scope(&m.ts);
     let mut out = super::blocks::blocks(s, &m.blocks, &scope, owner, Some(m), t);
-    for a in &m.attachments {
+    let links = s.settings.link_previews;
+    for a in m.attachments.iter().filter(|a| a.drawn(links)) {
         out.extend(attachment(s, m, a, t, owner));
     }
     out

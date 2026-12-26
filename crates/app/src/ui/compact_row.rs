@@ -3,7 +3,7 @@
 
 use super::{Pane, State, messages, motion::Motion, theme::*, views};
 use rune::{El, ElementInfo, TextStyle, Tx, col, el, row, spacer, text};
-use slack_core::{MessageLayout, MessageRow};
+use slack_core::{MessageLayout, MessageRow, Settings};
 use std::time::Duration;
 
 /// The time column, `line` tall: its text ends at the column's right edge.
@@ -118,12 +118,21 @@ fn top_row(
 }
 
 impl State {
-    /// Preferences: the message layout. Every open list takes it at once; a list scrolled up
-    /// keeps the message at its top where it is, a list at the bottom stays there.
+    /// Preferences: the message layout ([`State::change_row_heights`]).
     pub(super) fn set_layout(&mut self, layout: MessageLayout, tx: &mut Tx) {
-        if self.settings.layout == layout {
-            return;
+        if self.settings.layout != layout {
+            self.change_row_heights(move |set| set.layout = layout, tx);
         }
+    }
+
+    /// Changes a setting that changes how high message rows are. Every open list takes it at
+    /// once; a list scrolled up keeps the message at its top where it is, a list at the bottom
+    /// stays there.
+    pub(super) fn change_row_heights(
+        &mut self,
+        change: impl FnOnce(&mut Settings) + 'static,
+        tx: &mut Tx,
+    ) {
         tx.read_elements(move |s: &mut State, elements, tx| {
             let mut held = Vec::new();
             let keyed = |key: String| move |e: &ElementInfo| e.key.as_deref() == Some(&key);
@@ -139,7 +148,8 @@ impl State {
             }
             // A view's rows are keyed as the channel's, which it covers.
             held.extend(top_row(elements, views::is_list, Pane::Channel));
-            s.change_settings(|set| set.layout = layout);
+            s.change_settings(change);
+            s.pause_undrawn_clip();
             for path in held {
                 tx.keep_on_screen(path);
             }

@@ -2,7 +2,7 @@
 //! applied here and not in the app.
 
 use super::perms::can_remove;
-use super::{AppRow, Facts, MemberRow};
+use super::{AppRow, Facts, MemberNames, MemberRow};
 use crate::display::second_name;
 use crate::media::MediaKey;
 use crate::model::Model;
@@ -16,6 +16,48 @@ fn matches(u: &UserRecord, query: &str) -> bool {
         || [&u.display_name, &u.real_name, &u.name]
             .into_iter()
             .any(|n| n.to_lowercase().contains(&q))
+}
+
+/// What "Copy member names" puts on the clipboard: everyone the list has, whatever the query,
+/// one a line, without those no lookup could name. `shown` are the rows under `query`.
+pub(crate) fn member_names(
+    m: &Model,
+    names: &impl NameLookup,
+    f: &Facts,
+    shown: &[MemberRow],
+    query: &str,
+) -> Option<MemberNames> {
+    let ids = f.members.as_ref()?;
+    let all;
+    let rows = if query.trim().is_empty() {
+        shown
+    } else {
+        all = id_rows(m, names, ids.iter(), "", |_| false);
+        &all
+    };
+    let named = |id: &str| {
+        let user = m.users.get(id);
+        user.is_some_and(|u| !m.display.names.of(u).is_empty())
+    };
+    let text: Vec<&str> = rows
+        .iter()
+        .filter(|r| named(&r.user))
+        .map(|r| r.name.as_str())
+        .collect();
+    let (n, unnamed) = (text.len(), rows.len() - text.len());
+    let noun = if n == 1 { "name" } else { "names" };
+    let mut toast = match (f.cut, unnamed) {
+        (true, _) => format!("Copied the first {n} member {noun}"),
+        (false, 0) => "Member names copied".into(),
+        (false, _) => format!("Copied {n} member {noun}"),
+    };
+    if unnamed > 0 {
+        toast.push_str(&format!(", {unnamed} without a name"));
+    }
+    (n > 0).then(|| MemberNames {
+        text: text.join("\n"),
+        toast,
+    })
 }
 
 /// The rows of the people in `f` matching `query`: you first, then by name. A person not

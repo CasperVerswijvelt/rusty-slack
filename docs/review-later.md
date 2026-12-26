@@ -25,7 +25,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A section's channels past Slack's first page show under Channels · alt: follow the cursor.
 - Sort is "Same as sidebar", Alphabetical or Recent activity (DMs: the last two, starting at Recent); Slack's Priority is left out and `priority`, `recent_dms` read as Recent.
 - Section order and sorts are in a store table that survives a cache reset · alt: `settings.json`.
-- Slack's "Active only" filter is left out · alt: build it.
+- (superseded 2026-12-26: built, see "Sidebar "Active only"") Slack's "Active only" filter is left out · alt: build it.
 - A row drag shows no empty Starred section as a target; star from the menu · alt: show one while dragging.
 - A dragged item dims to 40% in place; the drop line is white on the rail, blue in the sidebar · alt: hide it; blue on both.
 - Preferences > Navigation rows move at once · alt: glide them.
@@ -188,7 +188,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A scheduled row shows you as author, then "in #channel" or "to person" · alt: the destination's avatar.
 - A scheduled reply's thread is stored locally (Slack omits it); one made elsewhere still posts top level · alt: disable actions for unknown threads.
 - An unknown thread refuses the edit and disables Edit, Reschedule and Send now · alt: read the thread · cost: a new web-only read.
-- Remind me offers 20 minutes, 1 hour, 3 hours, tomorrow 9:00, next week; it only sets the due date · alt: Slack's times with clock labels.
+- (superseded in part 2026-12-26: the time is a preference) Remind me offers 20 minutes, 1 hour, 3 hours, tomorrow 9:00, next week; it only sets the due date · alt: Slack's times with clock labels.
 - Remind me on an unsaved message saves it; Save on a completed item reopens it; Complete has Undo.
 - Due labels follow your clock setting and tick each minute while shown.
 - A Later item shows conversation, due label (red when overdue), author and two lines; hover has Complete, Remind me, Remove · alt: a More menu.
@@ -198,7 +198,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Unreads, Activity and DMs views
 
-- Unreads: mentions first then sidebar order, 20 messages a group, 25 groups, Esc marks a group, Undo for 10 s · alt: Slack's sort options.
+- (superseded in part 2026-12-26: sort and filter, see "Unreads sort and filter") Unreads: mentions first then sidebar order, 20 messages a group, 25 groups, Esc marks a group, Undo for 10 s · alt: Slack's sort options.
 - Mark all read empties Unreads at once; Undo brings the groups back · alt: leave them until reopened.
 - Unreads starts focused on the first group; Esc marks and moves on; folds reset on open · alt: no initial focus.
 - Views load with message-shaped placeholders · alt: sidebar-style bars.
@@ -587,3 +587,47 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
 - On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
 - A message left with nothing to show keeps a row, "This file was deleted.", until Slack removes it · alt: drop the row at once · cost: a row that may come back.
+
+## Sidebar "Active only"
+
+- "Active only" is offered and off: the filter starts at "All conversations" · alt: start on it.
+- A channel busy only in threads counts as quiet: the last activity is its newest channel message.
+- A muted conversation that is unread but not mentioned can go once quiet: it is not drawn as unread.
+- Rows age out at the next update, there is no timer.
+- A draft only in a thread does not keep its conversation's row visible · alt: count thread drafts, as the pencil does not either.
+- The demo's clock for this stops where its data ends, and its starred quiet group message is in the second workspace.
+
+## Unreads sort and filter
+
+- The filter is by kind (Slack filters by sidebar section). Mentions takes conversations with a mention count.
+- "Mark ... Read" under a filter marks what the filter takes, past the 25 too. Muted conversations without a mention stay.
+- Newest and oldest go by the conversation's latest message, unknown ones last.
+- Changing sort or filter keeps loaded messages and fetches only new or moved conversations.
+- With unread conversations past the loaded ones the view says "More unread messages" with "Show them".
+
+## Copy member names
+
+- It sits in a "..." menu beside the find field.
+- It is disabled while the list loads and names are looked up. A person Slack cannot name is left out, and the toast says how many · alt: copy their ids.
+
+## Search suggestions
+
+- The empty search menu is as tall as with in:, from:, before:, after: and has:, the other modifiers scroll · alt: grow in a tall window · cost: the height depends on what the panel may cover.
+- The day modifiers offer today, yesterday, a week ago and a month ago. A date typed by hand gets no suggestion.
+- `is:saved` shows as "Saved" on the Has chip and is a choice in its menu. `with:` has no chip; "Clear filters" removes it too.
+- The Files tab sends `with:` and `is:` as the Messages tab does.
+- `during:this week` typed without quotes goes out as typed. Picking the suggestion quotes it.
+
+## Preferences: Up, reminder time, font
+
+- Up starts on editing your last message, the reminder time at 9:00 and the font on the app's.
+- With Up on the message list, Shift+Up still focuses the newest message and Cmd+Up still edits.
+- The reminder time is set in half hours. A time a daylight saving change skips reminds an hour later.
+- The system font is the system's on macOS, Segoe UI on Windows and the first of Cantarell, Ubuntu, Noto Sans and DejaVu Sans on Linux; code keeps its monospace font.
+
+## Preferences: previews off
+
+- Link previews and file and picture previews are two switches, both on at the start · alt: one switch.
+- With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
+- "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
+- The Files view and tab are file lists, not messages, and keep their thumbnails.

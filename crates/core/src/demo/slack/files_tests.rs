@@ -123,7 +123,7 @@ fn shares_point_at_demo_messages_and_info_and_search_give_them() {
 
     let found = crate::demo::search::files(
         &index,
-        &HashSet::new(),
+        &Default::default(),
         "slow_queries",
         1,
         chrono_tz::UTC,

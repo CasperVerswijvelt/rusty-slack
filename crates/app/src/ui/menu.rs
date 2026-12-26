@@ -95,7 +95,6 @@ impl Item {
     }
 
     /// The shortcut hint, or any text, at the right edge.
-    #[cfg(feature = "test-support")]
     pub(super) fn hint(mut self, hint: impl Into<String>) -> Item {
         self.hint = Some(hint.into());
         self

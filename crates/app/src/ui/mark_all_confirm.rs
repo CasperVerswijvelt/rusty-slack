@@ -7,7 +7,7 @@ use super::{
     theme::*,
 };
 use rune::{El, Tx};
-use slack_core::Command;
+use slack_core::{Command, UnreadFilter};
 
 /// Key of the confirm button: focused on open, so Enter confirms.
 const OK_KEY: &str = "mark-all-confirm-ok";
@@ -16,40 +16,50 @@ impl State {
     /// Marks every conversation read, after the confirm when that is on. Nothing unread: there
     /// is nothing to ask about.
     pub(super) fn ask_mark_all(&mut self) {
+        self.ask_mark(UnreadFilter::All);
+    }
+
+    /// [`State::ask_mark_all`] for what the Unreads view shows under `filter`.
+    pub(super) fn ask_mark(&mut self, filter: UnreadFilter) {
         if !(self.settings.confirm_mark_all && self.view.any_unread) {
-            self.command(Command::MarkAllRead);
+            self.mark_read_under(filter);
             return;
         }
         if let Some(back) = self.begin_modal() {
-            self.confirm_mark_all = Some(back);
+            self.confirm_mark_all = Some((back, filter));
         }
+    }
+
+    fn mark_read_under(&mut self, filter: UnreadFilter) {
+        self.command(match filter {
+            UnreadFilter::All => Command::MarkAllRead,
+            filter => Command::MarkShownRead(filter),
+        });
     }
 
     /// Once: a second press finds nothing.
     fn mark_all_confirmed(&mut self, _: &mut Tx) {
-        if let Some(back) = self.confirm_mark_all.take() {
-            self.command(Command::MarkAllRead);
+        if let Some((back, filter)) = self.confirm_mark_all.take() {
+            self.mark_read_under(filter);
             self.restore_focus(back);
         }
     }
 
     fn mark_all_cancelled(&mut self) {
-        if let Some(back) = self.confirm_mark_all.take() {
+        if let Some((back, _)) = self.confirm_mark_all.take() {
             self.restore_focus(back);
         }
     }
 }
 
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
-    s.confirm_mark_all.as_ref()?;
+    let (_, filter) = s.confirm_mark_all.as_ref()?;
+    let (title, body) = filter.mark_question();
     let dialog = modal::dialog_with(
         modal::Dialog {
             prefix: "mark-all",
-            title: "Mark everything as read?".into(),
-            body: body_text(
-                "This marks all your unread channels and direct messages as read.",
-                t,
-            ),
+            title: title.into(),
+            body: body_text(body, t),
             ok_key: OK_KEY,
             ok_label: "Mark as read".into(),
             cancel_label: "Cancel".into(),

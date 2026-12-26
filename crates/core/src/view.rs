@@ -16,7 +16,7 @@ pub use crate::view_rows::{
 };
 
 mod files;
-pub use files::{FileRow, ImagePreview, size_label};
+pub use files::{FileLook, FileRow, ImagePreview, size_label};
 pub(crate) use files::{INLINE, PREVIEW_MAX, file_row, kind_label};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,8 @@ pub struct ChannelRow {
     pub avatar: Option<MediaKey>,
     /// The conversation's composer holds a draft (thread drafts do not count).
     pub has_draft: bool,
+    /// When it was last active, unix seconds; `None` when unknown.
+    pub last_activity: Option<i64>,
     /// A group DM's people, you included; 0 for any other row.
     pub member_count: u32,
     /// Muted: drawn dimmed, never bold; its mentions still count.

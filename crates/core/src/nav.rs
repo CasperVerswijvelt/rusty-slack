@@ -343,6 +343,7 @@ mod tests {
             mentions,
             avatar: None,
             has_draft: false,
+            last_activity: None,
             member_count: 0,
             muted: false,
             presence: None,

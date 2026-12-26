@@ -71,6 +71,8 @@ fn chosen(s: &State, c: SideChoice) -> bool {
             d.activity().is_some_and(|l| l.kinds.has(kind) == on)
         }
         SideChoice::ActivityVipOnly(on) => d.activity().is_some_and(|l| l.vip_only == on),
+        // Not a side list's.
+        SideChoice::UnreadSort(_) | SideChoice::UnreadFilter(_) => false,
     }
 }
 

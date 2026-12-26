@@ -83,7 +83,7 @@ pub struct ViewData {
 pub enum ViewBody {
     /// A view with nothing to show yet.
     None,
-    Unreads(Vec<UnreadGroup>),
+    Unreads(super::UnreadList),
     Threads(ThreadList),
     Dms(DmList),
     Activity(crate::activity::ActivityList),
@@ -125,9 +125,13 @@ impl ViewData {
     }
 
     pub fn unreads(&self) -> &[UnreadGroup] {
+        self.unread_list().map_or(&[], |l| &l.groups)
+    }
+
+    pub fn unread_list(&self) -> Option<&super::UnreadList> {
         match &self.body {
-            ViewBody::Unreads(g) => g,
-            _ => &[],
+            ViewBody::Unreads(l) => Some(l),
+            _ => None,
         }
     }
 

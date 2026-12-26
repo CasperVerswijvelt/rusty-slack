@@ -106,6 +106,7 @@ mod tests {
             mentions: 0,
             avatar: None,
             has_draft: true,
+            last_activity: None,
             member_count: 0,
             muted: false,
             presence: None,

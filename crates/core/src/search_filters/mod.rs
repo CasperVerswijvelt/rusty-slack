@@ -7,7 +7,7 @@ use crate::model::{Model, Users};
 use crate::search::{DateRange, Filter, parse_at};
 use crate::search_state::Pins;
 use crate::search_tabs::SearchTab;
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate};
 use slack_store::{ConversationRecord, UserRecord};
 
 mod edit;
@@ -26,6 +26,8 @@ pub enum FilterKind {
     In,
     Date,
     Has,
+    /// `with:`, which has no chip.
+    With,
     /// The Channels tab's toggle: [`crate::Command::SearchOnlyMine`], not query text.
     OnlyMine,
 }
@@ -38,15 +40,18 @@ pub enum HasKind {
     Pin,
     /// `is:thread`.
     Thread,
+    /// `is:saved`.
+    Saved,
 }
 
 impl HasKind {
-    const ALL: [(HasKind, &str); 5] = [
+    const ALL: [(HasKind, &str); 6] = [
         (HasKind::Link, "Link"),
         (HasKind::File, "File"),
         (HasKind::Reaction, "Reaction"),
         (HasKind::Pin, "Pin"),
         (HasKind::Thread, "In a thread"),
+        (HasKind::Saved, "Saved"),
     ];
 
     fn filter(self) -> Filter {
@@ -56,6 +61,7 @@ impl HasKind {
             HasKind::Reaction => Filter::Has("reaction".into()),
             HasKind::Pin => Filter::Has("pin".into()),
             HasKind::Thread => Filter::IsThread,
+            HasKind::Saved => Filter::IsSaved,
         }
     }
 
@@ -66,6 +72,7 @@ impl HasKind {
             HasKind::Reaction => "has:reaction",
             HasKind::Pin => "has:pin",
             HasKind::Thread => "is:thread",
+            HasKind::Saved => "is:saved",
         }
     }
 }
@@ -340,6 +347,7 @@ pub(crate) fn chips(
                     .map_or(v.as_str(), |k| k.1),
             ),
             Filter::IsThread => Some("In a thread"),
+            Filter::IsSaved => Some("Saved"),
             _ => None,
         })
         .collect();
@@ -374,7 +382,7 @@ fn is_date(f: &Filter) -> bool {
 }
 
 /// "17 Dec", with the year when it is not `today`'s.
-fn day(d: NaiveDate, today: NaiveDate) -> String {
+pub(crate) fn day(d: NaiveDate, today: NaiveDate) -> String {
     if d.year() == today.year() {
         d.format("%-d %b").to_string()
     } else {
@@ -413,18 +421,22 @@ fn date_label(dates: &[&Filter], today: NaiveDate) -> Option<String> {
             Filter::On(d) => format!("On {}", day(*d, today)),
             Filter::Before(d) => format!("Before {}", day(*d, today)),
             Filter::After(d) => format!("After {}", day(*d, today)),
-            Filter::During(r) => during_label(r),
+            Filter::During(r) => during_label(r, today),
             _ => String::new(),
         }
     };
     (!dates.is_empty()).then(|| dates.iter().map(one).collect::<Vec<_>>().join(", "))
 }
 
-/// `during:` covers a year or a month.
-fn during_label(r: &DateRange) -> String {
-    if r.end.year() > r.start.year() && r.start.month() == 1 {
+/// A calendar month or year by its name, else the first and last day.
+pub(crate) fn during_label(r: &DateRange, today: NaiveDate) -> String {
+    let whole = |n: u32| r.start.checked_add_months(Months::new(n)) == Some(r.end);
+    if r.start.day() == 1 && whole(1) {
+        r.start.format("%B %Y").to_string()
+    } else if r.start.ordinal() == 1 && whole(12) {
         r.start.year().to_string()
     } else {
-        r.start.format("%B %Y").to_string()
+        let last = r.end.pred_opt().unwrap_or(r.end);
+        format!("{} to {}", day(r.start, today), day(last, today))
     }
 }

@@ -90,8 +90,14 @@ impl Model {
                 // Muted: only mentions draw attention.
                 r.unread &= !r.muted;
                 let hide_muted = self.layout.hide_muted;
-                r.out_of_sight =
-                    out_of_sight(r, selected, s.collapsed, s.effective_show, hide_muted);
+                r.out_of_sight = out_of_sight(
+                    r,
+                    selected,
+                    s.collapsed,
+                    s.effective_show,
+                    hide_muted,
+                    self.clock_end.map_or(now, |end| now.min(end)),
+                );
                 r.presence = peers
                     .get(r.id.as_str())
                     .and_then(|p| self.presence.get(*p))

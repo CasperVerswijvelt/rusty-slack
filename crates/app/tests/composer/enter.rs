@@ -26,13 +26,39 @@ enum Box_ {
     Scheduled,
 }
 
-const BOXES: [Box_; 5] = [
-    Box_::Channel,
-    Box_::Thread,
-    Box_::New,
-    Box_::Edit,
-    Box_::Scheduled,
-];
+/// `$case` as one test per box, so they run side by side: each starts apps of its own.
+macro_rules! in_every_box {
+    ($name:ident, $case:ident) => {
+        mod $name {
+            use super::{Box_, $case};
+
+            #[test]
+            fn channel() {
+                $case(Box_::Channel);
+            }
+
+            #[test]
+            fn thread() {
+                $case(Box_::Thread);
+            }
+
+            #[test]
+            fn new_message() {
+                $case(Box_::New);
+            }
+
+            #[test]
+            fn edit() {
+                $case(Box_::Edit);
+            }
+
+            #[test]
+            fn scheduled() {
+                $case(Box_::Scheduled);
+            }
+        }
+    };
+}
 
 fn sends(rt: &Runtime<State>) -> usize {
     count(rt, |c| {
@@ -82,8 +108,8 @@ fn set_mode(rt: &mut Runtime<State>, newline: bool) {
     settle(rt);
 }
 
-/// A runtime with box `at` empty and focused.
-fn open(at: Box_, newline: bool) -> Runtime<State> {
+/// The app on #general in the given mode.
+fn app(newline: bool) -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
     if newline {
@@ -94,37 +120,54 @@ fn open(at: Box_, newline: bool) -> Runtime<State> {
         s.view_state().selected.as_deref() == Some(GENERAL)
     });
     settle(&mut rt);
+    rt
+}
+
+/// Box `at` empty and focused, with no command recorded. It also brings a used box back, so
+/// cases can share an app: what one leaves behind fails the next one's asserts.
+fn focus(rt: &mut Runtime<State>, at: Box_, newline: bool) {
     match at {
         Box_::Channel => {
             rt.click("composer-input");
-            clear(&mut rt);
+            clear(rt);
         }
         Box_::Thread => {
-            let root = rt.state.view_state().messages.iter();
-            let root = { root }.find(|m| m.reply_count > 0).unwrap().ts.clone();
-            rt.click(&format!("replies-{root}"));
-            wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+            if rt.state.view_state().thread.is_none() {
+                let root = rt.state.view_state().messages.iter();
+                let root = { root }.find(|m| m.reply_count > 0).unwrap().ts.clone();
+                rt.click(&format!("replies-{root}"));
+                wait(rt, "the thread", |s| s.view_state().thread.is_some());
+            }
             rt.click("thread-composer-input");
+            clear(rt);
         }
         Box_::New => {
-            press(&mut rt, Key::Command('n'), CMD);
-            type_text(&mut rt, "gr");
-            wait(&mut rt, "the people", |s| !s.view_state().people.is_empty());
-            press(&mut rt, Key::Enter, Mods::NONE);
+            // A message just sent from here closes the pane once core has opened the DM.
+            wait(rt, "the DM", |s| s.new_message_text().is_none());
+            press(rt, Key::Command('n'), CMD);
+            type_text(rt, "gr");
+            wait(rt, "the people", |s| !s.view_state().people.is_empty());
+            press(rt, Key::Enter, Mods::NONE);
             rt.click("composer-input");
+            clear(rt);
         }
         Box_::Edit => {
             rt.click("composer-input");
-            clear(&mut rt);
-            type_text(&mut rt, "mine");
+            clear(rt);
+            type_text(rt, "mine");
             let send = if newline { CMD } else { Mods::NONE };
-            press(&mut rt, Key::Enter, send);
-            wait_sent(&mut rt, "mine", |s| &s.view_state().messages);
-            press(&mut rt, Key::Up, Mods::NONE);
-            settle(&mut rt);
-            clear(&mut rt);
+            press(rt, Key::Enter, send);
+            wait_sent(rt, "mine", |s| &s.view_state().messages);
+            press(rt, Key::Up, Mods::NONE);
+            settle(rt);
+            clear(rt);
         }
         Box_::Scheduled => {
+            // A save stays open here: core has no such row to confirm it with.
+            if rt.state.scheduled_edit_text().is_some() {
+                rt.click("scheduled-edit-cancel");
+                settle(rt);
+            }
             // Scheduling is off (#70), so the view is published by hand.
             let row = ScheduledRow {
                 id: "Q1".into(),
@@ -150,52 +193,59 @@ fn open(at: Box_, newline: bool) -> Runtime<State> {
                 }));
             });
             rt.invalidate();
-            settle(&mut rt);
-            hover(&mut rt, "scheduled-row-Q1");
+            settle(rt);
+            hover(rt, "scheduled-row-Q1");
             rt.click("scheduled-edit-Q1");
-            settle(&mut rt);
-            clear(&mut rt);
+            settle(rt);
+            clear(rt);
         }
     }
-    settle(&mut rt);
+    settle(rt);
     rt.state.record_commands();
-    assert_eq!(text(&rt, at), "", "{at:?}");
+    assert_eq!(text(rt, at), "", "{at:?}");
+}
+
+/// A new app with box `at` empty and focused.
+fn open(at: Box_, newline: bool) -> Runtime<State> {
+    let mut rt = app(newline);
+    focus(&mut rt, at, newline);
     rt
 }
 
-#[test]
-fn plain_shift_and_cmd_enter_in_every_box_and_mode() {
+fn plain_shift_and_cmd_enter(at: Box_) {
     for newline in [false, true] {
-        for at in BOXES {
-            let case = format!("{at:?} newline={newline}");
-            let mut rt = open(at, newline);
-            type_text(&mut rt, "a");
-            press(&mut rt, Key::Enter, SHIFT);
-            type_text(&mut rt, "b");
-            assert_eq!(text(&rt, at).lines().count(), 2, "{case} Shift+Enter");
+        let case = format!("{at:?} newline={newline}");
+        let mut rt = open(at, newline);
+        type_text(&mut rt, "a");
+        press(&mut rt, Key::Enter, SHIFT);
+        type_text(&mut rt, "b");
+        assert_eq!(text(&rt, at).lines().count(), 2, "{case} Shift+Enter");
+        assert_eq!(sends(&rt), 0, "{case}");
+        if newline {
+            press(&mut rt, Key::Enter, Mods::NONE);
+            type_text(&mut rt, "c");
+            assert_eq!(text(&rt, at).lines().count(), 3, "{case} Enter");
             assert_eq!(sends(&rt), 0, "{case}");
-            if newline {
-                press(&mut rt, Key::Enter, Mods::NONE);
-                type_text(&mut rt, "c");
-                assert_eq!(text(&rt, at).lines().count(), 3, "{case} Enter");
-                assert_eq!(sends(&rt), 0, "{case}");
-                press(&mut rt, Key::Enter, CMD);
-            } else {
-                press(&mut rt, Key::Enter, Mods::NONE);
-            }
-            assert_eq!(sends(&rt), 1, "{case}");
-
-            // Cmd+Enter sends in the default mode too, and once.
-            let mut rt = open(at, newline);
-            type_text(&mut rt, "d");
             press(&mut rt, Key::Enter, CMD);
-            assert_eq!(sends(&rt), 1, "{case} Cmd+Enter");
+        } else {
+            press(&mut rt, Key::Enter, Mods::NONE);
         }
+        assert_eq!(sends(&rt), 1, "{case}");
+
+        // Cmd+Enter sends in the default mode too, and once.
+        focus(&mut rt, at, newline);
+        type_text(&mut rt, "d");
+        press(&mut rt, Key::Enter, CMD);
+        assert_eq!(sends(&rt), 1, "{case} Cmd+Enter");
     }
 }
 
-#[test]
-fn a_list_a_quote_and_a_code_block_keep_enter_and_send_on_cmd_enter() {
+in_every_box!(
+    plain_shift_and_cmd_enter_in_every_box_and_mode,
+    plain_shift_and_cmd_enter
+);
+
+fn a_list_a_quote_and_a_code_block(at: Box_) {
     let chords = [
         ("list", '8', Mods { shift: true, ..CMD }),
         ("quote", '9', Mods { shift: true, ..CMD }),
@@ -210,42 +260,65 @@ fn a_list_a_quote_and_a_code_block_keep_enter_and_send_on_cmd_enter() {
         ),
     ];
     for newline in [false, true] {
-        for at in BOXES {
-            for (name, key, mods) in chords {
-                let case = format!("{at:?} {name} newline={newline}");
-                let mut rt = open(at, newline);
-                press(&mut rt, Key::Command(key), mods);
-                type_text(&mut rt, "a");
-                press(&mut rt, Key::Enter, Mods::NONE);
-                type_text(&mut rt, "b");
-                assert_eq!(text(&rt, at).lines().count(), 2, "{case} Enter");
-                assert_eq!(sends(&rt), 0, "{case}");
-                press(&mut rt, Key::Enter, CMD);
-                assert_eq!(sends(&rt), 1, "{case} Cmd+Enter");
-            }
+        let mut rt = app(newline);
+        for (name, key, mods) in chords {
+            let case = format!("{at:?} {name} newline={newline}");
+            // Shown when the test fails: a panic in a helper does not name the case.
+            eprintln!("{case}");
+            focus(&mut rt, at, newline);
+            press(&mut rt, Key::Command(key), mods);
+            type_text(&mut rt, "a");
+            press(&mut rt, Key::Enter, Mods::NONE);
+            type_text(&mut rt, "b");
+            assert_eq!(text(&rt, at).lines().count(), 2, "{case} Enter");
+            assert_eq!(sends(&rt), 0, "{case}");
+            press(&mut rt, Key::Enter, CMD);
+            assert_eq!(sends(&rt), 1, "{case} Cmd+Enter");
         }
     }
 }
 
-#[test]
-fn with_suggestions_open_enter_accepts_and_cmd_enter_sends_what_is_typed() {
-    for newline in [false, true] {
-        for at in [Box_::Channel, Box_::Thread, Box_::New] {
-            let case = format!("{at:?} newline={newline}");
-            let mut rt = open(at, newline);
-            type_text(&mut rt, "hi @");
-            assert!(rt.state.autocomplete_list().is_some(), "{case}");
-            press(&mut rt, Key::Enter, Mods::NONE);
-            assert!(rt.state.autocomplete_list().is_none(), "{case}");
-            assert_eq!(sends(&rt), 0, "{case} Enter accepts");
+in_every_box!(
+    a_list_a_quote_and_a_code_block_keep_enter_and_send_on_cmd_enter,
+    a_list_a_quote_and_a_code_block
+);
 
-            let mut rt = open(at, newline);
-            type_text(&mut rt, "hi @");
-            press(&mut rt, Key::Enter, CMD);
-            assert_eq!(sends(&rt), 1, "{case} Cmd+Enter");
-            settle(&mut rt);
-            assert!(rt.state.autocomplete_list().is_none(), "{case} list left");
-        }
+fn with_suggestions_open(at: Box_) {
+    for newline in [false, true] {
+        let case = format!("{at:?} newline={newline}");
+        let mut rt = open(at, newline);
+        type_text(&mut rt, "hi @");
+        assert!(rt.state.autocomplete_list().is_some(), "{case}");
+        press(&mut rt, Key::Enter, Mods::NONE);
+        assert!(rt.state.autocomplete_list().is_none(), "{case}");
+        assert_eq!(sends(&rt), 0, "{case} Enter accepts");
+
+        let mut rt = open(at, newline);
+        type_text(&mut rt, "hi @");
+        press(&mut rt, Key::Enter, CMD);
+        assert_eq!(sends(&rt), 1, "{case} Cmd+Enter");
+        settle(&mut rt);
+        assert!(rt.state.autocomplete_list().is_none(), "{case} list left");
+    }
+}
+
+/// The boxes with suggestions, one test each.
+mod with_suggestions_open_enter_accepts_and_cmd_enter_sends_what_is_typed {
+    use super::{Box_, with_suggestions_open};
+
+    #[test]
+    fn channel() {
+        with_suggestions_open(Box_::Channel);
+    }
+
+    #[test]
+    fn thread() {
+        with_suggestions_open(Box_::Thread);
+    }
+
+    #[test]
+    fn new_message() {
+        with_suggestions_open(Box_::New);
     }
 }
 
@@ -265,16 +338,18 @@ fn an_open_draft_follows_a_change_of_mode() {
     assert_eq!(sends(&rt), 1);
 }
 
-#[test]
-fn cmd_enter_on_an_empty_box_sends_nothing() {
+fn cmd_enter_on_an_empty_box(at: Box_) {
     for newline in [false, true] {
-        for at in BOXES {
-            let mut rt = open(at, newline);
-            press(&mut rt, Key::Enter, CMD);
-            assert_eq!(sends(&rt), 0, "{at:?} newline={newline}");
-        }
+        let mut rt = open(at, newline);
+        press(&mut rt, Key::Enter, CMD);
+        assert_eq!(sends(&rt), 0, "{at:?} newline={newline}");
     }
 }
+
+in_every_box!(
+    cmd_enter_on_an_empty_box_sends_nothing,
+    cmd_enter_on_an_empty_box
+);
 
 #[test]
 fn the_forward_note_and_search_keep_enter_as_send() {
@@ -352,8 +427,7 @@ enum Key0 {
     Numbered,
 }
 
-#[test]
-fn enter_in_lists_and_code_in_every_box_and_mode() {
+fn enter_in_lists_and_code(at: Box_) {
     use Key0::{Enter, Numbered};
     use Step::{Press, Type};
     const LIST: Step = Press(Numbered, Mods { shift: true, ..CMD });
@@ -398,89 +472,95 @@ fn enter_in_lists_and_code_in_every_box_and_mode() {
         ),
     ];
     for newline in [false, true] {
-        for at in BOXES {
-            for (name, steps, want) in &table {
-                let case = format!("{at:?} {name} newline={newline}");
-                let mut rt = open(at, newline);
-                for step in *steps {
-                    match *step {
-                        Type(t) => type_text(&mut rt, t),
-                        Press(Enter, mods) => press(&mut rt, Key::Enter, mods),
-                        Press(Numbered, mods) => press(&mut rt, Key::Command('7'), mods),
-                    }
+        let mut rt = app(newline);
+        for (name, steps, want) in &table {
+            let case = format!("{at:?} {name} newline={newline}");
+            // Shown when the test fails: a panic in a helper does not name the case.
+            eprintln!("{case}");
+            focus(&mut rt, at, newline);
+            for step in *steps {
+                match *step {
+                    Type(t) => type_text(&mut rt, t),
+                    Press(Enter, mods) => press(&mut rt, Key::Enter, mods),
+                    Press(Numbered, mods) => press(&mut rt, Key::Command('7'), mods),
                 }
-                assert_eq!(sends(&rt), 0, "{case}");
-                let got = blocks(&sent_doc(&mut rt));
-                let want: Vec<(&str, Vec<String>)> = want
-                    .iter()
-                    .map(|(kind, l)| (*kind, l.iter().map(|l| l.to_string()).collect()))
-                    .collect();
-                assert_eq!(got, want, "{case}");
             }
+            assert_eq!(sends(&rt), 0, "{case}");
+            let got = blocks(&sent_doc(&mut rt));
+            let want: Vec<(&str, Vec<String>)> = want
+                .iter()
+                .map(|(kind, l)| (*kind, l.iter().map(|l| l.to_string()).collect()))
+                .collect();
+            assert_eq!(got, want, "{case}");
         }
     }
 }
 
-#[test]
-fn cmd_shift_enter_does_not_send() {
+in_every_box!(
+    enter_in_lists_and_code_in_every_box_and_mode,
+    enter_in_lists_and_code
+);
+
+fn cmd_shift_enter(at: Box_) {
     for newline in [false, true] {
-        for at in BOXES {
-            let mut rt = open(at, newline);
-            type_text(&mut rt, "a");
-            press(&mut rt, Key::Enter, Mods { shift: true, ..CMD });
-            assert_eq!(sends(&rt), 0, "{at:?} newline={newline}");
-        }
-    }
-}
-
-#[test]
-fn a_typed_fence_is_its_own_undo_step_and_takes_the_rest_of_the_line() {
-    for at in BOXES {
-        // Key by key, as typed.
-        let mut rt = open(at, false);
-        for _ in 0..3 {
-            type_text(&mut rt, "`");
-        }
-        assert_eq!(text(&rt, at), "", "{at:?}");
-        press(&mut rt, Key::Command('z'), CMD);
-        assert_eq!(text(&rt, at), "```", "{at:?} one undo");
-        assert_eq!(blocks(&sent_doc(&mut rt))[0].0, "text", "{at:?}");
-
-        let mut rt = open(at, false);
-        type_text(&mut rt, "tail");
-        press(&mut rt, Key::Home, Mods::NONE);
-        type_text(&mut rt, "```");
-        let got = blocks(&sent_doc(&mut rt));
-        assert_eq!(got, [("code", vec!["tail".to_string()])], "{at:?}");
-
-        // On a line under another one only that line becomes code; inside it backticks stay.
-        let mut rt = open(at, false);
+        let mut rt = open(at, newline);
         type_text(&mut rt, "a");
-        press(&mut rt, Key::Enter, SHIFT);
-        type_text(&mut rt, "```");
-        type_text(&mut rt, "```");
-        let got = blocks(&sent_doc(&mut rt));
-        let want = [
-            ("text", vec!["a".to_string()]),
-            ("code", vec!["```".to_string()]),
-        ];
-        assert_eq!(got, want, "{at:?}");
+        press(&mut rt, Key::Enter, Mods { shift: true, ..CMD });
+        assert_eq!(sends(&rt), 0, "{at:?} newline={newline}");
     }
 }
 
-#[test]
-fn enter_twice_in_a_typed_fence_leaves_it() {
-    for at in BOXES {
-        let mut rt = open(at, false);
-        type_text(&mut rt, "```");
-        press(&mut rt, Key::Enter, Mods::NONE);
-        press(&mut rt, Key::Enter, Mods::NONE);
-        type_text(&mut rt, "b");
-        assert_eq!(sends(&rt), 0, "{at:?}");
-        let got = blocks(&sent_doc(&mut rt));
-        assert_eq!(got.last(), Some(&("text", vec!["b".to_string()])), "{at:?}");
+in_every_box!(cmd_shift_enter_does_not_send, cmd_shift_enter);
+
+fn a_typed_fence_and_undo(at: Box_) {
+    // Key by key, as typed.
+    let mut rt = open(at, false);
+    for _ in 0..3 {
+        type_text(&mut rt, "`");
     }
+    assert_eq!(text(&rt, at), "", "{at:?}");
+    press(&mut rt, Key::Command('z'), CMD);
+    assert_eq!(text(&rt, at), "```", "{at:?} one undo");
+    assert_eq!(blocks(&sent_doc(&mut rt))[0].0, "text", "{at:?}");
+
+    let mut rt = open(at, false);
+    type_text(&mut rt, "tail");
+    press(&mut rt, Key::Home, Mods::NONE);
+    type_text(&mut rt, "```");
+    let got = blocks(&sent_doc(&mut rt));
+    assert_eq!(got, [("code", vec!["tail".to_string()])], "{at:?}");
+
+    // On a line under another one only that line becomes code; inside it backticks stay.
+    let mut rt = open(at, false);
+    type_text(&mut rt, "a");
+    press(&mut rt, Key::Enter, SHIFT);
+    type_text(&mut rt, "```");
+    type_text(&mut rt, "```");
+    let got = blocks(&sent_doc(&mut rt));
+    let want = [
+        ("text", vec!["a".to_string()]),
+        ("code", vec!["```".to_string()]),
+    ];
+    assert_eq!(got, want, "{at:?}");
 }
+
+in_every_box!(
+    a_typed_fence_is_its_own_undo_step_and_takes_the_rest_of_the_line,
+    a_typed_fence_and_undo
+);
+
+fn enter_twice(at: Box_) {
+    let mut rt = open(at, false);
+    type_text(&mut rt, "```");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    type_text(&mut rt, "b");
+    assert_eq!(sends(&rt), 0, "{at:?}");
+    let got = blocks(&sent_doc(&mut rt));
+    assert_eq!(got.last(), Some(&("text", vec!["b".to_string()])), "{at:?}");
+}
+
+in_every_box!(enter_twice_in_a_typed_fence_leaves_it, enter_twice);
 
 #[test]
 fn a_typed_fence_block_is_left_with_backspace_or_down() {
