@@ -372,12 +372,18 @@ impl Model {
                     None => crate::mrkdwn::NameLookup::channel(&names, &e.channel)
                         .map_or_else(|| e.channel.clone(), |n| format!("#{n}")),
                 };
-                let message = self
-                    .saved_body(&e.channel, &e.ts)
-                    .map(|m| cache.row((e.channel.clone(), e.ts.clone()), m, &names, tz, ctx));
-                let preview = message
+                let body = self.saved_body(&e.channel, &e.ts);
+                let message =
+                    body.map(|m| cache.row((e.channel.clone(), e.ts.clone()), m, &names, tz, ctx));
+                let mut preview = message
                     .as_ref()
                     .map_or_else(String::new, |m| plain_line(&m.spans));
+                // The row of a deleted file says so itself; one without text says nothing.
+                if preview.is_empty()
+                    && let Some(body) = body
+                {
+                    preview = crate::stand_in::line(body, &names, &self.hidden_files.deleted);
+                }
                 let due = e.due.filter(|_| tab == LaterTab::InProgress);
                 SavedItem {
                     channel: e.channel.clone(),

@@ -4,8 +4,10 @@ use crate::model::{Names, mentions, mentions_user};
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::notify_sound::{NotifyChoices, Sound};
+use crate::stand_in::line;
 use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+use std::collections::HashSet;
 
 /// The longest body, in chars, ellipsis included.
 const BODY_MAX: usize = 150;
@@ -218,7 +220,8 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     };
     let author = author(msg, ctx.names);
     let body = if ctx.local.show_text {
-        truncate(&format!("{author}: {text}"))
+        let shown = line(msg, ctx.names, &HashSet::new());
+        truncate(&format!("{author}: {shown}"))
     } else {
         let new = if root.is_some() {
             "New reply"

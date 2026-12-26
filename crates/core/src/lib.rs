@@ -101,6 +101,7 @@ mod slash;
 mod snippet;
 mod source;
 mod spelling;
+mod stand_in;
 pub mod status;
 mod status_dialog;
 mod sync;

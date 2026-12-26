@@ -11,6 +11,7 @@ use crate::mrkdwn::NameLookup;
 use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
 use crate::rows::RowKey;
+use crate::stand_in::{StandIn, stand_in};
 use crate::view::{ChannelKind, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use slack_api::Presence;
@@ -483,11 +484,20 @@ impl Model {
                     .previews
                     .get(&c.id)
                     .map_or_else(String::new, |m| {
-                        let text = truncate(&plain(&m.text, &names));
-                        match me.is_some() && m.user.as_deref() == me {
-                            true => format!("You: {text}"),
-                            false => text,
+                        let yours = me.is_some() && m.user.as_deref() == me;
+                        let text = plain(&m.text, &names);
+                        if !text.is_empty() {
+                            let text = truncate(&text);
+                            return match yours {
+                                true => format!("You: {text}"),
+                                false => text,
+                            };
                         }
+                        let stands = stand_in(m, &names, &self.hidden_files.deleted);
+                        truncate(&stands.map_or_else(String::new, |s| match yours {
+                            true => StandIn::yours(s),
+                            false => s.line(),
+                        }))
                     });
                 let mut known = vec![row.name.clone()];
                 for id in c.dm_peer.iter().chain(&c.mpim_members) {

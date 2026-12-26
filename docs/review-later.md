@@ -670,3 +670,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
 - A rich text date in the edit box stays "[unsupported]" and is kept as sent.
+
+## Messages with only files, and notifications taken back
+
+- A preview reads "Sent a picture: name.png", your own "You sent a picture: name.png". A voice message is Slack's recorded audio only; other audio is "a file".
+- A thread reply's notification stays until the thread is marked read, from the Threads view or another client: opening the pane from the conversation marks nothing · alt: take it when the pane shows the reply.
+- A session Slack ends keeps its notifications; only signing out takes them.

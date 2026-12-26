@@ -4,8 +4,9 @@
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
-use crate::notify::{plain, truncate};
+use crate::notify::truncate;
 use crate::rows::EntryRows;
+use crate::stand_in::line;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{ActivityFilter, ActivityKinds, SideChoices, ViewStatus};
@@ -526,10 +527,9 @@ impl Model {
             ts,
             time_label: crate::search_state::stamp(&local, names.clock()),
             time_short: crate::views::dm_time_label(&i.feed_ts, now, tz, names.clock()),
-            preview: e
-                .msg
-                .as_ref()
-                .map_or_else(String::new, |m| truncate(&plain(&m.text, names))),
+            preview: e.msg.as_ref().map_or_else(String::new, |m| {
+                truncate(&line(m, names, &self.hidden_files.deleted))
+            }),
             message: e
                 .msg
                 .as_ref()
