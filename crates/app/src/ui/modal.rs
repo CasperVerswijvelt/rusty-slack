@@ -119,7 +119,7 @@ pub(super) fn button_opt(
 /// The delete confirm and its scrim, while one is asked.
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     s.confirm_delete.as_ref()?;
-    Some(dialog(
+    Some(dialog_cancel_tx(
         Dialog {
             prefix: "delete",
             title: TITLE.to_string(),
@@ -131,7 +131,7 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
         },
         t,
         State::cancel_delete,
-        State::delete_confirmed,
+        |s: &mut State, _: &mut Tx| s.delete_confirmed(),
     ))
 }
 

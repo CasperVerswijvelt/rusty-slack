@@ -376,3 +376,121 @@ fn a_deleted_picture_stays_and_is_stepped_over_afterwards() {
     assert_eq!(rt.state.viewer_file(), Some(FIRST));
     assert!(!has_text(&rt, "Loading…"));
 }
+
+#[test]
+fn a_page_arriving_behind_the_delete_confirm_does_not_step() {
+    let mut rt = design();
+    let older: Vec<_> = (rt.state.view_state().messages.iter())
+        .filter(|m| m.files.iter().any(|f| f.id == FIRST))
+        .cloned()
+        .collect();
+    // `LAST` is yours.
+    only(&mut rt, &[LAST]);
+    rt.state.edit_view(|v| v.has_older = true);
+    open(&mut rt, LAST);
+    rt.state.record_commands();
+    click(&mut rt, "viewer-prev");
+    click(&mut rt, "viewer-more");
+    click(&mut rt, "viewer-menu-delete");
+    publish(&mut rt, |v| {
+        v.messages.splice(0..0, older);
+        v.older.answered += 1;
+        v.has_older = false;
+    });
+    assert_eq!(rt.state.viewer_file(), Some(LAST));
+    assert!(has_key(&rt, "file-delete-confirm"));
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.viewer_file(), Some(LAST));
+    assert_eq!(info(&rt, "viewer-prev").unwrap().label.unwrap(), "Previous");
+}
+
+#[test]
+fn a_step_that_removes_the_focused_control_focuses_the_side_button() {
+    let (mut rt, _players) = clip_rig::tall();
+    clip_rig::play(&mut rt, clip_rig::VIDEO);
+    clip_rig::run(&mut rt, 1.0);
+    click(&mut rt, &format!("clip-large-{}", clip_rig::VIDEO));
+    let (away, back) = if disabled(&rt, "viewer-prev") {
+        (Key::Right, Key::Left)
+    } else {
+        (Key::Left, Key::Right)
+    };
+    let side = |rt: &Runtime<State>, toward: &Key| {
+        let (to, other) = match toward {
+            Key::Left => ("viewer-prev", "viewer-next"),
+            _ => ("viewer-next", "viewer-prev"),
+        };
+        let to = if disabled(rt, to) { other } else { to };
+        Some(to.to_string())
+    };
+    // The clip's Play has the focus, and goes with the video.
+    key(&mut rt, away.clone());
+    assert_ne!(rt.state.viewer_file(), Some(clip_rig::VIDEO));
+    assert_eq!(focused_key(&rt), side(&rt, &away));
+    rt.update(|_, tx| tx.focus("viewer-rotate", true));
+    settle(&mut rt);
+    key(&mut rt, back.clone());
+    assert_eq!(rt.state.viewer_file(), Some(clip_rig::VIDEO));
+    assert_eq!(focused_key(&rt), side(&rt, &back));
+}
+
+#[test]
+fn closing_on_a_playing_video_whose_message_is_out_of_sight_pauses_it() {
+    let (mut rt, players) = clip_rig::tall();
+    let video = clip_rig::play(&mut rt, clip_rig::VIDEO);
+    clip_rig::run(&mut rt, 1.0);
+    click(&mut rt, &format!("clip-large-{}", clip_rig::VIDEO));
+    // New messages push it away while it is watched.
+    publish(&mut rt, |v| {
+        let last = v.messages.last().unwrap().clone();
+        v.messages.extend((0..60).map(|i| {
+            let mut row = (*last).clone();
+            row.ts = format!("2000000000.{i:06}");
+            row.files.clear();
+            Arc::new(row)
+        }));
+    });
+    let newest = rt.state.view_state().messages.last().unwrap().ts.clone();
+    rt.update(|_, tx| tx.scroll_into_view(newest));
+    settle(&mut rt);
+    let preview = format!("preview-{}", clip_rig::VIDEO);
+    let seen = info(&rt, &preview).is_some_and(|e| e.visible[3] > 0.0);
+    assert!(!seen, "out of sight");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.viewer_file(), None);
+    let made = clip_rig::player(&players, 0);
+    assert_eq!(
+        made.borrow().calls.last().map(String::as_str),
+        Some("pause")
+    );
+    let phase = clip_rig::view(&rt, Pane::Channel, &video).phase;
+    assert_eq!(phase, ClipPhase::Paused);
+}
+
+#[test]
+fn at_the_smallest_width_a_long_name_is_cut_before_the_count_and_close() {
+    let mut rt = design_in({
+        let mut rt = Runtime::new(demo_state(), ui::view, (732.0, 700.0), Env::new(true, 1.0));
+        rt.on_key = Some(ui::on_key);
+        rt.frame(0.0);
+        rt
+    });
+    let long = format!("{}.png", "a-very-long-file-name-".repeat(12));
+    rt.state.edit_view(move |v| {
+        for m in &mut v.messages {
+            for f in &mut Arc::make_mut(m).files {
+                if f.id == LAST {
+                    f.name = long.clone();
+                }
+            }
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    open(&mut rt, LAST);
+    let count = info(&rt, "viewer-count").expect("the count").rect;
+    let close = info(&rt, "viewer-close").expect("close").rect;
+    assert!(count[2] > 20.0, "{count:?}");
+    assert!(count[0] + count[2] <= close[0], "{count:?} {close:?}");
+}

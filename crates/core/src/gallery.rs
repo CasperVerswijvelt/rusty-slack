@@ -236,6 +236,11 @@ impl Gallery {
         }
     }
 
+    /// Gives up a waiting press: its page no longer steps.
+    pub fn cancel_wait(&mut self) {
+        self.wait = None;
+    }
+
     /// The shown item's file is about to be deleted by you: steps to the next loaded one, or the
     /// previous without one, and drops the file. `None` when it stood alone: close the viewer.
     pub fn step_off(&mut self) -> Option<ImageViewer> {

@@ -273,6 +273,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message-chips", new_message::new_message_chips),
     ("new-message-files", new_message::new_message_files),
     ("pending-tiles", pending_files::tiles),
+    ("pending-failed-picture", pending_files::failed_picture),
     ("pending-edit", pending_files::edit),
     ("profile", profile::profile),
     ("group-dialog", profile::group),

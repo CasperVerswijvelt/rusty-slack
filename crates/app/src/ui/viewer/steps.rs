@@ -6,7 +6,7 @@ use super::super::{
     views::files::file_row_key,
 };
 use super::controls::{BUTTON, EDGE, bar_hover, dark_ring, glyph_box};
-use super::{MENU_KEY, PANEL_KEY};
+use super::{CLOSE_KEY, MENU_KEY, PANEL_KEY};
 use rune::{Color, El, ElementInfo, Key, KeyEvent, LiveRegion, Mods, Tx, el, icon};
 use slack_core::{Gallery, GalleryButton, GalleryList, GalleryStep, ImageViewer, Toward};
 
@@ -27,6 +27,8 @@ pub(in crate::ui) struct Steps {
     closing: bool,
     /// What a screen reader is still to be told.
     said: Option<String>,
+    /// The direction last pressed.
+    toward: Toward,
 }
 
 fn side_key(toward: Toward) -> &'static str {
@@ -60,6 +62,7 @@ impl State {
                 stepped: false,
                 closing: false,
                 said: None,
+                toward: Toward::Next,
             })
         });
     }
@@ -90,6 +93,7 @@ impl State {
         let Some(steps) = self.steps.as_mut() else {
             return;
         };
+        steps.toward = toward;
         let step = steps.gallery.press(toward);
         self.take_step(step);
         self.say_step(tx);
@@ -100,6 +104,13 @@ impl State {
             GalleryStep::Show(v) => self.show_step(*v),
             GalleryStep::Load(command) => self.command(command),
             GalleryStep::Stay => {}
+        }
+    }
+
+    /// Gives up a press that waits for its page.
+    pub(in crate::ui) fn stop_step_wait(&mut self) {
+        if let Some(steps) = self.steps.as_mut() {
+            steps.gallery.cancel_wait();
         }
     }
 
@@ -123,21 +134,39 @@ impl State {
         }
     }
 
-    /// Says where a step landed, and moves the focus off a side button that can do no more.
+    /// Says where a step landed, and moves the focus off a control the step removed, or off a
+    /// side button that can do no more.
     pub(in crate::ui) fn say_step(&mut self, tx: &mut Tx) {
+        let video = self.viewer.as_ref().is_some_and(|v| v.is_video());
         let Some(steps) = self.steps.as_mut() else {
             return;
         };
+        let can =
+            |t: Toward| steps.gallery.steps() && steps.gallery.button(t) != GalleryButton::Disabled;
         if let Some(said) = steps.said.take() {
             // A page that arrived by itself fades too.
             tx.animated();
             tx.announce(said, LiveRegion::Polite);
+            // A video's bar, and a picture's rotate and zoom, go with what they belong to.
+            let stays = |k: &str| {
+                let always = [CLOSE_KEY, PANEL_KEY, "viewer-download", "viewer-more"];
+                let zoom = k == "viewer-rotate" || k.starts_with("viewer-zoom");
+                always.contains(&k) || SIDES.iter().any(|t| side_key(*t) == k) || (zoom && !video)
+            };
+            if tx.focused().is_some_and(|k| !stays(k)) {
+                let other = match steps.toward {
+                    Toward::Previous => Toward::Next,
+                    Toward::Next => Toward::Previous,
+                };
+                let to = [steps.toward, other].into_iter().find(|t| can(*t));
+                tx.focus(to.map_or(PANEL_KEY, side_key), tx.focus_visible());
+                return;
+            }
         }
-        let gone = |t: &Toward| {
-            tx.focused() == Some(side_key(*t))
-                && (!steps.gallery.steps() || steps.gallery.button(*t) == GalleryButton::Disabled)
-        };
-        if SIDES.iter().any(gone) {
+        if SIDES
+            .iter()
+            .any(|t| tx.focused() == Some(side_key(*t)) && !can(*t))
+        {
             tx.focus(PANEL_KEY, tx.focus_visible());
         }
     }
@@ -178,6 +207,7 @@ impl State {
             return;
         };
         self.close_menu_keyed(MENU_KEY);
+        self.pause_unseen_clip(&v, tx);
         if let Some(back) = self.viewer_return.clone() {
             let row = file_row_key(&v.file_id);
             tx.read_elements(move |s: &mut State, elements, tx| {
@@ -223,6 +253,21 @@ impl State {
                 tx.focus_in(list, key, keyed && ring);
             } else {
                 s.focus_composer(pane);
+            }
+        });
+    }
+
+    /// A video that would play on with its message out of sight has no control to stop it:
+    /// called as the view closes, it pauses then.
+    pub(super) fn pause_unseen_clip(&self, v: &ImageViewer, tx: &mut Tx) {
+        if !v.is_video() {
+            return;
+        }
+        let list = pane_info(&self.view, self.viewer_pane).map_or_else(String::new, |p| p.list_key);
+        let (file, preview) = (v.file_id.clone(), format!("preview-{}", v.file_id));
+        tx.read_elements(move |s: &mut State, elements, _| {
+            if !on_screen(elements, &preview, Some(&list)) {
+                s.pause_clip_of(&file);
             }
         });
     }

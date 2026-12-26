@@ -6,7 +6,8 @@ use std::sync::Arc;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{
-    ChannelTab, Command, FilesCommand, MessageRow, SearchStatus, SearchTab, ViewState, ViewStatus,
+    ChannelTab, Command, ComposerBar, FilesCommand, MessageRow, SearchStatus, SearchTab, ViewState,
+    ViewStatus,
 };
 
 use crate::clip_rig::{VIDEO, play, run, tall};
@@ -420,4 +421,194 @@ fn the_search_results_offer_it_for_your_own_files() {
     rt.invalidate();
     settle(&mut rt);
     row_menus(&mut rt, &ids, &mine, &theirs);
+}
+
+/// The message with `file` focused by the keys alone, in the channel or in its thread.
+fn focused_by_keys(rt: &mut Runtime<State>, file: &str, thread: bool) -> String {
+    let ts = with(rt.state.view_state(), file).expect(file).ts.clone();
+    // An empty box, so Shift+Up leaves it for the newest message.
+    let up_to = |rt: &mut Runtime<State>| {
+        press(rt, Key::Up, Mods::SHIFT);
+        settle(rt);
+        for _ in 0..40 {
+            if rt.state.focused_message() == Some(ts.as_str()) {
+                return;
+            }
+            key(rt, Key::Up);
+        }
+        panic!("{ts} not reached");
+    };
+    click(rt, "composer-input");
+    press(rt, Key::Command('a'), primary());
+    key(rt, Key::Backspace);
+    support::pointer_away(rt);
+    up_to(rt);
+    if thread {
+        press(rt, Key::Text("t".into()), Mods::NONE);
+        wait(rt, "the thread", |s| s.view_state().thread.is_some());
+        settle(rt);
+        click(rt, "thread-composer-input");
+        up_to(rt);
+    }
+    ts
+}
+
+fn keys_on(rt: &mut Runtime<State>, k: &str, with: Key) {
+    let to = k.to_string();
+    assert!(has_key(rt, k), "{k}");
+    rt.update(move |_, tx| tx.focus(to, true));
+    settle(rt);
+    key(rt, with);
+}
+
+#[test]
+fn a_cancel_after_the_keys_keeps_the_message_focused_without_a_hover() {
+    for thread in [false, true] {
+        for esc in [false, true] {
+            let mut rt = design();
+            // Keys keep the pointer off the rows.
+            let ts = focused_by_keys(&mut rt, LAST, thread);
+            let pre = if thread { "thread-" } else { "" };
+            keys_on(&mut rt, &format!("{pre}more-{ts}"), Key::Text(" ".into()));
+            keys_on(&mut rt, &item(LAST), Key::Text(" ".into()));
+            assert!(has_key(&rt, CONFIRM), "{thread} {esc}");
+            if esc {
+                key(&mut rt, Key::Escape);
+            } else {
+                keys_on(&mut rt, CANCEL, Key::Enter);
+            }
+            assert!(!has_key(&rt, CONFIRM));
+            let more = format!("{pre}more-{ts}");
+            assert!(
+                rt.state.focused_message() == Some(ts.as_str()) || focused_key(&rt) == Some(more),
+                "{thread} {esc}: {:?}",
+                focused_key(&rt)
+            );
+        }
+    }
+}
+
+#[test]
+fn cancelling_delete_message_with_no_box_keeps_the_message_focused() {
+    let mut rt = design();
+    let ts = focused_by_keys(&mut rt, LAST, false);
+    rt.state.edit_view(|v| {
+        v.composer_bar = Some(ComposerBar::Join(slack_core::JoinBar {
+            channel: DESIGN.into(),
+            name: "design".into(),
+            private: false,
+            joining: false,
+            button_label: "Join".into(),
+        }))
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    key(&mut rt, Key::Delete);
+    assert!(has_key(&rt, "delete-confirm-cancel"));
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.focused_message(), Some(ts.as_str()));
+}
+
+/// Deletes `id` from its row's menu and says where the focus went.
+fn delete_row(rt: &mut Runtime<State>, id: &str) -> Option<String> {
+    right_click(rt, &format!("file-row-{id}"));
+    click(rt, "row-action-delete");
+    click(rt, OK);
+    focused_key(rt)
+}
+
+/// The Files view holding only the files `keep` picks.
+fn files_view_of(keep: impl Fn(&mut Vec<slack_core::FileItem>)) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    click(&mut rt, "rail-tile-Files");
+    wait(&mut rt, "files", |s| {
+        let view = s.view_state().view.as_ref();
+        !s.view_state().files_bar.loading && view.is_some_and(|v| v.files().is_some())
+    });
+    settle(&mut rt);
+    rt.state.edit_view(move |v| {
+        let view = Arc::make_mut(v.view.as_mut().unwrap());
+        if let slack_core::ViewBody::Files(files) = &mut view.body {
+            keep(files);
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt
+}
+
+fn my_file(rt: &Runtime<State>) -> String {
+    let view = rt.state.view_state().view.as_ref().unwrap();
+    let mine = view.files().unwrap().iter().find(|f| f.can_delete);
+    mine.expect("one of yours").id.clone()
+}
+
+#[test]
+fn deleting_the_only_file_of_a_list_leaves_the_focus_on_its_field_or_tab() {
+    let mut rt = files_view_of(|files| {
+        files.retain(|f| f.can_delete);
+        files.truncate(1);
+    });
+    let id = my_file(&rt);
+    assert_eq!(delete_row(&mut rt, &id).as_deref(), Some("files-find"));
+
+    let mut rt = design();
+    click(&mut rt, "header-tab-files");
+    wait(&mut rt, "the tab", |s| {
+        let files = s.view_state().channel_files.as_ref();
+        files.is_some_and(|f| f.status == ViewStatus::Ready)
+    });
+    settle(&mut rt);
+    let mut only = String::new();
+    rt.state.edit_view(|v| {
+        let files = Arc::make_mut(v.channel_files.as_mut().unwrap());
+        let rows = &mut files.rows;
+        let mine = |r: &slack_core::ChannelFileRow| {
+            matches!(r, slack_core::ChannelFileRow::File(f) if f.can_delete)
+        };
+        let at = rows.iter().position(mine).expect("one of yours");
+        *rows = vec![rows[at].clone()];
+        if let slack_core::ChannelFileRow::File(f) = &rows[0] {
+            only = f.id.clone();
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(
+        delete_row(&mut rt, &only).as_deref(),
+        Some("header-tab-files")
+    );
+}
+
+#[test]
+fn a_neighbour_that_is_not_mounted_leaves_the_focus_on_the_field() {
+    let mut rt = files_view_of(|files| {
+        let at = files.iter().position(|f| f.can_delete).unwrap();
+        let mine = files.remove(at);
+        let other = files[0].clone();
+        *files = vec![mine];
+        files.extend((0..200).map(|i| slack_core::FileItem {
+            id: format!("FMANY{i}"),
+            ..other.clone()
+        }));
+    });
+    let id = my_file(&rt);
+    right_click(&mut rt, &format!("file-row-{id}"));
+    click(&mut rt, "row-action-delete");
+    // It and its neighbour move far down the list while the confirm is open.
+    rt.state.edit_view(|v| {
+        let view = Arc::make_mut(v.view.as_mut().unwrap());
+        if let slack_core::ViewBody::Files(files) = &mut view.body {
+            let mine = files.remove(0);
+            files.insert(files.len() - 1, mine);
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(
+        !has_key(&rt, "file-row-FMANY199"),
+        "the neighbour is not mounted"
+    );
+    click(&mut rt, OK);
+    assert_eq!(focused_key(&rt).as_deref(), Some("files-find"));
 }

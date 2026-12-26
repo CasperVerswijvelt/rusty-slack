@@ -14,7 +14,7 @@ use rune_kit::Placement;
 use slack_core::{Command, FileKind, FilesCommand, FilesFilter, PersonOption, ViewKind};
 use std::sync::Arc;
 
-const FIELD_KEY: &str = "files-find";
+pub(in crate::ui) const FIELD_KEY: &str = "files-find";
 const PICK_FIELD_KEY: &str = "files-pick-field";
 const TYPE_KEY: &str = "files-chip-type";
 const PERSON_KEY: &str = "files-chip-person";

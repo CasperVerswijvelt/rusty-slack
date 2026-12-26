@@ -8,14 +8,13 @@ use super::{
     clickable::{Grow, roomy_inner},
     form_modal, icons,
     pending_files::{
-        PICTURE_RADIUS, REMOVE, REMOVE_FILL, REMOVE_GROW, TILE, ring_room, type_badge,
+        PICTURE_RADIUS, REMOVE, REMOVE_FILL, REMOVE_GROW, TILE, edge, ground, preview, ring_room,
+        type_badge,
     },
     theme::*,
     viewer::dark_ring,
 };
-use rune::{
-    Color, El, Key, KeyEvent, LiveRegion, Mods, SurfaceFit, TextStyle, Tx, el, icon, row, text,
-};
+use rune::{Color, El, Key, KeyEvent, LiveRegion, Mods, TextStyle, Tx, el, icon, row, text};
 use slack_core::{
     Command, DESCRIPTION_MAX, FilesCommand, PendingFileRow, PendingStrip, description_left,
     description_problem,
@@ -164,8 +163,9 @@ pub(super) fn edit_button(t: &Theme, pre: &str, f: &PendingFileRow) -> El {
 }
 
 /// "ALT" at the bottom left of a file that has a description.
-pub(super) fn alt_mark() -> El {
+pub(super) fn alt_mark(tile: &str) -> El {
     row()
+        .key(format!("{tile}-alt"))
         .pin(Some(MARK_INSET), None, None, Some(MARK_INSET))
         .px(4.0)
         .h(14.0)
@@ -186,21 +186,10 @@ pub(super) fn thumb(s: &State, t: &Theme, local_id: u64) -> Option<El> {
 }
 
 fn picture(s: &State, t: &Theme, f: &PendingFileRow) -> El {
-    let e = el()
-        .size(TILE, TILE)
-        .radius(PICTURE_RADIUS)
-        .clip_rounded(PICTURE_RADIUS)
-        .fill(t.pane_bg)
-        .border(1.0, t.composer_border)
-        .center();
-    match f.preview.as_ref().and_then(|k| s.image(k)) {
-        Some(img) => e.child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(PICTURE_RADIUS)
-                .pixels_fit(img.pixels(), SurfaceFit::Fill),
-        ),
-        None => e.child(type_badge(t, f.class)),
-    }
+    let e = ground(t, el().size(TILE, TILE), PICTURE_RADIUS).center();
+    let inside = preview(s, f).unwrap_or_else(|| type_badge(t, f.class));
+    e.child(inside)
+        .child(edge(PICTURE_RADIUS, t.composer_border))
 }
 
 /// The files of composer `id` as a list to drag along. The order is that of every strip: a

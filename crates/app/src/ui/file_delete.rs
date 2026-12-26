@@ -7,7 +7,7 @@ use super::{
     message_actions::more_key,
     modal::{self, Dialog, Kind},
     theme::*,
-    views::files::file_row_key,
+    views::{files::file_row_key, files_bar},
 };
 use rune::{El, Tx};
 use slack_core::{Command, FilesCommand, ViewerKind};
@@ -51,6 +51,8 @@ impl State {
     fn ask_file_delete(&mut self, id: &str, name: &str, at: AskedAt, tx: &mut Tx) {
         self.menu = None;
         self.msg_focus = None;
+        // A page that arrives now would step the view behind the confirm.
+        self.stop_step_wait();
         self.confirm_file = Some(FileConfirm {
             id: id.to_string(),
             name: name.to_string(),
@@ -64,6 +66,10 @@ impl State {
             return;
         };
         let opener = match c.at {
+            // With no hover the row builds no More button now: the message takes the focus.
+            AskedAt::Message { pane, ts } if !self.has_toolbar(pane, &ts) => {
+                return self.focus_message(pane, &ts, tx);
+            }
             AskedAt::Message { pane, ts } => more_key(pane, &ts),
             AskedAt::Row(row) => format!("{row}-more"),
             AskedAt::Viewer => "viewer-more".to_string(),
@@ -79,11 +85,7 @@ impl State {
         let beside = self.view.file_beside(&c.id).map(file_row_key);
         match c.at {
             AskedAt::Message { pane, ts } => self.focus_message(pane, &ts, tx),
-            AskedAt::Row(_) => {
-                if let Some(row) = beside {
-                    tx.focus(row, tx.focus_visible());
-                }
-            }
+            AskedAt::Row(_) => focus_beside(beside, tx),
             AskedAt::Viewer => self.viewer_drops(&c.id, beside, tx),
         }
         self.command(Command::Files(FilesCommand::Delete { id: c.id }));
@@ -115,9 +117,7 @@ impl State {
         let from_list = from_list.is_some_and(|k| k.starts_with("file-row-"));
         self.drop_viewer();
         if from_list {
-            if let Some(row) = beside {
-                tx.focus(row, tx.focus_visible());
-            }
+            focus_beside(beside, tx);
             return;
         }
         // A file's card in a thread opens the view as the channel's does.
@@ -127,6 +127,23 @@ impl State {
         };
         self.focus_message(pane, &v.ts, tx);
     }
+}
+
+/// Focuses `row`, beside a row about to go. With none there or none mounted: what heads that
+/// list, its filter field or its tab.
+fn focus_beside(row: Option<String>, tx: &mut Tx) {
+    let ring = tx.focus_visible();
+    tx.read_elements(move |_: &mut State, elements, tx| {
+        let there = |key: &&str| {
+            let mut all = elements.iter();
+            all.any(|e| !e.exiting && e.key.as_deref() == Some(*key))
+        };
+        let heads = [files_bar::FIELD_KEY, "search-tab-Files", "header-tab-files"];
+        let to = row.as_deref().into_iter().chain(heads).find(there);
+        if let Some(to) = to {
+            tx.focus(to.to_string(), ring);
+        }
+    });
 }
 
 /// The confirm and its scrim, while one is asked. It lies over the large view.

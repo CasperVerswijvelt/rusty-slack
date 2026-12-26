@@ -575,3 +575,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.
 - A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file..." alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
+- With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
+- On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.

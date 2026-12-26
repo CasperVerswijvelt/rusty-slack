@@ -26,6 +26,8 @@ const SUB_FONT: f32 = 12.0;
 /// A glyph button's box.
 pub(super) const BUTTON: f32 = 32.0;
 const CLOSE_GLYPH: f32 = 14.0;
+/// Close's inset from the right edge.
+const CLOSE_RIGHT: f32 = 10.5;
 const GLYPH: f32 = 16.0;
 const BOTTOM: f32 = 10.5;
 const BOX_H: f32 = 31.5;
@@ -114,7 +116,13 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
         .map_or(0, |d| d.as_secs() as i64);
     row()
         .key("viewer-header")
-        .pin(Some(EDGE), Some(EDGE), None, None)
+        // It ends before Close, so a long name is cut there.
+        .pin(
+            Some(EDGE),
+            Some(EDGE),
+            Some(CLOSE_RIGHT + BUTTON + HEADER_GAP),
+            None,
+        )
         .gap(HEADER_GAP)
         .center_y()
         .child(match &v.avatar_emoji {
@@ -132,6 +140,7 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
         .child(
             col()
                 .shrink()
+                .min_w(0.0)
                 .child(
                     text(v.sender.clone())
                         .font(TextStyle::new(NAME_FONT, 700.0))
@@ -140,12 +149,14 @@ pub(super) fn header(s: &State, v: &ImageViewer, t: &Theme) -> El {
                 )
                 .child(
                     row()
+                        .min_w(0.0)
                         .gap(HEADER_GAP)
                         .child(
                             text(v.subtitle(now))
                                 .font(TextStyle::new(SUB_FONT, 400.0))
                                 .color(Color::WHITE)
                                 .shrink()
+                                .min_w(0.0)
                                 .truncate(),
                         )
                         .children(s.step_count().map(|count| {
@@ -167,7 +178,7 @@ pub(super) fn close_button(t: &Theme) -> El {
         CLOSE_GLYPH,
         Some(|s: &mut State, tx: &mut Tx| s.close_viewer(tx)),
     )
-    .pin(None, Some(9.75), Some(10.5), None)
+    .pin(None, Some(9.75), Some(CLOSE_RIGHT), None)
 }
 
 /// Rotate (not for a PDF), and zoom out, the slider and zoom in, bottom left. Zoom out and in

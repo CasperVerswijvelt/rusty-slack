@@ -39,10 +39,10 @@ const CARD_W: f32 = 240.0;
 pub(super) const CARD_ICON: f32 = 40.0;
 const CARD_PAD: f32 = 12.0;
 const CARD_GAP: f32 = 10.0;
-/// A thumbnail's Retry button: left offset that centres it.
-const RETRY_LEFT: f32 = 14.0;
 /// What Retry is pressed on above and below: 24 pt, and no further up than the name above it.
 const RETRY_GROW: f32 = 2.0;
+/// Retry's height.
+const RETRY_H: f32 = 20.0;
 /// Slack's dark round remove button.
 pub(super) const REMOVE_FILL: u32 = 0x1d1c1dff;
 pub(super) const REMOVE: f32 = 20.0;
@@ -361,44 +361,27 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
             .px(CARD_PAD)
     };
     let radius = if picture { PICTURE_RADIUS } else { TILE_RADIUS };
-    face = face
-        .radius(radius)
-        .clip_rounded(radius)
-        .fill(t.pane_bg)
-        .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
+    face = ground(t, face, radius).opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO));
     if picture {
-        if let Some(img) = f.preview.as_ref().and_then(|k| s.image(k)) {
-            face = face.child(
-                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .radius(radius)
-                    .pixels_fit(img.pixels(), SurfaceFit::Fill)
-                    .opacity(if uploading { PENDING_OPACITY } else { 1.0 }),
-            );
-        }
+        let opacity = if uploading { PENDING_OPACITY } else { 1.0 };
+        face = face.children(preview(s, f).map(|img| img.opacity(opacity)));
     } else {
         face = face.child(card_body(t, pre, id, &key, f));
     }
     if failed && picture {
         face = face.child(error_mark(t));
         // Over a picture: the ring of the other controls over one.
+        // Half way down, left of Remove and the pencil and above ALT.
         face = face.child(retry(t, pre, id, f, |b| dark_ring(b, t)).pin(
-            Some(RETRY_LEFT),
-            None,
-            None,
             Some(ring_room(t)),
+            None,
+            None,
+            Some((TILE - RETRY_H) / 2.0),
         ));
     }
     // Over the picture, so the edge shows on a dark one too.
-    let (edge, edge_w) = if failed {
-        (t.danger, 1.0)
-    } else {
-        (t.composer_border, 1.0)
-    };
-    face = face.child(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .radius(radius)
-            .border(edge_w, edge),
-    );
+    let color = if failed { t.danger } else { t.composer_border };
+    face = face.child(edge(radius, color));
     if uploading {
         let w = if picture { TILE } else { CARD_W };
         let fraction = f.progress.unwrap_or(0.0).clamp(0.0, 1.0);
@@ -418,7 +401,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     // Hover-only, but always there on a failed file.
     let named = (f.local_id, f.title.as_str());
     face = face
-        .children(f.alt.is_some().then(pending_edit::alt_mark))
+        .children(f.alt.is_some().then(|| pending_edit::alt_mark(&key)))
         .child(remove(t, pre, id, named, failed, !f.completing))
         .child(pending_edit::edit_button(t, pre, f));
     let outer = el()
@@ -437,6 +420,28 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
         .child(face);
     pending_edit::movable(s, t, id, f, t.off_fill(outer))
+}
+
+/// The rounded ground of a tile's face.
+pub(super) fn ground(t: &Theme, e: El, radius: f32) -> El {
+    e.radius(radius).clip_rounded(radius).fill(t.pane_bg)
+}
+
+/// The image of a picture's tile, once it is loaded.
+pub(super) fn preview(s: &State, f: &PendingFileRow) -> Option<El> {
+    let img = f.preview.as_ref().and_then(|k| s.image(k))?;
+    let fill = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    Some(
+        fill.radius(PICTURE_RADIUS)
+            .pixels_fit(img.pixels(), SurfaceFit::Fill),
+    )
+}
+
+/// The 1 px edge over a tile's face.
+pub(super) fn edge(radius: f32, color: Color) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .border(1.0, color)
 }
 
 /// A file's type icon on its colour.
@@ -579,7 +584,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(E
         .role("button")
         .label(format!("Retry {}", f.title))
         .help(f.failed.clone().unwrap_or_default());
-    let button = row().px(8.0).h(20.0).center().fill(t.danger_fill).child(
+    let button = row().px(6.0).h(RETRY_H).center().fill(t.danger_fill).child(
         text("Retry")
             .font(TextStyle::new(11.0, 700.0))
             .color(Color::WHITE),

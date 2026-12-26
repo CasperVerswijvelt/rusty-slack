@@ -71,3 +71,26 @@ pub fn edit(rt: &mut Runtime<State>) {
     tiles(rt);
     edit_first(rt);
 }
+
+/// A described picture whose upload failed, the pointer on it.
+pub fn failed_picture(rt: &mut Runtime<State>) {
+    tiles(rt);
+    let mut view = rt.state.view_state().clone();
+    let key = composer_key("CDEMOGEN", None);
+    let mut pending = (*view.pending_files).clone();
+    let first = &mut pending.get_mut(&key).expect("the strip").files[0];
+    first.failed = Some("Upload failed".into());
+    let tile = format!("pending-{}", first.local_id);
+    view.pending_files = std::sync::Arc::new(pending);
+    rt.state.publish_view(std::sync::Arc::new(view));
+    rt.invalidate();
+    settle(rt);
+    let r = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(tile.as_str()))
+        .expect("the tile")
+        .rect;
+    rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    settle(rt);
+}

@@ -127,6 +127,7 @@ impl State {
         self.steps = None;
         self.close_menu_keyed(MENU_KEY);
         if let Some(v) = self.viewer.take() {
+            self.pause_unseen_clip(&v, tx);
             match v.kind {
                 ViewerKind::Text => self.drop_text(),
                 ViewerKind::Pdf => self.drop_pdf(),
