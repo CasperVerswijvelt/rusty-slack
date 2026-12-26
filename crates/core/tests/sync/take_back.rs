@@ -278,3 +278,60 @@ fn an_edit_or_another_kind_of_send_ends_it() {
         assert_eq!(r.deletes(), [""; 0]);
     }
 }
+
+/// "maybe" sent, and its delete asked for with these errors; waits until it shows again.
+fn asked_with(errors: &[&'static str], store: Store) -> Run {
+    let r = run(store, writes_fake());
+    r.send_posted("maybe", 3);
+    r.errors.lock().unwrap().extend(errors);
+    r.core.send(take_back("C1"));
+    r.until(|v| matches!(v.status, Status::Error(_) | Status::Offline));
+    r
+}
+
+#[test]
+fn a_lost_answer_keeps_the_text_on_disk_until_it_is_known() {
+    let (_tmp, store, path) = file_store();
+    let r = asked_with(&["delete lost", "look"], store);
+    settle(&r.core, &r.rx);
+    assert_eq!(back(&r.core.view()), []);
+    r.core.flush_drafts();
+    assert_eq!(stored(&path), (vec![], vec!["maybe".into()]));
+    drop(r);
+    let (core, _rx) = start(Store::open(&path).unwrap(), writes_fake());
+    let draft = Doc::from_draft("maybe").to_draft();
+    assert_eq!(core.view().drafts.get("C1"), Some(&draft));
+}
+
+#[test]
+fn a_lost_answer_for_a_message_that_is_gone_gives_the_text_back() {
+    let (_tmp, store, path) = file_store();
+    let r = asked_with(&["delete lost", "look gone"], store);
+    let v = r.until(|v| v.taken_back == 1);
+    assert_eq!(back(&v), [("C1".into(), "maybe".into())]);
+    let v = r.until(|v| v.messages.len() == 2);
+    assert_eq!(texts(&v), ["hello", "mine"]);
+    let draft = Doc::from_draft("maybe").to_draft();
+    r.until(|_| stored(&path) == (vec![draft.clone()], vec![]));
+}
+
+#[test]
+fn a_lost_answer_for_a_message_still_there_drops_the_copy() {
+    let (_tmp, store, path) = file_store();
+    let r = asked_with(&["delete lost"], store);
+    r.until(|_| stored(&path) == (vec![], vec![]));
+    let v = r.core.view();
+    assert_eq!((back(&v), v.messages.len()), (vec![], 3));
+}
+
+/// It never reached Slack: refused, not lost.
+#[test]
+fn a_press_while_offline_leaves_the_message_and_no_copy() {
+    let (_tmp, store, path) = file_store();
+    let r = asked_with(&["delete offline", "look"], store);
+    assert_eq!(r.core.view().messages.len(), 3);
+    settle(&r.core, &r.rx);
+    r.core.flush_drafts();
+    assert_eq!(stored(&path), (vec![], vec![]));
+    assert_eq!(back(&r.core.view()), []);
+}

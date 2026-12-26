@@ -1,6 +1,7 @@
 //! Commands that write: post, edit, delete, reactions and read marks.
 
 use super::VIEWED_DELAY;
+use super::recording::unclear;
 use super::serve::Ctx;
 use super::users::records;
 use crate::compose::{Outgoing, rich_values};
@@ -249,9 +250,9 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
                 m.restore(rec, in_channel, in_thread);
             }
             drop(m);
-            let answer = match e {
-                slack_api::Error::Http(_) | slack_api::Error::Decode(_) => Answer::Lost,
-                _ => Answer::Refused,
+            let answer = match unclear(&e) {
+                true => Answer::Lost,
+                false => Answer::Refused,
             };
             ctx.fail(e.into());
             ctx.store_message(stored);

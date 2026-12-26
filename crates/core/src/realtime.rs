@@ -127,6 +127,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
             crate::sync::dm_notice_on_connect(ctx);
             crate::sync::reread_on_connect(ctx);
+            crate::sync::take_back::connected(ctx);
             ctx.model.lock().unwrap().details.stale_members();
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);

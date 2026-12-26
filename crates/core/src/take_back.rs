@@ -8,6 +8,10 @@ use std::collections::HashSet;
 /// How long after Send, in ms: Slack's own limit.
 const LIMIT: i64 = 15_000;
 
+/// How long, in ms and while connected, a deletion Slack reports may be the delete that got no
+/// answer. One after that is someone's own.
+const LATE: i64 = 30_000;
+
 /// A message this app sent from a message box.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Sent {
@@ -35,10 +39,29 @@ impl Sent {
 /// A message whose delete Slack was asked for.
 struct Taking {
     sent: Sent,
+    /// The stored copy of its text.
+    row: i64,
     /// Slack said it is deleted.
     gone: bool,
     /// The delete got no answer: Slack may have done it.
-    unanswered: bool,
+    unanswered: Option<Unanswered>,
+}
+
+#[derive(Default)]
+struct Unanswered {
+    /// Until when a deletion counts as this one; `None` while there is no connection.
+    until: Option<i64>,
+    /// Slack is being asked for the message.
+    looking: bool,
+}
+
+/// A take back that is over, with the stored copy of its text.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Over {
+    /// The message is gone: its text goes back.
+    Back(Sent, i64),
+    /// The message stays, or was deleted on purpose: the copy goes.
+    Drop(i64),
 }
 
 /// How a delete was answered.
@@ -78,11 +101,15 @@ impl TakeBack {
         self.sent.clear();
     }
 
-    /// Message `ts` was edited or deleted by hand.
-    pub fn end_message(&mut self, channel: &str, ts: &str) {
+    /// Message `ts` was edited or deleted by hand: the stored copy that may go.
+    pub fn end_message(&mut self, channel: &str, ts: &str) -> Option<i64> {
         self.sent.retain(|s| !s.is(channel, ts));
-        self.taking
-            .retain(|t| !(t.unanswered && t.sent.is(channel, ts)));
+        let at = self.unanswered(channel, ts)?;
+        Some(self.taking.remove(at).row)
+    }
+
+    fn unanswered(&self, channel: &str, ts: &str) -> Option<usize> {
+        (self.taking.iter()).position(|t| t.unanswered.is_some() && t.sent.is(channel, ts))
     }
 
     /// Keeps those of the conversation and the thread shown.
@@ -123,15 +150,16 @@ impl TakeBack {
         self.waiting.retain(|s| s.local != local);
     }
 
-    /// The delete of `sent` goes out.
-    pub fn taking(&mut self, sent: Sent) {
+    /// The delete of `sent` goes out; `row` holds its text.
+    pub fn taking(&mut self, sent: Sent, row: i64) {
         if let Some(ts) = &sent.ts {
             self.taken.insert((sent.channel.clone(), ts.clone()));
         }
         self.taking.push(Taking {
             sent,
+            row,
             gone: false,
-            unanswered: false,
+            unanswered: None,
         });
     }
 
@@ -140,32 +168,87 @@ impl TakeBack {
         self.taken.contains(&(channel.to_string(), ts.to_string()))
     }
 
-    /// The delete is answered: the message whose text goes back.
-    pub fn answered(&mut self, channel: &str, ts: &str, answer: Answer) -> Option<Sent> {
+    /// The delete is answered at `now`. `None` when nothing came back: what happened is found
+    /// out later ([`TakeBack::deleted`], [`TakeBack::looked`]), and the copy stays till then.
+    pub fn answered(
+        &mut self,
+        channel: &str,
+        ts: &str,
+        answer: Answer,
+        connected: bool,
+        now: i64,
+    ) -> Option<Over> {
         let at = self.taking.iter().position(|t| t.sent.is(channel, ts))?;
         if answer == Answer::Deleted || self.taking[at].gone {
-            return Some(self.taking.remove(at).sent);
+            return Some(self.back(at));
         }
         self.taken.remove(&(channel.to_string(), ts.to_string()));
         if answer == Answer::Lost {
-            self.taking[at].unanswered = true;
-        } else {
-            self.taking.remove(at);
+            self.taking[at].unanswered = Some(Unanswered {
+                until: connected.then_some(now + LATE),
+                looking: false,
+            });
+            return None;
         }
-        None
+        Some(Over::Drop(self.taking.remove(at).row))
     }
 
-    /// Slack says message `ts` was deleted. The text goes back when that was the delete that got
-    /// no answer.
-    pub fn deleted(&mut self, channel: &str, ts: &str) -> Option<Sent> {
+    fn back(&mut self, at: usize) -> Over {
+        let Taking { sent, row, .. } = self.taking.remove(at);
+        if let Some(ts) = &sent.ts {
+            self.taken.insert((sent.channel.clone(), ts.clone()));
+        }
+        Over::Back(sent, row)
+    }
+
+    /// The connection is back at `now`: a deletion missed meanwhile is told soon.
+    pub fn connected(&mut self, now: i64) {
+        for u in self.taking.iter_mut().filter_map(|t| t.unanswered.as_mut()) {
+            u.until.get_or_insert(now + LATE);
+        }
+    }
+
+    /// Slack says at `now` that message `ts` was deleted.
+    pub fn deleted(&mut self, channel: &str, ts: &str, now: i64) -> Option<Over> {
         self.sent.retain(|s| !s.is(channel, ts));
         let at = self.taking.iter().position(|t| t.sent.is(channel, ts))?;
-        if self.taking[at].unanswered {
-            self.taken.insert((channel.to_string(), ts.to_string()));
-            return Some(self.taking.remove(at).sent);
+        let Some(u) = &self.taking[at].unanswered else {
+            self.taking[at].gone = true;
+            return None;
+        };
+        if u.until.is_some_and(|until| now > until) {
+            return Some(Over::Drop(self.taking.remove(at).row));
         }
-        self.taking[at].gone = true;
-        None
+        Some(self.back(at))
+    }
+
+    /// The messages of `channel` (`None`: any) to ask Slack for, once at a time.
+    pub fn unsettled(&mut self, channel: Option<&str>) -> Vec<Sent> {
+        let mut found = Vec::new();
+        for t in &mut self.taking {
+            if let Some(u) = t.unanswered.as_mut().filter(|u| !u.looking)
+                && channel.is_none_or(|c| c == t.sent.channel)
+            {
+                u.looking = true;
+                found.push(t.sent.clone());
+            }
+        }
+        found
+    }
+
+    /// Whether Slack still has message `ts`; `None` when it could not say.
+    pub fn looked(&mut self, channel: &str, ts: &str, there: Option<bool>) -> Option<Over> {
+        let at = self.unanswered(channel, ts)?;
+        match there {
+            Some(true) => Some(Over::Drop(self.taking.remove(at).row)),
+            Some(false) => Some(self.back(at)),
+            None => {
+                if let Some(u) = &mut self.taking[at].unanswered {
+                    u.looking = false;
+                }
+                None
+            }
+        }
     }
 }
 
@@ -248,40 +331,89 @@ mod tests {
         t.end_message("C1", "1.1");
         assert!(t.press("C1", 2000).is_none());
         let mut t = posted();
-        assert_eq!(t.deleted("C1", "1.1"), None);
+        assert_eq!(t.deleted("C1", "1.1", 1500), None);
         assert!(t.press("C1", 2000).is_none());
+    }
+
+    /// A press at 2000 whose delete is out.
+    fn asked() -> TakeBack {
+        let mut t = posted();
+        let s = t.press("C1", 2000).unwrap();
+        t.taking(s, 7);
+        t
+    }
+
+    /// The delete got no answer at 3000.
+    fn lost(connected: bool) -> TakeBack {
+        let mut t = asked();
+        assert_eq!(answered(&mut t, Answer::Lost, connected), None);
+        assert!(!t.is_taken("C1", "1.1"), "it shows again");
+        t
+    }
+
+    fn answered(t: &mut TakeBack, answer: Answer, connected: bool) -> Option<Over> {
+        t.answered("C1", "1.1", answer, connected, 3000)
+    }
+
+    fn back(over: Option<Over>) -> bool {
+        matches!(over, Some(Over::Back(_, 7)))
     }
 
     #[test]
     fn the_text_goes_back_only_for_a_message_that_is_gone() {
-        let ask = || {
-            let mut t = posted();
-            let s = t.press("C1", 2000).unwrap();
-            t.taking(s);
-            t
-        };
-        let mut t = ask();
+        let mut t = asked();
         assert!(t.is_taken("C1", "1.1"));
-        assert!(t.answered("C1", "1.1", Answer::Deleted).is_some());
+        assert!(back(answered(&mut t, Answer::Deleted, true)));
         assert!(t.is_taken("C1", "1.1"));
 
-        let mut t = ask();
-        assert_eq!(t.answered("C1", "1.1", Answer::Refused), None);
+        let mut t = asked();
+        assert_eq!(answered(&mut t, Answer::Refused, true), Some(Over::Drop(7)));
         assert!(!t.is_taken("C1", "1.1"));
-        assert_eq!(t.deleted("C1", "1.1"), None, "deleted by hand later");
+        assert_eq!(t.deleted("C1", "1.1", 3001), None, "deleted by hand later");
 
-        let mut t = ask();
-        assert_eq!(t.answered("C1", "1.1", Answer::Lost), None);
-        assert!(t.deleted("C1", "1.1").is_some(), "Slack had done it");
-        assert_eq!(t.deleted("C1", "1.1"), None);
+        let mut t = asked();
+        assert_eq!(t.deleted("C1", "1.1", 2500), None);
+        assert!(back(answered(&mut t, Answer::Lost, true)));
+    }
 
-        let mut t = ask();
-        assert_eq!(t.answered("C1", "1.1", Answer::Lost), None);
-        t.end_message("C1", "1.1");
-        assert_eq!(t.deleted("C1", "1.1"), None, "deleted by hand");
+    #[test]
+    fn a_lost_answer_is_settled_by_what_slack_shows() {
+        let mut t = lost(true);
+        assert!(back(t.deleted("C1", "1.1", 3000 + LATE)));
+        assert!(t.is_taken("C1", "1.1"));
+        assert_eq!(t.deleted("C1", "1.1", 4000), None);
 
-        let mut t = ask();
-        assert_eq!(t.deleted("C1", "1.1"), None);
-        assert!(t.answered("C1", "1.1", Answer::Lost).is_some());
+        let mut t = lost(true);
+        assert_eq!(t.unsettled(Some("C2")), []);
+        assert_eq!(t.unsettled(Some("C1")).len(), 1);
+        assert_eq!(t.unsettled(None), [], "one look at a time");
+        assert_eq!(t.looked("C1", "1.1", None), None);
+        assert_eq!(t.unsettled(None).len(), 1);
+        assert_eq!(t.looked("C1", "1.1", Some(true)), Some(Over::Drop(7)));
+        assert_eq!(t.deleted("C1", "1.1", 4000), None);
+
+        let mut t = lost(true);
+        assert!(back(t.looked("C1", "1.1", Some(false))));
+
+        let mut t = lost(true);
+        assert_eq!(t.end_message("C1", "1.1"), Some(7), "deleted by hand");
+        assert_eq!(t.deleted("C1", "1.1", 4000), None);
+    }
+
+    #[test]
+    fn a_deletion_long_after_a_lost_answer_is_someones_own() {
+        let mut t = lost(true);
+        assert_eq!(t.deleted("C1", "1.1", 3001 + LATE), Some(Over::Drop(7)));
+        // Without a connection nothing could be told: the time runs from the next one.
+        let mut t = lost(false);
+        t.connected(9_000_000);
+        t.connected(9_900_000);
+        assert_eq!(
+            t.deleted("C1", "1.1", 9_000_001 + LATE),
+            Some(Over::Drop(7))
+        );
+        let mut t = lost(false);
+        t.connected(9_000_000);
+        assert!(back(t.deleted("C1", "1.1", 9_000_000 + LATE)));
     }
 }
