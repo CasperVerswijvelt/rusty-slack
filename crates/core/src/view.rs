@@ -46,6 +46,8 @@ pub struct ChannelRow {
     pub avatar: Option<MediaKey>,
     /// The conversation's composer holds a draft (thread drafts do not count).
     pub has_draft: bool,
+    /// When it was last active, unix seconds; `None` when unknown.
+    pub last_activity: Option<i64>,
     /// A group DM's people, you included; 0 for any other row.
     pub member_count: u32,
     /// Muted: drawn dimmed, never bold; its mentions still count.

@@ -76,6 +76,13 @@ impl Case {
             rt.click("workspace-tile-TDEMO2");
             rt.frame(0.0);
             wait(&mut rt, "the other workspace", |s| lists(s, self.row));
+            settle(&mut rt);
+            pick(&mut rt, "GNWLKEPT", "row-menu-star");
+            answered(&mut rt, "unstarred", |s| {
+                let sections = &s.view_state().sections;
+                let star = sections.iter().find(|s| s.id == "LNWLSTAR");
+                star.is_some_and(|s| s.rows.len() == 1)
+            });
         } else {
             pick(&mut rt, "CDEMOFIRE", "row-menu-leave");
             answered(&mut rt, "left", |s| !lists(s, "CDEMOFIRE"));

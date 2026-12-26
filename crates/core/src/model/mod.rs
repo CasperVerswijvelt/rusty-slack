@@ -159,6 +159,8 @@ pub(crate) struct Model {
     pub cached_names: Arc<HashSet<String>>,
     /// The window lost focus (the app says so with `Command::WindowFocus`).
     pub unfocused: bool,
+    /// Where the demo's clock stops for [`crate::Show::Active`]: its data has fixed dates.
+    pub clock_end: Option<i64>,
     /// When the demo's live events last notified.
     pub demo_notified: Option<Instant>,
     /// The (channel, ts) of the latest notified messages: a message delivered again (after a

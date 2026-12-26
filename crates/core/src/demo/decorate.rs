@@ -111,7 +111,14 @@ pub(crate) struct DemoDraft {
     pub minutes: i64,
 }
 
-pub(super) const DRAFTS: [DemoDraft; 3] = [
+pub(super) const DRAFTS: [DemoDraft; 4] = [
+    // Quiet for months: "Active only" keeps it for this.
+    DemoDraft {
+        channel: "GDEMODRAFT",
+        thread: false,
+        text: "Are we still doing the retro for this one?",
+        minutes: 0,
+    },
     // The sidebar shows its pencil.
     DemoDraft {
         channel: GENERAL,

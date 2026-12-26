@@ -466,6 +466,25 @@ pub fn sidebar_mentions(rt: &mut Runtime<State>) {
     filtered(rt, "manage-filter-mentions", slack_core::Show::Mentions);
 }
 
+/// The end of the list, where the demo's group messages quiet for months are.
+pub fn sidebar_quiet(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    scroll_sidebar_to_end(rt);
+}
+
+/// Active only: of those, the plainly idle one is gone.
+pub fn sidebar_active(rt: &mut Runtime<State>) {
+    filtered(rt, "manage-filter-active", slack_core::Show::Active);
+    scroll_sidebar_to_end(rt);
+}
+
+fn scroll_sidebar_to_end(rt: &mut Runtime<State>) {
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let max = rt.scroll_max_f64("sidebar-rows").expect("the list").1;
+    rt.update(|_, tx| tx.scroll_to_instant("sidebar-rows", 0.0, max as f32));
+}
+
 /// The Filter submenu of the Channels header, which shows its own filter.
 pub fn sidebar_section_filter(rt: &mut Runtime<State>) {
     sections_ready(rt);

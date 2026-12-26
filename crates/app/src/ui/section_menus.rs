@@ -57,11 +57,12 @@ fn copy_menu(row: &ChannelRow, team_url: &str) -> Item {
     ])
 }
 
-/// The three filters, in menu order.
-const FILTERS: [(Show, &str, &str); 3] = [
-    (Show::All, "all", "All conversations"),
-    (Show::Unreads, "unreads", "Unreads only"),
-    (Show::Mentions, "mentions", "Mentions only"),
+/// The filters in menu order, with what a label alone does not say.
+const FILTERS: [(Show, &str, &str, Option<&str>); 4] = [
+    (Show::All, "all", "All conversations", None),
+    (Show::Unreads, "unreads", "Unreads only", None),
+    (Show::Mentions, "mentions", "Mentions only", None),
+    (Show::Active, "active", "Active only", Some("Last 30 days")),
 ];
 
 /// The two sorts, keyed `<key>-<sort>`, `current` checked.
@@ -84,11 +85,13 @@ fn sort_items(key: &str, current: Option<Sort>, cmd: impl Fn(Sort) -> Command) -
 fn filter_items(key: &str, current: Option<Show>, cmd: impl Fn(Show) -> Command) -> Vec<Item> {
     FILTERS
         .iter()
-        .map(|&(show, slug, label)| {
+        .map(|&(show, slug, label, hint)| {
             let cmd = cmd(show);
-            Item::new(format!("{key}-{slug}"), label)
-                .checked(current == Some(show))
-                .on(move |s, _| s.command(cmd.clone()))
+            let mut item = Item::new(format!("{key}-{slug}"), label).checked(current == Some(show));
+            if let Some(hint) = hint {
+                item = item.hint(hint);
+            }
+            item.on(move |s, _| s.command(cmd.clone()))
         })
         .collect()
 }

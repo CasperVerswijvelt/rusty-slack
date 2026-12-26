@@ -187,7 +187,8 @@ async fn demo_views_have_data() {
         v.side.as_ref().is_some_and(|d| {
             d.kind == ViewKind::Dms
                 && !d.dms().is_empty()
-                && d.dms().iter().all(|r| !r.preview.is_empty())
+                // One demo group message was never written in.
+                && d.dms().iter().all(|r| !r.preview.is_empty() || r.id == "GDEMONEW")
         })
     })
     .await;

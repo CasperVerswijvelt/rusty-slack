@@ -16,6 +16,7 @@ mod notify;
 mod pdf;
 mod people;
 mod pins;
+mod quiet;
 mod saved;
 mod scheduled;
 mod search;
@@ -41,6 +42,7 @@ use decorate::{
 pub(crate) use dialogs::open as open_dialog;
 #[cfg(feature = "test-support")]
 pub use dialogs::submits as dialog_submits;
+pub(crate) use quiet::end;
 pub(crate) use slack::api_message;
 pub(crate) use source::{DemoSource, ticker};
 
@@ -203,9 +205,14 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             clips::extend(&mut d);
             pdf::extend(&mut d);
             texts::extend(&mut d);
+            quiet::extend(&mut d, quiet::MAIN_QUIET);
             d
         }
-        DemoWorkspace::Second => second::build(),
+        DemoWorkspace::Second => {
+            let mut d = second::build();
+            quiet::extend(&mut d, quiet::SECOND_QUIET);
+            d
+        }
     }
 }
 

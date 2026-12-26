@@ -529,3 +529,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - `/huddle` and `/create workflow` still go to Slack.
 - `/archive` with words after it shows its usage; bare `/rename` and `/description` open the channel details with the form over them.
 
+
+## Sidebar "Active only"
+
+- A channel busy only in threads counts as quiet: the last activity is its newest channel message.
+- A muted conversation that is unread but not mentioned can go once quiet: it is not drawn as unread.
+- Rows age out at the next update, there is no timer.
+- The demo's clock for this stops where its data ends, and its starred quiet group message is in the second workspace.

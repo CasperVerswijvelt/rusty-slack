@@ -3,6 +3,7 @@
 
 use crate::realtime_support::*;
 use slack_store::SectionRecord;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// C2 unread, C3 mentioned, D1 unread without a badge (as after Mark unread); C1, C4 and G1
 /// read.
@@ -214,19 +215,22 @@ async fn choices_survive_a_restart_per_workspace() {
     drop(r);
 }
 
-fn with_stars(store: &Store) {
-    let sec = |id: &str, kind: &str, next: Option<&str>, channels: &[&str]| SectionRecord {
+fn section_record(id: &str, kind: &str, next: Option<&str>, channels: &[&str]) -> SectionRecord {
+    SectionRecord {
         id: id.into(),
         name: String::new(),
         emoji: String::new(),
         kind: kind.into(),
         next_id: next.map(Into::into),
         channel_ids: channels.iter().map(|c| c.to_string()).collect(),
-    };
+    }
+}
+
+fn with_stars(store: &Store) {
     store
         .replace_sections(&[
-            sec("ST", "stars", Some("CH"), &["C2"]),
-            sec("CH", "channels", None, &[]),
+            section_record("ST", "stars", Some("CH"), &["C2"]),
+            section_record("CH", "channels", None, &[]),
         ])
         .unwrap();
 }
@@ -370,4 +374,91 @@ async fn unmute_clears_both_kinds_of_mute() {
         calls.contains(&"notify temp_mute_expiration_ts 0".to_string()),
         "{calls:?}"
     );
+}
+
+/// A message ts `days` days ago.
+fn days_ago(days: u64) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    format!("{}.000100", now.as_secs() - days * 86_400)
+}
+
+/// All read and 40 days old, apart from: C2 unread, C3 mentioned, C4 29 days old, C6 without a
+/// known activity, C7 starred, G1 with a draft.
+fn quiet(store: &Store) -> (Fake, UnboundedSender<GatewayEvent>) {
+    let (f, gw) = fake();
+    {
+        let mut b = f.boot.lock().unwrap();
+        for id in ["C3", "C4", "C5", "C6", "C7"] {
+            b.channels
+                .push(api_conv(id, &id.to_lowercase(), ApiKind::Channel, None));
+        }
+    }
+    let (old, older, recent) = (days_ago(40), days_ago(41), days_ago(29));
+    *f.counts.lock().unwrap() = counts(&[
+        ("C1", false, 0, &old, &old),
+        ("C2", true, 0, &old, &older),
+        ("C3", true, 1, &old, &older),
+        ("C4", false, 0, &recent, &recent),
+        ("C5", false, 0, &old, &old),
+        ("C7", false, 0, &old, &old),
+        ("D1", false, 0, &old, &old),
+        ("G1", false, 0, &old, &old),
+    ]);
+    store
+        .replace_sections(&[
+            section_record("ST", "stars", Some("CH"), &["C7"]),
+            section_record("CH", "channels", Some("DM"), &[]),
+            section_record("DM", "direct_messages", None, &[]),
+        ])
+        .unwrap();
+    store.save_draft("G1", "half a thought", 1).unwrap();
+    (f, gw)
+}
+
+#[tokio::test(start_paused = true)]
+async fn active_only_hides_what_is_over_30_days_old() {
+    let store = store_with_workspace();
+    let (f, gw) = quiet(&store);
+    let r = start_on(store, f, gw).await;
+    assert_eq!(r.core.view().show, Show::All);
+    assert_eq!(in_sight(&r.core.view()).len(), 9);
+    r.open("C5", 0).await;
+    let v = chosen(&r, show(Show::Active)).await;
+    assert_eq!(v.show, Show::Active);
+    assert_eq!(in_sight(&v), ["C2", "C3", "C4", "C5", "C6", "C7", "G1"]);
+    // Every row stays in the data.
+    assert!(has_row(&v, "C1") && has_row(&v, "D1"));
+    // The open one goes once another opens.
+    r.open("C4", 0).await;
+    assert_eq!(
+        in_sight(&r.core.view()),
+        ["C2", "C3", "C4", "C6", "C7", "G1"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn active_only_per_section_against_the_sidebar_and_after_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let store = || Store::open(&path).unwrap();
+    {
+        let first = store();
+        let (f, gw) = quiet(&first);
+        let r = start_on(first, f, gw).await;
+        let v = chosen(&r, section_show("CH", Some(Show::Active))).await;
+        assert_eq!(section(&v, "CH").effective_show, Show::Active);
+        assert!(!in_sight(&v).contains(&"C1".to_string()));
+        assert!(in_sight(&v).contains(&"D1".to_string()));
+        chosen(&r, show(Show::Active)).await;
+        let v = chosen(&r, section_show("CH", Some(Show::All))).await;
+        assert!(in_sight(&v).contains(&"C1".to_string()));
+        assert!(!in_sight(&v).contains(&"D1".to_string()));
+        chosen(&r, section_show("DM", Some(Show::Active))).await;
+    }
+    let (f, gw) = fake();
+    let r = start_on(store(), f, gw).await;
+    let v = r.core.view();
+    assert_eq!(v.show, Show::Active);
+    assert_eq!(section(&v, "CH").show, Some(Show::All));
+    assert_eq!(section(&v, "DM").show, Some(Show::Active));
 }

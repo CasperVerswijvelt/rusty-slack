@@ -44,7 +44,12 @@ pub enum Show {
     Unreads,
     /// Those with a badge; an unread DM or group DM counts.
     Mentions,
+    /// Without those [`ACTIVE_FOR_SECS`] quiet.
+    Active,
 }
+
+/// How long after its last activity a conversation counts as active: 30 days.
+const ACTIVE_FOR_SECS: i64 = 30 * 86_400;
 
 impl Show {
     /// The value the cache keeps.
@@ -53,11 +58,12 @@ impl Show {
             Show::All => "all",
             Show::Unreads => "unreads",
             Show::Mentions => "mentions",
+            Show::Active => "active",
         }
     }
 
     pub(crate) fn from_pref(value: &str) -> Option<Show> {
-        [Show::All, Show::Unreads, Show::Mentions]
+        [Show::All, Show::Unreads, Show::Mentions, Show::Active]
             .into_iter()
             .find(|s| s.pref() == value)
     }
@@ -70,13 +76,15 @@ pub(crate) fn draws_unread(unread: bool, muted: bool, mentions: u32) -> bool {
 
 /// Whether row `r` of a section is not drawn: a collapsed section keeps only the unread ones,
 /// `show` only those that match it, and `hide_muted` drops muted ones without a mention. The
-/// open conversation is always drawn.
+/// open conversation is always drawn. `now` (unix seconds) is what [`Show::Active`] counts
+/// from.
 pub fn out_of_sight(
     r: &ChannelRow,
     selected: Option<&str>,
     collapsed: bool,
     show: Show,
     hide_muted: bool,
+    now: i64,
 ) -> bool {
     if selected == Some(&*r.id) {
         return false;
@@ -86,6 +94,12 @@ pub fn out_of_sight(
         Show::All => true,
         Show::Unreads => unread,
         Show::Mentions => r.mentions > 0 || (unread && !r.kind.is_channel()),
+        Show::Active => {
+            unread
+                || r.starred
+                || r.has_draft
+                || r.last_activity.is_none_or(|at| now - at <= ACTIVE_FOR_SECS)
+        }
     };
     !matches || (collapsed && !unread) || (hide_muted && r.muted && r.mentions == 0)
 }
@@ -377,6 +391,11 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         starred: false,
         status: None,
         a11y_label: String::new(),
+        last_activity: c
+            .latest_ts
+            .as_deref()
+            .map(|ts| crate::view::ts_num(ts).0)
+            .filter(|secs| *secs > 0),
         general: c.kind == ConversationKind::Channel && is_general(None, &c.id, &c.name),
         second_name: String::new(),
         search_name: String::new(),
@@ -438,10 +457,28 @@ mod tests {
         }
     }
 
-    /// The app folds a section away or in as it leaves or enters this list.
     #[test]
-    fn a_built_in_section_goes_with_its_last_conversation() {
-        let dm = ConversationRecord {
+    fn active_only_counts_30_days_to_the_second() {
+        const NOW: i64 = 1_800_000_000;
+        const LIMIT: i64 = 30 * 86_400;
+        let hidden = |ts: Option<String>| {
+            let conv = ConversationRecord {
+                latest_ts: ts,
+                ..dm()
+            };
+            let row = channel_row(&conv, &NoNames);
+            out_of_sight(&row, None, false, Show::Active, false, NOW)
+        };
+        let ago = |secs: i64| Some(format!("{}.000100", NOW - secs));
+        assert!(!hidden(ago(0)));
+        assert!(!hidden(ago(LIMIT)));
+        assert!(hidden(ago(LIMIT + 1)));
+        assert!(!hidden(None));
+        assert!(!hidden(Some("0000000000.000000".into())));
+    }
+
+    fn dm() -> ConversationRecord {
+        ConversationRecord {
             id: "D1".into(),
             name: String::new(),
             kind: ConversationKind::Im,
@@ -452,7 +489,13 @@ mod tests {
             dm_peer: None,
             mpim_members: Vec::new(),
             last_read: None,
-        };
+        }
+    }
+
+    /// The app folds a section away or in as it leaves or enters this list.
+    #[test]
+    fn a_built_in_section_goes_with_its_last_conversation() {
+        let dm = dm();
         let layout = SidebarLayout::default();
         let build = |hidden: &HashSet<String>| {
             sidebar(std::slice::from_ref(&dm), &layout, None, hidden, &NoNames)

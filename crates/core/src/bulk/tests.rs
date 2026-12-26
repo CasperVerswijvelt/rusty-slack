@@ -11,6 +11,7 @@ fn row(id: &str, name: &str, starred: bool) -> ChannelRow {
         mentions: 0,
         avatar: None,
         has_draft: false,
+        last_activity: None,
         member_count: 0,
         muted: false,
         presence: None,
