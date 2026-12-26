@@ -2,10 +2,11 @@
 //! move there and go as any composer's do (`uploads.rs`).
 
 use super::Ctx;
+use super::attach::too_many_files;
 use super::outgoing::send_local;
 use super::recording::NO_CONVERSATION;
 use super::serve::open_recorded;
-use super::uploads::{advance, too_many_files};
+use super::uploads::advance;
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::outbox::Held;
@@ -81,10 +82,13 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
     match delivery {
         Delivery::Files => {
             crate::outbox::keep_files(ctx, &key, true);
+            // Without a text they are not in the outbox.
+            unsent::files::keep(ctx, &[NEW_MESSAGE_KEY, &key], None);
             unsent::drop_new_message(ctx);
             advance(ctx, &key)
         }
         Delivery::HandedOver => {
+            unsent::files::keep(ctx, &[NEW_MESSAGE_KEY, &key], None);
             unsent::drop_new_message(ctx);
             ctx.toast("Check the files waiting here, then send.", None)
         }
@@ -99,6 +103,7 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
 
 /// [`super::Command::LeaveNewMessage`]. Files that cannot join there stay in the pane.
 pub(super) fn left<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, to: &str) {
+    let key = composer_key(to, None);
     let why = {
         let mut m = ctx.model.lock().unwrap();
         // They are of the Send that waits.
@@ -106,7 +111,6 @@ pub(super) fn left<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, to: &str) {
             return;
         }
         let closed = m.refuses_sends(to).then(|| NO_CONVERSATION.to_string());
-        let key = composer_key(to, None);
         let why = closed.or_else(|| m.uploads.pane_unfit(&key));
         match (why, m.uploads.composers.remove(NEW_MESSAGE_KEY)) {
             (_, None) => None,
@@ -115,12 +119,13 @@ pub(super) fn left<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, to: &str) {
                 Some(why)
             }
             (None, Some(pane)) => {
-                let there = m.uploads.composers.entry(key).or_default();
+                let there = m.uploads.composers.entry(key.clone()).or_default();
                 there.files.extend(pane.files);
                 None
             }
         }
     };
+    unsent::files::keep(ctx, &[NEW_MESSAGE_KEY, &key], None);
     unsent::drop_new_message(ctx);
     match why {
         Some(why) => ctx.toast(format!("{why} The files are still in New message."), None),
@@ -162,6 +167,7 @@ impl Uploads {
                 draft: None,
                 stored: None,
                 completing: false,
+                posting: Vec::new(),
                 recording: None,
             };
             let send = Some(send);

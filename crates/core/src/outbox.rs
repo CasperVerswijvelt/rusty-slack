@@ -7,6 +7,7 @@ use crate::drafts::{self, composer_key};
 use crate::model::{Local, Model, RichSend};
 use crate::sync::{Ctx, now_ts};
 use crate::unsent;
+use crate::uploads::NEW_MESSAGE_KEY;
 use slack_store::{OutboxRecord, Store};
 
 /// What held a message's text before the outbox does.
@@ -56,7 +57,8 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
         .and_then(|l| record(l));
     let Some(rec) = rec else { return };
     let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
-    let Ok(row) = put(ctx, &rec, held.kept(&key).as_deref()) else {
+    let kept: Vec<String> = held.kept(&key).into_iter().collect();
+    let Ok(row) = put(ctx, &rec, &kept) else {
         return;
     };
     let draft = held.draft();
@@ -69,7 +71,7 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     }
 }
 
-fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: Option<&str>) -> slack_store::Result<i64> {
+fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: &[String]) -> slack_store::Result<i64> {
     let store = ctx.store.lock().unwrap();
     unsent::moving(&store, kept, || store.put_outbox(rec))
 }
@@ -93,12 +95,13 @@ fn record(l: &Local) -> Option<OutboxRecord> {
 }
 
 /// [`keep`] for the text of the Send that composer `key` just began with its files; `kept`:
-/// the text is the kept New message's.
+/// the text is the kept New message's. The files go with it out of `unsent`.
 pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
     let found = {
         let m = ctx.model.lock().unwrap();
-        let job = m.uploads.composers.get(key).and_then(|c| c.send.as_ref());
-        job.map(|j| {
+        let composer = m.uploads.composers.get(key);
+        let job = composer.and_then(|c| Some((c, c.send.as_ref()?)));
+        job.map(|(c, j)| {
             let rec = OutboxRecord {
                 channel: j.channel.clone(),
                 thread_ts: j.thread_ts.clone(),
@@ -107,7 +110,7 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
                 text: j.out.typed(),
                 broadcast: j.broadcast,
                 files: true,
-                rich: None,
+                rich: unsent::files::json(&c.files),
             };
             (rec, j.draft)
         })
@@ -115,7 +118,12 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
     let Some((rec, draft)) = found.filter(|(rec, _)| !rec.text.trim().is_empty()) else {
         return;
     };
-    let Ok(row) = put(ctx, &rec, kept.then_some(unsent::NEW_MESSAGE)) else {
+    let mut from = vec![unsent::files::name(key)];
+    if kept {
+        from.push(unsent::NEW_MESSAGE.into());
+        from.push(unsent::files::name(NEW_MESSAGE_KEY));
+    }
+    let Ok(row) = put(ctx, &rec, &from) else {
         return;
     };
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, key, draft).is_ok());
@@ -149,11 +157,12 @@ pub(crate) fn keep_text<S>(
         files: true,
         rich: None,
     };
-    put(ctx, &rec, None)
+    put(ctx, &rec, &[])
 }
 
 /// Composer `key` gets back `out`, a Send with files that did not go; `stored` is its row.
 pub(crate) fn give_back<S>(ctx: &Ctx<S>, key: &str, out: Outgoing, stored: Option<i64>) {
+    unsent::files::keep(ctx, &[key], stored);
     let gone = in_draft(ctx, key, &out, stored);
     let mut m = ctx.model.lock().unwrap();
     m.uploads.restore(key, out);
@@ -211,11 +220,14 @@ pub(crate) fn in_draft<S>(
 
 /// The messages an earlier run left, as failed rows of `m`, whose conversations and drafts are
 /// loaded. The text of one that waited for files, or whose conversation is not known, joins the
-/// drafts instead; not when a GIF would be lost.
+/// drafts instead; not when a GIF would be lost. The files go back to `unsent`, unless they were
+/// being posted.
 pub(crate) fn load(store: &Store, m: &mut Model) {
     for (row, o) in store.outbox().unwrap_or_default() {
         // One that cannot be read is sent as its text.
-        let rich: Option<RichSend> = o.rich.and_then(|r| serde_json::from_str(&r).ok());
+        let files = o.rich.as_deref().filter(|_| o.files);
+        let rich = o.rich.as_deref().filter(|_| !o.files);
+        let rich: Option<RichSend> = rich.and_then(|r| serde_json::from_str(r).ok());
         let out = match &rich {
             Some(r) => Outgoing::Doc(edit_doc_of(&r.blocks, &o.text)),
             None => Outgoing::Text(edit_text(&o.text)),
@@ -228,8 +240,14 @@ pub(crate) fn load(store: &Store, m: &mut Model) {
             let back = if o.files { o.text.clone() } else { out.typed() };
             let text = drafts::joined(held, &back);
             let at = crate::view::ts_num(&o.ts).0 * 1000;
-            if store.save_draft(&key, &text, at).is_ok() {
-                let _ = store.delete_outbox(row);
+            let moved = store.in_one_write(|| {
+                store.save_draft(&key, &text, at)?;
+                if let Some(files) = files {
+                    unsent::files::put_back(store, &key, files)?;
+                }
+                store.delete_outbox(row)
+            });
+            if moved.is_ok() {
                 m.load_drafts(store.drafts_timed().unwrap_or_default());
                 continue;
             }

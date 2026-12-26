@@ -44,6 +44,8 @@ mod navigation;
 mod new_message;
 #[path = "scenes/notify.rs"]
 mod notify;
+#[path = "scenes/pending_files.rs"]
+mod pending_files;
 #[path = "scenes/people.rs"]
 mod people;
 #[path = "scenes/pictures.rs"]
@@ -263,6 +265,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("tab-files-failed", files::tab_failed),
     ("tab-files-hover", files::tab_hover),
     ("tab-files-narrow", files::tab),
+    ("file-delete-menu", files::delete_menu),
+    ("file-delete-confirm", files::delete_confirm),
+    ("file-delete-confirm-viewer", files::delete_confirm_viewer),
+    ("file-deleted-line", files::deleted_line),
     ("rail-more-menu", rail_more_menu),
     ("message-saved", message_saved),
     ("remind-menu", remind_menu),
@@ -278,6 +284,9 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message", new_message::new_message),
     ("new-message-chips", new_message::new_message_chips),
     ("new-message-files", new_message::new_message_files),
+    ("pending-tiles", pending_files::tiles),
+    ("pending-failed-picture", pending_files::failed_picture),
+    ("pending-edit", pending_files::edit),
     ("profile", profile::profile),
     ("group-dialog", profile::group),
     ("full-profile", profile::full_profile),
@@ -307,6 +316,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("picture-collapsed", pictures::collapsed),
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
+    ("viewer-sequence", pictures::viewer_sequence),
+    ("download-all", pictures::download_all),
     ("clips", pictures::clips),
     ("text-cards", viewer_text::cards),
     ("snippet-expanded", snippets::expanded),
@@ -418,6 +429,7 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "viewer-sequence",
     "emoji-add-footer",
     "emoji-add-empty",
     "emoji-add-filled",
@@ -493,6 +505,9 @@ const WHOLE_WINDOW: &[&str] = &[
     "bookmark-remove",
     "more-menu",
     "delete-confirm",
+    "file-delete-menu",
+    "file-delete-confirm",
+    "file-delete-confirm-viewer",
     "broadcast-confirm",
     "absent-confirm",
     "workspace-menu",
@@ -707,6 +722,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     let root = if WHOLE_WINDOW.contains(&name)
         || name.starts_with("search-controls-")
         || name.starts_with("snippet-dialog-")
+        || name == "pending-edit"
         || name.starts_with("arrange-")
         || name.starts_with("channel-admin-")
     {

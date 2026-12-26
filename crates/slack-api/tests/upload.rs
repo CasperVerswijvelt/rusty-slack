@@ -63,7 +63,7 @@ async fn get_upload_url_sends_filename_and_length() {
     .await;
 
     let slot = client(&server)
-        .get_upload_url("report final.pdf", 12345)
+        .get_upload_url("report final.pdf", 12345, None)
         .await
         .unwrap();
     assert_eq!(slot.upload_url, "https://files.slack.com/upload/v1/ABC123");
@@ -76,6 +76,19 @@ async fn get_upload_url_sends_filename_and_length() {
         Some("report final.pdf")
     );
     assert_eq!(field(&sent[0], "length").as_deref(), Some("12345"));
+    assert_eq!(field(&sent[0], "alt_txt"), None);
+}
+
+#[tokio::test]
+async fn get_upload_url_sends_the_description() {
+    let server = MockServer::start().await;
+    let slot = r#"{"ok":true,"upload_url":"https://files.slack.com/upload/v1/ABC123","file_id":"F0UPLOAD1"}"#;
+    mount(&server, "files.getUploadURLExternal", ok_body(slot)).await;
+    let alt = "Caf\u{e9} & bar, 50% \u{1f30a}";
+    let c = client(&server);
+    c.get_upload_url("a.png", 3, Some(alt)).await.unwrap();
+    let sent = requests(&server, "files.getUploadURLExternal").await;
+    assert_eq!(field(&sent[0], "alt_txt").as_deref(), Some(alt));
 }
 
 #[tokio::test]

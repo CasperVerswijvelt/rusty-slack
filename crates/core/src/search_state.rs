@@ -149,6 +149,7 @@ impl<D: Hit, T> Tab<D, T> {
             has_more: a.has_more || self.shifted_since,
             page,
             answered: self.seq,
+            settled: self.state.settled + 1,
             partial: false,
         };
     }
@@ -302,6 +303,7 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
             has_more: false,
             page: 1,
             answered: 0,
+            settled: 0,
             partial: false,
         };
         return Some(Load::Show);
@@ -515,7 +517,10 @@ async fn finish<S: SlackSource + 'static, D: Hit, T>(
             t.answered(a, page);
             people
         })
-        .inspect_err(|_| t.state.status = SearchStatus::Error(SEARCH_ERROR.into()))
+        .inspect_err(|_| {
+            t.state.status = SearchStatus::Error(SEARCH_ERROR.into());
+            t.state.settled += 1;
+        })
     };
     match done {
         Err(e @ slack_api::Error::InvalidAuth) => ctx.fail(e.into()),
@@ -731,6 +736,7 @@ impl SearchState {
                 has_more: false,
                 page: 1,
                 answered: 0,
+                settled: 0,
                 partial: c.open.partial,
             },
         }

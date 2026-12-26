@@ -86,6 +86,21 @@ fn back_to_back_load_older_fetches_one_page() {
 }
 
 #[test]
+fn a_failed_older_page_can_be_asked_again() {
+    let mut f = paged_fake();
+    f.range_errors.insert("C1".into());
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    open(&core, &rx, "C1", 2);
+
+    core.send(Command::LoadOlder);
+    let v = wait_for(&core, &rx, |v| v.older.answered == 1);
+    assert!(v.older.failed && !v.has_older);
+    core.send(Command::LoadOlder);
+    wait_for(&core, &rx, |v| v.older.answered == 2);
+}
+
+#[test]
 fn refetch_latest_keeps_older_pages() {
     let f = paged_fake();
     let history_now = f.history_now.clone();

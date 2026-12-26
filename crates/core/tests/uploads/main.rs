@@ -56,6 +56,8 @@ type Completed = (
 struct Fake {
     /// `get_upload_url` calls: (filename, length).
     slots: Arc<Mutex<Vec<(String, u64)>>>,
+    /// The description of each of those calls.
+    alts: Arc<Mutex<Vec<Option<String>>>>,
     /// The type of each `get_snippet_upload_url` call.
     snippet_types: Arc<Mutex<Vec<Option<String>>>>,
     /// The codes the next of those calls are refused with, in order.
@@ -111,6 +113,8 @@ struct Fake {
     /// Thread `ROOT` pages as Slack does (newest first, cursor older, parent on every page);
     /// `Some(true)`: the posted reply is on page 2 once completed.
     thread: Option<bool>,
+    /// `conversations.info` says the channel is archived.
+    archived: bool,
     /// The cursor of each `replies` call.
     reply_cursors: Arc<Mutex<Vec<Option<String>>>>,
 }
@@ -130,7 +134,10 @@ fn api_file(id: &str, name: &str, stub: bool) -> File {
         id: id.into(),
         name: Some(name.into()),
         title: Some(name.into()),
-        mimetype: (!stub).then(|| "text/plain".into()),
+        mimetype: (!stub).then(|| match name.ends_with(".png") {
+            true => "image/png".into(),
+            false => "text/plain".into(),
+        }),
         filetype: (!stub).then(|| "text".into()),
         size: Some(if stub { 0 } else { 3 }),
         ..File::default()
@@ -405,6 +412,15 @@ impl SlackSource for Fake {
         self.media_calls.fetch_add(1, Ordering::SeqCst);
         Err(MediaError::Status(404))
     }
+    async fn conversation_info(&self, id: &str) -> slack_api::Result<slack_api::ConversationInfo> {
+        Ok(slack_api::ConversationInfo {
+            id: id.into(),
+            name: "general".into(),
+            is_member: Some(true),
+            is_archived: self.archived,
+            ..Default::default()
+        })
+    }
     async fn open_conversation(&self, _: &[String]) -> slack_api::Result<String> {
         if let Some(g) = &self.open_gate {
             g.acquire().await.unwrap().forget();
@@ -417,7 +433,13 @@ impl SlackSource for Fake {
         }
         Ok("D9".into())
     }
-    async fn get_upload_url(&self, filename: &str, length: u64) -> slack_api::Result<UploadSlot> {
+    async fn get_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+        alt_txt: Option<&str>,
+    ) -> slack_api::Result<UploadSlot> {
+        self.alts.lock().unwrap().push(alt_txt.map(Into::into));
         let mut slots = self.slots.lock().unwrap();
         slots.push((filename.into(), length));
         let file_id = format!("F{}", slots.len());
@@ -441,7 +463,7 @@ impl SlackSource for Fake {
         if let Some(code) = self.refuse_snippets.lock().unwrap().pop_front() {
             return Err(slack_api::Error::Slack { code: code.into() });
         }
-        self.get_upload_url(filename, length).await
+        self.get_upload_url(filename, length, None).await
     }
     fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(
         &self,
@@ -678,7 +700,10 @@ fn uploaded_all(s: &Option<PendingStrip>, n: usize) -> bool {
 
 mod archived;
 mod broadcast;
+mod edit;
 mod files;
+mod held_files;
+mod kept_files;
 mod kept_text;
 mod new_message;
 mod pipeline;

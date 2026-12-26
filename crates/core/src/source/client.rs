@@ -392,8 +392,9 @@ impl SlackSource for Client {
         &self,
         filename: &str,
         length: u64,
+        alt_txt: Option<&str>,
     ) -> impl Future<Output = Result<UploadSlot>> + Send {
-        Client::get_upload_url(self, filename, length)
+        Client::get_upload_url(self, filename, length, alt_txt)
     }
     fn get_snippet_upload_url(
         &self,

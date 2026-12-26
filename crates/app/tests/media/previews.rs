@@ -90,6 +90,15 @@ fn with_file_previews_off_a_picture_is_a_card_that_opens_it() {
     settle(&mut rt);
     let (preview, card) = (format!("preview-{id}"), format!("file-open-{id}"));
     assert!(has_key(&rt, &preview) && !has_key(&rt, &card));
+    let image = format!("preview-open-{id}");
+    let label = info(&rt, &image).unwrap().label;
+    let sides = |rt: &Runtime<State>| (has_key(rt, "viewer-prev"), has_key(rt, "viewer-next"));
+    rt.click(&image);
+    settle(&mut rt);
+    let steps = sides(&rt);
+    assert_eq!(steps, (true, true), "the conversation's pictures");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
 
     flip(&mut rt, "prefs-file-previews");
     assert!(!has_key(&rt, &preview), "applied to what is open");
@@ -99,9 +108,14 @@ fn with_file_previews_off_a_picture_is_a_card_that_opens_it() {
         move |_, tx| tx.scroll_into_view(card)
     });
     settle(&mut rt);
+    assert_eq!(info(&rt, &card).unwrap().label, label, "the same name");
     rt.click(&card);
     settle(&mut rt);
     assert_eq!(rt.state.viewer_file(), Some(id.as_str()));
+    assert_eq!(sides(&rt), steps, "it steps as from the picture");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some(card.as_str()));
 }
 
 #[test]

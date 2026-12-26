@@ -96,13 +96,73 @@ fn a_cache_in_use_by_another_process_opens_without_the_thread_index() {
     }
 }
 
+/// Dropping a table loses what only this computer knows, so that is decided for each one.
+#[test]
+fn every_table_is_kept_or_disposable() {
+    let kept = KEPT.iter().map(|(table, _)| *table);
+    let mut listed: Vec<&str> = kept.chain(DISPOSABLE.map(|(table, _)| table)).collect();
+    listed.sort();
+    let tables = rows(&Store::open_in_memory().unwrap().conn);
+    for table in tables.keys() {
+        assert!(
+            listed.contains(&table.as_str()),
+            "classify {table} in schema.rs: DISPOSABLE when Slack can give all of it back, else KEPT"
+        );
+    }
+    assert!(
+        tables.keys().eq(&listed),
+        "listed twice or gone: {listed:?}"
+    );
+}
+
+/// A file of version 22 keeps the user's choices, opened by that version or a later one.
+/// Marked 21, it is a file from before a bump while `VERSION` is still 22.
+#[test]
+fn a_version_22_file_keeps_what_only_this_computer_knows() {
+    for version in [22, 21] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("cache.sqlite");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("v22.sql")).unwrap();
+        db.pragma_update(None, "user_version", version).unwrap();
+        let before = rows(&db);
+        let s = Store::open(&path).unwrap();
+        for (name, value) in [
+            ("sidebar_show", "unreads"),
+            ("sidebar_hide_muted", "true"),
+            ("dms_unreads", "true"),
+        ] {
+            assert_eq!(s.pref(name).unwrap().as_deref(), Some(value), "{name}");
+        }
+        assert_eq!(s.collapsed().unwrap(), ["L1"]);
+        assert_eq!(s.recents().unwrap(), ["C2", "C1"]);
+        assert_eq!(s.searches().unwrap(), ["roadmap", "budget"]);
+        assert_eq!(s.sidebar_local("order").unwrap().unwrap(), r#"["L1"]"#);
+        assert_eq!(s.drafts_timed().unwrap().len(), 1);
+        assert_eq!(s.outbox().unwrap().len(), 1);
+        assert_eq!(s.unsent().unwrap().len(), 1);
+        assert_eq!(s.downloads().unwrap().len(), 1);
+        assert_eq!(s.scheduled_thread("Q1").unwrap().unwrap(), "1.000001");
+        assert_eq!(s.status_recents().unwrap().len(), 1);
+        assert_eq!(s.status_pause().unwrap(), Some(1_700_000_000));
+        // Still writable as this version writes them.
+        s.set_pref("sidebar_show", "all").unwrap();
+        s.set_collapsed("L1", false).unwrap();
+        s.touch_recent("C1", 12).unwrap();
+        s.touch_search("budget", 12).unwrap();
+        assert_eq!(s.recents().unwrap(), ["C1", "C2"]);
+        if version == VERSION {
+            assert_eq!(rows(&db)["muted"], before["muted"]);
+            assert_eq!(rows(&db)["sections"], before["sections"]);
+        } else {
+            assert!(s.muted().unwrap().is_empty());
+            assert!(s.sections().unwrap().is_empty());
+        }
+    }
+}
+
 #[test]
 fn a_version_change_keeps_every_kept_table_and_drops_the_rest() {
-    // Downloads are user state, and the server does not say which thread a scheduled message
-    // replies in.
-    for table in ["downloads", "scheduled_threads"] {
-        assert!(KEPT.iter().any(|(kept, _)| *kept == table), "{table}");
-    }
     for version in [VERSION - 1, VERSION + 1] {
         let tmp = tempfile::tempdir().unwrap();
         let (path, before) = filled(tmp.path());

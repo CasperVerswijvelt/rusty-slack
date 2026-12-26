@@ -43,17 +43,26 @@ pub(crate) fn find_file<S: SlackSource + 'static>(
     ts: &str,
     file_id: &str,
 ) -> Option<FileRecord> {
+    let files = message_files(ctx, channel, ts)?;
+    files.into_iter().find(|f| f.id == file_id)
+}
+
+/// The files of message `ts` in `channel`, loaded or cached.
+fn message_files<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    ts: &str,
+) -> Option<Vec<FileRecord>> {
     let loaded = ctx
         .model
         .lock()
         .unwrap()
         .find(channel, ts)
         .map(|r| r.files.clone());
-    let files = loaded.or_else(|| {
+    loaded.or_else(|| {
         let stored = ctx.store.lock().unwrap().message(channel, ts);
         stored.ok().flatten().map(|r| r.files)
-    })?;
-    files.into_iter().find(|f| f.id == file_id)
+    })
 }
 
 /// Downloads `file` (file `file_id`); `None`, or no downloads folder, fails at once.
@@ -62,13 +71,31 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
     file_id: String,
     file: Option<FileRecord>,
 ) {
-    let folder = ctx.media().downloads.clone();
+    let Some((file, url)) = claim_download(ctx, &file_id, file) else {
+        return;
+    };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if let Ok(Some(said)) = run(&ctx, file_id, file, url).await {
+            ctx.toast(said, None);
+        }
+    });
+}
+
+/// Marks download `file_id` as running and publishes; what [`run`] then fetches. `None` when it
+/// runs already, or, marked failed, when there is nothing to fetch or no folder to put it in.
+fn claim_download<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    file_id: &str,
+    file: Option<FileRecord>,
+) -> Option<(FileRecord, String)> {
+    let available = ctx.media().downloads.available();
     let job = {
         let mut m = ctx.model.lock().unwrap();
-        if m.downloads.get(&file_id) == Some(&DownloadState::Running) {
-            return;
+        if m.downloads.get(file_id) == Some(&DownloadState::Running) {
+            return None;
         }
-        let job = file.filter(|_| folder.available()).and_then(|f| {
+        let job = file.filter(|_| available).and_then(|f| {
             let url = f.url_private_download.clone().or(f.url_private.clone())?;
             Some((f, url))
         });
@@ -76,39 +103,178 @@ pub(crate) fn start_file<S: SlackSource + 'static>(
             Some(_) => DownloadState::Running,
             None => DownloadState::Failed,
         };
-        m.downloads.insert(file_id.clone(), state);
+        m.downloads.insert(file_id.to_string(), state);
         job
     };
     ctx.publish();
-    let Some((file, url)) = job else {
-        return;
+    job
+}
+
+/// Fetches a claimed download and records how it went. Saved: what to say about the folder.
+async fn run<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    file_id: String,
+    file: FileRecord,
+    url: String,
+) -> Result<Option<String>, ()> {
+    let folder = ctx.media().downloads.clone();
+    let mut notice = Err(());
+    let state = match fetch(ctx, file, url, folder).await {
+        Some((path, said)) => {
+            notice = Ok(said);
+            // The model first: [`open`] deletes a stored row only for the path it looked at.
+            ctx.model
+                .lock()
+                .unwrap()
+                .download_paths
+                .insert(file_id.clone(), path.as_path().into());
+            if let Some(p) = path.to_str() {
+                let _ = ctx.store.lock().unwrap().put_download(&file_id, p);
+            }
+            DownloadState::Done
+        }
+        None => DownloadState::Failed,
     };
+    ctx.model.lock().unwrap().downloads.insert(file_id, state);
+    ctx.publish();
+    ctx.downloads_settled.notify_waiters();
+    notice
+}
+
+/// [`crate::FilesCommand::DownloadAll`]: the files of message `ts` one after another, then one
+/// toast for all of them. A second press while it runs does nothing.
+pub(crate) fn start_all<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
+    if !ctx.media().downloads.available() {
+        return;
+    }
+    let mut files = message_files(ctx, &channel, &ts).unwrap_or_default();
+    let key = (channel, ts);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        files.retain(|f| downloadable(f) && !m.hidden_files.hides(&f.id));
+        if files.is_empty() || !m.download_batches.insert(key.clone()) {
+            return;
+        }
+    }
+    ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let saved = fetch(&ctx, file, url, folder).await;
-        let mut notice = None;
-        let state = match saved {
-            Some((path, said)) => {
-                notice = said;
-                // The model first: [`open`] deletes a stored row only for the path it looked at.
-                ctx.model
-                    .lock()
-                    .unwrap()
-                    .download_paths
-                    .insert(file_id.clone(), path.as_path().into());
-                if let Some(p) = path.to_str() {
-                    let _ = ctx.store.lock().unwrap().put_download(&file_id, p);
-                }
-                DownloadState::Done
+        let (mut saved, mut failed, mut notice) = (0, Vec::new(), None);
+        for file in files {
+            // Signed out: nothing more is fetched or said.
+            if *ctx.stop.borrow() {
+                return;
             }
-            None => DownloadState::Failed,
-        };
-        ctx.model.lock().unwrap().downloads.insert(file_id, state);
+            let name = crate::view::file_row(&file).name;
+            match save_one(&ctx, file).await {
+                Saved::Now(said) => {
+                    saved += 1;
+                    notice = notice.or(said);
+                }
+                Saved::Before => {}
+                Saved::Failed => failed.push(name),
+            }
+        }
+        if *ctx.stop.borrow() {
+            return;
+        }
+        ctx.model.lock().unwrap().download_batches.remove(&key);
         ctx.publish();
-        if let Some(text) = notice {
+        if let Some(text) = batch_words(saved, &failed, notice) {
             ctx.toast(text, None);
         }
     });
+}
+
+/// Whether a file's content can be saved: Slack holds it and names where.
+pub(crate) fn downloadable(f: &FileRecord) -> bool {
+    !f.kept_outside() && (f.url_private_download.is_some() || f.url_private.is_some())
+}
+
+/// How one file of a batch ended.
+enum Saved {
+    /// Saved by the batch, or by a download it waited for.
+    Now(Option<String>),
+    /// Already on disk.
+    Before,
+    Failed,
+}
+
+async fn save_one<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: FileRecord) -> Saved {
+    let id = file.id.clone();
+    let mut waited = false;
+    loop {
+        // Listening before the look, so that an end in between is not missed.
+        let settled = ctx.downloads_settled.notified();
+        tokio::pin!(settled);
+        settled.as_mut().enable();
+        let (state, path) = {
+            let mut m = ctx.model.lock().unwrap();
+            if m.hidden_files.hides(&id) {
+                m.downloads.insert(id, DownloadState::Failed);
+                drop(m);
+                ctx.publish();
+                return Saved::Failed;
+            }
+            (
+                m.downloads.get(&id).cloned(),
+                m.download_paths.get(&id).cloned(),
+            )
+        };
+        match (state, path) {
+            (Some(DownloadState::Running), _) => {
+                settled.await;
+                waited = true;
+            }
+            (Some(DownloadState::Done), _) if waited => return Saved::Now(None),
+            (Some(DownloadState::Failed), _) if waited => return Saved::Failed,
+            // Done can be stale: the file is looked for, off this thread.
+            (Some(DownloadState::Done), Some(path)) => {
+                let look = path.clone();
+                let there = tokio::task::spawn_blocking(move || is_file(&look)).await;
+                if there.unwrap_or(false) {
+                    return Saved::Before;
+                }
+                forget(&mut ctx.model.lock().unwrap(), &id, &path);
+            }
+            _ => match claim_download(ctx, &id, Some(file.clone())) {
+                Some((file, url)) => {
+                    return match run(ctx, id, file, url).await {
+                        Ok(said) => Saved::Now(said),
+                        Err(()) => Saved::Failed,
+                    };
+                }
+                // Started elsewhere just now: wait for that one.
+                None if ctx.model.lock().unwrap().downloads.get(&id)
+                    == Some(&DownloadState::Running) => {}
+                None => return Saved::Failed,
+            },
+        }
+    }
+}
+
+/// The one toast of a batch: "2 files saved. Could not save a.pdf". At most two names are
+/// given. `None` when there is nothing to say.
+fn batch_words(saved: usize, failed: &[String], notice: Option<String>) -> Option<String> {
+    let mut parts = Vec::new();
+    match saved {
+        0 => {}
+        1 => parts.push("1 file saved".to_string()),
+        n => parts.push(format!("{n} files saved")),
+    }
+    parts.extend(some_names(failed).map(|names| format!("Could not save {names}")));
+    parts.extend(notice);
+    (!parts.is_empty()).then(|| parts.join(". "))
+}
+
+/// `names` as a toast says them: at most two are given. `None` for none.
+pub(crate) fn some_names(names: &[String]) -> Option<String> {
+    match names {
+        [] => None,
+        [a] => Some(a.clone()),
+        [a, b] => Some(format!("{a} and {b}")),
+        [a, b, rest @ ..] => Some(format!("{a}, {b} and {} more", rest.len())),
+    }
 }
 
 /// Saves `url` under `file`'s name in `folder`. The saved path, and what to say when the chosen
@@ -542,6 +708,31 @@ mod tests {
         m.downloads.insert("F1".into(), DownloadState::Done);
         assert!(forget(&mut m, "F1", &old));
         assert!(m.downloads.is_empty() && m.download_paths.is_empty());
+    }
+
+    #[test]
+    fn the_toast_of_a_batch_counts_and_names() {
+        let words = |saved, failed: &[&str]| {
+            let failed: Vec<String> = failed.iter().map(|s| s.to_string()).collect();
+            batch_words(saved, &failed, None)
+        };
+        assert_eq!(words(0, &[]), None);
+        assert_eq!(words(1, &[]).as_deref(), Some("1 file saved"));
+        assert_eq!(words(3, &[]).as_deref(), Some("3 files saved"));
+        assert_eq!(words(0, &["a"]).as_deref(), Some("Could not save a"));
+        assert_eq!(
+            words(0, &["a", "b"]).as_deref(),
+            Some("Could not save a and b")
+        );
+        assert_eq!(
+            words(2, &["a", "b", "c", "d"]).as_deref(),
+            Some("2 files saved. Could not save a, b and 2 more")
+        );
+        let notice = Some("Couldn't use X. Saved to Y.".to_string());
+        assert_eq!(
+            batch_words(2, &[], notice).as_deref(),
+            Some("2 files saved. Couldn't use X. Saved to Y.")
+        );
     }
 
     #[test]

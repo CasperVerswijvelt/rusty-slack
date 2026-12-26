@@ -61,7 +61,44 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
         }
         after_image = false;
     }
+    if let Some(command) = download_all(s, m, pane) {
+        out.push(download_all_row(m, command, t, pane));
+    }
     out
+}
+
+/// "Download all" for message `m`: `None` when it is not offered (core: fewer than 2 files to
+/// save), else its command, `None` inside while it cannot be pressed.
+pub(super) fn download_all(s: &State, m: &MessageRow, pane: Pane) -> Option<Option<Command>> {
+    let channel = s
+        .pane_channel(pane)
+        .or(s.view_state().selected.as_deref())?;
+    let can = s.view_state().download_all(channel, m)?;
+    Some(can.then(|| {
+        Command::Files(FilesCommand::DownloadAll {
+            channel: channel.to_string(),
+            ts: m.ts.clone(),
+        })
+    }))
+}
+
+/// Under the last file, revealed as the buttons over an image are: by the pointer on the
+/// message, or the focus in it.
+fn download_all_row(m: &MessageRow, command: Option<Command>, t: &Theme, pane: Pane) -> El {
+    let (pre, ts) = (pane.prefix(), &m.ts);
+    let press = command.map(|c| move |s: &mut State| s.command(c.clone()));
+    row()
+        .key(format!("{pre}download-all-row-{ts}"))
+        .my(z(4.0))
+        .group_opacity(0.0, 1.0)
+        .group_motion(
+            Motion::fade(Motion::INSTANT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+        .child(
+            card_button(format!("{pre}download-all-{ts}"), "Download all", t, press)
+                .label("Download all"),
+        )
 }
 
 /// The final size from the first frame: an empty rounded box until the image is decoded.
@@ -326,9 +363,11 @@ fn picture_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<
 /// A card's one line: tile, name and kind, and its buttons.
 pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     // A text file, a PDF or a picture opens in the large view; the card's button stays its own.
+    let picture = picture_viewer(s, m, f, pane);
+    let steps = picture.is_some();
     let viewer = text_viewer(s, m, f, pane)
         .or_else(|| pdf_viewer(s, m, f, pane))
-        .or_else(|| picture_viewer(s, m, f, pane));
+        .or(picture);
     let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
     let name = text(f.name.clone())
         .font(TextStyle::new(BODY_FONT, 700.0))
@@ -363,12 +402,19 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
                     card_face(body, t)
                         .key(key)
                         .role("button")
-                        .label(format!("Open {}", f.name))
+                        .label(format!(
+                            "Open {}",
+                            picture_name(f.alt.as_deref(), Some(&f.name))
+                        ))
                         .append_control_description(f.info.clone())
                         .radius(CARD_TILE_RADIUS),
                     t.row_hover,
                     Some(move |s: &mut State, tx: &mut Tx| {
-                        s.open_listed_viewer(v.clone(), back.clone(), tx)
+                        let (v, back) = (v.clone(), back.clone());
+                        match steps {
+                            true => s.open_card_viewer(v, pane, back, tx),
+                            false => s.open_listed_viewer(v, back, tx),
+                        }
                     }),
                 )
             }

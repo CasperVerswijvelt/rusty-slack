@@ -8,13 +8,14 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{Store, UserRecord};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::{Notify, Semaphore};
 
 mod channel;
+mod delete;
 mod rows;
 
 /// The call for page 1 without a filter.
@@ -33,8 +34,10 @@ struct Shared {
     info: Mutex<HashMap<String, FileEntry>>,
     /// What any download answers, as plain text.
     media: Mutex<Vec<u8>>,
-    /// Calls that fail once, and calls that wait for a permit.
-    fail_once: Mutex<HashSet<String>>,
+    /// What `conversations.history` answers, with the gate "history" after it is read.
+    history: Mutex<Vec<Message>>,
+    /// Calls that fail once with this code, and calls that wait for a permit.
+    fail_once: Mutex<HashMap<String, String>>,
     gates: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
 
@@ -45,12 +48,10 @@ impl Shared {
         if let Some(g) = gate {
             g.acquire().await.unwrap().forget();
         }
-        if self.fail_once.lock().unwrap().remove(&call) {
-            return Err(slack_api::Error::Slack {
-                code: "internal_error".into(),
-            });
+        match self.fail_once.lock().unwrap().remove(&call) {
+            Some(code) => Err(slack_api::Error::Slack { code }),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     fn take(&self) -> Vec<String> {
@@ -58,7 +59,14 @@ impl Shared {
     }
 
     fn fail(&self, call: &str) {
-        self.fail_once.lock().unwrap().insert(call.into());
+        self.refuse(call, "internal_error");
+    }
+
+    fn refuse(&self, call: &str, code: &str) {
+        self.fail_once
+            .lock()
+            .unwrap()
+            .insert(call.into(), code.into());
     }
 
     fn gate(&self, call: &str) -> Arc<Semaphore> {
@@ -186,8 +194,13 @@ impl SlackSource for Fake {
         _: u32,
         _: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        let messages = self.0.history.lock().unwrap().clone();
+        let gate = self.0.gates.lock().unwrap().get("history").cloned();
+        if let Some(g) = gate {
+            g.acquire().await.unwrap().forget();
+        }
         Ok(HistoryPage {
-            messages: vec![],
+            messages,
             has_more: false,
             next_cursor: None,
         })
@@ -299,6 +312,9 @@ impl SlackSource for Fake {
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
+    }
+    async fn delete_file(&self, id: &str) -> slack_api::Result<()> {
+        self.0.call(format!("delete {id}")).await
     }
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())

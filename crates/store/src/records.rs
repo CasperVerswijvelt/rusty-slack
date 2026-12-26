@@ -97,6 +97,8 @@ pub struct MessageRecord {
     pub latest_reply: Option<String>,
     pub reactions: Vec<ReactionRecord>,
     pub files: Vec<FileRecord>,
+    /// It had a file that was deleted. Kept as a file without an id in the same column.
+    pub files_deleted: bool,
     /// Link unfurls, bot attachments and forwarded cards.
     pub attachments: Vec<crate::AttachmentRecord>,
     /// Block Kit blocks (bot messages).
@@ -119,6 +121,9 @@ pub struct ReactionRecord {
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FileRecord {
     pub id: String,
+    /// The uploader; `None` while unknown.
+    #[serde(default)]
+    pub user: Option<String>,
     /// A picture's description (Slack's `alt_txt`).
     #[serde(default)]
     pub alt: Option<String>,
@@ -249,8 +254,9 @@ pub struct OutboxRecord {
     /// As it is sent; with `files`, as its composer holds it.
     pub text: String,
     pub broadcast: bool,
-    /// It waits for files, which no later run has: only its text can come back.
+    /// It waits for its files: after a quit its text goes back to its box.
     pub files: bool,
-    /// A document's blocks, GIFs and `client_msg_id`: JSON the core writes and reads.
+    /// JSON the core writes and reads: a document's blocks, GIFs and `client_msg_id`; with
+    /// `files`, those not being posted yet.
     pub rich: Option<String>,
 }

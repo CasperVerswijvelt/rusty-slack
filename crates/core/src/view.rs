@@ -161,6 +161,8 @@ pub struct MessageRow {
     /// Sent by an app or bot: the "APP" badge.
     pub app: bool,
     pub files: Vec<FileRow>,
+    /// Drawn muted where the content would be: every file was deleted and nothing else is left.
+    pub deleted_note: Option<&'static str>,
     /// Written by the signed-in user.
     pub is_own: bool,
     /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).
@@ -291,6 +293,8 @@ pub struct RowContext<'a> {
     pub uses: Option<&'a crate::interact::Uses>,
     /// `None`: text files cannot be expanded here.
     pub texts: Option<&'a crate::text_files::TextFiles>,
+    /// Files left out of the rows; `None`: every file shows.
+    pub hidden_files: Option<&'a crate::hidden_files::HiddenFiles>,
 }
 
 /// Mention badge text: the count, "99+" above 99.

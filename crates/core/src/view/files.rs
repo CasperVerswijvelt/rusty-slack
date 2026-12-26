@@ -1,8 +1,10 @@
 //! The rows of a file attached to a message: its card, preview, size and type.
 
+use crate::ViewState;
 use crate::clip::{ClipKind, ClipRow};
-use crate::media::MediaKey;
+use crate::media::{DownloadState, MediaKey};
 use crate::text_files::TextPreview;
+use crate::view::{MessageRow, SendState};
 use crate::viewer::FullImage;
 use slack_store::FileRecord;
 
@@ -10,9 +12,9 @@ use slack_store::FileRecord;
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileRow {
     pub id: String,
+    pub name: String,
     /// A picture's alt text, where Slack gave one.
     pub alt: Option<String>,
-    pub name: String,
     /// "1.2 MB"; empty when the size is not known.
     pub size_label: String,
     /// "PDF", "PNG", "Zip".
@@ -32,6 +34,32 @@ pub struct FileRow {
     /// A PDF the large view can show where the system draws it
     /// ([`crate::ViewState::can_view_pdf`]).
     pub pdf: bool,
+    /// Its content can be saved: not a file kept outside Slack.
+    pub downloadable: bool,
+    /// Yours: [`crate::FilesCommand::Delete`] takes it.
+    pub can_delete: bool,
+}
+
+/// The description of a picture; `None` for a blank one and for any other file.
+fn description(f: &FileRecord) -> Option<String> {
+    let picture = (f.mimetype.as_deref()).is_some_and(|m| m.starts_with("image/"));
+    let alt = f.alt.as_deref().map(str::trim);
+    alt.filter(|a| picture && !a.is_empty()).map(Into::into)
+}
+
+impl ViewState {
+    /// "Download all" for message `m` of `channel`: `None` with fewer than 2 files that can be
+    /// saved or while it is not sent, else whether it can be pressed. Not while it runs, with no downloads folder, or
+    /// when every one is saved.
+    pub fn download_all(&self, channel: &str, m: &MessageRow) -> Option<bool> {
+        let files: Vec<&FileRow> = (m.files.iter())
+            .filter(|f| f.downloadable && !self.deleted_files.contains(&f.id))
+            .collect();
+        let running = || (self.download_batches.iter()).any(|(c, ts)| c == channel && *ts == m.ts);
+        let unsaved = |f: &&FileRow| self.downloads.get(&f.id) != Some(&DownloadState::Done);
+        let offered = m.send_state == SendState::Sent && files.len() >= 2;
+        offered.then(|| self.can_download && !running() && files.iter().any(unsaved))
+    }
 }
 
 /// How a file is drawn in a message list.
@@ -92,8 +120,8 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
     let clip = crate::clip::clip_row(f);
     FileRow {
         id: f.id.clone(),
-        alt: f.alt.clone(),
         name,
+        alt: description(f),
         info: match (size_label.is_empty(), kind_label.is_empty()) {
             (false, false) => format!("{size_label} \u{b7} {kind_label}"),
             (false, true) => size_label.clone(),
@@ -107,6 +135,8 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         clip,
         text: crate::text_files::preview(f),
         pdf: crate::pdf::offered(f),
+        downloadable: crate::media::downloadable(f),
+        can_delete: false,
     }
 }
 

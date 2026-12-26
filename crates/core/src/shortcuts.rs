@@ -242,6 +242,10 @@ pub enum Scope {
     Message,
     /// A message box has the focus.
     MessageBox,
+    /// A file waiting in a message box has the focus.
+    File,
+    /// The large view of a picture or video is open.
+    Viewer,
 }
 
 /// What a key does. One enum per place that runs them, so each matches all of its own.
@@ -250,7 +254,7 @@ pub enum Action {
     Window(WindowAction),
     Message(MessageAction),
     Box(BoxAction),
-    /// The toolkit does it: listed, never dispatched.
+    /// The toolkit, or the one control it is for, does it: listed, never dispatched.
     Toolkit(ToolkitAction),
 }
 
@@ -331,6 +335,8 @@ pub enum MessageAction {
     MarkUnread,
     Remind,
     OpenThread,
+    /// A screen reader's action only: no key sends it.
+    DownloadAll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,6 +384,10 @@ pub enum ToolkitAction {
     MarkUnreadClick,
     /// A click on a sidebar section's heading.
     FoldAllClick,
+    /// The tile of a waiting file moves it.
+    MoveFile,
+    /// The large view goes to the picture before or after.
+    StepPicture,
 }
 
 /// The list's sections, in its order.

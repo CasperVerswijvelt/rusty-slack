@@ -413,7 +413,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message is read as author, time, text (cut at 300 with "message continues"), then file names, "sending" or "not sent", "edited", "pinned", "saved for later", reactions with counts and the reply count · alt: states before the text.
 - The message list and a thread are feeds named after their conversation, with each message an article; the sidebar is a list · alt: lists everywhere.
 - A rail item's tile and caption are one button and one Tab stop · alt: the caption as a second target for a reader.
-- The arrows pan a zoomed picture or PDF page; at fit, Left and Right go to the previous or next file or page · alt: pan with a modifier, so the arrows always step.
+- The arrows pan a zoomed picture or PDF page; at fit, Left and Right go to the previous or next file or page; the side buttons always step · alt: pan with a modifier, so the arrows always step.
 - The accessibility audit test keeps a list of accepted findings. Lasting ones: a text field is smaller than the box drawn round it, Rune's 6 pt pane grips (the keys step them too), an option the arrows reach while the field keeps the keys, and a custom emoji's picture reading :name: while its control says the name · alt: patch Rune or grow the fields · cost: every field, or a Rune change.
 - On a PDF, Page Up and Page Down turn the page also while the zoom slider has the focus · alt: a larger zoom step there, as on a picture.
 
@@ -453,7 +453,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A rate limited catch-up retries once, then gives up quietly · alt: show offline.
 - A rate limited call retries once if the wait is 60 s or less.
 - Opening Unreads can cost 25 history calls, DM previews 30, the browser 15 · alt: lazy loads.
-- Recents (50) are in the disposable cache.
+- Recent conversations (50) and searches (10) survive a cache reset · alt: start empty.
 - Mutes survive a sync race; new or closed group DMs trigger a sync; a closed DM hides until listed open.
 - `pinned_to` is not optional; bookmarks sort by rank with folder children kept.
 - Rows rebuild on any change to their message, with no content counter.
@@ -505,8 +505,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete, and never sent by itself · alt: send again at start.
 - A failed message is also a row in the Drafts tab, marked "Not sent": a press opens its place, which has Retry, and Delete drops it. It counts in the Drafts count and gives its conversation's row the pencil, a thread reply none, as with drafts · alt: Retry in the list; a mark of its own in the sidebar.
 - A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: put it back in the box, which keeps GIFs now · cost: small.
-- A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
-- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen in a box come back after a restart; files waiting there do not · alt: keep the file paths too · cost: files may have moved or changed.
+- A send whose files were going up at quit comes back in its box, text and files, after what is there, and waits for Send · alt: send it by itself.
+- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen and files waiting in a box come back after a restart.
 
 ## Slash commands
 
@@ -529,6 +529,64 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - `/huddle` and `/create workflow` still go to Slack.
 - `/archive` with words after it shows its usage; bare `/rename` and `/description` open the channel details with the form over them.
 
+## Previous and next in the viewer defaults
+
+- The buttons and the count stay with one picture loaded while older ones can still load · alt: hide with one item · cost: the older ones are out of reach.
+- A press while another load of the list runs counts as the first of its five pages · alt: not count it · cost: small.
+- In "Files and links", Next asks while older files or links can load, so it may stay enabled after the last picture until the list ends · alt: track the files alone · cost: a field.
+- After a step the opener's thumbnail shows again in the message (no shared element while stepping) · alt: keep it hidden · cost: a second flag.
+- Closing a file list on a picture whose row is out of sight focuses the row that opened the view · alt: scroll to the shown row · cost: the list moves by itself.
+- The side buttons read "Previous" and "Next", on a dark disc so they hold their contrast over any picture · alt: no disc · cost: low contrast on light pictures.
+
+- File lists step through pictures only, not videos · alt: videos too · cost: the lists hold no clips.
+- One press loads at most 5 pages looking for a picture, then stays put · alt: load until one is found · cost: many requests in a long channel.
+- A video you step to does not start by itself · alt: play it.
+
+## Download all defaults
+
+- The button's row keeps its height under the files while hidden, so nothing moves when it shows · alt: overlay the last file · cost: covers its buttons.
+- The menu item and the button stay, disabled, once every file is saved · alt: hide them · cost: the menu changes by state.
+- A file saved and then removed from disk still counts as saved until a single Open notices, so with all saved the item stays disabled · alt: look at the disk when the menu opens · cost: disk reads in the view.
+
+- Files kept outside Slack (Drive and the like) are left out, and the toast counts only newly saved files · alt: count all · cost: small.
+
+## Files after a quit defaults
+
+- Pasted pictures do not come back; the toast at the next start names them · alt: keep a copy in a folder of their own · cost: files to clean up.
+- A file whose size or modified time changed does not come back · alt: attach the new version · cost: you may send what you did not check.
+- A quit while Slack is posting the message brings its text back but not its files, since Slack may have them · alt: bring both back · cost: a possible double send.
+- The New message pane brings back its files, but its people and text only when its Send was waiting or it had come back already · alt: save them while typing · cost: writes while typing.
+- Files that wait in a message box list it in Drafts, also when they were added in this run · alt: only files that came back · cost: a second rule for the list.
+- A file that came back waits, with no word on its tile, until its box is opened or a Send; when the channel's details cannot be loaded it waits for the next opening · alt: a "Waiting" label · cost: a state to explain.
+- What cannot come back is named after at most 2 seconds; a drive that answers later gets a second toast · alt: one toast when all answered · cost: a hung drive hides the rest.
+- Files that come back with no connection fail and wait for Retry · alt: upload once connected · cost: a wait state.
+
+## Name, description and order of files defaults
+
+- A picture with a description is called by it alone in messages, file lists and the large view · alt: the name too everywhere · cost: longer names to listen to.
+- A picture takes a description when its type is one the app draws (PNG, JPEG, GIF, WebP), so not HEIC or SVG · alt: every picture type · cost: a wider type table, and what Slack takes is unchecked.
+- Name and description can still change while a Send waits for uploads; a changed description then makes it wait longer · alt: lock them at Send · cost: none.
+- After a refused share (a reply also sent to the channel) the files can be moved but not edited: Slack has their names · alt: upload them again · cost: the old private files need deleting.
+- A new description for a file whose upload failed starts the upload again at once · alt: wait for Retry · cost: one condition.
+- A file gone from disk since it was attached fails when its description changes, though its first upload was fine · alt: go back to that upload · cost: a second upload state.
+- Edit is a pencil at a file's bottom right, shown with Remove while the pointer or focus is on the file · alt: always shown · cost: covers part of small pictures.
+- The description is a one line field, so a long one scrolls sideways · alt: a box of several lines · cost: a new form field.
+- A move by drag is not announced; a move by keys is · alt: announce both · cost: small.
+- With a file focused, Alt+Left and Right on Windows and Linux move it instead of going back in history · alt: other keys · cost: a second chord to learn.
+
+- A new name is the title Slack shows, the file's own name stays, and an extension left out is added back · alt: rename the file too · cost: a second upload.
+- A description changed later in another client is not picked up · alt: fetch it again · cost: more requests.
+
+## Deleting your own file defaults
+
+- A file whose uploader is unknown offers no delete, such as in a message cached before this until it loads again · alt: guess from the message's author · cost: a Delete that Slack refuses.
+- A lost connection counts as a refusal: the file comes back with a toast · alt: delete once connected · cost: a kept queue.
+- The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.
+- A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file..." alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
+- With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
+- With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
+- On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
+- A message left with nothing to show keeps a row, "This file was deleted.", until Slack removes it · alt: drop the row at once · cost: a row that may come back.
 
 ## Sidebar "Active only"
 

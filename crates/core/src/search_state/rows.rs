@@ -6,6 +6,7 @@ use crate::channels::{
 };
 use crate::display::HourClock;
 use crate::files::file_items;
+use crate::hidden_files::HiddenFiles;
 use crate::media::MediaKey;
 use crate::model::{Names, Users};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
@@ -90,6 +91,7 @@ pub(crate) struct Parts<'a> {
     pub display_gen: u64,
     /// [`crate::model::Model::status_key`]: changes when a status ends.
     pub status: (u64, i64),
+    pub hidden_files: &'a HiddenFiles,
     pub me: Option<&'a str>,
     pub tz: chrono_tz::Tz,
 }
@@ -111,8 +113,15 @@ impl SearchState {
             |d| d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect(),
         );
         let files = self.files.rows(
-            (users, p.channel_names, p.emoji, me(), p.display_gen, (0, 0)),
-            |d| file_items(d, p.names, p.convs, p.tz),
+            (
+                users,
+                p.channel_names,
+                p.emoji,
+                me(),
+                p.display_gen,
+                (p.hidden_files.generation, 0),
+            ),
+            |d| file_items(d, p.hidden_files, p.names, p.convs, p.tz),
         );
         let key = (
             users,

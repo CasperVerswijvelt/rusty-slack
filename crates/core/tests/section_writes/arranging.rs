@@ -26,6 +26,11 @@ impl File {
         c.pragma_update(None, "user_version", 9999).unwrap();
     }
 
+    /// The folded sections, for the next start.
+    fn folded(&self) -> Vec<String> {
+        Store::open(&self.path()).unwrap().collapsed().unwrap()
+    }
+
     /// Everything kept about the arrangement.
     fn kept(&self) -> String {
         let c = rusqlite::Connection::open(self.path()).unwrap();
@@ -55,6 +60,13 @@ fn sort_section(section: &str, sort: Option<Sort>) -> Command {
     Command::SetSectionSort {
         section: section.into(),
         sort,
+    }
+}
+
+fn fold(section: &str) -> Command {
+    Command::SetCollapsed {
+        section: section.into(),
+        collapsed: true,
     }
 }
 
@@ -186,6 +198,7 @@ async fn a_pending_section_moves_and_its_place_goes_to_the_real_id() {
         let pending = v.sections[2].id.clone();
         r.send(move_section(&pending, Side::After, "LCH"));
         r.send(sort_section(&pending, Some(Sort::Recent)));
+        r.send(fold(&pending));
         r.settle().await;
         assert_eq!(titles(&r.core.view())[3], "Later");
         if event_first {
@@ -197,6 +210,8 @@ async fn a_pending_section_moves_and_its_place_goes_to_the_real_id() {
         let v = r.core.view();
         assert_eq!(ids(&v), ["LST", "LPR", "LCH", "LNEW"], "{event_first}");
         assert_eq!(v.sections[3].sort, Some(Sort::Recent));
+        assert!(v.sections[3].collapsed, "{event_first}");
+        assert_eq!(file.folded(), ["LNEW"]);
         let kept = file.kept();
         assert!(!kept.contains("pending:"), "{kept}");
         assert_eq!(kept.matches("LNEW").count(), 2, "one place, one sort");
@@ -217,12 +232,16 @@ async fn a_failed_create_leaves_no_key() {
         emoji: String::new(),
         channels: Vec::new(),
     });
-    r.until(|v| titles(v).contains(&"Later")).await;
-    assert!(file.kept().contains("pending:"));
+    let v = r.until(|v| titles(v).contains(&"Later")).await;
+    let new = v.sections.iter().find(|s| s.title == "Later").unwrap();
+    r.send(fold(&new.id));
+    r.settle().await;
+    assert!(file.kept().contains("pending:") && file.folded().len() == 1);
     gate.add_permits(1);
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(ids(&v), ["LCH", "LST", "LPR"]);
     assert!(!file.kept().contains("pending:"));
+    assert_eq!(file.folded(), [""; 0]);
 }
 
 /// A start after a crash during a create: nothing will answer for that section.
@@ -249,6 +268,38 @@ async fn pending_leftovers_are_dropped_at_load() {
     r.settle().await;
     assert_eq!(ids(&r.core.view()), ["LPR", "LCH", "LST"]);
     assert!(!file.kept().contains("pending:"));
+}
+
+/// The numbers of pending sections start over at each start, and what is kept outlives them.
+#[tokio::test(start_paused = true)]
+async fn a_new_section_takes_no_choice_of_an_older_pending_one() {
+    let file = File::new();
+    {
+        let s = file.open();
+        let ids = (0..1000).map(|n| format!("pending:{n}"));
+        let show: Vec<String> = ids
+            .clone()
+            .map(|id| format!("\"{id}\":\"unreads\""))
+            .collect();
+        for id in ids {
+            s.set_collapsed(&id, true).unwrap();
+        }
+        let show = format!("{{{}}}", show.join(","));
+        s.set_pref("sidebar_section_show", &show).unwrap();
+    }
+    let (mut f, gw) = fake();
+    f.gate = Some(Arc::new(Semaphore::new(0)));
+    let r = start_on(file.open(), f, gw).await;
+    r.send(Command::CreateSection {
+        name: "Later".into(),
+        emoji: String::new(),
+        channels: Vec::new(),
+    });
+    let v = r.until(|v| titles(v).contains(&"Later")).await;
+    let new = v.sections.iter().find(|s| s.title == "Later").unwrap();
+    assert!(new.id.starts_with("pending:"));
+    assert_eq!((new.collapsed, new.show), (false, None));
+    assert_eq!(file.folded(), [""; 0]);
 }
 
 #[tokio::test(start_paused = true)]

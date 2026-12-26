@@ -227,6 +227,8 @@ pub(super) async fn load_older<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         if m.selected.as_deref() == Some(id.as_str()) {
             m.older.loading = false;
+            m.older.answered += 1;
+            m.older.failed = r.is_err();
         }
     }
     match r {
@@ -328,6 +330,10 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         }
     }
     ctx.publish();
+    // From a view its channel may never have been opened.
+    if ctx.model.lock().unwrap().selected.as_ref() != Some(&channel) {
+        super::details::on_open(&ctx, &channel);
+    }
     let fetched = fetch_thread(&ctx, &channel, &ts).await;
     // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
     window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);

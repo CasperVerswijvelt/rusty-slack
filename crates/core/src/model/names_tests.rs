@@ -78,6 +78,7 @@ fn the_pick_relabels_rows_tooltips_typing_and_the_sidebar() {
         thread_ts: None,
         latest_reply: None,
         files: Vec::new(),
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),

@@ -2,7 +2,7 @@
 
 use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
-use super::{Pane, State, emoji_picker, pane_info, saving, window};
+use super::{Pane, State, emoji_picker, files, pane_info, saving, window};
 use rune::{Key, KeyEvent, PhysicalKeyCode, Tx};
 use slack_core::UpArrow;
 use slack_core::shortcuts::{
@@ -189,6 +189,14 @@ impl State {
                 self.toggle_save(&channel, &ts, saved);
             }
             MessageAction::Pin => self.toggle_pin(pane, &ts),
+            MessageAction::DownloadAll => {
+                let command = self
+                    .message_in(pane, &ts)
+                    .and_then(|m| files::download_all(self, m, pane));
+                if let Some(Some(command)) = command {
+                    self.command(command);
+                }
+            }
             MessageAction::Forward => self.open_forward(pane, &ts, tx),
             MessageAction::MarkUnread => {
                 if pane == Pane::Channel {

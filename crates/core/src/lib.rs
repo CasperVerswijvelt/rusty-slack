@@ -31,14 +31,18 @@ mod emoji_add;
 mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
+mod file_edit;
+mod file_lists;
 mod files;
 mod files_filter;
 mod folds;
 mod follows;
+mod gallery;
 mod gifs;
 mod grid;
 mod groups;
 mod header;
+mod hidden_files;
 mod image_fold;
 pub mod interact;
 mod join_bar;
@@ -185,9 +189,14 @@ pub use emoji_add::{
 };
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
+pub use file_edit::{DESCRIPTION_MAX, PendingMove, description_left, description_problem};
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;
+pub use gallery::{
+    BlockPictureIds, Gallery, GalleryButton, GalleryList, GalleryStep, PageState, Toward,
+    attachment_picture_id, picture_key,
+};
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use grid::{GridAt, GridKey, grid_first, grid_step};
 pub use groups::GroupView;

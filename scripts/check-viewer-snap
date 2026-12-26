@@ -45,7 +45,8 @@ def edges(s):
 
     xs = [i * step for i in range(int(w * s.scale))]
     ys = [i * step for i in range(int(h * s.scale))]
-    row, col = h * 0.5, w * 0.5
+    # The column passes left of the title bar's search field: its text matches the border.
+    row, col = h * 0.5, w * 0.3
     # The 1 pt border is the panel's outer edge.
     left = first((x, s.px(x, row)) for x in xs)
     right = first((x, s.px(x, row)) for x in reversed(xs))

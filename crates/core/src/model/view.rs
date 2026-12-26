@@ -57,6 +57,7 @@ impl Model {
             pins: self.pins.generation,
             keywords: self.notify.keywords.clone(),
             display: self.display_gen,
+            hidden_files: self.hidden_files.generation,
         };
         // A hidden conversation stays while open, until another opens.
         let selected = self.selected.as_deref();
@@ -138,6 +139,7 @@ impl Model {
             saved: Some(self.views.saved.open()),
             uses: Some(&self.uses),
             texts: Some(&self.texts),
+            hidden_files: Some(&self.hidden_files),
         };
         // A window that misses the latest messages has no newest message of yours to edit.
         let last_own_ts = (!self.window.newer)
@@ -228,6 +230,7 @@ impl Model {
         let status_key = self.status_key(tz);
         let search = self.search.as_mut().map(|s| {
             s.view(&crate::search_state::Parts {
+                hidden_files: &self.hidden_files,
                 names: &names,
                 convs: &self.convs,
                 users: &self.users,
@@ -329,12 +332,18 @@ impl Model {
             channel_title,
             messages,
             has_older: self.has_older(),
+            older: crate::PageState {
+                loading: self.older.loading,
+                failed: self.older.failed,
+                answered: self.older.answered,
+            },
             last_own_ts,
             composer_placeholder,
             pane_label,
             thread,
             connecting_banner: self.connecting_banner,
             downloads: self.downloads.clone(),
+            download_batches: self.download_batches.clone(),
             clip_load: self.clips.load.clone(),
             // Set when published (it depends on the media options, not the model).
             can_download: false,
@@ -364,6 +373,11 @@ impl Model {
             typing,
             search,
             has_newer: self.window.newer,
+            newer: crate::PageState {
+                loading: self.window.newer && self.window.loading,
+                failed: self.window.newer_failed,
+                answered: self.window.newer_answered,
+            },
             highlight: self.window.highlight.clone(),
             thread_highlight: self.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
@@ -398,7 +412,7 @@ impl Model {
             emoji_add: self.emoji_add.view.clone(),
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
-            deleted_files: self.deleted_files.clone(),
+            deleted_files: self.hidden_files.deleted.clone(),
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),

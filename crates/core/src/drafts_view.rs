@@ -9,7 +9,6 @@ use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
 use crate::richtext::{Doc, DocBlock, Inline};
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
-use crate::uploads::Composer;
 use crate::view::{ChannelKind, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{DraftsTab, ViewKind, dm_time_label};
@@ -230,15 +229,16 @@ impl Model {
         self.draft_meta.recordings.iter().find(|r| r.key == key)
     }
 
-    /// The GIFs waiting in composer `key`, whose channel is archived: no box shows them, so the
-    /// Drafts tab lists them, also without a text.
-    fn stuck_gifs(&self, key: &str) -> Option<&Composer> {
-        let c = self.uploads.composers.get(key)?;
-        let stuck = !c.gifs.is_empty() && c.send.is_none();
-        (stuck && self.refuses_sends(split_composer_key(key).0)).then_some(c)
+    /// When the files waiting in composer `key` were added, or its GIFs whose channel is archived
+    /// (no box shows them): the Drafts tab lists those also without a text.
+    fn waiting_since(&self, key: &str) -> Option<i64> {
+        let c = (self.uploads.composers.get(key)).filter(|c| c.send.is_none())?;
+        let gifs = !c.gifs.is_empty() && self.refuses_sends(split_composer_key(key).0);
+        let files = c.files.iter().map(|f| f.added_at).max();
+        files.or(gifs.then_some(c.gifs_at))
     }
 
-    /// The composers with a text, a recording or a GIF nothing else shows to list.
+    /// The composers with a text, a recording, files or a GIF nothing else shows to list.
     pub(crate) fn draft_keys(&self) -> HashSet<&str> {
         let submitted = &self.draft_meta.submitted;
         let recordings = (self.draft_meta.recordings.iter())
@@ -246,11 +246,11 @@ impl Model {
             .map(|r| r.key.as_str());
         let texts = self.drafts.keys().filter(|k| !submitted.contains(*k));
         let texts = texts.map(String::as_str);
-        let gifs = self.uploads.composers.keys().map(String::as_str);
-        let gifs = gifs.filter(|k| self.stuck_gifs(k).is_some());
+        let waiting = self.uploads.composers.keys().map(String::as_str);
+        let waiting = waiting.filter(|k| self.waiting_since(k).is_some());
         texts
             .chain(recordings)
-            .chain(gifs)
+            .chain(waiting)
             .filter(|k| listed(k))
             .collect()
     }
@@ -326,7 +326,7 @@ impl Model {
                 let id = &self.recording_of(key)?.id;
                 Some(recorded_at(id)?.timestamp_millis())
             })
-            .or_else(|| Some(self.stuck_gifs(key)?.gifs_at))
+            .or_else(|| self.waiting_since(key))
             .unwrap_or(0)
         };
         let row = |at: i64, key: &str, kept: Option<&str>| -> DraftRow {

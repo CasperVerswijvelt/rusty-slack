@@ -1,7 +1,7 @@
 //! The Files view's filters: narrowed, the person picker, nothing found.
 
 use super::shell::view_files;
-use crate::support::{click, hover, press, type_text, wait};
+use crate::support::{click, hover, info, press, type_text, wait};
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 
@@ -132,4 +132,65 @@ pub fn tab_hover(rt: &mut Runtime<State>) {
         _ => None,
     });
     hover(rt, &key.expect("a link"));
+}
+
+/// #design, on your message with the picture and the zip.
+fn own_files(rt: &mut Runtime<State>) -> String {
+    rt.state.open_channel("CDEMODSN");
+    let mine = |s: &State| {
+        let rows = &s.view_state().messages;
+        rows.iter()
+            .find(|m| m.files.iter().any(|f| f.id == "FDEMO270F"))
+            .map(|m| m.ts.clone())
+    };
+    wait(rt, "#design", |s| mine(s).is_some());
+    let ts = mine(&rt.state).expect("yours");
+    let to = ts.clone();
+    rt.update(|_, tx| tx.scroll_into_view(to));
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    ts
+}
+
+/// The More menu with a "Delete ...'" item per file.
+pub fn delete_menu(rt: &mut Runtime<State>) {
+    own_files(rt);
+    let r = info(rt, "file-FDEMO270F").expect("the card").rect;
+    let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn delete_confirm(rt: &mut Runtime<State>) {
+    delete_menu(rt);
+    click(rt, "menu-delete-file-FDEMO270I");
+}
+
+/// The confirm over the large view.
+pub fn delete_confirm_viewer(rt: &mut Runtime<State>) {
+    own_files(rt);
+    let preview = "preview-FDEMO270I";
+    hover(rt, preview);
+    click(rt, preview);
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    click(rt, "viewer-more");
+    click(rt, "viewer-menu-delete");
+}
+
+/// A message left with nothing to show. No message of the demo's is only a file, so the view is
+/// edited.
+pub fn deleted_line(rt: &mut Runtime<State>) {
+    let ts = own_files(rt);
+    rt.state.edit_view(move |v| {
+        let row = v.messages.iter_mut().find(|m| m.ts == ts).expect("the row");
+        let row = std::sync::Arc::make_mut(row);
+        row.files.clear();
+        row.spans.clear();
+        row.deleted_note = Some("This file was deleted.");
+    });
 }

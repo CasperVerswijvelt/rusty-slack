@@ -69,6 +69,8 @@ pub struct TabState {
     /// Numbers the request answered last, 0 before the first; a failed one is not counted.
     /// An answer may leave `page` as it was (a page asked again after a delete).
     pub answered: u64,
+    /// Counts the requests that ended, failed ones too.
+    pub settled: u64,
     /// Only part of what is searched is known (the channel list failed on a later page), so
     /// an empty tab proves nothing.
     pub partial: bool,
@@ -196,6 +198,7 @@ mod tests {
             has_more,
             page: 1,
             answered: 1,
+            settled: 1,
             partial: false,
         }
     }

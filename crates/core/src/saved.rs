@@ -358,6 +358,7 @@ impl Model {
             saved: Some(self.views.saved.open()),
             uses: None,
             texts: None,
+            hidden_files: Some(&self.hidden_files),
         };
         let items = self
             .views

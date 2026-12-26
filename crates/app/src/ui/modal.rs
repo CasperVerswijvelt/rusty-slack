@@ -119,7 +119,7 @@ pub(super) fn button_opt(
 /// The delete confirm and its scrim, while one is asked.
 pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
     s.confirm_delete.as_ref()?;
-    Some(dialog(
+    Some(dialog_cancel_tx(
         Dialog {
             prefix: "delete",
             title: TITLE.to_string(),
@@ -131,7 +131,7 @@ pub(super) fn delete_confirm(s: &State, t: &Theme) -> Option<El> {
         },
         t,
         State::cancel_delete,
-        State::delete_confirmed,
+        |s: &mut State, _: &mut Tx| s.delete_confirmed(),
     ))
 }
 
@@ -259,6 +259,26 @@ pub(super) fn dialog_full(
     ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
     third: Option<El>,
 ) -> El {
+    dialog_over(d, t, move |s, _| cancel(s), ok, third)
+}
+
+/// As [`dialog_with`], for a `cancel` that needs the transaction too.
+pub(super) fn dialog_cancel_tx(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State, &mut Tx) + Copy + 'static,
+    ok: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    dialog_over(d, t, cancel, Some(ok), None)
+}
+
+fn dialog_over(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State, &mut Tx) + Copy + 'static,
+    ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+    third: Option<El>,
+) -> El {
     let title = text(d.title.clone())
         .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
         .color(t.text_strong)
@@ -275,11 +295,11 @@ pub(super) fn dialog_full(
             Kind::Outline,
             MEDIUM,
             t,
-            move |s: &mut State, _| cancel(s),
+            cancel,
         ))
         .children(third)
         .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
-    scrim(
+    scrim_tx(
         Frame {
             key: format!("{}-confirm", d.prefix),
             scrim_key: format!("{}-confirm-scrim", d.prefix),

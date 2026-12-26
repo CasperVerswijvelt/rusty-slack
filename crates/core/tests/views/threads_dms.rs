@@ -110,6 +110,7 @@ async fn dms_view_newest_first_with_preview() {
                 latest_reply: None,
                 reactions: vec![],
                 files: vec![],
+                files_deleted: false,
                 attachments: Vec::new(),
                 blocks: Vec::new(),
                 pinned_to: Vec::new(),

@@ -151,6 +151,14 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         hush(body)
     };
     text_col = text_col.child(body.w_full().key("body"));
+    if let Some(note) = m.deleted_note.filter(|_| editing.is_none()) {
+        text_col = text_col.child(
+            text(note)
+                .key(format!("{}deleted-{}", pane.prefix(), m.ts))
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.text_secondary),
+        );
+    }
     if list.is_some() {
         text_col = text_col.children(
             m.theme

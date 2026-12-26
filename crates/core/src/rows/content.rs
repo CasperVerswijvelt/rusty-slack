@@ -9,7 +9,7 @@ use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
 use crate::settings::Rgb;
-use crate::view::{ImagePreview, PREVIEW_MAX};
+use crate::view::{FileRow, ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
 use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
@@ -685,6 +685,7 @@ pub(crate) fn attachment_rows(
 /// nothing else to show but controls falls back to its attachments' `fallback` text.
 pub(crate) fn body_spans(
     m: &MessageRecord,
+    files: &[FileRow],
     blocks: &[BlockRow],
     attachments: &[AttachmentRow],
     names: &impl NameLookup,
@@ -692,7 +693,7 @@ pub(crate) fn body_spans(
     if blocks.iter().any(has_text) {
         return Vec::new();
     }
-    if m.text.trim().is_empty() && !attachments.iter().any(has_content) && m.files.is_empty() {
+    if m.text.trim().is_empty() && !attachments.iter().any(has_content) && files.is_empty() {
         let fallback: Vec<&str> = m
             .attachments
             .iter()

@@ -558,6 +558,7 @@ fn message_record_keeps_rich_text() {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        files_deleted: false,
         attachments: vec![],
         blocks: vec![],
         pinned_to: vec![],

@@ -42,6 +42,8 @@ pub(crate) struct Index {
     /// The people of each thread, by conversation and thread ts, and of each direct message
     /// (empty ts): their ids and names.
     with: HashMap<(String, String), Vec<String>>,
+    /// Deleted files, also those no message carries.
+    pub(crate) gone: HashSet<String>,
 }
 
 impl Index {
@@ -95,7 +97,12 @@ impl Index {
                 (key, all.map(String::from).collect())
             })
             .collect();
-        Ok(Index { convs, users, with })
+        Ok(Index {
+            convs,
+            users,
+            with,
+            gone: HashSet::new(),
+        })
     }
 }
 

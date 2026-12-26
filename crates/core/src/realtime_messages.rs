@@ -396,6 +396,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         }
         if has_files {
             r.files = new.files.clone();
+            r.files_deleted |= new.files_deleted;
         }
         if has_attachments {
             r.attachments = new.attachments.clone();

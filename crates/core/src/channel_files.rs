@@ -71,6 +71,8 @@ pub struct ChannelFilesView {
     pub more: bool,
     /// More rows, or the files or links that failed, are on their way.
     pub loading_more: bool,
+    /// Counts the loads that ended, so a new value means an answer.
+    pub answered: u64,
 }
 
 /// A place in time: seconds and microseconds.
@@ -362,6 +364,8 @@ pub(crate) struct ChannelFiles {
     pub no_links: bool,
     /// Numbers the lists: an answer for older ones is dropped.
     pub seq: u64,
+    /// Counts the loads that ended.
+    pub answered: u64,
     pub busy: Busy,
     /// A live change came since page 1 was asked.
     pub stale: bool,
@@ -382,6 +386,7 @@ impl Default for ChannelFiles {
             links: Source::new(),
             no_links: false,
             seq: 0,
+            answered: 0,
             busy: Busy::Idle,
             stale: false,
             wants_more: false,
@@ -455,23 +460,6 @@ impl Model {
         self.channel_files.tab = ChannelTab::Messages;
     }
 
-    /// Drops file `id`, deleted, from the lists that show it, and notes it for the large view.
-    pub(crate) fn file_gone(&mut self, id: &str) {
-        Arc::make_mut(&mut self.deleted_files).insert(id.into());
-        if self.views.files.gone(id) {
-            self.views.touch();
-        }
-        for s in [&mut self.search, &mut self.search_closed]
-            .into_iter()
-            .flatten()
-        {
-            s.file_gone(id);
-        }
-        if self.channel_files.files.gone(id) {
-            self.channel_files.touch();
-        }
-    }
-
     /// The tab's list while it shows, built again only when something in it changed.
     pub(crate) fn channel_files_view(
         &mut self,
@@ -507,6 +495,11 @@ impl Model {
             }),
             Found::Link(l) => ChannelFileRow::Link(link_item(l, &names, tz)),
         };
+        let hidden = &self.hidden_files;
+        let shows = |found: &Found| match found {
+            Found::File(e) => !hidden.hides(&e.file.id),
+            Found::Link(_) => true,
+        };
         let status = f.status();
         let line = |failed: bool, text| (failed && status == ViewStatus::Ready).then_some(text);
         let files_error = line(f.files.failed.is_some(), FILES_FAILED);
@@ -516,9 +509,10 @@ impl Model {
             files_error,
             links_error,
             links_note: f.no_links.then_some(NO_GROUP_LINKS),
-            rows: f.rows().into_iter().map(row).collect(),
+            rows: f.rows().into_iter().filter(shows).map(row).collect(),
             more: f.files.open() || f.links.open(),
             loading_more: f.busy == Busy::More || again,
+            answered: f.answered,
             status,
         }
     }

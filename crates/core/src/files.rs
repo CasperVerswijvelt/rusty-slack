@@ -3,6 +3,7 @@
 //! filters in `files_filter.rs`.
 
 use crate::files_filter::{FilesFilter, FilesPeople};
+use crate::hidden_files::{HiddenFiles, deletable};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::sync::file_record;
@@ -59,6 +60,8 @@ pub struct FileItem {
     /// [`crate::FilesCommand::DownloadViewFile`] names it by this.
     pub id: String,
     pub name: String,
+    /// The description a picture was given.
+    pub alt: Option<String>,
     /// "PDF", "PNG", "Zip".
     pub kind_label: String,
     pub class: FileClass,
@@ -77,6 +80,8 @@ pub struct FileItem {
     pub can_jump: bool,
     /// Kept outside Slack, or a post: opens in the browser and cannot be downloaded.
     pub external: bool,
+    /// Yours: [`crate::FilesCommand::Delete`] takes it.
+    pub can_delete: bool,
     /// What the large view can show of it; `None` opens it as a plain file.
     pub large: Option<LargeView>,
 }
@@ -110,6 +115,8 @@ pub(crate) struct Files {
     /// The page [`crate::FilesCommand::LoadMore`] asks for; `None` after the last.
     pub next: Option<u32>,
     pub more_error: Option<String>,
+    /// Counts the loads that ended.
+    pub answered: u64,
     pub people: Option<FilesPeople>,
     /// Numbers jumps: a `files.info` answer for an older one is dropped.
     pub jump_seq: u64,
@@ -173,7 +180,8 @@ pub(crate) fn step_back(next: &mut Option<u32>) {
 
 impl From<FileEntry> for Entry {
     fn from(f: FileEntry) -> Entry {
-        let file = file_record(f.file);
+        let mut file = file_record(f.file);
+        file.user = file.user.or_else(|| f.user.clone());
         Entry {
             external: file.kept_outside(),
             shares: f.shares,
@@ -224,19 +232,22 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         );
-        file_items(&self.views.files.entries, &names, &self.convs, tz)
+        let hidden = &self.hidden_files;
+        file_items(&self.views.files.entries, hidden, &names, &self.convs, tz)
     }
 }
 
 /// The rows of `entries`, in the Files view and in search results.
 pub(crate) fn file_items(
     entries: &[Entry],
+    hidden: &HiddenFiles,
     names: &Names,
     convs: &[ConversationRecord],
     tz: chrono_tz::Tz,
 ) -> Vec<FileItem> {
     entries
         .iter()
+        .filter(|e| !hidden.hides(&e.file.id))
         .map(|e| file_item(e, names, convs, tz))
         .collect()
 }
@@ -278,9 +289,11 @@ pub(crate) fn file_item(
         permalink: row.permalink,
         can_jump,
         external: e.external,
+        can_delete: deletable(&e.file, names.me()),
         large,
         id: e.file.id.clone(),
         name: row.name,
+        alt: row.alt,
         kind_label: row.kind_label,
         class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
         size_label: row.size_label,

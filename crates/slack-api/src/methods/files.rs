@@ -22,10 +22,19 @@ const CHUNK: usize = 64 * 1024;
 const STALL: Duration = Duration::from_secs(60);
 
 impl Client {
-    /// `files.getUploadURLExternal`: where to POST a file of `length` bytes.
-    pub async fn get_upload_url(&self, filename: &str, length: u64) -> Result<UploadSlot> {
+    /// `files.getUploadURLExternal`: where to POST a file of `length` bytes. `alt_txt`
+    /// describes a picture; Slack refuses more than 1000 characters with `alt_txt_too_large`.
+    pub async fn get_upload_url(
+        &self,
+        filename: &str,
+        length: u64,
+        alt_txt: Option<&str>,
+    ) -> Result<UploadSlot> {
         let length = length.to_string();
-        let params = [("filename", filename), ("length", length.as_str())];
+        let mut params = vec![("filename", filename), ("length", length.as_str())];
+        if let Some(alt) = alt_txt {
+            params.push(("alt_txt", alt));
+        }
         self.call("files.getUploadURLExternal", &params).await
     }
 

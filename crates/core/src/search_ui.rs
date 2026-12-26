@@ -435,6 +435,7 @@ mod tests {
             avatar_emoji: None,
             app: false,
             files: vec![],
+            deleted_note: None,
             is_own: false,
             edit_text: None,
             edit_doc: None,

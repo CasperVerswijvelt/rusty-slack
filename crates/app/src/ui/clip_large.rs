@@ -83,7 +83,7 @@ impl State {
 
     /// The player of `key` told its video's size.
     pub(super) fn fit_clip_viewer(&mut self, pane: Pane, key: &ClipKey, size: Option<(u32, u32)>) {
-        if self.viewer_shows(pane, &key.file_id)
+        if self.viewer_on(pane, &key.file_id)
             && let Some(v) = self.viewer.as_mut()
         {
             v.fit_player(size);

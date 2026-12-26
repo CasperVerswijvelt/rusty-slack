@@ -15,7 +15,6 @@ use crate::media::{DownloadFolder, MediaOptions};
 use crate::model::Model;
 use crate::on_view::Prefs;
 use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base};
-use crate::uploads::Uploads;
 use crate::view_sidebar::Sort;
 use crate::vip::VIP_PREF;
 use chrono_tz::Tz;
@@ -121,12 +120,12 @@ impl Core {
                     };
                     let unreadable = Status::Error(KEYCHAIN_UNREADABLE.into());
                     shared.publish(preview(&mut cached, &prefs, unreadable));
-                    let mut none = Uploads::default();
-                    let (store, uploads) = match &mut cached {
-                        Some((_, (store, _), model)) => (Some(&*store), &mut model.uploads),
+                    let mut none = Model::default();
+                    let (store, model) = match &mut cached {
+                        Some((_, (store, _), model)) => (Some(&*store), model),
                         None => (None, &mut none),
                     };
-                    match wait_without_session(&mut rx, &shared, true, store, uploads, &mut prefs) {
+                    match wait_without_session(&mut rx, &shared, true, store, model, &mut prefs) {
                         Waited::Retry => {
                             shared.publish(preview(&mut cached, &prefs, Status::Loading))
                         }
@@ -231,9 +230,8 @@ impl Core {
                     };
                     shared.publish(model.view(tz));
                     let cache = Some(&store);
-                    let uploads = &mut model.uploads;
                     let waited = wait_without_session(
-                        &mut rx, &shared, unreadable, cache, uploads, &mut prefs,
+                        &mut rx, &shared, unreadable, cache, &mut model, &mut prefs,
                     );
                     model.set_prefs(prefs.clone());
                     match waited {
@@ -406,7 +404,7 @@ impl Core {
     /// The demo: an in-memory [`DemoSource`] run by the normal loop (D27). The cache starts
     /// warm with the same data and the profile's open conversation in full, so the first view
     /// is complete.
-    fn demo(
+    pub(super) fn demo(
         live: bool,
         workspace: DemoWorkspace,
         tz: Tz,
@@ -663,8 +661,8 @@ mod tests {
         core.send(Command::SetDisplay(prefs.display));
         core.send(Command::Refresh);
         let mut kept = Prefs::default();
-        let uploads = &mut Uploads::default();
-        wait_without_session(&mut rx, &core.shared, true, None, uploads, &mut kept);
+        let m = &mut Model::default();
+        wait_without_session(&mut rx, &core.shared, true, None, m, &mut kept);
         assert_eq!(kept, prefs);
     }
 

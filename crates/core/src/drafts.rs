@@ -431,9 +431,8 @@ pub(crate) fn take_over<S>(
         }
     };
     let text = joined(&held, text);
-    crate::unsent::moving(&store, kept.then_some(crate::unsent::NEW_MESSAGE), || {
-        put(&store, key, &text)
-    })?;
+    let from = kept.then(|| crate::unsent::NEW_MESSAGE.to_string());
+    crate::unsent::moving(&store, from.as_slice(), || put(&store, key, &text))?;
     ctx.unsaved().covered(key);
     d.pending.remove(key);
     // A send from before no longer deletes it.

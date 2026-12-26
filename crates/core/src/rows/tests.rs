@@ -87,6 +87,7 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         latest_reply: None,
         reactions: Vec::new(),
         files: vec![],
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
@@ -297,6 +298,7 @@ fn incremental_rows_match_full_rebuild() {
                 saved: Some(m.views.saved.open()),
                 uses: None,
                 texts: None,
+                hidden_files: None,
             };
             let full = rows_with_local(
                 &m.messages,
@@ -471,6 +473,7 @@ fn row_key_changes_when_attachments_change() {
         status: (0, 0),
         pins: 0,
         keywords: vec![],
+        hidden_files: 0,
     };
     let names = Names2;
     let mut plain = rec(1_700_000_000, "U1", "x");
@@ -529,7 +532,7 @@ fn row_of(m: MessageRecord) -> crate::view::MessageRow {
 #[test]
 fn a_row_offers_only_the_actions_that_apply() {
     let names = |m: &crate::view::MessageRow, in_thread, live| -> Vec<String> {
-        let actions = crate::row_actions(m, in_thread, live, "Pin");
+        let actions = crate::row_actions(m, in_thread, live, "Pin", false);
         actions.into_iter().map(|(_, l)| l.to_string()).collect()
     };
     let mut m = row_of(rec(100, ME, "hi"));

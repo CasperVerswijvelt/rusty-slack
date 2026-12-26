@@ -6,7 +6,7 @@
 - 2026-12-18 · MVP scope (one workspace superseded 2026-12-19 by one Core per workspace): channels and DMs with unreads, history, threads, send/edit/delete, reactions, mrkdwn, inline images, realtime, local cache, notifications, Cmd+K switcher
 - 2026-12-18 · Public repo CasperVerswijvelt/rusty-slack, MIT licensed
 - 2026-12-18 · Sign-in runs in a separate helper process (`rusty-slack-signin`, wry) that hands the session to the app over a pipe; only the app writes the Keychain · avoids mixing wry's and Rune's event loops
-- 2026-12-18 · The SQLite cache is disposable: a schema change bumps a version and refetches, no data migrations · nothing in it is user-authored except drafts and unsent messages, see below
+- 2026-12-18 · The SQLite cache is disposable: a schema change bumps a version and refetches, no data migrations · nothing in it is user-authored except drafts, unsent messages and choices made here, see below
 - 2026-12-18 · Load the self user, team and conversation list with the web-only `client.userBoot` · one call gives what the web client starts with; undocumented, so fields are optional and unknown fields ignored
 - 2026-12-18 · Load unread state and mention counts with the web-only `client.counts` · one call for every conversation; undocumented, same lenient parsing
 - 2026-12-18 · Never call `users.list`; resolve users one by one with `users.info` and cache them · `users.list` with a session token can trigger logouts on Enterprise Grid
@@ -118,3 +118,4 @@
 - 2026-12-25 · "VIP unreads" is the first sidebar section, only while it has rows: unread direct messages with a VIP, and conversations with an unread mention or group message by a VIP that the app saw arrive; muted ones stay out · the unread counts do not say who wrote
 - 2026-12-25 · Adding custom emoji is off on real accounts (`EMOJI_ADD_AVAILABLE`), the demo has it · no upload call is documented for our session, and a guessed request is worse than none
 - 2026-12-25 · A change made here (mute, levels, keywords, schedule, pause, sort, VIP) is held by one guard until Slack takes it: a read begun earlier cannot undo it, and a refusal restores Slack's last known value · one rule instead of one per setting
+- 2026-12-26 · A version bump of the cache drops only what Slack can give back; what only this computer knows (sidebar filters, hide muted, folded sections, closed DMs, recent conversations and searches) is in tables it keeps · a silent reset loses choices nothing can fetch again (#136)

@@ -111,6 +111,10 @@ pub(crate) struct Ctx<S> {
     pub user_refresh: UserRefresh,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+    /// A download ended: a "Download all" waiting for it looks again.
+    pub(crate) downloads_settled: tokio::sync::Notify,
+    /// The model changed: files waiting for their box ([`super::kept_files`]) look again.
+    pub(super) published: tokio::sync::Notify,
 }
 
 /// One load the window draws from, in flight: counted in [`Core::pending_loads`] until
@@ -151,7 +155,9 @@ impl<S> Ctx<S> {
     /// window (not backed by the cache).
     pub(super) fn begin_older(&self) -> Option<(String, String, bool)> {
         let mut m = self.model.lock().unwrap();
-        if m.older.loading || !m.has_older() {
+        // After a failed page `has_older` is false, so scrolling stops asking; a press on
+        // the viewer's Previous still may.
+        if m.older.loading || !(m.has_older() || m.older.failed) {
             return None;
         }
         let id = m.selected.clone()?;
@@ -205,6 +211,8 @@ impl<S> Ctx<S> {
             gateway: Mutex::default(),
             user_refresh: UserRefresh::default(),
             status_wake: tokio::sync::Notify::new(),
+            downloads_settled: tokio::sync::Notify::new(),
+            published: tokio::sync::Notify::new(),
         });
         sidebar_filter::serve_bells(&ctx);
         ctx
@@ -232,6 +240,7 @@ impl<S> Ctx<S> {
             // first and this older one stays.
             self.shared.store_view(m.view(self.tz));
         }
+        self.published.notify_one();
         (self.shared.on_change)();
     }
 
