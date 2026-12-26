@@ -387,7 +387,8 @@ pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     window_action(ev) == Some(WindowAction::HideRightPane) && s.close_right_pane()
 }
 
-/// Keys that work whatever has focus: the window's chords of the shortcut table.
+/// The window's chords of the shortcut table. They work whatever has focus, but for those a
+/// text field keeps ([`shortcuts::field_takes`]).
 pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let handled = global_keys_inner(s, ev, tx);
     s.blur_if_search_closed(tx);
@@ -407,6 +408,9 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(Action::Window(action)) = found else {
         return false;
     };
+    if tx.text_focused() && pressed.is_some_and(|c| shortcuts::field_takes(Platform::here(), c)) {
+        return false;
+    }
     match action {
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),

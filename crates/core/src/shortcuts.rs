@@ -236,7 +236,7 @@ fn join(platform: Platform, caps: Vec<String>) -> String {
 /// Where a chord is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Wherever the focus is.
+    /// Wherever the focus is, but for the chords a text field keeps ([`field_takes`]).
     Window,
     /// A message has the focus.
     Message,
@@ -466,6 +466,14 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
         .map(|b| b.action)
 }
 
+/// A focused text field keeps `chord`, whatever the app binds it to: off macOS Alt+Left and
+/// Alt+Right are Back and Forward, but in a field they jump words.
+pub fn field_takes(platform: Platform, chord: Chord) -> bool {
+    platform == Platform::Other
+        && chord.alt == Held::Yes
+        && matches!(chord.key, Key::Left | Key::Right)
+}
+
 /// What `chord` does in a message box. With `up` on the message list, a bare Up focuses the newest
 /// message instead of editing your last one.
 pub fn box_action(platform: Platform, chord: Chord, up: UpArrow) -> Option<BoxAction> {
@@ -608,23 +616,41 @@ fn shown(platform: Platform, enter: EnterKey, up: UpArrow, b: &Binding) -> Optio
     })
 }
 
-/// The rows of `group`; bindings with one label share a row.
+/// The rows of `group`; bindings with one label share a row. Keys a text field keeps have a
+/// row of their own, which says so.
 fn group_rows(platform: Platform, enter: EnterKey, up: UpArrow, group: Group) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.group == group) {
         let Some(keys) = shown(platform, enter, up, b) else {
             continue;
         };
-        let keys: Vec<String> = keys.into_iter().map(in_list).collect();
-        match rows.iter_mut().find(|r| r.label == b.label) {
-            Some(row) => row.keys.extend(keys),
-            None => rows.push(Row {
-                label: b.label.to_string(),
-                keys,
-            }),
+        let fields: Vec<String> = (b.chords(platform).iter())
+            .filter(|c| b.scope == Scope::Window && field_takes(platform, **c))
+            .map(|c| c.label(platform))
+            .collect();
+        let (outside, keys): (Vec<String>, Vec<String>) =
+            keys.into_iter().partition(|k| fields.contains(k));
+        add_row(
+            &mut rows,
+            b.label.to_string(),
+            keys.into_iter().map(in_list),
+        );
+        if !outside.is_empty() {
+            let label = format!("{} (outside text fields)", b.label);
+            add_row(&mut rows, label, outside.into_iter());
         }
     }
     rows
+}
+
+fn add_row(rows: &mut Vec<Row>, label: String, keys: impl Iterator<Item = String>) {
+    match rows.iter_mut().find(|r| r.label == label) {
+        Some(row) => row.keys.extend(keys),
+        None => rows.push(Row {
+            label,
+            keys: keys.collect(),
+        }),
+    }
 }
 
 /// The list of shortcuts, narrowed to rows whose label or key name holds `query`.

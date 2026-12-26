@@ -4,7 +4,7 @@
 use crate::support;
 use rune::{Env, Key, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::{ChannelAdminCommand, Command, ComposerBar};
+use slack_core::{ChannelAdminCommand, Command, ComposerBar, ViewState};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use support::{
@@ -155,6 +155,100 @@ fn a_thread_there_shows_the_bar_too() {
     });
     assert!(has_key(&rt, "composer-input"));
     assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
+}
+
+/// The real join takes a while: its disabled button must not hand the focus to a name.
+#[test]
+fn a_join_seen_running_still_ends_in_the_box() {
+    for in_thread in [false, true] {
+        let mut rt = visit(demo_runtime_keys());
+        let (button, input) = if in_thread {
+            let root = rt.state.view_state().messages[0].ts.clone();
+            rt.state.notification_clicked(BOOK_CLUB, Some(&root));
+            woken(&mut rt, "the thread", |s| {
+                let t = s.view_state().thread.as_ref();
+                t.is_some_and(|t| t.composer_bar.is_some())
+            });
+            ("thread-join-button", "thread-composer-input")
+        } else {
+            ("join-button", "composer-input")
+        };
+        let joining = running(rt.state.view_state(), true);
+        click(&mut rt, button);
+        rt.update(|s, tx: &mut Tx| s.wake_with(joining, tx));
+        rt.frame(1.0 / 60.0);
+        woken(&mut rt, "the join", |s| {
+            let v = s.view_state();
+            v.composer_bar.is_none() && v.thread.as_ref().is_none_or(|t| t.composer_bar.is_none())
+        });
+        assert_eq!(focused_key(&rt).as_deref(), Some(input));
+    }
+}
+
+/// Sets whether the unarchive or join of every bar in `view` runs.
+fn running(view: &ViewState, on: bool) -> ViewState {
+    let mut view = view.clone();
+    let thread = view.thread.as_mut().and_then(|t| t.composer_bar.as_mut());
+    for bar in [view.composer_bar.as_mut(), thread].into_iter().flatten() {
+        match bar {
+            ComposerBar::Join(bar) => bar.joining = on,
+            ComposerBar::Archived(bar) => bar.unarchiving = on,
+        }
+    }
+    view
+}
+
+fn take(rt: &mut Runtime<State>, view: ViewState) {
+    rt.update(|s, tx: &mut Tx| s.wake_with(view, tx));
+    settle(rt);
+}
+
+#[test]
+fn a_failed_join_gives_the_focus_back_to_the_button() {
+    for in_thread in [false, true] {
+        let mut rt = visit(demo_runtime_keys());
+        let mut button = "join-button";
+        if in_thread {
+            let root = rt.state.view_state().messages[0].ts.clone();
+            rt.state.notification_clicked(BOOK_CLUB, Some(&root));
+            woken(&mut rt, "the thread", |s| {
+                let t = s.view_state().thread.as_ref();
+                t.is_some_and(|t| t.composer_bar.is_some())
+            });
+            button = "thread-join-button";
+        }
+        let before = rt.state.view_state().clone();
+        click(&mut rt, button);
+        take(&mut rt, running(&before, true));
+        assert_ne!(focused_key(&rt).as_deref(), Some(button));
+        take(&mut rt, running(&before, false));
+        assert_eq!(focused_key(&rt).as_deref(), Some(button));
+
+        // The keyboard moved on while it ran: it stays there.
+        take(&mut rt, running(&before, true));
+        press(&mut rt, Key::Tab, Mods::NONE);
+        settle(&mut rt);
+        let moved = focused_key(&rt);
+        assert!(moved.is_some());
+        take(&mut rt, running(&before, false));
+        assert_eq!(focused_key(&rt), moved);
+    }
+}
+
+#[test]
+fn a_failed_unarchive_gives_the_focus_back_to_the_button() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    archive(&mut rt);
+    let before = rt.state.view_state().clone();
+    click(&mut rt, "join-button");
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    take(&mut rt, running(&before, true));
+    assert_ne!(focused_key(&rt).as_deref(), Some("join-button"));
+    take(&mut rt, running(&before, false));
+    assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
 }
 
 #[test]
