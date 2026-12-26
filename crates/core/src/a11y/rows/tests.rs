@@ -49,6 +49,8 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         root_preview: None,
         thread_ts: None,
         new_divider: false,
+        membership: None,
+        run: None,
         send_state: SendState::Sent,
         local_id: None,
         saved: false,

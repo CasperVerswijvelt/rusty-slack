@@ -72,7 +72,7 @@ impl State {
             .filter(|(channel, _)| self.view.selected.as_ref() == Some(channel))
             .filter(|(_, ts)| self.message_in(pane, ts).is_some())
             .map(|(_, ts)| ts.clone());
-        let Some(ts) = last.or_else(|| self.newest_in_sight(pane)) else {
+        let Some(ts) = last.or_else(|| self.newest_in_sight(pane, |_| true)) else {
             return false;
         };
         self.focus_message(pane, &ts, tx);
@@ -88,6 +88,11 @@ impl State {
             return false;
         }
         if shift {
+            self.focus_composer(pane);
+            return true;
+        }
+        // A run of join lines holds nothing to Tab into.
+        if self.message_in(pane, ts).is_some_and(|m| m.run.is_some()) {
             self.focus_composer(pane);
             return true;
         }

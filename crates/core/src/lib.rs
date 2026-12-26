@@ -349,9 +349,10 @@ pub use uploads::{
     new_message_can_send,
 };
 pub use view::{
-    ChannelKind, ChannelRow, FileLook, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext,
-    SendState, SidebarSection, ThreadView, badge_text, day_neighbour, initial, message_neighbours,
-    message_rows, newest_message, oldest_message, page_neighbour, reply_label, size_label,
+    ChannelKind, ChannelRow, FileLook, FileRow, ImagePreview, JoinRun, Membership, MessageRow,
+    ReactionRow, RowContext, SendState, SidebarSection, ThreadView, badge_text, day_neighbour,
+    initial, message_neighbours, message_rows, newest_message, oldest_message, page_neighbour,
+    reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};

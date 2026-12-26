@@ -1498,3 +1498,6 @@ send `root` with a `thread_broadcast`, and how a reply sent to the channel after
 Message text: only a real account shows that Slack's `text` carries `>` and `>>>` as `&gt;` and
 that the underlined words of a sent message are found (a message with underline, a link and a
 quote).
+
+Join and leave lines: only a real account shows that they arrive with `channel_join`,
+`channel_leave`, `group_join` and `group_leave`, so that runs of them collapse.

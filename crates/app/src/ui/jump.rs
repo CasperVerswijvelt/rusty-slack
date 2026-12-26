@@ -85,14 +85,14 @@ impl State {
         }
     }
 
-    /// The highlighted message of `pane` when its row is in the list.
+    /// The key of the row showing the highlighted message of `pane`, when it is in the list.
     fn flash_row(&self, pane: Pane) -> Option<&str> {
         let ts = self.flash.panes[slot(pane)].ts.as_deref()?;
         let rows = match pane {
             Pane::Channel => &self.view.messages,
             Pane::Thread => &self.view.thread.as_ref()?.rows,
         };
-        rows.iter().any(|m| m.ts == ts).then_some(ts)
+        rows.iter().find(|m| m.holds(ts)).map(|m| m.key())
     }
 
     /// The channel list is being placed: its rows are not where the user left them, so the near
@@ -192,12 +192,12 @@ impl State {
 /// the one under the "New" divider and the focused one. Nothing is drawn.
 pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
     let p = &s.flash.panes[slot(pane)];
-    let flashed = p.ts.as_deref() == Some(m.ts.as_str()) && !p.done;
+    let flashed = p.ts.as_deref().is_some_and(|ts| m.holds(ts)) && !p.done;
     let divider = pane == Pane::Channel && m.new_divider;
     let focused = (s.msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
     (flashed || divider || focused).then(|| {
         let channel = s.view.selected.as_deref().unwrap_or_default();
-        el().key(centre_target(pane, channel, &m.ts).1).pin(
+        el().key(centre_target(pane, channel, m.key()).1).pin(
             Some(0.0),
             Some(0.0),
             Some(0.0),
@@ -208,9 +208,9 @@ pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
 
 /// The tint under message `ts` of `pane` while it is the highlighted one: Slack's yellow, drawn
 /// whole from the start and faded out after `Motion::HIGHLIGHT_HOLD`.
-pub(super) fn tint(s: &State, pane: Pane, ts: &str, t: &Theme) -> Option<El> {
+pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<El> {
     let p = &s.flash.panes[slot(pane)];
-    if p.ts.as_deref() != Some(ts) || p.done {
+    if !p.ts.as_deref().is_some_and(|ts| m.holds(ts)) || p.done {
         return None;
     }
     let token = match pane {

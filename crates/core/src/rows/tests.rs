@@ -8,6 +8,7 @@ use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecor
 
 mod one_user;
 mod previews;
+mod runs;
 mod views;
 
 const CH: &str = "C1";

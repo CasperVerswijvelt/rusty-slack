@@ -8,7 +8,7 @@ use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{attachment_rows, block_rows, body_spans};
-use crate::view::{FileRow, MessageRow, ReactionRow, RowContext, SendState, file_row};
+use crate::view::{FileRow, Membership, MessageRow, ReactionRow, RowContext, SendState, file_row};
 use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use slack_store::{BotRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
@@ -43,7 +43,7 @@ pub fn message_neighbours<'a, R: Borrow<MessageRow>>(
     let sent = |r: &&'a R| (**r).borrow().send_state == SendState::Sent;
     let Some(at) = rows
         .iter()
-        .position(|r| r.borrow().ts == ts && r.borrow().send_state == SendState::Sent)
+        .position(|r| r.borrow().holds(ts) && r.borrow().send_state == SendState::Sent)
     else {
         return (None, None);
     };
@@ -65,7 +65,7 @@ fn sent_at<'a, R: Borrow<MessageRow>>(
         .filter(|(_, r)| r.send_state == SendState::Sent)
         .map(|(i, r)| (i, r.ts.as_str()))
         .collect();
-    let at = sent.iter().position(|(_, t)| *t == ts)?;
+    let at = sent.iter().position(|(i, _)| rows[*i].borrow().holds(ts))?;
     Some((sent, at))
 }
 
@@ -250,8 +250,12 @@ pub(crate) fn build_row(
     let local = local_time(&m.ts, tz);
     let date = local.date_naive();
     let new_day = prev.is_none_or(|p| local_time(&p.ts, tz).date_naive() != date);
-    let same_author =
-        prev.is_some_and(|p| same_sender(p, m, names) && secs - ts_secs(&p.ts) <= GROUP_SECS);
+    // A join or leave line is no start of a group.
+    let same_author = prev.is_some_and(|p| {
+        Membership::of(p).is_none()
+            && same_sender(p, m, names)
+            && secs - ts_secs(&p.ts) <= GROUP_SECS
+    });
     let author = match &m.user {
         Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
         None => m
@@ -346,6 +350,8 @@ pub(crate) fn build_row(
         author_status: m.user.as_deref().and_then(|u| names.status(u)),
         author_id: m.user.clone(),
         keyword_hits: Vec::new(),
+        membership: Membership::of(m),
+        run: None,
     }
 }
 

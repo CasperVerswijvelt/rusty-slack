@@ -8,6 +8,7 @@ use super::{
     motion::Motion,
     profile, reactions, reply_bar,
     switcher::{fade_through, fade_through_slot},
+    system_row::system_row,
     theme::*,
     theme_offer, thread_line,
 };
@@ -17,6 +18,9 @@ use std::time::Duration;
 
 /// One message row of `pane`'s list.
 pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
+    if let Some(run) = &m.run {
+        return system_row(s, m, run, t, pane);
+    }
     row_in(s, m, t, Some(pane))
 }
 
@@ -102,7 +106,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if broadcast {
         text_col = text_col.child(thread_line::line(m, t));
     }
-    let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
+    let tint = list.and_then(|p| super::jump::tint(s, p, m, t));
     let hits = keyword_ranges(m);
     // The message menu, as on More: a sent row of a list, not the one being edited.
     let menu = list.filter(|_| m.send_state == SendState::Sent && editing.is_none());
@@ -360,7 +364,7 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
 }
 
 /// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.
-fn focus_bar(t: &Theme) -> El {
+pub(super) fn focus_bar(t: &Theme) -> El {
     el().key("focus-bar")
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(FOCUS_BAR_W)

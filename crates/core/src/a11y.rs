@@ -206,6 +206,9 @@ impl MessageRow {
     /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
     /// the row is drawn. `today` words the thread's last reply.
     pub fn a11y_label(&self, today: chrono::NaiveDate) -> String {
+        if let Some(run) = &self.run {
+            return format!("{}, {}", run.names, self.time_label);
+        }
         let mut s = format!("{}, {}", self.author, self.time_label);
         let (text, cut) = read_text(&self.spans);
         if !text.is_empty() {

@@ -91,9 +91,8 @@ impl State {
         }
         // Older rows arrived above: the list keeps the same message in place, so it is no longer
         // near the top, whatever it last reported (it reports again only on a change).
-        if self.view.messages.first().map(|m| &m.ts) != view.messages.first().map(|m| &m.ts)
-            && self.view.selected == view.selected
-        {
+        let oldest = |v: &ViewState| v.messages.first().map(|m| m.oldest_ts().to_string());
+        if oldest(&self.view) != oldest(&view) && self.view.selected == view.selected {
             self.near_top = false;
         }
         self.restore_new_message(&view);
@@ -114,6 +113,7 @@ impl State {
         self.ac_view_taken(&view);
         self.view_swapped(&view);
         self.track_thread(&view);
+        self.follow_runs(&view);
         self.drop_stale(&view);
         self.flash_view_taken(&view);
         self.day_scroll_taken(&view);

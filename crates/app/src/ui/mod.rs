@@ -117,6 +117,7 @@ mod slash_open;
 mod status_modal;
 mod switch;
 mod switcher;
+mod system_row;
 mod tabs;
 mod take_back;
 mod text_files;

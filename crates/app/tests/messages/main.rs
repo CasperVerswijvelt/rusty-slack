@@ -13,6 +13,7 @@ mod f6_messages;
 mod formatting;
 mod forward;
 mod group;
+mod join_runs;
 mod late_bar_save;
 mod lost_text;
 mod message_a11y;

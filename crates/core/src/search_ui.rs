@@ -446,6 +446,8 @@ mod tests {
             root_preview: None,
             thread_ts: None,
             new_divider: false,
+            membership: None,
+            run: None,
             send_state: crate::SendState::Sent,
             local_id: None,
             saved: false,

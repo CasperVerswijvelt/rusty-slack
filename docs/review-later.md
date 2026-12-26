@@ -670,3 +670,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
 - A rich text date in the edit box stays "[unsupported]" and is kept as sent.
+
+## Runs of join and leave lines
+
+- The collapsed row has no avatar, shows its time always and offers no actions, mark unread included · alt: mark unread from its oldest line.
+- One person who joined then left reads "ada joined and left" (or "left and joined"); in a longer run they count under the last thing they did. A mixed run does not name the channel.
+- The full sentence names up to 20 people per part, then "N others".
+- Only the channel's list collapses; the Unreads view shows each line.

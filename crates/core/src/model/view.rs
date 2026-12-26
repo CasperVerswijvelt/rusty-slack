@@ -150,7 +150,9 @@ impl Model {
             .as_deref()
             .map(|id| local_rows(&self.local, id, None))
             .unwrap_or_default();
-        let messages = self.messages.rows(&channel_local, &names, key(), ctx);
+        let messages =
+            self.messages
+                .channel_rows(&channel_local, &names, key(), ctx, &channel_title);
         let thread_key = key();
         let thread_bar = self
             .thread

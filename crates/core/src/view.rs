@@ -19,6 +19,8 @@ mod files;
 pub use files::{FileLook, FileRow, ImagePreview, size_label};
 pub(crate) use files::{INLINE, PREVIEW_MAX, file_row, kind_label};
 
+pub use crate::rows::runs::{JoinRun, Membership};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelKind {
     Channel,
@@ -209,6 +211,10 @@ pub struct MessageRow {
     pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
     /// A theme written in the message, offered under it.
     pub theme: Option<crate::theme::SharedTheme>,
+    /// The line says someone joined or left.
+    pub membership: Option<Membership>,
+    /// Set on a row that stands for a run of join and leave lines. Its `ts` is the newest.
+    pub run: Option<Box<JoinRun>>,
 }
 
 impl MessageRow {
@@ -222,6 +228,27 @@ impl MessageRow {
 }
 
 impl MessageRow {
+    /// Whether message `ts` is shown by this row.
+    pub fn holds(&self, ts: &str) -> bool {
+        self.ts == ts || (self.run.as_ref()).is_some_and(|r| r.older.iter().any(|t| t == ts))
+    }
+
+    /// What the list names the row by: the ts, or a run's key, which stays as the run grows.
+    pub fn key(&self) -> &str {
+        self.run.as_ref().map_or(&self.ts, |r| &r.key)
+    }
+
+    /// The oldest message the row shows.
+    pub fn oldest_ts(&self) -> &str {
+        (self.run.as_ref().and_then(|r| r.older.first())).unwrap_or(&self.ts)
+    }
+
+    /// The ts of every message the row shows, oldest first.
+    pub fn all_ts(&self) -> impl Iterator<Item = &str> {
+        let older = self.run.iter().flat_map(|r| &r.older);
+        older.chain([&self.ts]).map(String::as_str)
+    }
+
     /// The ts of the thread this message opens: its parent's for a reply (also a broadcast),
     /// its own otherwise.
     pub fn thread_root(&self) -> &str {

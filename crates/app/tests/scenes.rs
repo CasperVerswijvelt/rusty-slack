@@ -107,6 +107,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("people-search", people::search),
     ("people-groups", people::groups),
     ("composer-empty", |_| {}),
+    ("join-runs", shell::join_runs),
     ("compact-thread", compact::thread),
     ("compact-narrow", compact::narrow),
     ("compact-prefs", compact::prefs),
@@ -726,6 +727,9 @@ fn scene_with(
         || name == "full-profile-edit-narrow"
     {
         (732.0, 540.0)
+    } else if name == "join-runs" {
+        // Tall: every kind of run at once.
+        (1000.0, 1300.0)
     } else if NARROW.contains(&name) {
         (700.0, 800.0)
     } else {
