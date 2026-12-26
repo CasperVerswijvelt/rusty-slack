@@ -128,6 +128,40 @@ fn covered(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// The buttons of dialog title lines (`modal::glyph_button`).
+const TITLE_BUTTONS: &[&str] = &[
+    "app-dialog-back",
+    "app-dialog-x",
+    "bulk-close",
+    "emoji-add-close",
+    "form-close",
+    "full-profile-edit-close",
+    "group-close",
+    "shortcuts-close",
+    "snippet-close",
+];
+
+/// The title button a dialog opened on, when it has another Tab stop to open on instead.
+fn opened_on_title_button(rt: &Runtime<State>) -> Option<String> {
+    let all = rt.elements();
+    let focused = all.iter().find(|e| e.focused && !e.exiting)?;
+    let key = focused.key.as_deref()?;
+    if !TITLE_BUTTONS.contains(&key) {
+        return None;
+    }
+    let dialog = (all.iter())
+        .filter(|d| matches!(d.role, "dialog" | "alertdialog") && !d.exiting)
+        .find(|d| focused.path.starts_with(&format!("{}/", d.path)))?;
+    let inside = format!("{}/", dialog.path);
+    let other = all.iter().any(|e| {
+        e.focusable
+            && !e.exiting
+            && e.path.starts_with(&inside)
+            && !(e.key.as_deref()).is_some_and(|k| TITLE_BUTTONS.contains(&k))
+    });
+    other.then(|| key.to_string())
+}
+
 fn audit(part: usize) {
     let mut failures = Vec::new();
     for (name, setup) in SCENES.iter().skip(part).step_by(PARTS) {
@@ -135,6 +169,11 @@ fn audit(part: usize) {
         eprintln!("scene {name}");
         let rt = scene(name, *setup, false);
         failures.extend(covered(&rt).into_iter().map(|c| format!("{name}: {c}")));
+        if let Some(key) = opened_on_title_button(&rt) {
+            failures.push(format!(
+                "{name}: the dialog opened on its title button {key}"
+            ));
+        }
         let issues = rt.a11y_audit();
         let mut used = Vec::new();
         for issue in &issues {

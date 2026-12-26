@@ -356,13 +356,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_strong),
         )
         .child(spacer())
-        .child(modal::glyph_button(
-            "snippet-close",
-            "Close",
-            &icons::CLOSE_16,
-            t,
-            |s| s.close_snippet(),
-        ));
+        .child({
+            let x = modal::glyph_button("snippet-close", "Close", &icons::CLOSE_16, t, |s| {
+                s.close_snippet()
+            });
+            // While it is sent, focus that loses its control must not land here.
+            if locked { x.focusable(false) } else { x }
+        });
     // While it is sent the fields take nothing.
     let dim = |e: El| {
         e.opacity(if locked {

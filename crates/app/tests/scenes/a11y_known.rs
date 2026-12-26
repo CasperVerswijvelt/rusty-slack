@@ -19,6 +19,7 @@ pub(super) const KNOWN: &[&[Known]] = &[
     GRIPS,
     ACTIVE_OPTIONS,
     PICTURE_EMOJI,
+    START_TITLES,
 ];
 
 #[rustfmt::skip]
@@ -102,6 +103,12 @@ const ACTIVE_OPTIONS: &[Known] = &[
     known(FocusRoleMismatch, "search-opt-*", "search-controls-from-picker"),
     known(FocusRoleMismatch, "new-person-*", "new-message-chips"),
     known(FocusRoleMismatch, "vip-match-*", "vip-prefs-small"),
+];
+
+// Lasting: a dialog that opens with nothing to use yet starts on its title, as WAI-ARIA asks.
+#[rustfmt::skip]
+const START_TITLES: &[Known] = &[
+    known(FocusRoleMismatch, "group-title", "group-dialog"),
 ];
 
 // Lasting: a custom emoji's picture reads :name:, its control says the name.

@@ -54,7 +54,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong)
                 .wrap_anywhere()
-                .min_w(0.0),
+                .min_w(0.0)
+                // It opens while loading: here, not on the X, where Enter would close it.
+                .key("group-title")
+                .focusable(true)
+                .tab_index(-1)
+                .autofocus()
+                .no_focus_ring(),
         )
         .child(spacer())
         .child(modal::glyph_button(
