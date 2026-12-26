@@ -26,6 +26,7 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Older messages on scroll up without a jump; live updates, and catch-up after Wi-Fi was off; no doubled or false "Not sent" rows.
 - Unread divider, Esc, Mark unread, Shift+Esc with Undo, checked on the phone.
 - Upload by Cmd+O, drag and paste, also inside a thread; a thread file also sent to the channel.
+- A file renamed, described and reordered before sending arrives with that title, alt text and order in Slack's own client.
 - Downloads to ~/Downloads (a second gets " (1)"); custom emoji and GIF animation, paused when hidden.
 - Drafts survive quit and relaunch.
 - Link unfurls and hiding one; copy link gives a working permalink.

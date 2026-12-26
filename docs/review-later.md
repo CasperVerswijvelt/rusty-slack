@@ -511,3 +511,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - After a refused share (a reply also sent to the channel) the files can be moved but not edited: Slack has their names · alt: upload them again · cost: the old private files need deleting.
 - A new description for a file whose upload failed starts the upload again at once · alt: wait for Retry · cost: one condition.
 - A file gone from disk since it was attached fails when its description changes, though its first upload was fine · alt: go back to that upload · cost: a second upload state.
+- Edit is a pencil at a file's bottom right, shown with Remove while the pointer or focus is on the file · alt: always shown · cost: covers part of small pictures.
+- The description is a one line field, so a long one scrolls sideways · alt: a box of several lines · cost: a new form field.
+- A move by drag is not announced; a move by keys is · alt: announce both · cost: small.
+- With a file focused, Alt+Left and Right on Windows and Linux move it instead of going back in history · alt: other keys · cost: a second chord to learn.

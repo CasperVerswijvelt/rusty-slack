@@ -300,6 +300,8 @@ fn main_window(
                 || s.esc_closes_profile(ev)
                 || hide_right_sidebar(s, ev)
                 || s.view_key(ev, tx)
+                // Before the global keys: Alt+Left is Back off macOS.
+                || s.move_file_key(ev, tx)
                 || global_keys(s, ev, tx)
         })
         .child(

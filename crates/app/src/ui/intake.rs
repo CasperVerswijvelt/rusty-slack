@@ -139,6 +139,7 @@ impl State {
         self.track_bookmarks();
         self.track_create();
         self.track_details();
+        self.track_pending_edit();
         self.channel_tab_taken(&before);
         self.track_profile_edit();
         self.check_shown_boxes(&before);

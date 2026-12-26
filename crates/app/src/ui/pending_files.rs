@@ -11,6 +11,7 @@ use super::{
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
+    pending_edit::{self, TILE_GAP},
     switcher::fade_through_slot,
     theme::*,
     viewer::dark_ring,
@@ -28,15 +29,14 @@ use slack_core::{
 use std::path::PathBuf;
 use std::time::Duration;
 
-const TILE: f32 = 72.0;
-const TILE_GAP: f32 = 8.0;
+pub(super) const TILE: f32 = 72.0;
 const TILE_RADIUS: f32 = 8.0;
 /// A picture tile's corner radius (the file card keeps [`TILE_RADIUS`]).
-const PICTURE_RADIUS: f32 = 4.0;
+pub(super) const PICTURE_RADIUS: f32 = 4.0;
 const STRIP_PAD: f32 = 12.0;
 /// A file card: up to this wide, a 40 px type icon on the left.
 const CARD_W: f32 = 240.0;
-const CARD_ICON: f32 = 40.0;
+pub(super) const CARD_ICON: f32 = 40.0;
 const CARD_PAD: f32 = 12.0;
 const CARD_GAP: f32 = 10.0;
 /// A thumbnail's Retry button: left offset that centres it.
@@ -44,11 +44,11 @@ const RETRY_LEFT: f32 = 14.0;
 /// What Retry is pressed on above and below: 24 pt, and no further up than the name above it.
 const RETRY_GROW: f32 = 2.0;
 /// Slack's dark round remove button.
-const REMOVE_FILL: u32 = 0x1d1c1dff;
-const REMOVE: f32 = 20.0;
+pub(super) const REMOVE_FILL: u32 = 0x1d1c1dff;
+pub(super) const REMOVE: f32 = 20.0;
 const REMOVE_GLYPH: f32 = 10.0;
 /// What Remove is pressed on beyond its circle, to make 24 pt.
-const REMOVE_GROW: f32 = 2.0;
+pub(super) const REMOVE_GROW: f32 = 2.0;
 const BAR_H: f32 = 3.0;
 impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
@@ -414,8 +414,15 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
     // Hover-only, but always there on a failed file.
     let named = (f.local_id, f.title.as_str());
-    face = face.child(remove(t, pre, id, named, failed, !f.completing));
-    face.key(key)
+    face = face
+        .children(f.alt.is_some().then(pending_edit::alt_mark))
+        .child(remove(t, pre, id, named, failed, !f.completing))
+        .child(pending_edit::edit_button(t, pre, f));
+    let outer = el()
+        .key(key)
+        .role("listitem")
+        .radius(radius)
+        .focusable(true)
         .label(slack_core::upload_label(
             &f.title,
             f.progress,
@@ -425,11 +432,13 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
         ))
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
+        .child(face);
+    pending_edit::movable(s, t, id, f, t.off_fill(outer))
 }
 
-/// A file card's inside: the type icon on the left, the name over the kind (or Retry).
-fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> El {
-    let (glyph, fill) = match f.class {
+/// A file's type icon on its colour.
+pub(super) fn type_badge(t: &Theme, class: FileClass) -> El {
+    let (glyph, fill) = match class {
         FileClass::Image => (&icons::FILE_IMAGE, t.file_image),
         FileClass::Pdf => (&icons::FILE, t.file_pdf),
         FileClass::Archive => (&icons::FILE_ARCHIVE, t.file_archive),
@@ -437,12 +446,16 @@ fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> E
         FileClass::Spreadsheet => (&icons::FILE, t.file_image),
         FileClass::Other => (&icons::FILE, t.text_tertiary),
     };
-    let badge = el()
-        .size(CARD_ICON, CARD_ICON)
+    el().size(CARD_ICON, CARD_ICON)
         .radius(8.0)
         .fill(fill)
         .center()
-        .child(icon(glyph, 20.0).color(Color::WHITE));
+        .child(icon(glyph, 20.0).color(Color::WHITE))
+}
+
+/// A file card's inside: the type icon on the left, the name over the kind (or Retry).
+fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> El {
+    let badge = type_badge(t, f.class);
     let second = match &f.failed {
         Some(_) => row()
             .items_center()
@@ -495,7 +508,7 @@ fn error_mark(t: &Theme) -> El {
 }
 
 /// How far inside a tile a control keeps, so its whole focus ring shows within the 1 px edge.
-fn ring_room(t: &Theme) -> f32 {
+pub(super) fn ring_room(t: &Theme) -> f32 {
     RING_W + t.ring_offset + 1.0
 }
 

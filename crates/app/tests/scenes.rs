@@ -43,6 +43,8 @@ mod navigation;
 mod new_message;
 #[path = "scenes/notify.rs"]
 mod notify;
+#[path = "scenes/pending_files.rs"]
+mod pending_files;
 #[path = "scenes/people.rs"]
 mod people;
 #[path = "scenes/pictures.rs"]
@@ -266,6 +268,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("new-message", new_message::new_message),
     ("new-message-chips", new_message::new_message_chips),
     ("new-message-files", new_message::new_message_files),
+    ("pending-tiles", pending_files::tiles),
+    ("pending-edit", pending_files::edit),
     ("profile", profile::profile),
     ("group-dialog", profile::group),
     ("full-profile", profile::full_profile),
@@ -688,6 +692,7 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
     let root = if WHOLE_WINDOW.contains(&name)
         || name.starts_with("search-controls-")
         || name.starts_with("snippet-dialog-")
+        || name == "pending-edit"
         || name.starts_with("arrange-")
         || name.starts_with("channel-admin-")
     {

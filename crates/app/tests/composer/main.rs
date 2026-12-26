@@ -16,6 +16,7 @@ mod format_bar_motion;
 mod gif_picker;
 mod join_bar;
 mod list_focus;
+mod pending_edit;
 mod schedule;
 mod scheduled;
 mod slash;
