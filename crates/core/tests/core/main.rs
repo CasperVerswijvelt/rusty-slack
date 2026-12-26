@@ -35,6 +35,7 @@ fn styled(s: &str, bold: bool, italic: bool, strike: bool, code: bool) -> Span {
             italic,
             strike,
             code,
+            underline: false,
         },
     }
 }

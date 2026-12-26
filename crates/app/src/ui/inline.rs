@@ -24,6 +24,8 @@ struct Inline {
     boxes: Vec<(usize, InlineBox, El)>,
     /// Everything is underlined in this colour: the words of a linked title.
     lined: Option<Color>,
+    /// The bytes with a line through them.
+    strikes: Vec<(usize, usize, Option<Color>)>,
 }
 
 impl Inline {
@@ -36,6 +38,13 @@ impl Inline {
                 Some(c) => run.underline(c),
                 None => run,
             });
+        }
+    }
+
+    /// Draws a line through the text from `start` on when `style` is struck.
+    fn strike(&mut self, start: usize, style: slack_core::TextStyle) {
+        if style.strike {
+            self.strikes.push((start, self.text.len(), None));
         }
     }
 
@@ -69,7 +78,8 @@ impl Inline {
             .wrap_anywhere()
             .selectable(true)
             .selection_color(t.text_selection)
-            .data(words);
+            .data(words)
+            .strikes(this.strikes);
         if !quoted && !this.links.is_empty() {
             for l in this.links {
                 e = e.link(l);
@@ -248,12 +258,16 @@ fn build<'a>(
         match span {
             Span::Text { text, style } => {
                 let (th, style) = (*t, *style);
+                let start = cur.text.len();
                 push_hits(&mut cur, text, hits, in_search, t, |mut r| {
+                    let mut color = th.text_body;
                     if style.code {
-                        r = r.mono().color(th.code_text).bg(th.code_fill, 3.0);
+                        color = th.code_text;
+                        r = r.mono().color(color).bg(th.code_fill, 3.0);
                     }
-                    styled(r, style, &th)
+                    styled(r, style, color)
                 });
+                cur.strike(start, style);
             }
             Span::QuoteStart => {
                 cur.flush(t, &mut out);
@@ -303,9 +317,10 @@ fn build<'a>(
                 let start = cur.text.len();
                 let lined = s.underline_links.get();
                 push_hits(&mut cur, text, hits, in_search, t, |r| {
-                    let r = styled(r.color(c), *style, t);
+                    let r = styled(r.color(c), *style, c);
                     if lined { r.underline(c) } else { r }
                 });
+                cur.strike(start, *style);
                 let end = cur.text.len();
                 cur.links.push(
                     Link::new(start..end, url.clone())
@@ -425,17 +440,17 @@ fn quote_box(inner: Vec<El>, t: &Theme) -> El {
         .child(body)
 }
 
-/// Bold, italic and strike of text, a mention or a link, over its own colour. Rune spans have no
-/// strike-through: struck text is dimmed instead.
-fn styled(mut r: Run, style: slack_core::TextStyle, t: &Theme) -> Run {
+/// Bold, italic and underline of text, a mention or a link drawn in `color`. A strike is a line
+/// over the whole text ([`Inline::strike`]).
+fn styled(mut r: Run, style: slack_core::TextStyle, color: Color) -> Run {
     if style.bold {
         r = r.weight(700.0);
     }
     if style.italic {
         r = r.italic();
     }
-    if style.strike {
-        r = r.color(t.text_tertiary);
+    if style.underline {
+        r = r.underline(color);
     }
     r
 }
@@ -448,7 +463,9 @@ fn press(cur: &mut Inline, start: usize, id: String, t: &Theme) {
 }
 
 fn mention(cur: &mut Inline, label: String, style: slack_core::TextStyle, bg: Color, t: &Theme) {
+    let start = cur.text.len();
     cur.push(&label, |r| {
-        styled(r.color(t.mention_text).bg(bg, 2.0), style, t)
+        styled(r.color(t.mention_text).bg(bg, 2.0), style, t.mention_text)
     });
+    cur.strike(start, style);
 }

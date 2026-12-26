@@ -105,6 +105,7 @@ fn a_styled_mention_is_a_styled_span() {
             italic,
             strike,
             code: false,
+            underline: false,
         };
         let styles: Vec<TextStyle> = parse_mrkdwn(text, &NoNames)
             .into_iter()
@@ -135,6 +136,7 @@ fn a_styled_link_is_a_styled_span() {
                 italic,
                 strike,
                 code: false,
+                underline: false,
             },
         };
         assert_eq!(parse_mrkdwn(text, &NoNames), [want], "{text}");

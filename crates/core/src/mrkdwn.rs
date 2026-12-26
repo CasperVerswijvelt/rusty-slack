@@ -12,6 +12,8 @@ pub struct TextStyle {
     pub italic: bool,
     pub strike: bool,
     pub code: bool,
+    /// Never set by mrkdwn: only a message's `rich_text` says so.
+    pub underline: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

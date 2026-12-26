@@ -1,7 +1,8 @@
-//! Text formatting in #releases: quotes and a quote in an attachment, just before the newest
+//! Text formatting in #releases: quotes, a quote in an attachment, underline and strike, just before the newest
 //! message. Added after `demo::channels`.
 
 use super::{Data, messages};
+use serde_json::{Value, json};
 use slack_store::{AttachmentRecord, MessageRecord};
 
 const CHANNEL: &str = "CDEMOREL";
@@ -41,5 +42,21 @@ pub(super) fn extend(data: &mut Data) {
         text: Some("About your request:\n&gt; The new signing key works from Monday.".into()),
         ..AttachmentRecord::default()
     }];
-    data.messages.extend([quote, rest, shared]);
+    let mut struck = message(
+        "UDEMO3",
+        "Ship ~Friday~ Monday, and do not skip the backup. ~<https://example.com/old|Old plan>~",
+        end,
+        5,
+    );
+    let text = |t: &str, style: Value| json!({"type": "text", "text": t, "style": style});
+    struck.rich_text = vec![json!({"type": "rich_text", "elements": [
+        {"type": "rich_text_section", "elements": [
+            text("Ship ", json!({})), text("Friday", json!({"strike": true})),
+            text(" Monday, and ", json!({})), text("do not skip", json!({"underline": true})),
+            text(" the backup. ", json!({})),
+            {"type": "link", "url": "https://example.com/old", "text": "Old plan",
+             "style": {"strike": true}},
+        ]},
+    ]})];
+    data.messages.extend([quote, rest, shared, struck]);
 }

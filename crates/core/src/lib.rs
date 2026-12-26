@@ -108,6 +108,7 @@ mod toolbar_place;
 mod tray;
 mod typing;
 mod tz;
+mod underline;
 mod unread_bar;
 mod unsent;
 mod update;
